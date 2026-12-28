@@ -1,40 +1,11 @@
-//!  (RAM review): the display hold of the span frame, HOR menu page 2 F3 "Hold": Normal / Average /
-//! Envelope / Persist; Mask (a pass/fail test of the running frames against a band). Pure (no bus):
-//! the take run's finished frame (fpgamap::take_run, before `FrameUpload::finished`) goes through
-//! `Hold::apply`, which updates the per-column state from it and writes the held view back into the
-//! same frame (edited in place: no frame copy on the stack). Measurements keep reading the raw
-//! record; only the displayed column spans are held (lane 1 = CH2, the Math or the FFT trace, as
-//! drawn).
-//!
-//! Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same
-//! bytes:
-//! - Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
-//! - Envelope / Persist: two `Span` generations {newer, older} (`gens_word`; Envelope uses the
-//!   newer only = the union since the last reset);
-//! - Mask: the band per column in the newer `Span` half (`gens_word`, older half EMPTY); taken on
-//!   entry from the Envelope union (Envelope fed) or else from the first frame after entry,
-//!   widened by MASK_COLS columns and MASK_ROWS rows each way (`widen`). The frame is shown
-//!   unchanged; every later running frame is tested;
-//! - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values
-//!   (`trend_push`), a ring; the trace is drawn from them with the statistics range (`draw_trend`).
-//!
-//! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same
-//! `Span` half), so a word is only ever read in the view it was written in; switching the lane-1
-//! owner to or from Trend refills lane 1's half in place (`set_trend_owner`: no 1200 B temporary).
-//!
-//! Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a
-//! RUN/STOP stop (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band
-//! and the counts stay, lane 1 starts empty (no band: Mask takes it from the next running frame
-//! that feeds lane 1 and tests it from the frame after; a held record shows its own lane 1);
-//! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
-//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope / Persist;
-//! Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced the way
-//! Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a Ch2 / Math band
-//! stays, lane 1 untested while another owner draws it; with Acquisition ETS on, a Trend switch in
-//! either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal,
-//! `take_mask_off` = the menu's "Mask off"); a RUN after STOP keeps the band and the counts. Frozen
-//! on a held record: a STOP-held record (and a Single record already fed, a stepped segment) only
-//! shows the state, it never updates it (Mask: never counted, never asks for a stop).
+//! The display hold of the span frame, HOR menu page 2 F3 "Hold": Normal / Average / Envelope /
+//! Persist, and Mask (a pass/fail test of the running frames against a band). Pure (no bus): the
+//! take run's finished frame goes through `Hold::apply`, which updates the per-column state and
+//! writes the held view back into the same frame (in place, no frame copy on the stack).
+//! Measurements keep reading the raw record; only the displayed column spans are held.
+//! One 2 x 300 word buffer (2400 B) holds the state; its words are per-mode views of the same
+//! bytes, so a mode change refills them (`reset`).
+//! Storage views and reset rules: `mcu/scope-core/README.md`, section "hold".
 
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
@@ -317,8 +288,8 @@ impl Hold {
     /// `Hold::new()`.
     pub unsafe fn init(p: *mut Self) {
         use core::ptr::addr_of_mut;
-        // Values written as literals, not read from `const { Hold::new() }`: that const put a 2.4
-        // KB mostly-zero image of Hold in flash (gate: +3 KB in .text_fmt_slow).
+        // Values written as literals, not read from `const { Hold::new() }`: that const would put a 2.4
+        // KB mostly-zero image of Hold in flash.
         // `init_fields_exhaustive` below fails to build when a field is added; `init_matches_new`
         // checks the values against `new()`. SAFETY: the caller's `p`; each field place is written
         // once.
@@ -381,7 +352,7 @@ impl Hold {
         core::mem::take(&mut self.tags.stop_wanted)
     }
 
-    /// The lane whose Mask band is drawn as the REF R4 trace: lane 0 (CH1) when it has a band
+    /// The lane whose Mask band is drawn as the reference trace: lane 0 (CH1) when it has a band
     /// column, else lane 1; None = no band yet (not in Mask, or the first frame not fed).
     pub fn mask_ref_lane(&self) -> Option<usize> {
         (0..2).find(|&l| (0..SPAN_COLS).any(|c| self.mask_band(l, c).is_some()))
@@ -591,7 +562,7 @@ impl Hold {
         // A STOP-held record is the last running record (already fed), and a Single record is the
         // same record for all runs of its generation; so neither feeds again. A held segmented
         // record feeds each generation (stepped segment) once, stopped or not.
-        // Checked on the device: Mean and RMS keep their values at STOP.
+        // The Mean and RMS readings keep their values at STOP.
         self.tags.frozen = if feed.stepped {
             !self.tags.fresh && feed.gen == self.tags.fed_gen
         } else {

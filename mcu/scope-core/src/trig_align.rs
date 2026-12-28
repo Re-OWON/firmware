@@ -1,37 +1,10 @@
-//! Sub-sample trigger alignment: at the fastest timebases (INTERP windows, >= MIN_RATIO columns per
-//! sample) the trigger fires on a whole sample (the trigger compares per 8 ns clock, two slot
-//! samples), so the edge's true crossing lies up to a sample or two before the trigger sample and
-//! the drawn trace jitters by up to `ratio` columns from record to record. The record already holds
-//! the samples around the crossing (the display's INTERP source take reads them:
-//! `Window::interp_source`, SPARE samples beyond the window on each side), so the MCU finds where
-//! the drawn edge crosses the trigger level (`crossing_out`: a line fit through the drawn columns
-//! around the bracket of samples at the level, the edge as the eye sees it, not one step of the
-//! 16-phase staircase) and starts the interpolated trace that many outputs later
-//! (`interp::Shift::with_skip`): the drawn edge lands on the trigger column (column 150) within
-//! half a column (the skip is whole outputs).
-//! Host tests (fpgamap spans.rs, the drawn edge measured with a line fit; mean within 1.0 column of
-//! 150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP settings):
-//! `drawn_ramp_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean
-//! 149.96-150.04, spread <= 1.08) and
-//! `recorded_edge_sits_at_the_trigger_column_for_every_interp_setting` (a recorded 5 ns/div
-//! edge; mean 150.02-150.19, spread <= 0.96).
-//! On the unit the bound is tighter than those host tolerances on the mean: spread <= 1.25 and mean
-//! within 0.5 column of 150 (whole-output skip = 1.0 column uniform + 0.25 fit and noise allowance;
-//! 1 column = 0.2 ns at 5 ns/div). A sub-output shift is not done: the 16-phase staircase is 2.5
-//! columns at ratio 40, a residual of +-100 ps.
-//! ETS consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap
-//! windowed sinc on the raw samples (within 0.6 column; the drawn skip moves up to +-2.6 columns
-//! with the phase at 0.4 cycle per sample) and the ETS bins take that placement mod the ratio; the
-//! drawn skip above stays the Sample / unlocked path.
-//! - Search: the crossing of the trigger slope nearest the trigger sample, positions within +-SPARE
-//!   samples (the shift the spare samples allow). None (no edge there: AUTO free run, the trigger
-//!   panned outside the window, a non-edge trigger type) = the nominal start, the window exactly as
-//!   without alignment.
-//! - Every lane is drawn with the trigger lane's skip (CH1 / CH2 keep their relative timing): the
-//!   take plan pops every lane in one pass, with the trigger lane's skip.
-//! - The FPGA needs no trigger-fraction register for the centred trigger; a trigger panned more
-//!   than SPARE samples outside the window is not aligned (its samples are not read): a
-//!   trigger-fraction register or an extra take would cover that case.
+//! Sub-sample trigger alignment: at the fastest timebases (INTERP windows) the trigger fires on a
+//! whole sample, so the drawn trace jitters by up to `ratio` columns from record to record. The
+//! MCU finds where the drawn edge crosses the trigger level (`crossing_out`: a line fit through
+//! the drawn columns around the bracket of samples at the level) and starts the interpolated trace
+//! that many outputs later (`interp::Shift::with_skip`), so the edge lands on the trigger column
+//! (150) within half a column. Every lane is drawn with the trigger lane's skip; ETS places a
+//! record by `ets_place` instead. Rules: `mcu/scope-core/README.md`, section "trig_align".
 
 use crate::acq::{Acq, Slope, Trig, TrigKind};
 use crate::window::Window;
@@ -95,8 +68,8 @@ pub struct Align {
 
 /// Position (outputs, relative to index `trig`, rounded to the nearest output) where the drawn edge
 /// crosses the level of `e`: the edge through the bracket nearest `trig` (x[m - 1] < level <= x[m],
-/// falling: mirrored, m within -SPARE + 1 ..= +SPARE of `trig`), measured as the eye and the unit
-/// check see it: the least-squares line through the drawn columns' mid points within a band around
+/// falling: mirrored, m within -SPARE + 1 ..= +SPARE of `trig`), measured as the eye
+/// sees it: the least-squares line through the drawn columns' mid points within a band around
 /// the level (1/4 of the take's extent, at most half the distance to the nearer extreme: a level
 /// near a peak keeps the curved part out of the line), its crossing of the level. The column of
 /// output o draws the span of the points o - 1 and o (`spans::Style::Vectors`), mid point
@@ -106,9 +79,9 @@ pub struct Align {
 ///   (2.5 outputs per phase at ratio 40, the 5 ns/div window).
 /// - Why a line fit, not one output: one code of the record is up to ratio / (codes per sample)
 ///   outputs (a 20 ns edge at 5 ns/div: 36 codes per sample at ratio 40 = 1.1 columns per code) and
-///   the staircase steps by ratio / 16 outputs, so the first output at or beyond the level (the
-///   earlier rule) moved by up to 2.5 columns with the edge's phase against the samples (measured
-///   on the unit: spread 2.55 columns); the fit averages the steps and the code rounding.
+///   the staircase steps by ratio / 16 outputs, so the first output at or beyond the level
+///   would move by up to 2.5 columns with the edge's phase against the samples; the fit averages
+///   the steps and the code rounding.
 /// - The fit's columns: contiguous from the bracket (the two columns around the one whose span
 ///   joins the last output below the level to the first at or above it, always both), each side
 ///   until the first column outside the band, turning back (the slope's end: a peak inside the band
@@ -153,9 +126,9 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
             && i32::from(sg(x[m as usize - 1])) < l
             && i32::from(sg(x[m as usize])) >= l
     };
-    // outward from `trig`, the earlier sample first at equal distance (the nearest, ties to the
-    // earlier: as a min-by-distance over the ascending range); a plain loop, not an iterator chain
-    // (flash growth)
+    // outward from `trig`, the lower index first at equal distance (the nearest, ties to the
+    // lower index: a min-by-distance over the ascending range); a plain loop, not an iterator
+    // chain (it takes less flash)
     for d in 0..=i32::from(SPARE) {
         for m in [trig - d, trig + d] {
             if at(m) {
@@ -517,15 +490,14 @@ mod tests {
         );
     }
 
-    /// ETS case 2 (residue histogram; a failing unit run): the
-    /// residue process of an ideal asynchronous sine at the unit's setup (27.07 MHz = 125 MHz /
-    /// (4 + 1/phi) at 125 MSa/s, ratio 40, the unit's +-25 codes = 2 Vpp at 1 V/div, recorded S
-    /// rows 23..-26) through `phase_of` + `with_place`, 20000 uniform sub-sample phases, Gaussian
-    /// ADC noise 0 / 0.45 code: the 20 histogram entries are not equal (the placement of a
-    /// code-quantised edge: +-0.4 column rms at 0.85 code per column, so 2-column entries get 0.59
-    /// .. 1.36 of the mean noise-free, 0.60 .. 1.20 with noise) but every entry keeps >= 1/2 of the
-    /// mean (the requirement is >= 1/4); at +-100 codes every entry is within 0.85 .. 1.15 (0.90 ..
-    /// 1.05). The counting noise of a few hundred records is larger (the unit script's ETS judge).
+    /// ETS residue histogram: the residue process of an ideal asynchronous sine (27.07 MHz =
+    /// 125 MHz / (4 + 1/phi) at 125 MSa/s, ratio 40, +-25 codes) through `phase_of` +
+    /// `with_place`, 20000 uniform sub-sample phases, Gaussian ADC noise 0 / 0.45 code: the 20
+    /// histogram entries are not equal (the placement of a code-quantised edge: +-0.4 column rms
+    /// at 0.85 code per column, so 2-column entries get 0.59 .. 1.36 of the mean noise-free,
+    /// 0.60 .. 1.20 with noise) but every entry keeps >= 1/2 of the mean (the lock rule needs
+    /// >= 1/4); at +-100 codes every entry is within 0.85 .. 1.15 of it. The counting noise of a
+    /// few hundred records is larger.
     #[test]
     fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
         use crate::acq::{Acq, AcqMode, Depth};
@@ -636,8 +608,8 @@ mod tests {
         );
     }
 
-    /// Size cut: `bracket`'s outward loop returns what the earlier iterator form did (the crossing
-    /// nearest `trig` within the range, ties to the earlier sample) on random records, levels,
+    /// `bracket`'s outward loop returns what a min-by-distance over the range gives (the crossing
+    /// nearest `trig` within the range, ties to the lower index) on random records, levels,
     /// edges and trigger positions, short records included.
     #[test]
     fn d8_bracket_loop_matches_the_range_min_by_distance() {

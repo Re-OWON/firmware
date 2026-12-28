@@ -1,11 +1,12 @@
-//! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
-//! `mcu/fw/memory.x` places each module of this name in the slow flash.
+//! Code that `mcu/fw/memory.x` places in the slow flash (every module of this name). It is not
+//! limited to events: `crossing_at` also runs for every INTERP display frame and sits here to
+//! save fast flash.
 use super::*;
 
 /// `crossing_out` from its sample bracket `m` (`bracket`): `phase_of` finds the bracket once for
 /// the crossing and the step check (flash growth). Never inlined, size-optimised and placed in
-/// the cold zone: the fit's per-column glue is ~0.9 KB of fast flash; its cycles
-/// are `drawn_point`'s 8-tap points (hot, one copy), the glue is a few instructions per column.
+/// the cold zone: the fit's per-column glue would take fast flash; its cycles are
+/// `drawn_point`'s 8-tap points (hot, one copy), the glue is a few instructions per column.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16) -> i32 {

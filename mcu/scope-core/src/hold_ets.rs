@@ -1,25 +1,10 @@
-//! Equivalent-time sampling (ETS): HOR page 1 Acquisition "ETS". The FPGA
-//! has no trigger-fraction register; the phase of a record against the sample clock is the
-//! trig_align skip (`trig_align::phase_of`): the trace is drawn `skip` interpolated outputs late,
-//! so source sample s of the take lands on output (= column) c = (s - 3) x ratio - skip (its
-//! phase-0 output, `interp::point` phase 0 = the sample itself). Over records of an asynchronous
-//! signal the residue skip mod ratio takes every value, so the columns between the samples of one
-//! record are filled by the samples of other records.
-//!
-//! Storage: the Hold buffer's words (hold.rs, Hold mode Normal while ETS is chosen: the words are
-//! unused then), one bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in
-//! 1/64 code, fed-record stamp u16}. First hit = the sample, later hits mean += (v - mean) / 4; a
-//! bin unhit for ETS_AGE fed records is empty. Lock = coverage (no run of more than ETS_MAX_GAP
-//! adjacent trigger-lane bins is empty) and the residue histogram without excess (no entry above 4x
-//! its share + 2 records; a lock is taken with no entry above half of the records + 2 and kept up
-//! to 5/8 of them + 6 (`ets_locked`): an edge faster than one sample gives one residue for most
-//! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must
-//! never be drawn; a starved entry is coverage's case); it is halved every ETS_AGE fed records.
-//! Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest
-//! filled neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical
-//! to Sample). Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS
-//! did not read (Math, XY, Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes
-//! the bins and keeps the shown state.
+//! Equivalent-time sampling (ETS), HOR page 1 Acquisition "ETS". The FPGA has no trigger-fraction
+//! register; the phase of a record against the sample clock is the `trig_align::phase_of` skip, so
+//! the columns between the samples of one record are filled by the samples of other records of an
+//! asynchronous signal. One bin per column lives in the Hold buffer's words (Hold mode Normal while
+//! ETS is chosen); a lock (coverage plus a flat residue histogram, `ets_locked`) decides between
+//! the bin means and the real-time trace.
+//! Storage, lock rule and clears: `mcu/scope-core/README.md`, section "hold_ets".
 
 use super::{Hold, SPAN_COLS};
 use crate::setup::Setup;
@@ -975,10 +960,9 @@ mod tests {
         assert_eq!(ets, [5, 10, 20, 40]);
     }
 
-    /// Lock loss (unit run: locked at fed 859, fill at 998, never relocked): an
-    /// asynchronous source whose phase distribution starves one bin class (the unit's class 16 =
-    /// placement residues 7 and 8 at ratio 40: 0 of 163 fed records, 1 of 272) but fills every
-    /// other class. Its empty class leaves one empty bin in every 20 (coverage holds, ETS_MAX_GAP
+    /// Lock loss: an asynchronous source whose phase distribution starves one bin
+    /// class (class 16 = placement residues 7 and 8 at ratio 40: 0 of 163 fed records, 1 of 272)
+    /// but fills every other class. Its empty class leaves one empty bin in every 20 (coverage holds, ETS_MAX_GAP
     /// 3): it locks within 40 records and keeps the lock for all 1100 records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {

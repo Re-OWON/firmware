@@ -61,7 +61,7 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
     h
 }
 
-/// RAM review the hold state is <= 2400 B of words + tags, so TakeRunBufs grows by <= 2432 B; Mask
+/// The hold state is <= 2400 B of words + tags, so TakeRunBufs grows by <= 2432 B; Mask
 /// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B, the count
 /// of statistics resets 8 B with its padding.
 #[test]
@@ -512,8 +512,8 @@ fn trend_step_is_one_step_column() {
     assert_eq!(lane[201], row(TREND_ROW_HIGH));
 }
 
-/// RAM review the statistics min/max widen after 150 points -> all 300 columns are redrawn on the
-/// new scale (from the raw ring); a ring not yet full draws only its points.
+/// After 150 points the statistics min/max widen, so all 300 columns are redrawn on the new
+/// scale (from the raw ring); a ring not yet full draws only its points.
 #[test]
 fn trend_widen_redraws_all_columns() {
     let mut h = trend_hold((0, 100));
@@ -825,7 +825,7 @@ fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
 }
 
 /// The widened band of one recorded frame equals the independent Python oracle in every column
-/// (a script written from the spec clause; source = a recorded unit WAVE1.CSV, lane 0).
+/// (a script written from the spec clause; source = a recorded WAVE1.CSV file, lane 0).
 #[test]
 fn mask_band_equals_oracle() {
     let parse = |t: &str| -> Vec<Option<Span>> {
