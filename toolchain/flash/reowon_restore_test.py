@@ -286,7 +286,6 @@ def test_a_loader_silent_in_the_bootloader_gets_its_longest_piece_then_the_last_
     # request, the reading of the state 20.6 s after it. The runs only wait: they go side by side.
     long = "BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5,"
     short = "BASE_S: 2.0, SCAN_BYTES_PER_S: 200000, UNIT_TRY_S: 1.0, UNIT_TRY_S_PER_64K: 4.0, UNIT_TRIES: 1,"
-    after_an_install()
     with changed_tool("rl_wire.js", long, short, running_image()) as tool, concurrent.futures.ThreadPoolExecutor() as pool:
         never, later = [pool.submit(silent_in_the_bootloader, back_after_s, tool) for back_after_s in (None, 13.0)]
         told, not_read = never.result()
@@ -348,6 +347,16 @@ def test_each_mutant_fails_its_own_case():
             raise AssertionError("not seen: " + what)
 
 
+def outcome(name, fn):
+    """Whether the case passed, and the text that tells it."""
+    t0 = time.monotonic()
+    try:
+        fn()
+    except Exception:  # noqa: BLE001     every case is run and told
+        return False, "FAIL %s\n%s" % (name, traceback.format_exc())
+    return True, "ok   %-85s %.2f s" % (name, time.monotonic() - t0)
+
+
 def main():
     if len(sys.argv) > 1:
         print(__doc__, file=sys.stderr)
@@ -356,17 +365,14 @@ def main():
         print("FAIL: node is not installed; reowon_restore_test.py runs reowon.mjs and never skips")
         return 1
     tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_")]
-    failed = 0
-    for name, fn in tests:
-        t0 = time.monotonic()
-        try:
-            fn()
-            print("ok   %-85s %.2f s" % (name, time.monotonic() - t0))
-        except Exception:  # noqa: BLE001     every case is run and told
-            failed += 1
-            print("FAIL %s\n%s" % (name, traceback.format_exc()))
-    print("reowon_restore_test: %d of %d tests passed" % (len(tests) - failed, len(tests)))
-    return 1 if failed else 0
+    after_an_install()                                   # once, before the cases that share it go side by side
+    passed = 0
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        for good, told in pool.map(outcome, *zip(*tests)):
+            passed += good
+            print(told, flush=True)
+    print("reowon_restore_test: %d of %d tests passed" % (passed, len(tests)))
+    return 0 if passed == len(tests) else 1
 
 
 if __name__ == "__main__":
