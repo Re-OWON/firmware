@@ -1068,6 +1068,32 @@ fn response_takes_a_part_back_and_counts_a_block() {
     assert_eq!(sink.0, b"ab;ef\x03\0\0\0\x07\x08\x09");
 }
 
+/// A length of 0 in front of the bytes of a failed body would shift every answer after it.
+#[test]
+fn a_counted_response_whose_body_fails_leaves_no_byte() {
+    let mut sink = Sink::new();
+    let mut out = Response {
+        out: &mut sink,
+        last_text: false,
+        answered: false,
+        separator_due: false,
+        raw: false,
+        failed: false,
+        wrote: false,
+    };
+    out.begin();
+    out.write_str("ab").unwrap();
+    out.end();
+    out.begin();
+    let failed = out.counted(|out| out.bytes(&[7, 8]).and(Err(Error::DATA_STALE)));
+    assert_eq!(failed, Err(Error::DATA_STALE));
+    out.end();
+    out.begin();
+    out.write_str("cd").unwrap();
+    out.end();
+    assert_eq!(sink.0, b"ab;cd");
+}
+
 /// 488.2 MAV: the answers of the same message in front of `*STB?` wait in the output queue.
 #[test]
 fn stb_query_shows_mav_behind_another_answer() {
