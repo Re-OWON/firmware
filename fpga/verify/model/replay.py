@@ -1,5 +1,5 @@
-"""Stimulus and expected outputs of tb_replay.v for one block of the recorder, made by the record model (docs/47, sections 10
-and 10.3).
+"""Stimulus and expected outputs of tb_replay.v for one block of the recorder, made by the record
+model (docs/47, sections 10 and 10.3).
 
     python3 replay.py BLOCK DIR [BLOCK DIR ...]     BLOCK = record_writer, record_capture, slot_manager or segment_table
 
@@ -8,13 +8,13 @@ Files written to DIR:
 bench.txt            one line per clock:  row clock INPUTS EXPECTED UNDEFINED
 ports.vh             how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in iface.py
 
-The rows are all vector rows of selftest.py and the rows below. These drive the model where the others do not reach a
-block; the comment of each names the rule it is for. A row starts at clock 0 with the power-up state. INPUTS, EXPECTED and
-UNDEFINED are one hexadecimal number each, every signal in whole digits. An undefined bit of an input has a random value. The
-ones of UNDEFINED are the bits of EXPECTED that are not compared.
-The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv. With more than one
-block the lines `<block> checks=<n>` come first, the last line is `RESULT blocks=<count>`.
-"""
+The rows are all vector rows of selftest.py and the rows below. These drive the model where the
+others do not reach a block; the comment of each names the rule it is for. A row starts at clock 0
+with the power-up state. INPUTS, EXPECTED and UNDEFINED are one hexadecimal number each, every
+signal in whole digits. An undefined bit of an input has a random value. The ones of UNDEFINED are
+the bits of EXPECTED that are not compared. The last line printed is `RESULT checks=<n>`: the checks
+of the undamaged run, the number for checks.tsv. With more than one block the lines
+`<block> checks=<n>` come first, the last line is `RESULT blocks=<count>`. """
 import os
 import random
 import sys
@@ -59,8 +59,9 @@ def bench(**settings):
 
 
 def full_ring():
-    """section 3: PRE also ends when the ring is full; then `start` is the next write position. Section 2: ring size and
-    base for every n, in 2 and in 4 byte elements. The records run over the end of their ring"""
+    """section 3: PRE also ends when the ring is full; then `start` is the next write position.
+    Section 2: ring size and base for every n, in 2 and in 4 byte elements. The records run over the
+    end of their ring"""
     for n, fmt in ((0, DUAL), (0, PEAK), (1, PEAK), (2, PEAK), (3, DUAL), (3, PEAK), (4, SINGLE), (4, PEAK)):
         b = bench(n=n, sequence=n > 1, fmt=fmt, pre=capacity(n, fmt) - 1, post=20, wait=12, idx=IDX_MASK - 500)
         b.finished(1, 40000)
@@ -70,22 +71,24 @@ def full_ring():
 
 
 def long_post():
-    """section 3: the largest `post`. The trigger element and everything after it fill the largest ring"""
+    """section 3: the largest `post`. The trigger element and everything after it fill the largest
+    ring"""
     b = bench(n=0, fmt=DUAL, pre=4, post=capacity(0, DUAL) - 1)
     record = b.finished(1, 40000)
     selftest.check(record.info.length == capacity(0, DUAL), "the record fills the ring")
 
 
 def arm_limit():
-    """section 3: armed with pre + TRIG_LATENCY elements, or with a full ring; both meet at the same element for 0"""
+    """section 3: armed with pre + TRIG_LATENCY elements, or with a full ring; both meet at the same
+    element for 0"""
     size = capacity(4, PEAK)
     for more in (-1, 0, 1):
         bench(n=4, sequence=True, fmt=PEAK, pre=size - TRIG_LATENCY + more, post=8, wait=0).finished(1)
 
 
 def small_post():
-    """section 3: at or past the end. Each `post` around each distance of the event, with and without an element in the
-    clock of the event"""
+    """section 3: at or past the end. Each `post` around each distance of the event, with and
+    without an element in the clock of the event"""
     for period in (1, 2, 3):
         b = bench(pre=4, post=0, period=period, fmt=SINGLE, lane=1)
         count = 0
@@ -98,8 +101,9 @@ def small_post():
 
 
 def meet_event():
-    """section 4.2: drop and stop win over the event and the element of their clock. Section 3: change of the format. Each
-    command and a new format in every clock from the first arm to the end of the record, in each mode"""
+    """section 4.2: drop and stop win over the event and the element of their clock. Section 3:
+    change of the format. Each command and a new format in every clock from the first arm to the end
+    of the record, in each mode"""
     for mode in (dict(n=1), dict(n=0), dict(n=1, sequence=True), dict(n=0, roll=True)):
         for period, behind in ((1, 2), (2, -TRIG_AHEAD)):
             for command in ("stop", "run", "arm", "fmt"):
@@ -121,8 +125,8 @@ def meet_event():
 
 
 def roll_ring():
-    """section 2: a roll record goes round its ring for ever and is never armed. Section 4.2: a frozen one looks at no
-    element, also not at the format"""
+    """section 2: a roll record goes round its ring for ever and is never armed. Section 4.2: a
+    frozen one looks at no element, also not at the format"""
     for n in (0, 1):
         b = bench(n=n, roll=True, fmt=PEAK, pre=0, post=6)
         b.run(capacity(n, PEAK) + 100)
@@ -133,15 +137,16 @@ def roll_ring():
 
 
 def index_wrap():
-    """section 1: idx is modulo 2^17. The wrap at each place of a record, also between trigger element and event"""
+    """section 1: idx is modulo 2^17. The wrap at each place of a record, also between trigger
+    element and event"""
     for distance in range(40, 90):
         bench(pre=8, post=10, wait=2, behind=TRIG_LATENCY, idx=IDX_MASK - distance).finished(1)
 
 
 def both_rings_owned():
-    """section 4, START: each reader owns one of the two rings, so no record begins although elements come.
-    The host gives the first record back and asks again, so it waits for the second one, which lies in the other ring. Its
-    lines are driven by hand"""
+    """section 4, START: each reader owns one of the two rings, so no record begins although
+    elements come. The host gives the first record back and asks again, so it waits for the second
+    one, which lies in the other ring. Its lines are driven by hand"""
     b = bench(pre=3000, post=10, xy_on=True)
     b.step(toggle=True)
     b.until(lambda: b.out.arm, 4000, "first record armed")
@@ -169,10 +174,11 @@ def single_hold():
 
 
 def stopped_roll_live():
-    """section 4, LIVE: a stop request freezes a roll record, and a reader still takes it as LIVE (progress.live stays 1). The
-    frozen record is not written while the reader has it; `arm` ends it, the reader lets it go and stops asking. Each ring
-    layout, deep (n 0) and two slots (n 1), with the stop in the clock of the first element and 40 elements later; at the end
-    the stop request falls, which starts a new record. The lines of the reader are driven by hand"""
+    """section 4, LIVE: a stop request freezes a roll record, and a reader still takes it as LIVE
+    (progress.live stays 1). The frozen record is not written while the reader has it; `arm` ends
+    it, the reader lets it go and stops asking. Each ring layout, deep (n 0) and two slots (n 1),
+    with the stop in the clock of the first element and 40 elements later; at the end the stop
+    request falls, which starts a new record. The lines of the reader are driven by hand"""
     for n in (0, 1):
         for elements in (0, 40):
             b = bench(n=n, roll=True, fmt=PEAK, pre=0, post=6)
@@ -193,9 +199,9 @@ def stopped_roll_live():
 
 
 def changing_number():
-    """section 5, NEXT in a held sequence: the host gets the ring whose number was found to be finished. `seg_sel` moves in
-    every clock, to finished rings and to others, while the host asks at each distance to it. The lines of the host are
-    driven by hand"""
+    """section 5, NEXT in a held sequence: the host gets the ring whose number was found to be
+    finished. `seg_sel` moves in every clock, to finished rings and to others, while the host asks
+    at each distance to it. The lines of the host are driven by hand"""
     b = bench(n=2, sequence=True, pre=10, post=10)
     b.finished(2)
     b.set.stop = True
@@ -211,8 +217,8 @@ def changing_number():
 
 
 def early_deep_stop():
-    """section 4, stop request in deep mode: the record ends at once with what was written, also with its first elements; with no
-    element written there is no record"""
+    """section 4, stop request in deep mode: the record ends at once with what was written, also
+    with its first elements; with no element written there is no record"""
     for fmt, period in ((DUAL, 1), (SINGLE, 3), (PEAK, 2)):
         for elements in (0, 1, 2, 34, 35, 36, 40):
             b = bench(n=0, fmt=fmt, period=period, pre=3000, post=10)
@@ -235,7 +241,8 @@ def width(shape):
 
 
 def leaves(name, shape):
-    """[(name, first bit, width)] of the values that the bench compares one by one: the fields of a structure"""
+    """[(name, first bit, width)] of the values that the bench compares one by one: the fields of a
+    structure"""
     if not isinstance(shape, data.StructLayout):
         return [(name, 0, width(shape))]
     return [(leaf, field.offset + first, bits) for key, field in shape
@@ -243,8 +250,8 @@ def leaves(name, shape):
 
 
 class Side:
-    """the inputs or the outputs of the block: which columns of a vector file they are and where their bits lie in the one
-    number of a line. The first signal has the lowest digits"""
+    """the inputs or the outputs of the block: which columns of a vector file they are and where
+    their bits lie in the one number of a line. The first signal has the lowest digits"""
 
     def __init__(self, bus, columns):
         self.bus, self.digits, self.names = bus, 0, columns
@@ -292,7 +299,8 @@ def ports_header(block, inputs, outputs):
 
 
 def follow_mask(block, outputs):
-    """the bits of the outputs that the check "no output follows an input" looks at: all but FOLLOWS_INPUT"""
+    """the bits of the outputs that the check "no output follows an input" looks at: all but
+    FOLLOWS_INPUT"""
     mask = (1 << 4 * outputs.digits) - 1
     for name, first, bits in outputs.fields:
         if name.startswith(FOLLOWS_INPUT.get(block, ())):
@@ -301,8 +309,8 @@ def follow_mask(block, outputs):
 
 
 def rules_header(block):
-    """the checkers of port_rules/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
-    `RULE_ERRORS = the sum of the counts"""
+    """the checkers of port_rules/port_rules.v on the signals inside the block:
+    `RULES = their instances and error counts, `RULE_ERRORS = the sum of the counts"""
     if block not in WRITER_AT:
         return "`define RULES\n`define RULE_ERRORS 32'd0"
     control, progress = WRITER_AT[block]
@@ -330,7 +338,8 @@ def hexadecimal(text):
 
 
 def joined(columns):
-    """the digits of all signals of one side: (number, undefined bits). The first signal has the lowest digits"""
+    """the digits of all signals of one side: (number, undefined bits). The first signal has the
+    lowest digits"""
     return ("".join(part) for part in zip(*reversed(columns)))
 
 

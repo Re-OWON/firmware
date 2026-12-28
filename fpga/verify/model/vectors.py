@@ -1,15 +1,17 @@
-"""Port values of the recorder's parts, one line per clock, written while record_model.py runs (`fpga/verify/model/README.md`, "Port values of each clock").
+"""Port values of the recorder's parts, one line per clock, written while record_model.py runs
+(`fpga/verify/model/README.md`, "Port values of each clock").
 
     python3 selftest.py --vectors DIR [ROW ...]        one file per model that the rows make
 
-The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in fpga/hds307s/iface.py; names and
-widths are taken from there. The first line names them, `clock` first. A value is a hexadecimal number with all digits of
-its port. If some of its bits are undefined, a second number of the same length follows after a slash; its ones are the
-undefined bits: an input may have any value there, an output is not compared.
+The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in
+fpga/hds307s/iface.py; names and widths are taken from there. The first line names them, `clock`
+first. A value is a hexadecimal number with all digits of its port. If some of its bits are
+undefined, a second number of the same length follows after a slash; its ones are the undefined
+bits: an input may have any value there, an output is not compared.
 
-The model gets `run`, `stop_req` and `restart` one clock later than the design (section 4.2). A line shows the design's
-clock, so these three come from the model's next clock, and a line is written one clock late.
-"""
+The model gets `run`, `stop_req` and `restart` one clock later than the design (section 4.2). A line
+shows the design's clock, so these three come from the model's next clock, and a line is written one
+clock late. """
 from amaranth.hdl import Shape
 from amaranth.lib import data
 from hds307s.iface import READERS, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts, TakeKind
@@ -19,8 +21,8 @@ COMMANDS = ("run", "stop_req", "restart")
 
 
 def columns():
-    """{port name: shape}. `control`, `access`, `finish` and `ring` are other names of `writer`, `table`, `writer.finish`
-    and `writer.ring`"""
+    """{port name: shape}. `control`, `access`, `finish` and `ring` are other names of `writer`,
+    `table`, `writer.finish` and `writer.ring`"""
     ports = {}
     for signature, other_names in ((SlotManagerPorts, ()), (RecordWriterPorts, ("control",)), (SegmentTablePorts, ("access", "finish", "ring"))):
         for path, member, _ in signature.flatten(signature.create()):
@@ -30,8 +32,8 @@ def columns():
 
 
 def pack(shape, value):
-    """(number, mask of the undefined bits). A structure is a dict or a list; None = undefined. A value that does not fit is
-    an error: the port of the design is too narrow for the contract"""
+    """(number, mask of the undefined bits). A structure is a dict or a list; None = undefined. A
+    value that does not fit is an error: the port of the design is too narrow for the contract"""
     width = Shape.cast(shape).width
     if value is None:
         return 0, (1 << width) - 1
@@ -60,8 +62,9 @@ def mode(settings):
 
 
 class PortVectors:
-    """Writes one file. Recorder.step() calls clock() after the commands and before anything else of a clock: at this point
-    the model's variables are the values of the design's registers in this clock."""
+    """Writes one file. Recorder.step() calls clock() after the commands and before anything else of
+    a clock: at this point the model's variables are the values of the design's registers in this
+    clock."""
 
     def __init__(self, path):
         self.shapes = columns()

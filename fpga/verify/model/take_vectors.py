@@ -1,9 +1,11 @@
-"""Vectors of the host's take port for the firmware's host tests: record_model.py run through bus writes.
+"""Vectors of the host's take port for the firmware's host tests: record_model.py run through bus
+writes.
 
     PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt        (cwd = the tree root)
 
-mcu/fpga-model/src/take.rs replays the file, so one executable form of docs/47-record-contract.md judges the design and the
-register model that the firmware is tested on. The facade is added here: the APPLY rows wait for an apply event (regmap_v3).
+mcu/fpga-model/src/take.rs replays the file, so one executable form of docs/47-record-contract.md
+judges the design and the register model that the firmware is tested on. The facade is added here:
+the APPLY rows wait for an apply event (regmap_v3).
 
 One line per action, numbers decimal:
     case NAME                                       power-up
@@ -16,9 +18,8 @@ One line per action, numbers decimal:
     = READY EVENTS LENGTH START REF                 what the host reads then: take_ready, the event bits 1 and 3 since the last
                                                     line of this kind, the rows take_len, take_start, take_ref
     pop WORD...                                     FIFO reads; ? = a word with a byte outside the record, - = underrun
-FMT is the number of record_model.py. FIRST is the index of the record's oldest element; its ring position is FIRST modulo the
-ring, and lane L of element I holds the byte value(I, L).
-"""
+FMT is the number of record_model.py. FIRST is the index of the record's oldest element; its ring
+position is FIRST modulo the ring, and lane L of element I holds the byte value(I, L). """
 import os
 import random
 import sys
@@ -115,7 +116,8 @@ class Bus:
                 self.clock()
 
     def feed(self, count, trigger=True, lane=0):
-        """`count` elements of the front end, one per clock; `trigger`: an event as soon as the recorder is armed. Then a check."""
+        """`count` elements of the front end, one per clock; `trigger`: an event as soon as the
+        recorder is armed. Then a check."""
         rec = self.m.rec
         for _ in range(count):
             elem = Element(self.idx, self.fmt, [value(self.idx, i) for i in range(ELEM_BYTES[self.fmt])])
