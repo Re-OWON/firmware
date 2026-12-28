@@ -34,8 +34,8 @@ mod blocks {
     pub type BlockRcu = &'static pac::rcu::RegisterBlock;
 }
 
-/// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), SPI1 flash
-/// bus (PB12..PB15).
+/// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), light of
+/// the Run/Stop key (PB9, `RunLight`), SPI1 flash bus (PB12..PB15).
 pub type PortB = Port<blocks::BlockB>;
 /// GPIOC: keypad rows and columns, battery divider (PC5).
 pub type PortC = Port<blocks::BlockC>;
@@ -166,6 +166,47 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
     }
 }
 
+/// PB9: the two-colour light behind the Run/Stop key. A driven pin always shows one of the colours;
+/// only a floating pin is dark.
+const RUN_LIGHT: u8 = 9;
+/// The pin level of green, as seen on the unit; the other level is red.
+const GREEN_LEVEL: bool = false;
+
+/// The colours of the Run/Stop key's light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    Green,
+    Red,
+}
+
+/// The owner of PB9: built once per firmware, from then on the pin is driven.
+pub struct RunLight(());
+
+impl RunLight {
+    /// Port clock on, then the level before the pin becomes an output, so the first colour is
+    /// `first`.
+    #[inline]
+    pub fn take(port: &PortB, rcu: &pac::rcu::RegisterBlock, first: Light) -> Self {
+        rcu.apb2en.modify(|_, w| w.pben().set_bit());
+        let light = RunLight(());
+        light.set(port, first);
+        port.set_mode(RUN_LIGHT, PinMode::OutputPushPull2MHz);
+        light
+    }
+
+    #[inline]
+    pub fn set(&self, port: &PortB, light: Light) {
+        port.set_level(RUN_LIGHT, (light == Light::Green) == GREEN_LEVEL);
+    }
+
+    /// The driven level (output latch) and the 4-bit mode field of the pin, as the port has them.
+    pub fn pin(&self, port: &PortB) -> (bool, u8) {
+        let latch = port.regs.octl.read().bits() >> RUN_LIGHT & 1;
+        let mode = port.regs.ctl1.read().bits() >> ((RUN_LIGHT - 8) * 4) & 0xF;
+        (latch != 0, mode as u8)
+    }
+}
+
 /// RCU: the clock enables the loop switches at run time.
 pub struct Rcu {
     regs: blocks::BlockRcu,
@@ -187,5 +228,33 @@ impl Rcu {
     #[inline]
     pub fn enable_usart1(&self) {
         self.regs.apb1en.modify(|_, w| w.usart1en().set_bit());
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+mod tests {
+    use super::*;
+
+    /// A wrong level or mode shows as swapped colours or a dark light; a wrong field of CTL1 takes
+    /// the pins of the configuration flash with it.
+    #[test]
+    fn run_light_drives_pb9_low_for_green_and_high_for_red() {
+        const PB9: u32 = 1 << 9;
+        // CTL1 after a reset: every pin a floating input; PB9 becomes a 2 MHz push-pull output
+        const RESET_MODES: u32 = 0x4444_4444;
+        const LIT_MODES: u32 = 0x4444_4424;
+        for (light, high, low) in [(Light::Green, 0, PB9), (Light::Red, PB9, 0)] {
+            let regs: &'static RegisterBlock = crate::host::block();
+            let rcu: &'static pac::rcu::RegisterBlock = crate::host::block();
+            crate::host::set(&regs.ctl1, RESET_MODES);
+            RunLight::take(&PortB::new(regs), rcu, light);
+            // SAFETY: the registers' own cells in the RAM blocks above (the PAC has no read of
+            // the write-only BOP and BC).
+            let (bop, bc) =
+                unsafe { (regs.bop.as_ptr().read_volatile(), regs.bc.as_ptr().read_volatile()) };
+            assert_eq!((bop, bc), (high, low), "{light:?}");
+            assert_eq!(regs.ctl1.read().bits(), LIT_MODES);
+            assert!(rcu.apb2en.read().pben().bit_is_set());
+        }
     }
 }
