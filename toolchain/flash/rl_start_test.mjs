@@ -1,6 +1,7 @@
 // The test of rl_start.js and rl_start_node.mjs under node: the take of a loader image over the console of the app or of the bootloader's
 // rescue, on a fake console, a fake serial package and a virtual clock. Then damaged copies of rl_start.js, which the cases must notice.
-// Run by rl_start_test.py, which gives the argument: the path of a JSON file with images and what ramloader_header.py says of them.
+// Run by rl_start_test.py, which gives the argument: the path of a JSON file with images, what ramloader_header.py says of them, and release files.
+// It runs in a copy of the tool whose pin names the loader of the good release file; the bad one has a copy of its own.
 // Opens no port. Exit 0 all passed, 1 not.
 import assert from "node:assert/strict";
 import {mkdtempSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
@@ -239,10 +240,10 @@ function helloPayload() {
 
 // ---------------------------------------------------------------- the command
 // startCommand over a fake serial package that lists `ports` and must not open one.
-async function command(argv, ports) {
+async function command(argv, ports, run = startCommand) {
   const said = [], complained = [];
   const binding = {list: async () => ports, open: async () => { throw new Error("a port is opened"); }};
-  const code = await startCommand(argv, {binding, say: (text) => said.push(text), complain: (text) => complained.push(text)});
+  const code = await run(argv, {binding, say: (text) => said.push(text), complain: (text) => complained.push(text)});
   return {code, said: said.join("\n"), complained: complained.join("\n")};
 }
 
@@ -258,7 +259,7 @@ const COMMAND_CASES = {
     await refused("More than one console port of the app was found", row("/dev/a", "1235"), row("/dev/b", "1235"));
     await refused("More than one serial port of the rescue was found: connect one unit in rescue mode, or name the port with --console.",
       row("/dev/a", "1237"), row("/dev/b", "1237"));
-    const bad = await command(["start", files.bad, "--dry"], [row(APP_PATH, "1235")]);
+    const bad = await command(["start", files.bad, "--dry"], [row(APP_PATH, "1235")], files.startBad);
     assert.ok(bad.code === 1 && bad.said === "" && bad.complained.includes("not a loader image"));
   },
 
@@ -277,7 +278,7 @@ const COMMAND_CASES = {
     assert.equal((await command(["start", files.good, "--dry"], ports)).code, 0);
     const missing = await command(["start", files.missing, "--dry"], ports);
     assert.ok(missing.code === 1 && missing.complained.includes("cannot be read"), missing.complained);
-    const bad = await command(["start", files.bad], ports);
+    const bad = await command(["start", files.bad], ports, files.startBad);
     assert.ok(bad.code === 1 && bad.complained.includes("not a loader image"), bad.complained);
     for (const argv of [["start"], ["start", "a", "b"], ["--emu", "start", files.good], ["start", files.good, "--port", ""], ["start", files.good, "--console", ""],
       ["start", files.good, "--dry=1"], ["start", files.good, "--port"]]) {
@@ -336,8 +337,9 @@ async function failuresOf(cases, ...args) {
 
 async function main() {
   const dir = mkdtempSync(join(tmpdir(), "rl_start_test.")), file = (name) => join(dir, name);
-  const files = {good: file("loader.bin"), bad: file("bad.bin"), missing: file("nothing"), port: file("port"), link: file("link")};
-  writeFileSync(files.good, makeImage()); writeFileSync(files.bad, uncheckedImage()); writeFileSync(files.port, ""); symlinkSync(files.port, files.link);
+  const {good, bad, toolOfBad} = ORACLE.files, {startCommand: startBad} = await import(toolOfBad);
+  const files = {good, bad, startBad, missing: file("nothing"), port: file("port"), link: file("link")};
+  writeFileSync(files.port, ""); symlinkSync(files.port, files.link);
   const core = casesOf(RLStartFile), all = {...core, ...COMMAND_CASES, "rl_start.js loads as a plain script of a page": theFileLoadsAsAPlainScript};
   const failed = await failuresOf(all, files);
   for (const name of Object.keys(all)) console.log(failed.has(name) ? `FAIL ${name}\n${failed.get(name).stack}` : `ok   ${name}`);
