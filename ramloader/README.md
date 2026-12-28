@@ -61,9 +61,9 @@ read are both found, and one byte per read gives the same replies as one read.
 
 A false frame with a long length field would hold the bytes of the next frame until its own end. Two
 things end the wait:
-- the loader calls `Link::idle` when no byte has arrived for `IDLE_MS` (100 ms) while a frame is
-  incomplete: the first held byte is dropped and the rest searched again, which finds a real frame
-  held behind it;
+- the loader calls `Link::idle` after every `IDLE_MS` (100 ms) without a byte. Held bytes are then
+  an incomplete frame (a complete one is answered at once): the first held byte is dropped and the
+  rest searched again, which finds a real frame held behind it. With no byte held it does nothing;
 - the port was closed or reopened (`Link::reset`): the held bytes are forgotten.
 
 Host rules that follow: send every frame in one write or in writes less than 100 ms apart; if no reply
@@ -288,8 +288,8 @@ Binary (`src/main.rs`), the only code that touches the chip:
 | `mem.rs` | the memory functions |
 
 The loader's main loop: for every received byte `link.push(byte)` and `while let Some(reply) =
-link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); every 10 ms or
-so, if a frame is incomplete and no byte came for `IDLE_MS`, `link.idle(...)`; on a closed port
+link.serve(&mut chip, &mut handler) { send(reply) }` (`Link::receive` does it for a slice); after every
+`IDLE_MS` without a byte `link.idle(...)`, which changes nothing when no byte is held; on a closed port
 `link.reset()`.
 
 ## RAM map

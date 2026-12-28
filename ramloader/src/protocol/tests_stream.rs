@@ -167,6 +167,17 @@ fn the_head_of_a_frame_followed_at_once_by_the_next_one_is_resolved_by_the_idle_
 }
 
 #[test]
+fn an_idle_call_with_no_byte_held_changes_nothing() {
+    // The run loop calls `idle` after every silence, a partial frame or not.
+    let mut rig = Rig::after_hello();
+    let before = rig.snapshot();
+    rig.idle();
+    assert_eq!(rig.snapshot(), before);
+    rig.feed(&read_frame(1));
+    assert_eq!(rig.snapshot(), (before.0 + 1, before.1 + 1, Some(2)));
+}
+
+#[test]
 fn a_repeated_sequence_number_gets_the_same_reply_without_a_second_execution() {
     let mut rig = Rig::after_hello();
     rig.feed(&read_frame(1));
