@@ -1,24 +1,22 @@
-// The test of ramloader.html under node: the page's own script (taken out of the HTML, no copy) against the model of the loader
+// The test of ramloader.html under node: the page's own core (the files its script tags name) against the model of the loader
 // (ramloader_model_server.py) through a fake navigator.serial with real web streams, a virtual clock and a fake backup folder.
 // Run by ramloader_page_test.py, which gives the arguments: HTML path, oracle JSON path, path of ramloader_model_server.py. Opens no port.
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
+import RL from "./rl_page_state.js";
+import {makeHarness, unhex, hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, serverPath] = process.argv.slice(2);
 const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
-const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
-assert.equal(scripts.length, 2, "the page has two scripts: the core and the drawing (the test runs the core)");
-const RL = new Function(scripts[0][1] + "\nreturn RL;")();
-// The page's core with another pin line (null: none): the pages a user can have. RL itself holds the pin of the model's image.
-const PIN_LINE = /^const LOADER_PIN = .*;$/m;
-function coreWithPin(text) {
-  assert.ok(PIN_LINE.test(scripts[0][1]));
-  return new Function(scripts[0][1].replace(PIN_LINE, () => `const LOADER_PIN = ${text === null ? "null" : `'${text}'`};`) + "\nreturn RL;")();
-}
+const html = readFileSync(htmlPath, "utf8");
+// The page loads the core from these files, in this order, and holds the drawing and its pin line itself; the test runs the same files.
+const CORE_FILES = ["rl_wire.js", "rl_session.js", "rl_page_state.js"];
+assert.deepEqual([...html.matchAll(/<script(?: src="(.*?)")?>/g)].map((m) => m[1]), [...CORE_FILES, undefined]);
+const PAGE_PIN = /^const LOADER_PIN = '(.*)';$/m.exec(html)[1];       // the pin of the model's image (page_for_the_model)
+assert.match(html, /new RL\.Controller\(\{[^}]*\bpin: LOADER_PIN\b/, "the page gives its pin to the Controller");
 
 // the model of the loader, the virtual clock, the fake navigator.serial and the fake folder: ramloader_page_rig.mjs (shared with the shots)
-import {makeHarness, unhex, hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 const {model, ModelPort, VirtualClock, FakePort, FakeSerial, MemDir, Rig, settle, newUnit} = makeHarness({RL, ORACLE, serverPath});
 
 // ---------------------------------------------------------------- helpers
@@ -150,7 +148,7 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
 
 // ---- the Web Serial adapter over the fake navigator.serial (DONE 1)
 async function webPort(rig) {
-  const port = new RL.WebSerialPort(rig.serial, rig.clock);
+  const port = new RL.WebSerialPort(rig.serial, rig.clock, PAGE_PIN);
   await port.choose();
   await rig.run(port.open());
   return port;
@@ -727,7 +725,7 @@ const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort(
 const colourVars = (block) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
 
 test("colours: every text colour on every background it is drawn on has a contrast of at least 4.5:1, light and dark", () => {
-  const css = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(htmlPath, "utf8"))[1];
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
   const light = colourVars(/:root \{([^}]*)\}/.exec(css)[1]);
   const dark = colourVars(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)[1]);
   const names = Object.keys(light);
@@ -844,7 +842,7 @@ const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMExc
 function controllerOn(rig, options = {}) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
   const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
-    date: DATE, onChange: (s) => {
+    date: DATE, pin: PAGE_PIN, onChange: (s) => {
       const warning = RL.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
@@ -1416,19 +1414,19 @@ const ONE_PIECE = (() => {
 })();
 const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame[4]]);
 
-// A session of the core `core` over its own WebSerialPort on a fresh unit: what the page does with a scope.
-async function pinSession(core) {
-  const rig = await newUnit(), port = new core.WebSerialPort(rig.serial, rig.clock);
+// A session over a WebSerialPort with the pin line `pin` on a fresh unit: what the page does with a scope.
+async function pinSession(pin = PAGE_PIN) {
+  const rig = await newUnit(), port = new RL.WebSerialPort(rig.serial, rig.clock, pin);
   await port.choose();
   await rig.run(port.open());
-  const session = new core.Session(port.transport, port, () => {}, DATE);
+  const session = new RL.Session(port.transport, port, () => {}, DATE);
   await rig.run(session.connect());
   return {rig, session};
 }
 
-async function refusedRequests(core, {rig, session}, kinds, word) {
+async function refusedRequests({rig, session}, kinds, word) {
   for (const kind of kinds) {
-    await raises(core.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
+    await raises(RL.NotPinned, () => rig.run(session.ask(kind, ONE_PIECE[kind])), word, "nothing is written");
     const sent = kindsSent(rig);
     assert.ok(!sent.some((name) => RL.WRITE_KINDS.includes(name)), `${kind}: ${sent}`);
   }
@@ -1445,12 +1443,12 @@ test("pin: the same damaged lines as in the tool are refused, the right line nam
 
 test("pin: no writing request leaves the page without the right pin; each leaves with it", async () => {
   for (const [name, [text, word]] of Object.entries(REFUSED_PINS)) {
-    const core = coreWithPin(text), page = await pinSession(core);
-    await refusedRequests(core, page, RL.WRITE_KINDS, word);
+    const page = await pinSession(text);
+    await refusedRequests(page, RL.WRITE_KINDS, word);
     assert.equal(kindsSent(page.rig).includes("IMAGE"), !["no pin", "damaged pin"].includes(name), name);
   }
   for (const kind of RL.WRITE_KINDS) {
-    const {rig, session} = await pinSession(RL);
+    const {rig, session} = await pinSession();
     try { await rig.run(session.ask(kind, ONE_PIECE[kind])); } catch (err) {        // the loader answers: no CHECK, no bootloader before
       assert.ok(err instanceof RL.Refused && ["NotChecked", "WrongPhase"].includes(RL.REASONS[err.reason]), `${kind}: ${err.message}`);
     }
@@ -1460,25 +1458,25 @@ test("pin: no writing request leaves the page without the right pin; each leaves
 
 test("pin: the cases above see a removed check", async () => {
   for (const kind of RL.WRITE_KINDS) {
-    const core = coreWithPin(null), page = await pinSession(core);
+    const page = await pinSession(null);
     page.session.link.requirePinnedImage = async () => {};
-    await assert.rejects(refusedRequests(core, page, [kind], "No loader image is pinned"));
+    await assert.rejects(refusedRequests(page, [kind], "No loader image is pinned"));
     same(kindsSent(page.rig), ["HELLO", kind]);
   }
 });
 
 test("pin: a loader that does not name its image is read, not written", async () => {
-  const page = await pinSession(RL), {rig, session} = page;
+  const page = await pinSession(), {rig, session} = page;
   await model.call({op: "model", set: {no_image_kind: true}});
-  await refusedRequests(RL, page, RL.WRITE_KINDS, "does not name its image");
+  await refusedRequests(page, RL.WRITE_KINDS, "does not name its image");
   assert.equal((await rig.run(session.read("app", 0, 16))).length, 16);
   assert.equal(await rig.run(session.crc("app", 0, 16)), RL.crc32(unhex(await model.query("bytes", {area: "app", offset: 0, length: 16}))));
   assert.equal((await rig.run(session.status())).phase, 0);
 });
 
 test("pin: a page without a pin connects and backs up, and stops a write and the bootloader with one sentence", async () => {
-  const core = coreWithPin(null), rig = await newUnit();
-  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE});
+  const rig = await newUnit();
+  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE, pin: null});
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 82)));
