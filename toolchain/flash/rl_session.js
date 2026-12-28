@@ -441,26 +441,29 @@ function readManifest(bytes) {
 const isOfUnit = (manifest, hello) => manifest.chip_id === hex8(hello.chipId) && manifest.jedec_drive === toHex(hello.jedecDrive) &&
   manifest.jedec_fpga === toHex(hello.jedecFpga);
 
-/* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256), against `expected` (the
-   record of a backup taken in this session, when there is one), and the manifest against this unit; returns the CRC-32 of the
-   internal flash file, which is what the loader is shown as proof. */
-async function verifyBackup(files, hello, where, expected = null) {
+/* `files`: name -> bytes READ FROM THE DISK. Checks them against manifest.json (length, CRC-32, SHA-256) and against `expected` (the
+   record of a backup taken in this session, when there is one); needs no unit. Returns the manifest. */
+async function wholeBackup(files, where, expected = null) {
   const manifest = files["manifest.json"] ? readManifest(files["manifest.json"]) : null;
   if (manifest === null) throw new Failure(NO_BACKUP_FILES(where));
-  const crcs = {};
   for (const [name] of TOOL.BACKUP_FILES) {
     const data = files[name], want = manifest.files[name];
     if (!data || !want) throw new Failure(NO_BACKUP_FILES(where));
     const got = await describeFile(data);
     if (!sameFile(got, want)) throw new Failure(`The backup in ${where} is damaged: ${name} differs from its manifest. Take a new backup.`);
     if (expected && !sameFile(got, expected[name])) throw new Failure(`The saved file ${name} is not the one just read from the unit: save the backup again.`);
-    crcs[name] = crc32(data);
   }
+  return manifest;
+}
+
+/* A whole backup against this unit; returns the CRC-32 of its internal flash file, which is what the loader is shown as proof. */
+async function verifyBackup(files, hello, where, expected = null) {
+  const manifest = await wholeBackup(files, where, expected);
   if (!isOfUnit(manifest, hello)) throw new Failure(`The backup in ${where} is of another unit: its chip and flash ids differ from this one's.`);
   if (manifest.files["internal.bin"].length !== hello.row("internal").length) {
     throw new Failure(`The backup in ${where} has another internal flash size than the loader reports.`);
   }
-  return crcs["internal.bin"];
+  return crc32(files["internal.bin"]);
 }
 
 const BACKUP_NAMES = ["manifest.json", ...TOOL.BACKUP_FILES.map(([name]) => name)];
@@ -575,7 +578,7 @@ function checkAppFile(name, data, loadAddress, row) {
 
 return {
   INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, RAM, BACKUP_NAMES, requireInstall, updateFileAreas,
-  AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen,
+  AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, isoDate, Session, wholeBackup, verifyBackup, FolderStore, DownloadStore, readChosen,
   UPP, parseUpdateFile, isUpdateFile, sourceBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);

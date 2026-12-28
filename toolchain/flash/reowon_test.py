@@ -22,7 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ramloader as R  # noqa: E402
 import ramloader_model as M  # noqa: E402
+import ramloader_pin as P  # noqa: E402
 import ramloader_wire as W  # noqa: E402
+from ramloader_test import logged_order, make_upp  # noqa: E402
 
 NODE = shutil.which("node")
 TOOL = os.path.join(HERE, "reowon.mjs")
@@ -194,10 +196,95 @@ def test_no_writing_request_leaves_the_tool_and_the_loader_is_found_by_its_id():
 
 
 def test_a_wrong_command_line_opens_nothing():
-    for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--pin", "x", "status"], ["--port", "", "status"], ["toString"]):
+    for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--pin", "x", "status"], ["--port", "", "status"], ["toString"],
+                 ["install"], ["install", "--boot", "b"], ["install", "--app", "a"], ["update"], ["update", "--pin", "p", "--backup", "b"],
+                 ["update", "x", "--app", "a"], ["update", "--app", ""], ["backup", "a", "--unfreeze"]):
         run = node(TOOL, *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
     one_sentence(node(TOOL, "--port", "/nonexistent/port", "status"), "cannot be opened")
+
+
+def saved_files(tmp):
+    """area option -> path of one good file each, and the pin of the model's loader."""
+    data = {"boot": M.boot_blob(5000, 31), "app": M.app_blob(3000, 32), "fpga-a": M.fpga_blob(70000, 33), "fpga-b": M.fpga_blob(3000, 34),
+            "drive": M.blob(5000, 35), "pin": M.MODEL_PIN.encode()}
+    paths = {}
+    for name, content in data.items():
+        paths[name] = os.path.join(tmp, name + ".bin")
+        with open(paths[name], "wb") as f:
+            f.write(content)
+    return paths
+
+
+def options(paths, *names):
+    return [word for name in names for word in ("--" + name, paths[name])]
+
+
+def test_install_writes_the_bootloader_the_app_and_the_rest():
+    unit = M.Unit.small("original")
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
+        assert reowon(loader, "backup", paths["backup"]).returncode == 0
+        log = logged_order(loader)
+        run = reowon(loader, "install", *options(paths, "drive", "fpga-a", "app", "boot", "pin", "backup"))
+        assert run.returncode == 0 and run.stderr == "", run.stderr
+        assert log == [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("RESET", "")], log
+        assert [loader.model.executed[kind] for kind in ("PROOF", "COMMIT", "RESET")] == [1, 1, 1] and unit.layout() == "ours"
+        for name in ("boot", "app", "fpga-a", "drive"):
+            with open(paths[name], "rb") as f:
+                data = f.read()
+            assert unit.bytes_of(name.replace("-", "_"), 0, len(data)) == data, name
+        assert run.stdout.count("Wrote ") == 4 and run.stdout.endswith("the scope was restarted.\n") and "undefined" not in run.stdout, run.stdout
+        assert "do not switch the unit off" in run.stdout, run.stdout
+
+
+def test_update_with_an_update_file_and_the_switch_of_slot_b():
+    unit = M.Unit.small()
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        upp, app, fpga = make_upp(tmp)
+        paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b"), "upp": upp}
+        assert reowon(loader, "backup", paths["backup"]).returncode == 0
+        need = options(paths, "pin", "backup")
+        one_sentence(reowon(loader, "update", *need, *options(paths, "upp", "fpga-b")), "frozen fallback", "switch")
+        assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
+        run = reowon(loader, "update", "--unfreeze", *need, *options(paths, "upp", "fpga-b"))
+        assert run.returncode == 0 and run.stdout.endswith("the loader still runs.\n"), (run.stdout, run.stderr)
+        assert unit.bytes_of("app", 0, len(app)) == app and unit.bytes_of("fpga_a", 0, len(fpga.image)) == fpga.image and not loader.model.gone
+        # the app changed the internal flash: the backup is not a fresh one any more, and the loader takes it for no proof
+        writes = loader.model.executed["WRITE"]
+        one_sentence(reowon(loader, "update", *need, *options(paths, "drive")), "backup", "another state")
+        assert loader.model.executed["WRITE"] == writes
+
+
+def test_what_is_missing_is_told_before_the_port_is_opened():
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small("original")) as loader:
+        paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
+        assert reowon(loader, "backup", paths["backup"]).returncode == 0
+        os.makedirs(os.path.join(tmp, "empty"))
+        damaged = shutil.copytree(paths["backup"], os.path.join(tmp, "damaged"))
+        with open(os.path.join(damaged, "drive.bin"), "ab") as f:
+            f.write(b"x")
+        with open(os.path.join(tmp, "bad.pin"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        upp, _, _ = make_upp(tmp)
+        files, pin, backup = (options(paths, *names) for names in (("boot", "app"), ("pin",), ("backup",)))
+        asked = len(loader.kinds)
+        for args, *words in ((backup, "No loader image is pinned"), (backup + ["--pin", os.path.join(tmp, "bad.pin")], "pin", "damaged"),
+                             (backup + ["--pin", os.path.join(tmp, "gone")], "cannot be read"), (pin, "No backup given", "--backup DIR"),
+                             (pin + ["--backup", os.path.join(tmp, "empty")], "No finished backup"), (pin + ["--backup", damaged], "damaged: drive.bin"),
+                             (pin + backup + ["--drive", os.path.join(tmp, "gone")], "cannot be read"),
+                             (pin + backup + ["--upp", paths["drive"]], "is no update file"), (pin + backup + ["--upp", upp], "both given for the app")):
+            for command in ("install", "update"):
+                run = reowon(loader, command, *files, *args)
+                one_sentence(run, *words)
+                assert "page" not in run.stderr and "press" not in run.stderr.lower() and run.stdout == "", run.stderr
+        assert len(loader.kinds) == asked, loader.kinds[asked:]
+        # what only the scope can tell: a wrong loader, a first install that is not whole
+        with open(os.path.join(tmp, "other.pin"), "w", encoding="utf-8") as f:
+            f.write(P.pin_text("5e" * 32, M.MODEL_IMAGE._replace(header_crc=1)))
+        one_sentence(reowon(loader, "install", *files, *backup, "--pin", os.path.join(tmp, "other.pin")), "not the pinned one")
+        one_sentence(reowon(loader, "update", *options(paths, "app"), *pin, *backup), "original firmware", "missing now: the bootloader")
+        assert not set(loader.kinds) & set(W.WRITE_KINDS), set(loader.kinds)
 
 
 def main():
