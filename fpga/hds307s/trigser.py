@@ -73,6 +73,8 @@ class SerialTrigger(wiring.Component):
         super().__init__({
             # stage 3, comb
             "d_lvl": In(1), "d_start": In(1), "d_chg": In(1), "c_lvl": In(1), "single": In(1),
+            # registers: d_lvl, c_lvl of the clock before
+            "level": In(1), "clock_level": In(1),
             "serial": In(1),            # type 6 selected
             # high from the clock after a settings write to the restart beat (trigger.py)
             "cfg_chg": In(1),
@@ -112,17 +114,15 @@ class SerialTrigger(wiring.Component):
         abort = self.cfg_chg | ~self.serial | single_bad
 
         # ---- the line ----------------------------------------------------------------------------
-        level, clock_level = Signal(name="level"), Signal(name="clock_level")
         line_changed = Signal()              # the data line, or the engine was stopped
         open_edge = Signal()                 # ASYNC, SPI: an edge that can start a frame
         i2c_start = Signal()
-        clock_changes = self.c_lvl ^ clock_level
+        clock_changes = self.c_lvl ^ self.clock_level
         spi_edge = is_spi & clock_changes & (self.c_lvl ^ clock_falling)
         i2c_edge = is_i2c & clock_changes & self.c_lvl
-        m.d.sync += [level.eq(self.d_lvl), clock_level.eq(self.c_lvl),
-                     line_changed.eq(self.d_chg | abort),
+        m.d.sync += [line_changed.eq(self.d_chg | abort),
                      open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge)),
-                     i2c_start.eq(~abort & is_i2c & level & ~self.d_lvl & clock_level & self.c_lvl)]
+                     i2c_start.eq(~abort & is_i2c & self.level & ~self.d_lvl & self.clock_level & self.c_lvl)]
 
         # ---- idle count --------------------------------------------------------------------------
         idle_timer = Signal(width, init=-1)
@@ -175,12 +175,12 @@ class SerialTrigger(wiring.Component):
         run_level = Signal()
         run_length = Signal(3)
         stuff_bit = Signal()                 # the next sample is a stuff bit
-        equal = level == run_level
+        equal = self.level == run_level
         m.d.sync += stuff_bit.eq(is_can & (run_length == self.STUFF_RUN))
         with m.If(~running):
             m.d.sync += run_length.eq(0)
         with m.Elif(sample):
-            m.d.sync += [run_level.eq(level), run_length.eq(Mux(equal, run_length + 1, 1))]
+            m.d.sync += [run_level.eq(self.level), run_length.eq(Mux(equal, run_length + 1, 1))]
 
         # samples left after the next one; its decodes are current at the next sample, 2 clocks
         # after the last
@@ -204,10 +204,10 @@ class SerialTrigger(wiring.Component):
         # the samples before the last one; older frames sit above bit N - 2, where the mask is 0
         samples = Signal(self.FRAME_BITS - 1)
         with m.If(take):
-            m.d.sync += samples.eq(Cat(level, samples))
+            m.d.sync += samples.eq(Cat(self.level, samples))
         wrong = (samples ^ self.pattern[1:]) & self.mask[1:]
         mismatch = Signal(4)                 # one bit per 16 samples
         m.d.sync += [mismatch.eq(Cat(wrong[16 * k:16 * k + 16].any() for k in range(4))),
                      self.hit.eq(~abort & running & sample & ~stuff_bit & at_last & ~pause & ~mismatch.any()
-                                 & ~((level ^ first_bit) & first_care))]
+                                 & ~((self.level ^ first_bit) & first_care))]
         return m

@@ -173,9 +173,9 @@ class Trigger(wiring.Component):
         # writes, 2 clocks, loses nothing)
         consumed = Signal(name="timeout_consumed")
         event, lane, serial_in, is_timeout = self._qualifier(m, zones, settling, consumed)
-        other_high = self._other_level(m, clock_zone)
+        other_high, other_high_before = self._other_level(m, clock_zone)
         level_wrong = self._level_qualifier(m, other_high)
-        serial_hit = self._serial(m, serial_in, other_high, settling)
+        serial_hit = self._serial(m, serial_in, other_high, other_high_before, settling)
         merged, merged_lane = self._merge(m, event & ~level_wrong, lane, serial_hit, consumed)
         force = self._auto(m, merged, is_timeout)
         self._event(m, merged, merged_lane, force, consumed, restarts[-1], is_timeout)
@@ -350,14 +350,15 @@ class Trigger(wiring.Component):
         # restart beat, the last one here, begins its stay with that beat
         with m.If(settling):
             m.d.sync += [event.eq(0), timed.eq(0), idle_stay.eq(state == falling)]
-        return event, lane, {"d_lvl": state, "d_start": edges, "d_chg": changed}, is_timeout
+        return event, lane, {"d_lvl": state, "level": above, "d_start": edges, "d_chg": changed}, is_timeout
 
     def _other_level(self, m, clock_zone):
-        """the other channel's hysteresis state after the beat at stage 3 (its own thresholds): 1 = high"""
+        """the other channel's hysteresis state after the beat at stage 3 (its own thresholds) and its
+        register, the state after the beat before: 1 = high"""
         clock_level = Signal()
         clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
         m.d.sync += clock_level.eq(clock_now)
-        return clock_now
+        return clock_now, clock_level
 
     def _level_qualifier(self, m, other_high):
         """beside stage 3, valid with `event`: the edge type is qualified by the level of the other channel and that level
@@ -369,7 +370,7 @@ class Trigger(wiring.Component):
         m.d.sync += level_wrong.eq(wanted & (other_high == self.qualifier.low))
         return level_wrong
 
-    def _serial(self, m, serial_in, clock_now, settling):
+    def _serial(self, m, serial_in, clock_now, clock_level, settling):
         """the serial pattern engine beside stages 3 and 4: its hit is a register, valid with stage 4 of the same beat.
         No frame runs from the write to the restart beat"""
         st = self.settings
@@ -379,7 +380,7 @@ class Trigger(wiring.Component):
         bit_time = Signal(ser.PERIOD_BITS)           # a longer time counts as the longest one
         m.d.sync += bit_time.eq(Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest, st.trig_time[:ser.PERIOD_BITS]))
         m.d.comb += [getattr(ser, name).eq(value) for name, value in serial_in.items()]
-        m.d.comb += [ser.c_lvl.eq(clock_now), ser.single.eq(self.raw.beat.single),
+        m.d.comb += [ser.c_lvl.eq(clock_now), ser.clock_level.eq(clock_level), ser.single.eq(self.raw.beat.single),
                      ser.serial.eq(serial_type), ser.cfg_chg.eq(settling), ser.time.eq(bit_time),
                      ser.pattern.eq(st.ser_pattern), ser.mask.eq(st.ser_mask), ser.cfg.eq(st.ser_cfg)]
         return ser.hit
