@@ -27,14 +27,16 @@ import flashmap  # noqa: E402
 NODE = shutil.which("node")
 RAMLOADER = os.path.join(HERE, "..", "..", "ramloader")
 TARGET = "x86_64-unknown-linux-gnu"
-ANSWER_SECONDS = 20          # the program answers in milliseconds, so only a program that hangs reaches it
+# the program answers in milliseconds, so only a program that hangs reaches it
+ANSWER_SECONDS = 20
 
 RAM_END = 0x20010000
-MARKER_AT, MARKER = 0x40, b"REOWBOOT"                    # ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER
-RECORD_MAGIC = b"ReOW"                                   # ramloader/src/formats.rs APP_MAGIC
+# ramloader/src/formats.rs BOOT_MARKER_AT (from the flash base), BOOT_MARKER, APP_MAGIC
+MARKER_AT, MARKER, RECORD_MAGIC = 0x40, b"REOWBOOT", b"ReOW"
 RECORD_AT = flashmap.APP_BASE + flashmap.APP_MAX - flashmap.FLASH_BASE
 APP_AT, ORIGINAL_APP_AT = flashmap.APP_BASE - flashmap.FLASH_BASE, flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE
-# the page a first install puts its sign into (ramloader/src/engine/sign.rs SIGN_PAGE), from the flash base
+# the page a first install puts its sign into, from the flash base:
+# ramloader/src/engine/sign.rs SIGN_PAGE
 START_CODE_AT = ORIGINAL_APP_AT - flashmap.PAGE_BYTES
 CHIP_BYTES = {"internal.bin": flashmap.FLASH_END - flashmap.FLASH_BASE, "option.bin": 48, "drive.bin": 8 << 20, "fpga.bin": 2 << 20}
 # area: its chip file and where it begins in it (ramloader/src/layout.rs spec)
@@ -45,7 +47,8 @@ AREA_AT = {
 # What HELLO names instead of the real lengths, so that a backup is 1.7 MB instead of 10.5 MB. Only
 # the last area of a chip can be shorter: the tool wants the areas of one file without a hole.
 SHORT_AREAS = {"drive": 0x10000, "fpga_b": 0x20000}
-HELLO_HEAD = struct.Struct("<BHHI3s3sHB")                # ramloader/README.md "Commands", the reply of HELLO; the last field counts the rows
+# ramloader/README.md "Commands", the reply of HELLO; the last field counts the rows
+HELLO_HEAD = struct.Struct("<BHHI3s3sHB")
 HELLO_ROW = struct.Struct("<BBIII")                      # area, access, start, length, unit bytes
 
 
@@ -76,7 +79,8 @@ def running_image():
 @functools.cache
 def wire():
     """The numbers of rl_wire.js: its tables by their names there, and the names of the kinds and areas by code."""
-    script = "const w = require(process.argv[1]); console.log(JSON.stringify([w.WIRE, w.KINDS, w.WRITE_KINDS, w.AREAS, w.REASONS, Array.from(w.SYNC)]))"
+    script = "const w = require(process.argv[1]); " \
+        "console.log(JSON.stringify([w.WIRE, w.KINDS, w.WRITE_KINDS, w.AREAS, w.REASONS, Array.from(w.SYNC)]))"
     told = subprocess.run([NODE, "-e", script, os.path.join(HERE, "rl_wire.js")], stdout=subprocess.PIPE, check=True).stdout
     numbers, kinds, write_kinds, areas, reasons, sync = json.loads(told)
     return types.SimpleNamespace(**numbers, KINDS=kinds, WRITE_KINDS=write_kinds, AREAS=areas, SYNC=bytes(sync),
@@ -117,7 +121,7 @@ def with_payload(frame, payload):
     return changed + struct.pack("<I", zlib.crc32(changed))
 
 
-# ---------------------------------------------------------------- made-up contents of the form the loader asks for
+# ---------------------------------------------------------------- made-up contents of the chips
 def made_up_app(n, seed):
     """An app: its vectors are the end of the RAM and an address in the app."""
     return struct.pack("<II", RAM_END, flashmap.APP_BASE + 0x101) + random.Random(seed).randbytes(n - 8)
@@ -135,7 +139,8 @@ def forged_crc_tail(prefix, target):
     32 unit vectors make 32 columns, an XOR basis over them solves the 32 equations. A unit of the original layout needs flash whose
     first 0x8004 bytes have the CRC-32 of the original bootloader, and that bootloader's bytes are not in the repository."""
     base = zlib.crc32(prefix + bytes(4))
-    basis = []                              # (reduced column, the set of tail bits whose columns made it); insertion order
+    # (reduced column, the set of tail bits whose columns made it); insertion order
+    basis = []
     for bit in range(32):
         column, made = zlib.crc32(prefix + (1 << bit).to_bytes(4, "little")) ^ base, 1 << bit
         for pivot, how in basis:
@@ -154,7 +159,8 @@ def forged_crc_tail(prefix, target):
 def internal_flash(layout):
     """512 KB with a bootloader and an app that start: "ours", or "original" (its first 0x8004 bytes have the known CRC-32)."""
     flash = bytearray(random.Random(1).randbytes(CHIP_BYTES["internal.bin"]))
-    flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))            # random bytes are never a sign of ours
+    # random bytes are never a sign of ours
+    flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))
     flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] = bytes(len(RECORD_MAGIC))
     struct.pack_into("<II", flash, 0, RAM_END, flashmap.FLASH_BASE + 0x145)
     if layout == "ours":
@@ -389,7 +395,7 @@ class LoaderOnPty(PtyPort):
                 self.order.append(entry)
 
     def shorter_areas(self, frame):
-        """The HELLO reply with the lengths of SHORT_AREAS; the loader serves the rest of those areas as before."""
+        """The HELLO reply with the lengths of SHORT_AREAS; the loader still serves the rest of those areas."""
         payload = bytearray(payload_of(frame))
         protocol, version, _battery, chip_id, jedec_drive, jedec_fpga, _unfinished, rows = HELLO_HEAD.unpack_from(payload)
         self.areas = {}

@@ -24,7 +24,8 @@ sys.path.insert(0, HERE)
 import flashmap  # noqa: E402
 from loader_on_pty import (  # noqa: E402
     AREA_AT, CHIP_BYTES, NODE, SHORT_AREAS, START_CODE_AT, EngineUnit, LoaderOnPty, made_up_fpga, payload_of, running_image, wire, with_payload)
-from reowon_rig import LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy  # noqa: E402
+from reowon_rig import (  # noqa: E402
+    LOADER, changed_tool, loader_image, pin_of, pinned_tool, release, tool_copy)
 
 NODE_SECONDS = 60
 READ_ONLY_KINDS = {"HELLO", "STATUS", "IMAGE", "READ", "CRC"}
@@ -353,7 +354,8 @@ def updated(unit, *areas):
                 paths[area] = os.path.join(tmp, area + ".bin")
                 with open(paths[area], "wb") as f:
                     f.write(parts[area])
-        run = node("--input-type=module", "-e", UPDATE_JS, os.path.dirname(pinned_tool(loader.image)), loader.path, backup, *(area + "=" + paths[area] for area in areas))
+        run = node("--input-type=module", "-e", UPDATE_JS, os.path.dirname(pinned_tool(loader.image)), loader.path, backup,
+                   *(area + "=" + paths[area] for area in areas))
         assert run.returncode == 0, run.stderr
         return json.loads(run.stdout), loader.order
 
