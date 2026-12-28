@@ -289,7 +289,8 @@ def test_a_link_that_is_gone_gives_the_sentence_of_a_state_that_was_not_read():
 
 
 def silent_in_the_bootloader(back_after_s, tool):
-    """A restore whose loader answers nothing from a WRITE piece of the bootloader on, until `back_after_s` later (None: never again)."""
+    """A restore whose loader answers nothing from a WRITE piece of the bootloader on, until
+    `back_after_s` later (None: never again)."""
     with installed_unit() as (loader, paths, _unit):
         since = []
 
@@ -304,8 +305,9 @@ def silent_in_the_bootloader(back_after_s, tool):
         return run.stderr, NOT_READ % paths["original"]
 
 
-def test_a_loader_that_is_silent_in_the_bootloader_gets_the_time_of_its_longest_piece_then_the_last_way():
-    # One try per page in place of five: 10.3 s for the piece, 2 s and 3 s for the reconnect, then 13 s or more for the state.
+def test_a_loader_silent_in_the_bootloader_gets_its_longest_piece_then_the_last_way():
+    # One try per page in place of five: 10.3 s for the piece, 2 s and 3 s for the reconnect, then
+    # 13 s or more for the state.
     with changed_tool("rl_wire.js", "UNIT_TRIES: 5,", "UNIT_TRIES: 1,") as tool:
         told, not_read = silent_in_the_bootloader(None, tool)
         assert told.endswith(" " + not_read) and told.count(LAST_WAY) == 1, told

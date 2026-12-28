@@ -98,7 +98,8 @@ def reowon(loader, *args, tool=None):
 
 def stopped(loader, at, signal_number, *args, tool=None, lines=1):
     """What a run tells, on `lines` lines, that gets a signal in its request `at` (kind name, how
-    many of this kind): the loader has the request and keeps the reply back. The run ends with exit 1 and leaves no part of a request in the loader, which answers nothing after this."""
+    many of this kind): the loader has the request and keeps the reply back. The run ends with exit
+    1 and leaves no part of a request in the loader, which answers nothing after this."""
     def on_reply(kind, frame, count):
         if (kind, count) != at:
             return frame
