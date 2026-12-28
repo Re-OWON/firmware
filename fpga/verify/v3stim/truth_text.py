@@ -10,7 +10,7 @@ def span(v):
 
 
 def merge_phase(v):
-    """MERGE pair phase of one SINGLE lane (module doc): 0 = sample 0 is pair sample a, 1 = it is pair sample b.
+    """MERGE pair phase of one SINGLE lane (MERGE, truth.py merge_judge): 0 = sample 0 is pair sample a, 1 = it is pair sample b.
     The non-wrapping sample pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
     half = span(v) / 2
     d = [y - x for x, y in zip(v[0::2], v[1::2]) if abs(y - x) <= half]
@@ -80,7 +80,8 @@ def rewindow_offset(text):
 
 def scale_verdict(name, d, ref, mean_step, take_phases):
     """SCALE of one list (ok, detail): the mean step per sample of both lanes of take 0 / the `ref` steps (boot,
-    same time base) within 3 %; list `zip` (another time base, 10000 clocks a sample: steps of 46 codes, the
+    same time base) within 3 % (wrap steps excluded, so the lane gain cancels; a PEAK pair =
+    one interval's max and min); list `zip` (another time base, 10000 clocks a sample: steps of 46 codes, the
     clamp and the wrap bias the mean step by +6 %): every take fits the ramp model of its own list rows
     (take_phases: exact, a take at another rate fits no phase)"""
     if name == "zip":
@@ -97,7 +98,7 @@ def takes_differ(d, ring_of, rate_of, k=1):
     lane differs. Exempt by the stimulus: the ramp period (256 << sh clocks) writes a whole number
     of rings (list `single`: 524288 elements, ring 16384), so every take starts at the same ring
     position.
-    ring_of(ring_log2, fmt) / rate_of(list rows) = truth.ring_elements / truth.samples_per_clock"""
+    ring_of(ring_log2, fmt) / rate_of(list rows) = truth_rows.ring_elements / samples_per_clock"""
     w = list_regs(d["list"])
     t0, t1 = d["takes"][k - 1:k + 1]
     per_clock = Fraction(rate_of(w)).limit_denominator(1 << 20) / (2 if t0["fmt"] == "SINGLE" else 1)

@@ -1,13 +1,16 @@
 """Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no
-take, a directory without a pickle, the top_sha of the VERDICT line, and the register literals of truth.py against
-REG_ROWS. The helpers of truth_selftest.py are passed in (that module may run as __main__)."""
+take, a directory without a pickle, the top_sha of the VERDICT line, and the register literals of truth.py and its
+truth_*.py modules against REG_ROWS. The helpers of truth_selftest.py are passed in (that module may run as __main__)."""
 import ast
 import contextlib
+import glob
 import io
 import os
 
 import truth
 from truth_ramp import ramp_take
+from truth_rows import fe_code
+from truth_text import list_regs
 
 
 def none_take_cases(lst, write_pkl, new_dir, table):
@@ -50,16 +53,21 @@ def empty_dir_case(new_dir, table):
 
 
 def literal_cases(table):
-    """REG_ROWS names every register literal of truth.py: an index of the row dicts r / w / rows / now / applied, an argument
-    of .get() and the right side of `r == ...` (the gen_list loop), as the module comment promises"""
-    with open(truth.__file__) as fh:
-        tree = ast.parse(fh.read())
-    lits = {}
+    """REG_ROWS names every register literal of truth.py and its modules (every truth*.py but the self-test's
+    own): an index of the row dicts r / w / rows / now / applied, an argument of .get() and the right side of
+    `r == ...` (the gen_list loop), as the module comment promises"""
+    here = os.path.dirname(os.path.abspath(truth.__file__))
+    files = sorted(set(map(os.path.basename, glob.glob(os.path.join(here, "truth*.py"))))
+                   - {"truth_selftest.py", "truth_ramp.py", "truth_deep_cases.py", "truth_guard_cases.py"})
+    lits, nodes = {}, []
+    for name in files:
+        with open(os.path.join(here, name)) as fh:
+            nodes += [(name, node) for node in ast.walk(ast.parse(fh.read()))]
 
     def add(node):
         if isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0x10:
-            lits.setdefault(node.value, node.lineno)
-    for node in ast.walk(tree):
+            lits.setdefault(node.value, "%s:%d" % (name, node.lineno))
+    for name, node in nodes:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
             add(node.args[0])
         elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) \
@@ -67,10 +75,19 @@ def literal_cases(table):
             add(node.slice)
         elif isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "r":
             add(node.comparators[0])
-    missing = sorted((hex(a), line) for a, line in lits.items() if a not in truth.REG_ROWS)
+    missing = sorted((hex(a), place) for a, place in lits.items() if a not in truth.REG_ROWS)
     ok = not missing and len(lits) > 20
-    table.append(("REGMAP", "good every register literal of truth.py is a REG_ROWS key (%s)" % (missing or len(lits)), ok))
+    table.append(("REGMAP", "good every register literal of truth.py and its modules is a REG_ROWS key (%s)" % (missing or len(lits)), ok))
     return ok
+
+
+def regmap_cases(table):
+    """REG_ROWS literals against regmap_v3: the checked-in table matches; one renamed row is reported"""
+    ok = truth.regmap_check() == []
+    table.append(("REGMAP", "good checked-in table", ok))
+    bad = truth.regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
+    table.append(("REGMAP", "damaged renamed row", bad))
+    return ok and bad and literal_cases(table)
 
 
 def hand_code_cases(lst, table):
@@ -78,9 +95,9 @@ def hand_code_cases(lst, table):
     955 / 1024, over threshold 127, under threshold -127, clamp values +127 / -127, offset 0, rounded to the nearest, floor on
     a negative sum): ramp_take builds its takes from the same functions, so only fixed numbers can tell their fault"""
     text = lst("deep32")
-    w = truth.list_rows(text)
+    w = list_regs(text)
     by_hand = {"a": {-128: -119, -1: -1, 0: 0, 100: 94, 127: 119}, "b": {-128: -118, -1: -1, 0: 0, 100: 93, 127: 118}}
-    wrong = [(g, x, truth.fe_code(w, g, x), c) for g, cs in by_hand.items() for x, c in cs.items() if truth.fe_code(w, g, x) != c]
+    wrong = [(g, x, fe_code(w, g, x), c) for g, cs in by_hand.items() for x, c in cs.items() if fe_code(w, g, x) != c]
     r = truth.take_rows(text)
     rows = [(r[0][0x20], r[0][0x51], r[0][0x52], r[1][0x51], r[1][0x52]), len(r)]
     ok = not wrong and rows == [(0x18, 0x63, 0x258, 0, 0x800), 2]
