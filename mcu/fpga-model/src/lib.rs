@@ -1,10 +1,10 @@
 //! Host-only recording model of the FPGA register file (interface v3) for the host tests of the
 //! HDS307S app: one `regs::Bus` double instead of a hand-written one per test file; never a
-//! firmware dependency. `RegFile` checks every access against the row kind of the generated
-//! table (a wrong access panics: on the FPGA such a read returns 0 and such a write is lost), logs
-//! it, keeps the last value written to every row, and hands it to the test's `Behaviour` (the
-//! scenario's FPGA: status bits, FIFO words, records). `RegFile<B>` dereferences to its
-//! behaviour. See README.md.
+//! firmware dependency. `RegFile` checks every access against the row kind of the generated table
+//! (a wrong access panics: on the FPGA such a read returns 0 and such a write is lost), logs it,
+//! keeps the last value written to every row, and hands it to the test's `Behaviour` (the
+//! scenario's FPGA: status bits, FIFO words, records). `RegFile<B>` dereferences to its behaviour.
+//! See README.md.
 #![forbid(unsafe_code)]
 use regs::{Bus, Kind, ROW_KIND, takes_write};
 use std::ops::{Deref, DerefMut};

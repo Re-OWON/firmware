@@ -1,4 +1,4 @@
-//! Bit-true clock model of the trigger (`fpga/hds307s`, trigger module), register for register:
+//! Clock model of the trigger (`fpga/hds307s`, trigger module), register for register:
 //! the six stages (samples, zones, qualifier, wait, merge, event), the settle time of a settings
 //! write, the restart of the qualifier, the consumed timeout and the holdoff. A port of the RTL,
 //! not independent evidence for it; the test replays the vectors of the reference model in
@@ -17,7 +17,7 @@ pub const LATENCY: u32 = 6;
 /// start no time.
 pub const SETTLE: u32 = 2;
 
-/// What the two samples of a beat are (docs/32-frontend.md, section Contract).
+/// What the two samples of a beat are (docs/32-frontend.md, Contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BeatFormat {
     /// Both slots = the source lane.
@@ -98,9 +98,9 @@ pub struct TrigEvent {
     pub forced: bool,
 }
 
-/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising
-/// thr_lo + 4, falling thr_hi - 4; runt-neg). Window: the inside state sets at a sample in
-/// [thr_lo + 4, thr_hi - 4].
+/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising thr_lo
+/// + 4, falling thr_hi - 4; runt-neg). Window: the inside state sets at a sample in [thr_lo + 4,
+/// thr_hi - 4].
 pub const RUNT_DEPTH: i16 = 4;
 
 /// The inner threshold registers: `v` saturated to -128..127.
