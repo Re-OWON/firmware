@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Record writer: every output in every clock against the record model (docs/47; bench:
-# ../model/replay.py, tb_replay.v), the
-# port rules, damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when
-# the last line is `VERDICT record_writer PASS ...` (format: fpga/verify/README.md). Run from the
+# Record writer: every output in every clock against the record model (docs/47-record-contract.md;
+# bench: ../model/replay.py, tb_replay.v), the port rules, damages, quick synthesis. Damages that
+# must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line
+# is `VERDICT record_writer PASS ...` (format: fpga/verify/README.md). Run from the
 # directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/record_writer/verify.sh
 set -e
