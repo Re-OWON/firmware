@@ -75,19 +75,20 @@ test("start: a loader port that the browser never lists asks for a second Connec
 
 test("start: a file with a bad header and the file of another release are refused by their sentence, nothing is sent", async () => {
   const {rig, c, console, image} = await starterPage(STARTERS.app);
-  ok(await c.chooseRelease(releaseFile({loader: makeImage(332)})));
-  assert.equal(c.state.loaderFile.fault, "This loader file is not the one of this page: take the loader file of the same release.");
-  blockedWith(await rig.run(c.startLoader()), c.state.loaderFile.fault);
   let fault = null;
   try { RLStart.checked(uncheckedImage()); } catch (err) { fault = err.message; }
-  ok(await c.chooseRelease(releaseFile({loader: uncheckedImage()})));
-  assert.ok(fault && c.state.loaderFile.fault === fault);
-  assert.equal(RL.blockedBy(c.state, "startLoader"), fault);
+  const WRONG = "The loader in this file is not the one of this page: take the page and the file of the same release.";
+  for (const [loader, why] of [[makeImage(332), WRONG], [uncheckedImage(), fault]]) {
+    const refused = await c.chooseRelease(releaseFile({loader}));
+    assert.deepEqual([refused.ok, refused.text, c.state.error.text], [false, why, why]);
+    assert.deepEqual([c.state.release, c.state.files], [null, {}]);
+    blockedWith(await c.startLoader(), "Choose the release file first");
+  }
   same(console.fake.sent, []);
   ok(await c.chooseRelease(releaseFile({loader: image})));
   assert.equal(RL.allowedActions(c.state).startLoader, true);
   ok(c.removeRelease());
-  assert.equal(c.state.loaderFile, null);
+  assert.deepEqual([c.state.release, RL.allowedActions(c.state).startLoader], [null, false]);
 });
 
 test("start: an error answer of RAMLOADGO shows its sentence, the flash is untouched and the start can be tried again", async () => {
@@ -206,10 +207,10 @@ test("start original: a loader port the browser does not list asks for a second 
   assert.equal(c.state.link, "connected");
 });
 
-test("start original: a loader file that is not the page's keeps Start closed", async () => {
+test("start original: a release file whose loader is not the page's keeps Start closed", async () => {
   const {c} = await stockPage();
-  ok(await c.chooseRelease(releaseFile({loader: makeImage(332)})));
-  assert.equal(c.state.loaderFile.fault, RL.WRONG_LOADER_FILE);
-  blockedWith(await c.startLoader(), c.state.loaderFile.fault);
+  const refused = await c.chooseRelease(releaseFile({loader: makeImage(332)}));
+  assert.deepEqual([refused.ok, refused.text, c.state.release], [false, RL.WRONG_LOADER_FILE, null]);
+  blockedWith(await c.startLoader(), "Choose the release file first");
   assert.equal(c.state.link, "original");
 });

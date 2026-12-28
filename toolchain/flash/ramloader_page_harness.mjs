@@ -118,18 +118,23 @@ export function releaseBytes({loader = LOADER, boot = bootBlob(9000, 92), app = 
 }
 export const RELEASE = "REOWON.UPP";
 export const releaseFile = (parts) => fileOf(RELEASE, releaseBytes(parts));
-/* The release file is chosen and of its parts only `area` and those left before are still to write: the state behind an install that
-   stopped when the others were written. For the cases that look at the writing of one part. */
+/* The release file is chosen and of its app and its FPGA image only `area` and those left before are still to write: the state behind an
+   install that stopped when the others were written. For the cases that look at the writing of one part. */
 export async function choosePart(c, area, bytes) {
-  const left = {}, confirmed = c.state.bootConfirmed && area !== "boot";
-  for (const [name, source] of Object.entries(c.sources)) if (RL.RELEASE_AREAS.includes(name)) left[name] = RL.sourceBytes(source.name, source.blob, name).data;
+  const left = {};
+  for (const name of ["app", "fpga_a"]) if (c.state.files[name]) left[name] = RL.sourceBytes(RELEASE, c.sources[name].blob, name).data;
   left[area] = bytes;
   const result = await c.chooseRelease(releaseFile(left));
   if (!result.ok) return result;
   for (const name of RL.RELEASE_AREAS) if (!left[name]) c.dropFile(name);
-  c.set({files: {...c.state.files}, bootConfirmed: confirmed});
+  c.set({files: {...c.state.files}});
   c.judge();
   return result;
+}
+// The release file with these parts is chosen and the risk of its bootloader confirmed.
+export async function chooseToInstall(c, parts) {
+  ok(await c.chooseRelease(releaseFile(parts)));
+  ok(c.setBootConfirmed(true));
 }
 // `core`: the page's core, or a changed copy of it that a case must notice.
 export function controllerOn(rig, options = {}, core = RL) {
@@ -173,8 +178,7 @@ export const asked = async (rig) => ({executed: await unit.query("executed"), se
 export const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the unit or switch it off"];
 export async function bootPage(size, seed) {
   const page = await provenPage(), image = bootBlob(size, seed);
-  ok(await choosePart(page.c, "boot", image));
-  ok(page.c.setBootConfirmed(true));
+  await chooseToInstall(page.c, {boot: image});
   return {...page, image};
 }
 

@@ -172,14 +172,6 @@ class Session {
     }
   }
 
-  /* The page's recovery after a lost link, for an update of the bootloader `crc` of `length` bytes alone: HELLO is done; the same checks as
-     after the confirmation, then the end of the update. */
-  async recoverBoot(length, crc) {
-    await this.finishCommit(length, crc, this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
-    const missing = await this.restart();
-    if (missing !== null) throw new FirmwareMissing(missing);
-  }
-
   async reconnected(goOn) {
     try { await this.reconnect(goOn); return true; } catch (err) {
       if (err instanceof LinkLost || err instanceof SessionLost) return false;

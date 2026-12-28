@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  FirmwareMissing, NotRestarted, switchOffClause, unfinishedAreas} = session;
+  NotRestarted, switchOffClause, unfinishedAreas} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -136,6 +136,9 @@ const BUSY_TEXT = {
   chooseRelease: "reading the file", install: "installing", chooseOriginal: "reading the original backup", restore: "writing the original firmware",
 };
 
+// The actions that only read files of the PC: one that is refused asks the scope nothing.
+const READS_FILES = ["chooseFile", "chooseRelease", "chooseOriginal"];
+
 // A scope that runs another program than the loader: [step, text].
 function starterStep(s) {
   const runs = STARTER_RUNS[s.link];
@@ -260,7 +263,6 @@ function describeUnit(session) {
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
-const BOOT_THERE_ALONE = "Nothing was written, because the bootloader of this file is in the scope already.";
 // The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
 const NOT_RESTARTED = (area) => `The scope did not restart, because ${AREA_LABEL[area]} is not whole: ${switchOffClause(area)}. ` +
   `Next, choose the release file REOWON.UPP in step 1, take a new backup into another folder and press Install.`;
@@ -281,7 +283,7 @@ class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
-    // bootTry: the bootloader file of the running install; `found` = null, or {alone} when the unit had that bootloader already.
+    // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
     // The way back: the files of both backups ({files, where}).
     this.original = this.present = null;
@@ -308,6 +310,7 @@ class Controller {
   async finish(action, step) {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
+      if (READS_FILES.includes(action)) return this.failed(err);
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
@@ -351,7 +354,6 @@ class Controller {
     if (isBatteryLow(err)) patch.batteryLow = true;
     if (isLost(err)) Object.assign(patch, AFTER_LINK_LOST);
     if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
-    if (err instanceof FirmwareMissing) patch.unwritten = err.area === "app" ? "app" : "rest";
     const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
     if (this.session && this.session.proofCrc === null && this.state.backup === "proven") patch.backup = "none";     // a new session says HELLO with no proof
     Object.assign(this.state, patch, after);
@@ -392,7 +394,7 @@ class Controller {
       this.pendingBoot = this.bootTry;
       this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
     } else if (e.what === "commit-confirmed") this.bootConfirmedOnUnit();
-    else if (e.what === "boot-present") this.bootFoundOnUnit(e.alone);
+    else if (e.what === "boot-present") this.bootFoundOnUnit();
     else this.set({progress: {what: e.what, area: e.area, done: e.done, total: e.total}});
   }
 
@@ -404,19 +406,18 @@ class Controller {
     this.set({backup: "stale", written: [...this.state.written, {area: "boot", offset: 0, length, crc32: crc}]});
   }
 
-  // The unit had the bootloader of the file before the install: it is not written again. `alone`: no other file was chosen.
-  bootFoundOnUnit(alone) {
-    this.bootTry.found = {alone};
+  // The unit had the bootloader of the file before the install: it is not written again.
+  bootFoundOnUnit() {
+    this.bootTry.found = true;
     this.bootIsTheFiles(this.bootTry);
   }
 
-  // The bootloader of the unit is the file's: its warning ends and the files that are left are owed.
-  bootIsTheFiles({name, length, withApp}) {
+  // The bootloader of the unit is the file's: its warning ends and the app, which is in the same release file, is owed.
+  bootIsTheFiles({name, length}) {
     const file = this.state.files.boot;
     if (file && file.name === name && file.length === length) this.dropFile("boot");
     this.pendingBoot = null; this.afterBefore = false;
-    this.set({afterCommit: false, unit: describeUnit(this.session), files: {...this.state.files},
-      unwritten: withApp ? "app" : Object.keys(this.state.files).length ? "rest" : null});
+    this.set({afterCommit: false, unit: describeUnit(this.session), files: {...this.state.files}, unwritten: "app"});
   }
 
   // ---- the unit
@@ -486,21 +487,17 @@ class Controller {
 
   /* The link was lost after the bootloader was confirmed (or the CRC-32 of it did not equal the file's): the unit says what it holds, the
      warning stays until that is the file's. A loader that restarted says nothing is unfinished, so the CRC-32 of the bootloader decides.
-     The unit is restarted only when nothing is left to write: without its app it would not start. */
+     The unit is not restarted: its app is still to write, and without it it would not start. */
   async recoverBoot() {
-    const {length, crc, withApp} = this.pendingBoot;
-    if (withApp || Object.keys(this.state.files).some((area) => area !== "boot")) {
-      const deadline = this.port.now() + writeDeadlineS(length, this.session.hello.row("boot").unitBytes);
-      await this.session.finishCommit(length, crc, deadline, null);
-      if (this.state.restore.begun) await this.readFlash();
-      return this.judge();
-    }
-    return this.untilRestarted(() => this.session.recoverBoot(length, crc));
+    const {length, crc} = this.pendingBoot;
+    const deadline = this.port.now() + writeDeadlineS(length, this.session.hello.row("boot").unitBytes);
+    await this.session.finishCommit(length, crc, deadline, null);
+    if (this.state.restore.begun) await this.readFlash();
+    this.judge();
   }
 
   /* `step` ends with the restart of the unit: the link and the loader's backup proof end there. A unit that did not restart (BootWritten,
-     NotRestarted) has its own end sentence; one that refused to tell its state, that had the bootloader and was sent nothing else, or that
-     would start no app, keeps running the loader. */
+     NotRestarted) has its own end sentence; one that refused to tell its state or that would start no app keeps running the loader. */
   async untilRestarted(step) {
     let text = null, missing = null;
     try { missing = (await step() || {missing: null}).missing; } catch (err) {
@@ -513,7 +510,6 @@ class Controller {
       text = err.message;
     }
     const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing) : RESTARTED;
-    if (found && found.alone) return this.end(BOOT_THERE_ALONE);
     this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});
@@ -640,8 +636,7 @@ class Controller {
     return this.act("install", async () => {
       this.set({written: [], ended: null, batteryLow: false});
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
-      this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), withApp: plan.some((item) => item.area === "app"),
-        found: null} : null;
+      this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), found: false} : null;
       return this.untilRestarted(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)));
     });
   }
