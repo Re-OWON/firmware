@@ -246,15 +246,15 @@ def test_a_wrong_command_line_opens_nothing():
                  ["restore", "a", "--backup", "b", "--drive", "c"], ["restore", "a", "--backup", "b", "--pin", "p"],
                  ["update"], ["update", "f", "--backup", "b"], *([*install, "--" + gone, "x"] for gone in ("pin", "upp", "boot", "app", "fpga-a")),
                  ["start"], ["start", "a", "b"], ["start", "a", "--pin", "p"], ["status", "--dry"]):
-        run = node(pinned_tool(), *args)
+        run = node(pinned_tool(running_image()), *args)
         assert run.returncode == 2 and run.stderr.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
-    one_sentence(node(pinned_tool(), "--port", "/nonexistent/port", "status"), "cannot be opened")
-    one_sentence(node(pinned_tool(), "start", "/nonexistent/REOWON.UPP"), "cannot be read")
+    one_sentence(node(pinned_tool(running_image()), "--port", "/nonexistent/port", "status"), "cannot be opened")
+    one_sentence(node(pinned_tool(running_image()), "start", "/nonexistent/REOWON.UPP"), "cannot be read")
 
 
 def test_help_prints_the_usage_and_ends_well():
     for args in (["--help"], ["install", "--help"]):
-        run = node(pinned_tool(), *args)
+        run = node(pinned_tool(running_image()), *args)
         assert (run.returncode, run.stderr) == (0, "") and run.stdout.startswith("usage: reowon.mjs"), (args, run.returncode, run.stderr)
         for command in ("start FILE [--console PATH] [--dry]", "status ", "backup DIR",
                         "install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze]", "restore ORIGINAL_DIR --backup DIR"):

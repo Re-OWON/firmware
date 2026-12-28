@@ -317,12 +317,12 @@ def small_install(tmp, seed):
     return save(tmp, boot=made_up_bootloader(5000, seed), app=made_up_app(3000, seed + 1))
 
 
-def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE):
+def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE, app=made_up_app(3000, 21), loader=made_up(900, 23)):
     """An update file: its path, app and FPGA image."""
-    app, image = made_up_app(3000, 21), made_up_fpga(70000, 22)
+    image = made_up_fpga(70000, 22)
     path = os.path.join(tmp, name)
     with open(path, "wb") as f:
-        f.write(update_file.build(update_file.Package("0123456789abcdef" * 2 + "01234567", load_address, made_up(900, 23), made_up_bootloader(5000, 5),
+        f.write(update_file.build(update_file.Package("0123456789abcdef" * 2 + "01234567", load_address, loader, made_up_bootloader(5000, 5),
                                                       app, update_file.Fpga(image, 0x1234, 3))))
     return path, app, image
 
