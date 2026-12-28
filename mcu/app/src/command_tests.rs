@@ -3027,7 +3027,13 @@ fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
 
 /// One SCPI message the way the fw runs it: parsed, then its ops applied.
 fn scpi_applied(u: &mut Unit, msg: &[u8]) -> crate::scpi_link::Applied {
+    scpi_applied_on(u, dmm::Session::new(), msg)
+}
+
+/// `scpi_applied` with the SCPI copy `meter` of the meter session.
+fn scpi_applied_on(u: &mut Unit, meter: dmm::Session, msg: &[u8]) -> crate::scpi_link::Applied {
     let facts = u.sync();
+    u.i.dmm = meter;
     let mut out = Sink::new();
     let run = u
         .scpi
@@ -3051,4 +3057,25 @@ fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     assert!(scpi_applied(&mut u, b":Selfcorrec").selfcal, "scope mode: started");
     assert!(!scpi_applied(&mut u, b":Selfcorrec;:MODe DMM").selfcal);
     assert_eq!(u.app.mode(), Mode::Dmm);
+}
+
+/// `*RST` drops the meter keys the message queued before it, also when a `:MODe DMM` behind it
+/// keeps the meter link open (no leave, which would drop them): nothing is sent to the chip.
+#[test]
+fn a_reset_drops_the_meter_keys_of_its_message_when_the_meter_stays_on() {
+    let mut u = Unit::boot();
+    let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+    assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Enter));
+    for (msg, keys) in [
+        (&b":DMM:CONF RES;:MODe OSC;:MODe DMM"[..], true),
+        (&b":DMM:CONF RES;*RST;:MODe DMM"[..], false),
+    ] {
+        let mut session = dmm::Session::new();
+        session.set_link(dmm::Link::Running);
+        session.set_frames(1);
+        assert!(scpi_applied_on(&mut u, session.remote_copy(), msg).dmm);
+        session.remote_apply(u.i.dmm);
+        assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None), "the link stays");
+        assert_eq!(session.next_plan(false).is_some(), keys);
+    }
 }
