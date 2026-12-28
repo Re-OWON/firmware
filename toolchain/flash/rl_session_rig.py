@@ -76,7 +76,7 @@ const ops = {
   backup: (folder) => s.backup(new DiskFolder(folder)),
   prove: async (folder) => s.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), s.hello, folder)),
   plan: (files, unfreeze) => s.planUpdate(list(files), unfreeze).map((item) => item.area),
-  update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze), unfreeze),
+  update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze)),
   updateUnplanned: (files) => s.update(list(files).map(({area, blob}) => ({area, data: blob}))),
   uppAreas: (path) => S.updateFileAreas(path.split("/").at(-1), read(path)),
   boot: (path) => s.bootImage(read(path)),

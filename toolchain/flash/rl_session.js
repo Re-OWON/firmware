@@ -53,6 +53,9 @@ const switchOffClause = (area) => area === "boot" ? "do not switch the scope off
    that was there before. */
 const ENDS = Object.freeze({RESTARTED: "restarted", SWITCHED_OFF: "switched off"});
 const SWITCHED_OFF_TEXT = "The scope has switched itself off. Press the power key: the new FPGA image is loaded only at power-on.";
+/* The last sentence behind an install, or "": the image that runs goes on until the power is off, and the one of slot B shows RESTORE MODE.
+   `written`: the items that Session.update wrote. */
+const restoreModeHint = (written) => written.some(({area}) => area === "fpga_b") ? "If the screen still shows RESTORE MODE, switch the scope off and on." : "";
 
 /* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
    With every file written the unit starts by itself when it is switched on. `cause`: the refusal, or the lost link. */
@@ -297,7 +300,7 @@ class Session {
       if (!installed) requireInstall(this.layout(), null);
       throw new Failure(`The loader does not write ${label}: it is read only.`);
     }
-    if (access === ACCESS.UNITS_FLAG && !unfreeze) throw new Failure(`${label} is the frozen fallback: it is written only when its switch is on.`);
+    if (access === ACCESS.UNITS_FLAG && !unfreeze) throw new Failure(`${label} is the frozen fallback: a file of its own is written only when its switch is on.`);
     if (!data.length) throw new Failure(`The file for ${label} is empty.`);
     if (offset < 0 || offset + data.length > row.length) throw new Failure(`${data.length} bytes at offset ${offset} do not fit ${label} (${row.length} bytes).`);
     return unfreeze && area === "fpga_b" ? WIRE.UNFREEZE : 0;
@@ -355,18 +358,18 @@ class Session {
 
   // ---- first install and update
   /* Every file against the unit, before anything is sent. `files`: [{area, name, blob}], at most one per area; the answer is the plan of
-     `update`: [{area, data}]. With a bootloader among them the other files are judged by the rows the loader has after it. */
+     `update`: [{area, data, unfreeze}]; `unfreeze` is the switch for a file of its own for slot B, the image of a release file needs none. With a bootloader among them the other files are judged by the rows the loader has after it. */
   planUpdate(files, unfreeze = false) {
     requireInstall(this.layout(), files.map((file) => file.area));
     const installed = this.installed || files.some((file) => file.area === "boot");
     return files.map(({area, name, blob}) => {
-      const {data, loadAddress} = sourceBytes(name, blob, area);
+      const {data, loadAddress} = sourceBytes(name, blob, area), allowed = unfreeze || (area === "fpga_b" && isUpdateFile(blob));
       if (area === "boot") this.checkBootImage(data);
       else {
-        this.checkWritable(area, data, 0, unfreeze, installed);
+        this.checkWritable(area, data, 0, allowed, installed);
         if (area === "app") checkAppFile(name, data, loadAddress, this.hello.row("app"));
       }
-      return {area, data};
+      return {area, data, unfreeze: allowed};
     });
   }
 
@@ -374,7 +377,7 @@ class Session {
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
      is not when an install was stopped behind the bootloader. The unit is ended last (`endUpdate`). `onWritten(item)` hears each written area;
      the answer is {written: the list of them, end, missing: what `endUpdate` answered}. */
-  async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
+  async update(plan, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
     const present = !!boot && await this.resumable(() => this.holdsBoot(boot.data, fileCrc), "comparing the bootloader");
@@ -389,7 +392,7 @@ class Session {
           bootWritten = true;
           done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
           if (this.proofCrc === null) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
-        } else done.push(await this.writeArea(area, item.data, 0, unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
+        } else done.push(await this.writeArea(area, item.data, 0, item.unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
         throw new Failure(AFTER_BOOT_FAILED(err, area === "boot" ? "app" : area), {cause: err});
@@ -651,19 +654,27 @@ function releaseParts(name, blob) {
   try { return parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
 }
 
-/* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or its FPGA image, any other file is the image itself. */
+/* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or one of its two FPGA images, any other file is the image itself. */
 function sourceBytes(name, blob, area) {
   if (!isUpdateFile(blob)) return {data: blob, loadAddress: null};
   const parts = releaseParts(name, blob);
   if (area === "app") return {data: parts.app, loadAddress: parts.loadAddress};
   if (area === "fpga_a") return {data: parts.fpga.image, loadAddress: null};
-  throw new Failure(`${name}: only the app and the FPGA image of an update file are used here, nothing for ${AREA_LABEL[area]}.`);
+  if (area === "fpga_b") return {data: parts.restore, loadAddress: null};
+  throw new Failure(`${name}: only the app and the FPGA images of an update file are used here, nothing for ${AREA_LABEL[area]}.`);
+}
+
+// The bytes of a file that the user gives for `area` alone: the image itself. The image of a release file is written without this step.
+function singleFileBytes(name, blob, area) {
+  if (!isUpdateFile(blob)) return blob;
+  releaseParts(name, blob);
+  throw new Failure(`${name} is an update file (REOWON.UPP): a file of its own for ${AREA_LABEL[area]} must be the image itself.`);
 }
 
 // The areas a REOWON.UPP fills here; a Failure for a file that is none.
 function updateFileAreas(name, blob) {
   releaseParts(name, blob);
-  return ["app", "fpga_a"];
+  return ["app", "fpga_b", "fpga_a"];
 }
 
 /* The rules for a file for the app area `row`: linked for its start, and a raw file must begin like an app (a stack in the RAM, a start
@@ -682,10 +693,10 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
-  FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,
+  FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire);
 if (typeof module === "object") module.exports = RLSession;

@@ -70,10 +70,10 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
     const measure = (part) => ({length: part.length, crc: RL.crc32(part)});
     same([parsed.commit, parsed.loadAddress, parsed.fpga.imageId, parsed.fpga.mapRev], [c.commit, c.load_address, c.image_id, c.map_rev], c.name);
     same([parsed.loader, parsed.bootloader, parsed.app, parsed.fpga.image, parsed.restore].map(measure), c.parts, c.name);
-    // the area bytes the page takes out of the file: app -> app, FPGA image -> slot A, nothing for the others
-    const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app"), fpga = RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a");
-    same([measure(app.data), app.loadAddress, measure(fpga.data), fpga.loadAddress], [c.parts[2], c.load_address, c.parts[3], null], c.name);
-    for (const area of ["boot", "drive", "fpga_b"]) assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, area), RL.Failure, `${c.name} ${area}`);
+    // the area bytes the page takes out of the file: app -> app, FPGA image -> slot A, restore image -> slot B, nothing for the others
+    const app = RL.sourceBytes("REOWON.UPP", blobBytes, "app"), fpga = RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_a"), restore = RL.sourceBytes("REOWON.UPP", blobBytes, "fpga_b");
+    same([measure(app.data), app.loadAddress, measure(fpga.data), fpga.loadAddress, measure(restore.data)], [c.parts[2], c.load_address, c.parts[3], null, c.parts[4]], c.name);
+    for (const area of ["boot", "drive"]) assert.throws(() => RL.sourceBytes("REOWON.UPP", blobBytes, area), RL.Failure, `${c.name} ${area}`);
   }
   const plain_file = Uint8Array.of(1, 2, 3);
   same(RL.sourceBytes("x.bin", plain_file, "drive"), {data: plain_file, loadAddress: null});

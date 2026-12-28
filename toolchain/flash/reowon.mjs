@@ -18,9 +18,9 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
-               the first install and every update: the bootloader, the app and the image of FPGA slot A out of the release
-               file; a bootloader that the scope has already is not written again; at the end the scope switches
-               itself off: press the power key, the FPGA image is loaded only at power-on
+               the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
+               of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
+               the end the scope switches itself off: press the power key, the FPGA image is loaded only at power-on
   restore ORIGINAL_DIR --backup DIR
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
@@ -28,7 +28,7 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
---fpga-b FILE  an image for FPGA slot B, the frozen fallback; --unfreeze is its switch
+--fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
 --untested-display  install on a scope with a display kind that has not been tested on a real scope yet; without it
                install stops there before anything is written
 --dry          of install: check the files and the backup, tell the display kind, open no port
@@ -58,7 +58,10 @@ async function installInput(options, path) {
   await RLSession.wholeBackup(backup, options.backup);
   const files = [{area: "boot", name: path, blob: parts.bootloader}, ...RLSession.updateFileAreas(path, blob).map((area) => ({area, name: path, blob}))];
   for (const [name, area] of Object.entries(AREA_OPTIONS)) {
-    if (options[name] !== undefined) files.push({area, name: options[name], blob: await fileBytes(options[name])});
+    if (options[name] === undefined) continue;
+    const own = {area, name: options[name], blob: RLSession.singleFileBytes(options[name], await fileBytes(options[name]), area)};
+    const part = files.findIndex((file) => file.area === area);
+    if (part < 0) files.push(own); else files[part] = own;
   }
   requireTestedDisplay(RLSession.displayKind(backup["internal.bin"]), options["untested-display"]);
   return {pin, backup, files};
@@ -75,13 +78,14 @@ async function install(session, options, {backup, files}) {
   const plan = session.planUpdate(files, options.unfreeze);
   await session.link.requirePinnedImage();
   await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
-  const {end, missing} = await session.update(plan, options.unfreeze, (item) => console.log(
+  const {written, end, missing} = await session.update(plan, (item) => console.log(
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
   if (missing !== null) {
     throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
       `${RLSession.switchOffClause(missing)}. Take a new backup into another folder and run the same command again with it.`);
   }
-  return `Everything is written and checked. ${end === RLSession.ENDS.SWITCHED_OFF ? RLSession.SWITCHED_OFF_TEXT : "The scope was restarted."}`;
+  const ended = end === RLSession.ENDS.SWITCHED_OFF ? RLSession.SWITCHED_OFF_TEXT : "The scope was restarted.";
+  return [`Everything is written and checked. ${ended}`, RLSession.restoreModeHint(written)].filter(Boolean).join("\n");
 }
 
 /* What an install has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).

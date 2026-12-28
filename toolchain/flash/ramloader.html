@@ -241,9 +241,9 @@ const RLPage = (() => {
     const install = button("Install", "install", () => controller.install());
     Object.assign(ui, {unfreeze, confirm, displayConfirm, install});
     const slotBSwitch = el("label", {class: "check", style: "grid-column: 1 / -1; margin: 0"}, unfreeze,
-      el("span", {}, "Allow writing FPGA slot B. It is the frozen fallback copy: leave this off unless you know that you need it."));
+      el("span", {}, "Allow writing FPGA slot B. This file then takes the place of the restore image of the release file: leave this off unless you know that you need it."));
     return card("install", 3, "Install", el("div", {},
-      el("p", {}, "Install writes the bootloader, the app and FPGA slot A of the release file in one go and reads them back. A bootloader that the scope has already is not written again."),
+      el("p", {}, "Install writes the bootloader, the app and both FPGA slots of the release file in one go and reads them back. A bootloader that the scope has already is not written again."),
       el("p", {}, el("strong", {"data-id": "release"})),
       el("details", {"data-id": "single"}, el("summary", {}, "Single files"),
         el("ul", {class: "files"}, areaRow("drive"), areaRow("fpga_b", AREA_NAME("fpga_b"), [slotBSwitch]))),
@@ -350,7 +350,7 @@ const RLPage = (() => {
   function drawFiles(s) {
     const card = ui.cards.install, allowed = RL.allowedActions(s);
     for (const [key, {input, chosen, name, size}] of Object.entries(ui.rows)) {
-      const file = key === "release" ? s.release : s.files[key];
+      const file = key === "release" ? s.release : RL.isSingle(s, key) ? s.files[key] : null;
       show(chosen, !!file); show(input, !file);
       input.disabled = !!s.busy;
       if (!file) continue;

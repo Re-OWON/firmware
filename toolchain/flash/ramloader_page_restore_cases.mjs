@@ -8,7 +8,7 @@ import RL from "./rl_page_state.js";
 import RLRestore from "./rl_restore.js";
 import RLStart from "./rl_start.js";
 import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
+import {SLOT_A, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
   bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
@@ -103,7 +103,9 @@ async function firstInstall(core) {
   await chooseToInstall(c);
   ok(await rig.run(c.install()));
   assert.equal(c.state.link, "none");
-  return {rig, c, start, original, installed: chips()};
+  const installed = chips();
+  installed["fpga.bin"].copy(start["fpga.bin"], SLOT_A, SLOT_A);         // the way back leaves slot B and its jump record as the install wrote them
+  return {rig, c, start, original, installed};
 }
 
 // One first install for the cases that begin behind it: {start, original, installed}, the chip files before and after it.

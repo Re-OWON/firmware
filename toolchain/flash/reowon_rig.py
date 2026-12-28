@@ -79,4 +79,4 @@ def release(directory, name="REOWON.UPP", loader=LOADER):
     path, _app, _fpga = make_upp(directory, name, app=made_up_app(9000, 32), loader=loader)
     with open(path, "rb") as f:
         parts = update_file.parse(f.read())
-    return path, {"boot": parts.bootloader, "app": parts.app, "fpga_a": parts.fpga.image}
+    return path, {"boot": parts.bootloader, "app": parts.app, "fpga_b": parts.restore, "fpga_a": parts.fpga.image}

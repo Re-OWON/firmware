@@ -203,10 +203,11 @@ def test_update_order_on_a_unit_of_ours():
         with Core() as core:                                               # no bootloader: a restart all the same
             core.proven()
             log = core.port.order
-            assert core.uppAreas(upp) == ["app", "fpga_a"]
-            assert len(core.update({"fpga_a": upp, "app": upp}, False)["written"]) == 2
-            assert log == INSTALL_LOG[1:3] + INSTALL_LOG[-1:] and core.unit.end == "off", log
+            assert core.uppAreas(upp) == ["app", "fpga_b", "fpga_a"]
+            assert len(core.update({"fpga_a": upp, "app": upp, "fpga_b": upp}, False)["written"]) == 3      # slot B without its switch
+            assert log == [INSTALL_LOG[1], ("WRITE", "fpga_b"), INSTALL_LOG[2], INSTALL_LOG[-1]] and core.unit.end == "off", log
             assert core.unit.bytes_of("app", 0, len(app)) == app and core.unit.bytes_of("fpga_a", 0, len(fpga)) == fpga
+            assert core.unit.bytes_of("fpga_b", 0, 30000) == made_up_fpga(30000, 24)
 
 
 def test_every_file_is_judged_before_the_first_write():

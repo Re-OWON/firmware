@@ -135,11 +135,12 @@ exit code 1. To install all the same, add `--untested-display`:
 The way back to the original firmware never asks about the display.
 
 **Do not switch the scope off and do not unplug the charger.** The scope does not show the progress; the PC does. The bootloader is
-written first, then the app, then the FPGA image. A bootloader that the scope has already is not written again. The factory
-calibration is never written.
+written first, then the app, then the restore image into FPGA slot B, then the FPGA image into slot A. A bootloader that the scope
+has already is not written again. The factory calibration is never written.
 
 At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
 restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
+If the screen still shows RESTORE MODE, switch the scope off and on.
 After the first install the note `Settings format changed - factory settings` is normal once.
 
 The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then
@@ -147,13 +148,13 @@ says so, and says what to do next. Follow that text.
 
 ### Single files, for special cases
 
-You do not need these for an install or an update. The drive and FPGA slot B are not part of the release file and are written only
-from files of their own.
+You do not need these for an install or an update. The drive is not part of the release file and is written only from a file of its
+own. FPGA slot B gets the restore image of the release file; a file of its own for slot B takes the place of that image.
 
 - Page: card 3, "Single files", the rows "Drive" and "FPGA slot B". Slot B also needs the tick at "Allow writing FPGA slot B".
 - Tool: add `--drive FILE`, or `--fpga-b FILE --unfreeze`, to the install command.
 
-An image for the drive replaces all files on it. Slot B is the frozen fallback copy: leave it alone unless you know that you need it.
+An image for the drive replaces all files on it. Slot B is the frozen fallback copy: give no file for it unless you know that you need it.
 
 To copy your own files, use the drive that the running firmware shows on the PC. A release file that you copy to that drive is not
 installed.
@@ -228,7 +229,7 @@ This part is tested on a PC only.
 4. Here the scope does not restart by itself. When the page or the tool says that the original firmware is written, switch the scope
    off and on: the original bootloader starts the original firmware.
 
-Slot B of the FPGA chip is not changed. The factory calibration was never written, so it is still in place.
+The way back does not change slot B of the FPGA chip: the restore image of the install stays in it. The factory calibration was never written, so it is still in place.
 
 ## When something is cut
 
@@ -250,7 +251,8 @@ What the scope does until then:
 |---|---|---|
 | backup, or any check before a write | as before | start again |
 | app | dark screen, the bootloader's port 5345:1237 | start the loader over this port, install again |
-| FPGA image, slot A | no FPGA image in slot A: the screen may stay dark | see below |
+| restore image, slot B | the new app with the FPGA image from before the install | start the loader, install again |
+| FPGA image, slot A | no FPGA image in slot A: the screen shows RESTORE MODE or stays dark | see below |
 | bootloader | the old bootloader, the firmware directly, or the new bootloader | install again; two short moments need an SWD probe, see below |
 | drive | files on the drive may be damaged | write the drive again, or format it from the PC |
 | way back, FPGA image | as "FPGA image, slot A" | see below, then all three parts again |
@@ -263,8 +265,8 @@ at all. It needs the opened case and a debug probe.
 
 **A cut in the FPGA image.** The loader needs no FPGA image, so it can write the image again. Hold the System key at power-on to get
 the bootloader's port. Not proven: an FPGA without an image may disturb the connection to its own memory chip, and the loader
-then refuses to write. Holding the Save key at power-on is meant to load the copy in slot B, if one was written (not tried
-with the Re:OWON bootloader). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
+then refuses to write and says what to do. Slot B is written before slot A, so the FPGA is meant to load the restore image from it by
+itself (not tried on a scope yet). If nothing of this helps, a flash clip on the FPGA's memory chip or the FPGA's JTAG is needed.
 
 ## What you give up
 
