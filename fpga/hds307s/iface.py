@@ -270,8 +270,8 @@ RecordCapturePorts = wiring.Signature({
 # ---- settings, commands, write streams (source = facade) --------------------------------------
 # Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a
 # write must be finished (or able to take the next one) this many clocks later. The firmware's
-# writes take 16 HCLK = 133 ns = 16 clocks, the fastest write the console can select 12 HCLK = 100
-# ns = 12 clocks (docs/41-facade.md, "Bus timing"; asserted by fpga/verify/facade).
+# writes take 16 HCLK = 133 ns = 16 clocks, the fastest write of the facade bench (data setup 6 HCLK)
+# 12 HCLK = 100 ns = 12 clocks (docs/41-facade.md, "Bus timing"; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
 # Clocks from the pad register to the corrected sample of the front end (FrontEnd.sample_path). The
 # rows of that path (offset, clamp, gain, GND) apply at their write and are not in the settle count
