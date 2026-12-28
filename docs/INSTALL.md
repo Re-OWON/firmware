@@ -7,7 +7,8 @@ It always goes in the same three steps:
 
 1. **Start the loader.** The loader is a small program that the PC sends into the scope's memory. It is not installed.
 2. **Take a backup.** The loader reads all memories of the scope, and the PC stores them as files.
-3. **Install.** The loader writes the release file into the scope. Then the scope restarts with the new firmware.
+3. **Install.** The loader writes the release file into the scope. Then the scope switches itself off;
+   press the power key to start the new firmware.
 
 You can do this with one of two programs. Both do the same:
 
@@ -122,11 +123,12 @@ Tool, with the backup of step 2 as `DIR`:
 written first, then the app, then the FPGA image. A bootloader that the scope has already is not written again. The factory
 calibration is never written.
 
-At the end the scope restarts by itself and the new firmware starts. You need not switch it off. After the first install the note
-`Settings format changed - factory settings` is normal once.
+At the end the scope switches itself off. Press the power key: the new firmware starts. The FPGA loads its image only at power-on, a
+restart of the main chip does not load it. After an install of single files without FPGA slot A the scope restarts by itself instead.
+After the first install the note `Settings format changed - factory settings` is normal once.
 
-The scope is not restarted when the app or the bootloader in it is not whole. The page or the tool then says so, and says what to do
-next. Follow that text.
+The scope is neither switched off nor restarted when the app or the bootloader in it is not whole. The page or the tool then
+says so, and says what to do next. Follow that text.
 
 ### Single files, for special cases
 

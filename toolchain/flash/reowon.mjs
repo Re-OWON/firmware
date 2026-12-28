@@ -19,7 +19,8 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
   backup DIR   every memory of the scope as files in DIR, manifest.json last
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze]
                the first install and every update: the bootloader, the app and the image of FPGA slot A out of the release
-               file; a bootloader that the scope has already is not written again; the scope is restarted at the end
+               file; a bootloader that the scope has already is not written again; at the end the scope switches
+               itself off: press the power key, the FPGA image is loaded only at power-on
   restore ORIGINAL_DIR --backup DIR
                back to the original firmware: the bootloader, the app and FPGA slot A out of ORIGINAL_DIR, the backup
                taken before the first install of this scope; switch the scope off and on after it
@@ -63,13 +64,13 @@ async function install(session, options, {backup, files}) {
   const plan = session.planUpdate(files, options.unfreeze);
   await session.link.requirePinnedImage();
   await session.prove(await RLSession.verifyBackup(backup, session.hello, options.backup));
-  const {missing} = await session.update(plan, options.unfreeze, (item) => console.log(
+  const {end, missing} = await session.update(plan, options.unfreeze, (item) => console.log(
     `Wrote ${item.length} bytes to ${RLSession.AREA_LABEL[item.area]}; the loader confirmed the CRC-32 ${RLWire.hex8(item.crc32)}.`));
   if (missing !== null) {
     throw new RLWire.Failure(`All files are written, but the scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ` +
       `${RLSession.switchOffClause(missing)}. Take a new backup into another folder and run the same command again with it.`);
   }
-  return "All files are written; the scope was restarted.";
+  return `Everything is written and checked. ${end === RLSession.ENDS.SWITCHED_OFF ? RLSession.SWITCHED_OFF_TEXT : "The scope was restarted."}`;
 }
 
 /* What an install has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).
