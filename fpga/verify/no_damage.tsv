@@ -35,54 +35,7 @@ fectl	main	none inv	OPEN: no damage written, nothing shows yet that this check c
 fectl	main	none mux	OPEN: no damage written, nothing shows yet that this check can fail
 fectl	main	ofs1 duty	OPEN: no damage written, nothing shows yet that this check can fail
 fectl	main	ofs1 duty 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	1024-point pattern at phase_inc 2^30 = one point per DAC clock (3000 clocks)	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	DAC clock follows the applied gen_on, not the row	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	DAC clock off before the first gen_on	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	DAC clock on while gen_on 1	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	apply with the restart bit: the phase restarts once (two clocks at point 0)	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	apply without the restart bit: the phase runs on	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	band word duty	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	burst idle: code = table point 0 (n13(8))	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	cmd_gen_restart restarts the upload: table 0x2468	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	full-scale steps: points 0 and 16383 in turn, smooth and with a jump, exact at every fraction	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_data after a complete table writes from point 0 (wrap)	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_off pin while gen_output 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_off pin while gen_output 1	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_on 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_on 0: DAC clock off	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	gen_on 0: clocks with the mid code before the DAC clock stops	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	jumps: clean step at position 7, other segments interpolate exactly	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	manual: N = 65535 at 4 samples/cycle exact (262140 samples), then point 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	manual: count 0 = no burst on a command	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	manual: first command = one burst of 3 cycles, then idle 3000 clocks	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	manual: no burst without a command (period 400 ignored)	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	manual: second command = one burst of 3 cycles, then idle 3000 clocks	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	no restart bit: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 0 after noise: manual burst of 3 cycles exact, then point 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 0: 2000 clocks all exactly 8192	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 7 at full scale: not every clock on the rail	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 7 at full scale: saturates at 16383 (no wrap), reaches the rail	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 7 at zero: saturates at 0 (no wrap), reaches the rail	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	noise level 7: successive codes differ in most clocks (>= 1500 of 2000)	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	output gate closed (mid code) after 1023 points	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	output gate open (table) after point 1023	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	output gate still open (table) after a cmd_gen_restart	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	power-up: no upload yet -> mid code 0x2000	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	power-up: the DAC clock never runs on another code	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp + burst: 5 bursts (period 3000), idle between them, the ramp goes on	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp off: slope table loaded, step and gain stay	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp wrap: every clock exact, the phase runs on	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp wrap: step = gen_phase, gain = gen_gain	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp: 128 segments, 13 clocks per tick: every clock exact	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp: an apply with the ramp bit 0 stops it at the applied values	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp: every clock plays the old or the new step and gain	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	ramp: step and gain change together, no third pair of values, across the hi word	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	switch-off with a new gain and offset: from the old wave straight to the mid code	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	switch-on with a new gain and offset: no code of the old ones	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	switch-on with a restart and a new phase step: the wave starts at point 0	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	table 0x2468 x gain 0x8000 = 0x2234	OPEN: no damage written, nothing shows yet that this check can fail
-gen	main,quick	table const 0x1234 x 0xFFFF (centred gain; stock gives 0x1233)	OPEN: no damage written, nothing shows yet that this check can fail
+gen	main,quick	ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM	counts the tables in the input file of the bench (mcu/testdata/gen_ramp.txt); no part of the design acts on it, a missing or cut file fails it
 frontend	main,short	H checked	counts the stimulus of the bench: it guards that the rows above it ran
 frontend	main,short	H k change	OPEN: no damage written, nothing shows yet that this check can fail
 frontend	main,short	H packed hi-res elements checked	counts the stimulus of the bench: it guards that the rows above it ran
