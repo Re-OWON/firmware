@@ -117,13 +117,14 @@ export async function webProven(rig, progress = () => {}) {
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
 export const RELEASE_PIN = releasePin(PAGE_PIN);
-/* The release file is chosen and of its app and its FPGA image only `area` and those left before are still to write: the state behind an
+/* The release file is chosen and of its app and its FPGA images only `area` and those left before are still to write: the state behind an
    install that stopped when the others were written. For the cases that look at the writing of one part. */
 export async function choosePart(c, area, bytes) {
   const left = {};
-  for (const name of ["app", "fpga_a"]) if (c.state.files[name]) left[name] = RL.sourceBytes(RELEASE, c.sources[name].blob, name).data;
+  for (const name of ["app", "fpga_b", "fpga_a"]) if (c.state.files[name]) left[name] = RL.sourceBytes(RELEASE, c.sources[name].blob, name).data;
   left[area] = bytes;
-  const result = await c.chooseRelease(releaseFile(left));
+  const {fpga_b: restore, ...parts} = left;
+  const result = await c.chooseRelease(releaseFile(restore ? {...parts, restore} : parts));
   if (!result.ok) return result;
   for (const name of RL.RELEASE_AREAS) if (!left[name]) c.dropFile(name);
   c.set({files: {...c.state.files}});
@@ -186,6 +187,7 @@ export const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame
 // ---- sentences that more than one file of cases compares
 export const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 export const SWITCHED_OFF = "The scope has switched itself off. Press the power key: the new FPGA image is loaded only at power-on.";
+export const RESTORE_HINT = "If the screen still shows RESTORE MODE, switch the scope off and on.";
 export const NO_FIRMWARE = "The scope has the Re:OWON bootloader but no complete firmware: the scope may be switched off (it then starts the Re:OWON bootloader, " +
   "which finds no app and waits in rescue mode).";
 export const REST_LEFT = "Take a new backup into another folder, then press Install: the rest is written.";

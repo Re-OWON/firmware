@@ -1,28 +1,29 @@
-"""The container of the release file REOWON.UPP, version 2, and the definition of its layout: one file
-with the loader, the bootloader, the app image and the FPGA image. `build` writes it, `parse` reads it
+"""The container of the release file REOWON.UPP, version 3, and the definition of its layout: one file
+with the loader, the bootloader, the app image, the FPGA image and the restore image. `build` writes it, `parse` reads it
 back. The other reader is parseUpdateFile of toolchain/flash/rl_session.js; the page test compares the
 two. A library: it opens no file. Layout (little endian; an empty part is refused):
    0  magic "REOWONUP"           8  version u32              12  commit, 20 bytes
-  32  length u32, CRC-32 u32 of loader, bootloader, app and FPGA image (four pairs)
-  64  load address of the app   68  FPGA image id u16        70  register map revision u16
-  72  CRC-32 of bytes 0 to 71   76  the four parts in the order of their pairs"""
+  32  length u32, CRC-32 u32 of loader, bootloader, app, FPGA image and restore image (five pairs)
+  72  load address of the app   76  FPGA image id u16        78  register map revision u16
+  80  CRC-32 of bytes 0 to 79   84  the five parts in the order of their pairs
+The restore image is what FPGA slot B holds: the FPGA loads it when slot A is not whole."""
 import re
 import struct
 import zlib
 from collections import namedtuple
 
-MAGIC, VERSION = b"REOWONUP", 2
-FIELDS = struct.Struct("<8sI20s8IIHH")      # every header field before the header's own CRC-32
+MAGIC, VERSION = b"REOWONUP", 3
+FIELDS = struct.Struct("<8sI20s10IIHH")      # every header field before the header's own CRC-32
 HEADER = FIELDS.size + 4
 Fpga = namedtuple("Fpga", "image image_id map_rev")
-# commit: 40 hex digits; fpga: Fpga
-Package = namedtuple("Package", "commit load_address loader bootloader app fpga")
+# commit: 40 hex digits; fpga: Fpga; restore: the bytes of the restore image
+Package = namedtuple("Package", "commit load_address loader bootloader app fpga restore")
 
 
 def build(package):
     """The bytes of the file for a Package."""
     assert re.fullmatch(r"[0-9a-f]{40}", package.commit), f"commit {package.commit!r} is not a full hash"
-    parts = (package.loader, package.bootloader, package.app, package.fpga.image)
+    parts = (package.loader, package.bootloader, package.app, package.fpga.image, package.restore)
     assert all(parts), "empty part"
     pairs = [number for part in parts for number in (len(part), zlib.crc32(part))]
     head = FIELDS.pack(MAGIC, VERSION, bytes.fromhex(package.commit), *pairs, package.load_address, *package.fpga[1:])
@@ -49,5 +50,5 @@ def parse(blob):
         at += length
     if [zlib.crc32(part) for part in parts] != crcs:
         raise ValueError("image CRC")
-    loader, bootloader, app, image = parts
-    return Package(commit.hex(), load_address, loader, bootloader, app, Fpga(image, image_id, map_rev))
+    loader, bootloader, app, image, restore = parts
+    return Package(commit.hex(), load_address, loader, bootloader, app, Fpga(image, image_id, map_rev), restore)

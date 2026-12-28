@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host test of update_file.py, and damaged files for the tests of the readers (`without_part`).
  1 The header fields stand at the offsets of the layout, and parse gives back what build was given.
- 2 parse refuses every one-bit damage, every cut, one extra byte, every empty part and a file of version 1; build refuses an empty part.
+ 2 parse refuses every one-bit damage, every cut, one extra byte, every empty part and a file of version 2; build refuses an empty part.
 Run: python3 -I toolchain/package/update_file_test.py. Last line: UPDATE_FILE_TEST PASS."""
 import os
 import struct
@@ -15,7 +15,7 @@ import flashmap  # noqa: E402
 import update_file  # noqa: E402
 
 COMMIT = bytes(i * 11 for i in range(20)).hex()
-PARTS = ('loader', 'bootloader', 'app', 'fpga')       # the order in the file
+PARTS = ('loader', 'bootloader', 'app', 'fpga', 'restore')       # the order in the file
 
 
 def reason(blob):
@@ -31,13 +31,13 @@ def with_header(blob, changes):
     head = bytearray(blob[:update_file.HEADER])
     for offset, value in changes.items():
         struct.pack_into('<I', head, offset, value)
-    struct.pack_into('<I', head, 72, zlib.crc32(head[:72]))
+    struct.pack_into('<I', head, 80, zlib.crc32(head[:80]))
     return bytes(head) + blob[update_file.HEADER:]
 
 
 def without_part(blob, index):
     """`blob` with the part `index` of PARTS cut out: length 0, CRC-32 0, and nothing else wrong."""
-    lengths = struct.unpack_from('<8I', blob, 32)[::2]
+    lengths = struct.unpack_from('<10I', blob, 32)[::2]
     start = update_file.HEADER + sum(lengths[:index])
     return with_header(blob[:start] + blob[start + lengths[index]:], {32 + 8 * index: 0, 36 + 8 * index: 0})
 
@@ -54,22 +54,22 @@ def check():
     """All of the above; returns the length of the file."""
     app = bytes(i * 7 & 0xFF for i in range(600))
     fpga = update_file.Fpga(bytes(i ^ 0x5A for i in range(100)), 0x53C3, 0x0102)
-    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga)
-    parts = (pack.loader, pack.bootloader, app, fpga.image)
+    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga, b'restore' * 13)
+    parts = (pack.loader, pack.bootloader, app, fpga.image, pack.restore)
     blob = update_file.build(pack)
     assert update_file.parse(blob) == pack
-    assert (blob[:8], blob[12:32].hex(), update_file.HEADER) == (b'REOWONUP', COMMIT, 76)
-    assert struct.unpack_from('<I', blob, 8) == (2,)
-    assert struct.unpack_from('<8I', blob, 32) == tuple(n for part in parts for n in (len(part), zlib.crc32(part)))
-    assert struct.unpack_from('<IHHI', blob, 64) == (flashmap.APP_BASE, 0x53C3, 0x0102, zlib.crc32(blob[:72]))
-    assert blob[76:] == b''.join(parts)
+    assert (blob[:8], blob[12:32].hex(), update_file.HEADER) == (b'REOWONUP', COMMIT, 84)
+    assert struct.unpack_from('<I', blob, 8) == (3,)
+    assert struct.unpack_from('<10I', blob, 32) == tuple(n for part in parts for n in (len(part), zlib.crc32(part)))
+    assert struct.unpack_from('<IHHI', blob, 72) == (flashmap.APP_BASE, 0x53C3, 0x0102, zlib.crc32(blob[:80]))
+    assert blob[84:] == b''.join(parts)
 
     for at in range(len(blob)):
         assert reason(blob[:at]), f'cut at {at}'
         for bit in range(8):
             assert reason(blob[:at] + bytes([blob[at] ^ 1 << bit]) + blob[at + 1:]), f'damage at {at} bit {bit}'
     assert reason(blob + b'\0') == 'file length'
-    assert reason(with_header(blob, {8: 1})) == 'no update file of version 2'
+    assert reason(with_header(blob, {8: 2})) == 'no update file of version 3'
 
     for index, name in enumerate(PARTS):
         assert reason(without_part(blob, index)) == 'empty part', f'{name}: {reason(without_part(blob, index))}'

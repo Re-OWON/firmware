@@ -12,7 +12,7 @@ test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of th
   const gapBefore = await bytesOf("fpga_b", 0, 4096), driveBefore = await bytesOf("drive", 0, DRIVE);
   const image = fpgaBlob(70000);
   same(await session.writeArea("fpga_a", image), {area: "fpga_a", offset: 0, length: 70000, crc32: RL.crc32(image)});
-  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the held bytes come last
   same(await unit.query("erased"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
   assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
   assert.equal(await bytesOf("fpga_a", 70000, 2 * UNIT64K - 70000), "ff".repeat(2 * UNIT64K - 70000));
@@ -20,7 +20,7 @@ test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of th
   same(await unit.query("unfinished"), []);
   const writes = (await unit.query("executed")).WRITE;
   await session.writeArea("fpga_a", image);
-  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the header comes last
+  same(await unit.query("programmed"), [["fpga_a", UNIT64K], ["fpga_a", 0]]);      // the held bytes come last
   assert.ok((await unit.query("executed")).WRITE > writes);
   const part = blob(5000, 6);
   await session.writeArea("drive", part, 4096);

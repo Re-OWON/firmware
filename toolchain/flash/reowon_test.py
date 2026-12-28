@@ -262,7 +262,7 @@ def test_help_prints_the_usage_and_ends_well():
 
 
 def extra_files(tmp):
-    """option -> path of a good file for an area that the release file does not fill."""
+    """option -> path of a good file of its own for the area."""
     paths = {}
     for name, content in (("fpga-b", made_up_fpga(3000, 34)), ("drive", random.Random(35).randbytes(5000))):
         paths[name] = os.path.join(tmp, name + ".bin")
@@ -283,13 +283,13 @@ def holds(unit, parts):
         assert unit.bytes_of(area, 0, len(data)) == data, area
 
 
-REST = [("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")]
+REST = [("WRITE", "app"), ("WRITE", "fpga_b"), ("WRITE", "fpga_a"), ("OFF", "")]
 SWITCHED_OFF = ("Everything is written and checked. The scope has switched itself off. Press the power key: the new FPGA image is loaded "
-                "only at power-on.\n")
+                "only at power-on.\nIf the screen still shows RESTORE MODE, switch the scope off and on.\n")
 ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
 
 
-def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_of_one_file():
+def test_install_on_the_original_firmware_writes_bootloader_app_and_both_slots_out_of_one_file():
     unit = EngineUnit("original")
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         (upp, parts), backup = release(tmp), new_backup(loader, tmp)
@@ -298,7 +298,7 @@ def test_install_on_the_original_firmware_writes_bootloader_app_and_slot_a_out_o
         assert loader.order == [("BOOT", "boot"), *REST], loader.order
         assert [loader.executed[kind] for kind in ("PROOF", "COMMIT", "OFF", "RESET")] == [1, 1, 1, 0] and unit.layout() == "ours"
         holds(unit, parts)
-        assert run.stdout.count("Wrote ") == 3 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
+        assert run.stdout.count("Wrote ") == 4 and run.stdout.endswith(SWITCHED_OFF) and "undefined" not in run.stdout, run.stdout
         assert "do not switch the scope off" in run.stdout, run.stdout
 
 
@@ -352,7 +352,7 @@ def not_written_again(told, log, parts):
     assert told.count(ALREADY_THERE % zlib.crc32(parts["boot"])) == 1 and "to the bootloader" not in told, told
 
 
-def test_install_with_the_bootloader_of_the_scope_writes_only_the_app_and_slot_a():
+def test_install_with_the_bootloader_of_the_scope_writes_only_the_app_and_both_slots():
     unit = EngineUnit()
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         _, parts = release(tmp)
@@ -394,12 +394,13 @@ def updated(unit, *areas):
 
 
 def test_an_update_switches_the_scope_off_behind_slot_a_and_restarts_it_without():
-    assert updated(EngineUnit(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], REST)
+    assert updated(EngineUnit(), "app", "fpga_a") == ([["app", "fpga_a"], "switched off", None], [("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")])
     assert updated(EngineUnit(), "app") == ([["app"], "restarted", None], [("WRITE", "app"), ("RESET", "")])
 
 
 def test_an_update_with_the_bootloader_ends_once():
-    assert updated(EngineUnit(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None], [("BOOT", "boot"), *REST])
+    assert updated(EngineUnit(), "boot", "app", "fpga_a") == ([["boot", "app", "fpga_a"], "switched off", None],
+                                                              [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("OFF", "")])
 
 
 def test_app_missing_no_restart():
@@ -419,7 +420,7 @@ def test_app_missing_no_restart():
         one_sentence(run, "All files are written, but the scope was not restarted, because the app in it is missing or not whole: "
                      "the scope may be switched off (it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode). "
                      "Take a new backup into another folder and run the same command again with it.")
-        assert run.stdout.count("Wrote ") == 3 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
+        assert run.stdout.count("Wrote ") == 4 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
 
 
 def install_over_one_other_byte(tool=None):
@@ -535,9 +536,9 @@ def test_what_is_missing_is_told_before_the_port_is_opened():
         assert not set(loader.kinds) & set(wire().WRITE_KINDS) and loader.unit.changes == [], (set(loader.kinds), loader.unit.changes)
 
 
-def app_pieces():
-    """How many pieces the app of the release file takes."""
-    return -(-9000 // wire().PIECE_BYTES)
+def pieces_before_slot_a():
+    """How many pieces the app and the restore image of the release file (reowon_rig.release) take."""
+    return sum(-(-size // wire().PIECE_BYTES) for size in (9000, 30000))
 
 
 def stopped_in():
@@ -554,7 +555,7 @@ def stopped_in():
         ("ours", ("WRITE", 5), signal.SIGINT, {"app"},
          "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
          "same command again with it.\n"),
-        ("ours", ("WRITE", app_pieces() + 30), signal.SIGTERM, {"fpga_a"},
+        ("ours", ("WRITE", pieces_before_slot_a() + 30), signal.SIGTERM, {"fpga_a"},
          "Stopped while writing FPGA slot A, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
          "same command again with it.\n"),
     )
@@ -586,7 +587,7 @@ def install_after_a_stop(at, tool=None):
 
 
 def test_the_same_install_after_a_stop_behind_the_bootloader_writes_the_rest():
-    for at in ("COMMIT", 1), ("WRITE", 5), ("WRITE", app_pieces() + 30):
+    for at in ("COMMIT", 1), ("WRITE", 5), ("WRITE", pieces_before_slot_a() + 30):
         install_after_a_stop(at)
 
 

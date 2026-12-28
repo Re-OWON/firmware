@@ -56,12 +56,11 @@ def test_the_access_behind_an_install_is_what_the_loader_says_after_it():
 
 
 def test_an_own_fpga_image_is_the_one_the_loader_takes():
-    """A whole header, and the same with each of its bits changed: only the bits of the three groups count."""
+    """The shortest image, and the same with each bit of its header changed: only the bits of the three groups count."""
     with Core() as core:
-        size = core.constants()["fpgaHeader"]
-        whole = made_up_fpga(size, 7)
-        heads = [whole] + [bytes(byte ^ (1 << bit if i == at else 0) for i, byte in enumerate(whole)) for at in range(size) for bit in range(8)]
-        assert core.checked([whole.hex(), whole[:-1].hex()]) == [True, False]                # what the core judges is the least the loader takes
+        whole = made_up_fpga(core.constants()["fpgaHeld"]["END"], 7)
+        heads = [whole] + [bytes(byte ^ (1 << bit if i == at else 0) for i, byte in enumerate(whole)) for at in range(0x40) for bit in range(8)]
+        assert core.checked([whole.hex(), whole[:-1].hex()]) == [True, False]                # END of the core is the least the loader takes
         taken = core.checked([head.hex() for head in heads])
         assert taken[0] and taken.count(False) == 32 + 32 + 1, taken.count(False)
         assert core.ownFpgaImages([head.hex() for head in heads]) == taken
@@ -204,10 +203,11 @@ def test_update_order_on_a_unit_of_ours():
         with Core() as core:                                               # no bootloader: a restart all the same
             core.proven()
             log = core.port.order
-            assert core.uppAreas(upp) == ["app", "fpga_a"]
-            assert len(core.update({"fpga_a": upp, "app": upp}, False)["written"]) == 2
-            assert log == INSTALL_LOG[1:3] + INSTALL_LOG[-1:] and core.unit.end == "off", log
+            assert core.uppAreas(upp) == ["app", "fpga_b", "fpga_a"]
+            assert len(core.update({"fpga_a": upp, "app": upp, "fpga_b": upp}, False)["written"]) == 3      # slot B without its switch
+            assert log == [INSTALL_LOG[1], ("WRITE", "fpga_b"), INSTALL_LOG[2], INSTALL_LOG[-1]] and core.unit.end == "off", log
             assert core.unit.bytes_of("app", 0, len(app)) == app and core.unit.bytes_of("fpga_a", 0, len(fpga)) == fpga
+            assert core.unit.bytes_of("fpga_b", 0, 30000) == made_up_fpga(30000, 24)
 
 
 def test_every_file_is_judged_before_the_first_write():
@@ -345,8 +345,8 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                     else:
                         refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A",
                                 "of 150000 bytes", "Start the same step again", kind="Interrupted")
-                        # the scope cannot load what is there: the header comes last
-                        assert core.port.reopened == 0 and unit.unfinished == {"fpga_a"} and unit.bytes_of("fpga_a", 0, 64) == b"\xFF" * 64
+                        # the scope cannot load what is there: the held bytes come last
+                        assert core.port.reopened == 0 and unit.unfinished == {"fpga_a"} and unit.bytes_of("fpga_a", 0x180, 0x80) == b"\xFF" * 0x80
                 if not comes_back:                                         # the same command again: a new port on the loader that still runs
                     with Core(unit, keep_unit=True) as core:
                         assert core.state()["unfinished"] == ["fpga_a"]

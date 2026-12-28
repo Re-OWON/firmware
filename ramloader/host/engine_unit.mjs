@@ -23,11 +23,11 @@ const AREAS = {
   cal: ["internal.bin", 0x7D800], opt: ["option.bin", 0], drive: ["drive.bin", 0], fpga_a: ["fpga.bin", 0], gap: ["fpga.bin", 0xC0000],
   fpga_b: ["fpga.bin", 0x100000],
 };
-// The areas the engine writes, by the chip names of its report: first byte, end, write unit, name.
+// The areas the engine writes (the gap: the jump record behind slot B), by the chip names of its report: first byte, end, write unit, name.
 const WRITTEN = {
   internal: [[FLASH_BASE, FLASH_BASE + APP_AT, PAGE, "boot"], [FLASH_BASE + APP_AT, FLASH_BASE + 0x7D000, PAGE, "app"]],
   drive: [[0, DRIVE_BYTES, 4096, "drive"]],
-  fpga: [[0, 0xC0000, 65536, "fpga_a"], [0x100000, FPGA_BYTES, 65536, "fpga_b"]],
+  fpga: [[0, 0xC0000, 65536, "fpga_a"], [0xC0000, 0x100000, 65536, "gap"], [0x100000, FPGA_BYTES, 65536, "fpga_b"]],
 };
 
 function noise(bytes, seed) {

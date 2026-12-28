@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  ENDS, SWITCHED_OFF_TEXT, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
+  singleFileBytes, ENDS, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -17,8 +17,8 @@ const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotR
    ordered [ok, sentence] pairs; the first that fails is the reason the action is blocked, as a sentence for the user. The buttons
    show allowedActions, the Controller asks blockedBy before it sends anything. */
 const FILE_AREAS = INSTALL_ORDER;
-const RELEASE_AREAS = ["boot", "app", "fpga_a"];              // what Install writes out of the release file
-const SINGLE_AREAS = ["drive", "fpga_b"];                     // what has a file of its own
+const RELEASE_AREAS = ["boot", "app", "fpga_b", "fpga_a"];    // what Install writes out of the release file
+const SINGLE_AREAS = ["drive", "fpga_b"];                     // what may have a file of its own; for slot B it takes the place of the release part
 const BUSY = "Another step is still running: wait until it has finished.";
 const NOT_CONNECTED = "The scope is not connected: connect first.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
@@ -34,7 +34,7 @@ const NOTHING_WRITTEN = "Nothing was written to the flash.";
 const START_AGAIN = "Press Connect and start the loader again.";
 const SWITCH_OFF_START = "Switch the scope off and on again, then press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
-const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
+const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: a file of its own is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.";
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
 const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
@@ -98,7 +98,8 @@ const wayBackNow = (s) => s.flash ? s.flash.sentence : wayBackBeforeBoot(s) ? "T
 // Why the loader does not answer on this link, for the actions that need it.
 const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, original: START_FIRST, started: CHOOSE_AGAIN};
 // The chosen files that are not of the release file.
-const singleFiles = (s) => SINGLE_AREAS.filter((area) => s.files[area]);
+const isSingle = (s, area) => !!s.files[area] && !s.files[area].release;
+const singleFiles = (s) => SINGLE_AREAS.filter((area) => isSingle(s, area));
 // The way back is what the user does next: its original backup is chosen, and no file that it does not write.
 const restoreChosen = (s) => !!s.restore.original && !singleFiles(s).length;
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
@@ -125,7 +126,7 @@ function gates(s) {
     install: [idle, online, [!unknownFlash(s), UNKNOWN_FLASH], [s.backup === "proven", BACKUP_SENTENCE[s.backup]],
       [Object.keys(s.files).length > 0, NO_RELEASE],
       [!s.afterCommit || !!s.files.boot, BOOT_UNFINISHED], [s.unwritten !== "app" || !!s.files.app, NO_APP_CHOSEN],
-      [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
+      [!isSingle(s, "fpga_b") || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblem, s.fileProblem],
       [!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], [!s.files.boot || s.bootConfirmed, CONFIRM_RISK]],
   };
 }
@@ -208,7 +209,7 @@ function installStep(s) {
     if (partOnly(s)) return step("chooseFiles", EITHER_CHOOSE);
     return step("chooseFiles", "Choose the release file REOWON.UPP in step 1.");
   }
-  if (s.files.fpga_b && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
+  if (isSingle(s, "fpga_b") && !s.unfreeze) return step("switch", FPGA_B_SWITCH);
   if (s.fileProblem) return step("fixFiles", s.fileProblem);
   if (displayAsked(s) && !s.displayConfirmed) return step("confirmDisplay", CONFIRM_DISPLAY);
   const press = s.batteryLow ? "press Install again" : "press Install";
@@ -324,7 +325,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    loader is the pinned one), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that, or after a way back that was cut in its bootloader, got no answer; false again once the loader answers, also with a refusal, or a starter does), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed,
-   display (what displayKind says of the last proven backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length}} (what is still to write),
+   display (what displayKind says of the last proven backup, or null), displayConfirmed (its question is answered with yes, until the next backup), files {area: {name, length, release: true for a part of the release file}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
    restore (the way back: original = {name} of the chosen original backup or null, confirmed = its risk is confirmed, begun = one
@@ -334,6 +335,8 @@ class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
+    // The image of the release file for FPGA slot B ({source, file} of keepFile), kept while a single file stands in its place; null: none, or slot B is written.
+    this.slotBPart = null;
     // bootTry: the bootloader file of the running install; `found` = the unit had that bootloader already.
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
     // The chip id of the unit whose FPGA slot A this page wrote and that was not switched off by the loader since; null: none.
@@ -578,7 +581,8 @@ class Controller {
     const found = this.bootTry && this.bootTry.found, off = end === ENDS.SWITCHED_OFF;
     const last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : off ? SWITCHED_OFF_TEXT : RESTARTED;
     if (off) this.slotAWrittenOn = null;
-    this.end(text || installedText(this.state.written.map((w) => w.area), found ? `${BOOT_THERE} ${last}` : last));
+    const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written)].filter(Boolean).join(" ");
+    this.end(text || installedText(this.state.written.map((w) => w.area), then));
     if (missing) { this.set({unwritten: missing === "app" ? "app" : null}); return this.judge(); }
     this.set({unit: null, backup: "stale"});
     await this.closePort();
@@ -639,12 +643,12 @@ class Controller {
   chooseFile(area, file) {
     return this.act("chooseFile", async () => {
       if (!SINGLE_AREAS.includes(area)) throw new Failure(`The page takes no file of its own for ${AREA_LABEL[area] || area}.`);
-      const blob = await this.readFile(file), source = sourceBytes(file.name, blob, area);
-      this.keepFile(area, {name: file.name, blob}, source.data.length);
+      const {name} = file, blob = singleFileBytes(name, await this.readFile(file), area);
+      this.keepFile(area, {name, blob}, {name, length: blob.length});
     });
   }
 
-  // The one file of a release: its loader is started, its other three parts are what Install writes. Only the pinned loader is taken.
+  // The one file of a release: its loader is started, its other four parts are what Install writes. Only the pinned loader is taken.
   chooseRelease(file) {
     return this.act("chooseRelease", async () => {
       const {name} = file, blob = await this.readFile(file), parts = releaseParts(name, blob), fault = await loaderFileFault(parts.loader, this.pin);
@@ -653,22 +657,25 @@ class Controller {
       this.set({release: {name, length: blob.length}});
       for (const area of RELEASE_AREAS) {
         const source = {name, blob: area === "boot" ? parts.bootloader : blob};
-        this.keepFile(area, source, sourceBytes(name, source.blob, area).data.length);
+        const file = {name, length: sourceBytes(name, source.blob, area).data.length, release: true};
+        if (area === "fpga_b") this.slotBPart = {source, file};
+        if (!isSingle(this.state, area)) this.keepFile(area, source, file);
       }
     });
   }
 
-  keepFile(area, source, length) {
+  // `file`: what the state shows of it.
+  keepFile(area, source, file) {
     this.sources[area] = source;
-    this.set({files: {...this.state.files, [area]: {name: source.name, length}}, ended: null, ...(area === "boot" ? {bootConfirmed: false} : {})});
+    this.set({files: {...this.state.files, [area]: file}, ended: null, ...(area === "boot" ? {bootConfirmed: false} : {})});
     this.judge();
   }
 
   dropFile(area) { delete this.sources[area]; delete this.state.files[area]; }
 
   dropRelease() {
-    for (const area of RELEASE_AREAS) this.dropFile(area);
-    this.loaderImage = null;
+    for (const area of RELEASE_AREAS) if (!isSingle(this.state, area)) this.dropFile(area);
+    this.loaderImage = this.slotBPart = null;
     this.set({release: null, files: {...this.state.files}, bootConfirmed: false});
   }
 
@@ -677,6 +684,7 @@ class Controller {
   removeFile(area) {
     return this.change("removeFile", () => {
       this.dropFile(area);
+      if (area === "fpga_b" && this.slotBPart) return this.keepFile(area, this.slotBPart.source, this.slotBPart.file);
       this.set({files: {...this.state.files}});
       this.judge();
     });
@@ -707,7 +715,7 @@ class Controller {
       this.set({written: [], ended: null, batteryLow: false});
       const plan = this.buildPlan(), boot = plan.find((item) => item.area === "boot");
       this.bootTry = boot ? {name: this.state.files.boot.name, length: boot.data.length, crc: crc32(boot.data), found: false} : null;
-      return this.untilEnded(() => this.session.update(plan, this.state.unfreeze, (item) => this.areaWritten(item)));
+      return this.untilEnded(() => this.session.update(plan, (item) => this.areaWritten(item)));
     });
   }
 
@@ -760,6 +768,7 @@ class Controller {
     const {area} = item;
     if (area === "boot") return;
     if (area === "fpga_a") this.slotAWrittenOn = this.session.hello.chipId;
+    if (area === "fpga_b") this.slotBPart = null;
     this.dropFile(area);
     this.set({written: [...this.state.written, item], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
     if (area === "app" && this.state.unwritten) this.set({unwritten: "rest"});
@@ -769,7 +778,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, RELEASE_AREAS, BACKUP_SENTENCE, NO_RELEASE, gates,
-  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextControl, singleFilesLine, unfinishedText, displayAsked, Controller,
+  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, nextControl, singleFilesLine, isSingle, unfinishedText, displayAsked, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,

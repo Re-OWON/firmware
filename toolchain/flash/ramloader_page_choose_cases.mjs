@@ -6,11 +6,11 @@ import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, UPP_GOOD, fileOf, unreadable, ok, connectedPage, provenPage, asked, LOADER,
   RELEASE, releaseFile} from "./ramloader_page_harness.mjs";
 
-const PARTS = ["app", "boot", "fpga_a"];
+const PARTS = ["app", "boot", "fpga_a", "fpga_b"];
 const chosen = (c) => [c.state.release && c.state.release.name, Object.keys(c.state.files).sort(), !!c.loaderImage];
 
-test("controller: the release file gives the loader and the three parts that Install writes; files of their own are only for the drive and FPGA slot B", async () => {
-  const {rig, c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", fpgaBlob(500, 52));
+test("controller: the release file gives the loader and the four parts that Install writes; files of their own are only for the drive and FPGA slot B", async () => {
+  const {rig, c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", fpgaBlob(600, 52));
   ok(await c.chooseRelease(fileOf(RELEASE, upp)));
   assert.deepEqual(chosen(c), [RELEASE, PARTS, true]);
   same(c.state.release, {name: RELEASE, length: upp.length});
@@ -24,14 +24,21 @@ test("controller: the release file gives the loader and the three parts that Ins
   assert.deepEqual(chosen(c), [RELEASE, PARTS, true]);
   ok(await c.chooseFile("drive", own)); ok(await c.chooseFile("fpga_b", own));
   assert.deepEqual(Object.keys(c.state.files).sort(), ["app", "boot", "drive", "fpga_a", "fpga_b"]);
-  ok(c.removeRelease());
+  assert.equal(c.state.files.fpga_b.name, "own.bin");
+  ok(await c.chooseRelease(fileOf(RELEASE, upp)));
+  assert.equal(c.state.files.fpga_b.name, "own.bin", "the single file stays when the release file is chosen behind it");
+  ok(c.removeFile("fpga_b"));
+  assert.deepEqual([c.state.files.fpga_b.name, c.buildPlan().find((p) => p.area === "fpga_b").data], [RELEASE, RL.parseUpdateFile(upp).restore]);
+  ok(await c.chooseFile("fpga_b", own)); ok(c.removeRelease());
   assert.deepEqual(chosen(c), [null, ["drive", "fpga_b"], false]);
+  ok(c.removeFile("fpga_b"));
+  assert.deepEqual(chosen(c), [null, ["drive"], false]);
   assert.equal(rig.opens, 1);
 });
 
 test("controller: a file for the drive or FPGA slot B that cannot be read or is a release file is refused with one sentence and nothing chosen", async () => {
   const {rig, c} = await connectedPage(), sent = await asked(rig);
-  for (const [area, words] of [["drive", "nothing for the drive"], ["fpga_b", "nothing for FPGA slot B"]]) {
+  for (const [area, words] of [["drive", "its own for the drive must be the image itself"], ["fpga_b", "its own for FPGA slot B must be the image itself"]]) {
     let r = await c.chooseFile(area, unreadable("gone.bin"));
     assert.ok(!r.ok && plain(r.text).includes("gone.bin cannot be read") && r.text.includes("could not be read"), r.text);
     r = await c.chooseFile(area, releaseFile());
@@ -51,7 +58,7 @@ test("controller: every choice of the release file, the drive and FPGA slot B: a
     if (release) ok(await c.chooseRelease(releaseFile()));
     for (const area of single) ok(await c.chooseFile(area, own[area]));
     assert.equal(c.state.fileProblem, null);
-    assert.deepEqual(c.buildPlan().map((p) => p.area).sort(), [...(release ? PARTS : []), ...single].sort());
+    assert.deepEqual(c.buildPlan().map((p) => p.area).sort(), [...new Set([...(release ? PARTS : []), ...single])].sort());
     ok(c.removeRelease());
     assert.deepEqual(c.buildPlan().map((p) => p.area).sort(), [...single].sort(), "the bootloader goes with the app");
     for (const area of single) ok(c.removeFile(area));

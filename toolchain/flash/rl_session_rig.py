@@ -66,7 +66,7 @@ const ops = {
   lostLinks: () => Promise.all([async () => (await nodePort(gone)).send(new Uint8Array(1)), async () => (await nodePort(gone)).receive(100),
     async () => new NodeSerialPort({}).receive(100)].map((step) => step().catch((err) => [err.message, W.UNKNOWN_AFTER_COMMIT(err.fact)]))),
   constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
-    names: S.BACKUP_NAMES, fpgaHeader: S.FPGA_HEADER_BYTES, readOnly: W.ACCESS.READ_ONLY}),
+    names: S.BACKUP_NAMES, fpgaHeld: S.FPGA_HELD, readOnly: W.ACCESS.READ_ONLY}),
   ownFpgaImages: (heads) => heads.map((head) => S.isOwnFpgaImage(new Uint8Array(Buffer.from(head, "hex")))),
   connect: async () => { await s.connect(); },
   ask: async (kind, payload) => { await s.ask(kind, new Uint8Array(Buffer.from(payload, "hex"))); },
@@ -76,7 +76,7 @@ const ops = {
   backup: (folder) => s.backup(new DiskFolder(folder)),
   prove: async (folder) => s.prove(await S.verifyBackup(await new DiskFolder(folder).readAll(), s.hello, folder)),
   plan: (files, unfreeze) => s.planUpdate(list(files), unfreeze).map((item) => item.area),
-  update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze), unfreeze),
+  update: (files, unfreeze) => s.update(s.planUpdate(list(files), unfreeze)),
   updateUnplanned: (files) => s.update(list(files).map(({area, blob}) => ({area, data: blob}))),
   uppAreas: (path) => S.updateFileAreas(path.split("/").at(-1), read(path)),
   boot: (path) => s.bootImage(read(path)),
@@ -323,7 +323,7 @@ def make_upp(tmp, name="REOWON.UPP", load_address=flashmap.APP_BASE, app=made_up
     path = os.path.join(tmp, name)
     with open(path, "wb") as f:
         f.write(update_file.build(update_file.Package("0123456789abcdef" * 2 + "01234567", load_address, loader, made_up_bootloader(5000, 5),
-                                                      app, update_file.Fpga(image, 0x1234, 3))))
+                                                      app, update_file.Fpga(image, 0x1234, 3), made_up_fpga(30000, 24))))
     return path, app, image
 
 

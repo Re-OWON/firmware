@@ -157,6 +157,7 @@ mod tests {
                 next_offset: 0,
                 battery_mv: 3900,
                 unfinished,
+                jump_record: None,
             }),
             Kind::Reset => Reply::Reset,
             Kind::Off => Reply::Off,

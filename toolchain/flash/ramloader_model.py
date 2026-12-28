@@ -36,8 +36,11 @@ RECORD_PAGE = APP_MAX // PAGE * PAGE                            # layout.rs RECO
 ORIGINAL_APP_AT = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE
 ORIGINAL_BOOTLOADER_END = 0x08008800                            # layout.rs
 RAM_START, RAM_END = 0x20000000, 0x20010000                     # layout.rs
-FPGA_BLOCK, FPGA_HEADER_BYTES = 65536, 0x40                     # ramloader/src/fpga_image.rs BLOCK, HEADER_BYTES
+FPGA_BLOCK = 65536                                              # ramloader/src/fpga_image.rs BLOCK
+HELD_AT, HELD_LEN = 0x180, 0x80                                 # fpga_image.rs: the bytes of a slot that a WRITE programs last
 FPGA_SLOTS = ("fpga_a", "fpga_b")
+JUMP_RECORD = bytes.fromhex("ffffffffffffffffcc55aa33c9000006031000002ecd")            # fpga_image.rs JUMP_RECORD
+JUMP_RECORD_AT = 0x0D0000                                       # fpga_image.rs JUMP_RECORD_AT, in the configuration flash
 WINDOW = 4096                # ramloader/src/engine WINDOW: the engine checks, erases and programs window by window
 
 
@@ -98,7 +101,7 @@ class Unit:
     """The memories of the unit and its area table. Areas are views into three memories: the internal flash, the drive and the
     configuration flash (SPI1)."""
 
-    def __init__(self, drive_bytes, spi1_slots, seed=1, layout="ours"):
+    def __init__(self, drive_bytes, spi1_slots, seed=1, layout="ours", record_in_gap=0):
         rng = random.Random(seed)
         a, gap, b = spi1_slots
         self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(OPT_BYTES)),
@@ -116,8 +119,11 @@ class Unit:
             "gap": ("spi1", a, W.ACCESS_READ_ONLY, a, gap, 65536),
             "fpga_b": ("spi1", a + gap, W.ACCESS_UNITS_FLAG, a + gap, b, 65536),
         }
+        self.record_in_gap = record_in_gap                                  # erased, as on a scope that never had the record
+        self.put("gap", record_in_gap, b"\xFF" * len(JUMP_RECORD))
         self.battery_mv = 4000
         self.chip_id = 0x0F300E04
+        self.spi1_quiet = True           # device.rs spi1_quiet: no other master drives the bus of the FPGA flash
         self.jedec_drive, self.jedec_fpga = bytes([0xEF, 0x40, 0x17]), bytes([0xEF, 0x40, 0x15])
         flash = self.memory["internal"]
         flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))       # random bytes are never a sign of ours
@@ -163,7 +169,7 @@ class Unit:
     @classmethod
     def real(cls, layout="ours"):
         """The sizes of the unit: 8 MB drive, 2 MB configuration flash with slot A below 0xC0000 and slot B from 0x100000."""
-        return cls(8 << 20, (0xC0000, 0x40000, 0x100000), layout=layout)
+        return cls(8 << 20, (0xC0000, 0x40000, 0x100000), layout=layout, record_in_gap=JUMP_RECORD_AT - 0xC0000)
 
     @classmethod
     def small(cls, layout="ours"):
@@ -205,10 +211,12 @@ class LoaderModel:
         self.last_reply = None
         self.unfinished = set()          # README "Write engine": an area with an erased unit and no validity mark
         self.layout_kept = None          # RAM: layout read from the flash at the first need of a start of the loader
+        self.jump_record = 0             # reply.rs JumpRecord: 0 none, 1 written, 2 present, 3 foreign
         self.committed = None            # the image of an accepted COMMIT, until run_commit writes it
         self.session_clear()
         self.executed = Counter()        # commands executed, not repeated from the cache
-        # (area, offset of the unit) in the order done; an FPGA block 0 is done when its header is written, after all others
+        # (area, offset of the unit) in the order done; an FPGA block 0 is done when its held bytes
+        # are written, after all others
         self.erased, self.programmed = [], []
         self.gone = False                # RESET and OFF end the link for good (a unit that is silent from now on)
         self.busy_after = 0.0            # seconds the loader works with no host after the reply it just gave (COMMIT's write)
@@ -371,8 +379,16 @@ class LoaderModel:
         stream = self.stream
         phase = 4 if self.boot_ready or self.committed else 3 if stream and stream.command == "WRITE" else 1 if stream else 2 if self.checked else 0
         area = stream.key[0] if stream else 0
-        return struct.pack("<BBIHH", phase, area, len(stream.data) if stream else 0, self.unit.battery_mv,
-                           sum(1 << AREAS[n] for n in self.unfinished))
+        return struct.pack("<BBIHHB", phase, area, len(stream.data) if stream else 0, self.unit.battery_mv,
+                           sum(1 << AREAS[n] for n in self.unfinished), self.jump_record)
+
+    def put_jump_record(self):
+        """engine/jump_record.rs: only where a program, which clears bits, still leads to the record, behind a whole slot B."""
+        found = self.unit.bytes_of("gap", self.unit.record_in_gap, len(JUMP_RECORD))
+        allows = all(have & want == want for have, want in zip(found, JUMP_RECORD))
+        self.jump_record = 2 if found == JUMP_RECORD else 1 if allows else 3
+        if self.jump_record == 1:
+            self.unit.put("gap", self.unit.record_in_gap, JUMP_RECORD)
 
     def do_reset(self, payload):
         if payload:
@@ -515,7 +531,7 @@ class LoaderModel:
             raise Refusal("NotReady")
         if rule == W.ACCESS_READ_ONLY:
             raise Refusal("ReadOnly")
-        least, room = (8, APP_MAX) if name == "app" else (FPGA_HEADER_BYTES if name in FPGA_SLOTS else 1, size)
+        least, room = (8, APP_MAX) if name == "app" else (HELD_AT + HELD_LEN if name in FPGA_SLOTS else 1, size)
         if start + total > room or total < least or start % unit_bytes or (start and name != "drive"):
             raise Refusal("OutOfRange")
         if command == "CHECK":
@@ -528,6 +544,8 @@ class LoaderModel:
         jedec = {"app": None, "drive": self.unit.jedec_drive}.get(name, self.unit.jedec_fpga)
         if self.unit.chip_id == 0 or jedec in (bytes(3), b"\xFF" * 3):         # spi_flash.rs chip_answers
             raise Refusal("FlashFault")
+        if not self.unit.spi1_quiet:
+            raise Refusal("BusBusy")
         if self.layout() != "ours" or (rule == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
             raise Refusal("ReadOnly")
 
@@ -543,7 +561,7 @@ class LoaderModel:
 
     def program_fpga_windows(self, name, stream):
         """stream.rs pre_erase_mark, write_fpga_window: block 0 is erased first, also when it is equal; a later block is erased at its first
-        window when CHECK found it dirty, an equal one is left alone; every window of an erased block is programmed, but not the header."""
+        window when CHECK found it dirty, an equal one is left alone; every window of an erased block is programmed, but not the held bytes."""
         total = stream.key[2]
         while stream.consumed < total and len(stream.data) >= min(stream.consumed + WINDOW, total):
             at = stream.consumed
@@ -555,8 +573,8 @@ class LoaderModel:
                     self.erased.append((name, block))
                     self.unit.put(name, block, b"\xFF" * FPGA_BLOCK)
             if stream.block_erased:
-                first = max(at, FPGA_HEADER_BYTES)
-                self.unit.put(name, first, bytes(stream.data[first:end]))
+                for first, last in ((at, end),) if block or at else ((0, HELD_AT), (HELD_AT + HELD_LEN, end)):
+                    self.unit.put(name, first, bytes(stream.data[first:last]))
                 if block and (end % FPGA_BLOCK == 0 or end == total):
                     self.programmed.append((name, block))
             stream.consumed = end
@@ -604,6 +622,7 @@ class LoaderModel:
         if mine != crc:
             raise Refusal("CrcMismatch", mine)
         total = len(stream.data)
+        cost = 0.0
         if command == "CHECK":
             image = bytes(stream.data)
             if (name == "app" and not own_app(image)) or (name in FPGA_SLOTS and not own_fpga_image(image)):
@@ -614,22 +633,26 @@ class LoaderModel:
         elif command == "WRITE" and self.image_is_there:                    # stream.rs finalize: nothing was written, nothing is read back
             self.unfinished.discard(name)
         elif command == "WRITE":
-            header = FPGA_HEADER_BYTES if name in FPGA_SLOTS else 0         # stream.rs readback_crc: the header is not in the flash yet
-            back = zlib.crc32(bytes(stream.data[:header]) + self.unit.bytes_of(name, start + header, total - header))
+            held = slice(HELD_AT, HELD_AT + HELD_LEN if name in FPGA_SLOTS else HELD_AT)
+            there = bytearray(self.unit.bytes_of(name, start, total))
+            # stream.rs readback_crc: the held bytes are not in the flash yet
+            there[held] = stream.data[held]
+            back = zlib.crc32(there)
             if back != crc:
                 raise Refusal("CrcMismatch", back)
-            if name != "drive":                                             # stream.rs write_mark: the record or the header comes last
-                mark_at, mark = (0, bytes(stream.data[:header])) if header else (APP_MAX, app_record(total, crc))
+            if name != "drive":         # stream.rs write_mark: the record or the held bytes come last
+                mark_at, mark = (HELD_AT, bytes(stream.data[held])) if name in FPGA_SLOTS else (APP_MAX, app_record(total, crc))
                 self.unit.put(name, mark_at, mark)
-                self.programmed.append((name, 0 if header else RECORD_PAGE))
+                self.programmed.append((name, 0 if name in FPGA_SLOTS else RECORD_PAGE))
             self.unfinished.discard(name)
             cost = total / SCAN_BYTES_PER_S
-            return struct.pack("<IB", total, 1), cost
         else:
             if not own_bootloader(bytes(stream.data)):
                 raise Refusal("NotReady")
             self.boot_ready = (total, crc, bytes(stream.data))
-        return struct.pack("<IB", total, 1)
+        if command == "WRITE" and name == "fpga_b":
+            self.put_jump_record()
+        return struct.pack("<IB", total, 1), cost
 
 
 class Faults:

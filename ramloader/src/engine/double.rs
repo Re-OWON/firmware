@@ -16,8 +16,25 @@ use crate::fpga_image;
 use crate::layout::{self, Space};
 use std::boxed::Box;
 use std::collections::BTreeMap;
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 use std::vec::Vec;
+
+/// The block of the first configuration frame: 4 bytes of command and the 488 data bytes. Its
+/// CRC-16 follows.
+pub const FIRST_FRAME: Range<usize> = 0x128..0x314;
+
+/// The CRC-16 the FPGA expects behind the first frame of `image`: polynomial 0x8005, start value
+/// 0, the high bit first.
+pub fn first_frame_crc(image: &[u8]) -> [u8; 2] {
+    let mut crc = 0u16;
+    for byte in &image[FIRST_FRAME] {
+        crc ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 { crc << 1 ^ 0x8005 } else { crc << 1 };
+        }
+    }
+    crc.to_be_bytes()
+}
 
 /// An erase or a program the engine asked the flash to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,14 +289,13 @@ impl Fake {
             && self.spi1 == other.spi1
     }
 
-    /// The FPGA block-0 header the engine writes last, judged by `fpga_image`: `true` only when
-    /// a whole own image is there (the trigger bits of `is_own_image`).
-    pub fn fpga_header_is_image(&self) -> bool {
-        let mut head = [0u8; fpga_image::HEADER_BYTES];
-        for (i, slot) in head.iter_mut().enumerate() {
-            *slot = self.spi1.get(&(i as u32)).copied().unwrap_or(0xFF);
-        }
-        fpga_image::is_own_image(&head)
+    /// Slot A as the FPGA takes it up to its first frame: the header of an own image and a first
+    /// frame with a right CRC.
+    pub fn fpga_first_frame_is_whole(&self) -> bool {
+        let byte = |at: usize| self.spi1.get(&(at as u32)).copied().unwrap_or(0xFF);
+        let start: Vec<u8> = (0..FIRST_FRAME.end + 2).map(byte).collect();
+        start.first_chunk().is_some_and(fpga_image::is_own_image)
+            && start[FIRST_FRAME.end..] == first_frame_crc(&start)
     }
 }
 
@@ -319,7 +335,9 @@ impl Memories for Fake {
                 let page = layout::PROGRAM_PAGE;
                 len > 0 && addr % page + len <= page && addr + len <= layout::DRIVE_BYTES
             }
-            Space::Spi1 => fpga_image::program_ok(addr, len),
+            Space::Spi1 => {
+                fpga_image::program_ok(addr, len) || fpga_image::is_jump_record(addr, data)
+            }
         };
         assert!(allowed, "program of {space:?} at {addr:#x}, {len} bytes");
         self.flash.program_bytes(space, addr, data)

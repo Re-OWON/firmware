@@ -103,7 +103,7 @@ refused with `BadPayload`.
 | 6 | BOOT | data piece, area = 2 (BOOT) | progress |
 | 7 | COMMIT | length u32, crc u32 of the BOOT image once more | empty |
 | 11 | PROOF | crc u32: the CRC-32 the host read over the whole internal flash | empty: the proof was accepted |
-| 8 | STATUS | empty | phase u8, area u8 (0 = none), next_offset u32, battery_mv u16, unfinished u16 |
+| 8 | STATUS | empty | phase u8, area u8 (0 = none), next_offset u32, battery_mv u16, unfinished u16, jump_record u8 (below) |
 | 9 | RESET | empty | empty, sent before the loader resets |
 | 10 | OFF | empty | empty, sent before the loader switches the unit off |
 | 12 | IMAGE | empty | image_length u32, header_crc u32, read_only_length u32, read_only_crc u32: which loader image runs (below) |
@@ -114,6 +114,12 @@ be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 r
 1 written whole only, 2 written in erase units, 3 written in erase units and only with the unfreeze flag.
 `start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
 The `unfinished` set has bit n for area code n.
+
+**jump_record** (STATUS): what the last finished WRITE of FPGA_B found at 0x0D0000, where the FPGA looks for the
+record that leads it to slot B when slot A does not load. 0 no such WRITE since the loader started; 1 written: the
+bytes were erased or held a part of the record (a power cut in its program), the loader programmed the record and
+read it back; 2 present: the record stood there; 3 foreign: other bytes, nothing written. The loader writes the record by itself, from a constant; no command writes or erases
+that block. A record that does not read back is refused with `FlashFault` (detail 0x0D0000); slot B is whole then.
 
 **Data piece** (CHECK, WRITE, BOOT): area u8, flags u8, start u32, offset u32, total_length u32,
 total_crc u32, then 1 to 1006 data bytes (a host sends 1004; the payload stays within 1024). Every piece
@@ -160,7 +166,7 @@ The rules:
 
 - WRITE is refused unless a CHECK of the **same** `(area, start, total_length, total_crc)` passed in this
   session (`NotChecked`), the battery reading is at or above the flash floor (`BatteryLow`), the backup
-  proof was accepted (`NotReady`), the chip and flash ids answer and the SPI1 bus is quiet (`FlashFault`).
+  proof was accepted (`NotReady`), the chip and flash ids answer (`FlashFault`) and the SPI1 bus is quiet (`BusBusy`).
   The area rule, range and unfreeze flag are the area table's (`ReadOnly`, `OutOfRange`). A WRITE consumes
   its CHECK: a second WRITE of the same stream needs its own CHECK first (no CHECK outlives a WRITE
   or an accepted COMMIT).
@@ -170,7 +176,7 @@ The rules:
   flash, so WRITE can skip it.
 - A re-flash of the same image touches no flash: when every unit already equals the flash **and** the
   validity mark is already valid for this very length and CRC (APP, the record's magic, length and CRC;
-  FPGA, the header, which is among the compared bytes), the WRITE erases and programs nothing — not even
+  FPGA, the held bytes, which are among the compared ones), the WRITE erases and programs nothing — not even
   the mark — and answers `done`.
 - Otherwise the old validity mark is erased first of all (the APP record page, FPGA block 0), so a cut can
   never leave an old valid mark over a half-new image; the area enters the `unfinished` set before that
@@ -187,9 +193,14 @@ The rules:
   page or 64 KB block reads `0xFF` when that unit was erased; in an equal FPGA block, which is skipped, it
   keeps its old value. Pages and blocks after it are not touched.
 - After the last unit the whole range is read back and its CRC-32 must equal `total_crc`; only then the
-  validity mark is written last (APP, the record, its magic last; FPGA, the image header of block 0). The
+  validity mark is written last (APP, the record, its magic last; FPGA, the held bytes 0x180..0x1FF of the slot). The
   mark is then read back and confirmed, because `program` does not verify that bytes landed; a mark that
   does not read back is a `FlashFault` and the area stays `unfinished`.
+- The held bytes of an FPGA image lie in the data of its first configuration frame. Block 0 is erased first, its page 0
+  (preamble and header) is programmed directly after that and the rest follows in stream order: so a cut write leaves a
+  slot whose first frame fails its CRC, and the FPGA goes on to slot B, which it does not do from a slot without a
+  preamble. Only a cut between that erase and the program of page 0 leaves such a slot. A valid header therefore does
+  not say that the slot is whole. An FPGA image has at least 0x200 bytes, else `OutOfRange`.
 - An area whose WRITE has erased a unit and whose mark is not yet written is in the `unfinished` set
   (HELLO and STATUS). After a lost link the host reconnects with HELLO, sends PROOF, repeats CHECK (the written units
   now equal the flash and are skipped) and WRITE, which writes only the units still missing and, with them,
@@ -201,7 +212,7 @@ RAM and the confirm-before-erase promise: the loader has one 4 KB block plus the
 drive erase unit (4 KB) and an app page (2 KB) fit, so such a unit is held whole in RAM and compared to
 the flash before its erase. The FPGA erase unit is 64 KB and does not fit; a 64 KB block that CHECK found
 different is erased before all of its new bytes are in hand. The promise there rests not on RAM but on the
-CHECK pass (the whole new image arrived and its CRC matched once), the header-last validity mark (a
+CHECK pass (the whole new image arrived and its CRC matched once), the validity mark written last (a
 part-written slot is never a valid image) and the failsafe slot, and the read-back CRC after the write.
 This is weaker than "the whole unit in RAM before its erase" and is stated so on purpose.
 
@@ -249,7 +260,7 @@ original flag, in this order; each is cut from the backup of that same unit, and
 
 | | stream | area, start, length | written last |
 |---|---|---|---|
-| 1 | image of FPGA slot A | FPGA_A, 0, the whole slot (0xC0000 bytes) as the host sends it; the loader takes any length from 0x40 bytes up to the slot | its first bytes (block 0 is erased first) |
+| 1 | image of FPGA slot A | FPGA_A, 0, the whole slot (0xC0000 bytes) as the host sends it; the loader takes any length from 0x200 bytes up to the slot | its held bytes 0x180..0x1FF (block 0 is erased first) |
 | 2 | app | APP, 0x6800 (= 0x0800C800), up to our record at 0x0807CFF0 | its stack pointer, then its reset vector |
 | 3 | bootloader and all below the app | BOOT, 0, 0xC800 exactly | page 0, its reset vector last |
 
@@ -318,6 +329,7 @@ Kind `0xFF`, payload: reason u8, request_kind u8 (the kind byte of the request, 
 | 14 | NotReady | a condition of the command is not met (no backup proof; BOOT: not our bootloader; COMMIT: an area unfinished, no valid app, detail 0x0800C000 = other bytes in the page of the sign; APP WRITE: "Bootloader write") |
 | 15 | Internal | the loader could not build its reply |
 | 16 | ImageChanged | COMMIT: the read-only bytes of the running loader changed; detail = their CRC-32 now |
+| 17 | BusBusy | WRITE: another master drives the SPI1 bus; the host says: switch off, then on with Save held |
 
 A request that is refused by an error reply changes no state of the loader (the sequence number is used up,
 nothing else).
@@ -334,7 +346,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `protocol/crc.rs`, `protocol/wire.rs` | the frame CRC (`Crc32`, for every `CrcUnit`); bounds-checked field reading and writing |
 | `layout.rs` | the flash map and its rules: `APP_BASE`, `APP_END`, `RECORD`, `STATUS_PAGE`, `CALIBRATION`, `OPT`, `DRIVE_BYTES`, `spec` (place, size, erase unit and `Rule` of each area), `read_ok`, `erase_ok`, `loader_app_writable` |
 | `areas.rs` | wire area to flash area, and the table HELLO lists |
-| `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
+| `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image`, the jump record (`JUMP_RECORD`, `is_jump_record`) |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
 | `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `app_start.rs` | page 0 while the original bootloader is replaced: vectors and a small start code that hand a reset to the app of the original layout |
@@ -385,7 +397,8 @@ drivers were replaced in parts built side by side: "alone" is a part on the stat
 | own USB driver alone | 20248 | 4328 |
 | all own drivers together | 19272 | 5304 |
 | own workspace, code in the gap behind the header | 19184 | 5392 |
-| way back, power-off when idle, image of `ramloader.pin` (present) | 21736 | 2840 |
+| way back, power-off when idle | 21736 | 2840 |
+| FPGA slot B with its jump record, a reason for a busy bus, image of `ramloader.pin` (present) | 22480 | 2096 |
 
 The image of 19184 bytes by module: the sizes `arm-none-eabi-nm -S` gives for functions and constants, each address once. A
 function counts for the module it is written in; what the compiler inlined counts for the caller. The assembler code of

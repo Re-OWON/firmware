@@ -10,6 +10,7 @@
 mod commit;
 mod device;
 mod image;
+mod jump_record;
 mod sign;
 
 #[cfg(not(target_os = "none"))] // host builds: the tests and `ramloader/host`
@@ -34,9 +35,10 @@ use crate::areas::{self, Geo};
 use crate::battery::{self as low_battery, Low};
 use crate::crc::Crc;
 use crate::formats::{self, Layout};
+use crate::fpga_image::HELD_LEN;
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
-    Area, AreaSet, Handler, Hello, Phase, Range, Reason, Reply, Request, Status,
+    Area, AreaSet, Handler, Hello, JumpRecord, Phase, Range, Reason, Reply, Request, Status,
 };
 use crate::swap;
 
@@ -49,8 +51,6 @@ const MAX_WINDOWS: usize = (layout::DRIVE_BYTES / WINDOW as u32) as usize;
 const CHUNK: usize = 1024;
 /// Tries per erase and per program before a unit stops the stream.
 const TRIES: u8 = 5;
-/// The header of an FPGA image, written last of block 0.
-const HEADER_BYTES: usize = crate::fpga_image::HEADER_BYTES;
 
 /// Why a request is refused, with the detail of its error reply.
 struct Refuse {
@@ -111,7 +111,7 @@ impl Windows {
 /// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
 /// last), the original bootloader with all that lies below its app (pages of 2 KB, page 0 last),
 /// the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in 4 KB
-/// windows, the block-0 header last).
+/// windows, `HELD_LEN` bytes of its first frame last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
@@ -170,9 +170,12 @@ struct Stream {
     equal_image: bool,
     /// The host flagged the stream as a part of the original firmware: no header of ours.
     original: bool,
-    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
-    /// those of an app of the original layout until they are written last.
-    header: [u8; HEADER_BYTES],
+    /// A WRITE of FPGA_B with the permission to change the slot: the jump record follows it.
+    jump_record: bool,
+    /// Bytes of the first window that are needed at the end: of an FPGA image the header a CHECK
+    /// judges or the held bytes a WRITE programs last; of an app its vectors, which are written
+    /// last in the original layout.
+    kept: [u8; HELD_LEN],
 }
 
 impl Stream {
@@ -221,6 +224,8 @@ pub struct Engine<'a, D> {
     /// loader started and no APP write erased anything since. The original bootloader is written
     /// behind it only.
     original_app: bool,
+    /// What the last finished WRITE of FPGA_B found; it describes the flash, so a HELLO keeps it.
+    jump_record: Option<JumpRecord>,
     stream: Option<Stream>,
     checked: Option<Checked>,
     boot: BootImage,
@@ -238,6 +243,7 @@ impl<'a, D: Device> Engine<'a, D> {
             ours: None,
             unfinished: AreaSet::new(),
             original_app: false,
+            jump_record: None,
             stream: None,
             checked: None,
             boot: BootImage::Empty,
@@ -384,7 +390,14 @@ impl<'a, D: Device> Engine<'a, D> {
         };
         let battery_mv =
             self.device.battery_reading_mv().unwrap_or(0).min(u32::from(u16::MAX)) as u16;
-        Reply::Status(Status { phase, area, next_offset, battery_mv, unfinished: self.unfinished })
+        Reply::Status(Status {
+            phase,
+            area,
+            next_offset,
+            battery_mv,
+            unfinished: self.unfinished,
+            jump_record: self.jump_record,
+        })
     }
 
     fn read(&mut self, range: Range) -> Reply<'_> {

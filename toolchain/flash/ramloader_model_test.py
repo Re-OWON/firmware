@@ -71,7 +71,8 @@ def loader_values():
         "RECORD_AT": layout.RECORD - base, "APP_MAX": layout.APP_MAX, "RECORD_PAGE": layout.RECORD_PAGE - layout.APP_BASE,
         "RAM_START": layout.RAM_START, "RAM_END": layout.RAM_END, "ORIGINAL_BOOTLOADER_END": layout.ORIGINAL_BOOTLOADER_END,
         "INTERNAL_BYTES": layout.CALIBRATION.stop - base, "OPT_ADDRESS": layout.OPT.start, "OPT_BYTES": len(layout.OPT),
-        "FPGA_BLOCK": image.BLOCK, "FPGA_HEADER_BYTES": image.HEADER_BYTES, "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
+        "FPGA_BLOCK": image.BLOCK, "HELD_AT": image.HELD_AT, "HELD_LEN": image.HELD_LEN, "JUMP_RECORD": bytes(image.JUMP_RECORD),
+        "JUMP_RECORD_AT": image.JUMP_RECORD_AT, "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
         "BOOTLOADER_MAX": boot.BOOTLOADER_MAX, "RECORD_MAGIC": struct.pack("<I", formats.APP_MAGIC),
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
         "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRC": formats.ORIGINAL_CODE_CRC,
@@ -127,7 +128,7 @@ def test_the_deadline_of_commit_counts_what_the_loader_writes():
     assert W.COMMIT_REPLY_S == 2 * int(re.search(r"const SEND_DEADLINE_CYCLES: u32 = (\d+) \* SYSCLK_HZ;", run)[1])
 
 
-def test_fpga_image_loses_block_0_first_and_gets_its_header_last():
+def test_fpga_image_loses_block_0_first_and_gets_its_held_bytes_last():
     """stream.rs pre_erase_mark, write_mark: block 0 is equal, one byte of block 1 is not."""
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
@@ -138,11 +139,11 @@ def test_fpga_image_loses_block_0_first_and_gets_its_header_last():
 
         def look(command, offset):
             if command == "WRITE" and offset >= UNIT64K:
-                seen.append((unit.bytes_of("fpga_a", 0, 64), unit.bytes_of("fpga_a", 64, 4032)))
+                seen.append(unit.bytes_of("fpga_a", 0, 4096))
         model.on_piece = look
         session.write_area("fpga_a", bytes(image))
         assert model.erased == [("fpga_a", 0), ("fpga_a", UNIT64K)], model.erased
-        assert seen and set(seen) == {(b"\xFF" * 64, bytes(image[64:4096]))}
+        assert seen and set(seen) == {bytes(image[:0x180]) + b"\xFF" * 0x80 + bytes(image[0x200:4096])}
         assert unit.bytes_of("fpga_a", 0, len(image)) == image and not model.unfinished
 
 
@@ -155,6 +156,22 @@ def test_cut_fpga_write_loses_block_0_again_when_it_is_resumed():
         session.write_area("fpga_a", image)
         assert port.reopened == 1 and port.model.erased.count(("fpga_a", 0)) == 2, port.model.erased
         assert port.model.unit.bytes_of("fpga_a", 0, len(image)) == image
+
+
+def test_a_whole_slot_b_gets_the_jump_record_but_not_over_foreign_bytes():
+    """The cases of engine/jump_record.rs: a scope without the record stays dark when slot A is broken."""
+    foreign = M.JUMP_RECORD[:17] + b"\x0E" + M.JUMP_RECORD[18:]
+    half = M.JUMP_RECORD[:12] + b"\xFB" + b"\xFF" * 9           # the power went while the record was programmed
+    for found, says, left in ((b"\xFF" * 22, "record written", M.JUMP_RECORD), (half, "record written", M.JUMP_RECORD),
+                              (M.JUMP_RECORD, "record present", M.JUMP_RECORD), (foreign, "record foreign", foreign)):
+        with tempfile.TemporaryDirectory() as tmp:
+            port, session = proven_session(tmp)
+            unit = port.model.unit
+            unit.put("gap", unit.record_in_gap, found)
+            assert session.status()["jump_record"] is None
+            session.write_area("fpga_b", fpga_blob(5000, 74), unfreeze=True)
+            assert session.status()["jump_record"] == says
+            assert unit.bytes_of("gap", unit.record_in_gap, 22) == left, says
 
 
 def test_equal_last_fpga_block_keeps_what_lies_behind_its_last_window():
@@ -237,8 +254,8 @@ def test_short_images_are_out_of_range():
     with tempfile.TemporaryDirectory() as tmp:
         port, session = proven_session(tmp)
         refused("OutOfRange", lambda: session.stream("CHECK", "app", 0, 0, app_blob(8)[:7]))
-        refused("OutOfRange", lambda: session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(64)[:63]))
-        session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(64))
+        refused("OutOfRange", lambda: session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(0x200)[:0x1FF]))
+        session.stream("CHECK", "fpga_a", 0, 0, fpga_blob(0x200))
 
 
 def test_layout_and_flag_are_asked_for_a_write_after_its_check():
@@ -438,10 +455,11 @@ def test_refused_boot_ends_an_open_check_only_on_a_layout_that_is_not_ours():
             assert struct.unpack_from("<BBI", session.ask("STATUS", b""))[2] == left, layout
 
 
-def test_write_gate_names_the_battery_reading_and_a_dead_chip():
+def test_write_gate_names_the_battery_reading_a_dead_chip_and_a_busy_bus():
     """engine/mod.rs battery_ok; stream.rs write_gate: the ids of the chip and of the target flash, after the proof, before the layout."""
     for name, value, area, expected in (("battery_mv", 3400, "drive", ("BatteryLow", 3400)), ("chip_id", 0, "app", ("FlashFault", 0)),
-                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0))):
+                                        ("jedec_drive", b"\xFF" * 3, "drive", ("FlashFault", 0)), ("jedec_fpga", bytes(3), "fpga_b", ("FlashFault", 0)),
+                                        ("spi1_quiet", False, "app", ("BusBusy", 0))):
         with tempfile.TemporaryDirectory() as tmp:
             port, session = proven_session(tmp)
             data = {"app": app_blob, "drive": blob, "fpga_b": fpga_blob}[area](900, 96)

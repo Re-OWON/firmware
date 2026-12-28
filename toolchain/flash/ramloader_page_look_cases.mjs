@@ -62,7 +62,8 @@ test("allowed actions: no bootloader write without its confirmation; slot B only
   assert.equal(RL.allowedActions({...boot, bootConfirmed: true, files: {}}).install, false);
   const slotB = ready({files: {fpga_b: FILE}});
   assert.equal(RL.allowedActions(slotB).install, false);
-  assert.equal(RL.blockedBy(slotB, "install"), "FPGA slot B is the frozen fallback: it is written only when its switch is on.");
+  assert.equal(RL.blockedBy(slotB, "install"), "FPGA slot B is the frozen fallback: a file of its own is written only when its switch is on.");
+  assert.equal(RL.allowedActions(ready({files: {fpga_b: {...FILE, release: true}}})).install, true);
   assert.equal(RL.allowedActions({...slotB, unfreeze: true}).install, true);
   const problem = ready({files: {app: FILE}, fileProblem: "The file is no good."});
   assert.equal(RL.blockedBy(problem, "install"), "The file is no good.");
@@ -210,7 +211,7 @@ test("battery: the row shows volts, and no value when the last reading did not c
 test("single files: the files of the closed Single files are named in one line, those of the other rows are not", () => {
   const file = (name) => ({name, length: 100});
   const line = (files, release = null) => RL.singleFilesLine(ready({files, release}));
-  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, file("R.UPP"))]) assert.equal(s, null);
+  for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_b: {...file("R.UPP"), release: true}, fpga_a: file("R.UPP")}, file("R.UPP"))]) assert.equal(s, null);
   assert.equal(plain(line({fpga_b: file("b.bin"), drive: file("drive.bin"), app: file("R.UPP")})), "Install writes these single files: the drive (drive.bin), FPGA slot B (b.bin).");
   assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, file("R.UPP")), "Install writes these single files: the drive (drive.bin).");
   // the page draws it right behind the details, where its style hides it while they are open
@@ -223,7 +224,7 @@ test("single files: the files of the closed Single files are named in one line, 
 test("sentences: the title, the lead and the card Install", () => {
   for (const sentence of ["<title>Re:OWON installer</title>", "<h1>Re:OWON installer</h1>",
     "Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.",
-    "Install writes the bootloader, the app and FPGA slot A of the release file in one go and reads them back. A bootloader that the scope has already is not written again.",
+    "Install writes the bootloader, the app and both FPGA slots of the release file in one go and reads them back. A bootloader that the scope has already is not written again.",
     "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again.",
     "I understand that the scope may not start again if this step is interrupted."]) assert.equal(html.split(sentence).length, 2, sentence);
 });
