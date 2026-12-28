@@ -31,7 +31,8 @@ impl DecodeOptions {
     /// The stored word: bit 0 on, 1 Input, 2..4 Baud, 5 Bits, 6..7 Parity, 8..9 Format, 10..12
     /// protocol, 15 lane swap. Bits 13 and 14 depend on the protocol: SPI has its clock edge and
     /// bit order there; UART and Modbus share protocol field 0, where bit 13 = Modbus and bit 14 =
-    /// the high bit of the Baud index; NEC and WS2812 share the NEC field, where bit 13 = WS2812;
+    /// the high bit of the Baud index; NEC, WS2812 and DALI share the NEC field, where bit 13 =
+    /// WS2812 and bit 14 = DALI;
     /// 0 for every other one.
     #[cfg_attr(target_os = "none", optimize(size))]
     pub const fn pack(self) -> u16 {
@@ -39,6 +40,7 @@ impl DecodeOptions {
             Protocol::Uart => (0, 0, self.baud as u16 >> 3),
             Protocol::Modbus => (0, 1, self.baud as u16 >> 3),
             Protocol::Ws2812 => (Protocol::Nec as u16, 1, 0),
+            Protocol::Dali => (Protocol::Nec as u16, 0, 1),
             Protocol::Spi => (Protocol::Spi as u16, self.spi_edge as u16, self.spi_order as u16),
             p => (p as u16, 0, 0),
         };
@@ -82,6 +84,7 @@ impl DecodeOptions {
                 }
             }
             Protocol::Nec if bit_13 == 1 => o.protocol = Protocol::Ws2812,
+            Protocol::Nec if bit_14 == 1 => o.protocol = Protocol::Dali,
             Protocol::Spi => {
                 o.spi_edge = SpiEdge::of(bit_13);
                 o.spi_order = SpiOrder::of(bit_14);
@@ -314,6 +317,8 @@ listed_enum! {
         Modbus,
         /// WS2812 / SK6812 LED strip (one lane).
         Ws2812,
+        /// DALI lighting bus (one lane).
+        Dali,
     }
 }
 
@@ -404,6 +409,7 @@ impl Protocol {
             Protocol::Nec => Info::new("NEC", "NEC", None, Rates::None),
             Protocol::Modbus => Info::new("Modbus", "MODBus", Some(T::Uart), Rates::Bauds),
             Protocol::Ws2812 => Info::new("WS2812", "WS2812", None, Rates::None),
+            Protocol::Dali => Info::new("DALI", "DALI", None, Rates::None),
         }
     }
 
@@ -918,11 +924,26 @@ mod tests {
         );
         assert_eq!(DecodeItem::Decode.get(DecodeItem::Decode.put(DEFAULT, 10)), 10);
         assert_eq!(DecodeItem::Decode.put(DEFAULT, 10).protocol, Protocol::Ws2812);
-        assert_eq!(DecodeItem::Decode.options(), 11);
+        assert_eq!(DecodeItem::Decode.options(), 12);
         assert_eq!(text_of(|s| label(s, ws)), "WS2812");
         let led = Entry::new(Kind::Led, 0, 3, 7 << 24 | 0x00FF80, Fault::None);
         assert_eq!(text_of(|s| entry_text(s, &led, Format::Hex)), "7:00FF80");
         assert_eq!(text_of(|s| entry_token(s, &led)), "LD700FF80");
+    }
+
+    /// DALI = NEC field + bit 14; NEC and WS2812 words keep their protocol.
+    #[test]
+    fn dali_is_the_nec_field_with_bit_14() {
+        let word = |p| with_protocol(DEFAULT, p).pack();
+        let (nec, ws, dali) = (word(Protocol::Nec), word(Protocol::Ws2812), word(Protocol::Dali));
+        assert_eq!((ws, dali), (nec | 1 << 13, nec | 1 << 14));
+        for (w, p) in [(nec, Protocol::Nec), (ws, Protocol::Ws2812), (dali, Protocol::Dali)] {
+            assert_eq!(DecodeOptions::unpack(w), with_protocol(DEFAULT, p));
+        }
+        let o = DecodeItem::Decode.put(DEFAULT, 11);
+        assert_eq!((o.protocol, DecodeItem::Decode.get(o)), (Protocol::Dali, 11));
+        assert_eq!(text_of(|s| label(s, o)), "DALI");
+        assert_eq!(bus_rate(o), 0);
     }
 
     #[test]

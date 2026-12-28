@@ -56,9 +56,10 @@ pub enum Kind {
     Code = 11,
     /// 1-Wire reset: value 1 = a presence pulse followed, 0 = none (`Fault::NoAck`).
     Reset = 12,
-    /// NEC IR address (value = 8 bits, or 16 for the extended address).
+    /// NEC IR address (value = 8 bits, or 16 for the extended address); DALI address byte.
     Device = 13,
-    /// NEC IR command byte (fault `Checksum` = the inverted byte after it does not match).
+    /// NEC IR command byte (fault `Checksum` = the inverted byte after it does not match); the last
+    /// byte of a DALI forward frame.
     Command = 14,
     /// NEC IR repeat code (value 0).
     Repeat = 15,
@@ -147,6 +148,8 @@ pub enum Fault {
     /// CAN: an FD frame (FDF recessive); the frame is not decoded (one entry, then the decoder
     /// waits for idle).
     Fd,
+    /// DALI: a frame of another length than 8, 16 or 24 bits.
+    Length,
 }
 
 impl Fault {
@@ -167,6 +170,7 @@ impl Fault {
             Fault::Form => "Form",
             Fault::NoAck => "No ACK",
             Fault::Fd => "FD frame",
+            Fault::Length => "Length",
         }
     }
 }

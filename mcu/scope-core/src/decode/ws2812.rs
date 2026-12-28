@@ -2,21 +2,26 @@
 //! lane (the `Input` channel: the strip's data line, idle low): `new` once the input lane's
 //! threshold is known, then `feed_pops`, and `finish` at the end of the read.
 //!
-//! Timing (read from the level runs): a bit is a high pulse and the low after it, the high longer
-//! than 3/4 of the low = 1, else 0 (nominal WS2812 0.8 / 0.45 us and 0.4 / 0.85 us, SK6812 0.6 /
-//! 0.6 us and 0.3 / 0.9 us); before a low over `PAUSE_NS` the high alone counts, 1 from `ONE_NS`
-//! on. A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first,
-//! in the order G, R, B.
+//! Timing (read from the level runs): a bit is a high pulse and the low after it, 1 or 0 by their
+//! ratio (`is_one`; nominal WS2812 0.8 / 0.45 us and 0.4 / 0.85 us, SK6812 0.6 / 0.6 us and 0.3 /
+//! 0.9 us, each +-0.15 us); before a low over `PAUSE_NS` the high alone counts, 1 from `ONE_NS` on.
+//! A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first, in
+//! the order G, R, B.
 //!
 //! Entries (start / end = first sample of the LED's first pulse / last sample of its last pulse):
 //! `Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
 //! colour 0xRRGGBB below), listed when the low after its last pulse or the read ends. The bits of a
 //! last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a high pulse
 //! of `RESET_US` or more (no strip sends it): the frame is lost. A frame starts only after a reset
-//! low: a record that starts inside a frame shows nothing of it. The sample rate must be at least
-//! 5 MS/s (`CfgError` below: no list). There a pulse is 2 to 4 samples, and a WS2812 0 of more than
-//! 0.4 us can give the same samples as an SK6812 1, so one of the two reads wrong: before a pause
-//! the 0 (as 1), else a 1 with a low of more than 0.6 us (as 0).
+//! low: a record that starts inside a frame shows nothing of it.
+//!
+//! Rates from 5 MS/s on (`CfgError` below: no list). At every one the nominal bits and all of a
+//! WS2812 1 read right. Inside +-0.15 us can read wrong, by the phase of the samples (high / low):
+//! - 5 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.6 us high or over 0.6 us low; a 0 of under
+//!   0.2 us high can lie between two samples (its LED is lost);
+//! - 10 and 12.5 MS/s: 0 of over 0.4 / under 0.8 us or over 0.48 / under 0.9 us; 1 of under 0.6 /
+//!   over 0.56 us. Up to here a bit of the other value gives the same samples: no rule reads both;
+//! - from 25 MS/s on: 0 of over 0.52 / under 0.8 us; 1 of under 0.52 / over 0.6 us.
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
@@ -107,7 +112,7 @@ impl Ws2812 {
         let one = if self.e.ns(low) > PAUSE_NS {
             self.e.ns(self.high) >= ONE_NS
         } else {
-            4 * self.high > 3 * low
+            is_one(self.high, low)
         };
         self.word = self.word << 1 | u32::from(one);
         self.n += 1;
@@ -130,6 +135,14 @@ impl Ws2812 {
         self.n = 0;
         self.word = 0;
     }
+}
+
+/// A bit of `high` and `low` samples is a 1: the high is longer than 3/4 of the low. A pulse is up
+/// to one sample longer or shorter than its time, so from 4 samples of high on the low counts one
+/// less: an SK6812 1 of 0.6 / 0.75 us is a 1 at 10 MS/s (6 / 8 samples). At 3 or less (5 MS/s) that
+/// sample is too much: a WS2812 0 of 0.42 / 0.83 us (3 / 4 samples) would be a 1.
+fn is_one(high: u32, low: u32) -> bool {
+    4 * high + 3 * u32::from(high > 3) > 3 * low
 }
 
 #[cfg(test)]
@@ -295,6 +308,120 @@ mod tests {
         assert_eq!((show(&ws_0)[0], show(&sk_1)[0]), (1, 1));
         // a high of 400 ns: the 0 is a 0
         assert_eq!(show(&last(60_190, 400))[0], 0);
+    }
+
+    /// A bit on the wire: is it a 1, its high and its low in ns.
+    type Bit = (bool, u32, u32);
+
+    /// The bits of a WS2812 and of an SK6812; the high and the low may each be 150 ns off.
+    const NOMINAL: [Bit; 4] =
+        [(false, 400, 850), (true, 800, 450), (false, 300, 900), (true, 600, 600)];
+
+    /// `high` / `low` ns lie inside the +-150 ns of a 0 (`one` false) or of a 1 of either LED type.
+    fn is_allowed(one: bool, high: u32, low: u32) -> bool {
+        NOMINAL
+            .iter()
+            .any(|&(o, h, l)| o == one && high.abs_diff(h) <= 150 && low.abs_diff(l) <= 150)
+    }
+
+    /// The first bit of an LED, `high` / `low` ns, that starts `phase` ns after a sample: how many
+    /// samples its pulse and its low take, and what it reads; None: the pulse lies between two
+    /// samples and the LED is one bit short.
+    fn read_first(sample: u32, phase: u32, high: u32, low: u32) -> ((u32, u32), Option<bool>) {
+        let start = 60_000 + phase;
+        let zeros = [(true, 400), (false, 800)].repeat(23);
+        let runs = [&[(false, start), (true, high), (false, low)], &zeros[..], &[(false, 60_000)]]
+            .concat();
+        let at = [start, start + high, start + high + low].map(|t| t.div_ceil(sample));
+        let e = run_at(1_000_000_000 / sample, &runs, 1 << 20);
+        let got = match e[..] {
+            [e] if e.kind == Kind::Led && e.value & !0x8000 == 0 => Some(e.value != 0),
+            [] => None,
+            _ => panic!("{e:?}"),
+        };
+        ((at[1] - at[0], at[2] - at[1]), got)
+    }
+
+    /// Both LED types, each pulse nominal and at the ends of its tolerance, at every phase to the
+    /// samples. `UNREADABLE` names what reads wrong in some phases: there the samples are the ones
+    /// of a bit of the other value, or none, so no rule reads both.
+    #[test]
+    fn both_led_types_read_right_at_every_sample_phase() {
+        // allowed as a 0 and as a 1 at any rate: WS2812 0; SK6812 0 and 1
+        const EITHER: [Bit; 3] = [(false, 550, 700), (false, 450, 750), (true, 450, 750)];
+        // the sample time in ns, and the bits it cannot read in every phase
+        const UNREADABLE: [(u32, &[Bit]); 9] = [
+            // SK6812 0 with a pulse shorter than the sample time: it can lie between two samples;
+            // SK6812 1, as WS2812 0 of 400 / 700 (the first two) and 550 / 850 ns
+            (
+                200,
+                &[
+                    (false, 150, 750),
+                    (false, 150, 900),
+                    (false, 150, 1050),
+                    (true, 450, 450),
+                    (true, 450, 600),
+                    (true, 600, 750),
+                    (true, 750, 750),
+                ],
+            ),
+            // WS2812 0, as SK6812 1 of 600 / 750 ns
+            (100, &[(false, 550, 850)]),
+            // the same, and SK6812 1 as WS2812 0 of 400 / 700 ns
+            (80, &[(false, 550, 850), (true, 450, 600)]),
+            (40, &[]),
+            (20, &[]),
+            (10, &[]),
+            (8, &[]),
+            (4, &[]),
+            (2, &[]),
+        ];
+        let ends = NOMINAL.iter().flat_map(|&(one, h, l)| {
+            [0, 150, 300]
+                .into_iter()
+                .flat_map(move |dh| [0, 150, 300].map(|dl| (one, h - 150 + dh, l - 150 + dl)))
+        });
+        let (either, bits): (Vec<_>, Vec<_>) =
+            ends.partition(|&(one, h, l)| is_allowed(!one, h, l));
+        assert_eq!(either, EITHER);
+        let mut wrong_bits = Vec::new();
+        for (sample, _) in UNREADABLE {
+            // every length is a multiple of 2 ns, so these are all phases that differ
+            let read: Vec<_> = bits
+                .iter()
+                .flat_map(|&bit| (0..sample).step_by(2).map(move |phase| (bit, phase)))
+                .map(|(bit, phase)| (bit, read_first(sample, phase, bit.1, bit.2)))
+                .collect();
+            let mut wrong: Vec<_> =
+                read.iter().filter(|(bit, (_, got))| *got != Some(bit.0)).collect();
+            for (bit, (samples, _)) in &wrong {
+                let twin =
+                    samples.0 == 0 || read.iter().any(|(b, (s, _))| b.0 != bit.0 && s == samples);
+                assert!(twin, "{sample} ns/sample: {bit:?} reads wrong, only it gives {samples:?}");
+            }
+            wrong.dedup_by_key(|(bit, _)| *bit);
+            let mut wrong: Vec<_> = wrong.iter().map(|(bit, _)| *bit).collect();
+            wrong.sort_unstable();
+            wrong_bits.push((sample, wrong));
+        }
+        assert_eq!(wrong_bits, UNREADABLE.map(|(sample, bits)| (sample, bits.to_vec())));
+    }
+
+    /// Before a pause the low says nothing: the high alone is read. 450 ns (SK6812) and 550 ns
+    /// (WS2812) are allowed as a 0 and as a 1, so they have no answer. A pulse of 150 ns can lie
+    /// between two samples at 5 MS/s.
+    #[test]
+    fn before_a_pause_both_led_types_read_right_at_every_sample_phase() {
+        for sample in [200, 100, 80, 40] {
+            for high in [150, 250, 300, 400, 600, 650, 750, 800, 950] {
+                for phase in (0..sample).step_by(2) {
+                    let ((seen, _), one) = read_first(sample, phase, high, 10_000);
+                    let want = (seen != 0).then_some(high >= 600);
+                    assert_eq!(one, want, "{sample} ns/sample, {high} ns, phase {phase}");
+                    assert!(seen != 0 || (sample, high) == (200, 150));
+                }
+            }
+        }
     }
 
     #[test]

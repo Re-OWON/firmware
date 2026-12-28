@@ -116,7 +116,7 @@ fn menu_path_has_the_clause_items() {
                 "Decode",
                 std::vec![
                     "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
-                    "WS2812"
+                    "WS2812", "DALI"
                 ]
             ),
             ("Input", std::vec!["CH1", "CH2"]),
@@ -723,4 +723,67 @@ fn decode_menu_label(m: &Menu) -> std::string::String {
     let mut t = crate::text::Text24::new();
     let _ = decode::text::label(&mut t, m.decode());
     std::string::String::from(t.as_str())
+}
+
+/// Five DALI frames (levels of 20 samples per half bit) through the decoder: the bus row draws the
+/// boxes of the good ones and the red one of a 12-bit frame, the event list a row for each entry.
+#[test]
+fn dali_frames_show_in_the_row_and_in_the_list() {
+    use crate::event_list::{self, ListView};
+    use scope_core::decode::{dali::Dali, level::Range, list::EntryList, table::Cursor};
+    const RATE: u32 = 48_000;
+    let mut pops = std::vec![50u16; 140];
+    for (bits, len) in [(0x07A0u32, 16), (0xFE, 8), (0xFE80, 16), (0xABC, 12), (0xC1FE30, 24)] {
+        for k in (0..=len).rev() {
+            let one = (bits | 1 << len) >> k & 1 == 1;
+            for level in [!one, one] {
+                let code: i16 = if level { 50 } else { -50 };
+                pops.extend([code as u16; 20]);
+            }
+        }
+        pops.extend([50u16; 140]);
+    }
+    let mut range = Range::new();
+    range.add_pops(&pops);
+    let mut dec = Dali::new(RATE, range.threshold().unwrap()).unwrap();
+    let mut list = EntryList::new();
+    dec.feed_pops(&mut list, &pops);
+    dec.finish(&mut list);
+    let entries = list.entries();
+    assert_eq!(entries.len(), 2 + 1 + 2 + 1 + 3);
+
+    let m = closed(menu_for(11));
+    let row = render(&m, entries, 11 * 256);
+    let error = &entries[5];
+    let x = |sample: u32| COL_MIN + (sample / 11) as i32;
+    let red = |img: &crate::Image, a: Area| count(img, a, carbon::RED);
+    let red_box = Area { x0: x(error.start), x1: x(error.end()), y0: ROW_TOP, y1: ROW_BOTTOM };
+    assert!(red(&row, red_box) > 0);
+    assert_eq!(red(&row, red_box), red(&row, ROW));
+
+    let rate_milli_sps = u64::from(RATE) * 1000;
+    let page = decode::job::Page { first: 0, entries, total: 9, rate_milli_sps, offset: 0 };
+    let v = ListView {
+        options: m.decode(),
+        cursor: Cursor { sel: 0 },
+        page: Some(page),
+        slow: false,
+        trig_sample: 140,
+        rate_milli_sps,
+    };
+    let table = crate::tests::image(|b| {
+        b.clear(Code::KEY);
+        event_list::draw(b, &v, crate::band_work::Direct);
+    });
+    let line = |r: i32| Area {
+        x0: 0,
+        x1: 319,
+        y0: event_list::ROW0_TOP + r * crate::draw::CELL_H,
+        y1: event_list::ROW0_TOP + (r + 1) * crate::draw::CELL_H - 1,
+    };
+    assert!(red(&table, line(5)) > 0);
+    assert_eq!((0..9).filter(|&r| red(&table, line(r)) > 0).count(), 1);
+    if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
+        crate::tests::write_ppm(&table, &std::format!("{dir}/dali_list.ppm"));
+    }
 }

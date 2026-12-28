@@ -312,6 +312,7 @@ pub enum MenuId {
     DecodeNec,
     DecodeModbus,
     DecodeWs2812,
+    DecodeDali,
     DecodeOff,
     DecodeSetup,
     DecodeSetupSpi,
@@ -625,6 +626,8 @@ static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
 static DECODE_WS2812: MenuDef =
     MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_INPUT_PAGES };
+static DECODE_DALI: MenuDef =
+    MenuDef { id: MenuId::DecodeDali, name: "Decode", pages: &DECODE_INPUT_PAGES };
 
 /// The Decode menu of a protocol in use.
 pub const fn decode_menu(p: scope_core::decode::menu::Protocol) -> &'static MenuDef {
@@ -640,6 +643,7 @@ pub const fn decode_menu(p: scope_core::decode::menu::Protocol) -> &'static Menu
         P::Nec => &DECODE_NEC,
         P::Modbus => &DECODE_MODBUS,
         P::Ws2812 => &DECODE_WS2812,
+        P::Dali => &DECODE_DALI,
     }
 }
 

@@ -1796,7 +1796,7 @@ fn trigger_type_vocabulary_round_trips() {
 #[test]
 fn serial_trigger_data_range_per_protocol() {
     // (messages that make the protocol current, the top, its name for the failure text)
-    let rows: [(&str, i64, &str); 11] = [
+    let rows: [(&str, i64, &str); 12] = [
         (":DEC:TYPE OFF", 255, "no decode"),
         (":DEC:TYPE UART", 255, "UART byte"),
         (":DEC:TYPE SPI", 255, "SPI word"),
@@ -1808,6 +1808,7 @@ fn serial_trigger_data_range_per_protocol() {
         (":DEC:TYPE ONEW", 255, "1-Wire"),
         (":DEC:TYPE NEC", 255, "NEC"),
         (":DEC:TYPE MODB", 255, "Modbus"),
+        (":DEC:TYPE DALI", 255, "DALI"),
     ];
     for (protocol, top, what) in rows {
         let mut b = Bench::new();
@@ -1822,6 +1823,22 @@ fn serial_trigger_data_range_per_protocol() {
         assert_eq!(b.err(), "-222,\"Data out of range\"", "{what}");
         assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}: the value stays");
     }
+}
+
+/// DALI has an input channel, no rate and no serial trigger; switched off with 7 data bits kept,
+/// the trigger runs as a 7-bit UART.
+#[test]
+fn dali_is_set_and_read() {
+    use scope_core::decode::menu::DecodeItem;
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE DALI;:DEC:INP CH2");
+    b.no_error();
+    assert_eq!(b.run(":DEC:TYPE?;:DEC:INP?;:DEC:BAUD?"), "DALI;CH2;0");
+    b.run(":TRIG:TYPE SER");
+    assert_ne!(b.run(":TRIG:TYPE?"), "SERial");
+    b.err();
+    let o = DecodeItem::Bits.put(b.app.settings.decode(), 1);
+    assert_eq!(scope_core::user::serial_data_top(o, false), 127);
 }
 
 /// UART with 7 data bits: the trigger matches the low 7 bits of the byte, so

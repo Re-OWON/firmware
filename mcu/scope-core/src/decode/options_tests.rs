@@ -19,15 +19,15 @@ fn word(o: DecodeOptions) -> u16 {
 }
 
 /// Every word the menu can make: parity and format index 0..=2; bits 13 and 14 are the SPI edge
-/// and order, the Modbus view and the high Baud bit of UART, bit 13 the WS2812 view of NEC (bit 14
-/// stays 0), and 0 for every other protocol.
+/// and order, the Modbus view and the high Baud bit of UART, bit 13 the WS2812 and bit 14 the DALI
+/// view of NEC (never both), and 0 for every other protocol.
 pub(crate) fn menu_words() -> Vec<u16> {
     (0..=u16::MAX)
         .filter(|w| {
             let field = w >> 10 & 7;
             w >> 6 & 3 < 3
                 && w >> 8 & 3 < 3
-                && (matches!(field, 0 | 2) || w >> 13 & 3 == 0 || field == 7 && w >> 14 & 1 == 0)
+                && (matches!(field, 0 | 2) || w >> 13 & 3 == 0 || field == 7 && w >> 13 & 3 != 3)
         })
         .collect()
 }
@@ -86,7 +86,7 @@ fn every_menu_word_reads_as_the_same_choices() {
             d.add(u32::from(item.get(o)) << 8 | u32::from(item.options_in(o)));
         }
     }
-    assert_eq!((words.len(), d.0), (17_280, 11_709_162_884_789_040_773));
+    assert_eq!((words.len(), d.0), (18_432, 2_806_823_632_710_393_061));
 }
 
 /// The items the menu offers for `o`.
@@ -113,7 +113,7 @@ fn every_menu_change_stores_the_same_word() {
         }
         d.add(word(dm::with_lanes_swapped(o, true)).into());
     }
-    assert_eq!(d.0, 17_782_247_288_950_968_869);
+    assert_eq!(d.0, 17_635_146_778_624_107_813);
 }
 
 #[test]

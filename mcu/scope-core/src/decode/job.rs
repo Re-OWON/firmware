@@ -5,17 +5,17 @@
 //! popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
 //! thresholds and collects this read's Range. Held: Range read, decode read, then nothing until the
 //! key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
-//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812 read the input channel
-//! (`feed`);
-//! I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one `Decoder` enum
-//! within the 920 B bound (test `ram_size`); a held list key reads the whole record and pages
-//! (`set_page`).
+//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812, DALI read the input
+//! channel (`feed`); I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one
+//! `Decoder` enum within the 920 B bound (test `ram_size`); a held list key reads the whole record
+//! and pages (`set_page`).
 mod key;
 mod state;
 
 pub use self::key::{Key, Lanes, Reads};
 use self::state::{Outcome, State};
 use crate::decode::can::Can;
+use crate::decode::dali::Dali;
 use crate::decode::dmx::Dmx;
 use crate::decode::i2c::I2c;
 use crate::decode::level::{CfgError, Range, Threshold};
@@ -149,6 +149,7 @@ pub enum Decoder {
     Nec(Nec),
     Modbus(Modbus),
     Ws2812(Ws2812),
+    Dali(Dali),
 }
 
 /// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs
@@ -181,6 +182,7 @@ impl Decoder {
             Decoder::Modbus(d) => d.finish(list),
             Decoder::I2c(d) => d.finish(list),
             Decoder::Ws2812(d) => d.finish(list),
+            Decoder::Dali(d) => d.finish(list),
             _ => {}
         }
     }

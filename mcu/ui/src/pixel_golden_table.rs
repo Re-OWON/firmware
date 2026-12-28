@@ -9,6 +9,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("unsafe drive Again? prompt", 0x4190689F),
     ("decode UART on, empty bus row", 0x99DCA92A),
     ("decode UART held with entries", 0x3515C73B),
+    ("decode DALI held with entries", 0x945E4546),
     ("scope default", 0x66796B9C),
     ("scope CH1 only", 0xCBD8EBD5),
     ("scope CH2 only", 0xA8A70E1B),
@@ -152,4 +153,6 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("menu decode Modbus Measure/p1>Decode/p1", 0xB399DB7F),
     ("menu decode WS2812 Measure/p1>Decode/p0", 0x99CF26DE),
     ("menu decode WS2812 Measure/p1>Decode/p1", 0xB399DB7F),
+    ("menu decode DALI Measure/p1>Decode/p0", 0x0ED253DD),
+    ("menu decode DALI Measure/p1>Decode/p1", 0xB399DB7F),
 ];
