@@ -84,8 +84,8 @@ fn a_step_longer_than_the_pass_never_chains() {
     assert!(!chains(&c, 0));
 }
 
-/// The deferred FFT compute steps of one run (step times of a unit log, tags 10..17) differ by a
-/// factor of 60. With the running estimate they pack into the same passes as with their true mean.
+/// The deferred FFT compute steps of one run (step times, tags 10..17) differ by a factor of 60.
+/// With the running estimate they pack into the same passes as with their true mean.
 #[test]
 fn uneven_compute_steps_pack_as_with_their_mean() {
     const STEPS: [u32; 8] = [43, 2_550, 2_560, 1_349, 1_263, 1_263, 1_191, 947];

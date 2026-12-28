@@ -1,5 +1,5 @@
 //! Main-loop diagnostics read by the console: the take-run step times of `LOOP ..?`, the stack
-//! high-water mark (target: free >= 8192 B above the MPU guard under save + USB + SCPI) and the
+//! high-water mark (the free stack above the MPU guard while a save, USB and SCPI run) and the
 //! painted-stack scan. Pure logic (host tests in loop_gate_tests.rs, loop_runner_tests.rs); the fw
 //! main loop records and scans the painted stack. The crash record is crash_record.rs.
 
@@ -22,7 +22,8 @@ pub struct StepStats {
     pub max_tag: StepTag,
     pub step_max_us: [u32; STEP_TAGS],
     pub step_n: [u32; STEP_TAGS],
-    // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
+    // u64: a u32 sum of microseconds wraps after 2^32 us (~71 min of one step kind), the mean would
+    // drift low
     #[cfg(any(test, feature = "debug-cmds"))]
     pub step_sum_us: [u64; STEP_TAGS],
 }

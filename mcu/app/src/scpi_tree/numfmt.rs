@@ -118,7 +118,7 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
 }
 
 /// `v` if v > 0, else -222. Any size is taken: `nearest` compares exactly (saturating exponents),
-/// so a value beyond the old f64 range picks the largest / smallest entry instead of an error.
+/// so a value beyond the range of an f64 picks the largest / smallest entry instead of an error.
 pub(super) fn positive(v: Dec) -> Result<Dec, Error> {
     if !v.neg && v.mant != 0 { Ok(v) } else { Err(Error::DATA_OUT_OF_RANGE) }
 }
