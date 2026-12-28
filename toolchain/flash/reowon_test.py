@@ -3,6 +3,7 @@
 the model of the loader (ramloader_model.py) answers. The backup is compared with the one ramloader.py takes of the same model unit.
 Reads: the tool, its serial package (`npm ci` in toolchain/; without it or without node the test FAILS, it never skips). Writes: temporary
 directories. Opens no port of a scope. Exit 0 all passed, 1 not, 2 on an argument. Run: python3 -I toolchain/flash/reowon_test.py"""
+import contextlib
 import io
 import json
 import os
@@ -368,15 +369,22 @@ def not_written_again(loader, told, path):
     assert "to the bootloader" not in told and not {"BOOT", "COMMIT"} & set(loader.kinds), (told, set(loader.kinds))
 
 
-def install_after_a_stop(at, tool=TOOL):
-    """A first install stopped in the request `at`, at or behind the finished bootloader; then the same command, with a new backup."""
+@contextlib.contextmanager
+def install_stopped(at, tool=TOOL):
+    """A first install stopped in the request `at`, at or behind the finished bootloader: the loader that still runs, for the next commands."""
     names, unit = ("boot", "app", "fpga-a", "drive"), M.Unit.small("original")
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as first, PtyLoader(unit) as loader:
         paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
         assert reowon(first, "backup", paths["backup"], tool=tool).returncode == 0
         stopped(first, at, signal.SIGINT, "install", *options(paths, *names, "pin", "backup"), tool=tool)
         assert unit.layout() == "ours" and not unit.starts_alone("ours")
-        loader.model = first.model                       # the loader still runs
+        loader.model = first.model
+        yield loader, tmp, paths, names
+
+
+def install_after_a_stop(at, tool=TOOL):
+    """After the stop the same command, with a new backup."""
+    with install_stopped(at, tool) as (loader, tmp, paths, names):
         log = logged_order(loader)
         not_written_again(loader, written_again(loader, tmp, paths, "install", *names, tool=tool), paths["boot"])
         assert log == [("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("RESET", "")], log
@@ -388,13 +396,82 @@ def test_the_same_install_after_a_stop_behind_the_bootloader_writes_the_rest():
 
 
 def test_update_with_the_bootloader_of_the_scope_writes_only_the_other_files():
-    for names in ("boot", "app", "drive"), ("boot", "fpga-a"), ("boot",):
+    for names in ("boot", "app", "drive"), ("boot", "fpga-a"):
         unit = M.Unit.small()
         with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
             paths = saved_files(tmp)
             with open(paths["boot"], "rb") as f:
                 unit.put("boot", 0, f.read())
             not_written_again(loader, written_again(loader, tmp, paths, "update", *names), paths["boot"])
+
+
+NOTHING_TO_WRITE = (0, "The bootloader of this file is already in the scope: nothing was written; the loader still runs.\n", "")
+
+
+def firmware_missing(label):
+    return (1, "", "This bootloader is in the unit already, so nothing was written, but %s is not whole: REOWON.UPP is missing. "
+            "Do not switch the unit off; write REOWON.UPP.\n" % label)
+
+
+def update_only_the_same_bootloader(loader, tmp, paths, want, tool=TOOL):
+    """A new backup and `update` with the bootloader of the scope alone: it says and ends as `want`, writes nothing and restarts nothing."""
+    paths = paths | {"backup": tempfile.mkdtemp(dir=tmp)}
+    assert reowon(loader, "backup", paths["backup"], tool=tool).returncode == 0
+    before = {name: bytes(memory) for name, memory in loader.model.unit.memory.items()}
+    run = reowon(loader, "update", *options(paths, "boot", "pin", "backup"), tool=tool)
+    assert not {"CHECK", "WRITE", "BOOT", "COMMIT", "RESET"} & set(loader.kinds), set(loader.kinds)
+    assert (run.returncode, run.stdout, run.stderr) == want, (run.returncode, run.stdout, run.stderr)
+    assert {name: bytes(memory) for name, memory in loader.model.unit.memory.items()} == before
+
+
+def same_bootloader_alone(want=NOTHING_TO_WRITE, change=lambda model: None, tool=TOOL):
+    """`change` makes the state of the unit and its loader from a whole firmware with the bootloader of the file."""
+    unit = M.Unit.small()
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        paths = saved_files(tmp)
+        with open(paths["boot"], "rb") as f:
+            unit.put("boot", 0, f.read())
+        change(loader.model)
+        update_only_the_same_bootloader(loader, tmp, paths, want, tool)
+
+
+def test_the_bootloader_of_the_scope_alone_writes_and_restarts_nothing():
+    same_bootloader_alone()
+
+
+def app_of(length, broken_at=None):
+    """An app of `length` bytes with its record; the byte `broken_at` is changed after the record was made."""
+    def change(model):
+        data = bytearray(M.app_blob(length, 36))
+        model.unit.put("app", M.APP_MAX, M.app_record(length, zlib.crc32(data)))
+        if broken_at is not None:
+            data[broken_at] ^= 1
+        model.unit.put("app", 0, data)
+    return change
+
+
+def test_the_bootloader_alone_checks_an_app_of_every_length():
+    for length in (9000, 9001, 9002, 9003):
+        same_bootloader_alone(change=app_of(length))
+        for broken_at in (4000, length - 1):
+            same_bootloader_alone(firmware_missing("the app"), app_of(length, broken_at))
+    for length in (4, M.APP_MAX + 4):                    # no length of an app: its CRC-32 is not asked for
+        same_bootloader_alone(firmware_missing("the app"), lambda model: model.unit.put("app", M.APP_MAX, M.app_record(length, 0)))
+
+
+def test_the_bootloader_alone_tells_an_unfinished_area():
+    for area, label in ("app", "the app"), ("fpga_a", "FPGA slot A"):
+        same_bootloader_alone(firmware_missing(label), lambda model: model.unfinished.add(area))
+
+
+def bootloader_alone_after_a_stop(tool=TOOL):
+    with install_stopped(("COMMIT", 1), tool) as (loader, tmp, paths, _):
+        assert not loader.model.unfinished, loader.model.unfinished
+        update_only_the_same_bootloader(loader, tmp, paths, firmware_missing("the app"), tool)
+
+
+def test_the_bootloader_alone_after_a_stop_behind_it_tells_that_the_app_is_missing():
+    bootloader_alone_after_a_stop()
 
 
 def update_of_one_byte(tool=TOOL):
@@ -413,10 +490,14 @@ def test_a_bootloader_that_differs_in_one_byte_is_written():
     update_of_one_byte()
 
 
-def test_the_cases_see_a_comparison_that_is_left_out_or_always_equal():
-    good = 'await this.crc("boot", 0, image.length) === crc;'
-    for bad, case, want in (("false;", lambda tool: install_after_a_stop(("COMMIT", 1), tool), "The loader is not ready for confirming"),
-                            ("true;", update_of_one_byte, r"^boot$")):
+def test_the_cases_see_a_fault_of_the_session():
+    """(the right code, a wrong one, the case that fails with it, what the case says)"""
+    same = 'await this.crc("boot", 0, image.length) === crc;'
+    for good, bad, case, want in (
+            (same, "false;", lambda tool: install_after_a_stop(("COMMIT", 1), tool), "The loader is not ready for confirming"),
+            (same, "true;", update_of_one_byte, r"^boot$"),
+            ("if (alone) {", "if (false) {", lambda tool: same_bootloader_alone(tool=tool), "RESET"),
+            ("!(await this.holdsApp())", "false", bootloader_alone_after_a_stop, r"^\(0, ")):
         with tempfile.TemporaryDirectory() as tmp:
             core = os.path.join(tmp, "flash")
             os.mkdir(core)
@@ -436,7 +517,7 @@ def test_the_cases_see_a_comparison_that_is_left_out_or_always_equal():
             except AssertionError as err:
                 assert re.search(want, str(err)), err
                 continue
-            raise AssertionError("not seen: the comparison is always " + bad)
+            raise AssertionError("not seen: %s instead of %s" % (bad, good))
 
 
 def test_a_stop_of_status_or_backup_says_that_nothing_was_written():
