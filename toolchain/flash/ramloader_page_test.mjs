@@ -2,6 +2,7 @@
 // ramloader_page_harness.mjs. Run by ramloader_page_test.py, which gives the arguments. Opens no port.
 import {runCases} from "./ramloader_page_harness.mjs";
 import "./ramloader_page_connect_cases.mjs";
+import "./ramloader_page_start_cases.mjs";
 import "./ramloader_page_backup_cases.mjs";
 import "./ramloader_page_choose_cases.mjs";
 import "./ramloader_page_write_cases.mjs";

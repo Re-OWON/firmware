@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {unhex, hex, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, ok,
+import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
 // ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
@@ -97,7 +97,7 @@ test("port: no port chosen gives the sentence for a loader that is not running; 
   const rig = await newUnit();
   rig.serial.offered = false;
   await raises(RL.Failure, () => new RL.WebSerialPort(rig.serial, rig.clock).choose(), "No port was chosen");
-  same(rig.serial.requests, [{filters: [{usbVendorId: ORACLE.usb.vendor, usbProductId: ORACLE.usb.product}]}]);
+  same(rig.serial.requests, [{filters: [ORACLE.usb.product, 0x1235, 0x1237].map((usbProductId) => ({usbVendorId: ORACLE.usb.vendor, usbProductId}))}]);
   const blocked = {requestPort: async () => { throw new DOMException("Access denied.", "SecurityError"); }};
   await raises(RL.Failure, () => new RL.WebSerialPort(blocked, rig.clock).choose(), "did not offer", "Access denied");
   await raises(RL.Failure, () => new RL.WebSerialPort(undefined, rig.clock).choose(), "cannot use a serial port");
@@ -323,8 +323,12 @@ test("controller: connecting reads the state of the unit; no port offered is one
   assert.deepEqual([c.state.link, c.state.busy, c.state.backup], ["none", null, "none"]);
   same(Object.keys(c.state.error), ["text", "now", "todo"]);
   assert.equal(c.state.error.todo, RL.nextStep(c.state).text);
+  assert.equal(c.state.error.now, "The page is not connected to the scope and no step is running.");
   rig.serial.offered = true;
   ok(await rig.run(c.connect()));
+  assert.equal((await c.chooseFile("app", unreadable("gone.bin"))).ok, false);
+  assert.equal(c.state.error.now, "The scope is still connected and no step is running.");
+  ok(await rig.run(c.readState()));
   assert.equal(c.state.link, "connected");
   assert.equal(c.state.error, null);
   assert.equal(c.state.unit.chipId, RL.hex8(c.session.hello.chipId));

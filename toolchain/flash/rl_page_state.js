@@ -1,18 +1,18 @@
 "use strict";
 /* What only the web page needs beside the drawing: the Web Serial adapter (WebSerialTransport for the bytes, WebSerialPort for
    choosing, opening and reopening), one pure function from the state of the page to the allowed actions (allowedActions) and
-   the Controller. Loaded after rl_wire.js and rl_session.js; RL is all three files in one object, for the drawing code and
-   the tests. */
-const RL = ((wire, session) => {
+   the Controller. Loaded after rl_wire.js, rl_session.js, rl_start.js and rl_page_start.js; RL is this file, rl_wire.js, rl_session.js and
+   rl_page_start.js in one object, for the drawing code and the tests. */
+const RL = ((wire, session, pageStart) => {
 const {
-  USB, TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
+  TOOL, AREA_NAMES, EMPTY, crc32, hex8, concat, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
   BootWritten, NOT_RUNNING, parsePin, writeDeadlineS,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, updateFileAreas, sourceBytes} = session;
+const {SERIAL_FILTERS, programOn, loaderPorts, loaderFileFault, startLoader} = pageStart;
 
 // ---------------------------------------------------------------- the Web Serial adapter
 const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
-const SERIAL_FILTERS = [{usbVendorId: USB.vendor, usbProductId: USB.product}];
 
 const browserClock = {
   now: () => performance.now() / 1000,
@@ -102,7 +102,7 @@ class WebSerialPort {
   async reopen() {
     await this.close();
     let listed = [];
-    try { listed = (await this.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === USB.vendor && p.getInfo().usbProductId === USB.product); } catch (err) { /* none listed */ }
+    try { listed = await loaderPorts(this.serial); } catch (err) { /* none listed */ }
     if (!listed.length) throw new LinkLost("The scope is not found on the serial ports any more: check the cable.");
     if (!listed.includes(this.port)) this.port = listed[0];
     await this.open();
@@ -120,6 +120,14 @@ const FILE_AREAS = INSTALL_ORDER;
 const BUSY = "Another step is still running: wait until it has finished.";
 const NOT_CONNECTED = "The scope is not connected: connect first.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
+const STARTER_NEXT = {
+  app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
+  rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
+};
+const CHOOSE_AGAIN = "The loader runs. Press Connect once more and choose the scope again: it is a new port now.";
+const START_FIRST = "The loader does not run on the scope yet: start it first.";
+const NOTHING_WRITTEN = "Nothing was written to the flash.";
+const START_AGAIN = "Press Connect and start the loader again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
 const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
@@ -133,14 +141,18 @@ const BACKUP_SENTENCE = {
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
   stale: "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.",
 };
+// Why the loader does not answer on this link, for the actions that need it.
+const OFFLINE = {none: NOT_CONNECTED, lost: LINK_LOST, app: START_FIRST, rescue: START_FIRST, started: CHOOSE_AGAIN};
 const unknownFlash = (s) => !!s.unit && s.unit.layout === "unknown";
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
-  const online = [s.link === "connected", s.link === "lost" ? LINK_LOST : NOT_CONNECTED];
-  const folder = [s.folderSupported, NO_FOLDER];
+  const online = [s.link === "connected", OFFLINE[s.link]];
+  const folder = [s.folderSupported, NO_FOLDER], badLoader = s.loaderFile && s.loaderFile.fault;
+  const starter = [s.link in STARTER_NEXT, s.link === "connected" ? "The loader runs already." : OFFLINE[s.link]];
   return {
     connect: [idle, [s.serialSupported, NO_SERIAL], [s.link !== "connected", "The scope is connected already."]],
+    startLoader: [idle, [!badLoader, badLoader], starter, [!!s.loaderFile, "Choose the loader file first."]],
     readState: [idle, online],
     backupFolder: [idle, online, folder],
     backupDownload: [idle, online],
@@ -176,7 +188,7 @@ function leaveWarning(s) {
 }
 
 const BUSY_TEXT = {
-  connect: "connecting", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
+  connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
   chooseUpdateFile: "reading the file", install: "installing",
 };
@@ -204,8 +216,11 @@ function nextStep(s) {
       "then press Connect: the page then checks the bootloader.");
   }
   if (s.ended && !Object.keys(s.files).length) return step("done", s.ended);
+  const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : text);
+  if (s.link in STARTER_NEXT) return step("startLoader", keepOn(STARTER_NEXT[s.link]));
+  if (s.link === "started") return step("connect", keepOn(CHOOSE_AGAIN));
   if (s.link !== "connected") {
-    return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Start the loader on the scope, connect the USB cable, then press Connect.");
+    return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Connect the scope with the USB cable and switch it on, then press Connect.");
   }
   if (s.afterCommit) {
     const todo = (id, text) => step(id, `${BOOT_UNFINISHED_NOW} ${text}`);
@@ -223,6 +238,21 @@ function nextStep(s) {
       "Take a backup of the scope, or load the folder of an earlier one.");
   }
   return installStep(s);
+}
+
+// The areas that are not complete, as one text. The loader forgets its own list when it restarts, so what the page knows is added: a
+// bootloader that was confirmed but not found equal, an app that the install still owes.
+function unfinishedText(s) {
+  const areas = new Set(s.unit ? s.unit.unfinished : []);
+  if (s.afterCommit) areas.add("boot");
+  if (s.unwritten === "app") areas.add("app");
+  return areas.size ? [...areas].map((area) => AREA_LABEL[area]).join(", ") : "nothing";
+}
+
+// The files chosen under "Single files" (those without a row of their own on the open page), as one sentence, or null.
+function singleFilesLine(s) {
+  const single = FILE_AREAS.filter((area) => area !== "boot" && s.files[area] && !(s.upp && s.upp.areas.includes(area)));
+  return single.length ? `Install writes these single files: ${single.map((area) => `${AREA_LABEL[area]} (${s.files[area].name})`).join(", ")}.` : null;
 }
 
 // ---------------------------------------------------------------- the controller
@@ -243,17 +273,19 @@ const SWITCH_OFF_ON = "Switch the scope off and on: it then runs the new firmwar
 /* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
    before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
    was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
-   state: serialSupported, folderSupported, link (none|connected|lost), busy (null or the name of the running action), afterCommit
+   state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
+   the loader; started: the loader runs, its port is not chosen yet), loaderFile ({name, length, fault: why it cannot be started, or null} or
+   null), busy (null or the name of the running action), afterCommit
    (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp ({name, areas} or null),
-   unit, status, progress ({what, area, done, total}), message, error ({text, now, todo}), written (the areas of the last install), ended (the
+   unit, status, progress ({what, area, done, total}; what "loader": lines of the loader file; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null). */
 class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate, pin = null}) {
     this.serial = serial; this.clock = clock; this.pin = pin; this.download = download; this.onChange = onChange; this.date = date;
-    this.port = this.session = this.record = null; this.sources = {};
+    this.port = this.session = this.record = this.loaderImage = null; this.sources = {};
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
-    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", busy: null, afterCommit: false, unwritten: null, backup: "none",
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", loaderFile: null, busy: null, afterCommit: false, unwritten: null, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null};
   }
@@ -269,15 +301,16 @@ class Controller {
   act(action, step) {
     try { this.guard(action); } catch (err) { return Promise.resolve({ok: false, blocked: true, text: err.message}); }
     this.afterBefore = this.state.afterCommit;
-    this.set({busy: action, error: null, message: null});
+    this.set({busy: action, error: null, message: null, progress: null});
     return this.finish(action, step);
   }
 
   async finish(action, step) {
     const after = action === "install" ? {bootConfirmed: false} : {};
     try { await step(); } catch (err) {
-      if (isLost(err) || (action === "connect" && this.state.link !== "connected")) await this.closePort();
-      return this.failed(err, after);
+      const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
+      if (isLost(err) || opening) await this.closePort();
+      return action === "startLoader" && opening ? this.startFailed(err) : this.failed(err, after);
     }
     this.set({busy: null, ...after});
     return {ok: true};
@@ -290,26 +323,35 @@ class Controller {
     return {ok: true};
   }
 
-  failed(err, after = {}) {
-    const patch = {busy: null, ...after};
+  // `after`: what the failed step leaves in the state; `told`: its own sentences for the error panel.
+  failed(err, after = {}, told = {}) {
+    const patch = {busy: null};
     if (isLost(err)) Object.assign(patch, {link: "lost", backup: "none", unit: null});
     if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
     const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
     if (this.session && this.session.proofCrc === null && this.state.backup === "proven") patch.backup = "none";     // a new session says HELLO with no proof
-    Object.assign(this.state, patch);
-    this.set({error: {text, now: this.unitNow(), todo: nextStep(this.state).text}});
+    Object.assign(this.state, patch, after);
+    this.set({error: {text, now: this.unitNow(), todo: nextStep(this.state).text, ...told}});
     return {ok: false, text};
+  }
+
+  // The start of the loader writes nothing; a bootloader that may be half written keeps its own sentences.
+  startFailed(err) {
+    const {afterCommit, unwritten} = this.state;
+    if (afterCommit) return this.failed(err, {link: "lost"});
+    return this.failed(err, {link: "none"}, {now: unwritten === "app" ? NO_FIRMWARE : NOTHING_WRITTEN, todo: START_AGAIN});
   }
 
   // What a failure left behind, for the error panel.
   unitNow() {
     const {afterCommit, link, unwritten} = this.state;
     if (afterCommit) {
-      return link === "lost" ? "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off." :
-        "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.";
+      return link === "connected" ? "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off." :
+        "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off.";
     }
     if (unwritten === "app") return NO_FIRMWARE;
-    return link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." : "The scope is still connected and no step is running.";
+    if (link === "lost") return "The link to the scope is lost; the loader keeps what it has written so far.";
+    return this.port ? "The scope is still connected and no step is running." : "The page is not connected to the scope and no step is running.";
   }
 
   async closePort() {
@@ -341,22 +383,51 @@ class Controller {
   connect() {
     return this.act("connect", async () => {
       this.set({written: [], ended: null});
+      if (this.state.link in STARTER_NEXT) { await this.closePort(); this.set({link: this.state.afterCommit ? "lost" : "none"}); }
       const port = new WebSerialPort(this.serial, this.clock, this.pin);
       await port.choose();
       this.port = port;
       await port.open();
-      this.session = new Session(port.transport, port, (e) => this.onProgress(e), this.date);
-      await this.session.connect();
-      if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
-        this.set({link: "connected", unit: describeUnit(this.session)});
-        this.judge();
-        return this.recoverBoot();
-      }
-      const status = await this.session.status(), unit = describeUnit(this.session);
-      this.set({link: "connected", unit, status, message: unit.layout === "original" ? ORIGINAL_FIRMWARE : null});
-      this.judge();
+      const program = programOn(port.port);
+      if (program === "loader") await this.greetLoader(); else this.set({link: program});
     });
   }
+
+  // HELLO to the loader on the open port, and what its unit is.
+  async greetLoader() {
+    this.session = new Session(this.port.transport, this.port, (e) => this.onProgress(e), this.date);
+    await this.session.connect();
+    if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
+      this.set({link: "connected", unit: describeUnit(this.session)});
+      this.judge();
+      return this.recoverBoot();
+    }
+    const status = await this.session.status(), unit = describeUnit(this.session);
+    this.set({link: "connected", unit, status, message: unit.layout === "original" ? ORIGINAL_FIRMWARE : null});
+    this.judge();
+  }
+
+  // The app or the rescue on the open port starts the chosen loader file. The browser gives the loader's new port without a click only if
+  // the user has chosen it before.
+  startLoader() {
+    return this.act("startLoader", async () => {
+      const onLine = (done, total) => this.set({progress: {what: "loader", area: null, done, total}});
+      const onWait = () => this.set({progress: {what: "loader-wait", area: null, done: 0, total: 0}});
+      if (await startLoader(this.port, this.state.link, this.loaderImage, {onLine, onWait})) return this.greetLoader();
+      await this.closePort();
+      this.set({link: "started"});
+    });
+  }
+
+  chooseLoaderFile(file) {
+    return this.act("chooseFile", async () => {
+      const image = await this.readFile(file), fault = await loaderFileFault(image, this.pin);
+      this.loaderImage = image;
+      this.set({loaderFile: {name: file.name, length: image.length, fault}});
+    });
+  }
+
+  removeLoaderFile() { return this.change("removeFile", () => { this.loaderImage = null; this.set({loaderFile: null}); }); }
 
   readState() {
     return this.act("readState", async () => {
@@ -534,9 +605,10 @@ class Controller {
 }
 
 return {
-  ...wire, ...session,
+  ...wire, ...session, ...pageStart,
   NO_SERIAL, browserClock, WebSerialTransport, WebSerialPort, FILE_AREAS, BACKUP_SENTENCE, gates,
-  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, Controller,
+  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
 };
-})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
+  typeof module === "object" ? require("./rl_page_start.js") : RLPageStart);
 if (typeof module === "object") module.exports = RL;

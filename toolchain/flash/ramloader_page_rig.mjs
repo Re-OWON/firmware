@@ -4,6 +4,7 @@
 // (USB id, baud rate) the path of the program ramloader-host and a directory for the chip files. Opens no port.
 import assert from "node:assert/strict";
 import {EngineUnit} from "../../ramloader/host/engine_unit.mjs";
+import {FakeConsole} from "./rl_start_fake.mjs";
 
 export const unhex = (text) => Uint8Array.from(Buffer.from(text, "hex"));
 export const hex = (bytes) => Buffer.from(bytes).toString("hex");
@@ -100,15 +101,38 @@ export function makeHarness({RL, ORACLE, program, dir}) {
     unplug() { this.lost = true; this.controller.error(new DOMException("The device has been lost.", "NetworkError")); }
   }
 
+  // The port of our app or of the rescue: the console `fake` behind the streams. The port is lost when the starter leaves the USB.
+  class ConsolePort extends FakePort {
+    constructor(rig, starter, faults) { super(rig); this.lostAt = null; this.usb = starter.usb; this.fake = new FakeConsole(starter, rig.clock, faults); }
+    getInfo() { return {usbVendorId: this.usb.vendor, usbProductId: this.usb.product}; }
+
+    async open(options) {
+      assert.equal(options.baudRate, ORACLE.tool.BAUD, "baud rate");
+      this.isOpen = true;
+      this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
+      this.writable = new WritableStream({write: async (chunk) => {
+        try { await this.fake.send(chunk); this.deliver(await this.fake.receive(0)); } catch (err) {
+          if (!(err instanceof RL.LinkLost)) throw err;
+          this.unplug(); this.lostAt = this.rig.clock.now();
+        }
+      }});
+    }
+  }
+
+  /* The scope has one port at a time: the one of the starter (`console`, null: none) until that is lost, then the loader's, which getPorts
+     lists `listedAfterS` later when the user has allowed it (`known`). */
   class FakeSerial {
-    constructor(rig) { this.rig = rig; this.port = new FakePort(rig); this.offered = true; this.known = false; this.requests = []; }
+    constructor(rig) { this.rig = rig; this.port = new FakePort(rig); this.console = null; this.offered = true; this.known = false; this.listedAfterS = 0; this.requests = []; }
     async requestPort(options) {
       this.requests.push(options);
       if (!this.offered) throw new DOMException("No port selected by the user.", "NotFoundError");
+      if (this.starting()) return this.console;
       this.known = true;
       return this.port;
     }
-    async getPorts() { return this.known ? [this.port] : []; }
+    async getPorts() { return this.known && !this.starting() && this.appeared() ? [this.port] : []; }
+    appeared() { return this.console === null || this.rig.clock.now() >= this.console.lostAt + this.listedAfterS; }
+    starting() { return this.console !== null && !this.console.lost; }
     // the unit was plugged in again: the browser hands out a new object for the same device
     replug() { this.port = new FakePort(this.rig); }
   }
@@ -140,6 +164,9 @@ export function makeHarness({RL, ORACLE, program, dir}) {
       this.clock = new VirtualClock(); this.vendor = ORACLE.usb.vendor; this.product = ORACLE.usb.product;
       this.opens = 0; this.openPort = null; this.written = []; this.serial = new FakeSerial(this);
     }
+
+    // The scope runs `starter` (a row of STARTERS) instead of the loader; `faults` as in FakeConsole.
+    startsFrom(starter, faults) { return (this.serial.console = new ConsolePort(this, starter, faults)); }
 
     async step() {
       const timers = [...this.clock.timers];

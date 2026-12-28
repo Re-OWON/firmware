@@ -3,30 +3,63 @@
 // in a per-shot copy of the HTML (a script appended to the copy, the core loaded from the files beside this one; the page itself has no test
 // branch). Headless Chrome takes the pictures and every console message of level error fails the run. Run by ramloader_page_shots.py, which
 // gives the arguments: HTML path, oracle JSON path, path of ramloader-host, a directory for its chip files, output directory, scratch
-// directory, Chrome path. Opens no serial port.
+// directory, Chrome path, then the names of the states to draw (none: every state; an unknown name draws nothing and fails). Opens no serial port.
 import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
 import RL from "./rl_page_state.js";
-import {makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import RLStart from "./rl_start.js";
+import {makeImage} from "./rl_start_fake.mjs";
+import {unhex, makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
-const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome] = process.argv.slice(2);
+const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
 const html = source.replaceAll('<script src="', `<script src="${new URL(".", import.meta.url)}`);
-const {unit, MemDir, newUnit} = makeHarness({RL, ORACLE: JSON.parse(readFileSync(oraclePath, "utf8")), program, dir: chipDir});
+const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
+const {originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 const PIECE = RL.WIRE.PIECE_BYTES;
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 
 // ---------------------------------------------------------------- the states, each from a fresh unit
 const snapshot = (s) => JSON.parse(JSON.stringify(s));
 
-async function page(onState = () => {}) {
-  const rig = await newUnit(), c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00", pin: PIN,
+async function page(onState = () => {}, rig = null, pin = PIN) {
+  rig ||= await newUnit();
+  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00", pin,
     onChange: (s) => onState(s)});
   const ok = async (promise) => { const r = await rig.run(promise); if (!r.ok) throw new Error(`step failed: ${r.text}`); };
   return {rig, c, ok};
 }
 const proven = async (extra) => { const p = await page(extra); await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); return p; };
+
+// A scope whose app runs, connected, with a loader file that the page takes.
+async function starterPage(onState) {
+  const image = makeImage(19184), pin = JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(image)}), rig = await newUnit();
+  rig.startsFrom(RLStart.STARTERS.app);
+  const p = await page(onState, rig, pin);
+  await p.ok(p.c.connect());
+  await p.c.chooseLoaderFile(fileOf("ramloader.bin", image));
+  return p;
+}
+
+// A scope with the original firmware, its backup proven, both files of the first install chosen and the risk confirmed.
+async function firstInstallPage(onState) {
+  const p = await page(onState, await originalUnit());
+  await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir()));
+  await p.c.chooseUpdateFile(fileOf("REOWON.UPP", unhex(ORACLE.upp_cases.find((u) => u.name === "app and fpga").hex)));
+  await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
+  p.c.setBootConfirmed(true);
+  return p;
+}
+
+// The first install, cut in the app behind the bootloader.
+async function cutBehindTheBootloader() {
+  const p = await firstInstallPage();
+  await unit.fault("cut_in_write", {offset: 0});
+  await unit.fault("reopen_fails", {value: true});
+  if ((await p.rig.run(p.c.install())).ok || p.c.state.unwritten !== "app") throw new Error("the install was meant to stop behind the bootloader");
+  return p;
+}
 
 const BUILDERS = {
   "1_first_view": async () => (await page()).c.state,
@@ -81,7 +114,43 @@ const BUILDERS = {
     await p.ok(p.c.install());
     return p.c.state;
   },
+  "10_loader_needed": async () => {
+    const rig = await newUnit();
+    rig.startsFrom(RLStart.STARTERS.app);
+    const p = await page(undefined, rig);
+    await p.ok(p.c.connect());
+    return p.c.state;
+  },
+  "11_waiting_for_the_loader": async () => {
+    let shown = null;
+    const p = await starterPage((s) => { if (!shown && s.progress && s.progress.what === "loader-wait") shown = snapshot(s); });
+    await p.ok(p.c.startLoader());
+    return shown;
+  },
+  "12_second_click": async () => { const p = await starterPage(); await p.ok(p.c.startLoader()); return p.c.state; },
+  "13_original_found": async () => { const p = await page(undefined, await originalUnit()); await p.ok(p.c.connect()); return p.c.state; },
+  "14_first_install_ready": async () => (await firstInstallPage()).c.state,
+  "15_writing_bootloader": async () => {
+    let shown = null;
+    const p = await firstInstallPage((s) => { if (!shown && s.progress && s.progress.what === "commit") shown = snapshot(s); });
+    await p.ok(p.c.install());
+    return shown;
+  },
+  "16_after_bootloader_failed": async () => (await cutBehindTheBootloader()).c.state,
+  "17_after_bootloader_failed_connected": async () => {
+    const p = await cutBehindTheBootloader();
+    await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+    await p.ok(p.c.connect());
+    return p.c.state;
+  },
+  "18_unknown_flash": async () => {
+    const p = await page(undefined, await originalUnit((internal) => { internal[0x4000] ^= 1; }));
+    await p.ok(p.c.connect());
+    return p.c.state;
+  },
 };
+const unknown = only.filter((name) => !(name in BUILDERS));
+if (unknown.length) { console.error(`no such state: ${unknown.join(", ")}; the states: ${Object.keys(BUILDERS).join(" ")}`); process.exit(1); }
 
 // ---------------------------------------------------------------- Chrome
 // Headless Chrome keeps a layout width of at least 500 px in --dump-dom, so the height of a page at 400 px is measured in an iframe of that
@@ -124,8 +193,9 @@ for (const v of [0, 1]) {
   if (unquote(chromeCall([`--blink-settings=preferredColorScheme=${v}`, "--dump-dom", `file://${probe}`])).dark) DARK = v;
 }
 const written = [];
-for (const [name, build] of Object.entries(BUILDERS)) {
-  const state = await build();
+for (const name of only.length ? only : Object.keys(BUILDERS)) {
+  const state = await BUILDERS[name]();
+  if (!state) throw new Error(`${name}: the state did not come up`);
   for (const [width, dark] of [[1400, false], [400, false], [1400, true], [400, true]]) written.push(shoot(name, state, width, dark));
   writeFileSync(join(scratch, `${name}.json`), JSON.stringify(state, null, 1));
 }

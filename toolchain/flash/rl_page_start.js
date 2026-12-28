@@ -2,7 +2,7 @@
 /* The start of the loader from the web page: which program is on a chosen port, whether a chosen loader file is the one of the page, and
    rl_start.js run over a Web Serial port. Loaded after rl_wire.js, rl_session.js and rl_start.js, before rl_page_state.js. */
 const RLPageStart = ((wire, starter) => {
-const {USB, TOOL, Failure, parsePin, sha256Hex} = wire;
+const {USB, Failure, parsePin, sha256Hex} = wire;
 const {START, STARTERS, checked, connectLoader, start} = starter;
 
 const WRONG_LOADER_FILE = "This loader file is not the one of this page: take the loader file of the same release.";
@@ -34,13 +34,26 @@ async function loaderFileFault(image, pin) {
   return (await sha256Hex(image)) === JSON.parse(pin).sha256 ? null : WRONG_LOADER_FILE;
 }
 
+const LISTED_WITHIN_S = 3, LIST_POLL_S = 0.1;       // the browser lists an allowed port only once the loader is on the USB
+
 // The browser does not list the loader's port: it gives a new port only after a click of the user.
 class NeedsClick extends Error {}
 
+// The one loader port that the browser lists, asked for again until LISTED_WITHIN_S after the port of the starter is closed.
+async function listedLoader(port) {
+  const end = port.now() + LISTED_WITHIN_S;
+  for (;;) {
+    const ports = await loaderPorts(port.serial);
+    if (ports.length === 1) return ports;
+    if (port.now() >= end) throw new NeedsClick();
+    await port.sleep(LIST_POLL_S);
+  }
+}
+
 /* Sends `image` to the program `name` ("app" or "rescue") on the open `port` (a WebSerialPort) and starts it. True: the loader's port was
    listed, it is open and has said HELLO. False: it is not listed, the user must choose it. A Failure says why nothing was started.
-   `onLine(done, total)` hears every line that is sent. */
-async function startLoader(port, name, image, onLine) {
+   `onLine(done, total)` hears every line that is sent, `onWait()` that the port of the loader is waited for. */
+async function startLoader(port, name, image, {onLine, onWait}) {
   const total = checked(image).length;
   const transport = {
     receive: (ms) => port.transport.receive(ms),
@@ -52,11 +65,7 @@ async function startLoader(port, name, image, onLine) {
   };
   const loader = {
     release: () => port.close(),
-    find: async () => {
-      const ports = await loaderPorts(port.serial);
-      if (ports.length !== 1) throw new NeedsClick();
-      return ports;
-    },
+    find: () => { onWait(); return listedLoader(port); },
     connect: () => connectLoader(port, port.transport),
   };
   try { await start(image, STARTERS[name], {transport, clock: port, say() {}, loader}); } catch (err) {
