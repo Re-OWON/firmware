@@ -5,8 +5,9 @@
    Reads and writes nothing itself. */
 const RLWire = (() => {
 // ---------------------------------------------------------------- constants
-// The loader has these numbers too (ramloader/src/protocol/): mcu/loader-agreement/tests/agreement/client_constants.rs compares them, and USB
-// is compared in tests/cdc/main.rs beside it. The waits, the resends, the piece size and TOOL are of this program alone.
+// The loader has these numbers too (ramloader/src/protocol/): mcu/loader-agreement/tests/agreement/client_constants.rs compares them, and
+// mcu/loader-agreement/tests/cdc/main.rs USB. The waits, the resends, the piece size and TOOL (but PACKAGE_MAGIC: toolchain/package/update_file.py)
+// are of this program alone.
 const SYNC = [0xD5, 0xA5, 0x52, 0x4C];
 const WIRE = {
   HEADER_LEN: 9, MAX_PAYLOAD: 1024, CRC_LEN: 4, PROTOCOL: 1, REPLY_FLAG: 0x80, ERROR_KIND: 0xFF, IDLE_S: 0.100, TICK_S: 1e-6,

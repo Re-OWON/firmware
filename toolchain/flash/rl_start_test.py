@@ -176,9 +176,21 @@ def test_the_cases_on_fakes():
         assert run.returncode == 0, run.stderr
 
 
+def running_unit():
+    """A unit whose loader runs already, as on a scope whose loader port is there."""
+    unit = EngineUnit()
+    unit.start()
+    return unit
+
+
+def assert_one_hello(loader):
+    """The tool may send the HELLO again when the reply is late; the loader executes it once and gets nothing else."""
+    assert set(loader.kinds) == {"HELLO"} and loader.executed == {"HELLO": 1}, (loader.kinds, loader.executed)
+
+
 def started_over_a_terminal(rescue, *, by_name):
     """One whole run: the ports found by their USB id, or named on the command line."""
-    unit = EngineUnit()
+    unit = running_unit()
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         port = os.path.join(tmp, "loader")          # the loader's port: there from the start of the loader on
         with PtyStarter(lambda: os.symlink(loader.path, port), rescue) as starter:
@@ -190,7 +202,7 @@ def started_over_a_terminal(rescue, *, by_name):
         assert "Taking 1000 bytes in 8 lines." in run.stdout and "the %s hands over" % ("rescue" if rescue else "app") in run.stdout, run.stdout
         assert "The loader runs on %s: version" % port in run.stdout, run.stdout
         assert "battery %d mV, chip id %08x." % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
-        assert loader.kinds == ["HELLO"], loader.kinds
+        assert_one_hello(loader)
 
 
 def test_the_rescue_is_found_by_its_usb_id_and_starts_the_loader():
@@ -301,18 +313,18 @@ def assert_streamed_to_the_loader(run, stock, loader, unit, loader_port, tmp):
     assert bytes(stock.received) == b"*IDN?" + expected_stream(tmp), (len(stock.received), run.stderr)
     assert "The loader runs on %s: version" % loader_port in run.stdout, run.stdout
     assert "battery %d mV, chip id %08x." % (unit.battery_mv, unit.chip_id) in run.stdout, run.stdout
-    assert loader.kinds == ["HELLO"], loader.kinds
+    assert_one_hello(loader)
 
 
 def test_the_original_firmware_is_found_by_its_usb_id_and_streamed():
-    unit = EngineUnit()
+    unit = running_unit()
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         run, stock, port = run_stock(tmp, loader)
         assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
 
 
 def test_the_original_firmware_on_named_ports():
-    unit = EngineUnit()
+    unit = running_unit()
     with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(unit) as loader:
         run, stock, port = run_stock(tmp, loader, ports="named")
         assert_streamed_to_the_loader(run, stock, loader, unit, port, tmp)
