@@ -435,11 +435,11 @@ class Session {
         return await this.afterCommit(length, crc);
       } catch (err) {
         if (err instanceof LinkLost || err instanceof SessionLost) lost = err;
-        else if (err instanceof Refused) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
+        else if (err instanceof Refused) throw new Interrupted(UNKNOWN_AFTER_COMMIT(err.fact ?? reasonOf(err)));
         else throw err;
       }
     }
-    throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(lost)));
+    throw new Interrupted(UNKNOWN_AFTER_COMMIT(lost.fact ?? reasonOf(lost)));
   }
 
   // The port again and HELLO with no proof (a proof would be refused: the write changed the internal flash), again and again until `deadline`.
@@ -454,10 +454,10 @@ class Session {
         return;
       } catch (err) {
         if (err instanceof LinkLost || err instanceof SessionLost) cause = err;
-        else if (err instanceof Failure) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
+        else if (err instanceof Failure) throw new Interrupted(UNKNOWN_AFTER_COMMIT(err.fact ?? reasonOf(err)));
         else throw err;
       }
-      if (this.host.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(cause)));
+      if (this.host.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(cause.fact ?? reasonOf(cause)));
     }
   }
 

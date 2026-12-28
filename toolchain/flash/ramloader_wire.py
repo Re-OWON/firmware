@@ -40,7 +40,11 @@ class NotPinned(Failure):
 
 
 class LinkLost(Failure):
-    """No reply within the deadline of the command."""
+    """No reply within the deadline of the command. `fact` is what happened, without the advice, for a sentence that gives its own."""
+
+    def __init__(self, fact, advice=None):
+        self.fact = fact
+        super().__init__("%s: %s" % (fact, advice) if advice else fact)
 
 
 class Refused(Failure):
@@ -212,8 +216,8 @@ class Link:
         while True:
             now = self.port.now()
             if now - t0 >= deadline_s - TICK_S:
-                raise LinkLost("The loader does not answer %s within %.0f s: check the cable and the unit, then start again."
-                               % (kind_name, deadline_s))
+                raise LinkLost("The loader does not answer %s within %.0f s" % (kind_name, deadline_s),
+                               "check the cable and the unit, then start again.")
             data = self.port.receive(max(0.0, min(due, deadline_s) - (now - t0)))
             if data:
                 quiet_since = self.port.now()

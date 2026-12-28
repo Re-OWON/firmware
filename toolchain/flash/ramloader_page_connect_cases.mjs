@@ -128,7 +128,9 @@ test("port: a cut that is silent ends in the sentence of the deadline; a stream 
   const {session} = await webSession(rig);
   await unit.fault("cut_at", {value: await unit.query("sent")});
   const t0 = rig.clock.now();
-  await raises(RL.LinkLost, () => rig.run(session.status()), "does not answer");
+  const lost = await raises(RL.LinkLost, () => rig.run(session.status()), "does not answer");
+  assert.equal(lost.message, `${lost.fact}: check the cable and the scope, then start again.`);
+  assert.ok(!/start again|check the cable/.test(lost.fact), lost.fact);
   assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S - 1e-6);
   assert.equal(session.link.resent, 2);                  // at 0.5 s and 1.5 s; the next would be at 3.5 s
   const rig2 = await newUnit();

@@ -618,6 +618,8 @@ def test_faults_at_the_confirmation_stop_the_update():
                 err = refused(lambda core=core: core.update(files, False), *words)
                 assert core.ran("COMMIT", "WRITE", "RESET", "PROOF") == [commits, 0, 0, 1], (name, core.model.executed)
                 assert "page" not in str(err) and "press" not in str(err).lower(), err
+                if name == "hang_after_commit":
+                    assert "start again" not in str(err) and "battery" not in str(err) and not str(err).endswith(".."), err
 
 
 def test_a_refused_restart_says_the_files_are_written():

@@ -53,7 +53,8 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   await unit.call({op: "model", set: {hang_after_commit: true}});
   const silent = await second.rig.run(second.c.install());
   assert.equal(silent.ok, false);
-  assert.ok(silent.text.includes("not known"));
+  assert.equal(silent.text, "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known. " +
+    "Do not restart the scope or switch it off; wait a minute, then connect to the loader again. Cause: The loader does not answer within 3 s while connecting.");
   assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
   assert.equal(RL.leaveHeading(second.c.state), "Do not switch the scope off.");
   assert.equal(RL.leaveWarning(second.c.state), BOOT_CUT);

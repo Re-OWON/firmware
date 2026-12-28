@@ -36,14 +36,14 @@ class WebSerialTransport {
   }
 
   async send(bytes) {
-    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`); }
+    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)})`, "check the cable."); }
   }
 
   async receive(ms) {
     const timer = this.clock.timer(ms / 1000), chunks = [];
     for (;;) {
       if (this.pending === null) {
-        if (!this.reader) { timer.cancel(); throw new LinkLost("The serial port is not open: check the cable."); }
+        if (!this.reader) { timer.cancel(); throw new LinkLost("The serial port is not open", "check the cable."); }
         this.pending = this.reader.read().then((r) => r, (err) => ({done: true, err}));
       }
       const winner = await Promise.race([this.pending, timer.promise.then(() => null)]);
@@ -51,7 +51,7 @@ class WebSerialTransport {
       this.pending = null;
       if (winner.done) {
         timer.cancel();
-        throw new LinkLost(`The serial port was closed by the browser or the scope (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
+        throw new LinkLost(`The serial port was closed by the browser or the scope (${winner.err ? reasonOf(winner.err) : "no more data"})`, "check the cable.");
       }
       chunks.push(winner.value);
     }
@@ -105,7 +105,7 @@ class WebSerialPort {
     await this.close();
     let listed = [];
     try { listed = await loaderPorts(this.serial); } catch (err) { /* none listed */ }
-    if (!listed.length) throw new LinkLost("The scope is not found on the serial ports any more: check the cable.");
+    if (!listed.length) throw new LinkLost("The scope is not found on the serial ports any more", "check the cable.");
     if (!listed.includes(this.port)) this.port = listed[0];
     await this.open();
   }

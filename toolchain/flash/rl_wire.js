@@ -89,7 +89,13 @@ const reasonOf = (err) => String(err && err.message ? err.message : err).replace
 class Failure extends Error {}
 // The loader that runs is not the pinned image, or the page has no usable pin: nothing is written through it.
 class NotPinned extends Failure {}
-class LinkLost extends Failure {}
+// `fact` is what happened, without the advice and without its full stop, for a sentence that gives an advice of its own.
+class LinkLost extends Failure {
+  constructor(fact, advice) {
+    super(advice ? `${fact}: ${advice}` : fact);
+    this.fact = reasonOf(fact);
+  }
+}
 class Refused extends Failure {
   constructor(reason, requestKind, detail) {
     super(refusalSentence(reason, requestKind, detail));
@@ -174,8 +180,8 @@ const DOING = {
   COMMIT: "confirming the bootloader", STATUS: "asking for the state", RESET: "restarting the loader", OFF: "switching off",
   PROOF: "accepting the backup", IMAGE: "asking which loader runs",
 };
-const UNKNOWN_AFTER_COMMIT = (why) => `The loader did not answer after the confirmation of the bootloader (${why}): whether the bootloader is written is not ` +
-  "known. Do not restart the scope or switch it off; wait a little, then connect to the loader again, and take the battery out only when nothing else helps.";
+const UNKNOWN_AFTER_COMMIT = (why) => "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known. " +
+  `Do not restart the scope or switch it off; wait a minute, then connect to the loader again. Cause: ${why}.`;
 const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
 const NOT_RUNNING = "No port was chosen, or the browser found no scope. Connect the scope with the USB cable and switch it on, then press Connect " +
   "again and choose it. A scope with the original firmware is in the list only after the loader was started on it.";
@@ -306,7 +312,7 @@ class Link {
     for (;;) {
       const now = host.now();
       if (now - t0 >= deadlineS - WIRE.TICK_S) {
-        throw new LinkLost(`The loader does not answer within ${deadlineS.toFixed(0)} s while ${DOING[kindName]}: check the cable and the scope, then start again.`);
+        throw new LinkLost(`The loader does not answer within ${deadlineS.toFixed(0)} s while ${DOING[kindName]}`, "check the cable and the scope, then start again.");
       }
       const data = await this.receiveEarly(Math.max(0.0, Math.min(due, deadlineS) - (now - t0)));
       let frames;
