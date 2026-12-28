@@ -94,15 +94,14 @@ impl GenMod {
 #[derive(Clone, Copy, Debug)]
 pub struct RampTable {
     pub timing: RampTiming,
-    /// Phase step and gain the period starts with (the rows gen_phase and gen_gain).
-    pub start: ModStep,
     amp_mv: NonZeroU16,
     /// Segments built.
     built: u32,
     /// Step and gain at the end of the last built segment as the ramp reaches them, with their
     /// fraction bits.
     step: i64,
-    gain: i64,
+    /// 16 bits and `GAIN_FRACTION`.
+    gain: i32,
 }
 
 impl RampTable {
@@ -116,11 +115,19 @@ impl RampTable {
         let start = mod_step(cal, g, m, amp_mv, 0);
         RampTable {
             timing,
-            start,
             amp_mv,
             built: 0,
             step: (start.phase as i64) << STEP_FRACTION,
-            gain: i64::from(start.gain) << GAIN_FRACTION,
+            gain: i32::from(start.gain) << GAIN_FRACTION,
+        }
+    }
+
+    /// Phase step and gain after the segments built: before the first one the values the period
+    /// starts with (the rows gen_phase and gen_gain).
+    pub fn reached(&self) -> ModStep {
+        ModStep {
+            phase: (self.step >> STEP_FRACTION) as u64,
+            gain: (self.gain >> GAIN_FRACTION) as u16,
         }
     }
 
@@ -138,8 +145,11 @@ impl RampTable {
         let end = mod_step(cal, g, m, self.amp_mv, (self.built << FRAC_BITS) / segments);
         let step =
             slope(&mut self.step, (end.phase as i64) << STEP_FRACTION, ticks, STEP_SLOPE_BITS);
+        let mut reached = i64::from(self.gain);
         let gain =
-            slope(&mut self.gain, i64::from(end.gain) << GAIN_FRACTION, ticks, GAIN_SLOPE_BITS);
+            slope(&mut reached, i64::from(end.gain) << GAIN_FRACTION, ticks, GAIN_SLOPE_BITS);
+        // between two gains, or past one by half the ticks: 29 bits
+        self.gain = reached as i32;
         let mid = (step >> 32 & 0xFF) as u16 | ((gain & 0xFF) as u16) << 8;
         Some([step as u16, (step >> 16) as u16, mid, (gain >> 8) as u16])
     }
