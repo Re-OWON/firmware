@@ -143,6 +143,14 @@ def made_up_fpga(n, seed):
     return bytes(data)
 
 
+def made_up_bootloader(n, seed):
+    """A bootloader: its vectors are the end of the RAM and an address in it, and it has the marker of ours."""
+    data = bytearray(random.Random(seed).randbytes(n))
+    struct.pack_into("<II", data, 0, RAM_END, flashmap.FLASH_BASE + 0x145)
+    data[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
+    return bytes(data)
+
+
 def forged_crc_tail(prefix, target):
     """The 4 bytes that, appended to `prefix`, give the whole the CRC-32 `target`. CRC-32 is affine over GF(2) in those bytes: the
     32 unit vectors make 32 columns, an XOR basis over them solves the 32 equations. A unit of the original layout needs flash whose
@@ -230,6 +238,13 @@ class EngineUnit:
         with open(self.path(name), "r+b") as f:
             f.seek(base + offset)
             f.write(data)
+
+    def set(self, **settings):
+        """Changes lines of settings.txt (ramloader/host/README.md); the loader takes them with the next bytes it gets."""
+        with open(self.path("settings.txt"), encoding="utf-8") as f:
+            lines = dict(line.rstrip("\n").split(" = ") for line in f)
+        with open(self.path("settings.txt"), "w", encoding="utf-8") as f:
+            f.writelines("%s = %s\n" % line for line in (lines | settings).items())
 
     def layout(self):
         """What the flash alone says (ramloader/src/formats.rs is_ours, is_original)."""
