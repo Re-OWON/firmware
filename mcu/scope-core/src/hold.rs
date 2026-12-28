@@ -144,6 +144,12 @@ pub struct Feed<'a> {
     pub fft: u32,
 }
 
+/// The owner of a held lane-1 trace: with Trend on, lane 1's words are the Trend ring and the hold
+/// holds no lane-1 trace.
+fn held_owner(drawn: LaneOwner) -> Option<LaneOwner> {
+    Some(drawn).filter(|&owner| owner != LaneOwner::Trend)
+}
+
 /// What lane 1's 300 words are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lane1Words {
@@ -200,17 +206,18 @@ struct Tags {
     /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame
     /// is tested until `take_stop` clears it
     stop_wanted: bool,
-    /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` =
-    /// lane 1 holds nothing (Trend left it or another trace took it, no frame fed since: a held
-    /// record shows its own lane 1)
-    lane1_fed: LaneOwner,
-    /// `Feed::fft` of lane 1's held trace
-    fft_fed: u32,
+    /// The owner of lane 1's held trace (`held_owner` of the last fed frame; the owner of an
+    /// Envelope union's lane 1); None = lane 1 holds nothing (Trend left it or another trace took
+    /// it, no frame fed since: a held record shows its own lane 1)
+    lane1_fed: Option<LaneOwner>,
+    /// `Feed::fft` of lane 1's held trace; None = no FFT trace, or its signal changed
+    /// (`Hold::new_fft_signal`)
+    fft_fed: Option<u32>,
     /// The FFT trace took a spectrum since lane 1 was fed (`Hold::new_spectrum`)
     spectrum_new: bool,
     /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns
-    /// it); `Trend` = lane 1 has no band (Trend left it since)
-    mask_lane1: LaneOwner,
+    /// it); None = lane 1 has no band (Trend left it since, or the band's frame had Trend on)
+    mask_lane1: Option<LaneOwner>,
 }
 
 impl Tags {
@@ -235,10 +242,10 @@ impl Tags {
             mask_off: false,
             stop_on_fail: false,
             stop_wanted: false,
-            lane1_fed: LaneOwner::Ch2,
-            fft_fed: 0,
+            lane1_fed: Some(LaneOwner::Ch2),
+            fft_fed: None,
             spectrum_new: false,
-            mask_lane1: LaneOwner::Ch2,
+            mask_lane1: Some(LaneOwner::Ch2),
         }
     }
 }
@@ -436,11 +443,11 @@ impl Hold {
             return;
         }
         // Leaving: lane 0's held state, the Mask band and the counts stay; lane 1 starts empty in
-        // the mode's own empty word, and holds no band or fed owner (`Trend` = nothing fed: Mask
+        // the mode's own empty word, and holds no band or fed owner (None = nothing fed: Mask
         // does not test it (`mask_lane1`), a held record shows lane 1 as drawn (`lane1_fed`)) until
         // a band / frame is taken.
         self.lane1.fill(empty_word(self.tags.mode));
-        (self.tags.lane1_fed, self.tags.mask_lane1) = (LaneOwner::Trend, LaneOwner::Trend);
+        (self.tags.lane1_fed, self.tags.mask_lane1) = (None, None);
         if self.ets_state() != EtsState::Off {
             self.ets_restart();
         }
@@ -568,7 +575,7 @@ impl Hold {
         } else {
             feed.stopped || (feed.single && !self.tags.fresh && feed.gen == self.tags.fed_gen)
         };
-        self.own_lane1(feed.lane1, feed.fft);
+        self.own_lane1(feed.lane1, Some(feed.fft).filter(|&key| key != 0));
         if !self.tags.frozen {
             self.roll(feed.ms);
             let mode = self.tags.mode;
@@ -578,7 +585,7 @@ impl Hold {
             let again = mode == HoldMode::Average
                 && !self.tags.fresh
                 && !new
-                && self.tags.lane1_fed == LaneOwner::Fft;
+                && self.tags.lane1_fed == Some(LaneOwner::Fft);
             self.for_hold_lanes(|lane, words| {
                 if lane == 0 || !again {
                     feed_lane(mode, words, &frame[lane]);
@@ -587,7 +594,7 @@ impl Hold {
             self.tags.fresh = false;
             self.tags.fed_gen = feed.gen;
             self.tags.last_ms = feed.ms;
-            self.tags.lane1_fed = feed.lane1;
+            self.tags.lane1_fed = held_owner(feed.lane1);
         }
         if !self.tags.fresh {
             self.show_lane(0, &mut frame[0]);
@@ -608,7 +615,7 @@ impl Hold {
     /// The signal of the FFT trace changed under the same view (another Math choice): the next FFT
     /// frame is another trace than the held one (`own_lane1`). A lane 1 of CH2 or Trend goes on.
     pub fn new_fft_signal(&mut self) {
-        self.tags.fft_fed = 0;
+        self.tags.fft_fed = None;
     }
 
     /// The FFT trace took a finished spectrum: the next feed of lane 1 is an Average step.
@@ -619,10 +626,11 @@ impl Hold {
     /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn
     /// another way): its state starts empty, also while frozen (a held record then shows its own
     /// lane 1). Lane 0 keeps its state; the Trend ring is not the hold's.
-    fn own_lane1(&mut self, owner: LaneOwner, fft: u32) {
-        if !self.trend_owner() && (owner, fft) != (self.tags.lane1_fed, self.tags.fft_fed) {
+    fn own_lane1(&mut self, owner: LaneOwner, fft: Option<u32>) {
+        let drawn = (held_owner(owner), fft);
+        if !self.trend_owner() && drawn != (self.tags.lane1_fed, self.tags.fft_fed) {
             self.lane1.fill(empty_word(self.tags.mode));
-            (self.tags.lane1_fed, self.tags.fft_fed) = (LaneOwner::Trend, fft);
+            (self.tags.lane1_fed, self.tags.fft_fed) = (None, fft);
         }
     }
 
@@ -633,10 +641,10 @@ impl Hold {
         if matches!(self.tags.mode, HoldMode::Normal | HoldMode::Mask) || self.tags.fresh {
             return;
         }
-        self.own_lane1(LaneOwner::Fft, fft);
+        self.own_lane1(LaneOwner::Fft, Some(fft));
         if !self.tags.frozen && !self.trend_owner() {
             feed_lane(self.tags.mode, &mut self.lane1, lane);
-            (self.tags.lane1_fed, self.tags.spectrum_new) = (LaneOwner::Fft, false);
+            (self.tags.lane1_fed, self.tags.spectrum_new) = (Some(LaneOwner::Fft), false);
         }
         self.show_lane(1, lane);
     }
@@ -649,7 +657,7 @@ impl Hold {
     /// is the ring; not while the FFT view draws it: no band is taken from or tested against a
     /// spectrum). Fail = any drawn column span outside its band column (an empty band column =
     /// any drawn span fails); undrawn columns are ignored. A band whose lane 1 came from the FFT
-    /// view or from Trend (`mask_lane1` = Fft / Trend: Trend left lane 1, or the band was taken
+    /// view or from Trend (`mask_lane1` = Fft / None: Trend left lane 1, or the band was taken
     /// while the FFT view drew it) is replaced: the next running frame that feeds lane 1 as
     /// Ch2 / Math gives the band (widened like the first frame; lane 0 is tested and counted on
     /// it), lane 1 is tested from the frame after it. A Ch2 or Math band is kept while another
@@ -660,7 +668,7 @@ impl Hold {
             self.adopt(feed.setup);
             self.tags.stopped_seen = feed.stopped;
             (self.tags.fresh, self.tags.fed_gen, self.tags.mask_lane1) =
-                (false, feed.gen, feed.lane1);
+                (false, feed.gen, held_owner(feed.lane1));
             self.for_hold_lanes(|lane, words| take_band(words, &frame[lane]));
             return;
         }
@@ -680,17 +688,17 @@ impl Hold {
         }
         self.tags.fed_gen = feed.gen;
         let lane1_owner = matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math)
-            && feed.lane1 == self.tags.mask_lane1;
+            && Some(feed.lane1) == self.tags.mask_lane1;
         let lane1 = !self.trend_owner() && lane1_owner;
         let fail =
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
-        if matches!(self.tags.mask_lane1, LaneOwner::Trend | LaneOwner::Fft)
+        if matches!(self.tags.mask_lane1, None | Some(LaneOwner::Fft))
             && !self.trend_owner()
             && matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math)
         {
             // Trend or the FFT view left lane 1: this frame gives its band, the next is tested
             take_band(&mut self.lane1, &frame[1]);
-            self.tags.mask_lane1 = feed.lane1;
+            self.tags.mask_lane1 = Some(feed.lane1);
         }
         self.tags.mask_tested = self.tags.mask_tested.wrapping_add(1);
         self.tags.mask_failed = self.tags.mask_failed.wrapping_add(u32::from(fail));
@@ -730,7 +738,7 @@ impl Hold {
     /// The held view into `out` (lane `lane`); a Trend lane is left as drawn.
     fn show_lane(&self, lane: usize, out: &mut [Span; SPAN_COLS]) {
         let Some(words) = self.words(lane) else { return };
-        if lane == 1 && self.tags.lane1_fed == LaneOwner::Trend {
+        if lane == 1 && self.tags.lane1_fed.is_none() {
             // lane 1 holds nothing yet (`lane1_fed`): the held record's trace stays as drawn
             return;
         }

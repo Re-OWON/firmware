@@ -1489,18 +1489,18 @@ mod tests {
 }
 
 #[cfg(test)]
-mod k3_tests {
+mod reload_tests {
     use super::*;
 
     /// Reference reload of the divider stage: base_m1 = div == 0 ? 0 : div - 1; dual PEAK ->
     /// {base_m1, 1}, 33 bits.
-    fn earlier_reload(div: u32, peak: bool, single: bool) -> u64 {
+    fn divider_reload(div: u32, peak: bool, single: bool) -> u64 {
         let base_m1 = if div == 0 { 0 } else { u64::from(div) - 1 };
         if peak && !single { (base_m1 << 1) | 1 } else { base_m1 }
     }
 
     #[test]
-    fn k3_reload_matches_v2() {
+    fn sample_reload_is_the_divider_stage_reload() {
         let mut divs: Vec<u32> = (0..70).collect();
         divs.extend([0xFFFF, 0x1_0000, 0x1_0001, 1_000_000, 125_000_000, 250_000_000]);
         divs.extend(RATE_DIV.iter().copied());
@@ -1519,7 +1519,7 @@ mod k3_tests {
                 };
                 assert_eq!(
                     u64::from(r.v3_sample_reload()),
-                    earlier_reload(div, peak, single),
+                    divider_reload(div, peak, single),
                     "div {div} peak {peak} single {single}"
                 );
             }

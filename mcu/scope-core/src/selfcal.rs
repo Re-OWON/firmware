@@ -1228,10 +1228,6 @@ mod tests {
     /// states, while the ends alone (their correction applied in both states) leave the shift of
     /// range 4 with the limit on.
     #[test]
-    #[expect(
-        clippy::field_reassign_with_default,
-        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-    )]
     fn bw_limit_shift_is_corrected_in_both_states() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;
@@ -1246,15 +1242,9 @@ mod tests {
             let mut worst = (0i64, 0u8, 0i32, 0usize);
             for r in RANGE_MIN..=RANGE_MAX {
                 for pos in [-POS_SPAN, 0, POS_SPAN] {
-                    let mut s = Setup::default();
-                    s.ch = [Channel {
-                        on: true,
-                        coupling: Coupling::Dc,
-                        range: r,
-                        pos,
-                        invert: false,
-                    }; 2];
-                    s.bw_limit = [bw; 2];
+                    let on =
+                        Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false };
+                    let s = Setup { ch: [on; 2], bw_limit: [bw; 2], ..Setup::default() };
                     for (ch, m) in b.measure(&s, corr).iter().enumerate() {
                         let span = (master.dac_span(ChannelId::BOTH[ch], r as usize)).abs();
                         let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span)) + 1;

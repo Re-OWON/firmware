@@ -13,7 +13,7 @@ pub const PHASES: u32 = 16;
 pub const COEF_FRAC: u32 = 14;
 
 /// Lanczos-4 coefficients per phase (tap t at distance (t - 3) - phase / 16; every row sums to
-/// 2^14). The test `rtl_vectors_bit_exact` holds the outputs these rows give (interp_vec.txt).
+/// 2^14). The test `recorded_vectors_bit_exact` holds the outputs these rows give (interp_vec.txt).
 pub const COEF: [[i16; TAPS]; PHASES as usize] = [
     [0, 0, 0, 16384, 0, 0, 0, 0],
     [-93, 304, -850, 16271, 990, -345, 111, -4],
@@ -134,7 +134,7 @@ mod tests {
     /// on. One run of the file, n inputs: `R <ratio> N <n>` / `I <hex x n>` / `O <hex x (n - 7) *
     /// ratio>`.
     #[test]
-    fn rtl_vectors_bit_exact() {
+    fn recorded_vectors_bit_exact() {
         let txt = include_str!("testdata/interp_vec.txt");
         let hex = |l: &str| -> Vec<i8> {
             l.split_whitespace().skip(1).map(|h| u8::from_str_radix(h, 16).unwrap() as i8).collect()
