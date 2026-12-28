@@ -192,7 +192,7 @@ fn normal_wait_without_trigger_is_waiting() {
     );
     p.abort();
     assert!(!p.ready_timeout_waits(Sweep::Normal), "aborted: Release next");
-    // every plan shape: 'waits' exactly at the WaitReady right after CMD_TAKE (test in take/tests/);
+    // every plan shape: 'waits' exactly at the WaitReady right after CMD_TAKE (test in take/);
     // later ones follow a re-window of the claimed record: a deadline there fails, Normal too
     use scope_core::take::{FftSize, FftTake};
     use scope_core::window::{Mode, Window};
