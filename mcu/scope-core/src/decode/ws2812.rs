@@ -3,8 +3,9 @@
 //! threshold is known, then `feed_pops`, and `finish` at the end of the read.
 //!
 //! Timing (read from the level runs): a bit is a high pulse and the low after it, 1 or 0 by their
-//! ratio (`is_one`; nominal WS2812 0.8 / 0.45 us and 0.4 / 0.85 us, SK6812 0.6 / 0.6 us and 0.3 /
-//! 0.9 us, each +-0.15 us); before a low over `PAUSE_NS` the high alone counts, 1 from `ONE_NS` on.
+//! ratio (`is_one`) or 1 by a low too short for a 0 (`ZERO_LOW_NS`); nominal WS2812 0.8 / 0.45 us
+//! and 0.4 / 0.85 us, SK6812 0.6 / 0.6 us and 0.3 / 0.9 us, each +-0.15 us. Before a low over
+//! `PAUSE_NS` the high alone counts, 1 from `ONE_NS` on.
 //! A low of `RESET_US` or more ends the frame (the strip latches). 24 bits per LED, MSB first, in
 //! the order G, R, B.
 //!
@@ -20,14 +21,21 @@
 //! - 5 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.6 us high or over 0.6 us low; a 0 of under
 //!   0.2 us high can lie between two samples (its LED is lost);
 //! - 10 and 12.5 MS/s: 0 of over 0.4 / under 0.8 us or over 0.48 / under 0.9 us; 1 of under 0.6 /
-//!   over 0.56 us. Up to here a bit of the other value gives the same samples: no rule reads both;
-//! - from 25 MS/s on: 0 of over 0.52 / under 0.8 us; 1 of under 0.52 / over 0.6 us.
+//!   over 0.56 us;
+//! - 25 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.56 / over 0.68 us. Up to here a bit of the
+//!   other value gives the same samples: no rule reads both;
+//! - from 50 MS/s on: 0 of over 0.54 / under 0.78 us or 0.44 / 0.7 us; 1 of under 0.56 / over 0.68.
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 
 /// Before a pause a high pulse shorter than this is a 0, ns.
 pub const ONE_NS: u64 = 550;
+/// A low shorter than this is not the one of a 0 (0.85 - 0.15 us), ns.
+const ZERO_LOW_NS: u64 = 700;
+/// The least high a low under `ZERO_LOW_NS` makes a 1, ns: the shortest 1 (0.6 - 0.15 us) as
+/// 25 MS/s shows it (11 samples). Below it, at 12.5 MS/s, a 0 of 0.4 / 0.7 us would be a 1.
+const ONE_HIGH_NS: u64 = 440;
 /// A low longer than this is a pause between two bits, not a part of the bit, ns.
 const PAUSE_NS: u64 = 1200;
 /// A low of at least this ends the frame, us.
@@ -109,10 +117,11 @@ impl Ws2812 {
 
     /// One bit: the last high pulse, which ended before sample `at`, and `low` samples after it.
     fn bit(&mut self, list: &mut EntryList, at: u32, low: u32) {
-        let one = if self.e.ns(low) > PAUSE_NS {
-            self.e.ns(self.high) >= ONE_NS
+        let (high_ns, low_ns) = (self.e.ns(self.high), self.e.ns(low));
+        let one = if low_ns > PAUSE_NS {
+            high_ns >= ONE_NS
         } else {
-            is_one(self.high, low)
+            is_one(self.high, low) || (high_ns >= ONE_HIGH_NS && low_ns < ZERO_LOW_NS)
         };
         self.word = self.word << 1 | u32::from(one);
         self.n += 1;
@@ -137,10 +146,11 @@ impl Ws2812 {
     }
 }
 
-/// A bit of `high` and `low` samples is a 1: the high is longer than 3/4 of the low. A pulse is up
-/// to one sample longer or shorter than its time, so from 4 samples of high on the low counts one
-/// less: an SK6812 1 of 0.6 / 0.75 us is a 1 at 10 MS/s (6 / 8 samples). At 3 or less (5 MS/s) that
-/// sample is too much: a WS2812 0 of 0.42 / 0.83 us (3 / 4 samples) would be a 1.
+/// A bit of `high` and `low` samples is a 1 by its ratio: the high is longer than 3/4 of the low.
+/// A pulse is up to one sample longer or shorter than its time, so from 4 samples of high on the
+/// low counts one less: an SK6812 1 of 0.6 / 0.75 us is a 1 at 10 MS/s (6 / 8 samples). At 3 or
+/// less (5 MS/s) that sample is too much: a WS2812 0 of 0.42 / 0.83 us (3 / 4 samples) would be
+/// a 1.
 fn is_one(high: u32, low: u32) -> bool {
     4 * high + 3 * u32::from(high > 3) > 3 * low
 }
@@ -405,6 +415,36 @@ mod tests {
             wrong_bits.push((sample, wrong));
         }
         assert_eq!(wrong_bits, UNREADABLE.map(|(sample, bits)| (sample, bits.to_vec())));
+    }
+
+    /// A short 1 of an SK6812 with a low longer than its nominal one: 3/4 of that low is more than
+    /// the high, and no 0 has a low this short.
+    #[test]
+    fn a_short_1_with_a_long_low_reads_1_from_25_ms_per_s_on() {
+        for sample in [40, 20, 10, 8, 4, 2] {
+            for phase in 0..sample {
+                let (samples, one) = read_first(sample, phase, 460, 680);
+                assert_eq!(one, Some(true), "{sample} ns/sample, phase {phase}: {samples:?}");
+            }
+        }
+        // the price at 25 MS/s: a WS2812 0 at the ends of its tolerance can give the same samples
+        let (zero, one) = (read_first(40, 10, 440, 710), read_first(40, 20, 460, 680));
+        assert_eq!(zero.0, one.0);
+        assert_eq!(zero.1, Some(true));
+    }
+
+    /// Below 25 MS/s the time limit changes no bit.
+    #[test]
+    fn the_ratio_alone_tells_the_bit_at_5_and_10_and_12_5_ms_per_s() {
+        for sample in [200, 100, 80] {
+            for (high, low) in (1..=15).flat_map(|h| (1..=15).map(move |l| (h, l))) {
+                if u64::from(low * sample) <= PAUSE_NS {
+                    let got = read_first(sample, 0, high * sample, low * sample);
+                    let want = ((high, low), Some(is_one(high, low)));
+                    assert_eq!(got, want, "{sample} ns/sample");
+                }
+            }
+        }
     }
 
     /// Before a pause the low says nothing: the high alone is read. 450 ns (SK6812) and 550 ns
