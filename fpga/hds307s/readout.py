@@ -1,8 +1,8 @@
-# Host read-out (docs/47 section 7): takes a record for the MCU, places the window in it and keeps
-# the FIFO filled. The states and the window position are here; fetch, zip and FIFO are prefetch.py.
-# A command (take, release, re-window, arm, run / hold) acts in every state and wins over everything
-# else in its clock. The MCU interpolates; the read-out does not. Clock domain: core. Verification:
-# fpga/verify/readout/.
+# Host read-out (docs/47-record-contract.md): takes a record for the MCU, places the window in it
+# and keeps the FIFO filled. The states and the window position are here; fetch, zip and FIFO are
+# prefetch.py. A command (take, release, re-window, arm, run / hold) acts in every state and wins
+# over everything else in its clock. The MCU interpolates; the read-out does not. Clock domain:
+# core. Verification: fpga/verify/readout/.
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out, connect, flipped
@@ -100,8 +100,8 @@ class Readout(wiring.Component):
             m.d.sync += [state.eq(State.OWNED), record.eq(self.take.record)]
         m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]
 
-        # ---- window: first sample = trigger sample + win_offset, modulo the ring (WordFetch masks
-        #      it)
+        # ---- window ------------------------------------------------------------------------------
+        # first sample = trigger sample + win_offset, modulo the ring (WordFetch masks it)
         extent = record.extent
         trigger_sample, first = Signal(STORE_ADDR_BITS, name="trigger_sample"), Signal(STORE_ADDR_BITS, name="first")
         m.d.sync += [
@@ -117,9 +117,9 @@ class Readout(wiring.Component):
         connect(m, prefetch.rd, flipped(self.rd))
         connect(m, prefetch.fifo, flipped(self.fifo))
 
-        # ---- ready: the FIFO holds the window, or READY_WORDS words of it. The FIFO is empty while
-        #      `run` is 0, so the level of
-        # the window before is gone when `run` rises
+        # ---- ready: the FIFO holds the window, or READY_WORDS words of it ------------------------
+        # The FIFO is empty while `run` is 0, so the level of the window before is gone when `run`
+        # rises.
         wanted = Signal(range(READY_WORDS + 1))
         m.d.sync += wanted.eq(Mux(settings.win_words > READY_WORDS, READY_WORDS, settings.win_words))
         with m.If(run & ~(end | cmd.cmd_take | place_again)):

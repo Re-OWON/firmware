@@ -13,9 +13,10 @@ WORD_BITS = STORE_ADDR_BITS - 2
 
 
 class WordFetch(wiring.Component):
-    """While `run` is 0 the fetch stands at `start_word`; n and ring are stable from 2 clocks before `run` rises,
-    start_word from 1 clock before.
-    A word that was asked for before `run` fell is never shown, also if `run` was low for one clock only"""
+    """While `run` is 0 the fetch stands at `start_word`; n and ring are stable from 2 clocks
+    before `run` rises, start_word from 1 clock before.
+    A word that was asked for before `run` fell is never shown, also if `run` was low for one
+    clock only"""
 
     def __init__(self):
         super().__init__({

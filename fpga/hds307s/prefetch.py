@@ -1,10 +1,10 @@
-# Prefetch of the host read-out: from a window position in a taken record to a FIFO of 1024 words of
-# 16 bits (docs/47 section 7.3). Every store word is fetched once: both channels of an element
-# travel together through the zip stage into the same FIFO word. WordFetch (reader.py) ->
-# WindowSamples -> HeadFifo. `run` = 0 empties everything and stands at `first`; nothing asked for
-# before that gets into the FIFO after it. There is no hold line between the stages: a word is asked
-# for only if the FIFO has room for all that is under way. Clock domain: core. Verification:
-# fpga/verify/prefetch/.
+# Prefetch of the host read-out: from a window position in a taken record to a FIFO of 1024 words
+# of 16 bits (docs/47-record-contract.md, prefetch). Every store word is fetched once: both
+# channels of an element travel together through the zip stage into the same FIFO word. WordFetch
+# (reader.py) -> WindowSamples -> HeadFifo. `run` = 0 empties everything and stands at `first`;
+# nothing asked for before that gets into the FIFO after it. There is no hold line between the
+# stages: a word is asked for only if the FIFO has room for all that is under way. Clock domain:
+# core. Verification: fpga/verify/prefetch/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out, connect, flipped
@@ -27,9 +27,9 @@ assert FIFO_MARGIN >= 2 * WORDS_UNDER_WAY
 
 
 class WindowSamples(wiring.Component):
-    """store words -> FIFO words. DUAL and PEAK: one sample of both channels per clock, FIFO word = (CH1, CH2). SINGLE: one
-    sample per clock, FIFO word = two samples in a row. Zip: each group of zip_m1 + 1 samples gives its maximum, then its
-    minimum; in SINGLE both in one FIFO word"""
+    """store words -> FIFO words. DUAL and PEAK: one sample of both channels per clock, FIFO word =
+    (CH1, CH2). SINGLE: one sample per clock, FIFO word = two samples in a row. Zip: each group of
+    zip_m1 + 1 samples gives its maximum, then its minimum; in SINGLE both in one FIFO word"""
 
     def __init__(self):
         super().__init__({
@@ -121,10 +121,10 @@ class WindowSamples(wiring.Component):
 
 
 class HeadFifo(wiring.Component):
-    """FIFO in one block RAM whose oldest word already stands at the output: a pop shows the next word in the next clock.
-    Written by hand because the buffered FIFO of the Amaranth library has no input that empties it, which `run` = 0 has to
-    do in one clock, and because it compares the count of its words in the clock of the pop: `nonempty` and `one` are
-    registers here"""
+    """FIFO in one block RAM whose oldest word already stands at the output: a pop shows the next
+    word in the next clock. Written by hand because the buffered FIFO of the Amaranth library has
+    no input that empties it, which `run` = 0 has to do in one clock, and because it compares the
+    count of its words in the clock of the pop: `nonempty` and `one` are registers here"""
 
     def __init__(self):
         super().__init__({
@@ -143,7 +143,7 @@ class HeadFifo(wiring.Component):
         head_plus1 = Signal(range(FIFO_DEPTH), init=1)
         level = Signal(range(FIFO_DEPTH + 1))
         # comparisons with `level` as registers, nonempty == (level != 0) and one == (level == 1):
-        # behind the count they made the loop pop -> level -> valid -> pop too slow
+        # behind the count the loop pop -> level -> valid -> pop would be too slow at 125 MHz
         nonempty, one = Signal(name="nonempty"), Signal(name="one")
         popped = self.fifo.pop & self.fifo.valid
         write = self.w_valid & self.run
