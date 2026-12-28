@@ -118,6 +118,12 @@ function leaveWarning(s) {
   return null;
 }
 
+// The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off.
+function leaveHeading(s) {
+  const mayGoOff = !s.busy && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
+  return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
+}
+
 const BUSY_TEXT = {
   connect: "connecting", startLoader: "starting the loader", readState: "reading the state", backupFolder: "taking the backup", backupDownload: "taking the backup",
   loadFolder: "comparing the backup with the unit", loadFiles: "comparing the backup with the unit", chooseFile: "reading the file",
@@ -177,7 +183,7 @@ function nextStep(s) {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the unit off. Check the cable, give the scope a minute, " +
       "then press Connect: the page then checks the bootloader.");
   }
-  if (s.ended && !Object.keys(s.files).length) return step("done", s.ended);
+  if (s.ended && !Object.keys(s.files).length) return step(s.unwritten ? "chooseFiles" : "done", s.ended);
   const keepOn = (text) => (s.afterCommit ? `${BOOT_UNFINISHED_NOW} ${text}` : bootNotWhole(s) ? `${BOOT_NOT_WHOLE} ${text}` : text);
   if (s.link in STARTER_NEXT) return step("startLoader", keepOn(STARTER_NEXT[s.link]));
   if (s.link === "started") return step("connect", keepOn(CHOOSE_AGAIN));
@@ -686,7 +692,7 @@ class Controller {
 return {
   ...wire, ...session, ...pageStart, ...pagePort,
   FILE_AREAS, BACKUP_SENTENCE, gates,
-  allowedActions, blockedBy, leaveWarning, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
+  allowedActions, blockedBy, leaveWarning, leaveHeading, BUSY_TEXT, nextStep, singleFilesLine, unfinishedText, Controller,
 };
 })(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession,
   typeof module === "object" ? require("./rl_page_start.js") : RLPageStart, typeof module === "object" ? require("./rl_page_port.js") : RLPagePort,

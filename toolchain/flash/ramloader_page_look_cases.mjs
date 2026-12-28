@@ -104,6 +104,19 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
   assert.equal(RL.leaveWarning(ready({unwritten: "rest", files: {drive: FILE}})), null);
 });
 
+test("leave warning: its heading keeps the scope on exactly where the sentence does not say that it may be switched off", () => {
+  const KEEP = "Do not unplug the scope and do not close this page.", OFF = "The firmware on the scope is not complete.";
+  const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
+  for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
+    [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, KEEP], [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
+    [{restore: begun, flash: flash("none", "do not switch the scope off")}, KEEP], [{flash: flash("none", "do not switch the scope off")}, KEEP]]) {
+    const s = ready(patch);
+    assert.ok(RL.leaveWarning(s));
+    assert.equal(RL.leaveHeading(s), heading, JSON.stringify(patch));
+    if (heading === KEEP && !s.busy) assert.ok(!RL.leaveWarning(s).includes("may be switched off"));
+  }
+});
+
 test("next step: one plain sentence for every state of the page, in the order of the work", () => {
   const next = (patch) => RL.nextStep(baseState(patch));
   assert.equal(next({serialSupported: false}).id, "unsupported");

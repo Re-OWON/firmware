@@ -537,7 +537,7 @@ test("install: FPGA slot A alone on a scope without an app: written, not restart
   const ended = "Installed and read back: FPGA slot A. The scope did not restart, because the app is not whole: the scope may be switched off (it then " +
     "starts our bootloader, which finds no app and waits in rescue mode). Next, choose the update file REOWON.UPP, take a new backup into another " +
     "folder and press Install.";
-  same(RL.nextStep(c.state), {id: "done", text: ended});
+  same(RL.nextStep(c.state), {id: "chooseFiles", text: ended});
   assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
   assert.equal(since().RESET, 0);
   ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", UPP_GOOD())));
