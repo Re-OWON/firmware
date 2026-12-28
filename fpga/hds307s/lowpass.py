@@ -1,13 +1,10 @@
 # Acquisition low-pass (spec docs/32), used by frontend.py: two cascaded moving sums ("boxcars") of
 # 2^k samples each, k = log2_samples 1..4 (5..7 = 4); k = 0 passes the samples through without a
-# clock of delay. Lanes: single = 0: two channels, each lane filtered on its own at 125 MSa/s.
-# single = 1: both lanes carry one channel at 250 MSa/s, in the order lane 0, lane 1, lane 0, ..;
-# the sums run over that merged sequence. Arithmetic (L = 2^k, x = input, S1 = sum of the last L x):
-#   u = (4 S1 + 2 L) >> k        first boxcar in units of 1/4 code, plus 1/2 code for the rounding
-#                                of the output
-#   out = (sum of the last L u) >> (k + 2)
-# Latency: LATENCY clocks, then the group delay of L - 1 samples. A new k or mode is settled after
-# 2 + LATENCY + 2 L clocks. Clock domain: sync. Verification: fpga/verify/frontend/ (tb_lowpass.v).
+# clock of delay. single = 0: two channels, each lane filtered on its own at 125 MSa/s. single = 1:
+# both lanes carry one channel at 250 MSa/s in the order lane 0, lane 1, lane 0, ..; the sums run
+# over that merged sequence. Latency: LATENCY clocks, then the group delay of L - 1 samples
+# (L = 2^k); a new k or mode is settled after 2 + LATENCY + 2 L clocks. Arithmetic: see LowPass.
+# Clock domain: sync. Verification: fpga/verify/frontend/ (tb_lowpass.v).
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
@@ -21,11 +18,15 @@ from .eg4 import lut_ram, read_port, write_port
 DISTANCES = (8, 4, 2, 1)
 LATENCY = 2 * len(DISTANCES)        # one register per stage
 MAX_LENGTH = 1 << len(DISTANCES)    # longest boxcar: 2^k samples at k = 4 (k = 5..7 = 4)
-# 2 setting registers, the stage registers, two boxcars (the header)
+# settling: 2 setting registers, the stage registers, two boxcars (see the module header)
 SETTLE_CLOCKS = 2 + LATENCY + 2 * MAX_LENGTH
 RAM_DEPTH = 16                      # delay lines of 4 and 8 clocks: LUT RAM of its native depth
 
 
+# Arithmetic (L = 2^k, x = input, S1 = sum of the last L x):
+#   u = (4 S1 + 2 L) >> k        first boxcar in units of 1/4 code, plus 1/2 code for the rounding
+#                                of the output
+#   out = (sum of the last L u) >> (k + 2)
 class LowPass(wiring.Component):
     def __init__(self):
         super().__init__({

@@ -1,10 +1,10 @@
-# Sample store (spec docs/47 section 2 and 2.1, interface docs/31 §4): 16 BRAM32K (4 rows x 4
-# columns of 4096 x 8), byte address b: column = b[1:0], row = b[15:14], RAM address = b[13:2]. One
-# write port (recorder, registered twice before the RAMs), one read port per reader (iface.READERS),
-# time-multiplexed (reader n served when the turn counter is n). Clock domain: core. Read data
-# leaves each RAM through the RAM's own output register (BRAM32K OUTREG = stage T3 of the read
-# pipeline, see below). Verification: in the benches of its readers, fpga/verify/prefetch/, readout/
-# and xy/, which connect the store to the block.
+# Sample store (spec docs/47-record-contract.md, interface docs/31-interfaces.md): 16 BRAM32K
+# (4 rows x 4 columns of 4096 x 8), byte address b: column = b[1:0], row = b[15:14], RAM address =
+# b[13:2]. One write port (recorder, registered twice before the RAMs), one read port per reader
+# (iface.READERS), time-multiplexed (reader n served when the turn counter is n). Clock domain:
+# core. Read data leaves each RAM through the RAM's own output register (BRAM32K OUTREG = stage T3
+# of the read pipeline, see below). Verification: in the benches of its readers,
+# fpga/verify/prefetch/, readout/ and xy/, which connect the store to the block.
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
@@ -48,10 +48,10 @@ class Store(wiring.Component):
             for r in range(ROWS):
                 m.d.sync += col_we[r][c].eq(we1 & hit & (addr1[14:16] == r))
 
-        # ---- read: turn counter -> request accepted
-        #      (T0) -> address registered (T1) -> RAM read latch (T2) -> the RAM's output register
-        # (T3, BRAM32K OUTREG: the long route to the row mux starts at a register) -> row mux
-        # registered = rvalid/rdata (T4 = STORE_READ_LAT) ----------------------------------------
+        # ---- read ------------------------------------------------------------------------------
+        # turn counter -> request accepted (T0) -> address registered (T1) -> RAM read latch (T2)
+        # -> the RAM's output register (T3, BRAM32K OUTREG: the long route to the row mux starts at
+        # a register) -> row mux registered = rvalid / rdata (T4 = STORE_READ_LAT).
         readers = [getattr(self, f"rd_{n}") for n in READERS]
         turn = Signal(range(N_READERS))
         m.d.sync += turn.eq(Mux(turn == N_READERS - 1, 0, turn + 1))

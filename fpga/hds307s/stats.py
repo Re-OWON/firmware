@@ -1,10 +1,10 @@
 # Streaming stats (spec docs/37): on the full-rate raw stream, per channel a reciprocal frequency
-# counter (stock 0x41-0x48; v3 `events_*` / `ticks_*` rows 0xF2-0xF9) on own Schmitt edges whose
-# level comes from the extremes of the previous 8-tick block (the extremes are internal: they have
-# no read rows). Clock domain: core. Ports: raw (RawStream) from the front end, timebase from
-# top.py; no settings; cmd.cmd_stats_snap (v3 0xF0 cmd_stats_snap); read rows 0xF2-0xF9 of interface
-# v3 (docs/46 §4): rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both
-# channels in one clock; reads have no side effect). Verification: fpga/verify/stats/.
+# counter (rows `events_*` / `ticks_*`, 0xF2-0xF9) on own Schmitt edges whose level comes from the
+# extremes of the previous 8-tick block (the extremes are internal: they have no read rows). Clock
+# domain: core. Ports: raw (RawStream) from the front end, timebase from top.py; no settings;
+# cmd.cmd_stats_snap (register 0xF0) latches the read rows 0xF2-0xF9 (docs/46-register-map.md):
+# rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock;
+# reads have no side effect). Verification: fpga/verify/stats/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -26,7 +26,9 @@ SPAN_TICKS = 16
 SPAN_BITS = SPAN_TICKS.bit_length() - 1
 assert LEVEL_TICKS & (LEVEL_TICKS - 1) == 0 and SPAN_TICKS & (SPAN_TICKS - 1) == 0, "tick counts are powers of two"
 assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a level block and a window (2 ticks)"
-MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
+# HYPOTHESIS: a swing below 16 codes is input noise and gives no events; a capture of the open
+# input and of the smallest swing the MCU must count would prove the value
+MIN_P2P = 16                                  # smaller swings give no events
 
 
 # status of the stats block, read by the facade: the fields of the read rows, then the one-clock
@@ -45,7 +47,8 @@ class Sample(data.Struct):
 
 
 class ChannelStats(wiring.Component):
-    """extremes + Schmitt edges + reciprocal counter of one channel; `samples` = the clock's samples in order (1 or 2)"""
+    """extremes + Schmitt edges + reciprocal counter of one channel; `samples` = the clock's
+    samples in order (1 or 2)"""
     def __init__(self, n_samples):
         assert n_samples in (1, 2)
         self.n_samples = n_samples
@@ -77,20 +80,20 @@ class ChannelStats(wiring.Component):
         if len(samples) == 1:
             bmx, bmn, bseen = Mux(o0, x0, -128), Mux(o0, x0, 127), o0
         else:
-            # pair compares on carry chains (as LUT logic into a mux select: 8 LUT levels into
-            # beat_max)
+            # pair compares on carry chains (as LUT logic into a mux select they are too deep for
+            # one clock)
             x1_above = x0 < x1
             x1_below = x1 < x0
             bmx = Mux(o0 & o1, Mux(x1_above, x1, x0), Mux(o1, x1, Mux(o0, x0, -128)))
             bmn = Mux(o0 & o1, Mux(x1_below, x1, x0), Mux(o1, x1, Mux(o0, x0, 127)))
             bseen = o0 | o1
         m.d.sync += [beat_max.eq(bmx), beat_min.eq(bmn), beat_seen.eq(bseen), block_end_q.eq(block_end)]
-        # signed compares on carry chains (as LUT logic: 10 levels into max/min, 9.1 ns)
+        # signed compares on carry chains (as LUT logic they are too deep for one clock)
         beat_above = run_max < beat_max
         beat_below = beat_min < run_min
         # no beat_seen term: an unseen beat holds -128 / 127, whose compare is never true
         # (beat_max > run_max false), so each run bit = LUT4 (block_end_q, compare, beat, run)
-        # behind the carry (otherwise beat_max -> run_max took 3 LUT levels and missed timing)
+        # behind the carry (otherwise beat_max -> run_max needs 3 LUT levels and is too slow)
         mx = Mux(beat_above, beat_max, run_max)
         mn = Mux(beat_below, beat_min, run_min)
         seen = run_seen | beat_seen
@@ -102,12 +105,12 @@ class ChannelStats(wiring.Component):
         with m.Else():
             m.d.sync += [run_max.eq(mx), run_min.eq(mn), run_seen.eq(seen)]
 
-        # ---- edge level from the finished block: p2p and max + min registered one clock after the
-        #      block pair, the levels
-        # one clock later (p2p -> mid -> level as LUT ripple in one clock took 8.8 ns); the pair
-        # holds, so they hold too the block pair always has max >= min (an unseen block holds 0 / 0,
-        # a seen one folds every sample into both), so max - min is 0..255 and p2p >= MIN_P2P alone
-        # says that the block has a real swing
+        # ---- edge level from the finished block --------------------------------------------------
+        # p2p and max + min are registered one clock after the block pair, the levels one clock
+        # later (p2p -> mid -> level as LUT ripple in one clock is too slow at 125 MHz). The pair
+        # holds, so they hold too. The block pair always has max >= min (an unseen block holds
+        # 0 / 0, a seen one folds every sample into both), so max - min is 0..255 and
+        # p2p >= MIN_P2P alone says that the block has a real swing.
         p2p = Signal(8)
         sum_q = Signal(signed(9), name="max_plus_min")
         m.d.sync += [p2p.eq(block_max - block_min),
@@ -122,8 +125,8 @@ class ChannelStats(wiring.Component):
 
         # ---- Schmitt edges through the clock's samples -------------------------------------------
         # per-sample threshold flags registered first (9-bit x > thr compares inside the Schmitt
-        # chain took 10.0 ns): the chain runs on 1-bit flags one clock later (thresholds hold for a
-        # level block)
+        # chain are too slow at 125 MHz): the chain runs on 1-bit flags one clock later (thresholds
+        # hold for a level block)
         flags = []
         for k, (ok, x) in enumerate(samples):
             v, above, below = Signal(name=f"edge_v{k}"), Signal(name=f"above{k}"), Signal(name=f"below{k}")
@@ -138,8 +141,8 @@ class ChannelStats(wiring.Component):
             rises.append(r)
             s = Mux(v, Mux(s, ~below, above), s)
         # without valid levels the state waits high: the first event after they load needs a fall
-        # first, so it is a real rising edge (from a low state a signal that is high at the load
-        # gave an event in the middle of its period)
+        # first, so it is a real rising edge (from a low state, a signal that is high at the load
+        # would give an event in the middle of its period)
         m.d.sync += sch.eq(s | ~edges_ok)
         # edge flag registered (no compare/Schmitt chain in front of the event carry); the counter
         # below runs two clocks later as a whole (flags + event; window_end delayed with it), so its
@@ -149,23 +152,23 @@ class ChannelStats(wiring.Component):
         window_end_d, window_end_q = Signal(name="window_end_d"), Signal(name="window_end_q")
         m.d.sync += [event.eq(Cat(rises).any()), window_end_d.eq(window_end), window_end_q.eq(window_end_d)]
 
-        # ---- reciprocal counter: clocks from the window's first event to its last one, events
-        #      after the first ---------
-        # (own design choice). Window = 2 ticks (2^23 clocks); no events after the first one -> the
-        # window extends until one comes or ticks saturate at bit 26 (low frequencies): then
-        # read-back 0 / 0. A window without any event keeps the read-back; only a whole hold span
-        # without one clears it and restarts the counter. The span ends on a window end;
-        # span_wrapped is stable around window_end_q (2 clocks after the tick).
+        # ---- reciprocal counter ------------------------------------------------------------------
+        # It counts the clocks from the window's first event to its last one, and the events after
+        # the first. Window = 2 ticks (2^23 clocks); no events after the first one -> the window
+        # extends until one comes or ticks saturate at bit 26 (low frequencies): then read-back
+        # 0 / 0. A window without any event keeps the read-back; only a whole hold span without one
+        # clears it and restarts the counter. The span ends on a window end; span_wrapped is stable
+        # around window_end_q (2 clocks after the tick).
         span_end_q = window_end_q & span_wrapped
         event_in_span = Signal()
         with m.If(span_end_q | event):
             m.d.sync += event_in_span.eq(event)
         started = Signal()
         events = Signal(EVENT_BITS)
-        # events != 0 as a flag (the 26-bit OR into the window-end SR/CE of ticks / last_ticks /
-        # read-back took 4-5 LUT levels): set with the first counted event, cleared with events; no
-        # wrap (<= 1 event per clock over <= 2 windows of 2^23 clocks < 2^26), so counted == (events
-        # != 0)
+        # events != 0 as a flag (the 26-bit OR into the window-end set / clear of ticks / last_ticks
+        # / read-back is too deep for one clock): set with the first counted event, cleared with
+        # events; no wrap (<= 1 event per clock over <= 2 windows of 2^23 clocks < 2^26), so
+        # counted == (events != 0)
         counted = Signal()
         ticks = Signal(TICKS_BITS)
         last_ticks = Signal(TICKS_BITS)
@@ -225,12 +228,12 @@ class Stats(wiring.Component):
         for ch in (ch1, ch2):
             m.d.comb += [ch.block_end.eq(block_end), ch.window_end.eq(window_end), ch.span_wrapped.eq(span_wrapped)]
 
-        # ---- snapshot (docs/46 0xF0 cmd_stats_snap): the strobe registered once (snap_q, no bus
-        #      decode in front of the
-        # row enables), then every row of both channels copied in that one clock. The sources are
-        # registers that load in one clock each (events_rb / ticks_rb of both channels at the same
-        # window end), so one snapshot = one window for both channels and both words of a pair (no
-        # facade pair snapshot). Power-up 0 = what the rows read before the first strobe.
+        # ---- snapshot (register 0xF0 cmd_stats_snap) ---------------------------------------------
+        # The strobe is registered once (snap_q: no bus decode in front of the row enables), then
+        # every row of both channels is copied in that one clock. The sources are registers that
+        # load in one clock each (events_rb / ticks_rb of both channels at the same window end), so
+        # one snapshot = one window for both channels and both words of a pair (no facade pair
+        # snapshot). Power-up 0 = what the rows read before the first strobe.
         snap_q = Signal(name="snap_q")
         m.d.sync += snap_q.eq(self.cmd.cmd_stats_snap)
         # plain values; packing = facade (regmap_v3.STATUS_FIELDS)
