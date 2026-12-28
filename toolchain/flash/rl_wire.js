@@ -89,7 +89,7 @@ const reasonOf = (err) => String(err && err.message ? err.message : err).replace
 class Failure extends Error {}
 // The loader that runs is not the pinned image, or the page has no usable pin: nothing is written through it.
 class NotPinned extends Failure {}
-// `fact` is what happened, without the advice and without its full stop, for a sentence that gives an advice of its own.
+// `fact` (also of a Refused) is what happened, without the advice and without its full stop, for a sentence that gives an advice of its own.
 class LinkLost extends Failure {
   constructor(fact, advice) {
     super(advice ? `${fact}: ${advice}` : fact);
@@ -99,6 +99,7 @@ class LinkLost extends Failure {
 class Refused extends Failure {
   constructor(reason, requestKind, detail) {
     super(refusalSentence(reason, requestKind, detail));
+    this.fact = `The loader refused the request for ${doingOf(requestKind)} (code ${reason})`;
     this.reason = reason; this.requestKind = requestKind; this.detail = detail; this.battery = batteryFault(reason, detail);
   }
 }
@@ -216,15 +217,16 @@ const batteryFault = (reason, detail) => REASONS[reason] !== "BatteryLow" ? null
 const NO_BATTERY_READING = () => "The loader got no usable reading of the battery and refused to write flash: try again. If it refuses again, and only when no " +
   "message says to leave the scope on, switch it off, check that the battery is in place, and start the loader again.";
 
+const doingOf = (requestKind) => DOING[KIND_NAMES[requestKind]] ?? `request ${requestKind}`;
+
 /* The sentence of a refusal; request kind 0 = refused before a request (planRestore of rl_restore.js). */
 function refusalSentence(reason, requestKind, detail) {
   const name = REASONS[reason];
   if (name === undefined) return `The loader refused the request for a reason this program does not know (code ${reason}).`;
   const cmd = KIND_NAMES[requestKind];
-  const doing = cmd === undefined ? `request ${requestKind}` : DOING[cmd];
   if (batteryFault(reason, detail) === "unread") return NO_BATTERY_READING();
   const text = name === "CrcMismatch" && cmd === "PROOF" ? PROOF_MISMATCH : SENTENCES[name];
-  return text({doing, detail});
+  return text({doing: doingOf(requestKind), detail});
 }
 
 // ---------------------------------------------------------------- the pinned loader image

@@ -48,10 +48,11 @@ class LinkLost(Failure):
 
 
 class Refused(Failure):
-    """The loader answered with an error reply."""
+    """The loader answered with an error reply. `fact` as in LinkLost."""
 
     def __init__(self, reason, request_kind, detail):
         self.reason, self.request_kind, self.detail = reason, request_kind, detail
+        self.fact = "The loader refused the request for %s (code %d)" % (command_name(request_kind), reason)
         super().__init__(refusal_sentence(reason, request_kind, detail))
 
 
@@ -277,12 +278,16 @@ PROOF_MISMATCH = ("The loader's CRC-32 of the internal flash is %(detail)08x, no
                   "another state of the unit, take a new one.")
 
 
+def command_name(request_kind):
+    return KIND_NAMES.get(request_kind, "request %d" % request_kind)
+
+
 def refusal_sentence(reason, request_kind, detail):
     """One plain sentence for an error reply (`reason` and `request_kind` as the loader sent them)."""
     name = REASONS.get(reason)
     if name is None:
         return "The loader refused the request for a reason this tool does not know (code %d)." % reason
-    cmd = KIND_NAMES.get(request_kind, "request %d" % request_kind)
+    cmd = command_name(request_kind)
     text = PROOF_MISMATCH if name == "CrcMismatch" and cmd == "PROOF" else SENTENCES[name]
     return text % {"cmd": cmd, "detail": detail}
 

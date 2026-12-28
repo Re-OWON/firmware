@@ -105,7 +105,7 @@ export class NodeSerialPort {
     this.writing = write.catch(() => {});
     try { await Promise.race([write, limit.promise]); } catch (err) {
       this.signal.throwIfAborted();
-      throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`);
+      throw new LinkLost(`The serial port refused the data (${reasonOf(err)})`, "check the cable.");
     } finally { limit.cancel(); }
   }
 
@@ -119,7 +119,7 @@ export class NodeSerialPort {
     limit.cancel();
     if (got === null) return EMPTY;
     this.reading = null;
-    if (got.err) throw new LinkLost(`The serial port was closed by the scope (${reasonOf(got.err)}): check the cable.`);
+    if (got.err) throw new LinkLost(`The serial port was closed by the scope (${reasonOf(got.err)})`, "check the cable.");
     return got.data;
   }
 
@@ -129,7 +129,7 @@ export class NodeSerialPort {
   }
 
   opened() {
-    if (this.port === null) throw new LinkLost("The serial port is not open: check the cable.");
+    if (this.port === null) throw new LinkLost("The serial port is not open", "check the cable.");
     return this.port;
   }
 

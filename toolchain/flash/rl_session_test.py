@@ -35,7 +35,7 @@ INSTALL_LOG = [("BOOT", "boot"), ("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE"
 SESSION_JS = """
 const [dir, pin] = process.argv.slice(1);
 const {createInterface} = await import("node:readline"), {readFileSync} = await import("node:fs");
-const {DiskFolder} = await import(dir + "/rl_node.mjs");
+const {DiskFolder, NodeSerialPort} = await import(dir + "/rl_node.mjs");
 const {default: W} = await import(dir + "/rl_wire.js"), {default: S} = await import(dir + "/rl_session.js");
 const lines = createInterface({input: process.stdin})[Symbol.asyncIterator]();
 const tell = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
@@ -54,7 +54,12 @@ const port = {
 };
 const s = new S.Session(port, port), read = (path) => new Uint8Array(readFileSync(path));
 const list = (files) => Object.entries(files).map(([area, path]) => ({area, name: path.split("/").at(-1), blob: read(path)}));
+const nodePort = async (serial) => { const p = new NodeSerialPort({open: async () => serial}, "port"); await p.reopen(); return p; };
+const gone = {write: async () => { throw new Error("gone"); }, read: async () => { throw new Error("gone"); }, close: async () => {}};
 const ops = {
+  // the message of each lost link of the tool's port, and what the sentence after a silent confirmation makes of it
+  lostLinks: () => Promise.all([async () => (await nodePort(gone)).send(new Uint8Array(1)), async () => (await nodePort(gone)).receive(100),
+    async () => new NodeSerialPort({}).receive(100)].map((step) => step().catch((err) => [err.message, W.UNKNOWN_AFTER_COMMIT(err.fact)]))),
   constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
     names: S.BACKUP_NAMES, fpgaHeader: S.FPGA_HEADER_BYTES}),
   ownFpgaImages: (heads) => heads.map((head) => S.isOwnFpgaImage(new Uint8Array(Buffer.from(head, "hex")))),
@@ -620,6 +625,24 @@ def test_faults_at_the_confirmation_stop_the_update():
                 assert "page" not in str(err) and "press" not in str(err).lower(), err
                 if name == "hang_after_commit":
                     assert "start again" not in str(err) and "battery" not in str(err) and not str(err).endswith(".."), err
+                    lost = core.lostLinks()
+                    assert [message for message, _ in lost] == ["The serial port refused the data (gone): check the cable.",
+                                                                "The serial port was closed by the scope (gone): check the cable.",
+                                                                "The serial port is not open: check the cable."], lost
+                    assert all("check the cable" not in told.split("Cause:")[1] for _, told in lost), lost
+        with Core() as core:
+            core.proven(os.path.join(tmp, "refused"))
+
+            def no_flash(_payload):
+                raise M.Refusal("FlashFault", 0x08000000)
+            commit = core.model.do_commit
+
+            def commit_then_refuse(payload):
+                core.model.do_crc = no_flash
+                return commit(payload)
+            core.model.do_commit = commit_then_refuse
+            told = str(refused(lambda: core.update(files, False), "Cause: The loader refused the request for checking a range (code 12)."))
+            assert "write it again" not in told and "restart the loader" not in told, told
 
 
 def test_a_refused_restart_says_the_files_are_written():
