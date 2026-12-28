@@ -157,8 +157,7 @@ if (realDir) {
     const real = readFileSync(join(realDir, "internal.bin"));
     const {start} = await roundTrip((internal) => { assert.equal(real.length, internal.length); real.copy(internal); });
     const record = (internal) => hex(internal.subarray(RECORD.at, RECORD.end));
-    console.log(`\n  the record of the backup: ${record(real)}; after the restore: ${record(chips()["internal.bin"])}; ` +
-      `the unit began as the backup: ${start["internal.bin"].equals(real)}`);
+    console.log(`\n  the record of the backup: ${record(real)}; the unit began as the backup: ${start["internal.bin"].equals(real)}`);
   });
 } else {
   test("restore: first install, restore, install again: the flash, the status page, the calibration and FPGA slot A equal the start", () => roundTrip());
