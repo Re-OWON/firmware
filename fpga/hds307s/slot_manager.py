@@ -76,8 +76,9 @@ class SlotManager(wiring.Component):
         # ---- CHOOSE: the operation ---------------------------------------------------------------
         will_finish = progress.busy & ~writer.mode.roll
         run_q = Signal()
+        halted = st.hold | writer.stop      # a hold or a stop request: no START
         held = Signal()                     # no FINISH can come
-        m.d.comb += held.eq((st.hold | ~run_q | writer.stop) & ~will_finish)
+        m.d.comb += held.eq((halted | ~run_q) & ~will_finish)
 
         # FINISH: the record has ended. In the clock of `drop`, `ended` and `busy` belong to the
         # dropped record
@@ -157,7 +158,7 @@ class SlotManager(wiring.Component):
         m.d.comb += [self.table.rd_ring.eq(grant_ring), self.done_any.eq(st.valid.any())]
         # status bit for the reader: one clock after the stop or hold it reports, as every command
         # takes effect one clock later
-        m.d.sync += self.stopped.eq((st.hold | writer.stop) & ~will_finish)
+        m.d.sync += self.stopped.eq(halted & ~will_finish)
         return m
 
     def apply(self, m, st, takes, want, done, grant):
