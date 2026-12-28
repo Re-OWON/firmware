@@ -1,6 +1,7 @@
 # The RAM loader of the HDS307S: its own workspace (own Cargo.lock, own target), so its build shares no dependency
-# resolution and no profile with the app or the bootloader. Direct dependencies: gd32f3, cortex-m and
-# memloops (../mcu/memloops, no dependency of its own) only.
+# resolution and no profile with the app or the bootloader. Direct dependencies: gd32f3 and
+# cortex-m only; the memory functions are a module (src/main.rs), because cargo puts the path of a crate outside the
+# workspace into its hash and the bytes of the image would follow the checkout path.
 [workspace]
 resolver = "2"
 members = [".", "host"]   # host: the engine as a program of the PC, never in the image
@@ -19,7 +20,6 @@ path = "src/main.rs"
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = "0.7"
-memloops = { path = "../mcu/memloops" }   # memcpy, memset, memcmp and their ARM ABI names as short loops
 # no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
 gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
 

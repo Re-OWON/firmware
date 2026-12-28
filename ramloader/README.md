@@ -3,8 +3,8 @@
 A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas
 of the unit on the request of a host.
 It is a workspace of its own beside `mcu/`: own `Cargo.toml`, `Cargo.lock`, toolchain file and target directory. It uses
-no code of the app, and of the bootloader only the memory functions (crate `../mcu/memloops`, no dependency of its own);
-the other direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
+no code of the app, and of the bootloader only the memory functions (`../mcu/memloops/src/loops.rs`, taken as a module);
+the direct dependencies are `gd32f3` and `cortex-m`. Where it must agree with
 them (flash map, app record, FPGA header, CRC-32, battery floor, image header) it holds its own copy, and the host tests
 of `../mcu/loader-agreement` compare each copy with the original.
 The library half has no hardware: `no_std`, no allocation, `forbid(unsafe_code)`. The binary half is the start-up code,
