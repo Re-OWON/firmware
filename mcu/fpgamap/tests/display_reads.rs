@@ -42,18 +42,6 @@ fn draw(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2]) -> (Lane
     draw_aligned(acq, roll, take, win, on, &mut Align::default())
 }
 
-/// `draw_style` in the style Vectors.
-fn draw_aligned(
-    acq: &Acq,
-    roll: bool,
-    take: Take,
-    win: &Window,
-    on: [bool; 2],
-    align: &mut Align,
-) -> (Lanes, RegFile<Take>) {
-    draw_style(acq, roll, take, win, on, true, align)
-}
-
 /// Take of the window of `win`, READY, the written part (placed again from the end without a
 /// trigger).
 fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Place, Partial) {
@@ -81,22 +69,20 @@ fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Pla
     (b, at, part)
 }
 
-/// `taken`, then one read of the lanes `on` in the style
-/// Vectors or Join (vectors off).
-fn draw_style(
+/// `taken`, then one read of the lanes `on`.
+fn draw_aligned(
     acq: &Acq,
     roll: bool,
     take: Take,
     win: &Window,
     on: [bool; 2],
-    vectors: bool,
     align: &mut Align,
 ) -> (Lanes, RegFile<Take>) {
     let (mut b, at, part) = taken(acq, roll, take, win);
     let mut out = [[OLD; SPAN_COLS]; 2];
     display_lanes(
         &mut b,
-        &DisplayRead { win, acq, part, vectors },
+        &DisplayRead { win, acq, part },
         at.single(),
         scope_core::window::take_pops(win),
         ChannelLanes { on, out: &mut out, y: [ChanY::default(); 2] },
@@ -106,7 +92,7 @@ fn draw_style(
     (out, b)
 }
 
-/// PASS window of 300 points in the style Vectors: column k holds point k and is joined to point
+/// PASS window of 300 points: column k holds point k and is joined to point
 /// k - 1 before it. `point(k)` = None: no sample, the column stays empty and nothing is joined to
 /// it.
 fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
@@ -114,18 +100,6 @@ fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
         (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
         (Some(p), None) => Span { top: p, bottom: p },
         _ => EMPTY,
-    })
-}
-
-/// The same window in the style Join: column k is joined to the first point of the next column, not
-/// to the one before.
-fn joined_to_next(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
-    std::array::from_fn(|k| {
-        match (point(k), Some(k + 1).filter(|&n| n < SPAN_COLS).and_then(&point)) {
-            (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
-            (Some(p), None) => Span { top: p, bottom: p },
-            _ => EMPTY,
-        }
     })
 }
 
@@ -426,47 +400,35 @@ fn record_stopped_shortly_after_its_trigger() {
         let trigger = pre * dom + lane as usize;
         // samples from the trigger sample on that are certain
         let after = (1 + POST) * dom - usize::from(single);
-        for vectors in [true, false] {
-            for before in [200, 201] {
-                let what = |l| {
-                    format!(
-                        "{format:?} lane bit {lane}, vectors {vectors}, from -{before}: lane {l}"
-                    )
-                };
-                let drawn = |win: &Window| {
-                    draw_style(
-                        &a,
-                        false,
-                        Take::held(vec![record.clone()], HELD),
-                        win,
-                        a.ch_on,
-                        vectors,
-                        &mut Align::default(),
-                    )
-                };
-                let shown = |l: usize| a.ch_on[l];
-                // PASS: column k = point k
-                let (out, b) = drawn(&pass(a.derive().trig_sample - before as i32));
-                for l in (0..2).filter(|&l| shown(l)) {
-                    let point =
-                        |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
-                    check(
-                        &what(l),
-                        &out[l],
-                        &if vectors { joined(point) } else { joined_to_next(point) },
-                    );
-                }
-                assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (1, 0));
-                // ZIP 3: column k = the samples 3 k .. 3 k + 3, the same in both styles
-                let (out, _) =
-                    drawn(&Window::new(Mode::Zip(3), a.derive().trig_sample - before as i32, 600));
-                for l in (0..2).filter(|&l| shown(l)) {
-                    let want = std::array::from_fn(|k| match 3 * k + 3 <= before + after {
-                        true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
-                        false => EMPTY,
-                    });
-                    check(&what(l), &out[l], &want);
-                }
+        for before in [200, 201] {
+            let what = |l| format!("{format:?} lane bit {lane}, from -{before}: lane {l}");
+            let drawn = |win: &Window| {
+                draw_aligned(
+                    &a,
+                    false,
+                    Take::held(vec![record.clone()], HELD),
+                    win,
+                    a.ch_on,
+                    &mut Align::default(),
+                )
+            };
+            let shown = |l: usize| a.ch_on[l];
+            // PASS: column k = point k
+            let (out, b) = drawn(&pass(a.derive().trig_sample - before as i32));
+            for l in (0..2).filter(|&l| shown(l)) {
+                let point = |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
+                check(&what(l), &out[l], &joined(point));
+            }
+            assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (1, 0));
+            // ZIP 3: column k = the samples 3 k .. 3 k + 3
+            let (out, _) =
+                drawn(&Window::new(Mode::Zip(3), a.derive().trig_sample - before as i32, 600));
+            for l in (0..2).filter(|&l| shown(l)) {
+                let want = std::array::from_fn(|k| match 3 * k + 3 <= before + after {
+                    true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
+                    false => EMPTY,
+                });
+                check(&what(l), &out[l], &want);
             }
         }
     }
@@ -662,7 +624,7 @@ fn draw_math(
     if piece == 0 {
         display_math(
             &mut b,
-            &DisplayRead { win, acq: a, part, vectors: true },
+            &DisplayRead { win, acq: a, part },
             (0, count),
             math,
             MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
@@ -677,7 +639,7 @@ fn draw_math(
             let k = piece.min(count - first);
             display_math(
                 &mut b,
-                &DisplayRead { win, acq: a, part, vectors: true },
+                &DisplayRead { win, acq: a, part },
                 (first, k),
                 math,
                 MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
@@ -1232,33 +1194,30 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                     Some((t as usize, 0)),
                 );
                 for edge in [None, RISING] {
-                    for (style, vectors) in [("vectors", true), ("join", false)] {
-                        let what = format!(
-                            "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, {style}",
-                            edge.is_some()
-                        );
-                        let mut align = Align { edge, lane: 0, skip: None };
-                        let (out, _) = draw_style(
-                            &a,
-                            false,
-                            Take::held(vec![record.clone()], HELD),
-                            &win,
-                            [true; 2],
-                            vectors,
-                            &mut align,
-                        );
-                        skip_iff_edge(&what, &align, edge.is_some());
-                        let want = between_samples(&win, t, align.skip, &(0..t + after));
-                        if let Some(s) = align.skip {
-                            shifts.insert(i32::from(s) - 4 * i32::from(ratio));
-                        }
-                        for l in 0..2 {
-                            let got = drawn(&what, &out[l]);
-                            if got != want {
-                                bad.push(format!(
-                                    "{what}, lane {l}: columns {got:?} instead of {want:?}"
-                                ));
-                            }
+                    let what = format!(
+                        "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}",
+                        edge.is_some()
+                    );
+                    let mut align = Align { edge, lane: 0, skip: None };
+                    let (out, _) = draw_aligned(
+                        &a,
+                        false,
+                        Take::held(vec![record.clone()], HELD),
+                        &win,
+                        [true; 2],
+                        &mut align,
+                    );
+                    skip_iff_edge(&what, &align, edge.is_some());
+                    let want = between_samples(&win, t, align.skip, &(0..t + after));
+                    if let Some(s) = align.skip {
+                        shifts.insert(i32::from(s) - 4 * i32::from(ratio));
+                    }
+                    for l in 0..2 {
+                        let got = drawn(&what, &out[l]);
+                        if got != want {
+                            bad.push(format!(
+                                "{what}, lane {l}: columns {got:?} instead of {want:?}"
+                            ));
                         }
                     }
                     let what = format!(
@@ -1307,7 +1266,7 @@ fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what
 /// The phase the display places the ETS source `x` with, a rising edge at level 0.
 fn ets_border_phase(x: &[i8], (a, win): (&Acq, &Window), ratio: u16) -> scope_core::hold::EtsPhase {
     let edge = Edge { level: 0, falling: false };
-    let take = scope_core::trig_align::Take { x, win, acq: a, ratio, edge, vectors: true };
+    let take = scope_core::trig_align::Take { x, win, acq: a, ratio, edge };
     scope_core::trig_align::with_place(scope_core::trig_align::phase_of(&take), &take, 1024)
 }
 
@@ -1326,7 +1285,7 @@ fn ets_border_feed(
     let mut align = Align { edge: RISING, lane: 0, skip: None };
     display_lanes(
         b,
-        &DisplayRead { win, acq: a, part, vectors: true },
+        &DisplayRead { win, acq: a, part },
         at.single(),
         scope_core::window::take_pops(win),
         ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },

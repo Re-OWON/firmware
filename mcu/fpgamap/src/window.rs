@@ -165,8 +165,8 @@ pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
 
 impl crate::WriteRegs for Render {
     fn write<B: Bus>(&self, bus: &mut B) {
-        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
-        // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
+        // no FPGA trace render in interface v3 (the MCU draws); its Y rows are the XY block rows
+        // 0xD0..0xD6
         let rows = [
             (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),
             (regs::XY_OFF_CH2, regs::XY_SCALE_CH2, regs::XY_POS_CH2),
@@ -225,7 +225,7 @@ mod tests {
         // every field has its own row: distinct values, XY on
         let mut b = RegFile::default();
         let y = |off, scale, pos| scope_core::window::ChanY { off, scale, pos };
-        Render { y: [y(-3, 0x500, 7), y(5, 0x300, -9)], vectors: false, xy: true }.write(&mut b);
+        Render { y: [y(-3, 0x500, 7), y(5, 0x300, -9)], xy: true }.write(&mut b);
         assert_eq!(
             b.writes(),
             vec![

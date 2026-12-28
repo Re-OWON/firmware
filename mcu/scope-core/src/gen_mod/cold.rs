@@ -146,16 +146,23 @@ pub fn burst_max_count(f_uhz: u64) -> u16 {
     lo
 }
 
+/// `DAC_HZ` in uHz.
+const DAC_UHZ: u64 = DAC_HZ * 1_000_000;
+// `burst_min_clocks` multiplies the largest count by both without leaving 64 bits.
+const _: () = {
+    let n = u16::MAX as u64;
+    assert!(n.checked_mul(DAC_UHZ).is_some() && n.leading_zeros() >= PHASE_BITS);
+};
+
 /// Shortest burst period in DAC clocks for `count` cycles at f_uhz, plus one clock.
+#[inline(never)] // a copy in a caller would lie in the fast flash
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_min_clocks(count: u16, f_uhz: u64) -> u64 {
     let f = f_uhz.clamp(MIN_UHZ, MAX_UHZ);
     let n = u64::from(count.max(1));
     let step = phase_step(f).max(1);
     // The larger of the nominal N x 125 MHz / f and the count at the rounded phase step.
-    ((n << PHASE_BITS).div_ceil(step))
-        .max((u128::from(n) * u128::from(DAC_HZ) * 1_000_000).div_ceil(u128::from(f)) as u64)
-        + 1
+    (n << PHASE_BITS).div_ceil(step).max((n * DAC_UHZ).div_ceil(f)) + 1
 }
 
 /// 2^(k/16) in Q16, k = 0..=16.

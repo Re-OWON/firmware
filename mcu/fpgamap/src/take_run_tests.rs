@@ -124,7 +124,7 @@ fn direct_lanes(m: Model, s: &Setup) -> [[Span; SPAN_COLS]; 2] {
     let count = scope_core::window::take_pops(&win);
     crate::spans::display_lanes(
         &mut m,
-        &crate::spans::DisplayRead { win: &win, acq: &s.acq(), part, vectors: r.vectors },
+        &crate::spans::DisplayRead { win: &win, acq: &s.acq(), part },
         false,
         count,
         crate::spans::ChannelLanes { on: [true; 2], out: &mut out, y: r.y },
@@ -3490,7 +3490,7 @@ fn lpf_zip_display_read_through_the_plan() {
         let mut l2 = [EMPTY; SPAN_COLS];
         crate::spans::display_math(
             &mut direct,
-            &crate::spans::DisplayRead { win: &win, acq: &acq, part, vectors: r.vectors },
+            &crate::spans::DisplayRead { win: &win, acq: &acq, part },
             (0, read.win_len),
             m,
             crate::spans::MathLanes { channels: &mut want, y: [r.y[0], r.y[1]], math: &mut l2 },
