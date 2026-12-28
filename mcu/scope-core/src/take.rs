@@ -2476,7 +2476,7 @@ mod tests {
     }
 
     /// The FFT view goes off and on again (`FFT 0`, `FFT 1`): the on edge restarts the pacing
-    /// (the age of the last FFT result no longer counts); staying on or going off leaves the pacer
+    /// (the age of the last FFT result is dropped); staying on or going off leaves the pacer
     /// as it is.
     #[test]
     fn fft_pacer_take_on_edge_restarts_the_age() {

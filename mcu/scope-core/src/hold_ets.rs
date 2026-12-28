@@ -4,7 +4,7 @@
 //! asynchronous signal. One bin per column lives in the Hold buffer's words (Hold mode Normal while
 //! ETS is chosen); a lock (coverage plus a flat residue histogram, `ets_locked`) decides between
 //! the bin means and the real-time trace.
-//! Storage, lock rule and clears: `mcu/scope-core/README.md`, section "hold_ets".
+//! Storage, lock rule and clears: `mcu/scope-core/src/acq/README.md`, section "hold_ets".
 
 use super::{Hold, SPAN_COLS};
 use crate::setup::Setup;
@@ -962,8 +962,8 @@ mod tests {
 
     /// Lock loss: an asynchronous source whose phase distribution starves one bin
     /// class (class 16 = placement residues 7 and 8 at ratio 40: 0 of 163 fed records, 1 of 272)
-    /// but fills every other class. Its empty class leaves one empty bin in every 20 (coverage holds, ETS_MAX_GAP
-    /// 3): it locks within 40 records and keeps the lock for all 1100 records.
+    /// but fills every other class. Its empty class leaves one empty bin in every 20 (coverage
+    /// holds, ETS_MAX_GAP 3): it locks within 40 records and keeps the lock for all 1100 records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {
         let (h, states) = feed_residues(40, 1100, |i, rng| {

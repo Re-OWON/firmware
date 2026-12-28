@@ -5,7 +5,7 @@
 //! Measurements keep reading the raw record; only the displayed column spans are held.
 //! One 2 x 300 word buffer (2400 B) holds the state; its words are per-mode views of the same
 //! bytes, so a mode change refills them (`reset`).
-//! Storage views and reset rules: `mcu/scope-core/README.md`, section "hold".
+//! Storage views and reset rules: `mcu/scope-core/src/acq/README.md`, section "hold".
 
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
@@ -288,8 +288,8 @@ impl Hold {
     /// `Hold::new()`.
     pub unsafe fn init(p: *mut Self) {
         use core::ptr::addr_of_mut;
-        // Values written as literals, not read from `const { Hold::new() }`: that const would put a 2.4
-        // KB mostly-zero image of Hold in flash.
+        // Values written as literals, not read from `const { Hold::new() }`: that const would put
+        // a 2.4 KB mostly-zero image of Hold in flash.
         // `init_fields_exhaustive` below fails to build when a field is added; `init_matches_new`
         // checks the values against `new()`. SAFETY: the caller's `p`; each field place is written
         // once.
