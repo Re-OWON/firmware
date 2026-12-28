@@ -3,14 +3,13 @@
 // rl_page_state.js, which a named case must notice. Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {createRequire} from "node:module";
 import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLRestore from "./rl_restore.js";
 import RLStart from "./rl_start.js";
 import {blob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, test, same, kindsSent,
-  bootPage, chooseToInstall, releaseFile, RELEASE_PIN} from "./ramloader_page_harness.mjs";
+  bootPage, chooseToInstall, releaseFile, RELEASE_PIN, changedCore} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
@@ -465,16 +464,6 @@ CASES["restore: the release file is dropped behind the way back"] = async () => 
 for (const [name, fn] of Object.entries(CASES)) test(name, () => fn(RL));
 
 // ---- changed copies of the page's state file: the named case fails on each
-const SOURCE = readFileSync(new URL("rl_page_state.js", import.meta.url), "utf8"), requireHere = createRequire(import.meta.url);
-
-// rl_page_state.js with `from` (it stands in it once) replaced, loaded on the same rl_wire.js, rl_session.js and rl_restore.js.
-function changedCore(from, to) {
-  assert.equal(SOURCE.split(from).length, 2, `once in rl_page_state.js: ${from}`);
-  const module = {exports: null};
-  new Function("module", "require", SOURCE.replace(from, () => to))(module, requireHere);
-  return module.exports;
-}
-
 const CHANGED = [
   {what: "the button does not ask for a backup", noticedBy: NO_BACKUP, how: (err) => err.actual.ok === false && !err.actual.blocked,
     from: '[s.backup === "proven", BACKUP_SENTENCE[s.backup]], [s.restore.confirmed, CONFIRM_RISK]]', to: "[s.restore.confirmed, CONFIRM_RISK]]"},

@@ -50,6 +50,7 @@ const ORIGINAL = {bytes: 0x8004, crc: 0xD859BAE6, erasedTo: 0x7D000};   // its a
 
 export function makeHarness({RL, ORACLE, program, dir}) {
   const unit = new EngineUnit({program, dir, kinds: RL.KINDS, areas: RL.AREAS, bootWriteS: ORACLE.boot_write_s});
+  unit.chips["internal.bin"][RL.DISPLAY_AT.type1] = 1;             // a display of type 1
   const originalFpga = Buffer.from(unit.chips["fpga.bin"]);
   withFpgaHeader(unit.chips["fpga.bin"]);            // a unit with our bootloader and app has our image in FPGA slot A, too: our whole firmware
 
