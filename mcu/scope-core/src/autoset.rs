@@ -16,9 +16,12 @@ use core::num::NonZeroU8;
 
 mod apart;
 mod ch_meas;
+mod fit;
 mod look;
 mod settle;
 pub use ch_meas::{ChMeas, ch_meas};
+pub(crate) use fit::fit_range;
+pub use fit::fits;
 use look::{FLAT_FIT_RANGES, Look, MAX_LOOKS, Seen};
 pub use settle::*;
 
@@ -309,6 +312,8 @@ pub struct Autoset {
     counts_noise: [bool; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
+    /// Per channel: the smallest range left for its signal (`fit_from`).
+    least_range: [u8; 2],
     look: [Look; 2],
     /// Per channel: those of its records without a period, or of its signal (`Levels::signal`).
     levels: [Option<Levels>; 2],
@@ -676,7 +681,7 @@ impl Autoset {
         let mean_uv =
             i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
         let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
-        let fit = fit_range(vpp_uv, mean_uv);
+        let fit = self.fit_from(ch, range, clipped, vpp_uv, mean_uv);
         // A flat channel with an offset zooms in to the offset's range (a small ripple on a rail
         // shows up there and is fitted next pass); one at GND keeps its range or is looked at.
         let noise = cm.level.flat() && cm.at_gnd() && fits(0, mean_uv, range);
@@ -751,22 +756,6 @@ impl Autoset {
             None => (TB_DEFAULT, false),
         }
     }
-}
-
-/// Signal + offset room in divisions: POS_SPAN (3 div) of position + 4 div of half screen.
-pub(crate) const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
-
-/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at
-/// most TARGET_DIV divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the
-/// position, still on screen).
-pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
-    let vdiv = u64::from(vdiv_uv(r));
-    vpp_uv <= TARGET_DIV * vdiv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
-}
-
-/// Smallest range that `fits` (RANGE_MAX if none).
-pub(crate) fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
-    (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mean_uv, r)).unwrap_or(RANGE_MAX)
 }
 
 /// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
@@ -1406,6 +1395,27 @@ mod tests {
         }
     }
 
+    /// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fit, and at
+    /// the next one a height that fits the smaller: AUTO ends at the larger, not after all passes
+    /// between the two. So does a rail 7 divisions from GND.
+    #[test]
+    fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
+        let small = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, 10e3) };
+        for range in RANGE_MIN..RANGE_MAX {
+            let vdiv = vdiv_uv(range);
+            let sine = Input::sine(1e3, f64::from(5 * vdiv));
+            let rail =
+                Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
+            for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
+                let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
+                let (n, passes, _) = auto_with(&user, [input, small]);
+                let at = std::format!("{vdiv} uV/div {input:?} pair {pair}: {passes} passes {n:?}");
+                assert!(passes <= 7, "{at}");
+                assert!((range..=range + 1).contains(&n.ch[0].range), "{at}");
+            }
+        }
+    }
+
     /// AUTO on two 2 Vpp sines around GND, both channels on at `vdiv` (uV) and off centre, from
     /// timebase `tb`: both end at 1 V/div and apart, with the timebase and the trigger of
     /// channel `src`.
@@ -1999,10 +2009,9 @@ mod tests {
 
     /// A signal too slow for the counter that never comes near GND, beside a fast one: a record
     /// that clips at a small range tells nothing of its low level, so that is the one of a later
-    /// record. It ends on the screen from every range; at 0.11 Hz the passes can miss most of it.
+    /// record. It ends on the screen from every range.
     #[test]
     fn a_slow_signal_off_gnd_that_clips_first_is_fitted() {
-        let mut missed = 0;
         for hz in [1.5, 1.23, 0.9, 0.7, 0.4, 0.23, 0.11] {
             for (dc_uv, c) in [(2e6, 0), (-2e6, 1), (3e6, 0)] {
                 for user_range in RANGE_MIN..=RANGE_MAX {
@@ -2014,13 +2023,10 @@ mod tests {
                     let code_uv = f64::from(vdiv_uv(end.range)) / f64::from(PX_PER_DIV);
                     let ends = [-1e6, 1e6].map(|v| (dc_uv + v) / code_uv + f64::from(end.pos));
                     let at = std::format!("{hz} Hz at {dc_uv} uV, ch{c} from range {user_range}");
-                    let shown = ends.iter().all(|px| px.abs() <= 100.0);
-                    assert!(shown || hz == 0.11, "{at}: {end:?} {ends:?}");
-                    missed += u8::from(!shown);
+                    assert!(ends.iter().all(|px| px.abs() <= 100.0), "{at}: {end:?} {ends:?}");
                 }
             }
         }
-        assert!(missed <= 2, "{missed} of 30 at 0.11 Hz");
     }
 
     /// Levels that move and then clip in every record: up to the largest range, then done at the
