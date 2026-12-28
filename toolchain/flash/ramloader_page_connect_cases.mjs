@@ -47,6 +47,11 @@ test("deadlines: a longer range, a bigger write unit and more units give the loa
   same([0.5, 1.5, 3.5, 7.5, 11.5, 15.5].map(() => times.next().value), [0.5, 1.5, 3.5, 7.5, 11.5, 15.5]);
 });
 
+test("every reason of a refusal has a sentence and every area has a name for the user", () => {
+  same(Object.keys(RL.SENTENCES).sort(), Object.values(RL.REASONS).sort());
+  same(Object.keys(RL.AREA_LABEL).sort(), Object.keys(RL.AREAS).sort());
+});
+
 test("the requests that change the flash need the pinned image, and a backup is these files: a folder of an earlier version has them too", () => {
   same(RL.WRITE_KINDS, ["WRITE", "BOOT", "COMMIT"]);
   same(RL.TOOL.BACKUP_FILES, [["internal.bin", ["internal"]], ["option.bin", ["opt"]], ["drive.bin", ["drive"]], ["fpga.bin", ["fpga_a", "gap", "fpga_b"]]]);
