@@ -794,6 +794,8 @@ mod tests {
     use super::*;
     use crate::fe::VDIV_UV;
 
+    mod replay;
+
     /// The way back of the flat look (`resume_tb`) ends with a pass that finds a period: a later
     /// pass without one searches on from its own timebase, not from the flat pass's.
     #[test]
