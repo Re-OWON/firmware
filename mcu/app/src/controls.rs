@@ -138,23 +138,22 @@ pub enum Chord {
     FftRefDefault,
     /// FFT focus Left+Right: the start frequency to 0 Hz (`fft_start_zero`).
     FftStartZero,
-    None,
 }
 
 /// Chord table: Left+Right = Hor Center in every focus except FFT (start frequency to 0 Hz);
 /// Up+Down = the channel position to 0 (channel focus), Trigger Center (Trigger focus), the active
-/// cursor line(s) to the centre (Cursor focus), the reference level to default (FFT focus), nothing
-/// in the HOR focus.
-pub const fn chord(focus: Focus, key: ChordKey) -> Chord {
-    match (key, focus) {
+/// cursor line(s) to the centre (Cursor focus), the reference level to default (FFT focus), none in
+/// the HOR focus.
+pub const fn chord(focus: Focus, key: ChordKey) -> Option<Chord> {
+    Some(match (key, focus) {
         (ChordKey::LeftRight, Focus::Fft) => Chord::FftStartZero,
         (ChordKey::LeftRight, _) => Chord::HorCentre,
         (ChordKey::UpDown, Focus::Channel(c)) => Chord::PosCentre(c),
         (ChordKey::UpDown, Focus::Trigger) => Chord::TrigCentre,
         (ChordKey::UpDown, Focus::Cursor) => Chord::CursorCentre,
         (ChordKey::UpDown, Focus::Fft) => Chord::FftRefDefault,
-        (ChordKey::UpDown, Focus::Horizontal) => Chord::None,
-    }
+        (ChordKey::UpDown, Focus::Horizontal) => return None,
+    })
 }
 
 /// Reference level step per press in power codes (1 code = 1/64 octave of power = 0.047 dB):

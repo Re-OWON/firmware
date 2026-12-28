@@ -85,6 +85,37 @@ fn other_format<const M: usize>(b: &Sector) -> bool {
     u16::from_le_bytes([b[4], b[5]]) != VERSION || stored_m(b) > M
 }
 
+/// What `Store::scan` saw in the copies, for its result without a valid one.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    /// A copy whose first 4 bytes are not zero.
+    nonzero: bool,
+    /// A copy with the magic in another format (`other_format`).
+    other_format: bool,
+    /// A copy with the magic in the format of this build.
+    this_format: bool,
+}
+
+/// The values that the newest valid record stores as none.
+#[derive(Clone, Copy, Default)]
+struct Cleared {
+    selfcal: bool,
+    gen_zero: bool,
+    half_gain: bool,
+    phase: bool,
+}
+
+impl Cleared {
+    fn of(copy: &Sector) -> Cleared {
+        Cleared {
+            selfcal: blocks::ENDS.is_cleared(copy),
+            gen_zero: blocks::GEN_ZERO.is_cleared(copy),
+            half_gain: blocks::HALF_GAIN.is_cleared(copy),
+            phase: blocks::PHASE.is_cleared(copy),
+        }
+    }
+}
+
 impl Store {
     /// Mount the drive and open SYSTEM/NSETUP.BIN; with `create` (boot, before USB starts only)
     /// make SYSTEM and the file when absent (both copies zeroed = invalid, so stale clusters never
@@ -124,9 +155,7 @@ impl Store {
         mut out: Option<&mut Saved<M>>,
     ) -> Result<Found, Error<D::Error>> {
         let mut found = false;
-        // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a
-        // copy with the magic of another format, 2 = a copy with the magic of this format
-        let mut seen = 0u8;
+        let mut seen = Seen::default();
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
         // calibration), with what that same copy says it was measured on; with no valid record the
         // seq still continues from the highest header so the next save is newest.
@@ -135,15 +164,16 @@ impl Store {
         let mut hg: Option<(u32, [i16; 2])> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
         let mut raw: Option<(u32, u32)> = None;
-        // per block (ENDS, GEN_ZERO, HALF_GAIN, PHASE): stored as none by the newest valid record
-        let mut gone = [false; 4];
+        let mut cleared = Cleared::default();
         // the caller's factory menu values: what a record with fewer menu values gets for the rest
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
         for i in 0..COPIES {
             self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
-            seen |= u8::from(buf[0..4] != [0; 4]);
+            seen.nonzero |= buf[0..4] != [0; 4];
             if buf[0..4] == MAGIC {
-                seen |= 2 << u8::from(!other_format::<M>(buf));
+                let other = other_format::<M>(buf);
+                seen.other_format |= other;
+                seen.this_format |= !other;
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 take_newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);
@@ -160,8 +190,7 @@ impl Store {
                     self.next = (i + 1) % COPIES;
                     self.last = Some(content_crc(buf, record_len(stored_m(buf))));
                     self.valid = Some(i);
-                    gone = [blocks::ENDS, blocks::GEN_ZERO, blocks::HALF_GAIN, blocks::PHASE]
-                        .map(|b| b.is_cleared(buf));
+                    cleared = Cleared::of(buf);
                     found = true;
                 }
             }
@@ -172,14 +201,15 @@ impl Store {
             // power cut during the write) still does. Without a valid record (another VERSION,
             // damage) the newest copy with the block wins.
             let seq = self.seq;
-            let keep = |s: u32, k: usize| !(found && gone[k] && newer(seq, s));
+            let keep = |s: u32, cleared: bool| !(found && cleared && newer(seq, s));
             (o.selfcal, o.selfcal_on) = (None, None);
-            if let Some((_, (c, on))) = cal.filter(|&(s, _)| keep(s, 0)) {
+            if let Some((_, (c, on))) = cal.filter(|&(s, _)| keep(s, cleared.selfcal)) {
                 (o.selfcal, o.selfcal_on) = (Some(c), on);
             }
-            o.gen_zero = gz.filter(|&(s, _)| keep(s, 1)).map(|(_, g)| g);
-            o.half_gain = hg.filter(|&(s, _)| keep(s, 2)).map_or([0; 2], |(_, g)| g);
-            o.phase = ph.filter(|&(s, _)| keep(s, 3)).map(|(_, p)| p);
+            o.gen_zero = gz.filter(|&(s, _)| keep(s, cleared.gen_zero)).map(|(_, g)| g);
+            o.half_gain =
+                hg.filter(|&(s, _)| keep(s, cleared.half_gain)).map_or([0; 2], |(_, g)| g);
+            o.phase = ph.filter(|&(s, _)| keep(s, cleared.phase)).map(|(_, p)| p);
         }
         if let (false, Some((seq, i))) = (found, raw) {
             self.seq = seq;
@@ -187,9 +217,9 @@ impl Store {
         }
         Ok(if found {
             Found::Loaded
-        } else if seen & 6 == 2 {
+        } else if seen.other_format && !seen.this_format {
             Found::OtherVersion
-        } else if seen & 1 == 0 {
+        } else if !seen.nonzero {
             Found::Fresh
         } else {
             Found::Damaged

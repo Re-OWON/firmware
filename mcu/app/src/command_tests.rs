@@ -43,9 +43,9 @@ pub(crate) struct Engine {
     pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
     /// parse
-    master: bool,
+    pub(crate) master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
-    correction: scope_core::selfcal::Correction,
+    pub(crate) correction: scope_core::selfcal::Correction,
     /// the file-load side
     pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
@@ -1228,17 +1228,6 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     );
     assert!(u.app.selfcal().run().is_none());
     assert!(!u.app.selfcal().active());
-}
-
-/// APP-146: no master record = no first step: nothing put in force, no run left.
-#[test]
-fn selfcal_begin_without_master_starts_nothing() {
-    let mut u = with_autoset();
-    u.engine.master = false;
-    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
-    assert!(!u.app.selfcal_begin(&mut u.engine, 100));
-    assert_eq!(u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0], 7);
-    assert!(u.app.selfcal().run().is_none());
 }
 
 /// A start without the factory record ends NoCalibration: its note does not ask for a retry.
@@ -3038,7 +3027,13 @@ fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
 
 /// One SCPI message the way the fw runs it: parsed, then its ops applied.
 fn scpi_applied(u: &mut Unit, msg: &[u8]) -> crate::scpi_link::Applied {
+    scpi_applied_on(u, dmm::Session::new(), msg)
+}
+
+/// `scpi_applied` with the SCPI copy `meter` of the meter session.
+fn scpi_applied_on(u: &mut Unit, meter: dmm::Session, msg: &[u8]) -> crate::scpi_link::Applied {
     let facts = u.sync();
+    u.i.dmm = meter;
     let mut out = Sink::new();
     let run = u
         .scpi
@@ -3062,4 +3057,57 @@ fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     assert!(scpi_applied(&mut u, b":Selfcorrec").selfcal, "scope mode: started");
     assert!(!scpi_applied(&mut u, b":Selfcorrec;:MODe DMM").selfcal);
     assert_eq!(u.app.mode(), Mode::Dmm);
+}
+
+/// `*RST` drops the meter keys the message queued before it, also when a `:MODe DMM` behind it
+/// keeps the meter link open (no leave, which would drop them): nothing is sent to the chip.
+#[test]
+fn a_reset_drops_the_meter_keys_of_its_message_when_the_meter_stays_on() {
+    let mut u = Unit::boot();
+    let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+    assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Enter));
+    for (msg, keys) in [
+        (&b":DMM:CONF RES;:MODe OSC;:MODe DMM"[..], true),
+        (&b":DMM:CONF RES;*RST;:MODe DMM"[..], false),
+    ] {
+        let mut session = dmm::Session::new();
+        session.set_link(dmm::Link::Running);
+        session.set_frames(1);
+        assert!(scpi_applied_on(&mut u, session.remote_copy(), msg).dmm);
+        session.remote_apply(u.i.dmm);
+        assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None), "the link stays");
+        assert_eq!(session.next_plan(false).is_some(), keys);
+    }
+}
+
+/// The same for the keys of an earlier message that still wait for the busy link. The plan of a
+/// DMM key is not the message's: it stays.
+#[test]
+fn a_reset_drops_the_waiting_meter_keys_of_an_earlier_message() {
+    for (msg, set_waits) in [
+        (&b"*RST;:MODe DMM"[..], false),
+        (&b"*RST;:MODe DMM;:DMM:HOLD ON"[..], false),
+        (&b":DMM:HOLD ON"[..], true),
+    ] {
+        for key in [false, true] {
+            let mut u = Unit::boot();
+            let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+            let _ = u.app.take_dmm_request();
+            let mut session = dmm::Session::new();
+            session.set_link(dmm::Link::Running);
+            session.set_frames(1);
+            assert!(scpi_applied_on(&mut u, session.remote_copy(), b":DMM:CONF RES").dmm);
+            session.remote_apply(u.i.dmm);
+            assert!(session.next_plan(true).is_none(), "the link is busy");
+            if key {
+                session.queue(dmm::auto_plan());
+            }
+            if scpi_applied_on(&mut u, session.remote_copy(), msg).dmm {
+                session.remote_apply(u.i.dmm);
+            }
+            assert_eq!((u.app.mode(), u.app.take_dmm_request()), (Mode::Dmm, None));
+            let sent = session.next_plan(false).is_some();
+            assert_eq!(sent, key || set_waits, "{} key {key}", msg.escape_ascii());
+        }
+    }
 }

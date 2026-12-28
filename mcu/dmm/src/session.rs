@@ -525,9 +525,11 @@ impl Session {
         self.plan
     }
 
-    /// Drop the queued plan (`*RST` in the SCPI copy, where a `:DMM` set of the message queued it).
-    pub fn drop_plan(&mut self) {
-        (self.plan, self.asked) = (None, None);
+    /// Drop the queued plan (`*RST` in the SCPI copy, which holds only the plan of the sets).
+    /// true = one waited.
+    pub fn drop_plan(&mut self) -> bool {
+        self.asked = None;
+        self.plan.take().is_some()
     }
 
     /// The plan the idle link runs now (taken from the slot); none while the link is busy or the
@@ -556,17 +558,17 @@ impl Session {
     }
 
     /// The session copy an SCPI message reads and steers (fw scpi_link): with the waiting plan of
-    /// the sets before it,
-    /// not with that of a key.
+    /// the sets before it, not with that of a key.
     pub fn remote_copy(&self) -> Session {
         Session { plan: self.plan.filter(|_| self.asked.is_some()), ..*self }
     }
 
     /// The SCPI copy back after a message that changed the DMM: its state, and its plan replaces a
-    /// queued one (as a DMM key does); without a plan the queued one stays. The leave state stays
-    /// the link's.
+    /// queued one (as a DMM key does); without a plan that of a key stays, that of the sets, which
+    /// the copy held, was dropped. The leave state stays the link's.
     pub fn remote_apply(&mut self, remote: Session) {
-        *self = Session { plan: remote.plan.or(self.plan), leaving: self.leaving, ..remote };
+        let of_a_key = self.plan.filter(|_| self.asked.is_none());
+        *self = Session { plan: remote.plan.or(of_a_key), leaving: self.leaving, ..remote };
     }
 
     /// No frame in time after the entry plan (fw `START_TIMEOUT_MS`).

@@ -72,6 +72,7 @@ use scope_core::timebase::Tb;
 pub use store::{Found, Store};
 
 mod cold;
+pub use blocks::PHASE_PERIOD;
 pub use cold::check;
 use cold::{get_state, put_state};
 
@@ -320,6 +321,47 @@ mod at {
     pub(super) const SERIAL: usize = 33;
 }
 
+/// The stored byte of a time base: a new step takes the next free number, the old ones stay.
+const fn tb_byte(tb: Tb) -> u8 {
+    match tb {
+        Tb::Ns5 => 0,
+        Tb::Ns10 => 1,
+        Tb::Ns20 => 2,
+        Tb::Ns50 => 3,
+        Tb::Ns100 => 4,
+        Tb::Ns200 => 5,
+        Tb::Ns500 => 6,
+        Tb::Us1 => 7,
+        Tb::Us2 => 8,
+        Tb::Us5 => 9,
+        Tb::Us10 => 10,
+        Tb::Us20 => 11,
+        Tb::Us50 => 12,
+        Tb::Us100 => 13,
+        Tb::Us200 => 14,
+        Tb::Us500 => 15,
+        Tb::Ms1 => 16,
+        Tb::Ms2 => 17,
+        Tb::Ms5 => 18,
+        Tb::Ms10 => 19,
+        Tb::Ms20 => 20,
+        Tb::Ms50 => 21,
+        Tb::Ms100 => 22,
+        Tb::Ms200 => 23,
+        Tb::Ms500 => 24,
+        Tb::S1 => 25,
+        Tb::S2 => 26,
+        Tb::S5 => 27,
+        Tb::S10 => 28,
+        Tb::S20 => 29,
+        Tb::S50 => 30,
+        Tb::S100 => 31,
+        Tb::S200 => 32,
+        Tb::S500 => 33,
+        Tb::S1000 => 34,
+    }
+}
+
 /// The setup as `SETUP_LEN` bytes, laid out by `at`: both channels, then the timebase, depth and
 /// trigger fields.
 pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
@@ -337,7 +379,7 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         );
         o[at::BW_LIMIT] = u8::from(s.bw_limit[i]);
     }
-    out[at::TB] = s.tb as u8;
+    out[at::TB] = tb_byte(s.tb);
     out[at::DEPTH] = match s.depth {
         Depth::K4 => 0,
         // take-run depths (MCU-side analysis records, console only) are test settings: stored as
@@ -346,19 +388,34 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         Depth::K32 => 2,
         Depth::K64 => 3,
     };
-    out[at::TRIG_SOURCE] = s.trig_source as u8;
+    out[at::TRIG_SOURCE] = match s.trig_source {
+        ChannelId::Ch1 => 0,
+        ChannelId::Ch2 => 1,
+    };
     out[at::SLOPE] = match s.slope {
         Slope::Rising => 0,
         Slope::Falling => 1,
     };
-    out[at::SWEEP] = s.sweep as u8;
+    out[at::SWEEP] = match s.sweep {
+        Sweep::Auto => 0,
+        Sweep::Normal => 1,
+        Sweep::Single => 2,
+    };
     out[at::TRIG_LEVEL..at::TRIG_LEVEL + 2].copy_from_slice(
         &(s.trig_level_px.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes(),
     );
     out[at::H_POS..at::H_POS + 8].copy_from_slice(&s.h_pos_ps.to_le_bytes());
     out[at::TRIG_AC] = u8::from(s.trig_ac);
     let q = s.trig_qual;
-    out[at::TRIG_KIND] = q.kind as u8;
+    out[at::TRIG_KIND] = match q.kind {
+        TrigKind::Edge => 0,
+        TrigKind::Pulse => 1,
+        TrigKind::Timeout => 2,
+        TrigKind::Runt => 3,
+        TrigKind::Slope => 4,
+        TrigKind::Window => 5,
+        TrigKind::Serial => 6,
+    };
     out[at::TRIG_SHORTER] = u8::from(q.shorter);
     out[at::TRIG_TIME] = q.time;
     out[at::TRIG_BAND] = q.band;
@@ -432,8 +489,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     s.h_pos_ps = i64::from_le_bytes(b[at::H_POS..at::H_POS + 8].try_into().unwrap());
     s.trig_ac = flag(b[at::TRIG_AC])?;
     let serial = u16::from_le_bytes([b[at::SERIAL], b[at::SERIAL + 1]]);
-    if b[at::TRIG_KIND] > TrigKind::Serial as u8
-        || serial > 0xFFF
+    if serial > 0xFFF
         || b[at::TRIG_TIME] as usize >= TRIG_TIMES
         || b[at::TRIG_BAND] as usize >= TRIG_BANDS
         || b[at::TRIG_HOLDOFF] as usize >= TRIG_HOLDOFFS
@@ -441,7 +497,16 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         return None;
     }
     s.trig_qual = TrigQual {
-        kind: TrigKind::from_index(b[at::TRIG_KIND]),
+        kind: match b[at::TRIG_KIND] {
+            0 => TrigKind::Edge,
+            1 => TrigKind::Pulse,
+            2 => TrigKind::Timeout,
+            3 => TrigKind::Runt,
+            4 => TrigKind::Slope,
+            5 => TrigKind::Window,
+            6 => TrigKind::Serial,
+            _ => return None,
+        },
         shorter: flag(b[at::TRIG_SHORTER])?,
         time: b[at::TRIG_TIME],
         band: b[at::TRIG_BAND],

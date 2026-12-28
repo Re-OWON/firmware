@@ -269,8 +269,9 @@ pub(crate) fn get_gn(copy: &Sector) -> Option<GenSaved> {
 }
 
 /// The capture phases the sampling clock has: a stored phase of this value or more cannot come from
-/// a scan (the same number as `fpgamap::phase::PERIOD`; this crate does not depend on fpgamap).
-pub(crate) const PHASE_PERIOD: u8 = 64;
+/// a scan. The number is `fpgamap::phase::PERIOD`; `app::scangate` holds the two together, as this
+/// crate does not depend on fpgamap.
+pub const PHASE_PERIOD: u8 = 64;
 
 pub(crate) fn get_ph(copy: &Sector) -> Option<CapPhase> {
     let p = PHASE.get(copy)?;

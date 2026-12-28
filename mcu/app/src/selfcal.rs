@@ -258,15 +258,16 @@ impl App {
     }
 
     /// The Self-cal menu item: a running autoset ends, the generator output goes off
-    /// (`idle_for_selfcal`), the run
-    /// replaces the last end and its first step starts. false = the first step did not start: no
-    /// run (the caller ends it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
+    /// (`idle_for_selfcal`), the run replaces the last end and its first step starts. false = no
+    /// run (the caller ends it with `selfcal_end`): without a master record nothing changed, else
+    /// the first step did not start (`selfcal_start` tells them apart).
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
+        if ports.cal_master().is_none() {
+            return false;
+        }
         self.idle_for_selfcal(ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
-        // No master record: the engine refuses the step (`Outcome::NoCal`); stop before a
-        // correction is put in force.
-        if ports.cal_master().is_some() && self.selfcal_apply(ports, ms) {
+        if self.selfcal_apply(ports, ms) {
             return true;
         }
         self.selfcal = SelfCalState::Idle;

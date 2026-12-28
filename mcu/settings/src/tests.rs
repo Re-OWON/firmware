@@ -171,6 +171,38 @@ fn open_<D: Disk>(
     Ok((st, (found == Found::Loaded).then_some(out)))
 }
 
+/// The setup bytes of the default Setup with `change`; it decodes to the same Setup.
+fn round_trip(change: impl FnOnce(&mut Setup)) -> [u8; SETUP_LEN] {
+    let mut s = Setup::default();
+    change(&mut s);
+    let mut b = [0; SETUP_LEN];
+    encode_setup(&s, &mut b);
+    assert_eq!(decode_setup(&b), Some(s));
+    b
+}
+
+/// The bytes are those of the records on the drives: they never change.
+#[test]
+fn every_enum_value_of_the_setup_keeps_its_byte_and_loads_as_itself() {
+    for (byte, tb) in (0u8..).zip(Tb::ALL) {
+        assert_eq!(round_trip(|s| s.tb = tb)[at::TB], byte, "{}", tb.label());
+    }
+    for (byte, source) in (0u8..).zip(ChannelId::BOTH) {
+        assert_eq!(round_trip(|s| s.trig_source = source)[at::TRIG_SOURCE], byte);
+    }
+    for (byte, sweep) in (0u8..).zip(Sweep::ALL) {
+        assert_eq!(round_trip(|s| s.sweep = sweep)[at::SWEEP], byte);
+    }
+    use TrigKind::{Edge, Pulse, Runt, Serial, Timeout, Window};
+    let kinds = [Edge, Pulse, Timeout, Runt, TrigKind::Slope, Window, Serial];
+    for (byte, kind) in (0u8..).zip(kinds) {
+        let mut b = round_trip(|s| s.trig_qual.kind = kind);
+        assert_eq!(b[at::TRIG_KIND], byte);
+        b[at::TRIG_KIND] = kinds.len() as u8;
+        assert_eq!(decode_setup(&b), None, "a type no build wrote");
+    }
+}
+
 #[test]
 fn codec_round_trip_and_rejects() {
     let mut b = [0u8; SECTOR];
