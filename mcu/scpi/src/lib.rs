@@ -17,7 +17,7 @@ use core::fmt::{self, Write};
 mod error;
 mod params;
 mod session;
-pub use error::{Error, ErrorQueue, Stop};
+pub use error::{Error, ErrorQueue, Queued, Stop};
 pub use params::{Dec, Param, Params, Scale, cmp_pow10, definite_block_len};
 pub use session::{Reply, ScpiSession, Transport};
 
@@ -66,7 +66,7 @@ pub struct ErrorPop<'a>(&'a mut ErrorQueue);
 
 impl ErrorPop<'_> {
     /// Oldest error, or 'No error'.
-    pub fn pop(&mut self) -> Error {
+    pub fn pop(&mut self) -> Queued {
         self.0.pop()
     }
 }
@@ -87,8 +87,12 @@ pub fn system_error_next<D: Device>(
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
-    let e = call.errors.pop();
-    write!(out, "{},\"{}\"", i32::from(e.code()), e.message())?;
+    let Queued { error, word } = call.errors.pop();
+    write!(out, "{},\"{}", i32::from(error.code()), error.message())?;
+    if let Some(word) = word {
+        write!(out, " {:04x}", u32::from(word))?;
+    }
+    write!(out, "\"")?;
     Ok(())
 }
 
@@ -324,8 +328,12 @@ impl<D: Device> Scpi<D> {
         Scpi { tree, suspended: None, errors: ErrorQueue::new(), esr: ESR_PON, ese: 0, sre: 0 }
     }
 
-    pub fn push_error(&mut self, e: Error) {
-        self.esr |= e.esr_bit();
+    pub fn push_error(&mut self, error: Error) {
+        self.push_queued(Queued { error, word: None });
+    }
+
+    pub fn push_queued(&mut self, e: Queued) {
+        self.esr |= e.error.esr_bit();
         self.errors.push(e);
     }
 

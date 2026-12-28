@@ -304,6 +304,27 @@ impl Loaded {
         self.state
     }
 
+    /// The build word (0x06) of the restore image; None = another image, or none answers. That
+    /// image has this app's image ID and the reload trigger, and map revision major 0: no row of
+    /// `regs` but the ones that identify it. Its state is `Mismatch` like every image this app does
+    /// not run on.
+    pub const fn restore_build(&self) -> Option<u16> {
+        match (self.state, self.v3) {
+            (ImageState::Mismatch, Some((map_rev, build)))
+                if self.id == EXPECTED.id && map_rev >> 8 == crate::regs::RESTORE_MAP_REV >> 8 =>
+            {
+                Some(build)
+            }
+            _ => None,
+        }
+    }
+
+    /// The word for the loaded image in the replies: `restore` for the restore image, else the name
+    /// of its state.
+    pub const fn name(&self) -> &'static str {
+        if self.restore_build().is_some() { "restore" } else { self.state.name() }
+    }
+
     /// The BUNDLE gate: the image of this fw's register map answers.
     pub const fn is_match(&self) -> bool {
         matches!(self.state, ImageState::Match)

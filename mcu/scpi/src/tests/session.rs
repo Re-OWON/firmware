@@ -54,7 +54,7 @@ impl Ts {
     fn errors(&mut self) -> Vec<i16> {
         let mut v = Vec::new();
         while !self.s.engine.errors.is_empty() {
-            v.push(self.s.engine.errors.pop().code());
+            v.push(self.s.engine.errors.pop().error.code());
         }
         v
     }

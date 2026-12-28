@@ -74,13 +74,13 @@ pub fn pix<'a>(start: u32, words: &'a [u16; 16], ready: bool) -> impl ReplyText 
     })
 }
 
-/// The loaded FPGA image (fpgamap::image::Loaded + its state name) and what this app expects.
+/// The loaded FPGA image (fpgamap::image::Loaded + its name) and what this app expects.
 pub struct ImageLoaded<'a> {
     pub id: u16,
     pub map_rev: u16,
     pub build: Option<u16>,
     pub expect: ImageId,
-    /// `match` / `mismatch` / `missing` (Loaded::state().name()).
+    /// `match` / `mismatch` / `missing` / `restore` (`Loaded::name`).
     pub state: &'a str,
 }
 
