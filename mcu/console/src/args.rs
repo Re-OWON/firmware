@@ -446,29 +446,15 @@ pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
     w.end().then_some(ProbeCmd::RegWrite { register, value })
 }
 
-/// Why `key_press` takes no key.
-#[cfg(feature = "debug-cmds")]
-pub(crate) enum KeyError {
-    /// No key name before the ` HOLD ` or the line end.
-    Name,
-    /// The hold time is no number in 1..=10000 ms.
-    Hold,
-}
-
 /// `KEY` arguments `<name>` or `<name> HOLD <1..10000 ms>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
+pub(crate) fn key_press(s: &[u8]) -> Option<KeyCmd> {
     let mut w = Words::strict(s);
-    let name = w.next().unwrap_or_default();
-    let key = scope_core::key::Key::from_name(name).ok_or(KeyError::Name)?;
-    match w.tail().map(|t| t.split_at_checked(5)) {
-        None => Ok(KeyCmd::Press(key)),
-        Some(Some((word, ms))) if same(word, lit!(b"HOLD ")) => dec(ms)
-            .filter(|ms| (1..=10000).contains(ms))
-            .map(|ms| KeyCmd::Hold(key, ms))
-            .ok_or(KeyError::Hold),
-        Some(_) => Err(KeyError::Name),
-    }
+    let key = scope_core::key::Key::from_name(w.next()?)?;
+    let Some(hold) = w.tail() else { return Some(KeyCmd::Press(key)) };
+    let (word, ms) = hold.split_at_checked(5)?;
+    let ms = dec(ms).filter(|ms| same(word, lit!(b"HOLD ")) && (1..=10000).contains(ms))?;
+    Some(KeyCmd::Hold(key, ms))
 }
 
 /// `SCAL?` arguments `<1|2> <cell>`.

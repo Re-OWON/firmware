@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(h.s.ui.timers.lamp(), app::timers::Lamp::Dark);
         let dark = h.line("KEY F1");
         assert!(h.s.acq.app.selfcal().active(), "a dark backlight: the key only woke it: {dark:?}");
-        assert!(!dark.contains("cancel"), "{dark:?}");
+        assert!(!dark.contains("Cancel"), "{dark:?}");
         let lit = h.line("KEY F1");
         assert!(!h.s.acq.app.selfcal().active(), "a lit backlight: the key cancels: {lit:?}");
         assert_eq!(lit, "KEY F1 Cancel(SelfCal)\r\n");

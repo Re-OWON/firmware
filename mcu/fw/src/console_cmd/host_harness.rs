@@ -346,8 +346,8 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
-    /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
-    /// CalibQuery / Shot, scpi.rs `console_scpi`, the starts
+    /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
+    /// GenUiQuery / CalibQuery / Shot, scpi.rs `console_scpi`, the starts
     /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
@@ -359,7 +359,7 @@ impl Harness {
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
-            | Action::Device(DeviceCmd::DmmRead)
+            | Action::Device(DeviceCmd::DmmRead | DeviceCmd::SleepTest(_))
             | Action::Screen(
                 ScreenCmd::NoteQuery
                 | ScreenCmd::GenUiQuery

@@ -832,11 +832,10 @@ fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
         line(c, b"KEY right hold 10000", end),
         Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 10000))
     ));
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 10001", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD 0", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD", end)), b"ERR key name\r\n");
-    assert_eq!(reply_text(line(c, b"KEY RIGHT HOLD x", end)), b"ERR HOLD <1..10000 ms>\r\n");
-    assert_eq!(reply_text(line(c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
+    for wrong in ["RIGHT HOLD 10001", "RIGHT HOLD 0", "RIGHT HOLD", "RIGHT HOLD x", "F5 HOLD 100"] {
+        let reply = reply_text(line(c, std::format!("KEY {wrong}").as_bytes(), end));
+        assert_eq!(reply, b"ERR KEY <name> [HOLD <1..10000 ms>]\r\n", "{wrong}");
+    }
     assert!(line(c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
     assert!(matches!(line(c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
 }
@@ -916,7 +915,10 @@ fn numeric_arguments_are_range_checked() {
     assert_eq!(reply_text(line(&mut c, b"PIX? 76785", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"BL 1001", b'\n')), b"ERR duty 0..1000\r\n");
     assert_eq!(reply_text(line(&mut c, b"BL x", b'\n')), b"ERR duty 0..1000\r\n");
-    assert_eq!(reply_text(line(&mut c, b"KEY F5", b'\n')), b"ERR key name\r\n");
+    assert_eq!(
+        reply_text(line(&mut c, b"KEY F5", b'\n')),
+        b"ERR KEY <name> [HOLD <1..10000 ms>]\r\n"
+    );
     assert_eq!(reply_text(line(&mut c, b"BL 99999999999", b'\n')), b"ERR duty 0..1000\r\n");
     // the one checked number parser: a value past u32 or a bound the old length cap implied is
     // refused by its caller
@@ -1423,5 +1425,5 @@ fn table_first_match_edges() {
     assert_eq!(text(b"S1E 12345678X"), "ERR S1E <hex addr>\r\n");
     assert_eq!(text(b"SHADOW DEPTH 8193"), "ERR SHADOW DEPTH <0|8192|16384>\r\n");
     assert_eq!(text(b"BAT FORCE 0"), "ERR BAT FORCE <1..5000 mV>|OFF\r\n");
-    assert_eq!(text(b"KEY NOPE"), "ERR key name\r\n");
+    assert_eq!(text(b"KEY NOPE"), "ERR KEY <name> [HOLD <1..10000 ms>]\r\n");
 }

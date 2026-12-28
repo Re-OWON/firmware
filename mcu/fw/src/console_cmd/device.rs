@@ -81,12 +81,15 @@ pub(super) fn console_device(
         DeviceCmd::GenTrig => gen_trigger_reply(out, &mut hw.fpga, acq),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::SleepTest(delay_s) => {
-            if ui.image.is_match() && ui.sleeptest.start(ms, u32::from(delay_s)) {
-                out.say(reply::sleeptest(delay_s));
-            } else {
+            if !ui.image.is_match() {
                 out.say(console::reply_lit(console::lit!(
                     b"ERR SLEEPTEST needs this firmware's FPGA image, none running"
                 )));
+            } else if ui.sleeptest.start(ms, u32::from(delay_s)) {
+                out.say(reply::sleeptest(delay_s));
+            } else {
+                // the parser bounds the delay
+                out.say(console::reply_lit(console::lit!(b"ERR SLEEPTEST running")));
             }
         }
         #[cfg(feature = "debug-cmds")]
@@ -428,5 +431,20 @@ fn crash_reply(out: &mut Line) {
         Crash::Fault { kind, pc, lr, cfsr, irq } => {
             out.say(reply::crash_fault(kind, irq, pc, lr, cfsr));
         }
+    }
+}
+
+#[cfg(all(test, feature = "debug-cmds"))]
+mod tests {
+    use crate::console_cmd::host_harness::Harness;
+
+    #[test]
+    fn a_refused_sleep_test_says_why() {
+        let mut h = Harness::boot(crate::test_drive::drive());
+        assert!(h.line("SLEEPTEST 600").starts_with("SLEEPTEST"));
+        assert_eq!(h.line("SLEEPTEST 5"), "ERR SLEEPTEST running\r\n");
+        h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
+        h.s.ui.image = fpgamap::image::Loaded::read(&mut h.s.hw.fpga);
+        assert!(h.line("SLEEPTEST 5").contains("needs this firmware's FPGA image"));
     }
 }

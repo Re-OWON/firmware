@@ -688,8 +688,11 @@ def check_clippy():
 
 
 def check_rescue_set():
-    """The fw compiles without a warning with the rescue command set only (no `debug-cmds`): no other build has that set."""
-    return cargo_findings(os.path.join(ROOT, 'mcu'), ['-p', 'hds307s-fw', '--no-default-features'], command='check')
+    """The rescue command set only (no `debug-cmds`), which no other build has: the fw compiles without a warning and the host
+    tests of console pass."""
+    mcu, rescue = os.path.join(ROOT, 'mcu'), ['--no-default-features']
+    return (cargo_findings(mcu, ['-p', 'hds307s-fw', *rescue], command='check')
+            + cargo_findings(mcu, ['-p', 'console', *rescue, '--target', host_triple()], command='test'))
 
 
 FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy, 'rescue-set': check_rescue_set}

@@ -243,11 +243,7 @@ grammar! {
         // Scpi
         SCPI: rest(b"SCPI ", b"") => Action::Scpi(arg),
         // Keys
-        KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
-            Ok(cmd) => Action::Keys(cmd),
-            Err(KeyError::Name) => Action::Reply(Reply::Text(lit!(b"ERR key name"))),
-            Err(KeyError::Hold) => return None,
-        },
+        KEY: rest(b"KEY ", b"ERR KEY <name> [HOLD <1..10000 ms>]") => Action::Keys(key_press(arg)?),
         ACQ: exact(b"ACQ") => Action::Keys(KeyCmd::Acquire(None)),
         ACQ_N: number_u8(b"ACQ ", 0, 34, b"ERR timebase 0..34") =>
             Action::Keys(KeyCmd::Acquire(Some(Tb::from_index(n as usize)?))),
