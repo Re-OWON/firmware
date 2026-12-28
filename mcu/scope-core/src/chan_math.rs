@@ -297,7 +297,7 @@ impl PairStream {
     /// `kernels_match_code_and_peak`).
     #[expect(
         clippy::chunks_exact_to_as_chunks,
-        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+        reason = "each chunk is one lo / hi pair of a PEAK record, read by index; a pair array would say no more"
     )]
     pub fn lane_b(&mut self, pops: &[u16], out: &mut [i16]) -> usize {
         debug_assert_eq!(pops.len(), self.n, "lane B chunk != staged lane A chunk");
@@ -478,7 +478,7 @@ fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
 /// even lengths.
 #[expect(
     clippy::chunks_exact_to_as_chunks,
-    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    reason = "each chunk is one lo / hi pair of a PEAK record, read by index; a pair array would say no more"
 )]
 fn bounds<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
     for ((o, pa), pb) in
