@@ -127,6 +127,8 @@ S1* + ARM alive; `FPGA?` names the read and the expected values; X1 fast timing 
 - **Bus bits 13/14 are swapped** between the MCU and the FPGA's `exmc_d13`/`exmc_d14` names (image ID 0xDE01 read as
   0xBE01): the MCU writes **0xD007** for the FPGA-side 0xB007 compare. Every netlist name derived from
   the pads has to take this into account.
-- The bootloader does **not** reload the FPGA after flashing; a running image's trigger (or power-on) does.
+- The bootloader does **not** reload the FPGA after flashing; a running image's trigger (or power-on) does. In an original update
+  the original app then runs on the old image until the next power-on (original bootloader: SPI1 write 0x0800548C, jump to the
+  app without a reset 0x08000D78, wait for reg 0x49 0x080075A8).
 - TD-built images scrambled the screen (zeroed ROM MSLICEs); our own
   tool-chain images are the ones that run.
