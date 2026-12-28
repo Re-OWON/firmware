@@ -378,7 +378,7 @@ class Session {
           await this.bootImage(item.data);
           bootWritten = true;
           done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
-          if (this.proofCrc === null && plan.length > 1) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
+          if (this.proofCrc === null) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
         } else done.push(await this.writeArea(area, item.data, 0, unfreeze, bootWritten ? TOLD_BY_CALLER : GO_ON));
       } catch (err) {
         if (!bootWritten || !(err instanceof Failure)) throw err;
