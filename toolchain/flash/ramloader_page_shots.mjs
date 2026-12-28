@@ -10,7 +10,7 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLStart from "./rl_start.js";
 import {makeImage} from "./rl_start_fake.mjs";
-import {unhex, makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
+import {blob, makeHarness, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 
 const [htmlPath, oraclePath, program, chipDir, outDir, scratch, chrome, ...only] = process.argv.slice(2);
 const source = readFileSync(htmlPath, "utf8"), PIN = /^const LOADER_PIN = '(.*)';$/m.exec(source)[1];
@@ -18,42 +18,46 @@ const html = source.replaceAll('<script src="', `<script src="${new URL(".", imp
 const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 const {originalUnit, unit, MemDir, newUnit} = makeHarness({RL, ORACLE, program, dir: chipDir});
 const PIECE = RL.WIRE.PIECE_BYTES;
+const RELEASE = "REOWON.UPP";
+const LOADER = makeImage(19184), RELEASE_PIN = JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(LOADER)});      // the page takes releaseFile()
 const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 
 // ---------------------------------------------------------------- the states, each from a fresh unit
 const snapshot = (s) => JSON.parse(JSON.stringify(s));
 
-async function page(onState = () => {}, rig = null, pin = PIN) {
+async function page(onState = () => {}, rig = null) {
   rig ||= await newUnit();
-  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00", pin,
+  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: () => "2026-12-26T00:00:00+00:00", pin: RELEASE_PIN,
     onChange: (s) => onState(s)});
   const ok = async (promise) => { const r = await rig.run(promise); if (!r.ok) throw new Error(`step failed: ${r.text}`); };
   return {rig, c, ok};
 }
 const proven = async (extra) => { const p = await page(extra); await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(new MemDir())); return p; };
 
-// A loader file and the pin with which the page takes it.
-async function loaderFile() {
-  const image = makeImage(19184);
-  return {image, pin: JSON.stringify({...JSON.parse(PIN), sha256: await RL.sha256Hex(image)})};
+// The release file of the pictures: the layout of toolchain/package/update_file.py over four parts.
+function releaseFile({loader = LOADER, boot = bootBlob(12000, 6), app = appBlob(30000, 3), fpga_a = fpgaBlob(150000, 4)} = {}) {
+  const parts = [loader, boot, app, fpga_a], head = new Uint8Array(RL.UPP.HEADER), v = new DataView(head.buffer);
+  head.set(new TextEncoder().encode(ORACLE.tool.PACKAGE_MAGIC)); v.setUint32(8, RL.UPP.VERSION, true); v.setUint32(64, 0x08006000, true);
+  parts.forEach((part, k) => { v.setUint32(RL.UPP.PARTS + 8 * k, part.length, true); v.setUint32(RL.UPP.PARTS + 8 * k + 4, RL.crc32(part), true); });
+  v.setUint32(RL.UPP.FIELDS, RL.crc32(head.subarray(0, RL.UPP.FIELDS)), true);
+  return fileOf(RELEASE, Buffer.concat([head, ...parts]));
 }
 
-// A scope whose app runs, connected, with a loader file that the page takes.
+// A scope whose app runs, connected, with the release file chosen.
 async function starterPage(onState) {
-  const {image, pin} = await loaderFile(), rig = await newUnit();
+  const rig = await newUnit();
   rig.startsFrom(RLStart.STARTERS.app);
-  const p = await page(onState, rig, pin);
+  const p = await page(onState, rig);
   await p.ok(p.c.connect());
-  await p.c.chooseLoaderFile(fileOf("ramloader.bin", image));
+  await p.ok(p.c.chooseRelease(releaseFile()));
   return p;
 }
 
-// A scope with the original firmware, its backup proven, both files of the first install chosen and the risk confirmed.
-async function firstInstallPage(onState, {pin = PIN, folder = new MemDir()} = {}) {
-  const p = await page(onState, await originalUnit(), pin);
+// A scope with the original firmware, its backup proven, the release file chosen and the risk confirmed.
+async function firstInstallPage(onState, folder = new MemDir()) {
+  const p = await page(onState, await originalUnit());
   await p.ok(p.c.connect()); await p.ok(p.c.backupFolder(folder));
-  await p.c.chooseUpdateFile(fileOf("REOWON.UPP", unhex(ORACLE.upp_cases.find((u) => u.name === "app and fpga").hex)));
-  await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
+  await p.ok(p.c.chooseRelease(releaseFile()));
   p.c.setBootConfirmed(true);
   return p;
 }
@@ -70,13 +74,13 @@ async function cutBehindTheBootloader() {
 // The way back of a scope the page installed: the loader started again from the app, a new backup proven, the original one chosen and the risk
 // confirmed.
 async function wayBackPage(onState) {
-  const {image, pin} = await loaderFile(), original = Object.assign(new MemDir(), {name: "scope-before-reowon"});
-  const p = await firstInstallPage(onState, {pin, folder: original}), {c, rig, ok} = p;
+  const original = Object.assign(new MemDir(), {name: "scope-before-reowon"});
+  const p = await firstInstallPage(onState, original), {c, rig, ok} = p;
   await ok(c.install());
   await unit.call({op: "restart"});
   rig.serial.replug(); rig.startsFrom(RLStart.STARTERS.app);
   await ok(c.connect());
-  await c.chooseLoaderFile(fileOf("ramloader.bin", image));
+  await ok(c.chooseRelease(releaseFile()));
   await ok(c.startLoader());
   await ok(c.backupFolder(new MemDir()));
   await ok(c.chooseOriginalFolder(original));
@@ -101,21 +105,21 @@ const BUILDERS = {
   "2_connected_no_backup": async () => { const p = await page(); await p.ok(p.c.connect()); return p.c.state; },
   "3_backup_proven": async () => {
     const p = await proven();
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
     return p.c.state;
   },
   "4_writing": async () => {
     let shown = null;
     const p = await proven((s) => { if (!shown && s.busy === "install" && s.progress && s.progress.what === "write" && s.progress.done >= 0.45 * s.progress.total) shown = snapshot(s); });
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
+    p.c.setBootConfirmed(true);
     await p.ok(p.c.install());
     return shown;
   },
   "5_link_lost_in_write": async () => {
     const p = await proven();
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
+    p.c.setBootConfirmed(true);
     await unit.fault("cut_in_write", {offset: 70 * PIECE});
     await unit.fault("reopen_fails", {value: true});
     const r = await p.rig.run(p.c.install());
@@ -124,27 +128,21 @@ const BUILDERS = {
   },
   "6_bootloader_confirmation": async () => {
     const p = await proven();
-    await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
     return p.c.state;
   },
   "7_after_an_error": async () => {
     const p = await proven();
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
+    p.c.setBootConfirmed(true);
     await unit.call({op: "unit", set: {battery_mv: 3000}});
     const r = await p.rig.run(p.c.install());
     if (r.ok) throw new Error("the write was meant to be refused for the battery");
     return p.c.state;
   },
-  "8_installed": async () => {
-    const p = await proven();
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
-    await p.ok(p.c.install());
-    return p.c.state;
-  },
   "9_installed_with_the_bootloader": async () => {
     const p = await proven();
-    await p.c.chooseFile("boot", fileOf("bootloader.bin", bootBlob(12000, 6)));
-    await p.c.chooseFile("app", fileOf("hds307s-fw.bin", appBlob(30000, 3)));
+    await p.ok(p.c.chooseRelease(releaseFile()));
     p.c.setBootConfirmed(true);
     await p.ok(p.c.install());
     return p.c.state;
@@ -208,14 +206,14 @@ const BUILDERS = {
     const p = await page(undefined, rig);         // the page loaded again: it asks for no app before it writes
     await p.ok(p.c.connect());
     await p.ok(p.c.backupFolder(new MemDir()));
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.chooseFile("drive", fileOf("drive.bin", blob(150000, 4))));
     await p.ok(p.c.install());
     if (p.c.state.unwritten !== "app") throw new Error("the app was meant to be missing");
     return p.c.state;
   },
   "26_installed_not_restarted": async () => {
     const p = await proven();
-    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.chooseFile("drive", fileOf("drive.bin", blob(150000, 4))));
     await unit.fault("reply_lost_of", {kind: "STATUS"});
     await p.ok(p.c.install());
     if (p.c.state.link !== "lost") throw new Error("the scope was meant not to restart");
