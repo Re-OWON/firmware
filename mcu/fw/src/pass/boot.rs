@@ -113,6 +113,7 @@ pub(crate) fn init_usb(
     let UsbBufs { bus, transport: transport_buffer, tmc_state, cdc_tx } = bufs;
     let tmc_state = init_tmc_state(tmc_state);
     let usb_bus: &'static _ = bus.write(usbd::UsbBus::new(&usb::USBD));
+    let serial = instrument::serial();
     // SAFETY: see install!
     unsafe {
         install!(
@@ -129,12 +130,12 @@ pub(crate) fn init_usb(
                     .strings(&[StringDescriptors::default()
                         .manufacturer("Re:OWON")
                         .product("HDS307S")
-                        .serial_number(instrument::SERIAL)])
+                        .serial_number(serial)])
                     .unwrap()
                     .build(),
                 disk: msc::Disk::new(msc_block),
                 scpi: scpi::ScpiSession::new(instrument::engine()),
-                instrument: instrument::new(),
+                instrument: instrument::new(serial),
                 buffer: [0u8; 64],
                 // CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the
                 // rest waits in `buffer`). A USBTMC message suspended on a screen read does not
@@ -194,7 +195,11 @@ pub(crate) fn init_ui(
                 progress_bar: display::ProgressBar::new(),
                 sweep: Sweep::new(frame_back, SWEEP_CYCLES_PER_US),
                 dmm_ui: dmm::Session::new(),
-                about: About { open: false, image: fpgamap::image::Loaded::NONE },
+                about: About {
+                    open: false,
+                    image: fpgamap::image::Loaded::NONE,
+                    serial: "",
+                },
                 remote_use: false,
                 #[cfg(feature = "debug-cmds")]
                 sleeptest: app::sleeptest::SleepTest::new(),

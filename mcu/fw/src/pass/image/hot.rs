@@ -28,7 +28,7 @@ pub(crate) fn about_input(about: &About, on_ms: u64) -> ui::about::About<'static
     let image = &about.image;
     ui::about::About {
         model: "HDS307S",
-        serial: instrument::SERIAL,
+        serial: about.serial,
         firmware: console::VERSION,
         image_id: image.id(),
         v3: image.v3(),

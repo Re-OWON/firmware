@@ -118,7 +118,11 @@ pub(crate) fn about_open(
     about: &mut About,
     redraw: &mut ui::sweep::Redraw,
 ) {
-    *about = About { open: true, image: fpgamap::image::Loaded::read(fpga) };
+    *about = About {
+        open: true,
+        image: fpgamap::image::Loaded::read(fpga),
+        serial: instrument::serial(),
+    };
     redraw.request();
 }
 
