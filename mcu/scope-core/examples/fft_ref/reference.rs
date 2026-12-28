@@ -50,7 +50,7 @@ fn fft_f64(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-/// The reference model `spectrum`: dBFS per bin 0..N/2-1, floor -200.
+/// The level of each bin 0..N/2-1 in dBFS (0 = a full-scale sine on the bin centre), at least -200.
 pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     let n = codes.len();
     let w = weights(n, win);

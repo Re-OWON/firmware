@@ -16,7 +16,7 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
   DFT the sweep reads
 - `chan_math`: Math channel and low-pass; `channel`: the name of an input channel; `crc`: the one
   `crc32`
-- `decode`: the ten serial decoders ([src/decode/README.md](src/decode/README.md))
+- `decode`: the serial decoders ([src/decode/README.md](src/decode/README.md))
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves
 - `fft`, `fft_mcu`, `fft_peaks`, `fft_view`: FFT view setting, MCU run FFT, peak table and THD,
@@ -53,9 +53,10 @@ it under qemu-arm one instruction per translation block, and count the executed 
 between the marker syscalls (getpid), weighted with the Cortex-M4 cycle table. Workload: a PEAK
 record of a sine, 2 lanes (lane 0: 100 codes peak; lane 1: 60 codes peak, +10 offset, a quarter
 period late), each pair = (min, max) of 8 sub-samples of its two nominal steps + 2 codes of LCG
-noise. argv[1] = sine period in pops (decimal, default 100 = 10 kHz at 1 us per pop), argv[2] =
-pairs per lane (default 8192). Prints per lane: zone changes of the (m, m) stream, rising edges,
-period (1/256 steps), a result checksum (equal for two builds that compute bit-exactly the same).
+noise (-2 to 1). argv[1] = sine period in pops (decimal, default 100 = 10 kHz at 1 us per pop),
+argv[2] = pairs per lane (default 8192). Prints per lane: zone changes of the (m, m) stream,
+rising edges, period (1/256 steps), a result checksum (equal for two builds that compute
+bit-exactly the same).
 
 ### bode
 
@@ -135,26 +136,26 @@ summed. The pads carry own = p and other = k p:
   P: gain words +1, -1       (`HalfMatch::Probe`) |X| ~ |1 - k|
   K: gain words +1, -922/1024 (`HalfMatch::Skew`) |X| ~ 1 - 0.9 k
 P / S gives k or 1 / k; K / S tells which of the two. A change of the generator level between
-the records enters k only times 1 - k (0.2 % of level = 0.004 % of k). K / S alone would give k
-too, but up to 0.14 % off: the FPGA rounds pad x 922 / 1024 to a whole code, a sawtooth of 10
-codes period that changes the fundamental of a 66-code sine by about 0.1 % (test
-`skew_words_alone_are_biased`). The words +-1.0 round nothing.
+the records enters k only times 1 - k (with k = 1.02, 0.2 % of level is 0.004 % of k). K / S
+alone would give k too, but more than 0.08 % off at some amplitudes: the FPGA rounds pad x 922 /
+1024 to a whole code, an error that repeats every 10 codes and changes the fundamental of the
+sine (test `skew_words_alone_are_biased`). The words +-1.0 round nothing.
 
-The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of
-each half by up to about 0.2 %, by an amount that depends on level and offset. The shown codes
-of a perfectly matched pair therefore differ by up to 0.4 % in fitted amplitude (calculated),
-and a ratio read from them is not the ratio at the pads.
+The same rounding acts on every trace shown: a gain word other than +-1.0 changes the
+fundamental of its half by an amount that depends on level and offset. The shown codes of a
+perfectly matched pair therefore still differ in fitted amplitude, and a ratio read from them is
+not the ratio at the pads.
 The ratio at the pads depends on the frequency, so one gain word matches one frequency only;
 the ratio is measured at TONE_UHZ (1.003 MHz).
 
 ### readout
 
 The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the
-0x60-0x64 read-back, and the one window-code buffer those readers share. A reader `claim`s a
-`Holder` and the take sequences (`window::take`, `fpgamap::window::take_record`,
-`fpgamap::start::take_record`,
-`csv::RecordExport::take`, `take::write_step`, `phase::measure`) require `&mut Claim`, so a
-reader that forgot to claim does not compile. A claim is released when it is dropped.
+screenshot read-back (`regs::SHOT_STROBE` to `regs::SHOT_READY`), and the one window-code buffer
+those readers share. A reader `claim`s a `Holder` and the take sequences (`window::take`,
+`fpgamap::window::take_record`, `fpgamap::start::take_record`, `csv::RecordExport::take`,
+`take::write_step`, `phase::measure`) require `&mut Claim`, so a reader that forgot to claim
+does not compile. A claim is released when it is dropped.
 
 The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim
 fails while that holder holds; "preempts" = the caller aborts that holder first, then claims, as
@@ -166,7 +167,8 @@ choice of a start (`mcu/fw/src/acquire.rs`, `Acquire::start`: the takes of `phas
 also query the gate (`refusing`) first and preempt the take-run before the restart. The window
 buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the two refuse each
 other (host test `window_users_exclude_each_other`). What each holder uses is in `uses`; the
-build fails when two that share something may hold at once.
+build fails when two that share something may hold at once. Console and Scan are the exceptions
+(`HELD_WITHIN_ONE_CALL`): their claim ends in the call that took it.
 
 The take loop (on from boot) ends a run and starts the next one in the same pass, also on a held
 record, so a TakeLoop claim is held at every console dispatch, in RUN and STOP. A Console claim
@@ -193,12 +195,12 @@ converts at the upload (`fpgamap::refwave::upload`).
 
 Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 - 0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8
-  time/div index (acq timebase), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 /
-  100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC-32 (IEEE, = crc::crc32) of
+  time/div index (`timebase::Tb`), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 /
+  100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC32 (IEEE, = crc::crc32) of
   bytes 0..610; the rest of the cluster 0xFF.
 
 Anything else is a `Stale` slot: no magic (erased, zeroed) = Empty, another version =
-OtherFormat, a torn or damaged record = Lost.
+OtherFormat, a wrong CRC or a field or word out of range = Lost.
 
 ### chan_math
 
@@ -350,11 +352,11 @@ each row of 64 (each element aligned to the read's exponent at load) and, still 
 powers (8K: the real split pairs row b with the row of the conjugate bins), written back into
 the bins' own arena slots as monotone u32 pseudo-floats (`pf_enc`, 2^-25 relative). Post folds
 them in bin order.
-Why i32: an i16 path (block-shifted i16 stages 0-5 + one full-scale i16 store of the output)
-loses the 8K FFT's ~90 dB tone-to-floor range: floor bins at -82..-90 dBFS under a -6.6 dBFS
-tone read 0.08 dB high on average, valley columns up to 0.56 dB (12 codes) above an f64
-reference. With i32 throughout and no output store the error is at most 2.8 codes (tests
-small_tone_floor, ramp_floor_exact).
+Why i32: a large tone sets the scale of the whole read, so stages in i16 with a full-scale i16
+store of the output round the noise floor far below it upwards. The tests hold the columns
+against an f64 reference: a recorded ramp within 0.2 dB (Rect), 0.25 dB (Hann) or 0.45 dB
+(FlatTop) in every column and 0.03 dB on average (`ramp_floor_exact`); the noise beside a -7 dBFS
+tone within 0.3 dB on average and no column more than 2 dB high (`small_tone_floor`).
 - 8K (one read): the DMA puts sample 2k / 2k+1 into re / im of point k; pre = window x code >> 8
   (arena = 128 w code); 12 stages; post = bit-reversed read + real split X[k] = E[k] + W_8192^k
   O[k] (bins 0..4095, Nyquist dropped). Each conjugate pair (k, M - k) shares one twiddle
@@ -367,119 +369,12 @@ small_tone_floor, ramp_floor_exact).
   bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record: X[N - n] = conj X[n]), so two reads
   cover the bins.
 
-Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre
-= 0 dBFS as the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the
-300 view columns (column c = max of bins ceil(c B / 300) .. ceil((c + 1) B / 300) - 1, as the
-reference model) and the peak (bins >= 1). Only the column / peak maxima take a logarithm
-(monotone), so post costs one log2 per column per read.
-The compute functions carry `#[optimize(speed)]` on the target build (`target_os = "none"`; the
-crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
-tests also build on older stable).
-
-## Module notes
-
-Longer rules moved out of the module headers (draft: still to clean of unit readings and numbers
-without a code owner).
-
-### hold
-
- The display hold of the span frame, HOR menu page 2 F3 "Hold": Normal / Average /
-Envelope / Persist; Mask (a pass/fail test of the running frames against a band). Pure (no bus):
-the take run's finished frame (fpgamap::take_run, before `FrameUpload::finished`) goes through
-`Hold::apply`, which updates the per-column state from it and writes the held view back into the
-same frame (edited in place: no frame copy on the stack). Measurements keep reading the raw
-record; only the displayed column spans are held (lane 1 = CH2, the Math or the FFT trace, as
-drawn).
-
-Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same
-bytes:
-- Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
-- Envelope / Persist: two `Span` generations {newer, older} (`gens_word`; Envelope uses the
-  newer only = the union since the last reset);
-- Mask: the band per column in the newer `Span` half (`gens_word`, older half EMPTY); taken on
-  entry from the Envelope union (Envelope fed) or else from the first frame after entry,
-  widened by MASK_COLS columns and MASK_ROWS rows each way (`widen`). The frame is shown
-  unchanged; every later running frame is tested;
-- lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values
-  (`trend_push`), a ring; the trace is drawn from them with the statistics range (`draw_trend`).
-
-A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same
-`Span` half), so a word is only ever read in the view it was written in; switching the lane-1
-owner to or from Trend refills lane 1's half in place (`set_trend_owner`: no 1200 B temporary).
-
-Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a
-RUN/STOP stop (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band
-and the counts stay, lane 1 starts empty (no band: Mask takes it from the next running frame
-that feeds lane 1 and tests it from the frame after; a held record shows its own lane 1);
-another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
-another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope / Persist;
-Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced the way
-Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a Ch2 / Math band
-stays, lane 1 untested while another owner draws it; with Acquisition ETS on, a Trend switch in
-either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal,
-`take_mask_off` = the menu's "Mask off"); a RUN after STOP keeps the band and the counts. Frozen
-on a held record: a STOP-held record (and a Single record already fed, a stepped segment) only
-shows the state, it never updates it (Mask: never counted, never asks for a stop).
-
-### hold_ets
-
-Equivalent-time sampling (ETS): HOR page 1 Acquisition "ETS". The FPGA
-has no trigger-fraction register; the phase of a record against the sample clock is the
-trig_align skip (`trig_align::phase_of`): the trace is drawn `skip` interpolated outputs late,
-so source sample s of the take lands on output (= column) c = (s - 3) x ratio - skip (its
-phase-0 output, `interp::point` phase 0 = the sample itself). Over records of an asynchronous
-signal the residue skip mod ratio takes every value, so the columns between the samples of one
-record are filled by the samples of other records.
-
-Storage: the Hold buffer's words (hold.rs, Hold mode Normal while ETS is chosen: the words are
-unused then), one bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in
-1/64 code, fed-record stamp u16}. First hit = the sample, later hits mean += (v - mean) / 4; a
-bin unhit for ETS_AGE fed records is empty. Lock = coverage (no run of more than ETS_MAX_GAP
-adjacent trigger-lane bins is empty) and the residue histogram without excess (no entry above 4x
-its share + 2 records; a lock is taken with no entry above half of the records + 2 and kept up
-to 5/8 of them + 6 (`ets_locked`): an edge faster than one sample gives one residue for most
-records and the rest scattered, so its bins can fill without a phase, and a wrong trace must
-never be drawn; a starved entry is coverage's case); it is halved every ETS_AGE fed records.
-Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest
-filled neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical
-to Sample). Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS
-did not read (Math, XY, Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes
-the bins and keeps the shown state.
-
-### trig_align
-
-Sub-sample trigger alignment: at the fastest timebases (INTERP windows, >= MIN_RATIO columns per
-sample) the trigger fires on a whole sample (the trigger compares per 8 ns clock, two slot
-samples), so the edge's true crossing lies up to a sample or two before the trigger sample and
-the drawn trace jitters by up to `ratio` columns from record to record. The record already holds
-the samples around the crossing (the display's INTERP source take reads them:
-`Window::interp_source`, SPARE samples beyond the window on each side), so the MCU finds where
-the drawn edge crosses the trigger level (`crossing_out`: a line fit through the drawn columns
-around the bracket of samples at the level, the edge as the eye sees it, not one step of the
-16-phase staircase) and starts the interpolated trace that many outputs later
-(`interp::Shift::with_skip`): the drawn edge lands on the trigger column (column 150) within
-half a column (the skip is whole outputs).
-Host tests (fpgamap spans.rs, the drawn edge measured with a line fit; mean within 1.0 column of
-150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP settings):
-`drawn_ramp_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean
-149.96-150.04, spread <= 1.08) and
-`recorded_edge_sits_at_the_trigger_column_for_every_interp_setting` (a recorded 5 ns/div
-edge; mean 150.02-150.19, spread <= 0.96).
-On the unit the bound is tighter than those host tolerances on the mean: spread <= 1.25 and mean
-within 0.5 column of 150 (whole-output skip = 1.0 column uniform + 0.25 fit and noise allowance;
-1 column = 0.2 ns at 5 ns/div). A sub-output shift is not done: the 16-phase staircase is 2.5
-columns at ratio 40, a residual of +-100 ps.
-ETS consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap
-windowed sinc on the raw samples (within 0.6 column; the drawn skip moves up to +-2.6 columns
-with the phase at 0.4 cycle per sample) and the ETS bins take that placement mod the ratio; the
-drawn skip above stays the Sample / unlocked path.
-- Search: the crossing of the trigger slope nearest the trigger sample, positions within +-SPARE
-  samples (the shift the spare samples allow). None (no edge there: AUTO free run, the trigger
-  panned outside the window, a non-edge trigger type) = the nominal start, the window exactly as
-  without alignment.
-- Every lane is drawn with the trigger lane's skip (CH1 / CH2 keep their relative timing): the
-  take plan pops every lane in one pass, with the trigger lane's skip.
-- The FPGA needs no trigger-fraction register for the centred trigger; a trigger panned more
-  than SPARE samples outside the window is not aligned (its samples are not read): a
-  trigger-fraction register or an extra take would cover that case.
-
+Post converts the bins to power codes (1/64 octave of power; `fft::ZERO_DBFS_CODE` = 0 dBFS = a
+full-scale sine on a bin centre; a column without power holds FLOOR_CODE) and folds them into
+the 300 view columns (column c = the maximum of the bins ceil(c S / 300) .. ceil((c + 1) S /
+300) (the last one excluded) of the shown span of S bins, `Fold`) and the peak (the strongest
+bin of the span outside the DC main lobe, `dc_bins`). Only the column and peak maxima take a
+logarithm (it is monotone), so post costs one log2 per column and fold; read 1 of a 16K FFT has
+two folds (4k + 1, 4k + 3). The compute functions carry `#[optimize(speed)]` on the target build
+(`target_os = "none"`; the crate builds with opt-level "s", and the attribute is only stable
+from rustc 1.101, the host tests also build on older stable).

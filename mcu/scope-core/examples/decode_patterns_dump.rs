@@ -1,8 +1,7 @@
-//! Prints scope_core::decode::patterns::PATTERNS as JSON (for a check outside Rust):
-//! Run in mcu: `~/.cargo/bin/cargo run -q --target x86_64-unknown-linux-gnu` with
-//! `-p scope-core --example decode_patterns_dump`.
-//! "levels" = the line level of each bit ("1" = high); CAN: high = dominant (logical 0), idle =
-//! low.
+//! Prints the test patterns `scope_core::decode::patterns::PATTERNS` and their meanings as JSON,
+//! for a check outside Rust. Run in `mcu/`: `cargo run -q --target x86_64-unknown-linux-gnu -p
+//! scope-core --example decode_patterns_dump`. "levels" = the line level of each bit ("1" = high);
+//! CAN: high = dominant (logical 0), idle = low.
 
 use scope_core::decode::patterns::{MEANINGS, PATTERNS, Protocol};
 

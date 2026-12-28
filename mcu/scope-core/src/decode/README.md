@@ -2,7 +2,8 @@
 
 The bus decoders of the scope: one per protocol, pure (`no_std`, no heap, fixed RAM), fed with
 the samples of a record in order and in chunks of any size. The sections below hold the rules of
-each decoder; the module headers in the sources give the short form.
+the decoders; the module headers in the sources give the short form. The rules of `dali` are in
+`dali.rs` itself.
 
 ## Modules
 
@@ -55,8 +56,8 @@ low = Framing (the byte as sampled is kept), parity mismatch = Parity; Framing w
 frame cut by the record end is not listed. Once the list is full decoding stops (a frame start
 is refused), so the caller may stop reading the record early (`EntryList::is_full`).
 
-RAM: `size_of::<Uart>()` = 32 B state on the target and the host (const assert below and test
-`ram_size`; the list is `decode::list::EntryList`), `Range` = 4 B.
+RAM: `size_of::<Uart>()` = 32 B state on the target and the host (const assert in `uart.rs` and
+test `ram_size`; the list is `decode::list::EntryList`), `Range` = 4 B.
 
 ### i2c
 
@@ -89,7 +90,7 @@ with hysteresis):
 Once the list is full decoding goes on without storing (the entries past the list are dropped;
 `EntryList::is_full`).
 
-RAM: `size_of::<I2c>()` (const assert below, test `ram_size`) fits `decode::job::DECODER_MAX`.
+RAM: `size_of::<I2c>()` (const assert in `i2c.rs`, test `ram_size`) fits `decode::job::DECODER_MAX`.
 
 ### can
 
@@ -135,8 +136,8 @@ The line is 250 kbit/s, 8 data bits LSB first, 2 stop bits, read by the UART's b
 `MAX_SLOTS` (512) slot bytes. The break is told by the line's own low run (a break is longer
 than any byte); the sampler meanwhile reads its first 9.5 bit times as a byte 0x00 with the stop
 bit low, which is dropped (as in decode::lin: a 0x00 slot with a framing error is not listed). A
-frame ends at the next break; a record needs >= 3 samples per bit = 750 kS/s (`CfgError` below:
-no list).
+frame ends at the next break; a record needs >= 3 samples per bit = 750 kS/s (else
+`CfgError`: no list).
 
 Entries (start / end = first / last sample): `Break` (value 0; fault `Form` = the break is
 shorter than 22 bit times or the MAB shorter than 2, by more than the one sample a run may lack:
@@ -182,13 +183,14 @@ The bytes are the UART's (`decode::byte::ByteSampler`, shared) at the Baud and P
 data bits, 1 stop bit. A frame is the bytes between two silences of at least
 max(`SILENCE_BITS_X2` / 2 bit times (38.5 = 3.5 characters of 11 bits), `SILENCE_MIN_US`) on the
 line (the line standard fixes this time t3.5 at 1.75 ms above 19200 Bd). Silence is an idle
-(high) line: a line held low starts it anew. station address, function code, data, CRC-16 (poly
-0xA001, init 0xFFFF, low byte first). The frame has no length field the decoder could use: the
-last two bytes are held back; when the silence ends the frame they are its CRC, the one `Check`
-entry, and a byte that follows them makes the older one data. A running CRC over the whole frame
-is 0 when the received CRC is right. The first frame of a record is only taken after a silence
-of that length inside the record (a record that starts inside a frame lists nothing of it); a
-record that ends inside a frame lists the held bytes as data (`finish`).
+(high) line: a line held low starts it anew. A frame is the station address, the function code,
+the data and a CRC16 (poly 0xA001, init 0xFFFF, low byte first). The frame has no length field
+the decoder could use: the last two bytes are held back; when the silence ends the frame they
+are its CRC, the one `Check` entry, and a byte that follows them makes the older one data. A
+running CRC over the whole frame is 0 when the received CRC is right. The first frame of a
+record is only taken after a silence of that length inside the record (a record that starts
+inside a frame lists nothing of it); a record that ends inside a frame lists the held bytes as
+data (`finish`).
 
 Entries (start / end = first / last sample): `Device` (the station address), `Command` (the
 function code; 0x80 or more = an exception response: shown as is), `Data` (each byte between
@@ -213,24 +215,24 @@ Entries (start / end = first / last sample): `Start` (the leader and its high), 
 = the address: 8 bits, or 16 bits (high byte = the second byte) for an extended address),
 `Command` (value = the command byte; fault `Checksum` = the second command byte is not the
 inverse), `Repeat` (the repeat code, leader through its stop burst). A run outside its band ends
-the frame: a `Error` entry (fault `Framing`) from the leader to the sample before that run's
+the frame: an `Error` entry (fault `Framing`) from the leader to the sample before that run's
 end. The frame is listed when its last bit has been read (at the stop burst's start); a record
-that ends earlier lists nothing of it. The sample rate must be at least 20 kS/s (`CfgError`
-below: no list).
+that ends earlier lists nothing of it. The sample rate must be at least 20 kS/s
+(`MIN_RATE`, else `CfgError`: no list).
 
 ### onewire
 
 1-Wire decode of a record (Dallas / Maxim, standard speed): pure, `no_std`, no heap, fixed
 RAM. One lane (the `Input` channel, the open-drain bus as a level: idle high).
 
-Timing (standard speed, read from the low pulses): a low pulse of >= `RESET_MIN_US` (480 us; 400
-accepted) is the master's reset; the device answers with the presence pulse, a second low pulse
-starting within `PRESENCE_WINDOW_US` (300 us) after the reset ends. Every other low pulse of <=
-`SLOT_MAX_US` starts a bit slot: low for less than `ONE_MAX_US` (15 us) = bit 1, longer = bit 0
-(the line level the master samples 15 us after the falling edge: a write-1 or a read-1 slot, and
-a write-0 or a read-0 slot, look the same on the wire). Bits come LSB first, eight make a byte.
-A low pulse between `SLOT_MAX_US` and `RESET_MIN_US` is none of them and drops the byte in
-progress.
+Timing (standard speed, read from the low pulses): a low pulse of >= `RESET_MIN_US` (400 us; the
+bus standard asks for 480 us) is the master's reset; the device answers with the presence pulse,
+a second low pulse starting within `PRESENCE_WINDOW_US` (300 us) after the reset ends. Every
+other low pulse of <= `SLOT_MAX_US` starts a bit slot: low for less than `ONE_MAX_US` (15 us) =
+bit 1, longer = bit 0 (the line level the master samples 15 us after the falling edge: a write-1
+or a read-1 slot, and a write-0 or a read-0 slot, look the same on the wire). Bits come LSB
+first, eight make a byte. A low pulse between `SLOT_MAX_US` and `RESET_MIN_US` is none of them
+and drops the byte in progress.
 
 Entries (start / end = first / last sample): `Reset` (value 1 = presence pulse seen, 0 = none:
 fault `NoAck`; spans the reset pulse through the presence pulse), `Data` (a byte; fault
@@ -239,7 +241,7 @@ pulse the record start cuts is no slot; it may be a reset, so the presence pulse
 none either; nor is a first pulse near the record start with the recovery time of a presence
 pulse after it (a master that pauses 150 us after a first 0 loses that bit). ROM and function
 commands are not decoded: the bytes are shown as sent. A record that ends inside a byte does not
-list it. The sample rate must be at least `MIN_RATE` (`CfgError` below: no list).
+list it. The sample rate must be at least `MIN_RATE` (else `CfgError`: no list).
 
 ### spi
 
@@ -293,7 +295,7 @@ differs (test `lin_classic_differs`), so a decoder using the wrong one fails.
 
 `Bits` is built by const fns from the meaning fields; the host tests re-derive stuffing / CRC /
 parity / checksum with a separate implementation, and `examples/decode_patterns_dump.rs` prints
-the constants as JSON for the independent Python check.
+the constants as JSON for a check outside Rust.
 
 ### ws2812
 
@@ -316,8 +318,9 @@ entry (fault `Framing`), and so is a high pulse of `RESET_US` or more (no strip 
 frame is lost. A frame starts only after a reset low: a record that starts inside a frame shows
 nothing of it.
 
-Rates from 5 MS/s on (`CfgError` below: no list). At every one the nominal bits and all of a
-WS2812 1 read right. Inside +-0.15 us can read wrong, by the phase of the samples (high / low):
+Rates from 5 MS/s on (`MIN_RATE`, else `CfgError`: no list). At every one the nominal bits and
+all of a WS2812 1 read right. Inside +-0.15 us these can read wrong, by the phase of the
+samples (high / low):
 - 5 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.6 us high or over 0.6 us low; a 0 of under
   0.2 us high can lie between two samples (its LED is lost);
 - 10 and 12.5 MS/s: 0 of over 0.4 / under 0.8 us or over 0.48 / under 0.9 us; 1 of under 0.6 /
@@ -329,10 +332,10 @@ WS2812 1 read right. Inside +-0.15 us can read wrong, by the phase of the sample
 ### job
 
 Decode job (every protocol; one path for RUN and hold): the decoder fed from the take runs'
-decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested
-below. `want` gives the key while the decode is on (RUN too: a live key); a key change restarts
-the job. A read is the shown window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL` live),
-popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
+decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested in
+`job.rs`. `want` gives the key while the decode is on (RUN too: a live key); a key change
+restarts the job. A read is the shown window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL`
+live), popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
 thresholds and collects this read's Range. Held: Range read, decode read, then nothing until the
 key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
 first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812, DALI read the input

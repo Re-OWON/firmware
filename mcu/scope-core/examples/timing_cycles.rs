@@ -38,7 +38,7 @@ mod thumb {
     const MAX_POPS: usize = 16384;
     static mut POPS: [[u16; MAX_POPS]; 2] = [[0; MAX_POPS]; 2];
 
-    /// sin(2 pi num / den) in Q14 (Bhaskara's rational form, <= 0.2 % off: the shape only matters).
+    /// sin(2 pi num / den) in Q14 (Bhaskara's approximation: only the rough shape matters here).
     fn sin_q14(num: u32, den: u32) -> i32 {
         let ph = (num % den) as i64;
         let (half, neg) = (den as i64, 2 * ph >= den as i64);
