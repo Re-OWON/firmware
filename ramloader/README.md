@@ -122,7 +122,11 @@ stream is told apart. A stream covers the area bytes `[start, start + total_leng
 at 0: a part of the drive can be written. `offset` counts from `start`; `offset + data length` must not
 pass `total_length`, and `start + total_length` must not overflow the area address space. `flags` bit 0 is
 the unfreeze flag the host sets to write the frozen FPGA slot B; it is ignored on every other area. Bit 1 is the
-original flag: the stream is a part of the unit's own backup of the original firmware. With it FPGA_A takes an image
+original flag: the stream is a part of the unit's own backup of the original firmware. With it APP takes the app of the
+original layout (start 0x6800 = 0x0800C800, end at most the record of ours; behind our bootloader only, else `NotReady`):
+our record is erased first, the first page is always written, its stack pointer and reset vector last, so after a
+power cut our bootloader finds no app and the vectors at 0x0800C800 start an app only when all of it is there; the
+same CHECK and WRITE again end whole. A WRITE needs a CHECK with the same flag. With it FPGA_A takes an image
 without our header (a wrong image costs a slot the loader writes again; block 0 is still erased first and its first
 bytes written last); on every other area it is refused (`ReadOnly`). No other bit is allowed (`BadPayload`). The host sends the pieces of a stream in order from offset 0; a piece
 that is not the next one is refused with `BadOffset` (detail = the offset expected) and changes nothing. The

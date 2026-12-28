@@ -18,6 +18,8 @@ mod tests;
 #[cfg(test)]
 mod tests_commit;
 #[cfg(test)]
+mod tests_original;
+#[cfg(test)]
 mod tests_stream;
 
 pub use device::{BootParts, Device, Environment, FlashFault, Memories};
@@ -103,12 +105,14 @@ impl Windows {
     }
 }
 
-/// The three shapes of a write, each with its own erase unit and validity mark: the APP image
-/// (pages of 2 KB, the record last), the user drive (sectors of 4 KB, no mark) and an FPGA image
-/// (64 KB blocks programmed in 4 KB windows, the block-0 header last).
+/// The shapes of a write, each with its own erase unit and validity mark: the APP image (pages of
+/// 2 KB, the record last), the app of the original layout (pages of 2 KB, its two vector words
+/// last), the user drive (sectors of 4 KB, no mark) and an FPGA image (64 KB blocks programmed in
+/// 4 KB windows, the block-0 header last).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     App,
+    OriginalApp,
     Drive,
     Fpga,
 }
@@ -118,7 +122,7 @@ impl Shape {
     /// (APP), a sector (drive) or a 4 KB slice of a 64 KB block (FPGA).
     fn step(self) -> u32 {
         match self {
-            Shape::App => layout::PAGE,
+            Shape::App | Shape::OriginalApp => layout::PAGE,
             Shape::Drive => layout::DRIVE_SECTOR,
             Shape::Fpga => WINDOW as u32,
         }
@@ -126,14 +130,15 @@ impl Shape {
 }
 
 /// A CHECK that passed, kept for the WRITE gate: the same `(area, start, length, crc)` must be
-/// written. What the CHECK found per window lives in `Windows`, which no request overwrites while
-/// this holds.
+/// written, with the same word on the original firmware. What the CHECK found per window lives
+/// in `Windows`, which no request overwrites while this holds.
 #[derive(Clone, Copy)]
 struct Checked {
     area: Area,
     start: u32,
     length: u32,
     crc: u32,
+    original: bool,
 }
 
 /// An open CHECK or WRITE stream.
@@ -161,7 +166,8 @@ struct Stream {
     equal_image: bool,
     /// The host flagged the stream as a part of the original firmware: no header of ours.
     original: bool,
-    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here.
+    /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
+    /// those of an app of the original layout until they are written last.
     header: [u8; HEADER_BYTES],
 }
 
