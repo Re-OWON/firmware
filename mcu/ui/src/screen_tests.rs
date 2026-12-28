@@ -392,7 +392,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         cursor_focus: _, // Drawn::cursor_focus
         gen: _,          // Drawn::gen
         gen_ui: _,       // Drawn::gen_ui
-        arb_table: _,    // Drawn::arb_slot (a load clears the slot to 0 before it sets the new one)
+        arb_table: _,    // Drawn::arb_count (a load counts at its start and its end)
         gen_preview: _,  // not mirrored: filled from gen before the draw, a change redraws it
         dmm_ui: _,       // Drawn::dmm_ui
         counter_freq: _, // Drawn::counter
@@ -2165,8 +2165,8 @@ fn drawn_holds_keys_not_view_values() {
     );
 }
 
-/// A file table of the same GEN settings: a load runs through slot 0 (`ArbLoad` clears the preview
-/// at its start), so the GEN page redraws when it starts and when it ends, with equal settings.
+/// A file table of the same GEN settings: the GEN page redraws when a load starts (`ArbLoad` clears
+/// the preview) and when it ends, also when one pass saw neither and the slot is the same.
 #[test]
 fn dirty_gen_table_load_marks_the_gen_page() {
     let mut o = own();
@@ -2179,7 +2179,7 @@ fn dirty_gen_table_load_marks_the_gen_page() {
     o.fx.arb_table.done(2);
     let again = drawn(&view(&o, Page::Gen, Overlay::None));
     assert_eq!(screen::dirty(&loading, &again), crate::ALL_BANDS, "load end");
-    assert_eq!(screen::dirty(&loaded, &again), 0, "same table, same bands");
+    assert_eq!(screen::dirty(&loaded, &again), crate::ALL_BANDS, "a reload within one pass");
 }
 
 #[test]

@@ -50,9 +50,9 @@ pub struct Drawn {
     cursor_focus: bool,
     gen: gen_screen::GenSettings,
     gen_ui: gen_screen::GenUi,
-    /// The file slot of the loaded GEN table (`TablePreview::slot`; 0 while a load runs: its start
-    /// clears the preview, so a reload of the same slot differs from the table before it).
-    arb_slot: u8,
+    /// The change count of the loaded GEN table (`TablePreview::count`: a reload of the same file
+    /// slot counts too).
+    arb_count: u32,
     /// The DMM session without its statistics (`dmm_stats`).
     dmm_ui: dmm::Session,
     /// Change key of the DMM Min / Max / Average statistics (`dmm_stats_key`).
@@ -216,7 +216,7 @@ impl Drawn {
             cursor_focus: v.cursor_focus,
             gen: *v.gen,
             gen_ui: *v.gen_ui,
-            arb_slot: v.arb_table.slot(),
+            arb_count: v.arb_table.count(),
             dmm_ui: v.dmm_ui.without_stats(),
             dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
@@ -298,7 +298,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         let page_changed = if new.page == Page::Dmm {
             old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats
         } else {
-            old.gen != new.gen || old.gen_ui != new.gen_ui || old.arb_slot != new.arb_slot
+            old.gen != new.gen || old.gen_ui != new.gen_ui || old.arb_count != new.arb_count
         };
         let overlay_user = (old.menu.is_open() || new.menu.is_open()) && old.user != new.user;
         return if page_changed || overlay_user { ALL_BANDS } else { m };
