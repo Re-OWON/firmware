@@ -1120,6 +1120,26 @@ fn a_lost_link_mid_fpga_a_write_keeps_the_ram_and_status_names_the_area_then_the
     assert!(eng.device_mut().fpga_header_is_image(), "no header after the write went on");
 }
 
+/// The bootloader is whole in these states, so the unit starts again.
+#[test]
+fn an_unfinished_area_other_than_boot_lets_the_unit_switch_off() {
+    assert!(ready().may_switch_off_idle(), "nothing begun");
+    let mark = [
+        (Area::App, thin_app(), layout::RECORD_PAGE),
+        (Area::FpgaA, thin_fpga(), areas::geometry(Area::FpgaA).start),
+        (Area::Drive, pattern(layout::DRIVE_SECTOR), areas::geometry(Area::Drive).start),
+    ];
+    for (area, img, first_erase) in mark {
+        let mut eng = ready();
+        check(&mut eng, area, 0, &img, zlib(&img)).unwrap();
+        eng.device_mut().fail_erase_addr = Some(first_erase);
+        let err = write(&mut eng, area, 0, &img, zlib(&img)).unwrap_err();
+        assert_eq!(err, (Reason::FlashFault, first_erase), "{area:?}");
+        assert!(eng.unfinished.contains(area), "{area:?}");
+        assert!(eng.may_switch_off_idle(), "{area:?}");
+    }
+}
+
 // The read, CRC, HELLO, STATUS and area-table tests, on the flash double: content is seeded with
 // `device_mut().program` (a program ANDs into an all-0xFF map, so it writes the exact bytes), and
 // the engine answers RESET and OFF directly.
