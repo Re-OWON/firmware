@@ -19,22 +19,6 @@ stats	main	(g) SINGLE	OPEN: no damage written, nothing shows yet that this check
 stats	main	(g) back	OPEN: no damage written, nothing shows yet that this check can fail
 stats	main	ch2 hold	OPEN: no damage written, nothing shows yet that this check can fail
 stats	main	reg idx	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	CH2 inv	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	CH2 mux	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	atten	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	aux	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	backlight full	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	backlight off	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	both inv	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	both mux	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	buzzer off	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	bw	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	coupling 2 (pin = bit 0 only)	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	gain 2	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	none inv	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	none mux	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	ofs1 duty	OPEN: no damage written, nothing shows yet that this check can fail
-fectl	main	ofs1 duty 0	OPEN: no damage written, nothing shows yet that this check can fail
 gen	main,quick	ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM	counts the tables in the input file of the bench (mcu/testdata/gen_ramp.txt); no part of the design acts on it, a missing or cut file fails it
 frontend	main,short	H checked	counts the stimulus of the bench: it guards that the rows above it ran
 frontend	main,short	H k change	OPEN: no damage written, nothing shows yet that this check can fail
