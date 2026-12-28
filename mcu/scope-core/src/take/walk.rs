@@ -57,7 +57,8 @@ impl Plan {
                 // RAM only, lane by lane: no Take, WaitReady, Release
                 Read::Replay => shape.chunks * shape.lane_count(),
                 Read::LateCompute => u32::from(FFT_COMPUTE_STEPS), // arena only
-                _ => 1, // Read::NothingWritten: the Pop of no points
+                // the Pop of no points; First and Second have a number
+                Read::NothingWritten | Read::First | Read::Second => 1,
             };
         };
         // FFT read 0 of an fft_codes_lane plan: its compute steps are the LateCompute entry
@@ -91,8 +92,10 @@ impl Plan {
                     Step::Replay { lane, first: first as u16, count }
                 }
                 Read::LateCompute => Step::Compute { read: 0, step: ComputeStep::at(at) },
-                // Read::NothingWritten
-                _ => Step::Pop { purpose, lanes: shape.lanes, first: 0, count: 0, read: 0 },
+                // First and Second have a number
+                Read::NothingWritten | Read::First | Read::Second => {
+                    Step::Pop { purpose, lanes: shape.lanes, first: 0, count: 0, read: 0 }
+                }
             };
         };
         match at {
