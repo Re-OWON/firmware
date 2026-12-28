@@ -85,7 +85,7 @@ impl GenNote {
         [GenNote::None, GenNote::NoCal, GenNote::OtherImage, GenNote::Busy];
 
     /// The shown text; "" = no note.
-    pub fn text(self) -> &'static str {
+    pub const fn text(self) -> &'static str {
         match self {
             GenNote::None => "",
             GenNote::NoCal => "No gen cal",

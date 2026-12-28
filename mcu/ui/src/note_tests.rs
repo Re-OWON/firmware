@@ -10,6 +10,7 @@ use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
+use scope_core::gen_field::Kind;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
 use std::vec::Vec;
@@ -470,6 +471,30 @@ fn an_overlong_text_is_cut_between_characters() {
     let fits = "x".repeat(MAX_CHARS - 1);
     let n = Note::showing(&std::format!("{fits}\u{3a9}"), Tone::Info);
     assert_eq!(n.text(), Some(fits.as_str()));
+}
+
+/// The texts with a number or a name in them fit the slot at their widest: the slot cuts a longer
+/// one in silence.
+#[test]
+fn the_widest_variable_texts_fit_the_slot() {
+    const FILE: &str = "ABCDEFGH.CSV"; // the longest name of the drive (8.3)
+    let shape = Kind::ALL.map(Kind::name).into_iter().max_by_key(|n| n.len()).unwrap();
+    for message in [
+        Message::SettingSaved(7),
+        Message::SettingRecalled(7),
+        Message::SettingEmpty(7),
+        Message::File(FileResult::Saved, FILE),
+        Message::File(FileResult::ListCut, FILE),
+        Message::File(FileResult::Exists, FILE),
+        Message::File(FileResult::BadFile, FILE),
+        Message::GenLimit { max_mv: u32::MAX, ohm: Some(u16::MAX) },
+        Message::GenOffsetLimit { max_mv: u32::MAX },
+        Message::GenFreqMax { max_uhz: u64::from(u32::MAX) * 1_000_000_000, shape },
+        Message::GenFreqMin,
+    ] {
+        let text = std::format!("{message}");
+        assert!(text.len() <= MAX_CHARS, "{text}");
+    }
 }
 
 /// Every scope key on DMM / GEN shows the same refusal text.

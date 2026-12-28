@@ -8,10 +8,10 @@ impl Message<'_> {
     /// so that the symbol name matches the cold list.
     pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
         match result {
-            FileResult::Full => slow_str!("Drive full - not saved"),
-            FileResult::Busy => slow_str!("Busy - retry"),
-            FileResult::WriteError => slow_str!("Write error - not saved"),
-            FileResult::StopFirst => slow_str!("Slow sweep: press Stop, then save"),
+            FileResult::Full => note_text!("Drive full - not saved"),
+            FileResult::Busy => note_text!("Busy - retry"),
+            FileResult::WriteError => note_text!("Write error - not saved"),
+            FileResult::StopFirst => note_text!("Slow sweep: press Stop, then save"),
             _ => result.word(),
         }
     }
