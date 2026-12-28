@@ -261,11 +261,11 @@ pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released 
 # the same fault, seen in the next row
 pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL0 lock is back
 
-# each reset step waits for more clocks: the release comes after 512 us
-clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 2560	product	reset: released after 2048 clocks of both locks
+# each reset step waits for 2560 clocks: the release comes after 512 us
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	reset: released after 2048 clocks of both locks
 
 # the same fault, seen in the next row
-clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 2560	product	0x49 reads 1 after the release
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	0x49 reads 1 after the release
 
 # each reset step waits for twice the clocks
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 4096	product	PLL0 reset low after its start
@@ -373,7 +373,7 @@ facade.py	(rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid)	rd_end & at_f
 facade.py	(rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid)	rd_end & at_fifo	product	no FIFO underrun on the shot reads
 
 # a colour pad (G4) stuck at 0
-pads.py	.eq(self.lcd.rgb[k])	.eq(self.lcd.rgb[k] if k != 9 else 0)	product	LCD pads: a colour bit pad is stuck, not seen at 0 and at 1
+chip.v	assign lcd_19 = lcd__rgb[9];	assign lcd_19 = 1'h0;	product	LCD pads: a colour bit pad is stuck, not seen at 0 and at 1
 
 # LCD: two entries of the RGB pad order swapped, seen against the core colour
 pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: the pad colour is not the core colour on every pixel
@@ -384,8 +384,8 @@ compose.py	self.status.span_pending.eq(self.filled ^ front_core)	self.status.spa
 # the frame start does not swap the span buffers
 compose.py	self.front.eq(filled_lcd)	self.front.eq(self.front)	product	status [6] span_pending cleared at the next LCD frame start
 
-# screenshot: never ready
-compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(0)	product	shot_ready within one LCD frame
+# screenshot: never ready, in the register and at its FIFO
+chip.v	re:^  assign (\\\$\d+ ) = shot_idle & \\\$\d+ ;$	  assign \g<1> = 1'h0;	product	shot_ready within one LCD frame
 
 # two ADC bits swapped (CH1 bits 0 and 1)
 pads.py	ADC_A = (8, 9, 10,	ADC_A = (9, 8, 10,	product	CH1 signal path: a sample on the bus is not the code at the pins
@@ -448,19 +448,19 @@ multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (
 multiboot.py	slot.eq(key_b)	slot.eq(slot | key_b)	product	reload: key A with a double NWE edge selects and fires
 
 # reload trigger: a value that is no key does not release
-multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(Mux(key, key_b != slot, self.rebootn))	product	reload: release with a double NWE edge
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn))	product	reload: release with a double NWE edge
 
 # the same fault, seen in the next row
-multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(Mux(key, key_b != slot, self.rebootn))	product	reload: release with all PLL clocks stopped
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & (key | self.rebootn))	product	reload: release with all PLL clocks stopped
 
 # reload trigger: every key fires, whichever slot is selected
 multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~key)	product	reload: the second key B selects slot B without a pulse
 
 # reload trigger: the data bus acts during the write, not at its end
-multiboot.py	i_rebootn=self.rebootn,	i_rebootn=Mux(self.write, ~(key & (key_b == slot)), self.rebootn),	product	reload: other key for 4 ns in the key write
+chip.v	.rebootn(mb_rebootn)	.rebootn(mb_write ? ~(mb_key & (mb_key_b == mb_slot)) : mb_rebootn)	product	reload: other key for 4 ns in the key write
 
 # reload trigger: any key on the data bus acts during the write
-multiboot.py	i_rebootn=self.rebootn,	i_rebootn=Mux(self.write, ~key, self.rebootn),	product	reload: other key for 4 ns in the release write
+chip.v	.rebootn(mb_rebootn)	.rebootn(mb_write ? ~mb_key : mb_rebootn)	product	reload: other key for 4 ns in the release write
 
 # reload trigger: its output waits for a core clock
 multiboot.py	m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=self.rebootn,	late = Signal(init=1, name="mb_late"); m.d.core += late.eq(self.rebootn)\n        m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),\n                                      i_rebootn=late,	product	reload to slot B with all PLL clocks stopped
