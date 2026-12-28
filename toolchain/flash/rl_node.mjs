@@ -1,13 +1,37 @@
 // What the RAM loader's core (rl_wire.js, rl_session.js) needs from Node.js: a serial port as transport and host of a Session, and a backup
 // folder on the disk. Used by reowon.mjs. Reads and writes: the serial port it is given and the backup folder.
 // The serial package comes from toolchain/package.json (`npm ci` in toolchain/).
-import {mkdir, open, readFile, rename} from "node:fs/promises";
+import {access, mkdir, open, readFile, rename} from "node:fs/promises";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {fileURLToPath} from "node:url";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
 
-const {EMPTY, Failure, LinkLost, TOOL, USB, concat, parsePin, reasonOf} = RLWire;
+const {EMPTY, Failure, LinkLost, TOOL, USB, concat, parsePin, reasonOf, sha256Hex} = RLWire;
+
+export async function fileBytes(path) {
+  try { return new Uint8Array(await readFile(path)); } catch (err) { throw new Failure(`The file ${path} cannot be read (${err.code}).`); }
+}
+
+/** The text of ramloader.pin beside this file: the one loader the tool starts and writes through. A Failure when it is missing or damaged. */
+export async function readPin() {
+  const path = fileURLToPath(new URL("./ramloader.pin", import.meta.url));
+  const there = await access(path).then(() => true, (err) => err.code !== "ENOENT");
+  const text = there ? new TextDecoder().decode(await fileBytes(path)) : null;
+  parsePin(text);
+  return text;
+}
+
+/** The release file (REOWON.UPP) at `path`: {blob, parts, pin}; `parts` as RLSession.parseUpdateFile gives them. A Failure when it is no
+ *  whole release file or its loader is not the one of the pin. */
+export async function readRelease(path) {
+  const pin = await readPin(), blob = await fileBytes(path), parts = RLSession.releaseParts(path, blob);
+  if (await sha256Hex(parts.loader) !== JSON.parse(pin).sha256) {
+    throw new Failure(`The loader in ${path} is not the pinned one of this program, so nothing is sent: take the program and the file of the same release.`);
+  }
+  return {blob, parts, pin};
+}
 const READ_BYTES = 4096;
 // The longest a request waits to be taken by the port. A busy loader takes no USB data, so a repeated request can wait longer in the PC;
 // that is no lost link: the deadline of the reply decides.

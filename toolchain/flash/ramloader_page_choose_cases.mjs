@@ -26,11 +26,10 @@ test("controller: an update file brings its app and its image, a file of its own
   assert.equal(second.ok, false);
   assert.ok(second.text.includes("both given for the app"));
   assert.equal(c.state.files.app.name, "own.bin");
-  const only = unhex(ORACLE.upp_cases.find((x) => x.name === "app only").hex);
   ok(c.removeFile("app"));
-  ok(await c.chooseUpdateFile(fileOf("app.upp", only)));
-  assert.deepEqual(c.state.upp.areas, ["app"]);
-  ok(await c.chooseFile("fpga_a", own));
+  const empty = await rig.run(c.chooseUpdateFile(fileOf("empty.upp", unhex(ORACLE.upp_cases.find((x) => x.name === "empty fpga").hex))));
+  assert.ok(empty.text.includes("empty.upp is no good update file (one of its images is empty)") && plain(empty.text), empty.text);
+  assert.equal(c.state.upp, null);
 });
 
 test("controller: an unreadable file, a file that is no update file, a damaged update file and a read-only area are refused with one sentence and nothing chosen", async () => {
@@ -58,7 +57,7 @@ test("controller: an unreadable file, a file that is no update file, a damaged u
 
 test("controller: an app linked for another address is judged when the unit is known, before any proof, and blocks the write", async () => {
   const rig = await newUnit(), c = controllerOn(rig), upp = Uint8Array.from(UPP_GOOD());
-  new DataView(upp.buffer).setUint32(32, 0x08010000, true);
+  new DataView(upp.buffer).setUint32(64, 0x08010000, true);
   new DataView(upp.buffer).setUint32(RL.UPP.FIELDS, RL.crc32(upp.subarray(0, RL.UPP.FIELDS)), true);
   ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
   assert.equal(c.state.fileProblem, null, "the unit is not known yet");
