@@ -92,21 +92,8 @@ pub(super) fn serial_value(values: &[u8; SETTINGS]) -> u32 {
     if values[S::TriggerType as usize] != crate::acq::TrigKind::Serial as u8 {
         return 0;
     }
-    let digits: &[Setting] = if values[S::TriggerIdExt as usize] == 1 {
-        &[
-            S::TriggerDigit7,
-            S::TriggerDigit6,
-            S::TriggerDigit5,
-            S::TriggerDigit4,
-            S::TriggerDigit3,
-            S::TriggerDigit2,
-            S::TriggerDigit1,
-            S::TriggerDigit0,
-        ]
-    } else {
-        &[S::TriggerDigit2, S::TriggerDigit1, S::TriggerDigit0]
-    };
-    digits.iter().fold(0, |n, &s| n << 4 | u32::from(values[s as usize] & 15)) & 0x1FFF_FFFF
+    let digits = &SERIAL_DIGITS[..if values[S::TriggerIdExt as usize] == 1 { 8 } else { 3 }];
+    digits.iter().rev().fold(0, |n, &s| n << 4 | u32::from(values[s as usize] & 15)) & 0x1FFF_FFFF
 }
 
 /// The Digit items of the serial trigger value, lowest nibble first.
@@ -126,18 +113,18 @@ const SERIAL_DIGITS: [Setting; 8] = {
 
 /// The top of the serial trigger ID / value of the decode protocol: CAN ID 0x7FF (Std) /
 /// 0x1FFFFFFF (`ext`: ID Ext on), LIN ID 63, I2C 7-bit address 127, SPI 255, UART 255 with Bits 8
-/// and 127 with Bits 7 (also a decode-off 1-Wire / NEC, which the trigger runs as UART; not
-/// Modbus, whose byte has 8 bits whatever Bits says). The trigger matches these bits;
+/// and 127 with Bits 7 (`decode::menu::config`: a Modbus byte has 8 bits whatever Bits
+/// says). The trigger matches these bits;
 /// `UserSettings::normalize` keeps the Digit items inside them and `:TRIGger:SERial:DATA`
 /// refuses a value above.
 pub fn serial_data_top(decode: DecodeOptions, ext: bool) -> u32 {
-    use decode::menu::Protocol as P;
-    match decode::menu::protocol(decode) {
+    use decode::menu::TriggerProtocol as P;
+    match decode.protocol.trigger() {
         P::Can if ext => 0x1FFF_FFFF,
         P::Can => 0x7FF,
         P::Lin => 63,
         P::I2c => 127,
-        P::Uart | P::OneWire | P::Nec if decode.bits == Bits::Seven => 127,
+        P::Uart if decode::menu::config(decode, 0).bits == Bits::Seven => 127,
         _ => 255,
     }
 }
@@ -180,21 +167,15 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
     coerce
 }
 
-/// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not
-/// while they are decoded (with decode off the trigger's Protocol item shows UART for them, and
+/// The serial trigger can run for `decode`: a protocol without a trigger byte (1-Wire, NEC, ..) not
+/// while it is decoded (with decode off the trigger's Protocol item shows UART for it, and
 /// UART it is). The one-lane protocols need no second channel; I2C / SPI take the other channel as
 /// the clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
-    use decode::menu::Protocol;
-    if decode::menu::is_on(decode)
-        && matches!(
-            decode::menu::protocol(decode),
-            Protocol::OneWire | Protocol::Nec | Protocol::Ws2812
-        )
-    {
+    if decode.on && !decode.protocol.has_trigger_byte() {
         return false;
     }
-    !decode::menu::protocol(decode).two_lanes() || acq_on == [true; 2]
+    !decode.protocol.two_lanes() || acq_on == [true; 2]
 }
 
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K

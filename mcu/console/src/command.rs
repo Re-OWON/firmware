@@ -247,6 +247,7 @@ pub enum TakeRunCmd {
     /// `SHADOW LOOP?`: the counters of the loop.
     LoopQuery,
     /// `SHADOW DEPTH <0|8192|16384>`: the record depth in samples; 0 = the menu's.
+    #[cfg(feature = "debug-cmds")]
     Depth(u16),
     /// `SHADOW?`: the last run; a finished one is compared with the glass.
     Query,

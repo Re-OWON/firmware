@@ -1,10 +1,7 @@
 //! I2C decode of a held record (new decode code off the hot path). Pure, `no_std`, no heap.
-//! The API the job calls is fixed in decode::job (module doc "Decoder API"): `new` once the two
-//! lanes' thresholds are known, then `feed_pairs` with the window's (lane A, lane B) sample pairs
-//! in order, entries into the job's list.
 //!
 //! Lanes: lane A (CH1) = SCL and lane B (CH2) = SDA, swapped when the options' lane swap bit is set
-//! (`decode::menu::lanes_swapped`, read in `new`).
+//! (`DecodeOptions::lanes_swapped`, read in `new`).
 //!
 //! Bus model (judged per sample pair on the two Schmitt levels, thresholds from the record's range
 //! with hysteresis):
@@ -31,7 +28,7 @@
 //! `EntryList::is_full`).
 //!
 //! RAM: `size_of::<I2c>()` (const assert below, test `ram_size`) fits `decode::job::DECODER_MAX`.
-use crate::decode::level::{CfgError, LanePair, Threshold};
+use crate::decode::level::{LanePair, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
 use crate::decode::menu::DecodeOptions;
 
@@ -66,15 +63,11 @@ const ACK_HIGH: u8 = 9;
 const _: () = assert!(core::mem::size_of::<I2c>() <= crate::decode::job::DECODER_MAX);
 
 impl I2c {
-    /// The decoder at `sample_rate` samples/s (any non-zero rate: I2C has no bit rate to configure,
-    /// the clock is the record's SCL), thresholds `th` = [lane A = SCL, lane B = SDA]; Err = sample
-    /// rate 0.
-    pub fn new(o: DecodeOptions, sample_rate: u32, th: [Threshold; 2]) -> Result<I2c, CfgError> {
-        if sample_rate == 0 {
-            return Err(CfgError::Zero);
-        }
-        Ok(I2c {
-            lanes: LanePair::new(th, crate::decode::menu::lanes_swapped(o)),
+    /// The decoder with thresholds `th` = [lane A = SCL, lane B = SDA]; the clock is the record's
+    /// SCL, so it reads no rate.
+    pub fn new(o: DecodeOptions, th: [Threshold; 2]) -> I2c {
+        I2c {
+            lanes: LanePair::new(th, o.lanes_swapped),
             idx: 0,
             byte_start: 0,
             in_xfer: false,
@@ -83,7 +76,7 @@ impl I2c {
             ack_at: 0,
             ack_sda: false,
             shift: 0,
-        })
+        }
     }
 
     /// Sample pairs fed so far.
@@ -251,7 +244,7 @@ mod tests {
     }
 
     fn decode_chunked(pairs: &[[u16; 2]], chunk: usize) -> (Vec<Entry>, bool) {
-        let mut d = I2c::new(crate::decode::menu::DEFAULT, 1_000_000, th()).unwrap();
+        let mut d = I2c::new(crate::decode::menu::DEFAULT, th());
         let mut l = EntryList::new();
         for c in pairs.chunks(chunk) {
             d.feed_pairs(&mut l, c);
@@ -569,11 +562,6 @@ mod tests {
     }
 
     #[test]
-    fn config_errors() {
-        assert_eq!(I2c::new(DecodeOptions::unpack(0), 0, th()), Err(CfgError::Zero));
-    }
-
-    #[test]
     fn ram_size() {
         println!("size_of I2c = {}", core::mem::size_of::<I2c>());
         assert!(core::mem::size_of::<I2c>() <= crate::decode::job::DECODER_MAX);
@@ -591,12 +579,12 @@ mod tests {
         // CH1 = SDA, CH2 = SCL: every pair swapped, lane swap bit set
         let swapped: Vec<[u16; 2]> = b.pairs.iter().map(|p| [p[1], p[0]]).collect();
         let o = crate::decode::menu::with_lanes_swapped(crate::decode::menu::DEFAULT, true);
-        let mut d = I2c::new(o, 1_000_000, th()).unwrap();
+        let mut d = I2c::new(o, th());
         let mut l = EntryList::new();
         d.feed_pairs(&mut l, &swapped);
         assert_eq!(l.entries(), &want[..]);
         // without the swap bit the swapped record is not that transfer
-        let mut d = I2c::new(crate::decode::menu::DEFAULT, 1_000_000, th()).unwrap();
+        let mut d = I2c::new(crate::decode::menu::DEFAULT, th());
         let mut l = EntryList::new();
         d.feed_pairs(&mut l, &swapped);
         assert_ne!(l.entries(), &want[..]);

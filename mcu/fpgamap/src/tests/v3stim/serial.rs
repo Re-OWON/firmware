@@ -264,7 +264,7 @@ struct BusList {
 impl BusList {
     /// The clock line on CH1 and the data line on CH2 (menu default).
     fn two_lines(&self) -> bool {
-        dm::protocol(self.opts) != dm::Protocol::Can
+        self.opts.protocol != dm::Protocol::Can
     }
 
     /// The trigger setup at the fastest time base with >= 4 samples per cell whose pre-trigger part

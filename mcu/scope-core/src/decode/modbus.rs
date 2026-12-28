@@ -1,7 +1,5 @@
 //! Modbus RTU decode of a held record, a view on the UART: pure, `no_std`, no heap, fixed RAM. One
-//! lane (the `Input` channel, the TTL line of the RS-485 transceiver: idle high); the API the job
-//! calls (decode::job module doc "Decoder API"): `new` once the input lane's threshold is known,
-//! then `feed_pops`.
+//! lane (the `Input` channel, the TTL line of the RS-485 transceiver: idle high).
 //!
 //! The bytes are the UART's (`decode::byte::ByteSampler`, shared) at the Baud and Parity items, 8
 //! data bits, 1 stop bit. A frame is the bytes between two silences of at least

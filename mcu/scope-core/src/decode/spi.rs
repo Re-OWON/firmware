@@ -3,7 +3,7 @@
 //!
 //! Rules:
 //! - a word is 8 bits; each bit is the DATA level at the sample *before* the selected CLK edge
-//!   (Rising / Falling, `decode::menu::spi_edge`), MSB or LSB first (`decode::menu::spi_order`);
+//!   (Rising / Falling, `DecodeOptions::spi_edge`), MSB or LSB first (`DecodeOptions::spi_order`);
 //! - the clock period is measured from the CLK edges seen last: the median of the last 3 intervals
 //!   between consecutive selected edges (with fewer than 3 intervals seen, the shortest of them;
 //!   none = no period yet), so one glitch edge or one fast burst does not fix the period for the
@@ -20,13 +20,10 @@
 //! - a word still open at the record's end is not listed (no pause seen).
 //!
 //! Entry: `Kind::Data`, start = the first selected edge's sample, end = the last (8th) one's; value
-//! = the word. The job API is decode::job module doc "Decoder API".
+//! = the word.
 use crate::decode::level::{LanePair, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
-use crate::decode::{
-    self,
-    menu::{DecodeOptions, SpiEdge, SpiOrder},
-};
+use crate::decode::menu::{DecodeOptions, SpiEdge, SpiOrder};
 
 /// Word length, bits.
 const WORD_BITS: u8 = 8;
@@ -65,14 +62,14 @@ impl Spi {
     /// bit time: no sample rate.
     pub fn new(o: DecodeOptions, th: [Threshold; 2]) -> Spi {
         Spi {
-            lanes: LanePair::new(th, decode::menu::lanes_swapped(o)),
+            lanes: LanePair::new(th, o.lanes_swapped),
             idx: 0,
             last_edge: 0,
             word_start: 0,
             recent: [0; 3],
             intervals: 0,
-            edge_level: decode::menu::spi_edge(o) == SpiEdge::Rising,
-            lsb_first: decode::menu::spi_order(o) == SpiOrder::LsbFirst,
+            edge_level: o.spi_edge == SpiEdge::Rising,
+            lsb_first: o.spi_order == SpiOrder::LsbFirst,
             count: 0,
             seen_edge: false,
             value: 0,

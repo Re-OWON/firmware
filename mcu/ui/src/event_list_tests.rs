@@ -240,7 +240,7 @@ fn table_only_over_a_held_record() {
     on.menu.set_inputs(on.menu.inputs().with_list_cursor(Cursor { sel: 3 }));
     let mut off = Menu::new();
     press(&mut off, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::Return, Key::Return]);
-    assert!(!off.user.decode_list() && decode::menu::is_on(off.user.decode()) && !off.is_open());
+    assert!(!off.user.decode_list() && off.user.decode().on && !off.is_open());
     let es = entries();
     let fx = crate::fixture::Fixture::default();
     let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };

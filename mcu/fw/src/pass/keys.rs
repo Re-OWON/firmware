@@ -17,10 +17,8 @@ use console::reply::keys::KeyNote;
 use ui::note::{FileResult, Message};
 
 pub(crate) mod cold;
+pub(crate) use cold::trigger_centre_pending;
 use cold::{keys_press_run, menu_act_run};
-
-mod hot;
-pub(crate) use hot::trigger_centre_pending;
 
 /// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it
 /// out.

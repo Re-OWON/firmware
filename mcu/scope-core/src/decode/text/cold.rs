@@ -2,24 +2,6 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The label of the five protocols (DMX512, 1-Wire, NEC, Modbus, WS2812): called from
-/// `label` only while one of them is selected.
-#[inline(never)]
-pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
-    match protocol(o) {
-        Protocol::Dmx => w.write_str("DMX512"),
-        Protocol::OneWire => w.write_str("1-Wire"),
-        Protocol::Nec => w.write_str("NEC IR"),
-        Protocol::Ws2812 => w.write_str("WS2812"),
-        _ => {
-            w.write_str("Modbus ")?;
-            write_dec(w, u64::from(baud(o)), 0)?;
-            w.write_str(" 8")?;
-            w.write_char(['N', 'E', 'O'][o.parity as usize])
-        }
-    }
-}
-
 /// The box text of 1-Wire Reset, NEC and Modbus address (Device) and command, NEC Repeat and the
 /// DMX start code (Code), the LED strip pixel (Led): called from `entry_text` only for those
 /// kinds. Any other kind never reaches it.

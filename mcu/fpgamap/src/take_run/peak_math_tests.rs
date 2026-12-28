@@ -47,7 +47,7 @@ fn math_levels(deg: f64) -> (Setup, scope_core::meas_stream::SignalLevels) {
     sh.set_math(OpChoice::of(3), [1, 1], true); // AxB, Measure Source Math
     sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads::default(),
         0,
         scope_core::readout::Holder::TakeRun,
