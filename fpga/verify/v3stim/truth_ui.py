@@ -1,5 +1,5 @@
-"""The rows of truth.py for the LCD pins and the screenshot port: ui_* and boot_full (UIFRAME, UISHOT), ui_xy
-(XYDOTS) and row_span3 (SPAN3EVENT)."""
+"""The rows of truth.py for the LCD pins and the screenshot port: ui_* and boot_full (UIFRAME,
+UISHOT), ui_xy (XYDOTS) and row_span3 (SPAN3EVENT)."""
 import os
 
 from signs import s16, s8
@@ -15,7 +15,8 @@ from truth_text import list_regs
 
 
 def lcd_frame(words):
-    """the first complete frame of a pin capture -> rows of RGB565 (one list per de run), None when no two vsync edges"""
+    """the first complete frame of a pin capture -> rows of RGB565 (one list per de run), None when
+    no two vsync edges"""
     v = [(w >> 17) & 1 for w in words]
     edges = [i for i in range(1, len(v)) if v[i - 1] == 1 and v[i] == 0]
     if len(edges) < 2:
@@ -33,8 +34,9 @@ def lcd_frame(words):
 
 
 def span_rows(name, d):
-    """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column [8:0]} + span_data,
-    cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of this list are the ui_* lists, UIFRAME):
+    """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column
+    [8:0]} + span_data, cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of
+    this list are the ui_* lists, UIFRAME):
       SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 7):
                   [4] = 1 (docs/46 row 0x68: an absent lane sets event [4])."""
     ev = reads_of(d, 0x0F)
@@ -70,7 +72,8 @@ def write_png(path, rows):
 
 
 def frame_diff(got, want):
-    """(differing pixels of 76800, first (x, y, got, want) or None); got = rows (None = no frame), want = 240 rows"""
+    """(differing pixels of 76800, first (x, y, got, want) or None); got = rows (None = no frame),
+    want = 240 rows"""
     if got is None or len(got) != UI_H or any(len(r) != UI_W for r in got):
         return UI_W * UI_H, None
     bad = [(x, y, got[y][x], want[y][x]) for y in range(UI_H) for x in range(UI_W) if got[y][x] != want[y][x]]
@@ -97,8 +100,9 @@ XY_COL, XY_ROW, XY_SIZE = 61, 19, 200     # its box: screen columns 61..260, row
 
 
 def overlay_codes(text):
-    """the 320 x 240 overlay codes the list wrote (docs/39 section 1 overlay: 0x03 = word address, each 0x01 word = 4 pixels, pixel
-    4 w + k = nibble k, then the address + 1, 19199 -> 0); a pixel never written = None"""
+    """the 320 x 240 overlay codes the list wrote (docs/39 section 1 overlay: 0x03 = word address,
+    each 0x01 word = 4 pixels, pixel 4 w + k = nibble k, then the address + 1, 19199 -> 0); a pixel
+    never written = None"""
     px, ptr = [None] * (UI_W * UI_H), 0
     for p in (ln.split() for ln in text.splitlines()):
         if p[:2] == ["W", "03"]:
@@ -139,8 +143,9 @@ def xy_dots(text, stim):
 
 
 def xy_rows(name, d):
-    """XYDOTS <list>: in every 'L' capture the pixels of the XY box with an overlay code 0 that have the dot colour are
-    exactly xy_dots (missing / extra counted apart). Returns the dots for the UIFRAME expectation (empty set: none)."""
+    """XYDOTS <list>: in every 'L' capture the pixels of the XY box with an overlay code 0 that have
+    the dot colour are exactly xy_dots (missing / extra counted apart). Returns the dots for the
+    UIFRAME expectation (empty set: none)."""
     dots, frames = xy_dots(d["list"], d["stim"]), [lcd_frame(c["words"]) for c in d.get("lcd", [])]
     if isinstance(dots, str) or not frames:
         row("XYDOTS", name, False, dots if isinstance(dots, str) else "no LCD capture")
@@ -161,9 +166,10 @@ def xy_rows(name, d):
 
 
 def ui_rows(name, d):
-    """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file pixel for pixel; diff=<k>/76800
-    and the first differing pixel (x, y, rtl, expected); the decoded frame is written as <list>_<n>.png. UISHOT <list>: the
-    words popped from the 0x63 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
+    """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file
+    pixel for pixel; diff=<k>/76800 and the first differing pixel (x, y, rtl, expected); the decoded
+    frame is written as <list>_<n>.png. UISHOT <list>: the words popped from the 0x63 shot FIFO
+    (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
     dots = xy_rows(name, d) if name == "ui_xy" else ()
     files = 0                                   # expected frame files <list>_0, _1, .. of the list

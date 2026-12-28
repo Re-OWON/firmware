@@ -1,27 +1,9 @@
-"""Executable model of the record and read-out contract (docs/47-record-contract.md).
-
-Plain Python. One call of `Model.step()` is one core clock. The rules and the data path are written from the contract, with
-sizes of their own. Three constants are imported from the design (so Amaranth has to be importable): SETTLE_CLOCKS of the
-front end, Trigger.LATENCY and Trigger.AHEAD (sections 1 and 3). A wrong value there moves model and design together; the
-benches of the front end and of the trigger check them.
-The clock counts at the ports between the recorder's parts are the design's, too: one clock of CHOOSE and one of APPLY per
-operation of the manager, `run`, `stop_req` and `restart` one clock later than the design gets them (section 4.2), and
-the settling time that begins in the clock of a change of format. The self-test does not judge these clocks, only the
-comparison of the port values (vectors.py) with the design does. The host reader's four samples per clock with zip are the
-design's rate as well.
-
-    m = Model()
-    m.set.n, m.set.pre, m.set.post = 1, 100, 100      # settings; run and stop are levels
-    m.set.run = True
-    out = m.step(elem=Element(idx, DUAL, (ch1, ch2)))  # out.arm, out.ready, out.word, ...
-
-A rule whose absence is a skipped condition has a switch in `Rules`. The defaults are the contract. Switching one off gives a
-faulty design; selftest.py uses this to show that its rows can fail. Its other faulty designs are subclasses of the parts
-below, in selftest.py.
-
-Next to each stored byte the model keeps a tag (idx, lane) that names the sample. Tags are not part of the contract.
-They let a test compare by sample index and not only by an 8-bit value.
-"""
+"""Executable model of the record and read-out contract (docs/47-record-contract.md). Plain Python;
+one call of `Model.step()` is one core clock. `fpga/verify/model/README.md`, "Use and limits of the
+model", says what it takes from the design and what it does not show. A comment that names a section
+means docs/47-record-contract.md. A rule whose absence is a skipped condition has a switch in
+`Rules`: selftest.py switches it off to show that its rows can fail. Next to each stored byte the
+model keeps a tag (idx, lane) that names the sample; tags are not part of the contract. """
 import os
 import sys
 from collections import deque, namedtuple
@@ -43,8 +25,10 @@ IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
 TRIG_LATENCY = Trigger.LATENCY  # clocks of the trigger block = elements at one element per clock
 TRIG_AHEAD = Trigger.AHEAD      # elements by which trig.idx may lead the stream
-# SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the
-# front end exports it
+# SETTLE_CLOCKS (imported above): clocks from a record start until no later element holds an old
+# value of the rows that belong to the start (sample_div, interleave, peak, acq_lp). A row of the
+# sample path (offset, thresholds, gain) must be written before the start; two bus writes are always
+# WRITE_GAP_MIN clocks apart
 FIFO_WORDS = 1024
 READY_WORDS = 1000
 XY, HOST = 0, 1                 # port numbers
@@ -97,7 +81,8 @@ class Rules:
 
 @dataclass
 class Settings:
-    """Rows written by the MCU. Copied at the start of each record, except run, stop and sel, which are levels."""
+    """Rows written by the MCU. Copied at the start of each record, except run, stop and sel, which
+    are levels."""
     n: int = 1                  # 2^n rings
     sequence: bool = False
     roll: bool = False
@@ -124,7 +109,7 @@ def ring_samples(n, fmt):
     return capacity(n, fmt) * (1 if fmt == DUAL else 2)
 
 
-# ---- rows as the MCU computes them (section 7) ---------------------------------------------------
+# ---- rows as the MCU computes them (section "Window and FIFO") -----------------------------------
 def window_words(fmt, samples, zip_m1=0):
     """FIFO words of a window of `samples` samples per channel"""
     if zip_m1:
@@ -141,7 +126,8 @@ def full_single_window(n, post, rules):
 
 
 class SlotPort:
-    """The take port (section 5) and seg_sel. `grant` is a level here: its first clock is `done`, `info` is `record`"""
+    """The section "Take port", and seg_sel. `grant` is a level here: its first clock is `done`,
+    `info` is `record`"""
 
     def __init__(self):
         self.want, self.kind, self.sel = False, NEXT, 0
@@ -161,7 +147,8 @@ class Store:
             self.tag[at + lane] = (elem.idx, lane)
 
     def read(self, rules, info, sample, channel):
-        """(signed value, tag) of one sample; `sample` counts samples per channel from ring position 0"""
+        """(signed value, tag) of one sample; `sample` counts samples per channel from ring position
+        0"""
         ring_bytes = STORE_BYTES >> info.n
         if rules.ring_wrap:
             sample %= ring_samples(info.n, info.fmt)
@@ -177,7 +164,7 @@ class Store:
 
 
 class Recorder:
-    """Writer (section 3), slot manager (section 4) and segment time (section 6)"""
+    """The sections "Record" (the writer), "Slot manager" and "Segment time" of the contract"""
 
     def __init__(self, rules, store, ports):
         self.rules, self.store, self.ports = rules, store, ports
@@ -196,7 +183,7 @@ class Recorder:
         self.fmt = None
         self.trig_got = self.trig_written = False
         self.trig_idx = self.trig_lane = 0
-        # index of the last element of the record, trig_idx + post (docs/47 section 3). The design
+        # index of the last element of the record, trig_idx + post (section "Record"). The design
         # has no such number: it counts the elements that are missing (`missing` of
         # record_writer.py) and ends the record when none is left. The model keeps the index and
         # compares it with last_idx; both reach the same element, only the ports are compared
@@ -276,8 +263,9 @@ class Recorder:
 
     # ---- one clock -------------------------------------------------------------------------------
     def step(self, s, elem, event, arm_cmd):
-        """All parts see the registers of the others as they are at the begin of the clock. So the manager comes before the
-        writer, and a START takes effect after the writer has passed over this clock's element."""
+        """All parts see the registers of the others as they are at the begin of the clock. So the
+        manager comes before the writer, and a START takes effect after the writer has passed over
+        this clock's element."""
         restart, drop = self._commands(s, arm_cmd)
         if self.vectors:
             self.vectors.clock(self, s, elem, event, restart, drop)
@@ -298,10 +286,11 @@ class Recorder:
         return self.time[sel] if sel < self.count else 0
 
     def _stopped(self, s):
-        """next value of `stopped`. A roll record never finishes, so it does not hold the bit back"""
+        """next value of `stopped`. A roll record never finishes, so it does not hold the bit
+        back"""
         return (self.hold or s.stop) and not self._will_finish()
 
-    # ---- commands (section 4, table) -------------------------------------------------------------
+    # ---- commands (section "Slot manager", the table) --------------------------------------------
     def _commands(self, s, arm_cmd):
         """what a command does to the manager; returns (restart, drop)"""
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
@@ -319,7 +308,7 @@ class Recorder:
             self.sequence_running, self.hold = False, True
         return restart, drop
 
-    # ---- writer (section 3) ----------------------------------------------------------------------
+    # ---- writer (section "Record") ---------------------------------------------------------------
     def _clean(self, elem):
         """is this element free of the old settings?"""
         if self.settle:
@@ -334,7 +323,7 @@ class Recorder:
         self.settle, self.drop_elems = (SETTLE_CLOCKS, 1) if self.rules.drop_after_restart else (0, 0)
 
     def _stop(self):
-        """stop rule (section 4) for a record that has not ended"""
+        """the stop rule (section "Slot manager") for a record that has not ended"""
         if self.rec.sequence:
             self.state = "IDLE"
         # deep: ends at once with what was written
@@ -406,7 +395,7 @@ class Recorder:
         if self.trig_got and self._at_or_past(elem.idx, self.trig_idx):
             self.trig_written = True
 
-    # ---- slot manager (section 4) ----------------------------------------------------------------
+    # ---- slot manager (section "Slot manager") ---------------------------------------------------
     def _manage(self, s, drop):
         """one clock of CHOOSE or APPLY. True = `start`"""
         self.record_done, self.done = False, [False, False]
@@ -551,7 +540,7 @@ class Recorder:
 
 
 class HostReader:
-    """Host read-out (section 7): window, zip, FIFO"""
+    """The section "Host read-out": window, zip, FIFO"""
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
@@ -566,7 +555,8 @@ class HostReader:
         self.ready, self.group = False, None
 
     def step(self, s, take, release, rewindow, arm_cmd, run_hold, pop):
-        """`port` still has last clock's grant; what is assigned to `port` here is seen by the manager next clock"""
+        """`port` still has last clock's grant; what is assigned to `port` here is seen by the
+        manager next clock"""
         word = self.fifo.popleft() if pop and self.fifo else None
         ends = arm_cmd and self.rules.release_at_arm or run_hold and self.rules.release_at_run_hold
         if release and self.state == "WAIT" and not self.rules.release_before_grant:
@@ -643,12 +633,13 @@ class HostReader:
 
 
 class XyReader:
-    """XY's side of the take port (section 5): one record per frame, read from its oldest element.
-    All XY rows (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only (section 11)."""
+    """The section "XY reader": one record per frame, read from its oldest element. All XY rows
+    (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only."""
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
-        # REST, ASK, WAIT, READ as docs/47 section 11; READ = CLEAR and DRAW of xy.py (`want` high)
+        # REST, WAIT and READ as in the section "XY reader". ASK = the one clock with `want` low
+        # before WAIT. READ = CLEAR and DRAW of fpga/hds307s/xy.py (`want` high)
         self.state = "REST"
         self.on, self.roll, self.ch_enable = False, False, 0b11     # the copied rows
         self.info, self.at = None, 0
@@ -660,7 +651,8 @@ class XyReader:
         self.front, self.complete, self.visible = 0, False, False
 
     def _copy(self, s):
-        """a frame toggle in REST or WAIT: the settings, and a complete picture comes on the screen"""
+        """a frame toggle in REST or WAIT: the settings, and a complete picture comes on the
+        screen"""
         self.on, self.roll, self.ch_enable = s.xy_on, s.roll, s.ch_enable
         self.visible = bool(s.xy_on and (self.visible or self.complete))
         self.front, self.complete = self.front ^ self.complete, False
@@ -704,7 +696,8 @@ class Model:
     """Recorder, store, host read-out and XY together"""
 
     def __init__(self, rules=None, vectors=None, recorder=Recorder, host_reader=HostReader, xy_reader=XyReader):
-        """vectors: see Recorder.vectors. The classes of the parts: the self-test gives faulty ones"""
+        """vectors: see Recorder.vectors. The classes of the parts: the self-test gives faulty
+        ones"""
         self.rules = rules or Rules()
         self.set = Settings()
         self.store = Store()
@@ -716,8 +709,9 @@ class Model:
 
     def step(self, elem=None, event=None, arm=False, take=False, release=False, rewindow=False, pop=False,
              toggle=False, run_hold=False):
-        """One clock. elem: Element or None. event: Event or None, at most one per rise of `Out.arm`. The other inputs
-        are one-clock commands. `set.run` and `set.stop` are levels; the run/hold command is separate from them."""
+        """One clock. elem: Element or None. event: Event or None, at most one per rise of
+        `Out.arm`. The other inputs are one-clock commands. `set.run` and `set.stop` are levels; the
+        run/hold command is separate from them."""
         s = self.set
         lines = [(p.want, p.kind, p.sel) for p in self.ports]
         word = self.host.step(s, take, release, rewindow, arm, run_hold, pop)

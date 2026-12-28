@@ -5,14 +5,15 @@
 #   table  segment_table.v alone, the same way
 #   race   tb_slot_manager.v: both blocks with a small writer in front, the orders of take, finish and restart that the vectors
 #          hardly reach, expected from the rules of docs/47
-# Damages, quick synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the
-# last line is `VERDICT slot_manager PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and
-# toolchain/:
+# Damages, quick synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run:
+# checks.tsv. Exit 0 only when the last line is `VERDICT slot_manager PASS ...` (format:
+# fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/slot_manager/verify.sh
 set -e
 B=slot_manager; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
-# one set for all runs: it does not depend on the design. The vectors lie in the first folder, the bench of each block in its own
+# one set for all runs: it does not depend on the design. The vectors lie in the first folder, the
+# bench of each block in its own
 VEC=$(mktemp -d "$O/vectors.XXXXXX"); VECT=$(mktemp -d "$O/vectors_table.XXXXXX")
 $PY fpga/verify/model/replay.py slot_manager "$VEC" segment_table "$VECT" > $O/vectors.log; tail -3 $O/vectors.log
 dut() {   # VARIANT TREE DIR

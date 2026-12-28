@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# XY plane writer with the sample store: take port and settings copy against the XY reader of the record model, each plane
-# against the dot formula (docs/47 section 11; bench data: ../model/readers.py). Damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
-# `VERDICT xy PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# XY plane writer with the sample store: take port and settings copy against the XY reader of the
+# record model, each plane
+# against the dot formula (docs/47 section 11; bench data: ../model/readers.py). Damages, quick
+# synthesis. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0
+# only when the last line is `VERDICT xy PASS ...` (format: fpga/verify/README.md). Run from the
+# directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/xy/verify.sh
 set -e
 B=xy; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full

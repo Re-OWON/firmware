@@ -63,7 +63,7 @@ entries name the tool that is missing here.
 | `port_rules/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof: no error on the model's port values, one broken line per rule is found | `verify.sh` | long run |
 | `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
-| `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | long run |
+| `stats/` | streaming stats (frequency counters of both channels; the extremes only through the frequency they produce) | `verify.sh` | long run |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | long run |
 | `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | long run |
@@ -90,7 +90,22 @@ entries name the tool that is missing here.
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
 | `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
-| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), four negative tests (`emit_damages.tsv`: unwired port, unread setting, unnamed Signal, unnamed memory port); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
+| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), eight negative tests (`emit_damages.tsv`: unwired input, unread setting, unnamed Signal, unnamed memory port, and four of the chip level: a clock domain the chip does not define, a board input without connection, a misspelt clock net, an output pin without a driver); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
+
+## Environment of verify.sh
+
+Read by `lib.sh` and the scripts it sources:
+
+- `AMARANTH_PY`: the Python with Amaranth (default `python3`). `TB_TIMEOUT`: seconds per simulation.
+- `GF_PREFLIGHT`: set by the compile-only preflight of the build tools: vvp and yosys are stubs
+  there, only the emits and the compiles count. `GF_IVL` names the iverilog directory there (both
+  in `docs/GLOSSARY.md`).
+- `VVP_SLOTS`: a directory; at most `VVP_SLOT_N` (default 12) simulations hold a slot at the same
+  time, over all scripts that use the same directory; `VVP_SLOT_POLL` is the seconds between looks
+  for a free slot. The wait for a slot is not part of `TB_TIMEOUT`; unset = no limit.
+- `VVP_TIME`: when set, the CPU time and the peak memory of every simulation go to `<log>.time`,
+  one `INFO cpu` line per block; needs GNU time in `TIME`.
+- `DMG_JOBS`, `DMG_ONLY`: see the comment above `damages` in `damage.sh`.
 
 ## Damages (`<blk>/damages.tsv`)
 
@@ -99,10 +114,16 @@ One line per damage, five TAB-separated fields; the comment line above it says w
     file  old  new  variant  expected row
 
 - `file` ending in `.py`: a source file in `fpga/hds307s/`. `old` must occur in it exactly once; a changed copy of the
-  package is emitted. Any other name is a generated file of the run (`<blk>.v`, an include file); `old` may be a regular
-  expression there (`re:...`). Prefer the source: names in the generated Verilog can change with the design.
+  package is emitted. Any other name is a generated file of the run (`<blk>.v`, an include file), changed after the
+  emit: every occurrence of `old` is replaced (at least one), and `old` may be a regular expression there, written
+  `re:<pattern>` (Python syntax, `^` and `$` match at line ends, `new` may use `\g<1>`; `@NAME@` in the pattern is the
+  value of `` `define NAME `` in the variant's `fields.vh`). Prefer the source: names in the generated Verilog can
+  change with the design.
+- `old`, `new`: exact text; `\n`, `\t` and `\\` stand for newline, TAB and backslash.
 - `variant`: the build and testbench configuration to run, listed in the header of the block's `verify.sh`.
-- `expected row`: the start of the text after `BAD ` in the testbench line that must appear.
+- `expected row`: the start of the text after `BAD ` in the testbench line that must appear, ending at a word end.
+
+Lines starting with `#` are comments; the comment line directly above a damage is its label. Empty lines are ignored.
 
 The run prints `damage <n> (<label>): caught by 'BAD <row>'` or `not caught: <reason>`; the reasons are: the undamaged run
 of the variant fails, `anchor missing` (text not found, or nothing changed), emit failed, void run (compile error,

@@ -1,6 +1,7 @@
-"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no
-take, a directory without a pickle, the top_sha of the VERDICT line, and the register literals of truth.py and its
-truth_*.py modules against REG_ROWS. The helpers of truth_selftest.py are passed in (that module may run as __main__)."""
+"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose
+replay gave no take, a directory without a pickle, the top_sha of the VERDICT line, and the register
+literals of truth.py and its truth_*.py modules against REG_ROWS. The helpers of truth_selftest.py
+are passed in (that module may run as __main__)."""
 import ast
 import contextlib
 import glob
@@ -14,8 +15,9 @@ from truth_text import list_regs
 
 
 def none_take_cases(lst, write_pkl, new_dir, table):
-    """every checked-in list as a pickle whose takes are all None (the replay saw no READY): judge() prints a TAKES FAIL row
-    and its VERDICT FAIL line, and no row raises (a raise = no VERDICT line, the rows after it lost)"""
+    """every checked-in list as a pickle whose takes are all None (the replay saw no READY): judge()
+    prints a TAKES FAIL row and its VERDICT FAIL line, and no row raises (a raise = no VERDICT line,
+    the rows after it lost)"""
     names = sorted(f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.abspath(truth.__file__)), "v3"))
                    if f.endswith(".lst"))
     bad = []
@@ -53,9 +55,9 @@ def empty_dir_case(new_dir, table):
 
 
 def literal_cases(table):
-    """REG_ROWS names every register literal of truth.py and its modules (every truth*.py but the self-test's
-    own): an index of the row dicts r / w / rows / now / applied, an argument of .get() and the right side of
-    `r == ...` (the gen_list loop), as the module comment promises"""
+    """REG_ROWS names every register literal of truth.py and its modules (every truth*.py but the
+    self-test's own): an index of the row dicts r / w / rows / now / applied, an argument of .get()
+    and the right side of `r == ...` (the gen_list loop), as the module comment promises"""
     here = os.path.dirname(os.path.abspath(truth.__file__))
     files = sorted(set(map(os.path.basename, glob.glob(os.path.join(here, "truth*.py"))))
                    - {"truth_selftest.py", "truth_ramp.py", "truth_deep_cases.py", "truth_guard_cases.py"})
@@ -82,7 +84,8 @@ def literal_cases(table):
 
 
 def regmap_cases(table):
-    """REG_ROWS literals against regmap_v3: the checked-in table matches; one renamed row is reported"""
+    """REG_ROWS literals against regmap_v3: the checked-in table matches; one renamed row is
+    reported"""
     ok = truth.regmap_check() == []
     table.append(("REGMAP", "good checked-in table", ok))
     bad = truth.regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
@@ -91,9 +94,10 @@ def regmap_cases(table):
 
 
 def hand_code_cases(lst, table):
-    """fe_code and take_rows against numbers worked out by hand from the rows of deep32.lst (gain a 0x3C3 = 963 / 1024, b 0x3BB =
-    955 / 1024, over threshold 127, under threshold -127, clamp values +127 / -127, offset 0, rounded to the nearest, floor on
-    a negative sum): ramp_take builds its takes from the same functions, so only fixed numbers can tell their fault"""
+    """fe_code and take_rows against numbers worked out by hand from the rows of deep32.lst (gain a
+    0x3C3 = 963 / 1024, b 0x3BB = 955 / 1024, over threshold 127, under threshold -127, clamp values
+    +127 / -127, offset 0, rounded to the nearest, floor on a negative sum): ramp_take builds its
+    takes from the same functions, so only fixed numbers can tell their fault"""
     text = lst("deep32")
     w = list_regs(text)
     by_hand = {"a": {-128: -119, -1: -1, 0: 0, 100: 94, 127: 119}, "b": {-128: -118, -1: -1, 0: 0, 100: 93, 127: 118}}

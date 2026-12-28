@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Test of the compile guards that depend on the text of the iverilog messages (they stop working without notice when the
-# compiler is replaced by another version or build). Run from the directory that holds fpga/ and toolchain/:
-#   bash fpga/verify/ivl_selftest.sh
-# 1. ivl() of fpga/verify/ivl.sh must fail with "BAD port width" for a testbench that wires a 4-bit value to an 8-bit port;
-# 2. the compile of a testbench with an undefined macro must print a line matching 'macro .* undefined', and ivl() must keep it on stderr.
-# Last line: `IVL-SELFTEST ok <iverilog -V first line>` (exit 0) or `IVL-SELFTEST FAIL: <what>` (exit 1).
+# Test of the compile guards that depend on the text of the iverilog messages (they stop working
+# without notice when the compiler is replaced by another version or build):
+#   bash fpga/verify/ivl_selftest.sh        (from the directory that holds fpga/ and toolchain/)
+# 1. ivl() of fpga/verify/ivl.sh must fail with "BAD port width" for a bench with a 4-bit value
+#    on an 8-bit port; 2. the compile of a bench with an undefined macro must print a line
+#    matching 'macro .* undefined', and ivl() must keep it on stderr.
+# Last line: `IVL-SELFTEST ok <iverilog -V first line>` (exit 0) or `IVL-SELFTEST FAIL: <what>`
+# (exit 1).
 D=$(mktemp -d) || exit 1
 . fpga/verify/ivl.sh
 cat > "$D/dut.v" <<'V'

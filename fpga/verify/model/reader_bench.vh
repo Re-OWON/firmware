@@ -1,9 +1,10 @@
-// Common part of the benches of a record reader (tb_prefetch.v, tb_readout.v, tb_xy.v), included in the module: clock, the
-// real `store` filled through its write port, checks, and the reading of bench.txt (model/readers.py: the files image.hex
-// and bench.txt of the directory DIR, +dir=DIR). The bench drives at 1 ns after the rising edge (`tick`) and looks at the rules of every clock at
-// the falling edge. The other reader of the store asks at random, so `ready` alone never means this reader's word, and
-// `rdata` holds foreign words. The write port is busy during the rows as well: at random it writes words of the image again,
-// so a read that a write disturbs shows. The contents stay the same: how old the data of a read is does not show here.
+// Common part of the benches of a record reader (tb_prefetch.v, tb_readout.v, tb_xy.v), included in
+// the module: clock, the real `store` filled through its write port, checks, and the reading of
+// bench.txt (+dir=DIR, the directory that model/readers.py has written). The bench drives at 1 ns
+// after the rising edge (`tick`) and looks at the rules of every clock at the falling edge. The
+// other reader of the store asks at random, so `ready` alone never means this reader's word, and
+// `rdata` holds foreign words. During the rows the write port writes words of the image again at
+// random: a read that a write disturbs shows, the age of the data of a read does not.
 // HOST_READER is defined: the block under test has the store port of the host, else that of XY.
   reg clk = 0, rst = 0;
   always #4 clk = ~clk;
@@ -23,7 +24,8 @@
   reg [8*32-1:0] row = "power_up", shown_row = 0; reg [8*24-1:0] shown_what = 0;
   reg [8*8-1:0] op; reg [8*256-1:0] dir;
   reg [31:0] image [0:16383];
-  reg writes = 0; reg [15:0] target;            // writes = 1: the image is in the store, `tick` writes parts of it again
+  // writes = 1: the image is in the store, `tick` writes parts of it again
+  reg writes = 0; reg [15:0] target;
 
   // one failure: every one counts, a repetition of the last one in the same row is not printed
   task fail(input [8*24-1:0] what, input [63:0] value, input [63:0] expected);
@@ -79,7 +81,8 @@
     end
   endtask
 
-  // `got` = the values that the last $fscanf has read. A step that is not complete is a fault of bench.txt, not of the block
+  // `got` = the values that the last $fscanf has read. A step that is not complete is a fault of
+  // bench.txt, not of the block
   task expect_fields(input integer count);
     if (got != count) begin
       bad = bad + 1; $display("BAD bench.txt: row %0s, step %0s: %0d values, expected %0d", row, op, got, count);

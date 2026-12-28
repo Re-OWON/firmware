@@ -1,12 +1,14 @@
-// Front end + trigger tb (docs/47 section 1; run by trig_align/verify.sh): the emitted front end and trigger
-// connected by raw (emit_tb.py). At every trigger event d = trig.idx - (idx of the newest rec element), taken as a signed
-// 17-bit number, lies in [-LATENCY, TRIG_AHEAD]. For a step on the input that crosses the level, the crossing beat is k
-// beats before the last beat of its element (D beats long), the element leaves k + 1 + REC_D clocks after the beat and the
-// event LATENCY clocks after it, so d = +1 if LATENCY < k + 1 + REC_D, else d = -floor((LATENCY - 1 - REC_D - k) / D).
-// Independent of idx: the pads are flat low, then one step to a value above the level that stays; trig.idx must be the idx
-// of the first rec element that holds the new value (PEAK: as the maximum of the source channel). SINGLE: trig.lane
-// must be the first lane of that element that holds it. One line per failed check ("BAD <row> ..."), `RESULT ok bad` at
-// the end. LATENCY, REC_D and TRIG_AHEAD come from trig_align_n.vh.
+// Front end + trigger tb (docs/47 section 1; run by trig_align/verify.sh): the emitted front end
+// and trigger connected by raw (emit_tb.py). At every trigger event d = trig.idx - (idx of the
+// newest rec element), taken as a signed 17-bit number, lies in [-LATENCY, TRIG_AHEAD]. For a step
+// on the input that crosses the level, the crossing beat is k beats before the last beat of its
+// element (D beats long), the element leaves k + 1 + REC_D clocks after the beat and the event
+// LATENCY clocks after it, so d = +1 if LATENCY < k + 1 + REC_D, else d = -floor((LATENCY - 1 -
+// REC_D - k) / D). Independent of idx: the pads are flat low, then one step to a value above the
+// level that stays; trig.idx must be the idx of the first rec element that holds the new value
+// (PEAK: as the maximum of the source channel). SINGLE: trig.lane must be the first lane of that
+// element that holds it. One line per failed check ("BAD <row> ..."), `RESULT ok bad` at the end.
+// LATENCY, REC_D and TRIG_AHEAD come from trig_align_n.vh.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "tfields.vh"
@@ -19,7 +21,8 @@ module tb_trig_align;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`TSETTINGS_W-1:0] tset = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [7:0] tb_time = 0;
   reg [`TSETTINGS_W-1:0] tset_before = 0;
-  wire restart = tset !== tset_before;   // the first clock of new trigger settings, as the facade gives it
+  // the first clock of new trigger settings, as the facade gives it
+  wire restart = tset !== tset_before;
   wire rec_valid, ev, ev_lane_w, ev_forced_w; wire [50:0] rec_elem; wire [35:0] raw_beat; wire [16:0] tidx;
   trig_align dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings), .tset(tset), .restart(restart),
                  .cmd(cmd), .timebase(tb_time), .trig__arm(arm), .trig__event(ev), .trig__idx(tidx), .trig__lane(ev_lane_w),
@@ -29,8 +32,10 @@ module tb_trig_align;
 
   integer ok = 0, bad = 0, cyc = 0;
   // configuration of the running series (the monitor reads it)
-  integer Dcur = 1, il_cur = 0, pk_cur = 0, sel = 0;   // sel: source lane 0 / 1 of raw, 2 = either (SINGLE at 250 MSa/s)
-  reg [7:0] b_rest = `LOW;   // pad b before the step; HIGH in packed SINGLE: a trigger that looks at group b fires at once
+  // sel: source lane 0 / 1 of raw, 2 = either (SINGLE at 250 MSa/s)
+  integer Dcur = 1, il_cur = 0, pk_cur = 0, sel = 0;
+  // pad b before the step; HIGH in packed SINGLE: a trigger that looks at group b fires at once
+  reg [7:0] b_rest = `LOW;
   // monitor state
   reg fe_watch = 0, fe_found = 0, prev_hit = 0;
   reg [16:0] newest = 0, fe_idx = 0, ev_idx = 0, cb_idx = 0; integer fe_clk = 0, cb_clk = 0, ev_clk = 0, ev_d = 0, cb_lane = 0, fe_lane = 0;
@@ -48,12 +53,14 @@ module tb_trig_align;
   integer dd;
   always @(negedge clk) begin
     cyc = cyc + 1;
-    if (raw_hit && !prev_hit) begin   // crossing beat: first raw beat whose source lane holds the new value
+    // crossing beat: first raw beat whose source lane holds the new value
+    if (raw_hit && !prev_hit) begin
       cbn = cbn + 1; cbi[cbn & 31] = raw_beat[16:0];
       if (cbn == 1) begin cb_clk = cyc; cb_idx = raw_beat[16:0]; cb_lane = (r0 == `HIGH) ? 0 : 1; end
     end
     prev_hit = raw_hit;
-    if (rec_valid) begin   // the newest rec element is updated before the event of the same clock is judged
+    // the newest rec element is updated before the event of the same clock is judged
+    if (rec_valid) begin
       newest = rec_elem[16:0];
       if (fe_watch && !fe_found && rec_hit) begin fe_found = 1; fe_idx = rec_elem[16:0]; fe_clk = cyc; fe_lane = (e0 == `HIGH) ? 0 : 1; end
     end
@@ -75,7 +82,9 @@ module tb_trig_align;
   endtask
 
   // ---- settings -------------------------------------------------------------------------------------------------
-  task arith;   // identity path: offset 0, gain 1.0, no clamp (the front end bench's set_arith(0, 0, 0xff, 0xff, 0x100, 0x100, 1024, 1024, 0, 0, 0))
+  // identity path: offset 0, gain 1.0, no clamp (the front end bench's set_arith(0, 0, 0xff, 0xff,
+  // 0x100, 0x100, 1024, 1024, 0, 0, 0))
+  task arith;
     begin
       `F_ADC_OFS_A = 0; `F_ADC_OFS_B = 0; `F_OVER_THR_A = 127; `F_OVER_THR_B = 127; `F_UNDER_THR_A = 10'h380; `F_UNDER_THR_B = 10'h380;
       `F_CLAMP_VALS_A = 16'h7f80; `F_CLAMP_VALS_B = 16'h7f80; `F_GAIN_A = 1024; `F_GAIN_B = 1024;
@@ -85,7 +94,8 @@ module tb_trig_align;
   task set_mode(input integer div, input integer il, input integer pk, input integer src);
     begin
       tick; `F_SAMPLE_DIV = div; `F_INTERLEAVE = il; `F_PEAK = pk;
-      il_cur = il; pk_cur = pk; sel = !il ? src : div != 0 ? 0 : 2;   // packed SINGLE records group a only
+      // packed SINGLE records group a only
+      il_cur = il; pk_cur = pk; sel = !il ? src : div != 0 ? 0 : 2;
       Dcur = (il && !pk && div != 0) ? 2 * (div + 1) : div + 1;
       `TF_TRIG_SOURCE = src; `TF_TRIG_SLOPE = 0; `TF_TRIG_SWEEP = 1; `TF_TRIG_LEVEL_MODE = 0;
       `TF_TRIG_HI_CH1 = 0; `TF_TRIG_LO_CH1 = -20; `TF_TRIG_HI_CH2 = 0; `TF_TRIG_LO_CH2 = -20;
@@ -169,7 +179,8 @@ module tb_trig_align;
       for (c = 0; c < NB; c = c + 1) begin
         arm = 0; adc_a = `LOW; tick; arm = 1; tick; adc_a = `HIGH; repeat (5) tick; adc_a = `LOW; repeat (5) tick;
       end
-      // an event comes in the arm period after its crossing: the last crossing needs one more rise of arm
+      // an event comes in the arm period after its crossing: the last crossing needs one more rise
+      // of arm
       arm = 0; tick; arm = 1; repeat (40) tick;
       ck(evn == NB && cbn == NB, "burst");
       ck(rng_bad == 0, "range");
@@ -189,9 +200,11 @@ module tb_trig_align;
   initial begin
     repeat (4) tick;
     arith;
-    // DUAL and PEAK: CH1 and CH2 as the source, element lengths 1 .. 4 (every k) and a long one (k from 0 to 35 in steps of 5)
+    // DUAL and PEAK: CH1 and CH2 as the source, element lengths 1 .. 4 (every k) and a long one (k
+    // from 0 to 35 in steps of 5)
     dual_group(0, 0); dual_group(0, 1); dual_group(1, 0); dual_group(1, 1);
-    // SINGLE: one element per clock (step on both pads: lane 0; on pad b only: lane 1), packed elements of 4, 6 and 40 clocks
+    // SINGLE: one element per clock (step on both pads: lane 0; on pad b only: lane 1), packed
+    // elements of 4, 6 and 40 clocks
     series(0, 1, 0, 0, 3, 1, 1, 1);
     series(0, 1, 0, 0, 2, 1, 1, 1);
     series(1, 1, 0, 0, 3, 4, 1, 1);

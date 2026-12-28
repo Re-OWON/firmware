@@ -1,6 +1,7 @@
-"""list text and take helpers of truth.py: the register writes and `# seg` headers of a list, the ramp span, the
-MERGE pair phase and the lane unit, none of which judges a row by itself; scale_verdict (SCALE) and takes_differ (TRIG)
-are the two verdict helpers split out of truth.py (file size gate)."""
+"""list text and take helpers of truth.py: the register writes and `# seg` headers of a list, the
+ramp span, the MERGE pair phase and the lane unit, none of which judges a row by itself;
+scale_verdict (SCALE) and takes_differ (TRIG) are the two verdict helpers split out of truth.py
+(file size gate)."""
 from fractions import Fraction
 import statistics
 
@@ -10,8 +11,9 @@ def span(v):
 
 
 def merge_phase(v):
-    """MERGE pair phase of one SINGLE lane (MERGE, truth.py merge_judge): 0 = sample 0 is pair sample a, 1 = it is pair sample b.
-    The non-wrapping sample pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
+    """MERGE pair phase of one SINGLE lane (MERGE, truth.py merge_judge): 0 = sample 0 is pair
+    sample a, 1 = it is pair sample b. The non-wrapping sample pairs read b - a = +bofs x gain at
+    phase 0 and a(next) - b = -bofs x gain at phase 1."""
     half = span(v) / 2
     d = [y - x for x, y in zip(v[0::2], v[1::2]) if abs(y - x) <= half]
     return 0 if not d or statistics.median(d) > 0 else 1
@@ -60,7 +62,8 @@ def seg_reads(d):
 
 
 def seg_wrap_pos(v, peak=False):
-    """trigger sample of a PASS take lane (window index): the sample after the single drop below -half span (TRIGPOS)"""
+    """trigger sample of a PASS take lane (window index): the sample after the single drop below
+    -half span (TRIGPOS)"""
     w = [i for i in range(len(v) - 1) if v[i + 1] - v[i] < -span(v) / 2]
     if peak and len(w) == 2 and w[1] - w[0] <= 2:
         w = w[:1]
@@ -79,11 +82,11 @@ def rewindow_offset(text):
 
 
 def scale_verdict(name, d, ref, mean_step, take_phases):
-    """SCALE of one list (ok, detail): the mean step per sample of both lanes of take 0 / the `ref` steps (boot,
-    same time base) within 3 % (wrap steps excluded, so the lane gain cancels; a PEAK pair =
-    one interval's max and min); list `zip` (another time base, 10000 clocks a sample: steps of 46 codes, the
-    clamp and the wrap bias the mean step by +6 %): every take fits the ramp model of its own list rows
-    (take_phases: exact, a take at another rate fits no phase)"""
+    """SCALE of one list (ok, detail): the mean step per sample of both lanes of take 0 / the `ref`
+    steps (boot, same time base) within 3 % (wrap steps excluded, so the lane gain cancels; a PEAK
+    pair = one interval's max and min); list `zip` (another time base, 10000 clocks a sample: steps
+    of 46 codes, the clamp and the wrap bias the mean step by +6 %): every take fits the ramp model
+    of its own list rows (take_phases: exact, a take at another rate fits no phase)"""
     if name == "zip":
         fits = [take_phases(d, k) for k in range(len(d["takes"]))]
         det = "; ".join(f[0] or f[1] for f in fits)

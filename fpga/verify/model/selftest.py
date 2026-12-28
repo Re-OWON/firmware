@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
-"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md; the rows are listed in `fpga/verify/model/README.md`, "Rows to have in the self-test".
+"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md. The rows, their
+faults and when a run is bad: `fpga/verify/model/README.md`, "Rows to have in the self-test".
 
-    python3 selftest.py            all rows
-    python3 selftest.py -v         also show the check that finds each fault
-    python3 selftest.py --vectors DIR [ROW ...]    write the port values of each clock to DIR/<row>.<n>.vec (vectors.py),
-                                   one file per Bench of the row; without ROW all rows and the runs in PORT_RUNS
+    python3 selftest.py [-v]                       all rows; -v: also the check that finds a fault
+    python3 selftest.py --vectors DIR [ROW ...]    the port values of each clock to DIR (vectors.py)
 
-Each row runs once with the contract's rules and must pass. Then it runs again with each of its faults, a rule switched off
-or a faulty part (FAULTY_PARTS), and must fail with the check that ROWS names; another check or any other exception is a bad
-row, too. The runs in PORT_RUNS must pass; the random ones must reach every case in REACH. Last line:
-RESULT model ok=<n> bad=<n>. The exit code is 0 only if bad = 0, the number of runs is as expected, and every fault belongs
-to a row.
-"""
+Last line: RESULT model ok=<n> bad=<n>. The exit code is 0 only if bad = 0, the number of runs is as
+expected, and every fault belongs to a row. """
 import os
 import random
 import sys
@@ -55,9 +50,10 @@ def signed(value):
 
 
 class Bench:
-    """A model with an element stream and a trigger. `behind`: distance from the newest delivered element back to the
-    trigger element (-1 = the element that is still being formed). The event comes `wait` clocks after the rise of arm.
-    In every row the trigger index of each finished record must be the one that the bench has sent, so rows may use it."""
+    """A model with an element stream and a trigger. `behind`: distance from the newest delivered
+    element back to the trigger element (-1 = the element that is still being formed). The event
+    comes `wait` clocks after the rise of arm. In every row the trigger index of each finished
+    record must be the one that the bench has sent, so rows may use it."""
 
     def __init__(self, design, fmt=DUAL, period=1, idx=1000, behind=2, wait=3, lane=0, fire=True, **settings):
         self.m = Model(design.rules, vector_file and vector_file(), design.recorder, design.host_reader, design.xy_reader)
@@ -414,7 +410,8 @@ def row_xy_waits_in_roll(design):
 
 
 def row_xy_on_in_read(design):
-    """`xy_on` = 0 written in the middle of a record: read to its end, then XY rests at the next frame toggle for good"""
+    """`xy_on` = 0 written in the middle of a record: read to its end, then XY rests at the next
+    frame toggle for good"""
     b, rec = cut_record(design)
     b.step(toggle=True)
     b.until(lambda: b.xy.state == "READ", 20, "XY reads")
@@ -448,7 +445,8 @@ def row_xy_on_waiting(design):
 
 
 def row_xy_draws_at_grant(design):
-    """a record that finishes in the middle of a frame is cleared and drawn at once, without a frame toggle"""
+    """a record that finishes in the middle of a frame is cleared and drawn at once, without a frame
+    toggle"""
     b = Bench(design, pre=10, post=10, run=True, xy_on=True, fire=False)
     b.step(toggle=True)
     b.run(200)
@@ -459,7 +457,8 @@ def row_xy_draws_at_grant(design):
 
 
 def row_xy_empty_plane(design):
-    """SINGLE, PEAK, DUAL with a channel off: the plane is cleared, no dot, the ring is released; DUAL, both on: dots"""
+    """SINGLE, PEAK, DUAL with a channel off: the plane is cleared, no dot, the ring is released;
+    DUAL, both on: dots"""
     for fmt, enable in ((SINGLE, 3), (PEAK, 3), (DUAL, 1), (DUAL, 2), (DUAL, 0), (DUAL, 3)):
         b = Bench(design, fmt=fmt, period=8, pre=20, post=30, run=True, xy_on=True, ch_enable=enable)
         rec = b.finished(1)
@@ -524,7 +523,8 @@ def row_release_before_grant(design):
 
 
 def one_read(design, **settings):
-    """one record finished and read by the host, which has released it; the next record waits for its trigger"""
+    """one record finished and read by the host, which has released it; the next record waits for
+    its trigger"""
     b = Bench(design, **{"pre": 10, "post": 10, "run": True, **settings})
     b.finished(1)
     b.fire = False
@@ -568,8 +568,9 @@ def row_fresh_after_overwrite(design):
 
 
 def row_fresh_other_ring_owned(design):
-    """XY reads the first record for a long time, the host has asked for nothing yet. The third record has to overwrite the
-    second, the newest one. Then no record is new: the host must not get the older ring that XY owns"""
+    """XY reads the first record for a long time, the host has asked for nothing yet. The third
+    record has to overwrite the second, the newest one. Then no record is new: the host must not get
+    the older ring that XY owns"""
     b = Bench(design, pre=3000, post=10, run=True, xy_on=True)
     b.step(toggle=True)
     b.until(lambda: b.out.arm, 4000, "first record armed")
@@ -647,9 +648,9 @@ def row_next_held_sequence(design):
 
 
 def row_sequence_live_ring(design):
-    """each reader takes a ring of a running sequence as LIVE. A change of the format ends that record, and the sequence
-    waits for the ring. If the record finishes, the next ring begins although the reader keeps this one. The lines are
-    driven by hand"""
+    """each reader takes a ring of a running sequence as LIVE. A change of the format ends that
+    record, and the sequence waits for the ring. If the record finishes, the next ring begins
+    although the reader keeps this one. The lines are driven by hand"""
     for reader in (XY, HOST):
         b = Bench(design, n=2, sequence=True, pre=10, post=10, run=True)
         port = b.m.ports[reader]
@@ -672,9 +673,9 @@ def row_sequence_live_ring(design):
 
 
 def row_live_check(design):
-    """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven by hand.
-    Without the rule CHOOSE takes the request of the clock before, in the clock in which `want` is low, or it takes the request in its
-    first clock and `want` is low in APPLY"""
+    """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven
+    by hand. Without the rule CHOOSE takes the request of the clock before, in the clock in which
+    `want` is low, or it takes the request in its first clock and `want` is low in APPLY"""
     b, _ = one_read(design)
     b.run(5)
     port = b.m.ports[HOST]
@@ -704,8 +705,9 @@ def row_stop_wait(design):
 
 
 def row_stopped_after_finish(design):
-    """`stopped` = 1 is final: no record finishes after it. A stop meets ring 1 when it has ended but waits for its FINISH,
-    because the manager is busy with a grant; `lead` moves the host's request through that clock"""
+    """`stopped` = 1 is final: no record finishes after it. A stop meets ring 1 when it has ended
+    but waits for its FINISH, because the manager is busy with a grant; `lead` moves the host's
+    request through that clock"""
     for lead in range(10):
         b = Bench(design, n=2, sequence=True, pre=10, post=20, run=True)
         b.finished(1)
@@ -732,11 +734,12 @@ def row_stopped_after_finish(design):
 
 
 def row_run_off_count(design):
-    """run 1 -> 0 without a stop request, then a stop request in the next clock (the abandon form of the firmware). The run
-    falls from 4 clocks before to 4 clocks after the first clock in which ring 1 shows `ended`. The record in flight is
-    dropped, so the count is final at once: it is the same 8 clocks after the write, and at `stopped` (which a record
-    that can still finish would hold back), and 40 clocks after. The ring is counted if and only if its FINISH was
-    applied before the fall; both outcomes occur"""
+    """run 1 -> 0 without a stop request, then a stop request in the next clock (the abandon form of
+    the firmware). The run falls from 4 clocks before to 4 clocks after the first clock in which
+    ring 1 shows `ended`. The record in flight is dropped, so the count is final at once: it is the
+    same 8 clocks after the write, and at `stopped` (which a record that can still finish would hold
+    back), and 40 clocks after. The ring is counted if and only if its FINISH was applied before the
+    fall; both outcomes occur"""
     def start():
         b = Bench(design, n=2, sequence=True, pre=10, post=20, run=True)
         b.finished(1)
@@ -832,9 +835,10 @@ def row_odd_zip(design):
 
 
 def row_window_two_channels(design):
-    """DUAL and PEAK: which channel and which half of an element each byte of a FIFO word is, without zip and with a ratio
-    of 3, first after the grant, then after a rewindow to another offset and the other ratio. The expected words come from
-    the test signal and the index of the event alone"""
+    """DUAL and PEAK: which channel and which half of an element each byte of a FIFO word is,
+    without zip and with a ratio of 3, first after the grant, then after a rewindow to another
+    offset and the other ratio. The expected words come from the test signal and the index of the
+    event alone"""
     words = 12
     # lanes: samples per channel in one element
     for fmt, lanes in ((DUAL, 1), (PEAK, 2)):
@@ -950,7 +954,8 @@ def row_segment_time(design):
 
 
 def full_window(design, lane):
-    """a window over the whole ring of a SINGLE record: (index of the trigger, all samples are in order)"""
+    """a window over the whole ring of a SINGLE record: (index of the trigger, all samples are in
+    order)"""
     post, size = 8000, capacity(1, SINGLE)
     b = Bench(design, fmt=SINGLE, lane=lane, pre=size - post - 1, post=post, run=True)
     rec = b.finished(1, 40000)
@@ -970,7 +975,8 @@ def row_full_single_window(design):
 
 
 def row_full_single_window_off(design):
-    """what the switch is for: without it the window has the full length and the trigger moves by one sample"""
+    """what the switch is for: without it the window has the full length and the trigger moves by
+    one sample"""
     design = Design(Rules(short_full_window=False))
     (index0, whole0), (index1, whole1) = full_window(design, 0), full_window(design, 1)
     check(whole0 and whole1, "only samples of the record, in order")
@@ -1031,8 +1037,8 @@ LAYOUTS = (dict(n=1), dict(n=2, sequence=True), dict(n=0), dict(n=0, roll=True))
 
 
 def port_commands():
-    """each command in each clock from 12 before to 12 after a FINISH, so also in CHOOSE and in the clocks of `start` and
-    `finish`; then a new layout. The two readers wait for a record"""
+    """each command in each clock from 12 before to 12 after a FINISH, so also in CHOOSE and in the
+    clocks of `start` and `finish`; then a new layout. The two readers wait for a record"""
     for layout, following in zip(LAYOUTS, LAYOUTS[1:] + LAYOUTS[:1]):
         for command in ("arm", "run_off", "stop", "run_off_stop"):
             b = Bench(Design(), pre=8, post=12, run=True, xy_on=True, **layout)
@@ -1058,8 +1064,9 @@ def port_commands():
 
 
 def port_restart():
-    """a restart in the clock before, in, and after the clock of each `start` and `finish`, with and without readers that wait
-    for the record, in a running and in a SINGLE sweep. The sequence has two rings, so `hold` is set in this clock, too"""
+    """a restart in the clock before, in, and after the clock of each `start` and `finish`, with and
+    without readers that wait for the record, in a running and in a SINGLE sweep. The sequence has
+    two rings, so `hold` is set in this clock, too"""
     for layout in (dict(n=1), dict(n=1, sequence=True), dict(n=0), dict(n=0, roll=True)):
         for strobe in ("START",) if "roll" in layout else ("START", "FINISH"):
             for sweep in (NORMAL, SINGLE_SWEEP):
@@ -1121,8 +1128,9 @@ def reached(b, command):
 
 
 def port_random(seed, clocks=20000):
-    """commands, settings, requests and changes of the format at random clocks. A restart comes more often while a record has
-    its trigger, and in the clock of a START or FINISH: these are short. Off, stop and a silent trigger last a shorter time"""
+    """commands, settings, requests and changes of the format at random clocks. A restart comes more
+    often while a record has its trigger, and in the clock of a START or FINISH: these are short.
+    Off, stop and a silent trigger last a shorter time"""
     cases = Counter()
     rnd = random.Random(seed)
     b = Bench(Design(), pre=8, post=12, run=True, xy_on=True)

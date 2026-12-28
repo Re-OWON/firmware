@@ -1,13 +1,13 @@
-"""The ramp takes of truth_selftest.py: a second way to the samples that truth_fit.py expects, clock by clock and without its
-shortcuts, so that a fault of the model does not pass its own test."""
+"""The ramp takes of truth_selftest.py: a second way to the samples that truth_fit.py expects, clock
+by clock and without its shortcuts, so that a fault of the model does not pass its own test."""
 from truth_rows import fe_code, take_rows
 from truth_text import list_regs
 
 
 def ramp_take(text, k, clock, splice=None):
-    """the samples take k of the list `text` must hold when its first beat falls on ramp clock `clock` (sh 11), made clock by
-    clock from docs/32 section 1 and docs/47 section 7.3; splice = (sample, clocks): the samples before
-    that window sample were taken so many clocks later"""
+    """the samples take k of the list `text` must hold when its first beat falls on ramp clock
+    `clock` (sh 11), made clock by clock from docs/32 section 1 and docs/47 section 7.3; splice =
+    (sample, clocks): the samples before that window sample were taken so many clocks later"""
     r, w = take_rows(text)[k], list_regs(text)
     fmt, every, group = "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL", (r[0x20] | r[0x21] << 16) + 1, r[0x51] + 1
     n = r[0x52] * (2 if fmt == "SINGLE" else 1) * (group if group > 1 else 1)          # samples

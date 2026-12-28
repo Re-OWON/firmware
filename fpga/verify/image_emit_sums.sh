@@ -1,8 +1,10 @@
 #!/bin/bash
 # Emitted-RTL identity of the three images (cwd = the tree root): emit chip + top for product, debug
-# (HDS_IMAGE=debug HDS_BUILD=beef) and unit (HDS_IMAGE=unit), print one sha256 per file. Run before and after a host-only
-# refactor of top.py / clocks.py / pads.py / chip.py / emit.py and compare the lists (same lines = identical RTL). Compare lists
-# from the same host and venv only (the yosys backend that Amaranth finds first can differ between machines): never a list of one machine against another's.
+# (HDS_IMAGE=debug HDS_BUILD=beef) and unit (HDS_IMAGE=unit), print one sha256 per file. Run before
+# and after a host-only refactor of top.py / clocks.py / pads.py / chip.py / emit.py and compare the
+# lists (same lines = identical RTL). Compare lists from the same host and venv only (the yosys
+# backend that Amaranth finds first can differ between machines): never a list of one machine
+# against another's.
 #   bash fpga/verify/image_emit_sums.sh
 set -e
 ABS=$PWD; O=fpga/build/image_emit_sums; mkdir -p $O

@@ -1,23 +1,10 @@
-"""The damage table of a block, fpga/verify/<block>/damages.tsv: deliberate faults that the block's testbench must catch.
-
-One damage per line, five TAB-separated fields:
-
-    file  old  new  variant  expected row
-
-file      a name ending in .py: a source file in fpga/hds307s/ (the design is emitted again from the changed copy);
-          any other name: a generated file of the variant (Verilog or an include file), changed after the emit
-old, new  exact text; \\n, \\t and \\\\ stand for newline, TAB and backslash. In a .py file `old` must occur exactly once.
-          In a generated file every occurrence is replaced (at least one); there `old` may also be a regular expression,
-          written re:<pattern> (Python syntax, ^ and $ match at line ends, `new` may use \\g<1>); @NAME@ in the pattern
-          is the value of `define NAME in the variant's fields.vh
-variant   the build and testbench configuration to run (named in the block's verify.sh)
-expected  the text after "BAD " in the testbench line that must appear: the start of the line, ending at a word end
-
-Lines starting with # are comments; the comment line directly above a damage is its label. Empty lines are ignored.
-
-    python3 -I damage.py list TSV                 number, file, variant, expected row, label (TAB-separated)
-    python3 -I damage.py apply TSV N FILE         apply damage N to FILE in place; exit 1 = not applicable
-    python3 -I damage.py caught LOG EXPECTED      exit 0 = LOG holds the line "BAD <expected>" and no TIMEOUT line
+"""A damage table (fpga/verify/<block>/damages.tsv): deliberate faults that a testbench must catch.
+One damage per line, five TAB-separated fields (file, text to find, replacement, variant, expected
+row); the format is described in fpga/verify/README.md, section "Damages". Lines starting with
+# are comments; the comment line directly above a damage is its label.
+    python3 -I damage.py list TSV             number, file, variant, expected row, label
+    python3 -I damage.py apply TSV N FILE     apply damage N to FILE; exit 1 = not applicable
+    python3 -I damage.py caught LOG EXPECTED  exit 0 = LOG has the line "BAD <expected>", no TIMEOUT
 """
 import os
 import re

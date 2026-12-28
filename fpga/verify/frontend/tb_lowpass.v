@@ -1,7 +1,9 @@
-// Acquisition low-pass alone (fpga/hds307s/lowpass.py) against an integer model: every value of log2_samples (0..7), two
-// channels and one merged channel. Rows: "bypass" (k = 0) and "filter" (k = 1..7).
+// Acquisition low-pass alone (fpga/hds307s/lowpass.py) against an integer model: every value of
+// log2_samples (0..7), two channels and one merged channel. Rows: "bypass" (k = 0) and "filter" (k
+// = 1..7).
 `timescale 1ns/1ps
-`include "frontend_n.vh"       // LP_LATENCY, LP_SETTLE_CLOCKS (emit_n.py: from lowpass.py, no typed copy)
+// LP_LATENCY, LP_SETTLE_CLOCKS (emit_n.py: from lowpass.py, no typed copy)
+`include "frontend_n.vh"
 module tb_lowpass;
   localparam LATENCY = `LP_LATENCY;
   localparam SETTLE = `LP_SETTLE_CLOCKS;      // 2 setting registers + LATENCY + 2 x 16 samples
@@ -27,8 +29,8 @@ module tb_lowpass;
   reg [7:0] want0;
   reg [7:0] want1;
 
-  // sample n of the sequence that a lane is filtered over: clock n of the lane, or in single mode the merged sequence
-  // lane 0 (even n), lane 1 (odd n)
+  // sample n of the sequence that a lane is filtered over: clock n of the lane, or in single mode
+  // the merged sequence lane 0 (even n), lane 1 (odd n)
   function integer x(input integer n, input integer lane);
     integer t;
     reg second;
@@ -39,7 +41,8 @@ module tb_lowpass;
     end
   endfunction
 
-  // the two moving sums written out: u = (4 x sum of L samples + 2 L) >> k, output = (sum of L values u) >> (k + 2)
+  // the two moving sums written out: u = (4 x sum of L samples + 2 L) >> k, output = (sum of L
+  // values u) >> (k + 2)
   function [7:0] model(input integer clock, input integer lane);
     integer log2;
     integer len;

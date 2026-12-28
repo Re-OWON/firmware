@@ -1,14 +1,10 @@
-// A block of the recorder against the record model (docs/47): replays bench.txt (replay.py) at the ports of the block and
-// compares every output in every clock. A line = one clock: the inputs are driven, the outputs of the same line are
-// compared, then comes the clock edge. A row starts in the power-up state: the first one with the initial values, the
-// others after a reset, which loads the same values. The bits that are 1 in the last number of a line are undefined and not
-// compared; every other bit must have its value, so an output that floats is a difference.
-// The checkers of port_rules/port_rules.v watch the ports between the slot manager and the record writer, and the store write
-// against the rings that the readers own, in the same run.
+// A block of the recorder against the record model: replays bench.txt at the ports of the block and
+// compares every output in every clock. The line format and the macros of ports.vh are described in
+// `fpga/verify/model/README.md`, "Files of the block benches". A row starts in the power-up state:
+// the first one with the initial values, the others after a reset, which loads the same values. An
+// output that floats is a difference. The checkers of port_rules/port_rules.v run along: the ports
+// between slot manager and record writer, and the store write against the rings that readers own.
 // Per row and field only the first difference is printed; all are counted.
-// ports.vh (replay.py): `IN_BITS, `OUT_BITS, `FIELDS, the block as `DUT, one check per output field as `CHECKS, and
-// `RULES = the checkers and their wires, `RULE_ERRORS = the sum of their error counts, `RULED = 1 if there are any,
-// `FOLLOW_MASK = the output bits that must not follow an input (all but access.rd_extent of the segment table).
 `timescale 1ns/1ps
 `include "ports.vh"
 module tb_replay;
@@ -23,7 +19,8 @@ module tb_replay;
 
   integer ok = 0, bad = 0, file, got, clock;
   reg [8*48-1:0] row, next_row; reg [8*256-1:0] path;
-  reg [`FIELDS:0] reported;                 // per field: a difference of this row is printed. The last: input to output
+  // per field: a difference of this row is printed. The last: input to output
+  reg [`FIELDS:0] reported;
 
   task check(input integer field, input [8*40-1:0] name, input [63:0] value, input [63:0] expected,
              input [63:0] undef, input [63:0] all);
@@ -42,7 +39,8 @@ module tb_replay;
     begin bad = bad + 1; $display("BAD %0s row %0s clock %0d", name, row, clock); end
   endtask
 
-  task end_row;                             // `clock` is the one that began the next row, or the last of the file
+  // `clock` is the one that began the next row, or the last of the file
+  task end_row;
     begin
       if (`RULED) begin
         if (rule_errors === rule_errors_before) ok = ok + 1;
@@ -68,7 +66,8 @@ module tb_replay;
       if (got == 2) got = 2 + $fscanf(file, "%h %h %h", in, want, undefined);
       if (got == 5) begin
         #1;
-        // section 4.2: an output is a register or logic behind registers (`FOLLOW_MASK leaves out the table read)
+        // docs/47-record-contract.md, "Parts and their ports": an output is a register or logic
+        // behind registers (`FOLLOW_MASK leaves out the table read)
         if ((out & `FOLLOW_MASK) === (before & `FOLLOW_MASK)) ok = ok + 1;
         else begin
           if (reported[`FIELDS]) bad = bad + 1; else fail("output follows an input");

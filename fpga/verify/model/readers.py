@@ -1,24 +1,11 @@
-"""Stimulus and expected results of the three benches of the read-out (docs/47 sections 7 and 11), made by the readers of the
-record model (record_model.HostReader, XyReader).
+"""Stimulus and expected results of the benches of the read-out, made by the readers of the record
+model (record_model.HostReader, XyReader).
 
     python3 readers.py BLOCK DIR         BLOCK = prefetch, readout or xy
 
-Files written to DIR:
-image.hex       the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store
-bench.txt       one step per line, `row NAME` before the steps of a row. The steps are described in tb_BLOCK.v in the directory of the block
-ports.vh        widths and places of the fields at the ports of the block, from its structures in fpga/hds307s/
-
-A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or `ready`
-comes is free (docs/47 section 8); of these the bench checks the order, the values and a generous limit.
-
-The places in ports.vh and bench.txt come from the package of the design, so a field that moves there moves here too and these
-three benches do not notice. Other benches hold the places as literal numbers: facade/rows.tsv (tb_rows.py) the register, word,
-lsb and width of every setting, command and status field that the MCU uses, with the bit of `record_ready` in `events`;
-slot_manager/tb_slot_manager.v (`race take`) the order ring, n, extent of RecordDesc. The places inside `extent` and inside
-Commands, ReadoutSettings and XySettings are internal: the blocks on both sides take them from the same structure by name.
-
-The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv.
-"""
+Writes image.hex, bench.txt and ports.vh to DIR: `fpga/verify/model/README.md`, "Files of the reader
+benches". Prints `RESULT checks=<n>`, the checks of the undamaged run, the number for checks.tsv.
+Exit code 2: wrong arguments, or a DIR that is not empty. """
 import os
 import random
 import sys
@@ -35,9 +22,10 @@ from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, H
 
 KIND = {NEXT: 0, NEWEST: 1, LIVE: 2}            # iface.TakeKind
 FMT = {DUAL: 0, SINGLE: 1, PEAK: 2}             # iface.FMT_*
-# docs/47 section 8: at least one store word per 8 clocks
+# docs/47-record-contract.md, "Values that the implementation may choose": at least one store word
+# per 8 clocks
 WORD_CLOCKS = 8
-# docs/47 section 11: about 5 clocks per element today, 2 elements per word
+# docs/47-record-contract.md, "XY reader": about 5 clocks per element, 2 elements per word
 XY_WORD_CLOCKS = 16
 XY_PLANE = 20000
 # `words`: pop is 1 in every clock, also while there is no word
@@ -58,8 +46,8 @@ STATUS_ROWS = sorted(address for rows, _ in read_groups("readout") for address i
 
 
 def read_words(**fields):
-    """status fields as emit.py shows them at the port `status` of a block: the read rows of the register table in address
-    order, 16 bits each"""
+    """status fields as emit.py shows them at the port `status` of a block: the read rows of the
+    register table in address order, 16 bits each"""
     number, places = 0, {name: (rows, lsb, bits) for name, rows, lsb, bits, _ in status_fields("readout")}
     for name, value in fields.items():
         rows, lsb, bits = places[name]
@@ -125,7 +113,8 @@ class Bench:
 # ---- prefetch ------------------------------------------------------------------------------------
 class PrefetchBench(Bench):
     def window(self, info, offset=0, zip_m1=0, low=4):
-        """`run` is 0 for `low` clocks, then the block reads this window. low = 1: only for the window that is there already"""
+        """`run` is 0 for `low` clocks, then the block reads this window. low = 1: only for the
+        window that is there already"""
         self.host = host = HostReader(self.rules, self.store, self.port)
         host.info, host.rows, host.state = info, (offset, 1, zip_m1), "OWNED"
         host._place()
@@ -385,7 +374,7 @@ class XyBench(Bench):
         self.put(1, "idle", clocks)
 
     def plane(self, dots):
-        """section 11: the plane as one number per row, bit = xy_addr mod 100"""
+        """the plane as one number per row, bit = xy_addr mod 100"""
         rows, c = [0] * 200, self.copied
         for ch1, ch2 in dots:
             y1, y2 = ((sample[0] + c[f"xy_off_ch{k}"]) * c[f"xy_scale_ch{k}"] // 1024 + c[f"xy_pos_ch{k}"]
@@ -395,7 +384,8 @@ class XyBench(Bench):
         return rows
 
     def draw(self, period=0):
-        """the reader keeps the ring until the plane is complete. period: a frame toggle every so many clocks meanwhile"""
+        """the reader keeps the ring until the plane is complete. period: a frame toggle every so
+        many clocks meanwhile"""
         info = self.xy.info
         while self.xy.state == "READ":
             self.xy.step(self.set, False)

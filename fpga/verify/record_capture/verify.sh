@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Record capture = slot manager, record writer and segment table connected: every output in every clock against the record
-# model (docs/47; bench: ../model/replay.py, tb_replay.v). Only the outer ports are driven and compared; the port rules watch
+# Record capture = slot manager, record writer and segment table connected: every output in every
+# clock against the record model (docs/47; bench: ../model/replay.py, tb_replay.v). Only the outer
+# ports are driven and compared; the port rules watch
 # the signals between manager and writer. Damages, quick synthesis.
-# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
-# `VERDICT record_capture PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when
+# the last line is `VERDICT record_capture PASS ...` (format: fpga/verify/README.md). Run from the
+# directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/record_capture/verify.sh
 set -e
 B=record_capture; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full

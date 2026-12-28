@@ -1,9 +1,11 @@
-"""Generator arithmetic that a testbench cannot run through (gen_core.py), checked by calculation; needs Amaranth.
-  interpolation  lower + ((difference x weight + 4) >> 3) in one signed product = the rounded step on the magnitude with its
-                 sign applied after, for every difference of two points and every weight
-  period         the noise sequence b[n] = b[n - ORDER + TAP] ^ b[n - ORDER] repeats after 2^ORDER - 1 bits, not earlier
-  amplitude      the rms per noise level over a period, and the same on 200000 words of the sequence from its seed
-Run in fpga/: python -m verify.gen.arith_check. Last line ARITH_CHECK PASS|FAIL."""
+"""Checks by calculation, without a simulation, that the number formats chosen for the signal
+generator (gen_core.py) are right. The formulas are written out again here; only the constants of
+the noise source come from gen_core.py. That the block computes these formulas: tb_gen.v.
+  interpolation  one signed product, + 4, >> 3 = the exact step rounded with a tie upwards, for all
+                 differences of two points and all weights
+  period         the noise sequence repeats after 2^65 - 1 bits and not earlier
+  amplitude      rms per noise level: all patterns against 200000 words from the seed, within 1 %
+Run in fpga/: python -m verify.gen.arith_check. Last line ARITH_CHECK PASS|FAIL, exit 0|1."""
 import math
 import sys
 
@@ -39,16 +41,18 @@ def power_of_x(e):
 
 
 def period():
-    """x has the order 2^ORDER - 1: the polynomial is primitive, and the sequence has this period from every seed but 0.
-    It is odd, so taking WORD = 32 bits per clock does not shorten it"""
+    """the sequence b[n] = b[n - ORDER + TAP] ^ b[n - ORDER]: x has the order 2^ORDER - 1, so the
+    polynomial is primitive and the sequence has this period from every seed but 0. It is odd, so
+    taking WORD = 32 bits per clock does not shorten it"""
     full = 2 ** ORDER - 1
     return (math.prod(FACTORS) == full and all(map(is_prime, FACTORS)) and 0 < SEED < 2 ** ORDER and full % 2 and WORD == 32
             and power_of_x(full) == 1 and all(power_of_x(full // q) != 1 for q in FACTORS))
 
 
 def amplitude():
-    """Over a period every WORD-bit pattern comes equally often (WORD <= ORDER), so the 4 bytes are independent and uniform:
-    their sum has the distribution counted here, that of any other source of uniform words"""
+    """Over a period every WORD-bit pattern comes equally often (WORD <= ORDER), so the 4 bytes are
+    independent and uniform: their sum has the distribution counted here, that of any other source
+    of uniform words"""
     count = {0: 1}
     for _ in range(4):
         new = {}

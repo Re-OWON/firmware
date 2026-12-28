@@ -1,4 +1,5 @@
-"""The rows of truth.py for the generator lists row_gen_* (GENTABLE, GENBURST, GENMANUAL, GENNOISE)."""
+"""The rows of truth.py for the generator lists row_gen_* (GENTABLE, GENBURST, GENMANUAL,
+GENNOISE)."""
 from truth_rows import row
 from truth_text import span
 
@@ -25,9 +26,9 @@ def gen_stage(wave, gain, offset):
 
 
 def gen_list(text):
-    """the list's table (W 8d = point address 0, W 8e = point at the address, then + 1 mod 1024) and per 'S n gap' op:
-    n, gap, the rows as of the last apply command (W a8, docs/46 row 0xA8: a row written after it has no effect yet) and
-    the burst commands (W a9) since the previous S op"""
+    """the list's table (W 8d = point address 0, W 8e = point at the address, then + 1 mod 1024) and
+    per 'S n gap' op: n, gap, the rows as of the last apply command (W a8, docs/46 row 0xA8: a row
+    written after it has no effect yet) and the burst commands (W a9) since the previous S op"""
     pts, addr, w, applied, blocks, bursts = [None] * GEN_POINTS, 0, {}, {}, [], 0
     for ln in text.splitlines():
         p = ln.split()
@@ -48,8 +49,8 @@ def gen_list(text):
 
 
 def gen_levels(pts):
-    """runs of equal points from point 0 in table order: [(value, points)]; None if point 0 is not a run start or the
-    run values are not distinct (the order rule needs each level once per cycle)"""
+    """runs of equal points from point 0 in table order: [(value, points)]; None if point 0 is not a
+    run start or the run values are not distinct (the order rule needs each level once per cycle)"""
     if None in pts or pts[-1] == pts[0]:
         return None
     lv = []
@@ -63,9 +64,9 @@ def gen_levels(pts):
 
 def gen_block(pts, b, raw):
     """one S block -> dict: runs [(level index | None, first sample, samples)], level count m, cycle P (ns), dwell (ns)
-    per level, settings; expected codes = the table levels through gen_stage with the applied rows. None = not judgeable: also
-    with noise on (gen_mode [4:2], docs/46 row 0x87), which moves every code, or with the ramp on (gen_mode [5]: the step and
-    the gain move at every tick)"""
+    per level, settings; expected codes = the table levels through gen_stage with the applied rows.
+    None = not judgeable: also with noise on (gen_mode [4:2], docs/46 row 0x87), which moves every
+    code, or with the ramp on (gen_mode [5]: the step and the gain move at every tick)"""
     lv = gen_levels(pts)
     r = b["rows"]
     gain, off = r.get(0x88, 0), r.get(0x8F, 0) & 0x3FFF
@@ -93,11 +94,12 @@ def gen_block(pts, b, raw):
 
 
 def gen_bursts(g, start_idle=False):
-    """docs/42 §3 burst gate on one block: idle = a point-0 run longer than one played point-0 dwell (the gate holds
-    phase 0); a burst = the runs between two idle runs; its start = its first non-point-0 sample - the point-0 dwell
-    (a burst starts at phase 0, the idle level and its own first point-0 dwell are one run), its end = the next idle
-    run's first sample. start_idle: the block continues an idle state (its first point-0 run is idle at any length).
-    Returns (bursts [(start ns, end ns, full cycles, order ok)], lead samples before the first idle run, trailing
+    """docs/42 §3 burst gate on one block: idle = a point-0 run longer than one played point-0 dwell
+    (the gate holds phase 0); a burst = the runs between two idle runs; its start = its first
+    non-point-0 sample - the point-0 dwell (a burst starts at phase 0, the idle level and its own
+    first point-0 dwell are one run), its end = the next idle run's first sample. start_idle: the
+    block continues an idle state (its first point-0 run is idle at any length). Returns (bursts
+    [(start ns, end ns, full cycles, order ok)], lead samples before the first idle run, trailing
     non-idle samples after the last idle run, unknown-code samples)"""
     gap, m, runs = g["gap"], g["m"], g["runs"]
     lim = g["dwell"][0] + gap + DAC_NS
@@ -118,8 +120,8 @@ def gen_bursts(g, start_idle=False):
 
 
 def gen_rows(name, d):
-    """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs level(i), File slot,
-    976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
+    """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs
+    level(i), File slot, 976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
       GENTABLE  every sample is a table level through the docs/42 §1 output stage (gain 0x88, offset 0x8F, levels =
                 the uploaded points, distinct point 0), consecutive levels follow the table order (level j -> j + 1, the
                 last -> point 0), every level seen, every inner run lasts its points x P / 1024 within one sample gap
@@ -127,14 +129,14 @@ def gen_rows(name, d):
                 the first run lie k x P apart over the whole block within one sample gap (total period,
                 2 % off fails);
                 sample count = the S op's n.
-    row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period - 1 0x8B/0x8C DAC clocks, gen_mode 0x87 [1:0] = 1, then the apply
-    command 0xA8, docs/42 §2; 'D 2', 'S 2600 8'):
+    row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period - 1 0x8B/0x8C DAC clocks, gen_mode 0x87
+    [1:0] = 1, then the apply command 0xA8, docs/42 §2; 'D 2', 'S 2600 8'):
       GENBURST  docs/42 §3: the block starts idle (gate on: no plain playback left), >= 2 complete bursts, each exactly N full cycles in table order from
                 point 0 back to the idle point-0
                 level, N x P long within 2 DAC clocks + one gap; successive starts one period apart within 2 DAC clocks
                 + one gap; every sample a table level; no point-0 run is missing between bursts (no idle = no burst).
-    row_gen_manual (gen::mod_hw with the manual start, gen_mode 3; 'D 2', 'S 800 8'; gen::mod_trigger = one burst
-    command 0xA9 before each later S block):
+    row_gen_manual (gen::mod_hw with the manual start, gen_mode 3; 'D 2', 'S 800 8';
+    gen::mod_trigger = one burst command 0xA9 before each later S block):
       GENMANUAL block 0: idle throughout (> one period: no automatic start); each later block (one
                 W a9 before it, gen_mode [1:0] still 3): starts idle, exactly one burst of N cycles (as GENBURST), idle
                 to the block end (no second start in more than one period)."""
@@ -211,11 +213,14 @@ NOISE_PEAK, NOISE_SIGMA = 510, 148
 
 
 def noise_rows(name, d):
-    """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k, plain playback, one DAC sample per
-    clock): code = the table level through gen_stage + noise (docs/42 section 1). The nearest level of every sample: the levels follow the
-    table order, all of them occur, every inner run lasts its dwell within one sample. Residual to that level (docs/46 row 0x87):
+    """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k,
+    plain playback, one DAC sample per clock): code = the table level through gen_stage + noise
+    (docs/42 section 1). The nearest level of every sample: the levels follow the table order, all
+    of them occur, every inner run lasts its dwell within one sample. Residual to that level
+    (docs/46 row 0x87):
     |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within 10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock
-    (docs/46 row 0x87 'each new 32-bit word of one 65-bit LFSR', one word per core clock: gen_core.py Noise docstring; core clock = DAC
+    (docs/46 row 0x87 'each new 32-bit word of one 65-bit LFSR', one word per core clock:
+    gen_core.py Noise docstring; core clock = DAC
     clock: docs/42 Clock domain), and with it |correlation at every distance of 1 to 8 samples| <= 4 / sqrt n (a word held 2
     clocks = 0.5 at 1, noise repeating every 4 clocks +a +a -a -a = -1 at 2)."""
     pts, blocks = gen_list(d["list"])

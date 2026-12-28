@@ -1,17 +1,7 @@
 # Damage runs, sourced by fpga/verify/<block>/verify.sh after lib.sh and the functions dut and sim.
-#
-# damages: run every line of $V/damages.tsv (format: fpga/verify/damage.py). A damage is caught only when
-#   - the undamaged run of its variant passes,
-#   - the damaged design emits, compiles and its simulation ends with a RESULT line and no TIMEOUT line, and
-#   - the log holds the line "BAD <expected row>".
-# DMG_JOBS (environment, default 1) damages run at the same time; each writes only its own $O/dmg<n>* files and its own copy
-# of the package. The report comes at the end, in the order of the table; before that, $O/dmg<n>.why exists for each damage
-# that is done (empty = caught).
-# DMG_ONLY=none (environment): only the undamaged runs of all variants, no damage; every damage then counts as not caught, so
-# such a run never passes.
-# Sets DMG = "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one mark per damage:
-# <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> = the [X] at the start of the label, else
-# the number of the damage.
+# `damages` runs every line of $V/damages.tsv (format: fpga/verify/README.md, "Damages"). A damage
+# is caught only when the undamaged run of its variant passes, the damaged design emits, compiles
+# and simulates to a RESULT line without TIMEOUT, and the log holds the line "BAD <expected row>".
 
 # damage_run N FILE VARIANT ROW: one damage; prints why it is not caught, nothing when it is caught
 damage_run() {
@@ -31,6 +21,14 @@ damage_run() {
   echo "$why"
 }
 
+# damages: runs the table. DMG_JOBS (environment, default 1) damages run at the same time; each
+# writes only its own $O/dmg<n>* files and its own copy of the package. The report comes at the
+# end, in the order of the table; before that, $O/dmg<n>.why exists for each damage that is done
+# (empty = caught). DMG_ONLY=none (environment): only the undamaged runs of all variants, no
+# damage; every damage then counts as not caught, so such a run never passes. Sets DMG =
+# "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one mark
+# per damage: <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> = the
+# [X] at the start of the label, else the number of the damage.
 damages() {
   local n file variant row label id why caught=0 total=0 running=0
   DMARKS=

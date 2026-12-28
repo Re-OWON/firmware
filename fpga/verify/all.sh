@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run the self-tests of the checkers (selftests.sh), then every block's verify.sh (or the blocks named as arguments), one
-# after the other, and print the VERDICT lines.
-# Exit 0 only when all pass. A passing verdict without synthesis (a line with the word synth=not-run: no synthesis tools
-# on this machine) is marked in the last line: `ALL PASS n/n synth=not-run`. Run from the directory that holds fpga/
-# and toolchain/:
+# Run the self-tests of the checkers (selftests.sh), then every block's verify.sh (or the blocks
+# named as arguments), one after the other, and print the VERDICT lines.
+# Exit 0 only when all pass. A passing verdict without synthesis (a line with the word
+# synth=not-run: no synthesis tools on this machine) is marked in the last line:
+# `ALL PASS n/n synth=not-run`. Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/all.sh [BLOCK...]
 # Logs: fpga/build/verify_<block>.log
 [ $# -gt 0 ] || set -- model frontend trigger trig_align port_rules slot_manager record_writer record_capture prefetch readout stats xy compose gen fectl facade chip

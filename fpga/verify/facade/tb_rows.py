@@ -1,40 +1,10 @@
-# Facade bench over every row of the register table (fpga/hds307s/regmap_v3.py), Amaranth
-# simulation. rows.tsv beside this file is the expected table by row name: kind, width, sign, apply,
-# sinks, sub-fields, address; the map_rev row also holds the revision. It is a recorded copy: a
-# renumbered row or a new revision shows as a difference until the file is recorded again with
-# --print-map. The register model (class Model) is built from rows.tsv and takes the address of a
-# name from regmap_v3, so an error in the table and an error in the facade both show as a
-# difference. Only ports of the facade are used, no internal signal.
-# Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
-#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words,
-#                    adjacency, windows, apply rules ...); a refusal by one of TABLE_RULES prints
-#                    "table check <rule>"
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of
-#                    `image_kind` also holds the value of every image kind
-#   field <name>     width and sign of the settings record fields the row feeds
-#   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or
-#                             event
-#   <image> read <name>       read sweep over all 256 addresses, every status field driven with a
-#                             random value, then with its complement: the word, one pop of the row's
-#                             own FIFO at most, nothing else happens
-#   <image> write <name>      write sweep over all 256 addresses, then every written row with a
-#                             pattern and its complement, then random writes: after each write every
-#                             settings field of every block, all commands, the write stream, the one
-#                             trigger_restart pulse of a write to a W row of the trigger window (in
-#                             the clock of its new value, none for any other write) and the event
-#                             word equal the model's (an address without a row is called
-#                             unmapped_0xNN)
-#   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and
-#                     no strobe, not with a strobe and NCS high); a strobe with NCS high on every
-#                     address: no pop, command, stream word, settings change or event
-#   <image> fifo read, valid drops during the read   the facade pops and the read is an underrun
-#   <image> read <name> while its source changes   a status field changes while NOE is low: the word
-#                     is the one taken at the start of the read
-#   event <name>     a one-clock event at each clock offset around the write that clears its bit
-# An address without a row reads 0 and ignores writes. Every image has every row of the facade.
+# Facade bench over every row of the register table, Amaranth simulation in clock steps: the table
+# (fpga/hds307s/regmap_v3.py) against its recorded copy rows.tsv, then every read and write against
+# a register model built from that copy. Only ports of the facade are used. The checks and their BAD
+# labels: README.md beside this file.
 # Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s
-# package: fpga/ or a damaged copy; --print-map prints the table in the form of rows.tsv). tb_v3.py
-# runs these checks too and adds them to its count.
+# package: fpga/ or a damaged copy; --print-map prints the table in the form of rows.tsv). Exit 1
+# when a check failed.
 import os
 import random
 import sys
@@ -68,7 +38,8 @@ _printed = {}
 
 
 def chk(got, exp, what, detail=""):
-    """count one check; a failing row prints its first difference only (a broken row differs again at every write)"""
+    """count one check; a failing row prints its first difference only (a broken row differs again
+    at every write)"""
     if got == exp:
         res["ok"] += 1
         return
@@ -81,9 +52,10 @@ def chk(got, exp, what, detail=""):
 
 # ---- the table by row name -----------------------------------------------------------------------
 def row_fields(r):
-    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
-    name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
-    a change of them); the map_rev row holds rev:<MAP_REV>, which the model reads back from the recorded table"""
+    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists
+    every image kind as name:value (the MCU reads these numbers; the model below takes them from
+    regmap_v3 as well, so only this cell notices a change of them); the map_rev row holds
+    rev:<MAP_REV>, which the model reads back from the recorded table"""
     if r.name == "map_rev":
         return "rev:%d" % V.MAP_REV
     if r.name == "image_kind":
@@ -92,15 +64,16 @@ def row_fields(r):
 
 
 def field_shape(row, sink):
-    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock event made there"""
+    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock
+    event made there"""
     role = "Settings" if row.kind == "W" else "Status"
     return (1, False) if sink.block == "facade" else V.struct_of(sink.block, role)[sink.field]
 
 
 def sink_text(row, sink):
-    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries, counted in addresses from
-    the field's lowest row; width = all bits of the field in the struct of its block; 0:0:0 = no field, the block takes
-    the row itself"""
+    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries,
+    counted in addresses from the field's lowest row; width = all bits of the field in the struct of
+    its block; 0:0:0 = no field, the block takes the row itself"""
     word = width = 0
     if sink.field:
         word = row.addr - min(q.addr for q in V.ROWS if q.kind == row.kind
@@ -161,7 +134,8 @@ class Row:
 
 # ---- register model ------------------------------------------------------------------------------
 class Model:
-    """what the facade must show at its ports after each bus access: the register interface rules, one step per access"""
+    """what the facade must show at its ports after each bus access: the register interface rules,
+    one step per access"""
 
     def __init__(self, rows, kind):
         self.kind = V.IMAGE_KINDS[kind]
@@ -224,7 +198,8 @@ class Model:
         return commands, [(addr, data)] if row.stream else []
 
     def restarts(self, addr):
-        """a write to this address gives trigger_restart one pulse: a W row of the trigger window (docs/41)"""
+        """a write to this address gives trigger_restart one pulse: a W row of the trigger window
+        (docs/41-facade.md, "Contract", trigger restart)"""
         row = self.at.get(addr)
         return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
 
@@ -254,7 +229,8 @@ class Model:
 
 # ---- bench ---------------------------------------------------------------------------------------
 class Bench:
-    """one facade with its ports gathered into two wide signals, the bus master, and the model beside it"""
+    """one facade with its ports gathered into two wide signals, the bus master, and the model
+    beside it"""
 
     def __init__(self, kind, rows):
         self.tag, self.rows = kind, rows
@@ -309,8 +285,8 @@ class Bench:
         sim.run()
 
     async def clocks(self, n, seen=None):
-        """n clocks; seen = the record of one access: commands, pops, stream words, settings values, and the clocks of
-        record_start, of every settings change and of trigger_restart"""
+        """n clocks; seen = the record of one access: commands, pops, stream words, settings values,
+        and the clocks of record_start, of every settings change and of trigger_restart"""
         for _ in range(n):
             await self.ctx.tick()
             if seen is None:
@@ -446,7 +422,8 @@ class Bench:
         await self.clocks(3)
 
     def set_status(self, invert):
-        """a value into every status field: random, or the complement of the last one (no clock passes)"""
+        """a value into every status field: random, or the complement of the last one (no clock
+        passes)"""
         ctx, model = self.ctx, self.model
         pick = lambda old, width: (old ^ (1 << width) - 1) if invert else self.rng.getrandbits(width)
         for r in self.rows.values():
@@ -474,8 +451,9 @@ class Bench:
             await self.read(V.ADDR["events"], "%s read sweep: event word after all reads" % self.tag)
 
     async def read_source_change(self):
-        """every row but a FIFO row, read with all status fields changing in the middle of the strobe: the word is the one
-        taken at the start of the read (a source that moves under NOE low must not reach the data lines)"""
+        """every row but a FIFO row, read with all status fields changing in the middle of the
+        strobe: the word is the one taken at the start of the read (a source that moves under NOE
+        low must not reach the data lines)"""
         x, ctx = self.dut.exmc, self.ctx
         await self.drive_inputs(False, 1)
         for addr in range(256):
@@ -497,7 +475,8 @@ class Bench:
                 what, "side effect")
 
     async def bus_idle(self):
-        """the data lines are driven only inside a read, and a strobe without NCS does nothing, on every address"""
+        """the data lines are driven only inside a read, and a strobe without NCS does nothing, on
+        every address"""
         x, ctx, what = self.dut.exmc, self.ctx, "%s bus idle" % self.tag
         # every FIFO has an element: a stray pop shows
         await self.drive_inputs(False, 1)
@@ -525,9 +504,9 @@ class Bench:
         await self.read(V.ADDR["events"], what + " event word")
 
     async def valid_drop(self):
-        """the valid of a FIFO drops inside a read (valid at the start of the read, gone before its end, e.g. a FIFO
-        reset): the facade pops (its decision is taken at the start; the source removes nothing without valid) and the
-        read counts as an underrun"""
+        """the valid of a FIFO drops inside a read (valid at the start of the read, gone before its
+        end, e.g. a FIFO reset): the facade pops (its decision is taken at the start; the source
+        removes nothing without valid) and the read counts as an underrun"""
         x, ctx, port, what = self.dut.exmc, self.ctx, self.dut.record_fifo, "%s fifo read, valid drops during the read" % self.tag
         await self.drive_inputs(False, 1)
         await self.bus_write(V.ADDR["events"], 0xFFFF)
@@ -555,7 +534,8 @@ class Bench:
             await self.read(V.ADDR["events"], "%s write %s" % (self.tag, self.model.name_at(addr)))
 
     async def row_patterns(self):
-        """every row with a settings register, all others at known values: a pattern, its complement, the pattern"""
+        """every row with a settings register, all others at known values: a pattern, its
+        complement, the pattern"""
         for r in self.model.rows.values():
             if not r.settings or r.name not in V.ADDR:
                 continue
@@ -569,7 +549,8 @@ class Bench:
                     await self.write(V.ADDR["cmd_arm"], 1, "%s write %s" % (self.tag, r.name))
 
     async def random_walk(self):
-        """random writes with random reads between; wide value words and record starts more often than their share"""
+        """random writes with random reads between; wide value words and record starts more often
+        than their share"""
         often = [V.ADDR[r.name] for r in self.rows.values() if r.apply and r.name in V.ADDR]
         for k in range(RANDOM_WRITES):
             addr = self.rng.choice(often) if self.rng.random() < 0.5 else self.rng.randrange(256)
@@ -580,8 +561,8 @@ class Bench:
 
     # ---- events against their clear
     async def clear_with_event(self, name, offset, bits):
-        """a write of `bits` to the event row, the event in the clock `offset` clocks after the write strobe falls;
-        returns the event word afterwards"""
+        """a write of `bits` to the event row, the event in the clock `offset` clocks after the
+        write strobe falls; returns the event word afterwards"""
         x, ctx = self.dut.exmc, self.ctx
         # its event is the end of a read of an empty FIFO:
         by_read = name == "fifo_underrun"
@@ -648,8 +629,8 @@ class Bench:
 
 
 def field_checks(rows, bench):
-    """width and sign of the settings fields: a sign lost in the table changes no bit on the facade port, but the
-    block's arithmetic"""
+    """width and sign of the settings fields: a sign lost in the table changes no bit on the facade
+    port, but the block's arithmetic"""
     for r in rows.values():
         for s in r.settings:
             what, name = "field " + r.name, "%s.%s" % (s.block, s.field)

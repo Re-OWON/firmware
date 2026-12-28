@@ -1,13 +1,14 @@
-// readout block (take port, window placement, `ready`, FIFO words) with the real store, against the host reader of the record
-// model (docs/47 section 7). Steps of bench.txt (made by ../model/readers.py), numbers are hexadecimal:
+// readout block (take port, window placement, `ready`, FIFO words) with the real store, against the
+// host reader of the record model (docs/47 section 7). Steps of bench.txt (made by
+// ../model/readers.py), numbers are hexadecimal:
 //   clock CMD SETTINGS DONE RECORD WANT KIND EMPTY HELD
 //                       one clock with these inputs. After its edge: `want`, `kind` (if `want` is 1), with EMPTY = 1 no FIFO word
 //                       and `ready` 0; from then on the read rows show the record HELD (the bits outside HELD_MASK are `ready`)
 //   idle CLOCKS EMPTY   nothing happens: `want` and `kind` as before; with EMPTY = 1 no FIFO word and `ready` 0 in each clock
 //   ready LIMIT         `ready` rises within LIMIT clocks; no word is read before
 //   words ...           ../model/fifo_reader.vh
-// Settings and record hold random values in each clock in which the block has no reason to look at them.
-// In every clock:
+// Settings and record hold random values in each clock in which the block has no reason to look at
+// them. In every clock:
 //   - `want` and `kind` stay as the last step has left them, also while the words are read
 //   - the read rows show the held record, their unused bits are 0
 //   - no store read while `want` is 0, or before the grant of the request
@@ -26,13 +27,15 @@ module tb_readout;
     .fifo__valid(fifo_valid), .fifo__data(fifo_data), .fifo__pop(fifo_pop),
     .rd__valid(rd_valid), .rd__ready(rd_ready), .rd__addr(rd_addr), .rd__rvalid(rd_rvalid), .rd__rdata(rd_rdata));
   wire ready = status[`READY_BIT];
-  wire ends = cmd[`BIT_RELEASE] | cmd[`BIT_ARM] | cmd[`BIT_RUN_HOLD] | cmd[`BIT_TAKE];     // the ring goes back
+  // the ring goes back
+  wire ends = cmd[`BIT_RELEASE] | cmd[`BIT_ARM] | cmd[`BIT_RUN_HOLD] | cmd[`BIT_TAKE];
 
   // rules of every clock
   reg [`STATUS_W-1:0] held = 0;
   reg granted = 0;                              // the request has its record
   reg want_now = 0; reg [1:0] kind_now = 0;     // the ownership of the ring after the last step
-  reg ready_due = 0, pulse_before = 0;          // what `ready` must be in this clock; `record_ready` in the clock before
+  // what `ready` must be in this clock; `record_ready` in the clock before
+  reg ready_due = 0, pulse_before = 0;
   always @(negedge clk) begin
     if (want !== want_now) fail("want", want, want_now);
     if (want_now && kind !== kind_now) fail("kind", kind, kind_now);

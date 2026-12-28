@@ -2,14 +2,10 @@
 
     python3 -I check_names.py DAMAGES.tsv VARIANT BENCH...
 
-A check name in the Verilog files BENCH is a text in a call of `check`, `chk`, `ck` or `fail`, or the start of a line
-`$display("BAD <name> ...")`: up to its first value or colon; the line "BAD %0s" of a check task has none, except for texts among
-its arguments. A line that `$finish` follows is about the input of the bench, no check. A damage of VARIANT (one, or several with
-commas between) proves the longest name that its expected row (format: damage.py) starts with, or the only name that starts with
-the row; a row that fits several names proves none.
-A name without a damage stands in no_damage.tsv with the reason: folder of DAMAGES.tsv, VARIANT, name, reason; it is
-printed. Prints one BAD line per name without either, and per line of no_damage.tsv that is not needed; exit 1 if there is one, or
-if the files hold no check at all."""
+Prints one BAD line per check name of the Verilog files BENCH that no damage of VARIANT (one, or
+several with commas between) proves and that no_damage.tsv does not list, and per line of
+no_damage.tsv that is not needed; exit 1 if there is one, or if the files hold no check at all.
+no_damage.tsv: folder of DAMAGES.tsv, VARIANT, name, reason; the listed names are printed."""
 import os
 import re
 import sys
@@ -23,6 +19,10 @@ def table(path):
         return [line.rstrip("\n").split("\t") for line in file if line.strip() and not line.startswith("#")]
 
 
+# A check name in a bench is a text in a call of `check`, `chk`, `ck` or `fail`, or the start of a
+# line `$display("BAD <name> ...")`: up to its first value or colon; the line "BAD %0s" of a check
+# task has none, except for texts among its arguments. A line that `$finish` follows is about the
+# input of the bench, no check.
 def verilog_names(text):
     text = re.sub(rf"({TEXT})|//.*", lambda found: found[1] or "", text)
     names = set()
@@ -36,6 +36,9 @@ def verilog_names(text):
     return names
 
 
+# A damage proves the longest name that its expected row (format: fpga/verify/README.md,
+# "Damages") starts with, or the only name that starts with the row; a row that fits several
+# names proves none.
 def proves(row, names):
     within = [name for name in names if row.startswith(name) and not row[len(name):len(name) + 1].isalpha()]
     beyond = [name for name in names if name.startswith(row + " ")]
