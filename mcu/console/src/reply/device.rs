@@ -275,6 +275,15 @@ pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> impl Re
     }
 }
 
+/// `LED level <0|1> mode <n> red <us> us`: the pin as (driven level, mode field), and the time
+/// from the entry of the firmware's `main` to the first red.
+pub fn run_light((level, mode): (bool, u8), red_after_us: u32) -> impl ReplyText {
+    line(move |out| {
+        let (level, mode) = (u32::from(level), u32::from(mode));
+        let _ = write!(out, "LED level {level} mode {mode} red {red_after_us} us");
+    })
+}
+
 /// `BAT FORCE <mV>` (0 = the ADC again).
 pub fn battery_force(forced_mv: Option<u32>) -> impl ReplyText {
     line(move |out| {

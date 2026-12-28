@@ -143,6 +143,8 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
         run_light: ports::RunLight::take(&gpiob, drivers::host::block(), ports::Light::Red),
+        #[cfg(feature = "debug-cmds")]
+        red_after_us: 0,
         gpiob,
         gpioc,
         gpiod: ports::PortD::new(port()),

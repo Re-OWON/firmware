@@ -171,6 +171,7 @@ grammar! {
         BAT_FORCE: number(b"BAT FORCE ", 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF") =>
             Action::Device(DeviceCmd::BatteryForce(Some(n))),
         KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keypad),
+        LED: exact(b"LED?") => Action::Device(DeviceCmd::RunLight),
         HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
         DMM: exact(b"DMM?") => Action::Device(DeviceCmd::DmmRead),
         DMMUI: exact(b"DMMUI?") => Action::Device(DeviceCmd::DmmUi),

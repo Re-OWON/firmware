@@ -82,6 +82,7 @@ fn debug_set_is_unknown() {
         &b"BAT FORCE 3000"[..],
         b"BAT FORCE OFF",
         b"KEY?",
+        b"LED?",
         b"DMM?",
         b"DMMUI?",
         b"DMMPWR 1",

@@ -229,6 +229,10 @@ pub(crate) struct Hw {
     pub(crate) gpiob: ports::PortB,
     /// Red from the start of `main`, from the first main-loop pass on what `pass_light` says.
     pub(crate) run_light: ports::RunLight,
+    /// `LED?`: from the entry of `main` to the first red, at the 120 MHz the bootloader leaves (0
+    /// without a bootloader: the cycle counter stands until `start_counter`).
+    #[cfg(feature = "debug-cmds")]
+    pub(crate) red_after_us: u32,
     pub(crate) gpioc: ports::PortC,
     pub(crate) gpiod: ports::PortD,
     pub(crate) gpioe: ports::PortE,
@@ -282,14 +286,12 @@ pub static HEARTBEAT: AtomicU32 = AtomicU32::new(0);
 #[cfg(not(test))]
 #[entry]
 fn main() -> ! {
+    #[cfg(feature = "debug-cmds")]
+    let entered = cortex_m::peripheral::DWT::cycle_count();
     let dp = pac::Peripherals::take().unwrap();
     let mut cp = cortex_m::Peripherals::take().unwrap();
 
-    // Reset cause (recovery): the RCU_RSTSCK flags are read once, before anything else, kept for
-    // `UP?` and cleared in hardware (RSTFC) so that the next reset shows only its own cause.
-    let reset_flags = dp.RCU.rstsck.read().bits();
-    dp.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
-
+    let reset_flags = take_reset_flags(&dp.RCU);
     // Power-hold first: while PA1 is low the unit switches itself off.
     let mut port_a = gpio::PortA::take(dp.GPIOA, &dp.RCU);
     // The free watchdog: started here, as the bootloader does, so that a start from bare reset (a
@@ -301,6 +303,8 @@ fn main() -> ! {
     // The light of the Run/Stop key: red = on and starting, also when the start gets stuck.
     let gpiob = ports::PortB::new(dp.GPIOB);
     let run_light = ports::RunLight::take(&gpiob, &dp.RCU, ports::Light::Red);
+    #[cfg(feature = "debug-cmds")]
+    let red_after_us = clock.us_since(entered);
     handover::quiesce(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);
     stack_guard::enable(&mut cp.MPU);
     // Power switch key (PA0) timing uses the DWT cycle counter.
@@ -314,11 +318,8 @@ fn main() -> ! {
 
     // FPGA bus (EXMC) and battery ADC: read-only bring-up (phase 1); neither can block USB.
     // the ports (no register write here), lent to the boot drivers and kept by the loop
-    let (gpioc, gpiod, gpioe) = (
-        ports::PortC::new(dp.GPIOC),
-        ports::PortD::new(dp.GPIOD),
-        ports::PortE::new(dp.GPIOE),
-    );
+    let (gpioc, gpiod, gpioe) =
+        (ports::PortC::new(dp.GPIOC), ports::PortD::new(dp.GPIOD), ports::PortE::new(dp.GPIOE));
     let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiod, &gpioe, || {
         config_flash::release_pins(&gpiob);
     }));
@@ -348,6 +349,8 @@ fn main() -> ! {
         rcu: ports::Rcu::new(dp.RCU),
         gpiob,
         run_light,
+        #[cfg(feature = "debug-cmds")]
+        red_after_us,
         gpioc,
         gpiod,
         gpioe,
@@ -380,6 +383,15 @@ fn main() -> ! {
     loop {
         main_pass(&mut s);
     }
+}
+
+/// Reset cause (recovery): the RCU_RSTSCK flags are read once, before anything else, kept for `UP?`
+/// and cleared in hardware (RSTFC) so that the next reset shows only its own cause.
+#[cfg(not(test))]
+fn take_reset_flags(rcu: &pac::RCU) -> u32 {
+    let flags = rcu.rstsck.read().bits();
+    rcu.rstsck.modify(|_, w| w.rstfc().set_bit());
+    flags
 }
 
 /// The clock set-up failed: the app stays here on the 8 MHz of IRC8M, with a dark screen, no USB

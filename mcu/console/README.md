@@ -75,6 +75,7 @@ Builds with `debug-cmds` only:
 |---|---|---|
 | `BAT FORCE <mV>`, `BAT FORCE OFF` | this reading in place of the ADC, for the status slot and the low-battery decision; lost at reset | `BAT FORCE <mV>`, 0 = the ADC again |
 | `KEY?` | keypad word (3ff = idle), key code, presses | `%KEYW` `KEY word <hex3> code <n\|?> presses <n> last <n>` |
+| `LED?` | the light of the Run/Stop key: the driven level of its pin (0 = green, 1 = red), its mode field (2 = push-pull output, 2 MHz), and the time from the entry of `main` to the first red | `LED level <0\|1> mode <n> red <us> us` |
 | `HANG` | watchdog test: the main loop spins without a kick, the reset comes first unless the watchdog is stopped; refused with a debugger | `HANG no kick <ms> ms`, later `HANG SURVIVED` when no reset came; `ERR HANG <why>` or `ERR mass storage transfer in progress` |
 | `DMM?` | multimeter link and last raw frames | `%DMM` `device.rs` `dmm` |
 | `DMMUI?` | hold flag and note line of the DMM screen | `DMMUI hold <0\|1> note "<text>"` |

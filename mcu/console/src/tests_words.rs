@@ -59,6 +59,7 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"BAT FORCE 1" => Device(DeviceCmd::BatteryForce(Some(1))),
     b"BAT FORCE 5000" => Device(DeviceCmd::BatteryForce(Some(5000))),
     b"KEY?" => Device(DeviceCmd::Keypad),
+    b"LED?" => Device(DeviceCmd::RunLight),
     b"HANG" => Device(DeviceCmd::Hang),
     b"DMM?" => Device(DeviceCmd::DmmRead),
     b"DMMUI?" => Device(DeviceCmd::DmmUi),

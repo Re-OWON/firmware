@@ -412,8 +412,9 @@ pub(crate) fn pass_light(hw: &Hw, acq: &AcqState, ui: &UiState) {
     hw.run_light.set(&hw.gpiob, if live { Light::Green } else { Light::Red });
 }
 
-/// The draw pass, the last drawing step of a main-loop pass: the progress bar of a running task, then the bands
-/// of a requested redraw that fit the pass target. `diag` gives the start of the pass.
+/// The draw pass, the last drawing step of a main-loop pass: the progress bar of a running task,
+/// then the bands of a requested redraw that fit the pass target. `diag` gives the start of the
+/// pass.
 #[inline(never)]
 pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag: &DiagState) {
     let Hw { fpga, dma, clock, .. } = hw;

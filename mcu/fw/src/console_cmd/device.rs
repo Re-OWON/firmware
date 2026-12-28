@@ -92,6 +92,10 @@ pub(super) fn console_device(
             out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code));
         }
         #[cfg(feature = "debug-cmds")]
+        DeviceCmd::RunLight => {
+            out.say(reply::run_light(hw.run_light.pin(&hw.gpiob), hw.red_after_us));
+        }
+        #[cfg(feature = "debug-cmds")]
         DeviceCmd::BatteryForce(f) => {
             power.battery_force = f;
             out.say(reply::battery_force(f));
@@ -102,6 +106,7 @@ pub(super) fn console_device(
         DeviceCmd::GenTrig
         | DeviceCmd::Backlight(_)
         | DeviceCmd::Keypad
+        | DeviceCmd::RunLight
         | DeviceCmd::DmmRead
         | DeviceCmd::DmmUi
         | DeviceCmd::DmmPwr(_)

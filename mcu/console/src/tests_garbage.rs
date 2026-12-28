@@ -35,6 +35,7 @@ const HEADS: &[&str] = &[
     "KEY?",
     "KEY",
     "KEY RIGHT HOLD",
+    "LED?",
     "LOOP?",
     "LOOP BANDS?",
     "LOOP BINS?",

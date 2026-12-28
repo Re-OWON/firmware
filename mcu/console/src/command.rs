@@ -71,6 +71,8 @@ pub enum DeviceCmd {
     BatteryForce(Option<u32>),
     /// `KEY?`: the keypad word and the press counter.
     Keypad,
+    /// `LED?`: the pin of the Run/Stop key's light and when it was first red.
+    RunLight,
     /// `UP?`: time since the start, reset cause, debugger seen.
     Uptime,
     /// `CRASH?`: the last crash record, not erased by the read.
