@@ -161,25 +161,6 @@ pub const DECODER_MAX: usize = 64;
 const _: () = assert!(core::mem::size_of::<Decoder>() <= DECODER_MAX);
 
 impl Decoder {
-    /// The decoder of options `o` (its protocol) at `sample_rate`, thresholds `th` = [lane A or the
-    /// input lane, lane B].
-    fn new(o: DecodeOptions, sample_rate: u32, th: [Threshold; 2]) -> Result<Decoder, CfgError> {
-        Ok(match o.protocol {
-            Protocol::Uart => {
-                Decoder::Uart(Uart::new(decode::menu::config(o, sample_rate), th[0])?)
-            }
-            Protocol::I2c => Decoder::I2c(I2c::new(o, th)),
-            Protocol::Spi => Decoder::Spi(Spi::new(o, th)),
-            Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
-            Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
-            Protocol::Dmx
-            | Protocol::OneWire
-            | Protocol::Nec
-            | Protocol::Modbus
-            | Protocol::Ws2812 => Decoder::new_cold(o, sample_rate, th[0])?,
-        })
-    }
-
     /// The samples of a read: a one-lane decoder takes `Pops`, a two-lane decoder `Pairs`; the
     /// other form is ignored (the job never mixes, `Key::lanes`).
     fn feed(&mut self, list: &mut EntryList, samples: Samples) {
