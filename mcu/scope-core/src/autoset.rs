@@ -453,7 +453,7 @@ impl Autoset {
             if slow[c] {
                 self.look[c].from = None;
                 self.fitted[c] = false;
-                (n.ch[c], _) = self.fit_slow(s, ch, &cm);
+                (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
                 || self.look_waits(s, ch, &cm, &seen)
             {
@@ -601,6 +601,15 @@ impl Autoset {
     /// The levels of channel `ch` in its records without a period.
     fn still(&self, ch: ChannelId) -> Option<Levels> {
         self.levels[ch.index()].filter(|l| !l.signal)
+    }
+
+    /// `fit_slow` beside a channel with a period. The pass at `TB_SLOW` comes last and measures a
+    /// slow signal again, but where the counter counts the noise it can be a fast one of which the
+    /// record `cm` shows no period: that is looked at first, taller at a smaller range.
+    fn fit_slow_beside(&self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
+        let (n, _) = self.fit_slow(s, ch, cm);
+        let look = n.range < s.ch[ch.index()].range && cm.noise_counts(s, ch);
+        (n, if look { Refit::Look } else { Refit::Settled })
     }
 
     /// Channel `ch` with the range and position for all levels a slow signal showed, `cm` at Setup
@@ -1396,9 +1405,10 @@ mod tests {
         }
     }
 
-    /// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fit, and at
-    /// the next one a height that fits the smaller: AUTO ends at the larger, not after all passes
-    /// between the two. So does a rail 7 divisions from GND.
+    /// 5 divisions of a range (1 Vpp at 200 mV/div) read 126 codes there, 1 more than fits beside
+    /// another signal, and at the next one a height that fits the smaller. AUTO ends at the smaller
+    /// for a signal alone and at the larger beside another one or for a rail 7 divisions from GND,
+    /// not after all passes between the two.
     #[test]
     fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
         let small = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, 10e3) };
@@ -2123,6 +2133,27 @@ mod tests {
             let fit = fit_range(250_000, 0);
             assert!((fit..=fit + 1).contains(&n.ch[1].range), "{at}");
         }
+    }
+
+    /// 10 mVpp beside 200 mVpp, both 1 kHz. The noise can hide the period of the small one in a
+    /// record at 20 mV/div. Taken for a slow signal it would get room for more height than it has,
+    /// and the tall one 100 mV/div.
+    #[test]
+    fn a_small_signal_without_a_period_in_one_record_is_not_a_slow_one() {
+        let khz = Some(1_000_000_000);
+        let noise = ChMeas { period_ps: Some(28_061_395), hidden: true, ..sine(22, 0, None) };
+        let mut user = user_at(50_000, Tb::Us200, [true; 2]);
+        user.ch[0].range = SMALL_LOOK_RANGE;
+        let mut a = Autoset::new();
+        let Step::Again(s) = a.step(&Autoset::begin(&user), [Some(noise), Some(sine(102, 0, khz))])
+        else {
+            panic!("the small signal is measured again");
+        };
+        assert_eq!((s.ch[0].range, s.tb), (RANGE_MIN, Tb::Us200));
+        let Step::Done(n) = a.step(&s, [Some(sine(40, 0, khz)), Some(sine(97, 0, khz))]) else {
+            panic!("both are fitted");
+        };
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [10_000, 50_000]);
     }
 
     /// Ten cycles of 1 kHz in 100 ms: the counter gives their mean rate, a tall record the period.
