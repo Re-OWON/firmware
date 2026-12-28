@@ -1,10 +1,11 @@
 #!/bin/bash
 # Emit check (cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4 simulation
-# primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
-# negative tests (emit.py must refuse a Signal and a memory port without a name) and the four of the chip level (a clock
-# domain that the chip does not define, an input that chip.py does not connect, a misspelt clock net, an output pin
-# without a driver), then the register table self-check (regmap_v3.py check() + --block-sources) and the unread-settings
-# negative test. Last line on success: EMIT_CHECK <block> PASS.
+# primitives, the undriven input negative test (top with trigger.timebase not connected must fail),
+# the two unnamed net negative tests (emit.py must refuse a Signal and a memory port without a name)
+# and the four of the chip level (a clock domain that the chip does not define, an input that
+# chip.py does not connect, a misspelt clock net, an output pin without a driver), then the register
+# table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test.
+# Last line on success: EMIT_CHECK <block> PASS.
 #   bash fpga/verify/emit_check.sh <block>
 set -e
 . fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile
@@ -17,9 +18,10 @@ for t in $B top; do
     || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
   echo "iverilog $t OK"
 done
-# undriven input negative test (fpga/hds307s/port_check.py): in a copied tree the connection of trigger.timebase is removed, so
-# that input would be a silent constant 0; emit must refuse the top with the name of the input. The undamaged top emitted
-# above. Fresh mktemp dir under fpga/build (no deletes).
+# undriven input negative test (fpga/hds307s/port_check.py): in a copied tree the connection of
+# trigger.timebase is removed, so that input would be a silent constant 0; emit must refuse the top
+# with the name of the input. The undamaged top emitted above. Fresh mktemp dir under fpga/build (no
+# deletes).
 D=$(mktemp -d "$ABS/fpga/build/undriven_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"
 cp -r fpga/hds307s "$D/fpga/"; cp toolchain/amaranth_pin.txt "$D/toolchain/"   # emit.py reads its pin from there
 python3 -I -B fpga/verify/damage.py apply $T 1 "$D/fpga/hds307s/top.py"
@@ -29,9 +31,10 @@ fi
 grep -q 'emit top FAILED: undriven inputs .*: top\.trigger\.timebase$' "$D/emit.log" || {
   tail -5 "$D/emit.log"; echo "UNDRIVEN damage failed without the error of the check"; exit 1; }
 echo "UNDRIVEN damage caught: trigger.timebase ($D/emit.log)"
-# negative tests of the emit itself (emit.py): a copied tree with one unnamed Signal / memory port, or with a clock domain
-# that the chip does not define (port_check.py foreign_ports), a chip-level input without a connection (undriven) or a
-# misspelt clock net (clocks.py), must FAIL with the text of its line in $T
+# negative tests of the emit itself (emit.py): a copied tree with one unnamed Signal / memory port,
+# or with a clock domain that the chip does not define (port_check.py foreign_ports), a chip-level
+# input without a connection (undriven) or a misspelt clock net (clocks.py), must FAIL with the text
+# of its line in $T
 python3 -I fpga/verify/damage.py list $T > "$D/damages.list"
 for n in 3 4 5 6 7 8; do
   IFS=$'\t' read -r _ file blk want _ < <(sed -n "${n}p" "$D/damages.list")

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Synthesis numbers of every block and of the core top (or the blocks named as arguments), without simulation. Run from
+# Synthesis numbers of every block and of the core top (or the blocks named as arguments), without
+# simulation. Run from
 # the directory that holds fpga/ and toolchain/; needs yosys and the quick-synthesis script of the build tools:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/block_synth.sh [BLOCK...]
-# One line per block: BLOCK <name> LUT= FF= carry= BRAM= B32K= MULT= levels= (LUT = LUT4 + 2 x LUT5 + 4 x LUT6).
+# One line per block: BLOCK <name> LUT= FF= carry= BRAM= B32K= MULT= levels= (LUT = LUT4 + 2 x LUT5
+# + 4 x LUT6).
 B=block_synth; O=$PWD/fpga/build/block_synth; mkdir -p "$O"
 . fpga/verify/lib.sh
 [ $# -gt 0 ] || set -- frontend trigger recorder store readout stats xy compose gen fectl facade top

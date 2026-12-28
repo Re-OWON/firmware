@@ -1,6 +1,7 @@
 #!/bin/bash
-# Self-test of emit_pair_sums.sh with a stand-in emitter (no Amaranth). Reads: that script. Writes: a fresh mktemp -d under $TMPDIR.
-# The stand-in models `$PY -m hds307s.emit <target> <outdir>` (emit_pair_sums.sh): <outdir>/<target>.v, rc 1 for the target in FAIL_T.
+# Self-test of emit_pair_sums.sh with a stand-in emitter (no Amaranth). Reads: that script. Writes:
+# a fresh mktemp -d under $TMPDIR. The stand-in models `$PY -m hds307s.emit <target> <outdir>`
+# (emit_pair_sums.sh): <outdir>/<target>.v, rc 1 for the target in FAIL_T.
 # Prints SELFTEST PASS|FAIL; exit 0 = PASS. Cases: all emit (rc 0, DONE), one target fails in both trees (rc 1, no DONE),
 # a DIR that holds out_a (rc 2).   bash fpga/verify/emit_pair_sums_selftest.sh        (cwd = the project directory)
 [ $# = 0 ] || { echo "usage: $0 (no argument)"; exit 2; }

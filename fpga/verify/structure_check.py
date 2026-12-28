@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Structure rules of the Amaranth design that a text check can hold (coding guidelines S8 / A1 / A3 / A5, FPGA plan D8).
-Host only, reads fpga/hds307s/*.py and fpga/README.md; run by toolchain/check/code_gate.sh (default run), alone for the
-self-test. No rule has an exception list for a fault: a file that breaks a rule is fixed.
+"""Structure rules of the Amaranth design that a text check can hold (coding guidelines S8 / A1 / A3
+/ A5, FPGA plan D8). Host only, reads fpga/hds307s/*.py and fpga/README.md; run by
+toolchain/check/code_gate.sh (default run), alone for the self-test. No rule has an exception list
+for a fault: a file that breaks a rule is fixed.
   1 no `*` between two signals: a product whose two operands are both non-constant, lower-case rooted expressions
     (`a * b`, `self.x * self.y`, `a *= b`) in a file that imports amaranth. A hardware multiplier goes through the
     wrappers of eg4.py (guidelines A3); a product of two parameters is written with constants (UPPER_CASE names).
@@ -61,7 +62,8 @@ def design_files(root):
 
 
 def own_name(rel):
-    """The file name that the file lists of the rules name: the base name of a file of fpga/hds307s, the whole path below it."""
+    """The file name that the file lists of the rules name: the base name of a file of fpga/hds307s,
+    the whole path below it."""
     return os.path.relpath(rel, os.path.join('fpga', 'hds307s'))
 
 
@@ -73,8 +75,8 @@ def root_name(node):
 
 
 def signal_like(node):
-    """True for an operand that can be a signal: rooted on a lower-case name (a leading `_` does not make it a
-    constant), not a constant, a list or a text."""
+    """True for an operand that can be a signal: rooted on a lower-case name (a leading `_` does not
+    make it a constant), not a constant, a list or a text."""
     if isinstance(node, (ast.Constant, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.JoinedStr)):
         return False
     if isinstance(node, ast.BinOp):
@@ -86,7 +88,8 @@ def signal_like(node):
 
 
 def call_name(node):
-    """The last name of what a Call calls (`Instance` for `Instance(...)` and for `x.Instance(...)`), else ''."""
+    """The last name of what a Call calls (`Instance` for `Instance(...)` and for
+    `x.Instance(...)`), else ''."""
     f = node.func
     return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ''
 
@@ -119,8 +122,8 @@ def calls_outside(rel, tree, names, allowed, what):
 
 
 def address_side(node):
-    """True for an expression that is an address: a name `addr`, `waddr`, `rd_addr` ... (also as an attribute or an
-    index) or a set / list of such names."""
+    """True for an expression that is an address: a name `addr`, `waddr`, `rd_addr` ... (also as an
+    attribute or an index) or a set / list of such names."""
     if isinstance(node, (ast.SetComp, ast.ListComp, ast.GeneratorExp)):
         return address_side(node.elt)
     while isinstance(node, ast.Subscript):
@@ -140,7 +143,8 @@ def integer_side(node):
 
 
 def case_literal(node):
-    """True for the pattern of a `Case` that is an integer or a bit-pattern text (or a tuple of them)."""
+    """True for the pattern of a `Case` that is an integer or a bit-pattern text (or a tuple of
+    them)."""
     if isinstance(node, ast.Tuple):
         return any(case_literal(e) for e in node.elts)
     return isinstance(node, ast.Constant) and type(node.value) in (int, str)
@@ -175,12 +179,14 @@ def const_text(node):
 
 
 def is_domain_table(node):
-    """`.d` of a module (`m.d`, `self.m.d`): the attribute that holds the statement lists of the domains."""
+    """`.d` of a module (`m.d`, `self.m.d`): the attribute that holds the statement lists of the
+    domains."""
     return isinstance(node, ast.Attribute) and node.attr == 'd'
 
 
 def known_domains(trees):
-    """The names of the domains the design defines: a text given to `ClockDomain(` and the keys of `DOMAIN_CLOCK`."""
+    """The names of the domains the design defines: a text given to `ClockDomain(` and the keys of
+    `DOMAIN_CLOCK`."""
     names = set()
     for tree in trees:
         for x in ast.walk(tree):
@@ -193,8 +199,9 @@ def known_domains(trees):
 
 
 def domain_uses(tree, known):
-    """(line, form, domain) for every statement or argument of the design that names a clock domain other than the core
-    one (CORE_DOMAINS; `comb` is no domain). domain is None where the name is not a text (a variable: it can be any)."""
+    """(line, form, domain) for every statement or argument of the design that names a clock domain
+    other than the core one (CORE_DOMAINS; `comb` is no domain). domain is None where the name is
+    not a text (a variable: it can be any)."""
     out = []
 
     def add(node, form, name):
@@ -244,7 +251,8 @@ def synchronisers(rel, tree):
 
 
 def module_table(root):
-    """The file names of the first column of the module table of fpga/README.md ({} when there is no table)."""
+    """The file names of the first column of the module table of fpga/README.md ({} when there is no
+    table)."""
     path = os.path.join(root, 'fpga', 'README.md')
     if not os.path.isfile(path):
         return None
