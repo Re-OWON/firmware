@@ -2,11 +2,10 @@
 //! (app::scpi_tree) through the scpi engine (mcu/scpi). Both transports (USBTMC tmc.rs, CDC console
 //! `SCPI <msg>`) share one engine: one error queue, one status byte. The handlers get a `Remote`
 //! (safe borrows of the App and the message's fw `Facts`, read on demand: remote_facts) per
-//! execute / resume; apply_ops runs the queued ops.
-//! `:DATa:WAVe:SCReen:CHn?` suspends its message (one at a time over both transports); the main
-//! loop (pass/usb_io.rs) applies the changes so far (apply_ops), ScreenWait takes the record and
-//! polls READY once per main-loop pass, then the owning transport resumes the message
-//! (remote_facts).
+//! execute / resume; apply_ops runs the queued ops. `:DATa:WAVe:SCReen:CHn?` suspends its message
+//! (one at a time over both transports); the main loop (pass/usb_io.rs) applies the changes so
+//! far (apply_ops), ScreenWait takes the record and polls READY once per main-loop pass, then the
+//! owning transport resumes the message (remote_facts).
 
 use scpi::Scpi;
 
