@@ -403,7 +403,11 @@ def main():
         report.fail("PNR VOID: run %s: %s" % (path, e))
         report.line("PLL_POST FAILED %s: no rule ran" % name)
         sys.exit(1)
-    not_run = [rule.__name__ for rule in RULES if not run_step(rule, run, report)]
+    judged = {rule.__name__: run_step(rule, run, report) for rule in RULES}
+    if restore and judged.get("io_register_clocks") == 0:
+        report.line("IOCLK check not asked of the restore image: it has no clocked pad register")
+        del judged["io_register_clocks"]
+    not_run = [rule for rule, count in judged.items() if not count]
     run_step(pll_ref_cmp.compare, run, report)
     if not_run or report.failures:
         report.line("PLL_POST FAILED %s: %d failures, rules that did not run: %s" % (name, report.failures, ", ".join(not_run) or "none"))

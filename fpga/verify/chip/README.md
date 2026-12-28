@@ -215,7 +215,9 @@ The restore image has no PLL0, no core clock and no register behind its bus read
 clock list `RESTORE_PLL_CLOCKS` and prints one line "check not asked of the restore image" for each
 check that needs those parts: the crossings of the core and `ps` clocks (asked instead: oscillator clock
 to `lcd` ends in a synchronizer, and has a path), and the strobe and data registers of `bus_io.awk`
-(asked instead: all 16 output enables, and the pad to pad read path within the same limit). Every
+(asked instead: all 16 output enables, and the pad to pad read path within the same limit). The rule of
+`pll_post.py` about clocked pad registers may find none, and the start value check (const_reg_check) has
+an empty list of constant bits. Every
 other check is the same, `nwe_hold.py` included.
 
 ### forks.tsv
