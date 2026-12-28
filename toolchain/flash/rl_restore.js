@@ -3,7 +3,7 @@
    install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
 const RLRestore = ((wire, core) => {
 const {REASONS, crc32, hex8, view, Failure, Refused, ORIGINAL_FLAG} = wire;
-const {AREA_LABEL, RAM, FPGA_HEADER_BYTES, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup} = core;
+const {AREA_LABEL, RAM, FPGA_HELD, UNKNOWN_FLASH, isOwnFpgaImage, unfinishedAreas, STARTS_WITHOUT, TOLD_BY_CALLER, wholeBackup, verifyBackup} = core;
 
 /* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
    ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
@@ -92,14 +92,16 @@ async function restore(session, plan, onWritten = () => {}) {
 /* What each of the three parts holds, judged from the flash as it is and from no earlier run: {fpga_a, app, boot}, each "ours", "original"
    or "none" (erased, half written, anything else), boot also "unknown" (a bootloader the loader does not know). The loader writes the bytes
    that are judged here last (ramloader/README.md "Way back", column "written last"), so a part that shows them is whole.
+   Limit: a power cut within the one program of the held bytes of slot A leaves some of them, and the slot reads as whole here; the CHECK
+   of the next run compares the slot with the file, and its WRITE then writes it again.
    `read`: layout = Session.layout(); unfinished = the area names of a STATUS; bootCodeCrc = the CRC-32 of the first ORIGINAL.codeBytes of
    the internal flash; ownApp = Session.holdsApp(); appVectors = the 8 bytes at ORIGINAL.appAt; appBase = the address of those;
-   slotHead = the first FPGA_HEADER_BYTES of FPGA slot A. */
+   slotHead = the bytes of FPGA slot A up to FPGA_HELD.END. */
 function unitState({layout, unfinished, bootCodeCrc, ownApp, appVectors, appBase, slotHead}) {
   const open = (area, held) => unfinished.includes(area) ? "none" : held;
   const boot = bootCodeCrc === ORIGINAL.codeCrc ? "original" : layout === "ours" ? "ours" : layout === "unknown" ? "unknown" : "none";
   const app = ownApp ? "ours" : startsApp(appVectors, appBase, ORIGINAL.recordAt - ORIGINAL.appAt) ? "original" : "none";
-  const slot = isOwnFpgaImage(slotHead) ? "ours" : slotHead.every((byte) => byte === 0xFF) ? "none" : "original";
+  const slot = slotHead.subarray(FPGA_HELD.AT).every((byte) => byte === 0xFF) ? "none" : isOwnFpgaImage(slotHead) ? "ours" : "original";
   return {fpga_a: open("fpga_a", slot), app: open("app", app), boot: open("boot", boot)};
 }
 
@@ -133,7 +135,7 @@ async function readUnitState(session, again) {
   const state = unitState({
     layout: session.layout(), unfinished: unfinishedAreas((await session.status()).unfinished),
     bootCodeCrc: await session.crc("internal", 0, ORIGINAL.codeBytes), ownApp: await session.holdsApp(),
-    appVectors: await session.read("internal", ORIGINAL.appAt, 8), appBase, slotHead: await session.read("fpga_a", 0, FPGA_HEADER_BYTES),
+    appVectors: await session.read("internal", ORIGINAL.appAt, 8), appBase, slotHead: await session.read("fpga_a", 0, FPGA_HELD.END),
   });
   return {...state, sentence: stateSentence(state, again)};
 }

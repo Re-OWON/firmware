@@ -23,7 +23,8 @@ const INSTALLED_ACCESS = {boot: ACCESS.WHOLE, app: ACCESS.WHOLE, fpga_a: ACCESS.
 const BOOTLOADER_MAX = 0x5800;                                       // flashmap.py BOOTLOADER_MAX
 // The last bytes of the area "app": the magic, u32 length, u32 CRC-32 of the app (ramloader/src/formats.rs valid_app).
 const APP_RECORD = {BYTES: 16, MAGIC: "ReOW", APP_MIN: 8};
-const FPGA_HEADER_BYTES = 0x40;                                      // what isOwnFpgaImage judges, from the start of an FPGA slot
+// The bytes of an FPGA slot that the loader writes last (ramloader/src/fpga_image.rs HELD_AT, HELD_END). No image is shorter than END.
+const FPGA_HELD = {AT: 0x180, END: 0x200};
 const RAM = {start: 0x20000000, end: 0x20010000};                    // the stack of an app starts in it
 const FIRST_INSTALL = (missing) => "This scope still has the original firmware: the loader writes only the first install, the bootloader and the app " +
   `together. Give both files in one step, the app as its own file or in a REOWON.UPP${missing.length ? ` (missing now: ${missing.map((a) => AREA_LABEL[a]).join(", ")})` : ""}.`;
@@ -63,7 +64,7 @@ class NotRestarted extends Failure {
 }
 
 /* The rule of the loader for an FPGA image of this project (ramloader/src/fpga_image.rs is_own_image): the preamble, the configuration word
-   0xC3 and its multiboot trigger. The loader writes these bytes last, so a slot that has them is whole. */
+   0xC3 and its multiboot trigger. A slot that has them need not be whole: the loader writes FPGA_HELD last. */
 function isOwnFpgaImage(head) {
   const has = (at, bytes) => bytes.every((byte, i) => head[at + i] === byte);
   return has(0x20, [0xCC, 0x55, 0xAA, 0x33]) && has(0x38, [0xC3, 0, 0, 6]) && (head[0x3F] & 1) === 1;
@@ -681,7 +682,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HEADER_BYTES, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, SWITCHED_OFF_TEXT, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes,

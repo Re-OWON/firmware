@@ -10,7 +10,7 @@ const PARTS = ["app", "boot", "fpga_a"];
 const chosen = (c) => [c.state.release && c.state.release.name, Object.keys(c.state.files).sort(), !!c.loaderImage];
 
 test("controller: the release file gives the loader and the three parts that Install writes; files of their own are only for the drive and FPGA slot B", async () => {
-  const {rig, c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", fpgaBlob(500, 52));
+  const {rig, c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", fpgaBlob(600, 52));
   ok(await c.chooseRelease(fileOf(RELEASE, upp)));
   assert.deepEqual(chosen(c), [RELEASE, PARTS, true]);
   same(c.state.release, {name: RELEASE, length: upp.length});

@@ -66,7 +66,7 @@ const ops = {
   lostLinks: () => Promise.all([async () => (await nodePort(gone)).send(new Uint8Array(1)), async () => (await nodePort(gone)).receive(100),
     async () => new NodeSerialPort({}).receive(100)].map((step) => step().catch((err) => [err.message, W.UNKNOWN_AFTER_COMMIT(err.fact)]))),
   constants: () => ({order: S.INSTALL_ORDER, access: S.INSTALLED_ACCESS, bootloaderMax: S.BOOTLOADER_MAX, record: S.APP_RECORD, ram: S.RAM,
-    names: S.BACKUP_NAMES, fpgaHeader: S.FPGA_HEADER_BYTES, readOnly: W.ACCESS.READ_ONLY}),
+    names: S.BACKUP_NAMES, fpgaHeld: S.FPGA_HELD, readOnly: W.ACCESS.READ_ONLY}),
   ownFpgaImages: (heads) => heads.map((head) => S.isOwnFpgaImage(new Uint8Array(Buffer.from(head, "hex")))),
   connect: async () => { await s.connect(); },
   ask: async (kind, payload) => { await s.ask(kind, new Uint8Array(Buffer.from(payload, "hex"))); },

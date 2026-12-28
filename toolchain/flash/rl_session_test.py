@@ -56,12 +56,11 @@ def test_the_access_behind_an_install_is_what_the_loader_says_after_it():
 
 
 def test_an_own_fpga_image_is_the_one_the_loader_takes():
-    """A whole header, and the same with each of its bits changed: only the bits of the three groups count."""
+    """The shortest image, and the same with each bit of its header changed: only the bits of the three groups count."""
     with Core() as core:
-        size = core.constants()["fpgaHeader"]
-        whole = made_up_fpga(size, 7)
-        heads = [whole] + [bytes(byte ^ (1 << bit if i == at else 0) for i, byte in enumerate(whole)) for at in range(size) for bit in range(8)]
-        assert core.checked([whole.hex(), whole[:-1].hex()]) == [True, False]                # what the core judges is the least the loader takes
+        whole = made_up_fpga(core.constants()["fpgaHeld"]["END"], 7)
+        heads = [whole] + [bytes(byte ^ (1 << bit if i == at else 0) for i, byte in enumerate(whole)) for at in range(0x40) for bit in range(8)]
+        assert core.checked([whole.hex(), whole[:-1].hex()]) == [True, False]                # END of the core is the least the loader takes
         taken = core.checked([head.hex() for head in heads])
         assert taken[0] and taken.count(False) == 32 + 32 + 1, taken.count(False)
         assert core.ownFpgaImages([head.hex() for head in heads]) == taken
@@ -345,8 +344,8 @@ def test_link_cut_in_an_update_is_picked_up_or_told():
                     else:
                         refused(lambda core=core: core.update(files, False), "link to the loader was lost while writing FPGA slot A",
                                 "of 150000 bytes", "Start the same step again", kind="Interrupted")
-                        # the scope cannot load what is there: the header comes last
-                        assert core.port.reopened == 0 and unit.unfinished == {"fpga_a"} and unit.bytes_of("fpga_a", 0, 64) == b"\xFF" * 64
+                        # the scope cannot load what is there: the held bytes come last
+                        assert core.port.reopened == 0 and unit.unfinished == {"fpga_a"} and unit.bytes_of("fpga_a", 0x180, 0x80) == b"\xFF" * 0x80
                 if not comes_back:                                         # the same command again: a new port on the loader that still runs
                     with Core(unit, keep_unit=True) as core:
                         assert core.state()["unfinished"] == ["fpga_a"]
