@@ -66,6 +66,14 @@ def lut_ram(width, depth, init=()):
     return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "distributed"}, src_loc_at=1)
 
 
+def lut_rom(width, depth, words):
+    """a Memory without a write port, held in the lookup tables of ordinary logic: up to one LUT4 per 16
+    bits, no memory cell. For a small table with a registered read port. lut_ram() cannot hold it: the LUT
+    RAM cells are not mapped for a memory that nothing writes, and a block RAM with one port in use is a
+    cell configuration without vendor timing data"""
+    return Memory(shape=width, depth=depth, init=list(words), attrs={"ram_style": "logic"}, src_loc_at=1)
+
+
 def write_port(memory, name, domain="sync"):
     """a write port of `memory` whose nets are <name>__addr, <name>__data and <name>__en.
     Memory.write_port() takes the name from the Python variable: two ports in a loop share it, and
