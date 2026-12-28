@@ -31,7 +31,7 @@ test("colours: every text colour on every background it is drawn on has a contra
 });
 
 // ---- what the page allows (gates, allowedActions, blockedBy, leaveWarning, nextStep: pure functions of the state)
-const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, backup: "none",
+const baseState = (patch = {}) => ({serialSupported: true, folderSupported: true, link: "none", busy: null, afterCommit: false, connectFailed: false, backup: "none",
   unfreeze: false, bootConfirmed: false, files: {}, release: null, unit: null, status: null, progress: null, message: null, error: null, written: [],
   unwritten: null, ended: null, fileProblem: null, flash: null,
   restore: {original: null, confirmed: false, begun: false}, ...patch});
@@ -111,12 +111,14 @@ test("leave warning: a write, the bootloader write and the time after COMMIT; no
 
 test("leave warning: its heading keeps the scope on exactly where the sentence does not say that it may be switched off", () => {
   const KEEP = "Do not unplug the scope and do not close this page.", OFF = "The firmware on the scope is not complete.",
-    STAY_ON = "Do not switch the scope off.";
+    STAY_ON = "Do not switch the scope off.", SILENT = "The loader does not answer.", silent = {afterCommit: true, link: "lost", connectFailed: true};
   const flash = (boot, sentence) => ({fpga_a: "original", app: "none", boot, sentence}), begun = {original: null, confirmed: false, begun: true};
   for (const [patch, heading] of [[{unwritten: "app"}, OFF], [{unwritten: "app", busy: "install", files: {app: FILE}}, KEEP], [{unwritten: "app", afterCommit: true}, KEEP],
     [{busy: "restore"}, KEEP], [{restore: begun, flash: null}, STAY_ON], [{restore: begun, flash: null, afterCommit: true}, KEEP],
     [{restore: begun, flash: null, busy: "connect"}, STAY_ON], [{afterCommit: true, link: "lost"}, STAY_ON], [{afterCommit: true, link: "lost", busy: "connect"}, STAY_ON],
     [{afterCommit: true, link: "lost", busy: "install", files: {boot: FILE}}, KEEP],
+    [silent, SILENT], [{...silent, busy: "connect"}, SILENT], [{...silent, restore: begun}, SILENT], [{...silent, link: "app"}, STAY_ON],
+    [{...silent, link: "connected"}, KEEP], [{...silent, busy: "install", files: {boot: FILE}}, KEEP],
     [{restore: begun, flash: flash("ours", "the scope may be switched off")}, OFF],
     [{unwritten: "app", busy: "backupFolder"}, OFF], [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "backupFolder"}, OFF],
     [{restore: begun, flash: flash("ours", "the scope may be switched off"), busy: "install", files: {app: FILE}}, KEEP],

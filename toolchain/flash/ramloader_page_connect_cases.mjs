@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {unhex, hex, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok,
+import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, webPort, webSession, PIECE, bytesOf, controllerOn, unreadable, ok, bootPage,
   blockedWith, unit, MemDir, newUnit, DRIVE, ORACLE} from "./ramloader_page_harness.mjs";
 
 // ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
@@ -339,4 +339,70 @@ test("controller: connecting reads the state of the unit; no port offered is one
   const noSerial = new RL.Controller({serial: undefined, clock: rig.clock, folderSupported: false, download() {}});
   assert.deepEqual(noSerial.state.serialSupported, false);
   blockedWith(await noSerial.connect(), "cannot use a serial port");
+});
+
+// ---- a Connect after the link was lost behind the confirmation of the bootloader
+const AFTER_THE_CUT = "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope five minutes, " +
+  "then press Connect: the page then checks the bootloader.";
+const STILL_SILENT = "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has " +
+  "stopped: hold the power key for two seconds to switch the scope off, switch it on, then press Connect and install again. If the screen then " +
+  'stays dark and the PC shows no port, see "When something is cut" in INSTALL.md.';
+
+// The step the page names; the panels tell to keep the scope on exactly where that step does.
+function stepAfterTheCut(c) {
+  const step = RL.nextStep(c.state), {text, now, todo} = c.state.error;
+  assert.deepEqual([step.id, todo, c.state.link, c.state.afterCommit], ["connect", step.text, "lost", true]);
+  const panel = [step.text, RL.leaveHeading(c.state), RL.leaveWarning(c.state), text, now].join(" ");
+  assert.equal(panel.includes("Do not switch the scope off"), step.text === AFTER_THE_CUT, panel);
+  assert.equal(panel.includes("hold the power key"), step.text === STILL_SILENT, panel);
+  return step.text;
+}
+
+// Presses Connect while `method` of the session answers with a refusal.
+async function refusedAt(method, rig, c) {
+  const right = RL.Session.prototype[method];
+  RL.Session.prototype[method] = () => Promise.reject(new RL.Refused(2, RL.KINDS.HELLO, 0));
+  try { assert.equal((await rig.run(c.connect())).ok, false); } finally { RL.Session.prototype[method] = right; }
+}
+
+test("controller boot: a Connect without an answer after the cut names the last way; a cancelled choice and a refusal do not", async () => {
+  const {rig, c} = await bootPage(5000, 27);
+  await unit.call({op: "model", set: {hang_after_commit: true}});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.equal(stepAfterTheCut(c), AFTER_THE_CUT);
+  rig.serial.offered = false;
+  assert.equal((await rig.run(c.connect())).ok, false);
+  assert.equal(stepAfterTheCut(c), AFTER_THE_CUT, "no port was chosen");
+  rig.serial.offered = true;
+  await refusedAt("sayHello", rig, c);
+  assert.equal(stepAfterTheCut(c), AFTER_THE_CUT, "the loader refused");
+  assert.equal((await rig.run(c.connect())).ok, false);
+  assert.equal(stepAfterTheCut(c), STILL_SILENT);
+  assert.equal(RL.leaveHeading(c.state), "The loader does not answer.");
+  assert.equal(c.state.error.now, "The loader may have stopped; the bootloader may be half written.");
+  assert.equal(RL.leaveWarning(c.state), "A scope that is switched off with a half-written bootloader may not start again. " +
+    "Switch it off only when the second Connect fails too.");
+  rig.serial.offered = false;
+  assert.equal((await rig.run(c.connect())).ok, false);
+  assert.equal(stepAfterTheCut(c), STILL_SILENT, "a cancelled choice changes nothing");
+  rig.serial.offered = true;
+  await unit.call({op: "restart"});
+  rig.serial.replug();
+  ok(await rig.run(c.connect()));
+  assert.deepEqual([c.state.link, c.state.connectFailed], ["connected", false]);
+});
+
+test("controller boot: a loader that goes silent behind the HELLO of the Connect counts as no answer, one that refuses there does not", async () => {
+  const {rig, c} = await bootPage(5000, 28);
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  await unit.fault("reopen_fails", {value: false});
+  await unit.fault("no_kind_faults");
+  await unit.fault("reply_lost_of", {kind: "STATUS"});
+  assert.equal((await rig.run(c.connect())).ok, false);
+  assert.equal(stepAfterTheCut(c), STILL_SILENT);
+  await unit.fault("no_kind_faults");
+  await refusedAt("status", rig, c);
+  assert.equal(stepAfterTheCut(c), AFTER_THE_CUT);
 });

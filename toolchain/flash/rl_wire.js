@@ -105,8 +105,11 @@ class Refused extends Failure {
   }
 }
 class SessionLost extends Refused {}
-// The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
-class Interrupted extends Failure {}
+/* The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
+   `noAnswer`: it was silent until the end of the wait behind the confirmation; false also for a loader that answered with a refusal. */
+class Interrupted extends Failure {
+  constructor(message, {noAnswer = false, ...options} = {}) { super(message, options); this.noAnswer = noAnswer; }
+}
 // Every file is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
 class BootWritten extends Failure {}
 

@@ -39,6 +39,16 @@ const BOOT_UNFINISHED = "The bootloader on the scope is not finished: write the 
 const BOOT_UNFINISHED_NOW = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
 const BOOT_CUT = "A scope that is switched off now may then not start. Keep it on USB power and leave this page open: it checks the bootloader at the " +
   "next Connect.";
+// The link was lost behind the confirmation of the bootloader, and a Connect after that got no answer either.
+const STILL_SILENT = {
+  step: "The loader still does not answer. Unplug the USB cable, plug it in again and press Connect. If that fails too, the loader has stopped: hold the power " +
+    "key for two seconds to switch the scope off, switch it on, then press Connect and install again. If the screen then stays dark and the PC shows no " +
+    'port, see "When something is cut" in INSTALL.md.',
+  heading: "The loader does not answer.",
+  warning: "A scope that is switched off with a half-written bootloader may not start again. Switch it off only when the second Connect fails too.",
+  now: "The loader may have stopped; the bootloader may be half written.",
+};
+const stillSilent = (s) => s.afterCommit && s.link === "lost" && s.connectFailed;
 const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first install writes the bootloader and the firmware together.";
 const NO_FIRMWARE = `The scope has the Re:OWON bootloader but no complete firmware: ${switchOffClause("app")}.`;
 const NO_APP_CHOSEN = "The scope has no complete firmware: choose the release file REOWON.UPP in step 1.";
@@ -122,7 +132,7 @@ function blockedBy(s, action) {
 function leaveWarning(s) {
   const installs = s.busy === "install" && Object.keys(s.files).length > 0;
   if (s.busy === "restore") return RESTORE_RUNNING;
-  if (s.busy !== "install" && s.afterCommit && s.link !== "connected") return BOOT_CUT;
+  if (s.busy !== "install" && s.afterCommit && s.link !== "connected") return stillSilent(s) ? STILL_SILENT.warning : BOOT_CUT;
   if (s.afterCommit || (installs && s.files.boot)) {
     return "The bootloader is being written: leaving now, or unplugging the scope, can leave it unable to start.";
   }
@@ -135,10 +145,11 @@ function leaveWarning(s) {
 
 /* The heading above leaveWarning(s): it tells to keep the scope on only where that sentence does not say that it may be switched off. Of the
    running steps only the two that write the flash need the scope on by themselves. With the way back cut and the state not read, or the link gone after
-   the confirmation of the bootloader, the user may have to replug the cable: there it forbids only switching off. */
+   the confirmation of the bootloader, the user may have to replug the cable: there it forbids only switching off, and not even that once a Connect got no answer. */
 function leaveHeading(s) {
   const writes = s.busy === "install" || s.busy === "restore";
   const wayBackCut = s.restore.begun && !s.flash && !s.afterCommit, bootCut = s.afterCommit && s.link !== "connected";
+  if (!writes && stillSilent(s)) return STILL_SILENT.heading;
   if (!writes && (wayBackCut || bootCut)) return "Do not switch the scope off.";
   const mayGoOff = !writes && !s.afterCommit && (s.restore.begun ? !!s.flash && s.flash.boot === "ours" : !bootNotWhole(s) && s.unwritten === "app");
   return mayGoOff ? "The firmware on the scope is not complete." : "Do not unplug the scope and do not close this page.";
@@ -214,6 +225,7 @@ function nextStep(s) {
   const step = (id, text) => ({id, text});
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
+  if (stillSilent(s)) return step("connect", STILL_SILENT.step);
   if (s.afterCommit && s.link === "lost") {
     return step("connect", "The link was lost while the bootloader was being written. Do not switch the scope off. Check the cable, give the scope five minutes, " +
       "then press Connect: the page then checks the bootloader.");
@@ -262,6 +274,8 @@ function singleFilesLine(s) {
 // The failure or its cause: Session.update makes a sentence of its own for a failure after the bootloader.
 const isOrCauseIs = (err, test) => [err, err && err.cause].some(test);
 const isLost = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || e instanceof Interrupted);
+// The loader was silent; an Interrupted that was made of a refusal is an answer.
+const isNoAnswer = (err) => isOrCauseIs(err, (e) => e instanceof LinkLost || e instanceof SessionLost || (e instanceof Interrupted && e.noAnswer));
 const isBatteryLow = (err) => isOrCauseIs(err, (e) => !!e && e.battery === "low");
 
 // What the page keeps of a unit whose link is gone.
@@ -291,7 +305,7 @@ const NOT_RESTARTED = (area, proven) => `The scope did not restart, because ${AR
    state: serialSupported, folderSupported, link (none|connected|lost; app|rescue: the open port is that program and not
    the loader; started: the loader runs, its port is not chosen yet), release (the release file: {name, length} or null; its
    loader is the pinned one), busy (null or the name of the running action), afterCommit
-   (COMMIT sent, STATUS not read yet), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
+   (COMMIT sent, STATUS not read yet), connectFailed (a Connect after that got no answer; false again once the loader or a starter answers), unwritten (what an install still owes after its bootloader: null, "app" = the app and maybe more,
    "rest" = other files), batteryLow (a write was refused for a low battery; until Install or the way back is pressed again), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}} (what is still to write),
    unit, status, progress ({what, area, done, total}; what "loader": lines of the loader; "loader-wait": its port is waited for), message, error ({text, now, todo}), written (the areas of the last install), ended (the
    end sentence of an install or of the way back, or null), fileProblem (what is wrong with the chosen files, as far as the unit is known, or null),
@@ -305,12 +319,16 @@ class Controller {
     this.pendingBoot = this.bootTry = null; this.afterBefore = false;
     // The way back: the files of both backups ({files, where}).
     this.original = this.present = null;
-    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, unwritten: null, batteryLow: false, backup: "none",
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", release: null, busy: null, afterCommit: false, connectFailed: false, unwritten: null, batteryLow: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, unit: null, status: null, progress: null, message: null, error: null,
       written: [], ended: null, fileProblem: null, restore: {original: null, confirmed: false, begun: false}, flash: null};
   }
 
-  set(patch) { Object.assign(this.state, patch); this.onChange(this.state); }
+  set(patch) {
+    const answered = patch.link === "connected" || patch.link in STARTER_RUNS;
+    Object.assign(this.state, patch, answered ? {connectFailed: false} : {});
+    this.onChange(this.state);
+  }
 
   guard(action) {
     const why = blockedBy(this.state, action);
@@ -332,6 +350,7 @@ class Controller {
       const opening = ["connect", "startLoader"].includes(action) && this.state.link !== "connected";
       const lost = isLost(err) || (!opening && !(await this.readUnitAgain()));
       if (lost || opening) await this.closePort();
+      if (action === "connect" && this.state.afterCommit && isNoAnswer(err)) after.connectFailed = true;
       if (lost) Object.assign(after, AFTER_LINK_LOST);
       else if (action === "install" && partOnly(this.state)) await ignoringErrors(() => this.readFlash());
       const told = action === "restore" && this.state.flash && wholeFirmware(this.state.flash) === "ours" ? {now: NOTHING_WRITTEN} : {};
@@ -390,6 +409,7 @@ class Controller {
   // What a failure left behind, for the error panel.
   unitNow() {
     const {afterCommit, link, unwritten} = this.state;
+    if (stillSilent(this.state)) return STILL_SILENT.now;
     if (this.state.restore.begun) return wayBackNow(this.state);
     if (afterCommit) {
       return link === "connected" ? "The loader is running, but the bootloader on the scope is not the file's and may be half written. Do not switch the scope off." :

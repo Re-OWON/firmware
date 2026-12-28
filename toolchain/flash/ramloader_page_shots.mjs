@@ -186,6 +186,13 @@ const BUILDERS = {
     if ((await p.rig.run(p.c.install())).ok || !p.c.state.afterCommit || p.c.state.link !== "lost") throw new Error("the install was meant to stop at the confirmation");
     return p.c.state;
   },
+  "30_no_answer_after_the_cut": async () => {
+    const p = await firstInstallPage();
+    await unit.call({op: "model", set: {hang_after_commit: true}});
+    await p.rig.run(p.c.install()); await p.rig.run(p.c.connect());
+    if (!p.c.state.connectFailed || p.c.state.link !== "lost") throw new Error("the Connect was meant to get no answer");
+    return p.c.state;
+  },
   "18_unknown_flash": async () => {
     const p = await page(undefined, await originalUnit((internal) => { internal[0x4000] ^= 1; }));
     await p.ok(p.c.connect());
