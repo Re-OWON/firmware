@@ -347,8 +347,14 @@ iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1, init=0)	product	generator o
 # generator output: the disconnect pad is always at the level connected
 gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(0)	product	out30 gen_off: not low with gen_output 1 or high with 0
 
-# one of the three high pads is low
-pads.py	[p[pin].eq(1) for pin in HIGH_PINS]	[p[pin].eq(pin != "out2") for pin in HIGH_PINS]	product	out0 / out2 / out26 (ser2 clk, data, latch) not idle high
+# display bus: clock and data pads swapped
+pads.py	("out0", "out2", "out26")	("out2", "out0", "out26")	product	display bus: a word does not arrive as its frame
+
+# display bus: the words for the one-time memory go out
+fectl.py	& ~word[15] & ~word[13:15].all())	& ~word[15])	product	display bus: a refused word moves a pin
+
+# display bus: a write inside a frame starts a new one
+fectl.py	& (halves_left == 0)	& (halves_left == halves_left)	product	display bus: a write inside a frame changes it or is sent
 
 # offset PWM pads turned over
 fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(~ofs_high[ch])	product	out46 offset PWM high at offset_ch1 = 0

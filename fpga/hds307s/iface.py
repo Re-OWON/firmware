@@ -382,6 +382,8 @@ Board = wiring.Signature({
     # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted
     # vs adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
+    # serial bus of the display controller: bit 0 clock, 1 data, 2 select; all 1 at rest
+    "display_bus": Out(3, init=0b111),
     "toggle_1k": Out(1),    # out35, 1 kHz square wave
     # HYPOTHESIS: the board needs nothing but this free 1 kHz square on out35; tracing the ball
     # to its load on the board would prove it

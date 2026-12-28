@@ -9,7 +9,7 @@ from typing import NamedTuple
 IMAGE_ID_V3 = 0x53C4
 # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor (rows
 # added); the history of all revisions is in docs/46
-MAP_REV = 4 << 8 | 2
+MAP_REV = 4 << 8 | 3
 # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
 # bit 13/14 swap; docs/18-fpga-multiboot.md); the MCU reads it as regs::RELOAD_KEY
 RELOAD_KEY = 0xD007

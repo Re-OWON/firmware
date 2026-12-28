@@ -41,9 +41,8 @@ BOARD_PINS = {
     ("board", "backlight"): ("out20",), ("board", "buzzer"): ("out16",),
     ("gen_pins", "band_pwm"): ("out28", "out29"), ("gen_pins", "gen_off"): ("out30",),
     ("board", "adc_mux"): ("out38", "out39"), ("board", "toggle_1k"): ("out35",),
+    ("board", "display_bus"): ("out0", "out2", "out26"),
 }
-# clock, data and latch of the serial front-end bus (docs/40): idle, nothing uses it
-HIGH_PINS = ("out0", "out2", "out26")
 
 # EXMC strobe-path rows (regmap_v3.STROBE_PATH, answered here, not by the facade): 0xBE image ID
 # read + multiboot write (docs/18), 0x49 fpga_ready, 0x4A pll_lock_lost; values in MCU bit order
@@ -160,7 +159,6 @@ class Pads(wiring.Component):
             value = getattr(getattr(self, port), field)
             for k, pin in enumerate(pins):
                 m.d.comb += p[pin].eq(value[k])
-        m.d.comb += [p[pin].eq(1) for pin in HIGH_PINS]
 
         # ---- EXMC: control/address pads straight to the facade (it synchronises); data pads with
         #      the 13/14 swap; a read of 0xBE drives the image ID, otherwise the facade drives the

@@ -116,7 +116,7 @@ counts.
 | `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |
 | `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/29-generator-design | `fpga/verify/gen/` |
-| `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, idle ser2 pins, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
+| `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |

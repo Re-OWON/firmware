@@ -182,6 +182,7 @@ class Top(wiring.Component):
         ]
         connect(m, b.facade.wstream, b.compose.wstream)  # overlay, spans, palette
         connect(m, b.facade.wstream, b.gen.wstream)      # generator table
+        connect(m, b.facade.wstream, b.fectl.wstream)    # display words
         connect(m, b.readout.fifo, b.facade.record_fifo)
         connect(m, b.compose.shot_fifo, b.facade.shot_fifo)
 

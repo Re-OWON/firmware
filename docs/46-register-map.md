@@ -41,7 +41,7 @@ Every change of the map is a new `map_rev` (section Revision history): the firmw
   command (`cmd.record_start`, one clock per such write; the recorder restarts on it) and as the new run / stop value,
   so no record starts with half-old settings.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C4 (`mcu/fpgamap/src/image.rs`
-  `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware runs on `map_rev` 4.2 and 4.1
+  `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware runs on `map_rev` 4.1 to 4.3
   (`OLDEST_MAP_REV`); on any other value it uses the base ABI only. A row that no firmware code reads does not change `map_rev`: row
   0x4A `pll_lock_lost` was added to `map_rev` 12 that way, and an image without it reads 0 there.
 
@@ -61,7 +61,7 @@ are in the debug and unit images only, never in the product image.
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
 | 0x03 | overlay_ptr | P | word address 0..19199 of the next overlay_data word, so the MCU can upload a changed band of the screen alone; a value > 19199 (bit 15 included) sets the event stream_overrun |
-| 0x04 | map_rev | R | 0x0402 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
+| 0x04 | map_rev | R | 0x0403 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
 | 0x05 | image_kind | R | which image is loaded, one value per kind (section image_kind (0x05), status (0x0E), events (0x0F)); the firmware refuses an image with any other value |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = 1 when the core has left its reset and both PLLs are locked, else 0 (0 at once when a lock is lost); answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
@@ -94,10 +94,11 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0xC0-0xCF | compose | screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0xD0-0xD7 | xy | XY plot |
 | 0xD8-0xDF | unit_tdc | unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, unit image) |
-| 0xF0-0xFF | stats | snapshot strobe + per-channel rows |
+| 0xF0-0xFB | stats | snapshot strobe + per-channel rows |
+| 0xFC-0xFF | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight |
 <!-- regmap_v3 table windows end -->
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
-0xF1, 0xFA-0xFF. No window owns 0xE0-0xEF.
+0xF1, 0xFA, 0xFB, 0xFD-0xFF. No window owns 0xE0-0xEF.
 
 ## 3. image_kind (0x05), status (0x0E), events (0x0F)
 
@@ -209,6 +210,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0xF0 | cmd_stats_snap | S | latches all stats rows of both channels at once (one counter window for both); the reads themselves have no side effect |
 | 0xF2-0xF5 | events_lo_ch1, events_hi_ch1, ticks_lo_ch1, ticks_hi_ch1 | R | stats rows (docs/37); rows read the last snapshot, 0 before the first strobe |
 | 0xF6-0xF9 | events_lo_ch2, events_hi_ch2, ticks_lo_ch2, ticks_hi_ch2 | R | rows read the last snapshot, 0 before the first strobe |
+| 0xFC | display_word | W | one frame on the serial bus of the display controller: [14:8] address, [7:0] value; 55 us per frame. Nothing is sent for a word with [15] = 1 or an address 0x60 to 0x7F, or while a frame runs (docs/40-fectl.md) |
 <!-- regmap_v3 table blocks end -->
 
 Generator modulation rows: 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi are
@@ -249,3 +251,4 @@ it.
 | 4.0 | a meaning changed. Serial trigger, SPI mode: a frame starts at the first selected clock edge after a pause of more than 4 measured clock periods, also inside a frame; ser_cfg [12:9] (idle count K) and trig_time (0x39 / 0x3A) have no effect in this mode |
 | 4.1 | rows added: the generator's ramp, 0xAA gen_slope, 0xAB gen_ramp_clocks, 0xAC gen_ramp_ticks, 0xAE gen_ramp_last, and gen_mode [5] ramp (docs/42, section Ramp) |
 | 4.2 | bits added: level qualifier of the edge trigger, 0x3F trig_type [4] on, [5] wanted level of the other channel (docs/33, section Level qualifier) |
+| 4.3 | row added: 0xFC display_word, one frame on the serial bus of the display controller (docs/40) |

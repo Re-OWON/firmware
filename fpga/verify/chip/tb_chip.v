@@ -23,7 +23,7 @@ module tb;
 `ifdef UT
   // page 1 present (debug and unit image); the screenshot rows are in every image
   `define DEBUG_ROWS
-  `define TB_END 11000000  // forced arm + 8 waits of 600 us for the TDC windows (2^15 x 8 ns)
+  `define TB_END 12000000  // forced arm + 8 waits of 600 us for the TDC windows (2^15 x 8 ns)
 `elsif TEST
   `define DEBUG_ROWS
   // an undamaged run ends by itself at half of it; the rest is for the span and screenshot rows of
@@ -789,9 +789,67 @@ module tb;
     chk(!aux_bad, "out18 / out19 aux switch: gated clock on out18, pattern bit on out19");
     chk(!bz_bad, "out16 buzzer: no tone with buzzer 1 or a tone / high level with 0");
     chk(!tg_bad, "out35 does not toggle");
-    // the ser2 pads have no frame source in this image (no register starts a frame): all three rest
-    // high
-    chk(out0 === 1'b1 && out2 === 1'b1 && out26 === 1'b1, "out0 / out2 / out26 (ser2 clk, data, latch) not idle high");
+  end endtask
+  // Serial receiver of the display controller (data sheet ST7272A, serial interface): select out26
+  // low, 16 bits first to last at the rising edges of the clock out0, data on out2. Counted as a
+  // fault: not 16 clocks in a frame; data or select less than 50 ns stable before or after a rising
+  // edge; clock faster than 312.5 kHz (10 ns allowed); select high for less than 400 ns.
+  integer dsp_n = 0, dsp_want_n = 0, dsp_bits = 0, dsp_fault = 0, dsp_edges = 0, dsp_wrong, dsp_i;
+  reg [15:0] dsp_shift, dsp_got [0:63], dsp_want [0:63];
+  realtime t_dsp_rise = 0, t_dsp_data = 0, t_dsp_low = 0, t_dsp_high = 0;
+  always @(out0 or out2 or out26) dsp_edges = dsp_edges + 1;
+  always @(out2) begin
+    t_dsp_data = $realtime; if (out26 === 1'b0 && dsp_bits > 0 && $realtime - t_dsp_rise < 50) dsp_fault = dsp_fault + 1;
+  end
+  always @(posedge out0) if (out26 === 1'b0) begin
+    if ($realtime - t_dsp_data < 50 || $realtime - t_dsp_low < 50) dsp_fault = dsp_fault + 1;
+    if (dsp_bits > 0 && $realtime - t_dsp_rise < 3190) dsp_fault = dsp_fault + 1;
+    t_dsp_rise = $realtime; dsp_shift = {dsp_shift[14:0], out2}; dsp_bits = dsp_bits + 1;
+  end
+  always @(negedge out26) begin
+    t_dsp_low = $realtime; dsp_bits = 0; if ($realtime - t_dsp_high < 400) dsp_fault = dsp_fault + 1;
+  end
+  always @(posedge out26) begin
+    t_dsp_high = $realtime; if (dsp_bits != 16 || $realtime - t_dsp_rise < 50) dsp_fault = dsp_fault + 1;
+    if (dsp_n < 64) dsp_got[dsp_n] = dsp_shift;
+    dsp_n = dsp_n + 1;
+  end
+  // one word, and the time of its frame
+  task dsp_word(input [15:0] word); begin
+    dsp_want[dsp_want_n] = word; dsp_want_n = dsp_want_n + 1; wr(`R_DISPLAY_WORD, word); #60000;
+  end endtask
+  task dsp_judge(input [8*80-1:0] what); begin
+    dsp_wrong = (dsp_n != dsp_want_n) || (dsp_fault != 0);
+    for (dsp_i = 0; dsp_i < dsp_want_n; dsp_i = dsp_i + 1) if (dsp_got[dsp_i] !== dsp_want[dsp_i]) dsp_wrong = dsp_wrong + 1;
+    $display("INFO display bus: %0d frames of %0d, %0d timing faults, last word %h", dsp_n, dsp_want_n, dsp_fault, dsp_shift);
+    chk(dsp_wrong == 0, what);
+  end endtask
+  localparam [16*21-1:0] DSP_SETUP = {
+    16'h1009, 16'h1140, 16'h1240, 16'h137F, 16'h1441, 16'h1540, 16'h1640, 16'h172B, 16'h180C, 16'h19E0, 16'h1B0C,
+    16'h1C38, 16'h1C38, 16'h4041, 16'h4100, 16'h4440, 16'h4500, 16'h4600, 16'h4700, 16'h4904, 16'h4A00};
+  integer dsp_k;
+`ifndef NETLIST
+`ifndef UT
+  `define DSP_ALL_WORDS
+`endif
+`endif
+  task display_rows; begin
+    dsp_n = 0; dsp_want_n = 0; dsp_fault = 0;
+`ifdef DSP_ALL_WORDS                                 // product and test image, RTL
+    for (dsp_k = 20; dsp_k >= 0; dsp_k = dsp_k - 1) dsp_word(DSP_SETUP[16*dsp_k +: 16]);
+    for (dsp_k = 0; dsp_k < 10; dsp_k = dsp_k + 1) dsp_word(16'h2000 + 16'h0100 * dsp_k);
+    for (dsp_k = 0; dsp_k < 10; dsp_k = dsp_k + 1) dsp_word(16'h3000 + 16'h0100 * dsp_k);
+    dsp_word(16'h0100); dsp_word(16'h0200); dsp_word(16'h0300); dsp_word(16'h0478); dsp_word(16'h0564);
+`endif
+    dsp_word(16'h1160); dsp_word(16'h1520); dsp_word(16'h1630); dsp_word(16'h3A56);
+    dsp_judge("display bus: a word does not arrive as its frame");
+    dsp_edges = 0;
+    wr(`R_DISPLAY_WORD, 16'h6044); #60000; wr(`R_DISPLAY_WORD, 16'h6500); #60000; wr(`R_DISPLAY_WORD, 16'h9040); #60000;
+    chk(dsp_edges == 0 && {out0, out2, out26} === 3'b111, "display bus: a refused word moves a pin");
+    // a second word 20 us after the first
+    dsp_want[dsp_want_n] = 16'h1555; dsp_want_n = dsp_want_n + 1;
+    wr(`R_DISPLAY_WORD, 16'h1555); #20000; wr(`R_DISPLAY_WORD, 16'h2AAA); #120000;
+    dsp_judge("display bus: a write inside a frame changes it or is sent");
   end endtask
   // the bus pads are released when no read cycle is on: after one, and for a read strobe with NE0
   // high at the image ID and at a register answered by the core
@@ -1159,7 +1217,7 @@ module tb;
     adc_bit_stuck = $test$plusargs("adc_bit_stuck");
     if (adc_bit_stuck) begin adc_rows; $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end
 `endif
-    reload_rows; offset_rows; dac_rows; board_rows; sleep_rows; phase_rows;
+    reload_rows; offset_rows; dac_rows; board_rows; display_rows; sleep_rows; phase_rows;
 `ifdef DEBUG_ROWS
     bank_rows;
 `endif
