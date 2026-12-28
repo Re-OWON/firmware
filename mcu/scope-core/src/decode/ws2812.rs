@@ -14,8 +14,9 @@
 //! last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a high pulse
 //! of `RESET_US` or more (no strip sends it): the frame is lost. A frame starts only after a reset
 //! low: a record that starts inside a frame shows nothing of it. The sample rate must be at least
-//! 5 MS/s (`CfgError` below: no list). Under 10 MS/s a pulse is 2 to 4 samples: a WS2812 0 over
-//! 0.4 us before a pause, and an SK6812 1 with a low over 0.6 us, can read wrong.
+//! 5 MS/s (`CfgError` below: no list). There a pulse is 2 to 4 samples, and a WS2812 0 of more than
+//! 0.4 us can give the same samples as an SK6812 1, so one of the two reads wrong: before a pause
+//! the 0 (as 1), else a 1 with a low of more than 0.6 us (as 0).
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};
@@ -263,6 +264,37 @@ mod tests {
             let want: Vec<u32> = (0..).zip(leds).map(|(n, c)| n << 24 | c).collect();
             assert_eq!(got, want, "zero {zero:?} one {one:?}");
         }
+    }
+
+    /// The limit of the least rate: a WS2812 0 (420 / 830 ns) and an SK6812 1 (600 / 700 ns) can
+    /// give the same samples, so no rule tells them apart. Inside a frame both read 0, before a
+    /// pause both read 1.
+    #[test]
+    fn a_long_0_and_a_long_low_1_give_the_same_samples_at_the_least_rate() {
+        let zeros = [(true, 400), (false, 800)].repeat(23);
+        // the first bit of an LED (bit 7 of G), its high pulse seen in 3 samples
+        let first = |lead, high, low| {
+            [&[(false, lead), (true, high), (false, low)], &zeros[..], &[(false, 60_000)]].concat()
+        };
+        // the last bit of an LED (bit 0 of B), then a pause of 10 us and one more LED
+        let last = |lead, high| {
+            let bit = [(true, high), (false, 10_000)];
+            [&[(false, lead)], &zeros[..], &bit, &zeros, &bit, &[(false, 60_000)]].concat()
+        };
+        let show = |runs: &[_]| -> Vec<u32> {
+            run_at(MIN_RATE, runs, 64).iter().map(|e| e.value).collect()
+        };
+        let (ws_0, sk_1) = (first(60_190, 420, 830), first(60_150, 600, 700));
+        assert_eq!(pops(&ws_0, 200)[..400], pops(&sk_1, 200)[..400]);
+        assert_eq!((show(&ws_0), show(&sk_1)), (vec![0], vec![0]));
+        // a low of 600 ns: the 1 is a 1
+        assert_eq!(show(&first(60_150, 600, 600)), [0x00_8000]);
+
+        let (ws_0, sk_1) = (last(60_190, 420), last(60_150, 600));
+        assert_eq!(pops(&ws_0, 200)[..480], pops(&sk_1, 200)[..480]);
+        assert_eq!((show(&ws_0)[0], show(&sk_1)[0]), (1, 1));
+        // a high of 400 ns: the 0 is a 0
+        assert_eq!(show(&last(60_190, 400))[0], 0);
     }
 
     #[test]
