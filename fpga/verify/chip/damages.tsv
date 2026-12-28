@@ -66,6 +66,9 @@ clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(ini
 # each reset step waits for half the clocks
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
+# reset step 2 does not wait for the lock of PLL0
+clocks.py	locked = pll3_locked & (pll0_locked | pll0_reset)	locked = pll3_locked	product	reset: step 2 waits for the PLL0 lock
+
 # a gap in a lock does not start the count again
 clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
@@ -261,7 +264,7 @@ pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released 
 # the same fault, seen in the next row
 pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL0 lock is back
 
-# each reset step waits for 2560 clocks: the release comes after 512 us
+# each reset step waits for 2560 clocks: the release comes after 540 us
 clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	reset: released after 2048 clocks of both locks
 
 # the same fault, seen in the next row

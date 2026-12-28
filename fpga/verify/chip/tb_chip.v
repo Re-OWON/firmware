@@ -51,7 +51,7 @@ module tb;
   assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0; integer n_on = 0;               // lcd_18: last rising edge, number of rising edges
-  realtime t_release = 411000;                       // the reset generator releases all domains (tb_reset.vh)
+  realtime t_release = 438000;                       // the reset generator releases all domains (tb_reset.vh)
 `ifndef NETLIST
   always @(posedge dut.u_clocks.running) t_release = $realtime;
 `endif

@@ -1,7 +1,7 @@
   // Reset generator (clocks.py): PLL3 stable for 2048 reference clocks of 100 ns -> PLL0 starts; both stable for 2048
-  // more -> every domain is released, about 411 us after power-up. The unit run drops the PLL3 lock at 50 us, so both
-  // steps come 50 us later. The force is on the synchronized lock: one on pll3_lock reaches extlock in the PLL model and
-  // stops its clocks. The bus is free for these rows until 540 us.
+  // more -> every domain is released, about 438 us after power-up. A PLL of the model locks 256 clocks of its reference after
+  // its reset: PLL3 after 25.6 us, PLL0 2 us after its start. The unit run drops the synchronized PLL3 lock at 50 us, so
+  // both steps come 25 us later. The bus is free for these rows until 540 us.
   reg [15:0] q_rst;
   // While a domain is held its clock runs, and every register of the core that is not read under a valid bit must keep its
   // start value: held_regs.vh (mk_held_vh.py), built from the design, compares them on each clock and sets moved_<block>, or
@@ -12,6 +12,8 @@
   // beside the core and the counters of the test bank, which are read as differences.
   integer held_core = 0, held_lcd = 0, held_ps = 0;      // clock edges while the domain is held
   reg moved_lcd_on = 0, moved_ps = 0;
+  realtime t_pll0_lock = 0;                              // first lock of PLL0
+  always @(posedge dut.u_clocks.pll0_lock) if (t_pll0_lock == 0) t_pll0_lock = $realtime;
   integer held_addr, held_seed = 1;
 `include "held_regs.vh"
   always @(negedge dut.u_clocks.clk_cap125_ps) if (dut.u_clocks.running === 1'b0) begin
@@ -71,6 +73,8 @@
     rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h0016, "0x4A reads 0x16 before the release");
     #(500000 - $realtime);
     chk(dut.u_clocks.running === 1'b1 && dut.u_clocks.ps_released === 1'b1, "reset: released after 2048 clocks of both locks");
+    // a count that starts with the reset of PLL0 instead of its lock ends 2 us too early
+    chk(t_pll0_lock > 0 && t_release - t_pll0_lock > 204000, "reset: step 2 waits for the PLL0 lock");
     // Most settings registers have no reset (facade.py): only the reset of the write strobe keeps the bus write above out
     chk(`FACADE_SETTINGS === 0, "reset: settings read 0 after the release");
     chk(dut.u_core.timebase !== 0 && dut.u_pads.lcd_on_left !== 1000, "reset: core and lcd run after the release");
