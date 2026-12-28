@@ -20,8 +20,8 @@ ROWS = [
              "Revision history") % MAP_REV),
     Row(0x05, "image_kind", "R",
         base=True, sinks=(own_read("facade"),),
-        doc=("which image is loaded, one value per kind (§3); the firmware refuses an image with "
-             "any other value")),
+        doc=("which image is loaded, one value per kind (section image_kind (0x05), status (0x0E), "
+             "events (0x0F)); the firmware refuses an image with any other value")),
     Row(0x06, "build", "R",
         base=True, sinks=(own_read("facade"),),
         doc=("first 4 hex digits of the git commit the image was built from")),
@@ -33,7 +33,7 @@ ROWS = [
             status("readout", "take_ready", lsb=4),
             status("compose", "span_pending", lsb=6),
         ),
-        doc=See("§3 status")),
+        doc=See("section image_kind (0x05), status (0x0E), events (0x0F): status")),
     Row(0x0F, "events", "E",
         sinks=(
             event("recorder", "record_done", lsb=0),
@@ -42,11 +42,12 @@ ROWS = [
             event("facade", "fifo_underrun", lsb=3),
             event("compose", "stream_overrun", lsb=4),
         ),
-        doc=See("§3 events")),
+        doc=See("section image_kind (0x05), status (0x0E), events (0x0F): events")),
     Row(0x49, "fpga_ready", "R",
         base=True, sinks=(own_read("pads"),), strobe=(1, None),
-        doc=("bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware "
-             "polls it at boot and after a reload, with a time limit)")),
+        doc=("bit 0 = 1 when the core has left its reset and both PLLs are locked, else 0 (0 at "
+             "once when a lock is lost); answered on the strobe path (the firmware polls it at "
+             "boot and after a reload, with a time limit)")),
     Row(0x4A, "pll_lock_lost", "R",
         base=True, sinks=(own_read("pads"),), strobe=(0, None),
         doc=("bit 0 = a PLL lock was lost after the release of the clock domains from reset (both "
@@ -61,7 +62,7 @@ ROWS = [
              "lock; bit 2 = 0: PLL0 does not lock; none of "
              "these: no core clock, or the locks are not steady; the first one that fits counts. "
              "Bit 3 = 1 (was ready) and bit 1 or 2 = 0: that PLL has no lock; with bit 0 = 0 the "
-             "reference clock has stopped (table: docs/43 §2). "
+             "reference clock has stopped (table: docs/43-top.md, section New inside). "
              "Answered on the strobe path; an image without this row reads 0, an image without "
              "bits 1 to 4 reads 0 there also while fpga_ready reads 1")),
     Row(0xAD, "backlight", "W",
