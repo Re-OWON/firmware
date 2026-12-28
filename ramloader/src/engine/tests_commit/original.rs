@@ -288,6 +288,10 @@ fn a_fault_at_any_page_keeps_the_app_starting_and_the_same_commit_works_again() 
     // page 0 takes no reset vector: nothing starts, the loader lives on
     let at = FLASH_BASE + 4;
     fault_then_again(|device| device.corrupt_addr = Some(at), false, "reset vector");
+    // the sign does not land: page 0 is not touched, its page is free for the next COMMIT
+    fault_then_again(|device| device.fail_erase_addr = Some(SIGN_PAGE), false, "sign, erase");
+    let at = SIGN_PAGE + 8;
+    fault_then_again(|device| device.corrupt_addr = Some(at), false, "sign, program");
 }
 
 #[test]
