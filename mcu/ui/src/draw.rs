@@ -159,9 +159,8 @@ pub(crate) fn label_block(
     }
 }
 
-/// A value text right-aligned to `x_end` (`x` is the column after its label).
-pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
-    let _ = x;
+/// A value text right-aligned to `x_end`.
+pub(crate) fn value_text(f: &mut Frame, s: &str, x_end: i32, row: i32, c: Code) {
     crate::face::text_r(f, crate::face::FACE_S, s, x_end, row, c);
 }
 

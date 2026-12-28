@@ -97,7 +97,7 @@ fn loop_run(acq: &mut AcqState, m: &mut Model, setup: &Setup) -> Result<bool, &'
     let decode = acq.decode.run_take(want.ok(), 0);
     let started = acq.take_run.start(
         &mut *m,
-        RunRecord { setup: Some(setup), held: true, view: rec },
+        RunRecord { setup: Some(setup), view: rec },
         RunReads { fft: loop_fft_take(acq), may_keep: decode.is_some(), defer: false, decode },
         0,
         Holder::TakeLoop,

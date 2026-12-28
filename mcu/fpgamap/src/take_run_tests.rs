@@ -212,7 +212,7 @@ fn compare_extents_in_arena() {
     // owned arena: a run with an FFT take (Owner::Run); start drops the compare
     let carries = sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads {
             fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
             ..Default::default()
@@ -261,7 +261,7 @@ fn full_run_equals_direct() {
     let mut m = model(&s);
     let carries = sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads {
             fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
             ..Default::default()
@@ -297,7 +297,7 @@ fn full_run_equals_direct() {
     assert_eq!(
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads {
                 fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
                 ..Default::default()
@@ -354,7 +354,7 @@ fn latest_fft_summary_survives_a_running_loop_run() {
     let start = |sh: &mut TakeRunner, m: &mut Model, fft| {
         sh.start(
             m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads { fft, ..Default::default() },
             0,
             scope_core::readout::Holder::TakeRun,
@@ -414,7 +414,7 @@ fn burst_error_fails_the_run() {
     assert_eq!(
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun
@@ -442,7 +442,7 @@ fn done_releases_the_take_run_claim() {
     assert_eq!(
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             Holder::TakeRun
@@ -465,13 +465,7 @@ fn abort_and_failed_poll_release_the_claims() {
         let (mut sh, ro) = fresh();
         let mut m = model(&s);
         assert_eq!(
-            sh.start(
-                &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
-                RunReads::default(),
-                0,
-                who
-            ),
+            sh.start(&mut m, RunRecord { setup: Some(&s), view: REC }, RunReads::default(), 0, who),
             Ok(false)
         );
         for _ in 0..3 {
@@ -485,13 +479,7 @@ fn abort_and_failed_poll_release_the_claims() {
         let (mut sh, ro) = fresh();
         let mut m = failing_model(&s);
         assert_eq!(
-            sh.start(
-                &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
-                RunReads::default(),
-                0,
-                who
-            ),
+            sh.start(&mut m, RunRecord { setup: Some(&s), view: REC }, RunReads::default(), 0, who),
             Ok(false)
         );
         run(&mut sh, &mut m, &s);
@@ -504,13 +492,7 @@ fn abort_and_failed_poll_release_the_claims() {
         let (mut sh, ro) = fresh();
         let mut m = model(&s);
         assert_eq!(
-            sh.start(
-                &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
-                RunReads::default(),
-                0,
-                who
-            ),
+            sh.start(&mut m, RunRecord { setup: Some(&s), view: REC }, RunReads::default(), 0, who),
             Ok(false)
         );
         let other = RecordView { stopped: true, gen: REC.gen + 1, gain: [1024; 2], split: 0 };
@@ -540,7 +522,7 @@ fn start_is_busy_while_screen_or_csv_holds() {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads::default(),
                 0,
                 Holder::TakeRun
@@ -559,7 +541,7 @@ fn a_refused_start_keeps_the_results_of_the_run_before() {
     let s = setup();
     let (mut sh, ro) = fresh();
     let mut m = model(&s);
-    let rec = || RunRecord { setup: Some(&s), held: true, view: REC };
+    let rec = || RunRecord { setup: Some(&s), view: REC };
     sh.start(&mut m, rec(), RunReads::default(), 0, Holder::TakeRun).expect("start");
     run(&mut sh, &mut m, &s);
     assert!(matches!(sh.outcome, Outcome::Spans { .. }) && sh.meas(0).levels.is_some());
@@ -589,7 +571,7 @@ fn fft_view_turned_during_a_run_is_taken_again() {
             may_keep,
             ..Default::default()
         };
-        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let rec = RunRecord { setup: Some(&s), view: REC };
         sh.start(&mut m, rec, reads, 0, Holder::TakeRun).expect("start");
         if let Some(v) = turn {
             sh.set_fft_view(v);
@@ -675,7 +657,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
             let may_keep = i % 3 != 0;
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads {
                     fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
                     may_keep,
@@ -791,7 +773,7 @@ fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_C
         sh.set_math(OpChoice::of(op), [1, 1], false);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun,
@@ -836,7 +818,7 @@ fn math_on_lane_2_keeps_ch2() {
     sh.set_math(OpChoice::of(1), [1, 1], false);
     sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads::default(),
         0,
         scope_core::readout::Holder::TakeRun,
@@ -872,7 +854,7 @@ fn trend_on_lane_2_keeps_ch2() {
     let mut m = model(&s);
     sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads::default(),
         0,
         scope_core::readout::Holder::TakeRun,
@@ -930,7 +912,7 @@ fn math_source_fft_and_measure() {
     for _ in 0..3 {
         let started = sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads {
                 fft: Some(fft::FftRequest::new(math_take, fft::Window::Hann)),
                 ..Default::default()
@@ -967,7 +949,7 @@ fn math_source_fft_and_measure() {
     sh1.set_math(OpChoice::of(3), [1, 1], false);
     sh1.start(
         &mut m1,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads {
             fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
             ..Default::default()
@@ -1004,7 +986,7 @@ fn a_changed_math_operation_restarts_the_fft_of_math() {
                 fft: Some(fft::FftRequest::new(take, fft::Window::Hann)),
                 ..Default::default()
             };
-            let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+            let rec = RunRecord { setup: Some(&s), view: REC };
             sh.start(&mut m[record], rec, reads, 0, Holder::TakeRun).expect("start");
             run(sh, &mut m[record], &s);
             sh.upload_spans(&mut m[record], true);
@@ -1060,7 +1042,7 @@ fn a_changed_math_operation_restarts_the_held_fft_of_math() {
                 ..Default::default()
             };
             let view = RecordView { stopped: stopped && i == 1, ..REC };
-            let rec = RunRecord { setup: Some(&s), held: true, view };
+            let rec = RunRecord { setup: Some(&s), view };
             let mut m = tone_model(&s, tones[i].0, tones[i].1);
             sh.start(&mut m, rec, reads, 0, Holder::TakeRun).expect("start");
             let mut ms = 0;
@@ -1101,7 +1083,7 @@ fn hold_mode_reaches_the_finished_frame() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: rec },
+            RunRecord { setup: Some(&s), view: rec },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun,
@@ -1153,7 +1135,7 @@ fn small_n_view_matches_the_8k_take() {
         assert_eq!(take.take, FFT8K, "every N <= 8192 takes K8");
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads { fft: Some(take), ..Default::default() },
             0,
             scope_core::readout::Holder::TakeRun,
@@ -1188,7 +1170,7 @@ fn hold_takes_the_lane_owner_from_the_drawn_frame() {
                 assert!(
                     sh.start(
                         &mut m,
-                        RunRecord { setup: Some(&s), held: true, view: live },
+                        RunRecord { setup: Some(&s), view: live },
                         RunReads { fft: take, ..Default::default() },
                         0,
                         scope_core::readout::Holder::TakeRun
@@ -1251,7 +1233,7 @@ fn hold_never_mixes_the_owners_of_lane_1() {
                 assert!(
                     sh.start(
                         &mut m,
-                        RunRecord { setup: Some(&s), held: true, view: rec },
+                        RunRecord { setup: Some(&s), view: rec },
                         RunReads { fft: take, ..Default::default() },
                         0,
                         scope_core::readout::Holder::TakeRun
@@ -1290,7 +1272,7 @@ fn average_steps_once_per_spectrum_of_the_fft_view() {
             let mut m = model(&s);
             overlap_record(&mut m, k);
             let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
-            let rec = RunRecord { setup: Some(&s), held: true, view: live };
+            let rec = RunRecord { setup: Some(&s), view: live };
             let reads = RunReads { fft: take, defer, ..Default::default() };
             sh.start(&mut m, rec, reads, 0, Holder::TakeRun).unwrap();
             while sh.active() {
@@ -1328,7 +1310,7 @@ fn leaving_ch1_ch2_returns_lane_0_to_the_time_trace_and_hold_feeds_again() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: live },
+            RunRecord { setup: Some(&s), view: live },
             RunReads { fft: take, ..Default::default() },
             0,
             Holder::TakeRun,
@@ -1499,7 +1481,7 @@ fn overlap_fft_pops_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(s), held: true, view: rec },
+                RunRecord { setup: Some(s), view: rec },
                 RunReads { fft: take, defer: true, ..Default::default() },
                 1000 * k as u32,
                 Holder::TakeLoop
@@ -1590,7 +1572,7 @@ fn overlap_abort_keeps_the_pending_fft() {
             assert_eq!(
                 sh.start(
                     &mut m,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
+                    RunRecord { setup: Some(&s), view: rec },
                     RunReads { fft: take, defer: true, ..Default::default() },
                     0,
                     Holder::TakeLoop
@@ -1791,7 +1773,7 @@ fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
         assert_eq!(
             sh.start(
                 &mut io,
-                RunRecord { setup: Some(s), held: true, view: rec },
+                RunRecord { setup: Some(s), view: rec },
                 RunReads { fft: take, defer: true, ..Default::default() },
                 1000 * k as u32,
                 Holder::TakeLoop
@@ -1888,7 +1870,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
             assert_eq!(
                 sh.start(
                     &mut io,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
+                    RunRecord { setup: Some(&s), view: rec },
                     RunReads { fft: take, defer: true, ..Default::default() },
                     1000 * k as u32,
                     Holder::TakeLoop
@@ -1966,7 +1948,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads { fft: k16, defer: true, ..Default::default() },
                 0,
                 Holder::TakeLoop
@@ -1992,7 +1974,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
         overlap_record(&mut m, k);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads {
                 fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
                 defer: true,
@@ -2026,7 +2008,7 @@ fn overlap_16k_inline_spectra(
             assert_eq!(
                 sh.start(
                     &mut m,
-                    RunRecord { setup: Some(s), held: true, view: rec },
+                    RunRecord { setup: Some(s), view: rec },
                     RunReads { fft: take, ..Default::default() },
                     0,
                     Holder::TakeLoop
@@ -2081,7 +2063,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
             assert_eq!(
                 sh.start(
                     &mut m,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
+                    RunRecord { setup: Some(&s), view: rec },
                     RunReads { fft: take, defer: true, ..Default::default() },
                     0,
                     Holder::TakeLoop
@@ -2183,7 +2165,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
             assert_eq!(
                 sh.start(
                     &mut m,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
+                    RunRecord { setup: Some(&s), view: rec },
                     RunReads { fft: take, defer: true, ..Default::default() },
                     0,
                     Holder::TakeLoop
@@ -2225,7 +2207,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: rec },
+                RunRecord { setup: Some(&s), view: rec },
                 RunReads { fft: take, defer: true, ..Default::default() },
                 0,
                 Holder::TakeLoop
@@ -2283,7 +2265,7 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads { decode: Some(d), ..Default::default() },
                 0,
                 Holder::TakeRun
@@ -2346,7 +2328,7 @@ fn fft_run_carries_no_decode_read() {
         let mut m = model(&s);
         let carries = sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads { fft, decode: Some(d), ..Default::default() },
             0,
             Holder::TakeRun,
@@ -2417,7 +2399,7 @@ fn held_decode_rides_on_the_loop_runs() {
         assert_eq!(
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads { decode: d, ..Default::default() },
                 0,
                 Holder::TakeLoop
@@ -2494,7 +2476,7 @@ impl UartRoll {
         m.live.as_mut().expect("the roll record").length = written;
         let started = sh.start(
             &mut m,
-            RunRecord { setup: Some(s), held: true, view: REC },
+            RunRecord { setup: Some(s), view: REC },
             RunReads { decode: read, ..Default::default() },
             ms,
             Holder::TakeLoop,
@@ -2539,7 +2521,7 @@ impl UartRoll {
         let started = sh
             .start(
                 &mut m,
-                RunRecord { setup: Some(s), held: true, view: rec },
+                RunRecord { setup: Some(s), view: rec },
                 RunReads {
                     fft: Some(take),
                     decode: job.run_take(Some(key), 0),
@@ -2722,7 +2704,7 @@ fn part_registers_read_once_per_run() {
         let mut m = model(&s);
         let carries = sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads {
                 fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
                 ..Default::default()
@@ -2766,7 +2748,7 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
     let (mut dropped, mut uploaded) = (0, 0);
     sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads::default(),
         0,
         scope_core::readout::Holder::TakeRun,
@@ -2787,7 +2769,7 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
             m = held();
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunRecord { setup: Some(&s), view: REC },
                 RunReads::default(),
                 0,
                 scope_core::readout::Holder::TakeRun,
@@ -2828,7 +2810,7 @@ fn math_run_ends_when_the_swap_never_clears() {
         let mut m = held();
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             t0,
             scope_core::readout::Holder::TakeRun,
@@ -2913,7 +2895,7 @@ fn ready_waits_count_per_take_kind() {
     READY_CLOCK.store(1000, Relaxed);
     let carries = sh.start(
         &mut m,
-        RunRecord { setup: Some(&s), held: true, view: REC },
+        RunRecord { setup: Some(&s), view: REC },
         RunReads {
             fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
             ..Default::default()
@@ -2987,7 +2969,7 @@ fn ready_of_an_untriggered_record_counts_one_first_take() {
     assert!(
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun
@@ -3018,7 +3000,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
         let mut m = model(s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(s), held: true, view: rec },
+            RunRecord { setup: Some(s), view: rec },
             RunReads { fft: k16, defer: true, ..Default::default() },
             ms,
             Holder::TakeLoop,
@@ -3089,7 +3071,7 @@ fn a_changed_math_choice_measures_math_again() {
     let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
     let mut run_of = |sh: &mut TakeRunner, op: u8, probe: [u16; 2], ms: u32, math: bool| {
         sh.set_math(OpChoice::of(op), probe, math);
-        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let rec = RunRecord { setup: Some(&s), view: REC };
         let reads = RunReads { fft, ..Default::default() };
         sh.start(&mut m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
@@ -3138,7 +3120,7 @@ fn the_power_values_are_of_one_signal() {
     let choice = |sh: &mut TakeRunner, op| sh.set_math(OpChoice::of(op), [1, 1], true);
     choice(&mut sh, 3);
     let run = |sh: &mut TakeRunner, m: &mut Model, ms: u32, fft| -> LatestMeas {
-        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let rec = RunRecord { setup: Some(&s), view: REC };
         let reads = RunReads { fft, ..Default::default() };
         sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
@@ -3220,7 +3202,7 @@ fn spaced_runs<'a>(
     let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
     let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
     move |m, with_fft, ms| {
-        let rec = RunRecord { setup: Some(s), held: true, view: REC };
+        let rec = RunRecord { setup: Some(s), view: REC };
         let reads = RunReads { fft: with_fft.then_some(fft).flatten(), ..Default::default() };
         sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
@@ -3391,7 +3373,7 @@ fn latest_math_is_none_after_another_math_choice() {
     let mut m = tone_model(&s, 100, 50.0);
     let (mut sh, _ro) = fresh();
     sh.set_math(OpChoice::of(3), [1, 1], true);
-    let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+    let rec = RunRecord { setup: Some(&s), view: REC };
     sh.start(&mut m, rec, RunReads::default(), 0, Holder::TakeRun).expect("start");
     while sh.active() {
         sh.poll(&mut m, Some(&s), 0, REC, &mut ());
@@ -3417,7 +3399,7 @@ fn unthinned_runs_publish_renewed() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads { defer: true, ..Default::default() },
             ms,
             Holder::TakeLoop,
@@ -3450,7 +3432,7 @@ fn k8_runs_measure_one_lane_in_turn() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads { fft: k8, defer: true, ..Default::default() },
             ms,
             Holder::TakeLoop,
@@ -3525,7 +3507,7 @@ fn lpf_zip_display_read_through_the_plan() {
         sh.set_math(OpChoice::of(op), [1, 1], false);
         sh.start(
             &mut md,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun,
@@ -3596,7 +3578,7 @@ fn lpf_zip_display_step_is_bounded() {
         sh.set_math(OpChoice::of(op), [1, 1], false);
         sh.start(
             &mut md,
-            RunRecord { setup: Some(&s), held: true, view: REC },
+            RunRecord { setup: Some(&s), view: REC },
             RunReads::default(),
             0,
             scope_core::readout::Holder::TakeRun,
@@ -3670,7 +3652,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
         let mut m = model_of(s, [&lanes[0], &lanes[1]]);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(s), held: true, view: r },
+            RunRecord { setup: Some(s), view: r },
             RunReads { decode: Some(d), ..Default::default() },
             0,
             Holder::TakeRun,
@@ -3774,7 +3756,7 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
             let mut m = model_of(&s, [&lanes[0], &lanes[1]]);
             sh.start(
                 &mut m,
-                RunRecord { setup: Some(&s), held: true, view: live(gen) },
+                RunRecord { setup: Some(&s), view: live(gen) },
                 RunReads { fft: take, ..Default::default() },
                 0,
                 Holder::TakeRun,
@@ -3893,7 +3875,7 @@ fn swapping_the_shown_channel_under_an_ets_lock_draws_the_other_lanes_record() {
     };
     let once = |sh: &mut TakeRunner, s: &Setup, lanes: &[Vec<i8>; 2], gen: u32| {
         let mut m = single_model(s, &lanes[usize::from(s.ch[1].on)]);
-        let record = RunRecord { setup: Some(s), held: true, view: live(gen) };
+        let record = RunRecord { setup: Some(s), view: live(gen) };
         sh.start(&mut m, record, RunReads::default(), 0, Holder::TakeRun).unwrap();
         while sh.active() {
             sh.poll(&mut m, Some(s), 0, live(gen), &mut DecodeSpy::default());
@@ -3930,14 +3912,13 @@ fn old_record_run(
     s: &Setup,
     rec: RecordView,
     k: usize,
-    held: bool,
 ) -> Result<bool, &'static str> {
     let mut m = model(s);
     overlap_record(&mut m, k);
     let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
     let started = sh.start(
         &mut m,
-        RunRecord { setup: Some(s), held, view: rec },
+        RunRecord { setup: Some(s), view: rec },
         RunReads { fft: take, may_keep: true, defer: true, ..Default::default() },
         0,
         Holder::TakeLoop,
@@ -3985,24 +3966,22 @@ fn new_record_generation_shows_no_old_spectrum() {
         "premise: the two records peak in different bins"
     );
     let (mut sh, _ro) = fresh();
-    old_record_run(&mut sh, &s, a, 0, true).unwrap();
+    old_record_run(&mut sh, &s, a, 0).unwrap();
     assert_first_frame_is_record(&sh, &s, a, 0, "generation A");
-    old_record_run(&mut sh, &s, b, 1, true).unwrap();
+    old_record_run(&mut sh, &s, b, 1).unwrap();
     assert_first_frame_is_record(&sh, &s, b, 1, "generation B, first frame");
     // the compute of a later frame of the same generation is kept as before (no recompute per
     // frame)
     assert_eq!(
-        old_record_run(&mut sh, &s, b, 1, true),
+        old_record_run(&mut sh, &s, b, 1),
         Ok(false),
         "the same generation keeps its result"
     );
     assert_first_frame_is_record(&sh, &s, b, 1, "generation B, kept frame");
 }
 
-/// Single arm -> a loop run before the trigger -> trigger -> run. The arm bumps the generation
-/// (acquire::start), the trigger does not: the run before the trigger finds no held record
-/// (refused), and must leave nothing of generation A that the run after the trigger would keep
-/// under the new generation.
+/// Single arm -> trigger -> run. The arm bumps the generation (acquire::start), the trigger does
+/// not: the run after the trigger keeps nothing of generation A under the new generation.
 #[test]
 fn single_arm_then_trigger_shows_no_old_spectrum() {
     let mut s = setup();
@@ -4012,14 +3991,9 @@ fn single_arm_then_trigger_shows_no_old_spectrum() {
         RecordView { stopped: true, gen: 4, gain: [1024; 2], split: 0 },
     );
     let (mut sh, _ro) = fresh();
-    old_record_run(&mut sh, &s, a, 0, true).unwrap();
-    // armed, not triggered: the loop run is refused (held false), as is the one after it
-    assert_eq!(
-        old_record_run(&mut sh, &s, armed, 0, false),
-        Err("record not held (STOP or a finished Single first)")
-    );
-    // triggered: the new record is held under the generation of the arm
-    old_record_run(&mut sh, &s, armed, 1, true).unwrap();
+    old_record_run(&mut sh, &s, a, 0).unwrap();
+    // armed and triggered: the new record is held under the generation of the arm
+    old_record_run(&mut sh, &s, armed, 1).unwrap();
     assert_first_frame_is_record(&sh, &s, armed, 1, "after the trigger");
 }
 
@@ -4033,7 +4007,7 @@ fn math_source_runs(
     let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
     move |math, ms| {
         sh.set_math(OpChoice::of(3), [1, 1], math);
-        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let rec = RunRecord { setup: Some(&s), view: REC };
         let reads = RunReads { fft, ..Default::default() };
         let popped = m.pops;
         sh.start(&mut m, rec, reads, ms, Holder::TakeRun).expect("start");

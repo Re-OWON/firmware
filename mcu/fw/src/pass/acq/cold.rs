@@ -33,3 +33,52 @@ pub(super) fn tasks_reboot(
     let _ = files.flush_now(&mut hw.store().drive(&mut kick, disk));
     crate::usb::reboot(&hw.gpiob, &mut kick, rescue);
 }
+
+/// The Self-cal and autoset steps of `pass_tasks` (one of them runs), only while one is active.
+#[inline(never)]
+pub(super) fn tasks_steps(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    hw: &mut Hw,
+    ms: u32,
+) {
+    let ended = {
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+        let ended = app.selfcal_step(&mut ports, ms);
+        if page.shown {
+            ui.redraw.request();
+        }
+        ended
+    };
+    if let Some((note, done)) = ended {
+        // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
+        let mut end = note;
+        if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
+            store_correction(&mut files.saver, &ui.image, *l.model().current(), ms);
+            // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
+            // selfcal_end scans the capture phase; a clean result replaces the stored one
+            // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
+            // stored phase is kept; the correction is stored and the note as without a scan); a Go
+            // preempts the take run.
+            if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, &mut hw.fpga).is_none() {
+                scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
+                acq.acquire.engine.rescan_phase();
+            }
+            if !files.saver.has_store() {
+                end = ui::selfcal_note::SelfCalNote::Unsaved;
+            }
+        }
+        selfcal_end(ui, end, &files.saver.saved.selfcal, acq, hw);
+        ui.redraw.request();
+    }
+    let stepped = {
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+        app.autoset_step(&mut ports, &mut ui.note, ms)
+    };
+    if stepped {
+        ui.redraw.request();
+    }
+}
