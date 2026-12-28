@@ -2441,7 +2441,7 @@ mod tests {
     }
 
     #[test]
-    fn refused() {
+    fn plan_new_refuses_invalid_configs() {
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         assert_eq!(
             Plan::new(cfg(8192, [true, true], false, k16)).err(),
@@ -2810,7 +2810,7 @@ mod tests {
     /// The K16 measure thinning rule (`renew_slot`): only slots measured and >= MEAS_RENEW_MS old,
     /// the oldest first, a tie to the lower slot.
     #[test]
-    fn renew_slot_staleness() {
+    fn the_lane_with_the_oldest_value_is_renewed_when_due() {
         let m = u32::MAX;
         assert_eq!(renew_slot([true, true, false], [499, 499, m]), None);
         assert_eq!(renew_slot([true, true, false], [500, 499, m]), Some(0));
