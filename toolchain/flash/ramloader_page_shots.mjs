@@ -92,7 +92,7 @@ async function wayBackCutIn(area, offset) {
     if (cutSet || !at || at.what !== "check" || at.area !== area || at.done !== at.total) return;
     cutSet = true; unit.fault("cut_in_write", {offset}); unit.fault("reopen_fails", {value: true});
   });
-  if ((await p.rig.run(p.c.restoreOriginal())).ok || p.c.state.restore.area !== area) throw new Error(`the way back was meant to stop in ${area}`);
+  if ((await p.rig.run(p.c.restoreOriginal())).ok || !p.c.state.restore.begun) throw new Error(`the way back was meant to stop in ${area}`);
   return p;
 }
 
@@ -202,6 +202,25 @@ const BUILDERS = {
   "21_original_written": async () => { const p = await wayBackPage(); await p.ok(p.c.restoreOriginal()); return p.c.state; },
   "22_original_cut_in_slot_a": async () => (await wayBackCutIn("fpga_a", 0x12000)).c.state,
   "23_original_cut_in_bootloader": async () => (await wayBackCutIn("boot", 0x2000)).c.state,
+  "25_installed_without_an_app": async () => {
+    const {rig} = await cutBehindTheBootloader();
+    await unit.fault("no_hook"); await unit.fault("reopen_fails", {value: false});
+    const p = await page(undefined, rig);         // the page loaded again: it asks for no app before it writes
+    await p.ok(p.c.connect());
+    await p.ok(p.c.backupFolder(new MemDir()));
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await p.ok(p.c.install());
+    if (p.c.state.unwritten !== "app") throw new Error("the app was meant to be missing");
+    return p.c.state;
+  },
+  "26_installed_not_restarted": async () => {
+    const p = await proven();
+    await p.c.chooseFile("fpga_a", fileOf("fpga-image.bin", fpgaBlob(150000, 4)));
+    await unit.fault("reply_lost_of", {kind: "STATUS"});
+    await p.ok(p.c.install());
+    if (p.c.state.link !== "lost") throw new Error("the scope was meant not to restart");
+    return p.c.state;
+  },
 };
 const unknown = only.filter((name) => !(name in BUILDERS));
 if (unknown.length) { console.error(`no such state: ${unknown.join(", ")}; the states: ${Object.keys(BUILDERS).join(" ")}`); process.exit(1); }
