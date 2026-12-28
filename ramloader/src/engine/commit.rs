@@ -152,6 +152,8 @@ impl<D: Device> Engine<'_, D> {
         }
         self.battery_ok()?;
         self.image_intact()?;
+        // the write changes the flash that an earlier CHECK compared its windows with
+        self.forget_check();
         self.boot = BootImage::Committed { length, crc };
         Ok(Reply::Committed)
     }

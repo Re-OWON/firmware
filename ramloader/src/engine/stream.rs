@@ -193,8 +193,7 @@ impl<'a, D: Device> Engine<'a, D> {
             if matches!(spec.rule, Rule::ReadOnly) {
                 return Err(refuse(Reason::ReadOnly, 0));
             }
-            self.checked = None;
-            self.scratch.windows.forget_equal();
+            self.forget_check();
             false
         };
         self.boot.end_stream();

@@ -8,6 +8,7 @@ use super::Memories;
 use super::double::{Fake, OpKind, zlib};
 use super::tests::{Bytes, app_image, fpga_image, pattern, ready};
 use crate::areas;
+use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Space};
 use crate::protocol::{
@@ -269,6 +270,54 @@ fn the_proof_is_taken_after_a_passed_check() {
     super::tests::prove(&mut eng);
     assert_eq!(status(&mut eng).0, Phase::Checked);
     assert_eq!(Sent::write(Area::App, &img).rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+}
+
+/// What a CHECK found equal in the flash is old after the write of a bootloader.
+#[test]
+fn a_check_does_not_outlive_a_commit() {
+    let app = app_image(PAGE + 16);
+    let mut boot = pattern(PAGE);
+    let marker = formats::BOOT_MARKER_AT - layout::FLASH_BASE;
+    let words = [(0, layout::RAM_END), (4, layout::FLASH_BASE + 0x145)];
+    let markers = [(marker, formats::BOOT_MARKER[0]), (marker + 4, formats::BOOT_MARKER[1])];
+    for (at, word) in words.into_iter().chain(markers) {
+        boot[at as usize..at as usize + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let mut eng = ready();
+    let [checked, sent] = [Sent::check(Area::App, &app), Sent::write(Area::App, &app)];
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+
+    // this CHECK finds every window equal
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    let (length, crc) = (boot.len() as u32, zlib(&boot));
+    for from in (0..boot.len()).step_by(DATA_MAX) {
+        let data = &boot[from..(from + DATA_MAX).min(boot.len())];
+        let chunk = Chunk {
+            area: Area::Boot,
+            flags: 0,
+            start: 0,
+            offset: from as u32,
+            total_length: length,
+            total_crc: crc,
+            data,
+        };
+        assert!(matches!(eng.handle(Request::Boot(chunk)), Reply::Boot(_)));
+    }
+    // a COMMIT that is refused writes nothing and leaves the CHECK
+    let refused = eng.handle(Request::Commit { length, crc: !crc });
+    assert!(matches!(refused, Reply::Error { reason: Reason::CrcMismatch, .. }));
+    assert!(eng.checked.is_some() && eng.scratch.windows.equal(0));
+
+    assert!(matches!(eng.handle(Request::Commit { length, crc }), Reply::Committed));
+    eng.run_commit();
+    assert!(!eng.unfinished.contains(Area::Boot));
+    assert!(!eng.scratch.windows.equal(0) && !eng.scratch.windows.equal(1));
+    assert_eq!(status(&mut eng), (Phase::Idle, None, 0));
+    assert_eq!(sent.piece(&mut eng, 0), Err((Reason::NotChecked, 0)));
+    // with a CHECK of its own the WRITE passes
+    assert_eq!(checked.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
+    assert_eq!(sent.rest(&mut eng, 0).map(|p| p.stage), Ok(Stage::Done));
 }
 
 // --- gates ------------------------------------------------------------------------------------

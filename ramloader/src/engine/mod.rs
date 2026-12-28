@@ -81,7 +81,7 @@ impl Windows {
         Windows { marks: [0; MAX_WINDOWS], equal: [0; MAX_WINDOWS / 64] }
     }
 
-    /// A CHECK opens: no window of the one before counts as equal.
+    /// No window of the last CHECK counts as equal.
     fn forget_equal(&mut self) {
         self.equal.fill(0);
     }
@@ -275,6 +275,12 @@ impl<'a, D: Device> Engine<'a, D> {
     /// The device, for the loader's main loop (power key, watchdog).
     pub fn device_mut(&mut self) -> &mut D {
         &mut self.device
+    }
+
+    /// A WRITE needs a new CHECK from here on, and no window counts as equal to the flash.
+    fn forget_check(&mut self) {
+        self.checked = None;
+        self.scratch.windows.forget_equal();
     }
 
     fn battery_ok(&mut self) -> Result<(), Refuse> {
