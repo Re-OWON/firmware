@@ -16,6 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MEMORY_X = os.path.join(HERE, '..', '..', 'mcu', 'fw', 'memory.x')
+BOOT_LINK_X = os.path.join(HERE, '..', '..', 'mcu', 'boot', 'link.x')
 
 # GD32F303 internal flash start (the own bootloader, mcu/boot, sits at FLASH_BASE..APP_BASE)
 FLASH_BASE = 0x08000000
@@ -54,6 +55,10 @@ APP_BASE, APP_MAX = parse_memory_x()   # memory.x FLASH ORIGIN / LENGTH
 HOT_END = parse_fast_flash_end()
 # the record, then the bootloader's status page (memory.x header)
 STATUS_PAGE = APP_BASE + APP_MAX + RECORD_BYTES
+# the longest bootloader = LENGTH of the boot linker script;
+# ramloader/src/bootwrite.rs BOOTLOADER_MAX must agree
+BOOTLOADER_MAX = int(re.search(r'^ *FLASH : .*LENGTH = (0x[0-9A-Fa-f]+)', open(BOOT_LINK_X).read(), re.M)[1], 16)
+assert BOOTLOADER_MAX <= APP_BASE - FLASH_BASE
 assert FLASH_BASE < APP_BASE < HOT_END < STATUS_PAGE < FLASH_END and APP_BASE % PAGE_BYTES == 0 and STATUS_PAGE % PAGE_BYTES == 0, \
     'flash map inconsistent: memory.x FLASH line or _fast_flash_end vs the chip constants of flashmap.py'
 assert STATUS_PAGE + PAGE_BYTES == CALIBRATION < FLASH_END, 'the calibration pages do not follow the status page'

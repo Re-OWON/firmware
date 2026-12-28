@@ -34,8 +34,8 @@ RECORD_AT, RECORD_MAGIC = 0x7CFF0, b"ReOW"                      # layout.rs RECO
 APP_AT, BOOT_BYTES, PAGE = 0x6000, 0x6000, 2048                 # layout.rs APP_BASE (from the flash base), the BOOT area, PAGE
 APP_MAX = RECORD_AT - APP_AT                                    # layout.rs APP_MAX: an app ends below its record
 RECORD_PAGE = APP_MAX // PAGE * PAGE                            # layout.rs RECORD_PAGE, as an offset in the app area
-BOOTLOADER_MAX = 0x5800      # ramloader/src/bootwrite.rs BOOTLOADER_MAX: the longest bootloader, shorter than its area
 ORIGINAL_APP_AT = flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE
+ORIGINAL_BOOTLOADER_END = 0x08008800                            # layout.rs
 RAM_START, RAM_END = 0x20000000, 0x20010000                     # layout.rs
 FPGA_BLOCK, FPGA_HEADER_BYTES = 65536, 0x40                     # ramloader/src/fpga_image.rs BLOCK, HEADER_BYTES
 FPGA_SLOTS = ("fpga_a", "fpga_b")
@@ -74,6 +74,23 @@ def vectors_ok(stack, reset, length):
     return RAM_START < stack <= RAM_END and stack % 4 == 0 and reset & 1 == 1 and base + 8 <= reset < base + length
 
 
+def own_app(image):
+    """stream.rs form_check of an app."""
+    return vectors_ok(*struct.unpack_from("<II", image), len(image))
+
+
+def own_fpga_image(image):
+    """fpga_image.rs is_own_image: the preamble and the multiboot trigger."""
+    return image[0x20:0x24] == b"\xCC\x55\xAA\x33" and image[0x38:0x3C] == b"\xC3\x00\x00\x06" and image[0x3F] & 1 == 1
+
+
+def own_bootloader(image):
+    """commit.rs is_our_bootloader."""
+    stack, reset = struct.unpack_from("<II", image.ljust(8, b"\xFF"))
+    return (RAM_START < stack <= RAM_END and stack % 4 == 0 and reset & 1 == 1 and 0 <= reset - flashmap.FLASH_BASE < len(image)
+            and image[MARKER_AT:MARKER_AT + len(MARKER)] == MARKER)
+
+
 class Unit:
     """The memories of the unit and its area table. Areas are views into three memories: the internal flash, the drive and the
     configuration flash (SPI1)."""
@@ -102,6 +119,8 @@ class Unit:
         flash = self.memory["internal"]
         flash[MARKER_AT:MARKER_AT + len(MARKER)] = bytes(len(MARKER))       # random bytes are never a sign of ours
         flash[RECORD_AT:RECORD_AT + len(RECORD_MAGIC)] = bytes(len(RECORD_MAGIC))
+        if layout != "unknown":                                             # a reset starts a bootloader
+            struct.pack_into("<II", flash, 0, RAM_END, flashmap.FLASH_BASE + 0x145)
         if layout == "ours":                                                # our bootloader and a valid app: COMMIT asks for both
             flash[MARKER_AT:MARKER_AT + len(MARKER)] = MARKER
             struct.pack_into("<II", flash, APP_AT, RAM_END, flashmap.APP_BASE + 0x101)
@@ -132,6 +151,12 @@ class Unit:
         return (layout == "ours" and magic == RECORD_MAGIC and 8 <= length <= APP_MAX
                 and vectors_ok(*struct.unpack_from("<II", flash, APP_AT), length) and zlib.crc32(flash[APP_AT:APP_AT + length]) == crc)
 
+    def bootloader_starts(self):
+        """commit.rs bootloader_starts: page 0 leads into a bootloader and does not hold the vectors of the app."""
+        flash = self.memory["internal"]
+        return (flashmap.FLASH_BASE <= struct.unpack_from("<I", flash, 4)[0] < ORIGINAL_BOOTLOADER_END
+                and flash[:8] != flash[APP_AT:APP_AT + 8])
+
     @classmethod
     def real(cls, layout="ours"):
         """The sizes of the unit: 8 MB drive, 2 MB configuration flash with slot A below 0xC0000 and slot B from 0x100000."""
@@ -160,6 +185,7 @@ class Refusal(Exception):
 class Stream:
     def __init__(self, command, key, flags):
         self.command, self.key, self.flags, self.data = command, key, flags, bytearray()
+        self.confirmed = 0               # WRITE: bytes in windows that were compared with the CHECK pass
         self.units_done = 0              # APP and drive: finished units
         self.consumed = 0                # FPGA: bytes in finished windows
         self.block_erased = False        # FPGA: the block of the open window was erased, so its windows are programmed
@@ -199,6 +225,7 @@ class LoaderModel:
     def session_clear(self):
         self.proven, self.checked, self.stream, self.boot_ready = False, None, None, None
         self.image_is_there = False      # the passed CHECK found this very app and its record, or this FPGA image, in the flash
+        self.checked_data = b""          # what the passed CHECK received: a WRITE must bring the same
         self.dirty_blocks = set()        # FPGA: the blocks of the image in which the passed CHECK found a differing window
 
     def layout(self):
@@ -274,14 +301,22 @@ class LoaderModel:
         name = W.AREA_NAMES.get(code)
         if name is None:
             raise Refusal("NoSuchArea")
-        if length == 0 or offset + length >= 1 << 32:
+        memory, _, _, _, size, _ = self.unit.areas[name]
+        if length == 0 or offset + length >= 1 << 32 or length > size:          # engine/mod.rs read_reason
             raise Refusal("BadPayload")
-        if offset + length > self.unit.areas[name][4]:
+        words = memory not in ("internal", "opt") or offset % 4 == length % 4 == 0        # layout.rs read_ok: whole words
+        if offset + length > size or not words:
             raise Refusal("OutOfRange")
         return name, offset, length
 
+    def flash_stream_open(self):
+        """An open CHECK or WRITE owns the one CRC unit of the loader; a BOOT stream does not."""
+        return self.stream is not None and self.stream.command != "BOOT"
+
     def do_crc(self, payload):
         name, offset, length = self.area_range(payload, "<BII")
+        if self.flash_stream_open():
+            raise Refusal("WrongPhase")
         return struct.pack("<I", zlib.crc32(self.unit.bytes_of(name, offset, length))), length / SCAN_BYTES_PER_S
 
     def do_read(self, payload):
@@ -298,6 +333,8 @@ class LoaderModel:
     def do_proof(self, payload):
         if len(payload) != 4:
             raise Refusal("BadPayload")
+        if self.flash_stream_open() or self.checked:        # engine/mod.rs proof: a backup is proven before the first CHECK
+            raise Refusal("WrongPhase")
         mine = zlib.crc32(self.unit.bytes_of("internal", 0, INTERNAL_BYTES))
         if struct.unpack("<I", payload)[0] != mine:
             raise Refusal("CrcMismatch", mine)
@@ -307,7 +344,7 @@ class LoaderModel:
     def do_image(self, payload):
         if payload:
             raise Refusal("BadPayload")
-        if self.stream and self.stream.command != "BOOT":
+        if self.flash_stream_open():
             raise Refusal("WrongPhase")
         return W.LoaderImage.LAYOUT.pack(*self.image)
 
@@ -330,7 +367,7 @@ class LoaderModel:
         if len(payload) != 8:
             raise Refusal("BadPayload")
         length, crc = struct.unpack("<II", payload)
-        if not self.boot_ready:
+        if not self.boot_ready or self.flash_stream_open():
             raise Refusal("WrongPhase")
         if (length, crc) != self.boot_ready[:2]:
             raise Refusal("CrcMismatch", self.boot_ready[1])
@@ -347,10 +384,10 @@ class LoaderModel:
         # commit.rs run_commit: every page of the area is written, the rest behind the image erased; after a fault the image stays in
         # RAM, so the same COMMIT can be sent again
         if self.restart_in_commit:
-            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.half_write(image)
             self.restart_now = True
         elif self.commit_fault:
-            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.half_write(image)
             self.unfinished.add("boot")
         else:
             self.unit.put("boot", 0, image.ljust(BOOT_BYTES, b"\xFF"))
@@ -360,6 +397,11 @@ class LoaderModel:
         self.busy_after = BOOT_WRITE_S
         self.gone = self.hang_after_commit
         return b""
+
+    def half_write(self, image):
+        """swap.rs: page 0 is written last; until then it holds the vectors of the app."""
+        app = ORIGINAL_APP_AT if self.layout() == "original" else APP_AT
+        self.unit.put("boot", 0, self.unit.bytes_of("internal", app, 8).ljust(PAGE, b"\xFF") + image[PAGE:max(PAGE, len(image) // 2)])
 
     def do_check(self, payload):
         return self.piece("CHECK", payload)
@@ -382,25 +424,14 @@ class LoaderModel:
             raise Refusal("NoSuchArea")
         if flags & ~W.UNFREEZE or offset + len(data) > total or start + total >= 1 << 32 or (command == "BOOT" and name != "boot"):
             raise Refusal("BadPayload")
-        area_len, unit_bytes, access = self.unit.areas[name][4], self.unit.areas[name][5], self.access_of(name)
-        if (access == W.ACCESS_READ_ONLY) or (access == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
-            raise Refusal("ReadOnly")
-        room = APP_MAX if name == "app" else BOOTLOADER_MAX if command == "BOOT" else area_len
-        whole = access == W.ACCESS_WHOLE or name in FPGA_SLOTS          # stream.rs bounds: an app and an FPGA image start at 0
-        if start + total > room or (whole and start) or (access >= W.ACCESS_UNITS and start % unit_bytes):
-            raise Refusal("OutOfRange")
         key = (code, start, total, crc)
+        if offset == 0:
+            self.may_open(command, name, start, total, key, flags)
+        elif self.stream is None or self.stream.command != command:
+            raise Refusal("WrongPhase")
+        elif (self.stream.key, len(self.stream.data)) != (key, offset):
+            raise Refusal("BadOffset", len(self.stream.data))
         stream = self.stream
-        expected = len(stream.data) if stream and stream.key == key and stream.command == command else 0
-        if offset != expected and offset != 0:
-            raise Refusal("BadOffset", expected)
-        if command == "WRITE" and offset == 0:                         # stream.rs open: the gate stands at the start of a stream only
-            if self.checked != key:
-                raise Refusal("NotChecked")
-            if self.unit.battery_mv < FLOOR_MV:
-                raise Refusal("BatteryLow")
-            if not self.proven:
-                raise Refusal("NotReady")
         if self.on_piece:
             self.on_piece(command, offset)
         mask = self.stream_glitch.pop((command, offset), 0)
@@ -414,6 +445,9 @@ class LoaderModel:
                 self.checked = None      # stream.rs open: a WRITE uses up its CHECK, and a new CHECK forgets the one before
         stream.data += data
         extra = 0.0
+        unit_bytes = self.unit.areas[name][5]
+        if command == "WRITE":
+            self.confirm_window(stream, min(unit_bytes, WINDOW))
         if command == "WRITE" and not self.image_is_there:
             erased = len(self.erased)
             if name in FPGA_SLOTS:
@@ -430,6 +464,44 @@ class LoaderModel:
             return body
         body, cost = body if isinstance(body, tuple) else (body, 0.0)
         return body, cost + extra
+
+    def may_open(self, command, name, start, total, key, flags):
+        """stream.rs open, bounds and write_gate, commit.rs open_boot: what the loader asks at the start of a stream, in its order. A CHECK
+        writes nothing, so the layout of the flash and the flag of slot B count for a WRITE only."""
+        size, unit_bytes, rule = self.unit.areas[name][4], self.unit.areas[name][5], self.unit.areas[name][2]
+        if command == "BOOT":
+            if self.access_of(name) == W.ACCESS_READ_ONLY:
+                raise Refusal("ReadOnly")
+            if start or total > flashmap.BOOTLOADER_MAX:
+                raise Refusal("OutOfRange")
+            return
+        if name == "boot":
+            raise Refusal("NotReady")
+        if rule == W.ACCESS_READ_ONLY:
+            raise Refusal("ReadOnly")
+        least, room = (8, APP_MAX) if name == "app" else (FPGA_HEADER_BYTES if name in FPGA_SLOTS else 1, size)
+        if start + total > room or total < least or start % unit_bytes or (start and name != "drive"):
+            raise Refusal("OutOfRange")
+        if command == "CHECK":
+            return
+        if self.checked != key:
+            raise Refusal("NotChecked")
+        if self.unit.battery_mv < FLOOR_MV:
+            raise Refusal("BatteryLow")
+        if not self.proven or (name == "app" and not self.unit.bootloader_starts() and self.unit.starts_alone("ours")):
+            raise Refusal("NotReady")
+        if self.layout() != "ours" or (rule == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
+            raise Refusal("ReadOnly")
+
+    def confirm_window(self, stream, step):
+        """stream.rs process_unit: a window that differs from the CHECK pass ends the stream before its erase. A piece is shorter than a
+        window, so it completes at most one."""
+        total, have = stream.key[2], len(stream.data)
+        end = total if have == total else have // step * step
+        if stream.data[stream.confirmed:end] != self.checked_data[stream.confirmed:end]:
+            self.stream = None
+            raise Refusal("CrcMismatch", stream.confirmed)
+        stream.confirmed = end
 
     def program_fpga_windows(self, name, stream):
         """stream.rs pre_erase_mark, write_fpga_window: block 0 is erased first, also when it is equal; a later block is erased at its first
@@ -495,14 +567,17 @@ class LoaderModel:
             raise Refusal("CrcMismatch", mine)
         total = len(stream.data)
         if command == "CHECK":
-            self.checked = stream.key
             image = bytes(stream.data)
+            if (name == "app" and not own_app(image)) or (name in FPGA_SLOTS and not own_fpga_image(image)):
+                raise Refusal("NotReady")
+            self.checked, self.checked_data = stream.key, image
             self.dirty_blocks = self.fpga_dirty_blocks(name, image) if name in FPGA_SLOTS else set()
             self.image_is_there = self.holds_app(image, crc) if name == "app" else name in FPGA_SLOTS and not self.dirty_blocks
         elif command == "WRITE":
             header = FPGA_HEADER_BYTES if name in FPGA_SLOTS else 0         # stream.rs readback_crc: the header is not in the flash yet
-            if self.unit.bytes_of(name, start + header, total - header) != bytes(stream.data[header:]):
-                raise Refusal("FlashFault", self.unit.areas[name][3] + start)
+            back = zlib.crc32(bytes(stream.data[:header]) + self.unit.bytes_of(name, start + header, total - header))
+            if back != crc:
+                raise Refusal("CrcMismatch", back)
             if not self.image_is_there and name != "drive":                # stream.rs write_mark: the record or the header comes last
                 mark_at, mark = (0, bytes(stream.data[:header])) if header else (APP_MAX, app_record(total, crc))
                 self.unit.put(name, mark_at, mark)
@@ -511,6 +586,8 @@ class LoaderModel:
             cost = total / SCAN_BYTES_PER_S
             return struct.pack("<IB", total, 1), cost
         else:
+            if not own_bootloader(bytes(stream.data)):
+                raise Refusal("NotReady")
             self.boot_ready = (total, crc, bytes(stream.data))
         return struct.pack("<IB", total, 1)
 
