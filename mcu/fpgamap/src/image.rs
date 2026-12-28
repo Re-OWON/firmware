@@ -1,10 +1,10 @@
 //! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`), the
-//! configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload
+//! layout of the configuration flash (SPI1), which the app only reads, and the reload
 //! trigger (`reload`). Bundle: one FPGA image + one app, always together. SPI1 layout: slot A = the
 //! one image at offset 0, configured by power-on (the FPGA multiboot notes: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) holds the
 //! failsafe image, reached on request only (the app never falls back to it by itself): console
-//! `RELOAD B`. No jump record of ours: the app never programs the block 0x0D0000; a unit that got
+//! `RELOAD B`. No jump record of ours: nothing of ours writes the block 0x0D0000; a unit that got
 //! one from other firmware still carries it. Reload (the FPGA multiboot notes; own source
 //! fpga/hds307s/multiboot MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn
 //! is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
@@ -348,32 +348,6 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
         .is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
 }
 
-/// The block of the dual-boot jump record: with it the FPGA loads slot B when slot A does not
-/// configure. `program_ok` never writes it, so an erase would lose that fallback for good.
-const JUMP_RECORD_BLOCK: u32 = crate::regs::RECORD_BASE;
-
-/// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the
-/// one image at 0) but the one of the jump record.
-pub const fn erase_ok(addr: u32) -> bool {
-    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE && addr != JUMP_RECORD_BLOCK
-}
-
-/// `len` bytes from `addr` lie in [lo, hi) and inside one page.
-const fn page_in(addr: u32, len: u32, lo: u32, hi: u32) -> bool {
-    len > 0
-        && len <= PAGE
-        && addr >= lo
-        && addr < hi
-        && hi - addr >= len
-        && addr % PAGE + len <= PAGE
-}
-
-/// A program of `len` bytes at `addr` stays inside one page of slot A [0, SLOT_A_END) or slot B
-/// [SLOT_B, SLOT_B_END); the gap (jump record 0x0D0000 included) is never programmed.
-pub const fn program_ok(addr: u32, len: u32) -> bool {
-    page_in(addr, len, 0, SLOT_A_END) || page_in(addr, len, SLOT_B, SLOT_B_END)
-}
-
 /// The bytes `is_own_image` judges.
 pub const HEADER_BYTES: usize = 0x40;
 
@@ -413,59 +387,6 @@ mod tests {
     }
     use fpga_model::{Answers, Behaviour, Otherwise, RegFile, Written};
     use std::vec::Vec;
-
-    /// BUNDLE every 64 KiB block of the chip erases (slot A at 0 included), nothing past the chip
-    /// end or unaligned.
-    #[test]
-    fn erase_any_block_of_spi1_but_the_jump_record() {
-        for a in (0..SPI1_SIZE).step_by(BLOCK as usize) {
-            assert_eq!(erase_ok(a), a != 0x0D_0000, "erase {a:#x}");
-        }
-        assert!(
-            erase_ok(0) && erase_ok(0x0C_0000) && erase_ok(SLOT_B) && erase_ok(SPI1_SIZE - BLOCK)
-        );
-        assert!(!erase_ok(SPI1_SIZE));
-        assert_eq!(
-            (SLOT_B, SLOT_B_END),
-            (0x10_0000, SPI1_SIZE),
-            "slot B = the old bounds, ends at the chip end"
-        );
-        assert!(!erase_ok(0x1000), "not block aligned");
-        assert!(!erase_ok(SLOT_B + 0x8000));
-        assert!(!erase_ok(u32::MAX - BLOCK + 1));
-    }
-
-    /// Bundle: pages program in slot A [0, 0x0C0000) and slot B [0x100000, 0x200000), one page at
-    /// most, never across a page end; nothing in the gap (jump record 0x0D0000) or past the chip
-    /// end.
-    #[test]
-    fn program_slot_a_and_slot_b_pages_only() {
-        for a in (0..SPI1_SIZE).step_by(PAGE as usize) {
-            let in_a = a < SLOT_A_END;
-            let in_b = (SLOT_B..SLOT_B_END).contains(&a);
-            assert_eq!(program_ok(a, PAGE), in_a || in_b, "program {a:#x}");
-        }
-        assert!(program_ok(0, PAGE) && program_ok(0, 1) && program_ok(SLOT_A_END - PAGE, PAGE));
-        assert!(program_ok(0x10, 0xF0) && !program_ok(0x10, 0xF1), "crosses the page end");
-        assert!(!program_ok(SLOT_A_END - 1, 2), "straddles the slot A end");
-        assert!(!program_ok(SLOT_A_END, 1));
-        assert!(!program_ok(0x0D_0000, 1), "jump record never written");
-        assert!(!program_ok(SLOT_B - 1, 2) && !program_ok(SLOT_B - 128, 128));
-        assert!(
-            program_ok(SLOT_B, PAGE)
-                && program_ok(SLOT_B_END - PAGE, PAGE)
-                && program_ok(SLOT_B + 0x10, 0xF0)
-        );
-        assert!(!program_ok(SLOT_B + 0x10, 0xF1));
-        assert!(!program_ok(SLOT_B_END - 1, 2) && !program_ok(SLOT_B_END, 1));
-        assert!(
-            !program_ok(0, 0)
-                && !program_ok(0, PAGE + 1)
-                && !program_ok(SLOT_B, 0)
-                && !program_ok(SLOT_B, PAGE + 1)
-        );
-        assert!(!program_ok(u32::MAX, 1) && !program_ok(u32::MAX - 255, 256));
-    }
 
     /// A simulated image for `reload` (a register-model behaviour): FPGA_READY (0x49) = `ready(ms
     /// since the trigger release)`, the release = the 0 written to the reload row 0xBE; the clock =
