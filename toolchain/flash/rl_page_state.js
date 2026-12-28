@@ -391,9 +391,11 @@ class Controller {
     if (isBatteryLow(err)) patch.batteryLow = true;
     if (isLost(err)) Object.assign(patch, AFTER_LINK_LOST);
     if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
-    const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
     if (this.session && this.session.proofCrc === null && this.state.backup === "proven") patch.backup = "none";     // a new session says HELLO with no proof
     Object.assign(this.state, patch, after);
+    // Where the step says when the scope may be switched off, the error says only what happened: its own advice may be to leave the scope on.
+    const said = stillSilent(this.state) && err.fact ? `${err.fact}.` : err.message;
+    const text = err instanceof Failure ? said : `The page met a fault it does not know (${reasonOf(err)}).`;
     this.set({error: {text, now: this.unitNow(), todo: nextStep(this.state).text, ...told}});
     return {ok: false, text};
   }

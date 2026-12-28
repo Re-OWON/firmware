@@ -5,7 +5,7 @@ const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
   reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS,
-  UNKNOWN_AFTER_COMMIT, RUN_AGAIN, Link,
+  UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, Link,
 } = wire;
 
 // ---------------------------------------------------------------- the session
@@ -442,7 +442,7 @@ class Session {
         else throw err;
       }
     }
-    throw new Interrupted(UNKNOWN_AFTER_COMMIT(lost.fact ?? reasonOf(lost)), {noAnswer: true});
+    throw noAnswerAfterCommit(lost);
   }
 
   // The port again and HELLO with no proof (a proof would be refused: the write changed the internal flash), again and again until `deadline`.
@@ -460,7 +460,7 @@ class Session {
         else if (err instanceof Failure) throw new Interrupted(UNKNOWN_AFTER_COMMIT(err.fact ?? reasonOf(err)));
         else throw err;
       }
-      if (this.host.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(cause.fact ?? reasonOf(cause)), {noAnswer: true});
+      if (this.host.now() >= deadline) throw noAnswerAfterCommit(cause);
     }
   }
 

@@ -406,3 +406,23 @@ test("controller boot: a loader that goes silent behind the HELLO of the Connect
   await refusedAt("status", rig, c);
   assert.equal(stepAfterTheCut(c), AFTER_THE_CUT);
 });
+
+test("controller boot: in the state that names the last way the error above keeps its cause and leaves the advice to the step", async () => {
+  const {rig, c} = await bootPage(5000, 29);
+  await unit.fault("reply_lost_of", {kind: "COMMIT"});
+  await unit.fault("reopen_fails", {value: true});
+  assert.equal((await rig.run(c.install())).ok, false);
+  assert.match(c.state.error.text, /Do not restart the scope or switch it off; wait five minutes, then connect to the loader again\. Cause: /);
+  await unit.fault("reopen_fails", {value: false});
+  await unit.fault("no_kind_faults");
+  await unit.fault("reply_lost_of", {kind: "STATUS"});
+  const result = await rig.run(c.connect());
+  assert.equal(stepAfterTheCut(c), STILL_SILENT);
+  assert.match(c.state.error.text, /^The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known\. Cause: [^.:]+\.$/);
+  assert.equal(result.text, c.state.error.text);
+  await unit.fault("no_kind_faults");
+  await unit.fault("reply_lost_of", {kind: "HELLO"});
+  assert.equal((await rig.run(c.connect())).ok, false);
+  assert.equal(stepAfterTheCut(c), STILL_SILENT);
+  assert.match(c.state.error.text, /^The loader does not answer within 3 s while connecting\.$/);
+});

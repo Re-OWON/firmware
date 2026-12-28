@@ -90,7 +90,8 @@ const reasonOf = (err) => String(err && err.message ? err.message : err).replace
 class Failure extends Error {}
 // The loader that runs is not the pinned image, or the page has no usable pin: nothing is written through it.
 class NotPinned extends Failure {}
-// `fact` (also of a Refused) is what happened, without the advice and without its full stop, for a sentence that gives an advice of its own.
+/* `fact` (also of a Refused, and of an Interrupted with `noAnswer`) is what happened, without the advice and without its full stop, for a
+   text that gives an advice of its own. */
 class LinkLost extends Failure {
   constructor(fact, advice) {
     super(advice ? `${fact}: ${advice}` : fact);
@@ -108,7 +109,7 @@ class SessionLost extends Refused {}
 /* The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
    `noAnswer`: it was silent until the end of the wait behind the confirmation; false also for a loader that answered with a refusal. */
 class Interrupted extends Failure {
-  constructor(message, {noAnswer = false, ...options} = {}) { super(message, options); this.noAnswer = noAnswer; }
+  constructor(message, {noAnswer = false, fact, ...options} = {}) { super(message, options); this.noAnswer = noAnswer; this.fact = fact; }
 }
 // Every file is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
 class BootWritten extends Failure {}
@@ -188,8 +189,14 @@ const DOING = {
   COMMIT: "confirming the bootloader", STATUS: "asking for the state", RESET: "restarting the loader", OFF: "switching off",
   PROOF: "accepting the backup", IMAGE: "asking which loader runs",
 };
-const UNKNOWN_AFTER_COMMIT = (why) => "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known. " +
+const SILENT_AFTER_COMMIT = "The loader did not answer after the confirmation of the bootloader: whether the bootloader is written is not known.";
+const UNKNOWN_AFTER_COMMIT = (why) => `${SILENT_AFTER_COMMIT} ` +
   `Do not restart the scope or switch it off; wait five minutes, then connect to the loader again. Cause: ${why}.`;
+// The end of the wait behind the confirmation without an answer; `lost` is the error of the last try.
+function noAnswerAfterCommit(lost) {
+  const why = lost.fact ?? reasonOf(lost);
+  return new Interrupted(UNKNOWN_AFTER_COMMIT(why), {noAnswer: true, fact: `${SILENT_AFTER_COMMIT} Cause: ${why}`});
+}
 const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
 const NOT_RUNNING = "No port was chosen, or the browser found no scope. Connect the scope with the USB cable and switch it on, then press Connect " +
   "again and choose it. A scope with the original firmware is in the list only after the loader was started on it.";
@@ -360,7 +367,7 @@ return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
   Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes,
-  DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
+  DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();
 if (typeof module === "object") module.exports = RLWire;
