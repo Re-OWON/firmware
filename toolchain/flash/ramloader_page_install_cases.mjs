@@ -1,6 +1,7 @@
 // Cases of the page tests: the user presses Install: the bootloader, the order, a cut, the first install, the end sentences.
 // Run by ramloader_page_test.mjs.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, PIECE, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, bootPage,
@@ -442,6 +443,20 @@ test("battery low: a bootloader that is owed keeps its warning in front", async 
   assert.equal(await bytesOf("boot", 0, image.length), hex(image));
 });
 
+// The fault: the page reads another byte than the firmware and tells a wrong kind of display. The addresses are the firmware's own.
+function kindsOfDisplay() {
+  const constant = (file, name) => Number(new RegExp(`const ${name}: \\w+ = (0x[0-9A-F_]+);`).exec(
+    readFileSync(new URL(`../../mcu/scope-core/src/${file}`, import.meta.url), "utf8"))[1].replaceAll("_", ""));
+  const area = constant("fe.rs", "MASTER_ADDR") - 0x08000000;
+  const [type1, type2, letter, voltage] = ["TYPE_1", "TYPE_2", "LETTER", "VOLTAGE"].map((name) => area + constant("display_id.rs", name));
+  const U = 0x55, Z = 0x5A;
+  for (const [marks, kind] of [[{[type1]: 1}, "type 1"], [{[type2]: 1}, "type 2"], [{[letter]: U, [voltage]: 86}, "U, stored voltage value 86"],
+    [{[letter]: Z}, "Z"], [{}, "unknown"], [{[type1]: 1, [letter]: U}, "type 1"]]) {
+    const internal = Object.assign(new Uint8Array(area + 0x800), marks);
+    assert.equal(RL.displayKind(internal).text, `Display kind of this scope: ${kind}.`);
+  }
+}
+
 // The fault: an install on a scope whose display was never tried, which may leave it with a dark or wrong screen and nobody asked.
 async function displayOfType2(core) {
   const rig = await originalUnit((internal) => internal.set([0, 1], RL.DISPLAY_AT.type1)), c = controllerOn(rig, {}, core);
@@ -458,7 +473,10 @@ async function displayOfType2(core) {
   ok(await rig.run(c.install()));
   assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot A. ${SWITCHED_OFF}`);
 }
-test("display: an install on a display of type 2 is asked about before the first write, and goes on with a yes", () => displayOfType2(RL));
+test("display: an install on a display of type 2 is asked about before the first write, and goes on with a yes", async () => {
+  kindsOfDisplay();
+  await displayOfType2(RL);
+});
 test("display, a changed page: without the question its case fails", async () => {
   const silent = changedCore("[!displayAsked(s) || s.displayConfirmed, CONFIRM_DISPLAY], ", "");
   await assert.rejects(displayOfType2(silent), (err) => err instanceof assert.AssertionError && err.actual[0] === true);

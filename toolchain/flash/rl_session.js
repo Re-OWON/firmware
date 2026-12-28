@@ -552,7 +552,8 @@ async function verifyBackup(files, hello, where, expected = null) {
 }
 
 /* The kind of the display, from the internal flash file of a backup. The calibration data, which an install only reads, says it: DISPLAY_AT has the
-   offsets in the file, and the first mark that is there counts. `tested`: our firmware ran on a real scope with this kind. */
+   offsets in the file, and the first mark that is there counts. `tested`: the settings of this kind
+   were tried by hand on a real scope; the build that sends them by itself has not run on one. */
 const DISPLAY_AT = {type1: 0x7D87C, type2: 0x7D87D, letter: 0x7D9E7, voltage: 0x7D9E8};
 const DISPLAY = Object.freeze({TYPE_1: "type 1", TYPE_2: "type 2", U: "U", Z: "Z", UNKNOWN: "unknown"});
 const UNTESTED_DISPLAY = "This display kind has not been tested on a real scope yet";

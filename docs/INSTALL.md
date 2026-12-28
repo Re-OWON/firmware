@@ -200,8 +200,8 @@ The bootloader opens a serial port for the loader when
 - the firmware hung at three starts in a row (about 20 s each), or
 - you hold the System key while you switch the scope on (not tried on a scope yet).
 
-The screen stays dark, and the light of the Run/Stop key changes between red and green about once a second (an older bootloader
-leaves it dark). On the PC a serial port with the USB id 5345:1237 appears; this is the rescue mode. While the loader runs, the light
+The screen is dark, or the last picture stays on it, frozen. The light of the Run/Stop key changes between red and green about once a
+second (an older bootloader leaves it dark). On the PC a serial port with the USB id 5345:1237 appears; this is the rescue mode. While the loader runs, the light
 stays red. Do the three steps of "Install and update" again, from step 1: the page and the tool know the rescue mode and start the
 loader over this port, with the same buttons and the same commands. The power key switches the scope off. There is no access to
 single files on the drive in this state; the backup still reads the whole drive as one image.
