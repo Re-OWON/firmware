@@ -37,14 +37,14 @@ fn cut_at(before: &mut Loader, backup: &Backup, at: usize, torn: Torn) -> Loader
     restarted(&mut eng)
 }
 
-fn set_page_0(eng: &mut Loader, page: &[u8]) {
+pub(super) fn set_page_0(eng: &mut Loader, page: &[u8]) {
     eng.device_mut().set_up_erased(FLASH_BASE);
     eng.device_mut().set_up_bytes(Space::Internal, FLASH_BASE, page).unwrap();
     eng.device_mut().ops.clear();
 }
 
 /// The page with these bits of its reset vector set, the bytes behind the vectors erased or kept.
-fn with_reset(page: &[u8], bits: u16, erased: bool) -> Bytes {
+pub(super) fn with_reset(page: &[u8], bits: u16, erased: bool) -> Bytes {
     let mut torn = page.to_vec();
     torn[4] |= bits as u8;
     torn[5] |= (bits >> 8) as u8;
@@ -55,7 +55,7 @@ fn with_reset(page: &[u8], bits: u16, erased: bool) -> Bytes {
 }
 
 /// What a cut erase can leave of a page 0, each with a reset vector inside the bootloader.
-fn torn_pages(page: &[u8]) -> Vec<(String, Bytes)> {
+pub(super) fn torn_pages(page: &[u8]) -> Vec<(String, Bytes)> {
     let mut found =
         std::vec![(String::from("vectors kept, rest erased"), with_reset(page, 0, true))];
     // one bit: behind the vectors, in both words of our marker, in the last byte that is not blank
