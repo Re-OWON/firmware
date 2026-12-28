@@ -118,3 +118,17 @@ test("controller: files that do not fit or are empty are judged at choosing, the
   assert.equal(c.state.fileProblem, null);
   assert.deepEqual(c.buildPlan().map((p) => p.area), ["drive"]);
 });
+
+test("controller: every choice of the release file, the drive and FPGA slot B: a plan with a bootloader has the app too", async () => {
+  const {c} = await provenPage(), own = {drive: fileOf("d.bin", blob(100, 54)), fpga_b: fileOf("b.bin", fpgaBlob(20000, 58))};
+  ok(c.setUnfreeze(true));
+  for (const release of [false, true]) for (const single of [[], ["drive"], ["fpga_b"], ["drive", "fpga_b"]]) {
+    if (release) ok(await c.chooseRelease(releaseFile()));
+    for (const area of single) ok(await c.chooseFile(area, own[area]));
+    assert.equal(c.state.fileProblem, null);
+    assert.deepEqual(c.buildPlan().map((p) => p.area).sort(), [...(release ? PARTS : []), ...single].sort());
+    ok(c.removeRelease());
+    assert.deepEqual(c.buildPlan().map((p) => p.area).sort(), [...single].sort(), "the bootloader goes with the app");
+    for (const area of single) ok(c.removeFile(area));
+  }
+});
