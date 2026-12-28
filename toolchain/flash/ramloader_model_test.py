@@ -116,6 +116,17 @@ def refused(name, fn):
     raise AssertionError("not refused: %s" % name)
 
 
+def test_the_deadline_of_commit_counts_what_the_loader_writes():
+    """The numbers of ramloader_wire.py commit_deadline_s against the sources they are taken from."""
+    start, run = Source("app_start.rs").text, Source("run.rs").text
+    words = int(re.search(r"const WORDS: usize = (\d+) \+ CODE.len\(\) \+ CONSTANTS.len\(\);", start)[1])
+    words += sum(int(re.search(r"const %s: \[u32; (\d+)\]" % name, start)[1]) for name in ("CODE", "CONSTANTS"))
+    busy_s = Source("fmc.rs").BUSY_TIMEOUT_MS / 1000
+    assert Source("swap.rs").TRIES == Source("engine/mod.rs").TRIES == W.UNIT_TRIES and W.UNIT_TRY_S == 2 * busy_s
+    assert W.SIGN_S == W.UNIT_TRIES * (words + 2) * busy_s
+    assert W.COMMIT_REPLY_S == 2 * int(re.search(r"const SEND_DEADLINE_CYCLES: u32 = (\d+) \* SYSCLK_HZ;", run)[1])
+
+
 def test_fpga_image_loses_block_0_first_and_gets_its_header_last():
     """stream.rs pre_erase_mark, write_mark: block 0 is equal, one byte of block 1 is not."""
     with tempfile.TemporaryDirectory() as tmp:

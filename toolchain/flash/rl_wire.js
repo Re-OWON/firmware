@@ -20,7 +20,8 @@ const REASONS = {
   8: "NotChecked", 9: "CrcMismatch", 10: "BatteryLow", 11: "WrongPhase", 12: "FlashFault", 13: "BadOffset", 14: "NotReady", 15: "Internal",
   16: "ImageChanged",
 };
-const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5};
+const DEADLINE = {BASE_S: 3.0, SCAN_BYTES_PER_S: 100000, UNIT_TRY_S: 2.0, UNIT_TRY_S_PER_64K: 8.0, UNIT_TRIES: 5, COMMIT_REPLY_S: 10.0,
+  COMMIT_MORE_PAGES: 2, SIGN_S: 85.0};
 const USB = {vendor: 0x5345, product: 0x1236};
 const TOOL = {
   RECONNECTS: 2, RECONNECT_PAUSE_S: 2.0, BAUD: 115200, PACKAGE_MAGIC: "REOWONUP",
@@ -162,10 +163,13 @@ function replyDeadlineS(length = 0, unitBytes = 0) {
   return DEADLINE.BASE_S + length / DEADLINE.SCAN_BYTES_PER_S + unit;
 }
 
-function writeDeadlineS(length, unitBytes) {
-  const units = Math.ceil(length / unitBytes);
-  return DEADLINE.BASE_S + length / DEADLINE.SCAN_BYTES_PER_S + units * DEADLINE.UNIT_TRIES * (
-    DEADLINE.UNIT_TRY_S + DEADLINE.UNIT_TRY_S_PER_64K * unitBytes / 65536);
+/* Seconds from COMMIT until the loader answers again, at most: it writes every page of the area `row` (the one of the bootloader), however
+   short the file is; `original`: over the original bootloader. The parts are explained at commit_deadline_s of ramloader_wire.py.
+   HYPOTHESIS: 511 good words of a page take 0.25 s or less; the time from COMMIT to the answer on a scope would prove it. */
+function commitDeadlineS(row, original) {
+  const unitTryS = DEADLINE.UNIT_TRY_S + DEADLINE.UNIT_TRY_S_PER_64K * row.unitBytes / 65536;
+  const pages = row.length / row.unitBytes + DEADLINE.COMMIT_MORE_PAGES;
+  return DEADLINE.BASE_S + DEADLINE.COMMIT_REPLY_S + pages * DEADLINE.UNIT_TRIES * unitTryS + (original ? DEADLINE.SIGN_S : 0.0);
 }
 
 // Seconds after the first send at which the same frame is sent again: 0.5 s, then the gap doubles up to 4 s.
@@ -352,7 +356,7 @@ class Link {
 return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
-  Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, writeDeadlineS, resendTimes,
+  Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes,
   DOING, UNKNOWN_AFTER_COMMIT, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();

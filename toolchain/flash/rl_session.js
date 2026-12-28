@@ -4,7 +4,7 @@
 const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
-  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, writeDeadlineS,
+  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS,
   UNKNOWN_AFTER_COMMIT, RUN_AGAIN, Link,
 } = wire;
 
@@ -410,13 +410,16 @@ class Session {
     return null;
   }
 
+  // How long the loader may be silent behind a confirmation on this unit, in seconds.
+  commitDeadline() { return commitDeadlineS(this.hello.row("boot"), this.layout() === "original"); }
+
   /* The confirmation in ONE session, never resumed or repeated in a new one (from its first byte on the loader may write the bootloader
      for seconds with no host, and may be cut, restart or lose the reply meanwhile). A refusal of it is a refusal: the loader did not take
      it. A lost link or session from its first byte on goes one way: open the port again and HELLO WITHOUT the backup proof, within the
      deadline of the write, then the checks of `afterCommit`. */
   async commitBoot(length, crc) {
-    const deadline = this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
-    this.progress({what: "commit-sent", deadlineS: deadline - this.host.now()});
+    const deadlineS = this.commitDeadline(), deadline = this.host.now() + deadlineS;
+    this.progress({what: "commit-sent", deadlineS});
     let lost = null;
     try { await this.ask("COMMIT", pack("II", length, crc)); } catch (err) {
       if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
@@ -465,8 +468,7 @@ class Session {
      of the write for its state, then compare the CRC-32 of the bootloader with the file's. Every sentence of a failure here
      says: do not restart or switch the unit off (the bootloader may be half written). */
   async afterCommit(length, crc) {
-    const row = this.hello.row("boot");
-    const status = await this.status(writeDeadlineS(length, row.unitBytes));
+    const status = await this.status(this.commitDeadline());
     if (status.unfinished >> AREAS.boot & 1) {
       throw new Failure("The loader reports the bootloader unfinished after the confirmation (the flash did not take it). It is still running: " +
         `do not restart the scope or switch it off, ${RUN_AGAIN}.`);

@@ -131,6 +131,15 @@ SCAN_BYTES_PER_S = 100_000
 UNIT_TRY_S = 2.0
 UNIT_TRY_S_PER_64K = 8.0
 UNIT_TRIES = 5
+# The reply of COMMIT leaves the port: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for its bytes
+# and once for the last packet.
+COMMIT_REPLY_S = 10.0
+# Page 0 is written up to three times (ramloader/src/swap.rs): interim, bootloader, and interim
+# again after a fault.
+COMMIT_MORE_PAGES = 2
+# Only over the original bootloader (ramloader/src/engine/sign.rs): UNIT_TRIES tries of 1 s for each
+# of the WORDS of ramloader/src/app_start.rs, the erase before them and the one after a fault.
+SIGN_S = 85.0
 
 
 def reply_deadline_s(length=0, unit_bytes=0):
@@ -143,12 +152,14 @@ def reply_deadline_s(length=0, unit_bytes=0):
     return BASE_S + length / SCAN_BYTES_PER_S + unit
 
 
-def write_deadline_s(length, unit_bytes):
-    """Seconds the loader may stay busy after its COMMIT reply: it erases and programs `length` bytes in units of `unit_bytes` with no
-    host (HYPOTHESIS as above: every unit up to UNIT_TRIES tries), then reads them back."""
-    units = -(-length // unit_bytes)
-    return BASE_S + length / SCAN_BYTES_PER_S + units * UNIT_TRIES * (
-        UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536)
+def commit_deadline_s(row, original):
+    """Seconds from COMMIT until the loader answers again, at most. It writes every page of the area `row` (the one of the bootloader) with
+    no host, however short the file is; `original`: over the original bootloader. A try ends at the first erase or word that fails, after 1 s
+    (ramloader/src/fmc.rs BUSY_TIMEOUT_MS), so it takes that second, the one of its erase and its good words.
+    HYPOTHESIS: 511 good words of a page take 0.25 s or less; the time from COMMIT to the answer on a scope would prove it."""
+    unit_try_s = UNIT_TRY_S + UNIT_TRY_S_PER_64K * row.unit_bytes / 65536
+    pages = row.length / row.unit_bytes + COMMIT_MORE_PAGES
+    return BASE_S + COMMIT_REPLY_S + pages * UNIT_TRIES * unit_try_s + (SIGN_S if original else 0.0)
 
 
 def resend_times():

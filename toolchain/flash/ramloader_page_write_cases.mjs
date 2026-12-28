@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {unhex, hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, raises, DATE, sessionOn, provenSession, fresh, test, same, UNIT64K, PIECE, bytesOf, UPP_GOOD, webProven, unit, DirectPort,
-  MemDir, newUnit, DRIVE, SLOT_A, ORACLE} from "./ramloader_page_harness.mjs";
+  MemDir, newUnit, originalUnit, DRIVE, SLOT_A, ORACLE} from "./ramloader_page_harness.mjs";
 
 // ---- writes (DONE 1: re-write, app cut, unfreeze, guards, wrong CRC, low battery, cut at half)
 test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of the drive keeps the rest, bad arguments write nothing", async () => {
@@ -179,9 +179,22 @@ test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write
   assert.equal(await session.restart(), null);
   assert.equal((await unit.query("executed")).RESET, 1);
   assert.equal(await unit.query("gone"), true);
-  assert.ok(RL.writeDeadlineS(5000, 2048) > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
+  assert.ok(session.commitDeadline() > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
   const sent = events.findIndex((e) => e.what === "commit-sent"), confirmed = events.findIndex((e) => e.what === "commit-confirmed");
-  assert.ok(sent >= 0 && confirmed > sent && events[sent].deadlineS === RL.writeDeadlineS(5000, 2048));
+  assert.ok(sent >= 0 && confirmed > sent && events[sent].deadlineS === session.commitDeadline());
+});
+
+test("boot: the time for the write behind COMMIT is the one of the whole area for a file of any length, longer over the original bootloader, and the tool's", async () => {
+  const [[, , , ours], [, , , original]] = ORACLE.commit_samples;
+  same([ours, original], [170.5, 255.5]);
+  for (const [start, want] of [[newUnit, ours], [originalUnit, original]]) {
+    for (const length of [12024, 22320]) {
+      await start();
+      const events = [], {session} = await provenSession(new DirectPort(), new MemDir(), (e) => events.push(e));
+      await session.bootImage(bootBlob(length, 16));
+      same(events.filter((e) => e.what === "commit-sent"), [{what: "commit-sent", deadlineS: want}], `${length} bytes`);
+    }
+  }
 });
 
 test("boot: no proof, an image that does not fit, a flash fault after COMMIT (no restart, second try), a CRC that differs (no restart)", async () => {
@@ -216,7 +229,7 @@ test("boot: silence after COMMIT is one sentence that says the state is not know
   assert.ok(!(err instanceof RL.LinkLost));
   const executed = await unit.query("executed");
   assert.equal(executed.COMMIT, 1); assert.equal(executed.RESET, undefined);
-  assert.ok(port.now() >= RL.writeDeadlineS(5000, 2048));
+  assert.ok(port.now() >= session.commitDeadline());
 });
 
 test("update file: its app and its FPGA image are written, nothing for the other areas; the app is linked for the address of the loader's app area", async () => {

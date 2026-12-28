@@ -4,7 +4,7 @@
    RL is this file, rl_wire.js, rl_session.js, rl_page_start.js and rl_page_port.js in one object, for the drawing code and the tests. */
 const RL = ((wire, session, pageStart, pagePort, wayBack) => {
 const {
-  AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, writeDeadlineS,
+  AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
   NotRestarted, switchOffClause, unfinishedAreas} = session;
@@ -508,8 +508,7 @@ class Controller {
      The unit is not restarted: its app is still to write, and without it it would not start. */
   async recoverBoot() {
     const {length, crc} = this.pendingBoot;
-    const deadline = this.port.now() + writeDeadlineS(length, this.session.hello.row("boot").unitBytes);
-    await this.session.finishCommit(length, crc, deadline, null);
+    await this.session.finishCommit(length, crc, this.port.now() + this.session.commitDeadline(), null);
     if (this.state.restore.begun) await this.readFlash();
     this.judge();
   }

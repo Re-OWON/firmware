@@ -63,7 +63,9 @@ test("constants equal those of ramloader_wire.py and ramloader.py (DONE 4)", () 
 
 test("deadlines and the resend schedule equal the tool's (DONE 4)", () => {
   for (const [length, unit, want] of ORACLE.reply_samples) assert.ok(Math.abs(RL.replyDeadlineS(length, unit) - want) < 1e-9, `reply ${length} ${unit}`);
-  for (const [length, unit, want] of ORACLE.write_samples) assert.ok(Math.abs(RL.writeDeadlineS(length, unit) - want) < 1e-9, `write ${length} ${unit}`);
+  for (const [length, unitBytes, original, want] of ORACLE.commit_samples) {
+    assert.ok(Math.abs(RL.commitDeadlineS({length, unitBytes}, original) - want) < 1e-9, `commit ${length} ${unitBytes} ${original}`);
+  }
   const gen = RL.resendTimes();
   same(ORACLE.resend.map(() => gen.next().value), ORACLE.resend);
   assert.equal(RL.replyDeadlineS(), RL.DEADLINE.BASE_S);

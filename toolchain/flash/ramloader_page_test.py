@@ -91,11 +91,12 @@ def oracle(pin):
     """Every constant the page repeats, from its owner (ramloader_wire.py, ramloader.py, update_file.py), and samples of the functions."""
     wire = {name: getattr(W, name) for name in ("HEADER_LEN", "MAX_PAYLOAD", "CRC_LEN", "PROTOCOL", "REPLY_FLAG", "ERROR_KIND", "IDLE_S", "TICK_S",
                                                  "SILENCE_S", "PIECE_BYTES", "CHUNK_HEADER", "READ_BYTES", "UNFREEZE")}
-    deadline = {name: getattr(W, name) for name in ("BASE_S", "SCAN_BYTES_PER_S", "UNIT_TRY_S", "UNIT_TRY_S_PER_64K", "UNIT_TRIES")}
+    deadline = {name: getattr(W, name) for name in ("BASE_S", "SCAN_BYTES_PER_S", "UNIT_TRY_S", "UNIT_TRY_S_PER_64K", "UNIT_TRIES",
+                                                     "COMMIT_REPLY_S", "COMMIT_MORE_PAGES", "SIGN_S")}
     reply_samples = [[length, unit, W.reply_deadline_s(length, unit)]
                      for length in (0, 1000, 80000, 524288, 8388608) for unit in (0, 2048, 4096, 65536)]
-    write_samples = [[length, unit, W.write_deadline_s(length, unit)] for length, unit in ((5000, 2048), (2048, 2048), (150000, 65536),
-                                                                                           (500000, 65536), (24576, 2048))]
+    commit_samples = [[length, unit, original, W.commit_deadline_s(R.Row(W.AREAS["boot"], W.ACCESS_WHOLE, 0, length, unit), original)]
+                      for length, unit in ((flashmap.APP_BASE - flashmap.FLASH_BASE, 2048), (131072, 65536)) for original in (False, True)]
     gen, resend = W.resend_times(), []
     for _ in range(10):
         resend.append(next(gen))
@@ -109,7 +110,7 @@ def oracle(pin):
                  "BACKUP_FILES": [[name, list(areas)] for name, areas in R.BACKUP_FILES]},
         "hello": {"head": R.HELLO_HEAD.size, "row": R.ROW.size},
         "upp": {"fields": packer.FIELDS.size, "header": packer.HEADER, "version": packer.VERSION},
-        "reply_samples": reply_samples, "write_samples": write_samples, "resend": resend, "upp_cases": upp_cases(),
+        "reply_samples": reply_samples, "commit_samples": commit_samples, "resend": resend, "upp_cases": upp_cases(),
         "image": {"fields": list(W.LoaderImage._fields), "limits": {"HEADER_LEN": H.LEN, "MAX_LEN": H.MAX_LEN},
                   "numbers": P.parse(json.dumps(pin))._asdict(), "pin": json.dumps(pin),
                   "damaged": DAMAGED, "changed_crc": "%08x" % (int(pin["read_only_crc"], 16) ^ 0xFFFFFFFF)},
