@@ -110,10 +110,10 @@ impl Dec {
         if sa < 0 { m.reverse() } else { m }
     }
 
-    /// `self x scale` rounded half away from zero (488.2 7.7.2.4), saturated to +-`cap`
-    /// (cap <= i64::MAX). With num and den taken without their trailing zeros: exact while
-    /// mant x num < 2^64 (up to 17 digits for num <= 100; beyond that the last digits of mant are
-    /// dropped); cap x den <= 2^64, else the result saturates too early.
+    /// `self x scale` rounded half away from zero (488.2 7.7.2.4), saturated to +-`cap` (cap <=
+    /// i64::MAX). With num and den taken without their trailing zeros: exact while mant x num <
+    /// 2^64 (up to 17 digits for num <= 100; beyond that the last digits of mant are dropped); cap
+    /// x den <= 2^64, else the result saturates too early.
     pub fn ratio(self, scale: Scale, cap: u64) -> i64 {
         let mut e = self.exp.saturating_add(scale.pow10);
         let mut num = scale.num;
@@ -254,9 +254,8 @@ impl<'a> Params<'a> {
         self.next_param().ok_or(Error::MISSING_PARAMETER)
     }
 
-    /// Required plain numeric item: a suffix is -138, nothing is taken
-    /// from it (`LOAD 1k` is not 1 ohm); -104 for another type. Items with a unit use `number_unit`
-    /// or `scaled`.
+    /// Required plain numeric item: a suffix is -138, nothing is taken from it (`LOAD 1k` is not 1
+    /// ohm); -104 for another type. Items with a unit use `number_unit` or `scaled`.
     pub fn number(&mut self) -> Result<Dec, Error> {
         self.number_unit("")
     }
@@ -365,8 +364,8 @@ impl<'a> Params<'a> {
         choices.iter().position(|c| same(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
-    /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding
-    /// = true).
+    /// Required boolean (SCPI 1999 7.3): ON / OFF or a number without suffix (non-zero after
+    /// rounding = true).
     pub fn boolean(&mut self) -> Result<bool, Error> {
         match self.required()? {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),
@@ -571,7 +570,8 @@ fn decimal(s: &[u8]) -> Result<(Param<'_>, usize), Error> {
         return Ok((Param::Number { value, suffix }, start + suffix_len));
     }
     if ws == 0 && i < s.len() && !matches!(s[i], b',') {
-        // e.g. "1.2.3" or "5x" handled above; anything else glued to the number
+        // A character glued to the number that is neither a suffix nor a comma, e.g. the ".3" of
+        // "1.2.3" (a suffix such as the V of "5V" returned above)
         return Err(Error::NUMERIC_DATA);
     }
     Ok((Param::Number { value, suffix: "" }, i))

@@ -1039,8 +1039,8 @@ fn bad_block_swallows_the_rest_of_the_message() {
     assert!(t.errors().is_empty());
 }
 
-/// A part taken back leaves the reply as before it, the owed ';' included; a counted block carries
-/// its length.
+/// A part taken back leaves the reply unchanged, the owed ';' included; a counted block carries its
+/// length.
 #[test]
 fn response_takes_a_part_back_and_counts_a_block() {
     let mut sink = Sink::with_cap(12);

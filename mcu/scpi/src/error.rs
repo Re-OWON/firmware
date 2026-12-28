@@ -1,4 +1,4 @@
-//! SCPI error numbers (SCPI-99 21.8) and the error queue.
+//! SCPI error numbers (SCPI 1999 21.8) and the error queue.
 
 use crate::{ESR_CME, ESR_DDE, ESR_EXE, ESR_QYE};
 
@@ -91,7 +91,7 @@ impl From<Error> for Stop {
 
 const CAPACITY: usize = 16;
 
-/// FIFO of errors; when full, the newest entry is replaced by -350 (SCPI-99 21.8.1).
+/// FIFO of errors; when full, the newest entry is replaced by -350 (SCPI 1999 21.8.1).
 pub struct ErrorQueue {
     entries: [Error; CAPACITY],
     head: usize,

@@ -1,13 +1,11 @@
-//! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation.
-//! Transport-independent: a transport (USBTMC, debug console) hands in one program message and gets
-//! the response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`;
-//! grammar, responses, parameters and errors are described there), `ScpiSession` (the engine
-//! shared by the transports, with the overflow rule), `Device` (the instrument the command tree
-//! runs on; its IEEE 488.2 common commands are the trait `Common`), `Node` tables (the command
-//! tree, defined by the app in `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`.
-//! No device access of its own.
-//! The command set follows the SCPI reference of the original firmware.
-//! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
+//! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation, no device access
+//! of its own. A transport (USBTMC, debug console) hands in one program message and gets the
+//! response bytes through `Output`. Main types: `Scpi` (`execute`, `resume`), `ScpiSession` (the
+//! engine shared by the transports, with the overflow rule), `Device` (the instrument the command
+//! tree runs on; its IEEE 488.2 common commands are the trait `Common`), `Node` tables (the
+//! command tree, defined by the app in `app/src/scpi_tree/`), `Params` / `Param`, `Error` /
+//! `ErrorQueue`. The command set follows the SCPI reference of the original firmware. Host tests
+//! (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -31,7 +29,7 @@ pub const ESR_EXE: u8 = 1 << 4;
 pub const ESR_CME: u8 = 1 << 5;
 /// Power on: the register starts with it, so the first `*ESR?` of a program shows a restart.
 pub const ESR_PON: u8 = 1 << 7;
-/// Status byte bits (IEEE 488.2 11.2.2; EAV = SCPI-99 9.1).
+/// Status byte bits (IEEE 488.2 11.2.2; EAV = SCPI 1999 9.1).
 pub const STB_EAV: u8 = 1 << 2;
 pub const STB_MAV: u8 = 1 << 4;
 pub const STB_ESB: u8 = 1 << 5;
@@ -167,7 +165,7 @@ pub trait Common {
 ///
 /// Program message = units separated by ';'. A unit is a common command (`*IDN?`) or a header path
 /// of keywords separated by ':' (leading ':' = from the root; without it the path continues at the
-/// parent of the previous unit's leaf, SCPI-99 6.2.4 compound rule, set by the parsed header
+/// parent of the previous unit's leaf, SCPI 1999 6.2.4 compound rule, set by the parsed header
 /// whatever the handler returns; common commands leave that path unchanged), optional '?', then
 /// parameters after whitespace, separated by ','. A '\n' outside a string or block ends a program
 /// message (488.2 7.5): the path returns to the root. Keyword match: the short form (leading
@@ -198,7 +196,7 @@ pub struct Scpi<D: Device> {
 /// data.
 pub struct Response<'a> {
     out: &'a mut dyn Output,
-    /// The previous response was text (a ';' goes before the next text response, '\n' after the
+    /// The previous response is text (a ';' goes before the next text response, '\n' after the
     /// last).
     last_text: bool,
     /// An earlier response of this message (text or binary) is queued: the MAV of `*STB?`.
@@ -225,7 +223,7 @@ impl Response<'_> {
         Mark { len: self.out.written().len(), separator_due: self.separator_due, wrote: self.wrote }
     }
 
-    /// Drops what was written since `mark`, a write that found no room included.
+    /// Drops everything written since `mark`, a write that finds no room included.
     pub fn rollback(&mut self, mark: Mark) {
         self.out.truncate(mark.len);
         (self.separator_due, self.wrote, self.failed) = (mark.separator_due, mark.wrote, false);
@@ -469,7 +467,7 @@ impl<D: Device> Scpi<D> {
         Ok(Run::Complete)
     }
 
-    /// Ends one program message: '\n' after the last response when it was text.
+    /// Ends one program message: '\n' after the last response when that is text.
     fn end_message(&self, responses: &mut Response) -> Result<(), Full> {
         if responses.last_text {
             responses.send(b"\n")?;
@@ -525,7 +523,7 @@ impl<D: Device> Scpi<D> {
         if !node.item.has(query) {
             return Err(Error::UNDEFINED_HEADER.into());
         }
-        // SCPI-99 6.2.4: the next relative header starts here, whatever the handler returns.
+        // SCPI 1999 6.2.4: the next relative header starts here, whatever the handler returns.
         *base = parent_list;
         let mut call = Call { params, errors: ErrorPop(&mut self.errors) };
         if query {
@@ -676,8 +674,8 @@ impl<E: Into<Stop>> From<E> for UnitError {
 
 /// Splits at the first ';' or '\n' outside quotes and outside a definite block. A '#' that starts
 /// no complete block and no `#H`/`#Q`/`#B` number ends the scan: the rest of the message is one
-/// unit (it gets -161 and nothing of it runs). Returns (unit, rest after the separator, separator
-/// was '\n').
+/// unit (it gets -161 and nothing of it runs). Returns (unit, rest after the separator, whether
+/// that separator is '\n').
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
