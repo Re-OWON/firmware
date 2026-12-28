@@ -2,10 +2,13 @@
 """The wire of the RAM loader on the host side: frames, the request/reply link with its resends and deadlines, and the plain
 sentence of every refusal. The specification is ramloader/README.md; this module only speaks it.
 Reads: nothing. Writes: nothing. A library (ramloader.py and ramloader_model.py import it); run directly it refuses any argument."""
+import os
 import struct
 import sys
 import zlib
-from typing import NamedTuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ramloader_pin import Failure, LoaderImage, NotPinned  # noqa: E402
 
 SYNC = bytes([0xD5, 0xA5, 0x52, 0x4C])
 HEADER_LEN, MAX_PAYLOAD, CRC_LEN = 9, 1024, 4
@@ -31,14 +34,6 @@ REASONS = {1: "UnknownKind", 2: "BadPayload", 3: "NoSuchArea", 4: "BadSequence",
 KIND_NAMES = {code: name for name, code in KINDS.items()}
 
 
-class Failure(Exception):
-    """A stop with one plain sentence for the user."""
-
-
-class NotPinned(Failure):
-    """The loader that runs is not the pinned image, or no usable pin is at hand: nothing is written through it."""
-
-
 class LinkLost(Failure):
     """No reply within the deadline of the command. `fact` is what happened, without the advice, for a sentence that gives its own."""
 
@@ -58,25 +53,6 @@ class Refused(Failure):
 
 class SessionLost(Refused):
     """The loader does not know this session (NeedHello, BadSequence): connect again with HELLO."""
-
-
-class LoaderImage(NamedTuple):
-    """The reply of IMAGE (README "IMAGE"): which loader image runs. The pin holds the same four numbers of its image."""
-    image_length: int
-    header_crc: int
-    read_only_length: int
-    read_only_crc: int
-
-    LAYOUT = struct.Struct("<IIII")
-
-    @classmethod
-    def unpack(cls, payload):
-        if len(payload) != cls.LAYOUT.size:
-            raise Failure("The loader's IMAGE reply is not readable: the tool and the loader differ in version.")
-        return cls(*cls.LAYOUT.unpack(payload))
-
-    def __str__(self):
-        return "%d bytes, header CRC-32 %08x, read-only part %d bytes with CRC-32 %08x" % self
 
 
 def encode(kind, seq, payload=b""):
