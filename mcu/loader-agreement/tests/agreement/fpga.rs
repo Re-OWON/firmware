@@ -16,6 +16,8 @@ fn fpga_flash_constants_are_those_of_the_fpga_crate() {
     assert_eq!(copy::SLOT_B, owner::SLOT_B);
     assert_eq!(copy::SLOT_B_END, owner::SLOT_B_END);
     assert_eq!(copy::HEADER_BYTES, owner::HEADER_BYTES);
+    assert_eq!(copy::HELD_AT, owner::HELD_AT as usize);
+    assert_eq!(copy::HELD_LEN, owner::HELD_LEN);
 }
 
 /// Every 64 KiB block of the chip erases (slot A at 0 included), nothing past the chip
