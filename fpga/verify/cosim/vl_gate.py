@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL stays as it is).
-Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace]
+Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace] [--damage REGISTER]
 FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json = lists of item names, made by a script of the authors' toolchain (not published)
 from a change trace of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0.
 OUT.v = a module `top` with the same ports.
+--damage inverts bit 0 of the value that REGISTER loads (a name of the lists, e.g. facade_record_fifo_data_q): a wrong model on purpose.
 
 Verilator runs the whole clocked code on every edge, although most registers of this design hold for thousands of clocks. Here the
 registers and memory write ports are split into groups. A group is evaluated at a core clock only when something it reads (a register, a
@@ -69,7 +70,7 @@ class Net:
             if t in SEQ:
                 q = cn["Q"]
                 nm = uniq(names[tuple(q)][1] if tuple(q) in names else self.part_name(m, q))
-                self.ffs[nm] = dict(cell=c, q=q, clk=cn["CLK"][0], init=sum(init.get(b, 0) << i for i, b in enumerate(q)))
+                self.ffs[nm] = dict(cell=c, q=q, clk=cn["CLK"][0], init=sum(init.get(b, 0) << i for i, b in enumerate(q)), damaged=False)
                 assert val(c["parameters"]["CLK_POLARITY"]) == 1, n
                 self.width["ff", nm] = len(q)
                 for i, b in enumerate(q):
@@ -330,6 +331,8 @@ def next_value(em, f, hold):
     if "SRST" in cn:
         srst = em.sig(cn["SRST"]) if val(p["SRST_POLARITY"]) else "!%s" % em.sig(cn["SRST"])
     d = em.sig(cn["D"])
+    if f["damaged"]:
+        d = "{%s ^ %d'h1}" % (d, len(f["q"]))
     rv = "%d'h%x" % (len(f["q"]), val(p["SRST_VALUE"])) if srst else None
     t = c["type"]
     if t == "$sdffce":
@@ -517,6 +520,11 @@ def main():
     net = Net(sys.argv[1])
     outs = used_outputs(net, sys.argv[2])
     live = live_items(net, outs)
+    if "--damage" in sys.argv:
+        name = sys.argv[sys.argv.index("--damage") + 1]
+        if ("ff", name) not in live:
+            raise SystemExit("vl_gate: --damage: no register %s in the gated top" % name)
+        net.ffs[name]["damaged"] = True
     core = [it for it in net.items if it in live and net.items[it]["clk"] == 0]
     if "--groups" in sys.argv:
         spec = json.load(open(sys.argv[sys.argv.index("--groups") + 1]))
