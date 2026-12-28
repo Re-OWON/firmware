@@ -20,6 +20,8 @@ compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1
 compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstream__data[15:12], wstream__data[3:0], wstream__data[7:4]} : wstream__data)	main	lcd col
 # overlay pointer ignored
 compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
+# overlay pointer beyond the screen stays loaded (the data words after it reach no pixel)
+compose.py	m.d.sync += ovl_addr.eq(0)	m.d.sync += ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
 compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
 # reference lane 3 does not advance to lane 4

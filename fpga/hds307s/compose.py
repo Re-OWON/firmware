@@ -267,17 +267,18 @@ class Compose(wiring.Component):
         xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
-        # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream; wraps by data
-        # words never set it. The compares look at the whole 16-bit pointer word (bits the pointer
-        # register does not keep count too), registered at the word, their OR one clock later.
-        ovl_beyond = Signal()
-        span_beyond = Signal()
+        # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream, never a wrap by a
+        # data word. The compares see the whole 16-bit word (also the bits the pointer register
+        # drops), registered at the word; one clock later their OR, a bad overlay pointer -> word 0
+        ovl_beyond, span_beyond = Signal(), Signal()
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
             span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
                            & ((ws.data[:9] >= PLOT_COLS) | (ws.data[9:12] >= LANES) | (ws.data[12:] != 0))),
             self.status.stream_overrun.eq(ovl_beyond | span_beyond),
         ]
+        with m.If(ovl_beyond):
+            m.d.sync += ovl_addr.eq(0)
 
     # ---- lcd clock -------------------------------------------------------------------------------
     def _scan(self, m):

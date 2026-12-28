@@ -304,10 +304,17 @@ module tb_compose;
     for (k = 0; k < 19200; k = k + 1) begin
       r = (12345 + k) % 19200;
       for (i = 0; i < 4; i = i + 1)
-        word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320) ^ ((r >= 8000 && r < 8160) ? 4'hF : 4'h0);
+        word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320) ^ (((r >= 8000 && r < 8160) || r < 4) ? 4'hF : 4'h0);
       wstream(`WS_OVERLAY_DATA, word);
     end
     if (n_over == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD stream_overrun on a full overlay upload"); end
+    // a pointer beyond the screen (word 20480 of 19200): one overrun pulse, and the data words after it start at word 0.
+    // Words 0..3 were uploaded with inverted codes above, so the picture is right only when these four land there
+    over_row(`WS_OVERLAY_PTR, 20480, 1);
+    for (r = 0; r < 4; r = r + 1) begin
+      for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);
+      wstream(`WS_OVERLAY_DATA, word);
+    end
     wstream(`WS_OVERLAY_PTR, 8000);
     for (r = 8000; r < 8160; r = r + 1) begin
       for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);

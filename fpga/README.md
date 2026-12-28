@@ -102,7 +102,6 @@ stepper, `testbank.py` the clocks it counts.
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader | docs/47 §2.1 | (recorder, readout) |
 | `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47 §7 | `fpga/verify/readout/` |
 | `reader.py`, `prefetch.py` | the stages of the read-out: `reader.py` fetches the store words of one record in order, `prefetch.py` turns a window position into the 1024-word FIFO (zip stage, head FIFO) | docs/47 §7.3 | `fpga/verify/prefetch/`, `readout/`, `xy/` |
-| `resample.py` | pass / zip (max-min) resampler used by readout | docs/47 §7.3 | (readout) |
 | `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/verify/stats/` |
 | `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |

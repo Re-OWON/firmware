@@ -42,7 +42,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | sample front end: 2 samples/clock + sample number, decimation, interleave, PEAK, offset / clamp / gain | `frontend.py` | 125 | docs/32 | `frontend/` |
 | trigger: edge / level compare on the stream, reports the trigger sample number | `trigger.py` | 125 | docs/33 | `trigger/` |
 | recorder + sample store: rings, record from the trigger number, roll, deep memory, segments | `record_capture.py` (`slot_manager.py`, `record_writer.py`, `segment_table.py`), `store.py` | 125 | docs/47 | `record_capture/`, `record_writer/`, `slot_manager/` |
-| host read-out: take window, zip, FIFOs; resampler | `readout.py`, `prefetch.py`, `reader.py`, `resample.py` | 125 | docs/47 §7, docs/31 §5 | `readout/` |
+| host read-out: take window, zip, FIFOs | `readout.py`, `prefetch.py`, `reader.py` | 125 | docs/47 §7, docs/31 §5 | `readout/` |
 | streaming stats: record extremes, frequency counter | `stats.py` | 125 | docs/37 | `stats/` |
 | XY plot | `xy.py` | 125 | docs/38 (y model), docs/46 §4 | `xy/` |
 | compositor: overlay + trace spans + REF + palette -> LCD, screenshot read port | `compose.py` | 6.49 | docs/39 | `compose/` |

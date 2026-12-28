@@ -17,7 +17,7 @@ first stages of the 16K FFT). Host tests (cwd `mcu`):
 | A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `slot_manager.py` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
 | No FPGA trace render or measure block shares the window registers (interface v3); every read writes its own window | `take.rs` module comment |
-| Lanes are independent: per-lane store pointer, resampler and FIFO space (one lane may be drained while the other waits full) | `readout.py` |
+| Lanes are independent: per-lane store pointer, zip stage and FIFO space (one lane may be drained while the other waits full) | `readout.py` |
 | Pop cadence ~125 ns + BUSLAT ~17 ns (DMA from the fixed FIFO address): 8000 pops ~1.1 ms, 16384 ~2.3 ms | EXMC mode A (cadence), DMA rate JUDGEMENT |
 | Loop limits: pass p99 <= 10 ms, max <= 30 ms (listed exceptions); FFT resumable, no pass > 30 ms | main-loop budget (`mcu/fw/src/main.rs`) |
 | Arena room 32,732 B -> 16 KB arena (owners: FFT / measure) | |
