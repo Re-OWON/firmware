@@ -14,6 +14,11 @@ use crate::setup::Setup;
 use crate::timebase::Tb;
 use core::num::NonZeroU8;
 
+mod ch_meas;
+mod settle;
+pub use ch_meas::{ChMeas, ch_meas};
+pub use settle::*;
+
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
 pub const TARGET_DIV: u64 = 5;
 /// Below this peak-to-peak (codes) a channel counts as flat: noise, or a signal too small for its
@@ -23,10 +28,14 @@ pub const TARGET_DIV: u64 = 5;
 pub const FLAT_CODES: u8 = 8;
 /// Peak-to-peak (codes) from where on a record at `RANGE_MIN` shows a signal. No smaller range
 /// makes it taller, so it must be enough for the edge trigger, whose hysteresis is at least as tall
-/// as the noise.
+/// as the noise. Half of `TRIG_HYST` above it is still below 1 division with noise on it.
 const fn least_codes(bw_limit: bool) -> i16 {
-    edge_hyst(RANGE_MIN, bw_limit) + TRIG_HYST
+    edge_hyst(RANGE_MIN, bw_limit) + TRIG_HYST / 2
 }
+
+/// The largest range where a sine of 10 mVpp, the smallest signal AUTO takes, is `FLAT_CODES` tall
+/// (20 mV/div).
+const SMALL_LOOK_RANGE: u8 = RANGE_MIN + 1;
 
 /// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
 /// +119 / -120 (the same on both channels), not at the ADC's -128..127: a limit of 120 would never
@@ -80,71 +89,6 @@ impl LevelSample {
     /// No signal: p2p below FLAT_CODES.
     pub fn flat(&self) -> bool {
         self.p2p < FLAT_CODES
-    }
-}
-
-/// One channel's settled measure results at the Setup the pass ran with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChMeas {
-    /// The levels, the mean relative to the GND marker in milli-codes
-    /// (measure::Update::mean_gnd_milli_code).
-    pub level: LevelSample,
-    /// Period (measure::period_ps at the pass's sample rate, or the FPGA counter's when `hidden`),
-    /// None = no edges.
-    pub period_ps: Option<u64>,
-    /// The record does not show the period: too short, or sampled too slowly (flat, or an alias of
-    /// a longer period). Its levels say nothing about the signal.
-    pub hidden: bool,
-}
-
-impl ChMeas {
-    /// The timebase to judge the signal at when a record at timebase `tb` hides it.
-    fn hidden_until(&self, tb: Tb) -> Option<Tb> {
-        self.period_ps.filter(|_| self.hidden).map(fit_tb).filter(|&own| own != tb)
-    }
-
-    /// A period of a signal: the counter's, or that of a record tall enough for the counter. In a
-    /// lower one the noise on a slow slope crosses the thresholds too.
-    fn periodic(&self) -> bool {
-        self.period_ps.is_some() && (self.hidden || i32::from(self.level.p2p) >= COUNTED_CODES)
-    }
-
-    /// Trigger level (px from the GND marker) for the source `ch`, measured as this at Setup `s`,
-    /// at its new range in `n`: the mean. A signal at `RANGE_MIN` can be too low, or its mean too
-    /// near to one end, for the hysteresis below the level: there the nearest level to the mean
-    /// that has both thresholds of a rising edge inside the signal.
-    fn trig_level_px(&self, s: &Setup, n: &Setup, ch: ChannelId) -> i32 {
-        let c = ch.index();
-        let [old, new] = [s, n].map(|s| s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX));
-        let mean =
-            mean_px(self.level.mean_milli_code, u64::from(vdiv_uv(old)), u64::from(vdiv_uv(new)))
-                as i32;
-        if old != RANGE_MIN
-            || new != RANGE_MIN
-            || self.hidden_until(s.tb).is_some()
-            || self.level.flat()
-        {
-            return mean;
-        }
-        let hyst = i32::from(edge_hyst(RANGE_MIN, s.bw_limit[c]));
-        let [top, base] = [self.level.top, self.level.base].map(|l| i32::from(l) - s.ch[c].pos);
-        // The noise, at most as tall as the hysteresis, is part of the levels: half of it at each
-        // end.
-        let (lowest, highest) = (base + hyst + hyst / 2, top - hyst / 2);
-        let middle = lowest.midpoint(highest);
-        mean.clamp(middle.min(lowest), middle.max(highest))
-    }
-
-    /// The mean is below twice `FLAT_CODES`: what an open or a grounded input shows (noise and the
-    /// offset error of the range). Between `FLAT_CODES` and twice that, `off_gnd` holds too.
-    fn at_gnd(&self) -> bool {
-        i64::from(self.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000
-    }
-
-    /// The mean is `FLAT_CODES` or more away from zero: a signal with a DC part (`Levels::off_gnd`
-    /// is the same test on the two levels of a slow signal).
-    fn off_gnd(&self) -> bool {
-        i64::from(self.level.mean_milli_code).abs() >= i64::from(FLAT_CODES) * 1000
     }
 }
 
@@ -333,12 +277,13 @@ enum Refit {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Autoset {
     pass: u8,
-    /// Timebase of the first pass while the second one looks at TB_FAST; None = no such look.
+    /// Where the search for a period goes on after passes at a faster timebase (the look at
+    /// `TB_FAST`, the period of the noise); None = from the timebase of the pass.
     resume_tb: Option<Tb>,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
     /// Per channel: at `RANGE_MIN` the counter counts the noise, as a record that would show its
-    /// period was too low for a signal.
+    /// period did not, or was too low for a signal.
     counts_noise: [bool; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
@@ -420,23 +365,36 @@ impl Autoset {
     }
 
     /// The measure `cm` of channel `ch` at Setup `s` as the passes judge it: at `RANGE_MIN` one
-    /// below `least_codes` is that of a flat input, its period that of the noise. A counter period
+    /// below `least_codes` is that of a flat input, its period that of the noise. A taller one has
+    /// the period its record shows, as the counter can count the noise on it. A counter period
     /// that the record does not show (too long for it, or perhaps an alias) is looked at first.
     fn or_noise(&mut self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
         let c = ch.index();
-        if s.ch[c].range > RANGE_MIN || i16::from(cm.level.p2p) >= least_codes(s.bw_limit[c]) {
+        if !cm.noise_counts(s, ch) {
             return cm;
         }
-        let shown = cm.hidden_until(s.tb).is_none_or(|own| own <= s.tb && s.tb <= TB_FAST);
+        let tall = i16::from(cm.level.p2p) >= least_codes(s.bw_limit[c]);
+        let own = ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
+        let sampled = cm.sampled(s);
+        if tall && (!cm.hidden || sampled && own.period_ps.is_some()) {
+            return own;
+        }
+        // the record would show the period of the counter, if a signal had it
+        let shown = cm
+            .hidden_until(s.tb)
+            .is_none_or(|counted| counted <= s.tb && (s.tb <= TB_FAST || sampled));
         if !(shown || self.counts_noise[c]) {
             return cm;
         }
         if cm.period_ps.is_some() && !self.counts_noise[c] {
             self.counts_noise[c] = true;
-            // slower signals from 16 codes on would have been counted
+            // the noise chose the timebases up to here
             self.resume_tb = Some(TB_DEFAULT);
         }
-        ChMeas { level: LevelSample { p2p: 0, ..cm.level }, period_ps: None, hidden: false }
+        if tall {
+            return own;
+        }
+        ChMeas { level: LevelSample { p2p: 0, ..cm.level }, period_ps: None, ..own }
     }
 
     /// One pass: `s` = the Setup the measures `m` were taken with (None = channel off / no result).
@@ -451,6 +409,7 @@ impl Autoset {
         // V/div of channel `c`'s range when `m` was taken
         let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         let periodic = [0, 1].map(|c| s.ch[c].on && m[c].is_some_and(|cm| cm.periodic()));
+        let real = ChannelId::each(|ch| m[ch.index()].is_some_and(|cm| cm.real(s, ch)));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
         let mut slow = [false; 2];
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
@@ -465,7 +424,9 @@ impl Autoset {
                 self.look[c].from = None;
                 self.fitted[c] = false;
                 (n.ch[c], _) = self.fit_slow(s, ch, &cm);
-            } else if periodic[ch.other().index()] && self.look_again(ch, &cm) {
+            } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
+                || real == [false; 2] && self.look_waits(s, ch, &cm)
+            {
                 refit[c] = Refit::Look;
             } else {
                 (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm);
@@ -509,7 +470,7 @@ impl Autoset {
         let mut again = refit != [Refit::Settled; 2];
         if !refit.contains(&Refit::Range) {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
-                let (tb, moves) = self.next_tb(s.tb, &cm);
+                let (tb, moves) = self.next_tb(s.tb, &self.noise_waits(s, n.trig_source, cm));
                 // a look at the end of the search stays at its timebase
                 if moves || !again {
                     again |= moves && tb != s.tb;
@@ -575,6 +536,22 @@ impl Autoset {
             self.uneven_after = NonZeroU8::new(self.pass);
         }
         again
+    }
+
+    /// Without a source with a period: true = the look at channel `ch`, measured as `cm` at Setup
+    /// `s`, goes on at the same range until `TB_DEFAULT`. A shorter record of a small signal shows
+    /// its noise only, and the counter does not see the signal or counts the noise.
+    fn look_waits(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
+        let c = ch.index();
+        let waits = self.look[c].from.is_some()
+            && s.ch[c].range <= SMALL_LOOK_RANGE
+            && s.tb < TB_DEFAULT
+            && (cm.level.flat() || cm.hidden_until(s.tb).is_some())
+            && self.pass < MAX_PASSES;
+        if waits {
+            self.resume_tb = Some(TB_DEFAULT);
+        }
+        waits
     }
 
     /// Adds the levels of `cm`, channel `ch` at Setup `s`; true = they move from record to record.
@@ -669,6 +646,13 @@ impl Autoset {
         (n, refit)
     }
 
+    /// The measure `cm` of the source `ch` at Setup `s`: without a period that may be that of the
+    /// noise while a slower timebase is still to be looked at.
+    fn noise_waits(&self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
+        let waits = !cm.real(s, ch) && self.resume_tb.is_some_and(|resume| resume > s.tb);
+        ChMeas { period_ps: cm.period_ps.filter(|_| !waits), ..cm }
+    }
+
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
     /// still searching: a changed one measures again.
     #[inline(always)]
@@ -682,15 +666,15 @@ impl Autoset {
                 && cm.level.flat()
                 && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
             {
-                self.resume_tb = Some(tb);
+                self.resume_tb = Some(tb.slower(3));
                 (TB_FAST, true)
             }
             // A flat record is no evidence of DC below the search end (a 200 Hz square at 10 us/div
             // shows one level), so flat and edge-less records both search slower.
             // Steps of 3, the last one clamped: TB_NO_EDGE_MAX is looked at from every start.
             None if tb < TB_NO_EDGE_MAX => {
-                let from = self.resume_tb.take().map_or(tb, |resume| resume.max(tb));
-                (from.slower(3).min(TB_NO_EDGE_MAX), true)
+                let resume = self.resume_tb.take().filter(|resume| *resume > tb);
+                (resume.unwrap_or(tb.slower(3)).min(TB_NO_EDGE_MAX), true)
             }
             None => (TB_DEFAULT, false),
         }
@@ -725,66 +709,6 @@ pub fn centre_pos(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
     (-px).clamp(-i64::from(POS_SPAN), i64::from(POS_SPAN)) as i32
 }
 
-/// Records a pass waits for after applying its Setup (the first may still hold the old setup, the
-/// second runs with the thresholds of the old range; the third is clean).
-pub const SETTLE_RECORDS: u64 = 3;
-/// Measure update period of the app (ms) the settle time adds once.
-pub const SETTLE_UPDATE_MS: u64 = 100;
-
-/// FPGA Auto sweep: a forced record only after 2^26 clocks at 125 MHz (0.537 s) without a trigger
-/// edge, + one auto tick (2^20 clocks, 8.4 ms). A flat input has no edges, so until then the
-/// measure block holds the previous acquisition's results (Self-cal judged the user's trace).
-pub const AUTO_TIMEOUT_MS: u64 = 550;
-const _: () = assert!(
-    AUTO_TIMEOUT_MS * (crate::measure::CLOCK_HZ as u64 / 1000) > (1 << 26) + (1 << 20),
-    "a forced record comes within AUTO_TIMEOUT_MS"
-);
-
-/// Time (ms) from a start until the first measure update of an edge-less input (Self-cal's first
-/// step at a point and its gain run wait it).
-pub const FIRST_UPDATE_MS: u32 = (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32;
-
-/// Time (ms) a pass waits after applying `s` before it reads the measure results.
-pub fn settle_ms(s: &Setup) -> u32 {
-    let record_ms = s.acq().record_ms();
-    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u64::from(u32::MAX))
-        as u32
-}
-
-/// Time (ms) after applying `s` until the measure results come from a record of `s` even on an
-/// edge-less input: the first record comes only after the FPGA auto timeout, then the settle
-/// records (an autoset pass on a flat input read the previous setup's results after `settle_ms`
-/// alone, 400 ms < AUTO_TIMEOUT_MS).
-pub fn fresh_ms(s: &Setup) -> u32 {
-    settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
-}
-
-/// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter
-/// sees every full-rate sample whatever the timebase, and sampling too slowly only ever makes a
-/// period longer: a record without a period, with one over twice the counter's, or with one of
-/// noise (`NOISY_CODES`) hides the signal.
-pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
-    let l = &u.levels;
-    let record = u.period_ps(s.acq().derive().rate_milli_sps());
-    let counter =
-        crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
-    let noisy = l.pkpk() < NOISY_CODES;
-    let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c || noisy && r < c / 2));
-    ChMeas {
-        level: LevelSample {
-            mean_milli_code: u.mean_gnd_milli_code(s, ch),
-            p2p: l.pkpk(),
-            top: l.top,
-            base: l.base,
-        },
-        period_ps: if hidden { counter } else { record },
-        hidden,
-    }
-}
-
-/// Period in ps = this / frequency in mHz.
-const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
-
 /// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
 pub fn fit_tb(period_ps: u64) -> Tb {
     Tb::ALL
@@ -816,6 +740,7 @@ mod tests {
         ChMeas {
             level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc },
             period_ps,
+            record_ps: period_ps,
             hidden: false,
         }
     }
@@ -839,6 +764,7 @@ mod tests {
         let raw = |uv: i64| (uv * i64::from(PX_PER_DIV) / vdiv + pos).clamp(rails.0, rails.1);
         let (top, base) = (raw(dc_uv + vpp_uv / 2), raw(dc_uv - vpp_uv / 2));
         let mean_raw = (top + base) / 2;
+        let period_ps = (top - base >= i64::from(FLAT_CODES)).then_some(period_ps);
         ChMeas {
             level: LevelSample {
                 p2p: (top - base) as u8,
@@ -846,7 +772,8 @@ mod tests {
                 base: base as i8,
                 mean_milli_code: ((mean_raw - pos) * 1000) as i32,
             },
-            period_ps: (top - base >= i64::from(FLAT_CODES)).then_some(period_ps),
+            period_ps,
+            record_ps: period_ps,
             hidden: false,
         }
     }
@@ -1054,6 +981,7 @@ mod tests {
         let clip = ChMeas {
             level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 },
             period_ps: None,
+            record_ps: None,
             hidden: false,
         };
         let Step::Again(n) = a.step(&s, [Some(clip), None]) else { panic!() };
@@ -1260,7 +1188,10 @@ mod tests {
 
         /// Its measure on channel `ch` at Setup `s`: the record sampled at the rate of `s`, and the
         /// FPGA counter (full-rate edges in a 2^23-clock window, none below 16 codes or for a
-        /// period above 2^26 clocks). Noise alone from 16 codes on counts as 20 MHz.
+        /// period above 2^26 clocks). Noise alone from 16 codes on counts as 20 MHz. On a signal,
+        /// noise taller than the counter's thresholds are apart (p2p / 4) adds edges: at 10 mV/div
+        /// a 1 kHz sine of 10 mVpp reads 28 to 42 us with 22 codes of noise and 217 us with 15, one
+        /// of 15 mVpp 282 us to 1 ms.
         fn meas(&self, s: &Setup, ch: ChannelId) -> ChMeas {
             use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
             let c = s.ch[ch.index()];
@@ -1295,8 +1226,13 @@ mod tests {
                 t.add(&crate::meas_stream::kept_codes(&pops));
                 t.finish()
             });
-            let (swing, hz) =
-                if amp == 0.0 { (f64::from(noise_codes), 20e6) } else { (2.0 * amp, self.hz) };
+            let noise = f64::from(noise_codes);
+            let beyond = (noise / ((2.0 * amp + noise) / 4.0) - 1.0).max(0.0);
+            let (swing, hz) = if amp == 0.0 {
+                (noise, 20e6)
+            } else {
+                (2.0 * amp, self.hz + 45e3 * beyond.powi(4))
+            };
             let events = if swing >= 16.0 && hz * f64::from(1u32 << 26) >= 125e6 {
                 (f64::from(1u32 << 23) / 125e6 * hz).max(1.0) as u32
             } else {
@@ -1771,19 +1707,22 @@ mod tests {
         f64::from(hi - c.pos) < amp && f64::from(lo - c.pos) > -amp
     }
 
-    /// 10 mV/div with the noise the input has there (24 codes, with the bandwidth limit 6): AUTO
-    /// ends with a trigger on every sine from 10 mVpp on, whatever the noise adds.
+    /// The noise both inputs have, at 10 mV/div 22 and 15 codes (with the bandwidth limit 6), is
+    /// counted too: AUTO ends with the period of the sine, both channels at 10 mV/div and a trigger
+    /// on every sine from 10 mVpp on, whatever the noise adds.
     #[test]
     fn a_small_signal_shown_at_10_mv_div_triggers() {
-        for (limit, noise_at_min) in [(false, 24), (true, 6)] {
+        for (limit, at_min) in [(false, [20, 13]), (true, [4, 4])] {
             for vpp_uv in [10e3, 15e3, 19e3, 25e3, 35e3] {
                 for from_uv in [10_000, 100_000, 1_000_000] {
-                    let mut user = user_at(from_uv, TB_DEFAULT, [true, false]);
-                    user.bw_limit[0] = limit;
-                    let input = Input { noise_at_min, ..Input::sine(1e3, vpp_uv) };
-                    let (n, passes, _) = auto_with(&user, [input; 2]);
+                    let mut user = user_at(from_uv, TB_DEFAULT, [true, true]);
+                    user.bw_limit = [limit; 2];
+                    let sine = Input { noise_codes: 2, ..Input::sine(1e3, vpp_uv) };
+                    let inputs = at_min.map(|noise_at_min| Input { noise_at_min, ..sine });
+                    let (n, passes, _) = auto_with(&user, inputs);
                     let at = std::format!("{vpp_uv} uV limit {limit} from {from_uv}: {n:?}");
-                    assert_eq!(n.ch[0].range, RANGE_MIN, "{at}");
+                    let end = (n.ch.map(|c| c.range), n.tb);
+                    assert_eq!(end, ([RANGE_MIN; 2], fit_tb(1_000_000_000)), "{passes} {at}");
                     assert!(triggers(&n, vpp_uv) && passes < MAX_PASSES, "{passes} {at}");
                 }
             }
