@@ -143,9 +143,12 @@ class Session {
     }
   }
 
-  // The page's recovery after a lost link: HELLO is done; the same checks as after the confirmation, for the bootloader `crc` of `length` bytes.
-  recoverBoot(length, crc) {
-    return this.finishCommit(length, crc, this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
+  /* The page's recovery after a lost link, for an update of the bootloader `crc` of `length` bytes alone: HELLO is done; the same checks as
+     after the confirmation, then the end of the update. */
+  async recoverBoot(length, crc) {
+    await this.finishCommit(length, crc, this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
+    const missing = await this.restart();
+    if (missing !== null) throw new FirmwareMissing(missing);
   }
 
   async reconnected() {
@@ -295,11 +298,11 @@ class Session {
     if (!image.length || image.length > limit) throw new Failure(`The bootloader image of ${image.length} bytes is empty or does not fit: a bootloader has at most ${limit} bytes.`);
   }
 
-  // With `reset` the unit is restarted when the bootloader is confirmed, else the session goes on (`update` writes the app next).
-  async bootImage(image, reset = true) {
+  // The bootloader up to its confirmed CRC-32. The session goes on: `update` writes the app next and restarts the unit at its end.
+  async bootImage(image) {
     this.checkBootImage(image);
     await this.resumable(() => this.stream("BOOT", "boot", 0, 0, image), "sending the bootloader");
-    return this.commitBoot(image.length, crc32(image), reset);
+    return this.commitBoot(image.length, crc32(image));
   }
 
   /* Whether the unit has the bootloader `image` already, whole. A unit that is not ours takes nothing but the bootloader, so there it is
@@ -320,12 +323,19 @@ class Session {
     return (rest ? crc32((await this.read("app", words, 4)).subarray(0, rest), crcOfWords) : crcOfWords) === crc;
   }
 
-  /* The area a unit with our bootloader needs before it can run, or null. `unfinished` is RAM of the loader and empty after its restart:
-     then the flash tells, the app by its record and FPGA slot A by its header. */
-  async missingFirmware() {
+  /* The area ("boot" or "app") without which a restart starts no app, or null. `unfinished` is RAM of the loader and empty after its restart:
+     then the flash tells, the app by its record. */
+  async missingToStart() {
     const {unfinished} = await this.status();
-    if (unfinished >> AREAS.app & 1 || !(await this.holdsApp())) return "app";
-    if (unfinished >> AREAS.fpga_a & 1 || !isOwnFpgaImage(await this.read("fpga_a", 0, FPGA_HEADER_BYTES))) return "fpga_a";
+    if (unfinished >> AREAS.boot & 1) return "boot";
+    return unfinished >> AREAS.app & 1 || !(await this.holdsApp()) ? "app" : null;
+  }
+
+  // The area a unit with our bootloader needs before it can run as a scope, or null: FPGA slot A is told by its header.
+  async missingFirmware() {
+    const missing = await this.missingToStart();
+    if (missing !== null) return missing;
+    if (this.reported.unfinished >> AREAS.fpga_a & 1 || !isOwnFpgaImage(await this.read("fpga_a", 0, FPGA_HEADER_BYTES))) return "fpga_a";
     return null;
   }
 
@@ -349,8 +359,8 @@ class Session {
   /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
      unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
      is not when an install was stopped behind the bootloader. When it is the only file (`alone` in that step), nothing is written and
-     nothing restarted: the answer is [], or FirmwareMissing. Else the unit is restarted last, and only with a bootloader in the plan.
-     `onWritten(item)` hears each written area; the answer is the list of them. */
+     nothing restarted, or it is a FirmwareMissing. Else the unit is restarted last (`restart`). `onWritten(item)` hears each written area;
+     the answer is {written: the list of them, restarted, missing: what `restart` answered}. */
   async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
     const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
@@ -360,7 +370,7 @@ class Session {
     if (alone) {
       const missing = await this.resumable(() => this.missingFirmware(), "checking the firmware");
       if (missing !== null) throw new FirmwareMissing(missing);
-      return done;
+      return {written: done, restarted: false, missing};
     }
     let bootWritten = false;
     for (const area of order) {
@@ -368,7 +378,7 @@ class Session {
       if (!item || present && item === boot) continue;
       try {
         if (area === "boot") {
-          await this.bootImage(item.data, false);
+          await this.bootImage(item.data);
           bootWritten = true;
           done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
           if (this.proofCrc === null && plan.length > 1) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
@@ -379,23 +389,32 @@ class Session {
       }
       onWritten(done.at(-1));
     }
-    if (boot) await this.endUpdate(fileCrc);
-    return done;
+    if (done.some(({area}) => area === "boot" || area === "app")) this.proofCrc = null;       // the internal flash is another one now
+    const missing = await this.restart();
+    return {written: done, restarted: missing === null, missing};
   }
 
-  async endUpdate(bootCrc) {
-    try { await this.resetUnit(bootCrc); } catch (err) {
-      if (!(err instanceof SessionLost)) throw err;
-      throw new BootWritten(`The files are written and the CRC-32 ${hex8(bootCrc)} of the bootloader is confirmed, but the loader lost the session at ` +
-        "the restart: switch the unit off and on.");
+  /* The end of every update, and the only place that restarts the unit. A unit that would start no app is not restarted: the answer is
+     then the area that `missingToStart` names, else null. */
+  async restart() {
+    const missing = await this.resumable(() => this.missingToStart(), "checking the app before the restart (every file is written)");
+    if (missing !== null) return missing;
+    try { await this.ask("RESET"); } catch (err) {
+      if (err instanceof LinkLost) return null;    // the reply is sent before the restart, but a cut link is what a restart looks like
+      if (err instanceof SessionLost) {
+        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the restart: switch the unit off and on.");
+      }
+      if (!(err instanceof Refused)) throw err;
+      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not restart the unit (${reasonOf(err)}): switch it off and on.`);
     }
+    return null;
   }
 
   /* The confirmation in ONE session, never resumed or repeated in a new one (from its first byte on the loader may write the bootloader
      for seconds with no host, and may be cut, restart or lose the reply meanwhile). A refusal of it is a refusal: the loader did not take
      it. A lost link or session from its first byte on goes one way: open the port again and HELLO WITHOUT the backup proof, within the
      deadline of the write, then the checks of `afterCommit`. */
-  async commitBoot(length, crc, reset = true) {
+  async commitBoot(length, crc) {
     const deadline = this.host.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
     this.progress({what: "commit-sent", deadlineS: deadline - this.host.now()});
     let lost = null;
@@ -403,17 +422,17 @@ class Session {
       if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
       lost = err;
     }
-    return this.finishCommit(length, crc, deadline, lost, reset);
+    return this.finishCommit(length, crc, deadline, lost);
   }
 
   /* The loop after the confirmation (also the page's recovery when the link was lost: the new session has said HELLO already, `lost`
      is null then). A loader that restarted reports nothing unfinished, so the CRC-32 of the bootloader against the file is the only
      sign of a half written bootloader. */
-  async finishCommit(length, crc, deadline, lost, reset = true) {
+  async finishCommit(length, crc, deadline, lost) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (lost !== null) { await this.helloAfterCommit(deadline, lost); lost = null; }
-        return await this.afterCommit(length, crc, reset);
+        return await this.afterCommit(length, crc);
       } catch (err) {
         if (err instanceof LinkLost || err instanceof SessionLost) lost = err;
         else if (err instanceof Refused) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
@@ -443,9 +462,9 @@ class Session {
   }
 
   /* The loader answers the confirmation, writes with no host, and is alive again; it does not restart by itself. Wait up to the deadline
-     of the write for its state, compare the CRC-32 of the bootloader with the file's, then restart it (`reset`). Every sentence of a failure here
+     of the write for its state, then compare the CRC-32 of the bootloader with the file's. Every sentence of a failure here
      says: do not restart or switch the unit off (the bootloader may be half written). */
-  async afterCommit(length, crc, reset) {
+  async afterCommit(length, crc) {
     const row = this.hello.row("boot");
     const status = await this.status(writeDeadlineS(length, row.unitBytes));
     if (status.unfinished >> AREAS.boot & 1) {
@@ -459,19 +478,6 @@ class Session {
     }
     this.installed = true;
     this.progress({what: "commit-confirmed"});
-    return reset ? this.resetUnit(crc) : `The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed.`;
-  }
-
-  async resetUnit(crc) {
-    try { await this.ask("RESET"); } catch (err) {
-      if (err instanceof LinkLost) { /* the reply is sent before the restart, but a cut link at the restart is what a restart looks like */ }
-      else if (err instanceof SessionLost) throw err;            // `finishCommit` says HELLO once more, `endUpdate` tells it
-      else if (err instanceof Refused) {
-        throw new BootWritten(`The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed, but the loader did not restart the unit ` +
-          `(${reasonOf(err)}): switch it off and on.`);
-      } else throw err;
-    }
-    return `The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed; the unit was restarted.`;
   }
 }
 
