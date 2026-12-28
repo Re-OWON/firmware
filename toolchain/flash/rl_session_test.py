@@ -274,6 +274,16 @@ def test_second_boot_after_a_commit_fault_keeps_the_layout_of_the_start():
         assert not core.model.unfinished and core.unit.layout() == "ours" and core.ran("RESET") == [1]
 
 
+def test_an_equal_but_unfinished_bootloader_is_written_again():
+    with tempfile.TemporaryDirectory() as tmp, Core() as core:
+        files = small_install(tmp, 62)
+        core.unit.put("boot", 0, content(files["boot"]))
+        core.proven(os.path.join(tmp, "b"))
+        core.model.unfinished.add("boot")                                  # pages behind the image are not erased yet
+        core.update(files, False)
+        assert core.ran("COMMIT", "RESET") == [1, 1] and not core.model.unfinished
+
+
 def test_failure_after_the_bootloader_says_what_is_left():
     after_boot = ("The bootloader is written and confirmed", "do not switch it off", "new backup")
     with tempfile.TemporaryDirectory() as tmp:
@@ -538,7 +548,7 @@ MUTANTS = (
     ("the app before the bootloader", 'INSTALL_ORDER = ["boot", "app",', 'INSTALL_ORDER = ["app", "boot",'),
     ("the drive before the FPGA image", '"fpga_a", "drive"];', '"drive", "fpga_a"];'),
     ("the restart before the app", "await this.bootImage(item.data, false);", "await this.bootImage(item.data, true);"),
-    ("the proof sent twice", "    let bootCrc = null;\n", "    let bootCrc = null;\n    await this.prove(this.proofCrc);\n"),
+    ("the proof sent twice", "    let bootWritten = false;\n", "    let bootWritten = false;\n    await this.prove(this.proofCrc);\n"),
 )
 
 
