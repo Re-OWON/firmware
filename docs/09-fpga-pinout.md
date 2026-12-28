@@ -260,13 +260,13 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 
 | Net | Ball | Pad | Bank | Dir | Role |
 |---|---|---|---|---|---|
-| out0 | J14 | PL41C | 1 | out | serial settings bus clock (docs/40); held high by this design (the bus is unused) |
-| out2 | K12 | PL41A | 1 | out | serial settings bus data; held high by this design |
+| out0 | J14 | PL41C | 1 | out | display setup bus, clock (row 0xFC `display_word`, docs/40); 1 at rest |
+| out2 | K12 | PL41A | 1 | out | display setup bus, data; 1 at rest |
 | out16 | R12 | PL59A | 1 | out | buzzer: 2 kHz square (50 %) while the buzzer bit is set |
 | out18 | T13 | PL59D | 1 | out | auxiliary switch bit 0: the DMM auxiliary power bit, passed only while a 54 kHz gate (1204 of 2315 core clocks) is high |
 | out19 | T14 | PL59C | 1 | out | auxiliary switch bit 1: the DMM auxiliary pattern bit |
 | out20 | F16 | PL20B | 2 | out | LCD backlight, PWM at 10.4 kHz |
-| out26 | J13 | PL35A | 2 | out | serial settings bus frame; held high by this design |
+| out26 | J13 | PL35A | 2 | out | display setup bus, select: low during a frame, 1 at rest |
 | out28 | C5 | PB30D | 4 | out | generator band select, PWM 10 kHz (`gen_band_word`) |
 | out29 | D5 | PB30C | 4 | out | generator band select, PWM 10 kHz (`gen_band_ref`) |
 | out30 | E6 | PB28D | 4 | out | generator output relay, 1 = generator disconnected (`gen_off`) |
@@ -290,8 +290,9 @@ The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/h
 
 Front-end bits are numbered with bit 0 = CH1 and bit 1 = CH2 in a two-channel field; the gain code has 3 bits per
 channel (CH1 bits 2:0, CH2 bits 5:3). Of these pins only the coupling of CH1 was checked on the board
-(HYPOTHESIS: the bit order of the others). `out0`, `out2` and `out26` form a serial bus of clock, data (16-bit frames, MSB first) and frame
-line; the original sends the settings of an LCD driver on it at each start (docs/40), this design holds all three high.
+(HYPOTHESIS: the bit order of the others). `out0`, `out2` and `out26` are the display setup bus: clock, data (16-bit
+frames, MSB first) and select. A write to row 0xFC sends one frame to the display controller; the firmware does it at each start (docs/40,
+section Display setup bus). That the lines lead to the display is measured on one scope, display type 1.
 
 ### Unused balls (7)
 

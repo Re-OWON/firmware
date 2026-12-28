@@ -112,12 +112,26 @@ firmware, the original bootloader, the original FPGA image and the factory calib
 
 ### Step 3: install
 
-Page, card 3: the page takes the release file that you chose in card 1. Tick
+Both programs first tell the kind of display that this scope has, for example "Display kind of this scope: type 1." They read it from the
+backup. On every kind other than type 1 they stop before anything is written, because Re:OWON has not been tested on such a scope:
+read [The display of your scope](#the-display-of-your-scope), then decide.
+
+Page, card 3: the page takes the release file that you chose in card 1. On a kind other than type 1 it asks "This display kind has not been
+tested on a real scope yet. Do you want to go on?"; to go on, tick "Yes, install on this scope all the same." A new backup asks again. Tick
 "I understand that the scope may not start again if this step is interrupted." and press "Install".
 
 Tool, with the backup of step 2 as `DIR`:
 
+    node reowon.mjs install REOWON.UPP --backup DIR --dry
     node reowon.mjs install REOWON.UPP --backup DIR
+
+The first command, with `--dry`, only checks the files and the backup and tells the kind of display; it opens no port and writes nothing.
+On a kind other than type 1 both commands stop with "This display kind has not been tested on a real scope yet: nothing was written." and
+exit code 1. To install all the same, add `--untested-display`:
+
+    node reowon.mjs install REOWON.UPP --backup DIR --untested-display
+
+The way back to the original firmware never asks about the display.
 
 **Do not switch the scope off and do not unplug the charger.** The scope does not show the progress; the PC does. The bootloader is
 written first, then the app, then the FPGA image. A bootloader that the scope has already is not written again. The factory
@@ -142,6 +156,41 @@ An image for the drive replaces all files on it. Slot B is the frozen fallback c
 
 To copy your own files, use the drive that the running firmware shows on the PC. A release file that you copy to that drive is not
 installed.
+
+## The display of your scope
+
+The original firmware knows several kinds of display. A mark in the scope's factory data says which one is built in, and at every start
+the firmware sends that display its settings. Re:OWON reads the same mark and does the same, except for the differences below.
+
+| Kind | The original firmware sends | Re:OWON sends | Difference |
+|---|---|---|---|
+| type 1 | 48 settings | the first 46 of them, in the same order | two settings of the display's one-time memory are left out |
+| type 2 | the same 48, three of them with other values | the same 46, with these three values | as type 1 |
+| U | one setting: the voltage that is stored in the scope | the same setting | the hidden service keys that change the stored voltage are not there |
+| Z | nothing | nothing | none |
+| none of these ("unknown" in the installer, "none" on the About page) | longer messages, which its FPGA cuts into pieces; what arrives is not known | nothing | not copied, because it would not be safe |
+
+The five differences from the original firmware:
+
+1. The two settings of the one-time memory are not sent, and our FPGA image refuses them. As far as we can tell they only say "do not
+   program", which is the state of the chip anyway; a fault there could never be repaired.
+2. A scope whose kind is none of type 1, type 2, U and Z gets nothing. Whether there is an HDS307S like that is not known.
+3. The hidden service keys that change the stored voltage do not exist. The value is only read, never written.
+4. The lamp: Brightness goes in ten even steps, 10 % to 100 %. The original uses a curve: 7, 10, 15, 22, 31, 42, 55, 70, 87, 100 %. A
+   scope with the letter U gets the original's stronger curve: 20, 23, 28, 35, 44, 55, 68, 83, 100, 100 %.
+5. The circuit that sends the settings is made from the data sheet of the display chip, not copied. It sends the same bits in the same order with
+   the same pause; the exact times of the edges may differ, inside the limits of the data sheet.
+
+**Tested on a real display of type 1 only**: the authors have one scope, and it is of this type. The settings of type 1 were tried on it by
+hand, with the original FPGA image; that Re:OWON sends them by itself at the start has not run on a scope yet. The other kinds get what
+the table says, but nobody has seen the result. We found nothing that can break a display. The worst we expect is a wrong tint, flicker or no
+picture; then take [the way back](#the-way-back-to-the-original-firmware) with your first backup.
+
+If your scope has another kind than type 1, please tell us, also when all is well:
+
+- the line "Display kind of this scope: ..." of the installer, or the line `Display` of System > System > About;
+- what you see: colours, brightness, flicker, and whether the picture stands still and in the right place;
+- the print on the flat cable of the display, if the scope is open anyway. Do not open it for this.
 
 ## Repair: the firmware does not start
 

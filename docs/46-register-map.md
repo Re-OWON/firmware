@@ -218,6 +218,10 @@ plain W rows (no APPLY, no strobe); power-up 0 = plain playback bit for bit. The
 them in any order; cmd_gen_apply takes them all in one DAC clock, with the 40-bit phase step 0x84-0x86 (docs/42, section Settings;
 docs/29-generator-design.md, section Phase step). The generator window 0x80-0x8F is fully used (no free address).
 
+Display setup bus: 0xFC display_word is a stream row, each write is one frame to the display controller (docs/40, section Display setup
+bus). It has no read row and no busy bit: a write during a frame is lost, so the MCU leaves at least 5 ms between two words. It writes the row
+only at the start, and only with `map_rev` 4.3 or later.
+
 Trace render, measure and FFT are MCU work (section image_kind); their FPGA modules, testbenches and store / recorder / compose
 plumbing are gone.
 
