@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
-"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md; the rows are listed
-in `fpga/verify/model/README.md`, "Rows to have in the self-test".
+"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md. The rows, their
+faults and when a run is bad: `fpga/verify/model/README.md`, "Rows to have in the self-test".
 
-    python3 selftest.py            all rows
-    python3 selftest.py -v         also show the check that finds each fault
-    python3 selftest.py --vectors DIR [ROW ...]    write the port values of each clock to DIR/<row>.<n>.vec (vectors.py),
-                                   one file per Bench of the row; without ROW all rows and the runs in PORT_RUNS
+    python3 selftest.py [-v]                       all rows; -v: also the check that finds a fault
+    python3 selftest.py --vectors DIR [ROW ...]    the port values of each clock to DIR (vectors.py)
 
-Each row runs once with the contract's rules and must pass. Then it runs again with each of its
-faults, a rule switched off or a faulty part (FAULTY_PARTS), and must fail with the check that ROWS
-names; another check or any other exception is a bad row, too. The runs in PORT_RUNS must pass; the
-random ones must reach every case in REACH. Last line: RESULT model ok=<n> bad=<n>. The exit code is
-0 only if bad = 0, the number of runs is as expected, and every fault belongs to a row. """
+Last line: RESULT model ok=<n> bad=<n>. The exit code is 0 only if bad = 0, the number of runs is as
+expected, and every fault belongs to a row. """
 import os
 import random
 import sys

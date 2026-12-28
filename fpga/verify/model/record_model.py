@@ -1,27 +1,9 @@
-"""Executable model of the record and read-out contract (docs/47-record-contract.md).
-
-Plain Python. One call of `Model.step()` is one core clock. The rules and the data path are written
-from the contract, with sizes of their own. Three constants are imported from the design (so
-Amaranth has to be importable): SETTLE_CLOCKS of the front end, Trigger.LATENCY and Trigger.AHEAD
-(sections 1 and 3). A wrong value there moves model and design together; the benches of the front
-end and of the trigger check them. The clock counts at the ports between the recorder's parts are
-the design's, too: one clock of CHOOSE and one of APPLY per operation of the manager, `run`,
-`stop_req` and `restart` one clock later than the design gets them (section 4.2), and the settling
-time that begins in the clock of a change of format. The self-test does not judge these clocks, only
-the comparison of the port values (vectors.py) with the design does. The host reader's four samples
-per clock with zip are the design's rate as well.
-
-    m = Model()
-    m.set.n, m.set.pre, m.set.post = 1, 100, 100      # settings; run and stop are levels
-    m.set.run = True
-    out = m.step(elem=Element(idx, DUAL, (ch1, ch2)))  # out.arm, out.ready, out.word, ...
-
-A rule whose absence is a skipped condition has a switch in `Rules`. The defaults are the contract.
-Switching one off gives a faulty design; selftest.py uses this to show that its rows can fail. Its
-other faulty designs are subclasses of the parts below, in selftest.py.
-
-Next to each stored byte the model keeps a tag (idx, lane) that names the sample. Tags are not part
-of the contract. They let a test compare by sample index and not only by an 8-bit value. """
+"""Executable model of the record and read-out contract (docs/47-record-contract.md). Plain Python;
+one call of `Model.step()` is one core clock. `fpga/verify/model/README.md`, "Use and limits of the
+model", says what it takes from the design and what it does not show. A comment that names a section
+means docs/47-record-contract.md. A rule whose absence is a skipped condition has a switch in
+`Rules`: selftest.py switches it off to show that its rows can fail. Next to each stored byte the
+model keeps a tag (idx, lane) that names the sample; tags are not part of the contract. """
 import os
 import sys
 from collections import deque, namedtuple
@@ -127,7 +109,7 @@ def ring_samples(n, fmt):
     return capacity(n, fmt) * (1 if fmt == DUAL else 2)
 
 
-# ---- rows as the MCU computes them (section 7) ---------------------------------------------------
+# ---- rows as the MCU computes them (section "Window and FIFO") -----------------------------------
 def window_words(fmt, samples, zip_m1=0):
     """FIFO words of a window of `samples` samples per channel"""
     if zip_m1:
@@ -144,7 +126,7 @@ def full_single_window(n, post, rules):
 
 
 class SlotPort:
-    """The take port (section 5) and seg_sel. `grant` is a level here: its first clock is `done`,
+    """The section "Take port", and seg_sel. `grant` is a level here: its first clock is `done`,
     `info` is `record`"""
 
     def __init__(self):
@@ -182,7 +164,7 @@ class Store:
 
 
 class Recorder:
-    """Writer (section 3), slot manager (section 4) and segment time (section 6)"""
+    """The sections "Record" (the writer), "Slot manager" and "Segment time" of the contract"""
 
     def __init__(self, rules, store, ports):
         self.rules, self.store, self.ports = rules, store, ports
@@ -201,7 +183,7 @@ class Recorder:
         self.fmt = None
         self.trig_got = self.trig_written = False
         self.trig_idx = self.trig_lane = 0
-        # index of the last element of the record, trig_idx + post (docs/47 section 3). The design
+        # index of the last element of the record, trig_idx + post (section "Record"). The design
         # has no such number: it counts the elements that are missing (`missing` of
         # record_writer.py) and ends the record when none is left. The model keeps the index and
         # compares it with last_idx; both reach the same element, only the ports are compared
@@ -308,7 +290,7 @@ class Recorder:
         back"""
         return (self.hold or s.stop) and not self._will_finish()
 
-    # ---- commands (section 4, table) -------------------------------------------------------------
+    # ---- commands (section "Slot manager", the table) --------------------------------------------
     def _commands(self, s, arm_cmd):
         """what a command does to the manager; returns (restart, drop)"""
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
@@ -326,7 +308,7 @@ class Recorder:
             self.sequence_running, self.hold = False, True
         return restart, drop
 
-    # ---- writer (section 3) ----------------------------------------------------------------------
+    # ---- writer (section "Record") ---------------------------------------------------------------
     def _clean(self, elem):
         """is this element free of the old settings?"""
         if self.settle:
@@ -341,7 +323,7 @@ class Recorder:
         self.settle, self.drop_elems = (SETTLE_CLOCKS, 1) if self.rules.drop_after_restart else (0, 0)
 
     def _stop(self):
-        """stop rule (section 4) for a record that has not ended"""
+        """the stop rule (section "Slot manager") for a record that has not ended"""
         if self.rec.sequence:
             self.state = "IDLE"
         # deep: ends at once with what was written
@@ -413,7 +395,7 @@ class Recorder:
         if self.trig_got and self._at_or_past(elem.idx, self.trig_idx):
             self.trig_written = True
 
-    # ---- slot manager (section 4) ----------------------------------------------------------------
+    # ---- slot manager (section "Slot manager") ---------------------------------------------------
     def _manage(self, s, drop):
         """one clock of CHOOSE or APPLY. True = `start`"""
         self.record_done, self.done = False, [False, False]
@@ -558,7 +540,7 @@ class Recorder:
 
 
 class HostReader:
-    """Host read-out (section 7): window, zip, FIFO"""
+    """The section "Host read-out": window, zip, FIFO"""
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
@@ -651,12 +633,13 @@ class HostReader:
 
 
 class XyReader:
-    """XY's side of the take port (section 5): one record per frame, read from its oldest element.
-    All XY rows (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only (section 11)."""
+    """The section "XY reader": one record per frame, read from its oldest element. All XY rows
+    (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only."""
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
-        # REST, ASK, WAIT, READ as docs/47 section 11; READ = CLEAR and DRAW of xy.py (`want` high)
+        # REST, WAIT and READ as in the section "XY reader". ASK = the one clock with `want` low
+        # before WAIT. READ = CLEAR and DRAW of fpga/hds307s/xy.py (`want` high)
         self.state = "REST"
         self.on, self.roll, self.ch_enable = False, False, 0b11     # the copied rows
         self.info, self.at = None, 0

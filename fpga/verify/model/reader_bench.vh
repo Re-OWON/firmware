@@ -1,12 +1,11 @@
 // Common part of the benches of a record reader (tb_prefetch.v, tb_readout.v, tb_xy.v), included in
 // the module: clock, the real `store` filled through its write port, checks, and the reading of
-// bench.txt (model/readers.py: the files image.hex and bench.txt of the directory DIR, +dir=DIR).
-// The bench drives at 1 ns after the rising edge (`tick`) and looks at the rules of every clock at
-// the falling edge. The other reader of the store asks at random, so `ready` alone never means this
-// reader's word, and `rdata` holds foreign words. The write port is busy during the rows as well:
-// at random it writes words of the image again, so a read that a write disturbs shows. The contents
-// stay the same: how old the data of a read is does not show here. HOST_READER is defined: the
-// block under test has the store port of the host, else that of XY.
+// bench.txt (+dir=DIR, the directory that model/readers.py has written). The bench drives at 1 ns
+// after the rising edge (`tick`) and looks at the rules of every clock at the falling edge. The
+// other reader of the store asks at random, so `ready` alone never means this reader's word, and
+// `rdata` holds foreign words. During the rows the write port writes words of the image again at
+// random: a read that a write disturbs shows, the age of the data of a read does not.
+// HOST_READER is defined: the block under test has the store port of the host, else that of XY.
   reg clk = 0, rst = 0;
   always #4 clk = ~clk;
   reg we = 0, wide = 0; reg [15:0] waddr = 0; reg [31:0] wdata = 0;

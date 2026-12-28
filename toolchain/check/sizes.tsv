@@ -20,7 +20,7 @@ fnlines	fpga/verify/trigger/ref_model.py	ser_random	117
 fnlines	fpga/verify/trigger/ref_model.py	ser_scan	101
 fnlines	fpga/verify/v3stim/replay.py	main	119
 fnlines	fpga/verify/v3stim/truth_status.py	none_rows	125
-filelines	fpga/verify/model/selftest.py	-	1266
+filelines	fpga/verify/model/selftest.py	-	1261
 filelines	fpga/verify/trigger/ref_model.py	-	1746
 filelines	fpga/verify/v3stim/truth_selftest.py	-	992
 wide	fpga/hds307s/rows_fectl.py	-	1

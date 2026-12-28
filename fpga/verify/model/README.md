@@ -4,8 +4,10 @@
 (`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 92, is in `checks.tsv`:
 42 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
 
+Below, "section" with a title in quotes means that page.
+
 The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side
-(docs/47 section 1); of that side the front-end bench checks `idx`, and the bench of front end and trigger
+(section "Element stream and trigger"); of that side the front-end bench checks `idx`, and the bench of front end and trigger
 (`verify/trig_align/`) checks the distance of `trig.idx` in every event.
 
 Nothing here is part of the contract. File names are relative to `fpga/`.
@@ -14,16 +16,39 @@ Nothing here is part of the contract. File names are relative to `fpga/`.
 `want` falls; its first clock is the clock of `done`, and `info` is `record`. `Recorder.record_no` only lets the model
 check that nobody writes into an owned ring.
 `Recorder.op` is the operation in APPLY; for START and FINISH this is the strobe of the design. The model looks at `run`,
-`stop` and the restart one clock later than the design (docs/47 section 4.2): it cancels a START or FINISH where the design does
+`stop` and the restart one clock later than the design (section "Parts and their ports"): it cancels a START or FINISH where the design does
 not set the strobe.
 
 The model's writer states are IDLE, DROP, PRE, ARMED, POST and ENDED; the design's are IDLE, WAIT, FILL, ARMED, POST and ENDED
-(docs/47 section 3). DROP is WAIT while the settling time runs; PRE is the rest of WAIT and FILL. The model keeps the end of a
+(section "Record"). DROP is WAIT while the settling time runs; PRE is the rest of WAIT and FILL. The model keeps the end of a
 record as a number (`end_idx`) and compares it; the design counts the missing elements (`missing`). Only the ports are compared.
+
+## Use and limits of the model
+
+    m = Model()
+    m.set.n, m.set.pre, m.set.post = 1, 100, 100       # settings; run and stop are levels
+    m.set.run = True
+    out = m.step(elem=Element(idx, DUAL, (ch1, ch2)))  # out.arm, out.ready, out.word, ...
+
+- The rules and the data path are written from the contract, with sizes of their own. Three constants
+  are imported from the design, so Amaranth has to be importable: `SETTLE_CLOCKS` of the front end,
+  `Trigger.LATENCY` and `Trigger.AHEAD`. A wrong value there moves model and design together; the
+  benches of the front end and of the trigger check them.
+- The clock counts at the ports between the recorder's parts are the design's, too: one clock of
+  CHOOSE and one of APPLY per operation of the manager, `run`, `stop_req` and `restart` one clock
+  late, and the settling time that begins in the clock of a change of format. The self-test does not
+  judge these clocks; only the comparison of the port values (`vectors.py`) with the design does.
+- The host reader's four samples per clock with zip are the design's rate as well.
+- The model keeps a tag (`idx`, `lane`) next to each stored byte. So a test compares by sample index
+  and not only by an 8-bit value.
 
 ## Rows to have in the self-test
 
-Each row must fail when its rule is switched off. `selftest.py` has these rows (some of them as two) and does both runs: the row with the rule, and the row with each of its faults (the fault list of a row is in `ROWS`).
+Each row must fail when its rule is switched off. `selftest.py` has these rows, some of them as two.
+Each runs once with the contract's rules and must pass. Then it runs again with each of its faults, a
+rule switched off (`Rules`) or a faulty part (`FAULTY_PARTS`), and must fail with the check that
+`ROWS` names; another check or any other exception is a bad row, too. The runs in `PORT_RUNS` must
+pass, and the random ones must reach every case in `REACH`.
 
 | Rule | Row |
 |---|---|
@@ -94,11 +119,51 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   lines after it say little.
 - `verify/model/replay.py BLOCK DIR [BLOCK DIR ...]` makes the bench files of a block from these vectors, for the record writer,
   the slot manager, the segment table or the three blocks connected (`record_capture`); `tb_replay.v` plays them. The check
-  that no output follows an input of the same clock leaves out `access.rd_extent` of the segment table (section 4.2, the one
-  exception). `slot_manager/tb_slot_manager.v` keeps only the race rows: the orders of take, finish and restart around a
+  that no output follows an input of the same clock leaves out `access.rd_extent` of the segment table (section "Parts and their
+  ports", the one exception). `slot_manager/tb_slot_manager.v` keeps only the race rows: the orders of take, finish and restart around a
   FINISH, which the vectors hardly reach.
 - Next to the blocks `tb_replay.v` runs the port rules of `port_rules/port_rules.v` on the signals between the slot manager and
   the writer: strobes, `start` only while idle, `finish` only after the end, a stable `extent`, `ring` and `mode` change only
   after `start`. For the three blocks connected, one `owned_ring_rule` per reader adds: no `we` into a ring that a reader owns,
-  unless it has it as LIVE of the record in flight (section 4, START).
+  unless it has it as LIVE of the record in flight (section "Take port", ownership).
 - The files are made when they are needed and are not kept in the repository (all rows: about 360000 lines, 70 MB).
+
+## Files of the block benches (`replay.py`)
+
+`replay.py` writes three kinds of files to DIR for `tb_replay.v`:
+
+| File | Content |
+|---|---|
+| `<row>.<n>.vec` | the vectors of the model; in the first DIR only, because the model runs once for all blocks of a call |
+| `bench.txt` | one line per clock: `row clock INPUTS EXPECTED UNDEFINED` |
+| `ports.vh` | how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in `hds307s/iface.py` |
+
+- The rows are all vector rows of `selftest.py` and the rows of `replay.py`. These drive the model where the others do
+  not reach a block; the docstring of each names the rule it is for.
+- INPUTS, EXPECTED and UNDEFINED are one hexadecimal number each, every signal in whole digits. An undefined bit of an
+  input has a random value. The ones of UNDEFINED are the bits of EXPECTED that are not compared.
+- In each line the bench drives the inputs, compares the outputs, then gives the clock edge.
+- Macros of `ports.vh`: `IN_BITS`, `OUT_BITS`, `FIELDS` (number of output fields), `DUT` (the instance), `CHECKS` (one check
+  per output field), `RULES` (the checkers of `port_rules/port_rules.v` and their wires), `RULE_ERRORS` (the sum of their
+  error counts), `RULED` (1 if there are any), `FOLLOW_MASK` (the output bits that must not follow an input).
+- `RESULT checks=<n>` is the number of checks of the undamaged run, for `checks.tsv` of the block.
+
+## Files of the reader benches (`readers.py`)
+
+`readers.py` writes three files to DIR for `tb_prefetch.v`, `tb_readout.v` and `tb_xy.v`:
+
+| File | Content |
+|---|---|
+| `image.hex` | the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store |
+| `bench.txt` | one step per line, `row NAME` before the steps of a row. The head of the bench describes its steps |
+| `ports.vh` | widths and places of the fields at the ports of the block, from its structures in `hds307s/` |
+
+- A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or
+  `ready` comes is free (section "Values that the implementation may choose"); of these the bench checks the order, the
+  values and a generous limit.
+- The places in `ports.vh` and `bench.txt` come from the package of the design, so a field that moves there moves here too
+  and these three benches do not notice. Other benches hold the places as literal numbers: `verify/facade/rows.tsv`
+  (`tb_rows.py`) the register, word, lsb and width of every setting, command and status field that the MCU uses, with the
+  bit of `record_ready` in `events`; `verify/slot_manager/tb_slot_manager.v` (`race take`) the order ring, n, extent of
+  `RecordDesc`. The places inside `extent` and inside `Commands`, `ReadoutSettings` and `XySettings` are internal: the blocks
+  on both sides take them from the same structure by name.

@@ -1,7 +1,7 @@
-// The bus side of the FIFO port (docs/47 section 7.3) for tb_prefetch.v and tb_readout.v, included
-// after reader_bench.vh. Step: words COUNT BURST GAP LIMIT WORD...: the next COUNT words. The first
-// BURST are there without waiting, each later one within LIMIT clocks. GAP = clocks between two
-// pops; ffff: `pop` is 1 in every clock, also without a word.
+// The bus side of the FIFO port (docs/47-record-contract.md, "Window and FIFO") for tb_prefetch.v
+// and tb_readout.v, included after reader_bench.vh. Step: words COUNT BURST GAP LIMIT WORD...: the
+// next COUNT words. The first BURST are there without waiting, each later one within LIMIT clocks.
+// GAP = clocks between two pops; ffff: `pop` is 1 in every clock, also without a word.
   wire fifo_valid; wire [15:0] fifo_data; reg fifo_pop = 0;
   reg [15:0] word_count, burst, gap, word; reg [31:0] word_limit; integer w, waited; reg late;
 

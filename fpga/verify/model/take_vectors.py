@@ -1,25 +1,10 @@
 """Vectors of the host's take port for the firmware's host tests: record_model.py run through bus
-writes.
+writes. mcu/fpga-model/src/take.rs replays the file, so one executable form of
+docs/47-record-contract.md judges the design and the register model that the firmware is tested on.
+The facade is added here: the APPLY rows wait for an apply event (regmap_v3). The line format is in
+the docstring of `main`. From the tree root:
 
-    PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt        (cwd = the tree root)
-
-mcu/fpga-model/src/take.rs replays the file, so one executable form of docs/47-record-contract.md
-judges the design and the register model that the firmware is tested on. The facade is added here:
-the APPLY rows wait for an apply event (regmap_v3).
-
-One line per action, numbers decimal:
-    case NAME                                       power-up
-    w ROW VALUE                                     bus write
-    finish FMT N FIRST LENGTH TRIGGER LANE          a record finished; TRIGGER = its element in the record, -1 = none
-    live FMT N FIRST LENGTH                         the record in flight (roll) as it is now
-    finishing                                       the record in flight has its trigger and ends without a further one
-    hold                                            single sweep or full sequence: no record starts
-    fetched COUNT                                   words the fetch has delivered since the window was placed
-    = READY EVENTS LENGTH START REF                 what the host reads then: take_ready, the event bits 1 and 3 since the last
-                                                    line of this kind, the rows take_len, take_start, take_ref
-    pop WORD...                                     FIFO reads; ? = a word with a byte outside the record, - = underrun
-FMT is the number of record_model.py. FIRST is the index of the record's oldest element; its ring
-position is FIRST modulo the ring, and lane L of element I holds the byte value(I, L). """
+    PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt """
 import os
 import random
 import sys
@@ -370,7 +355,8 @@ def deep_stop(b):
 
 
 def deep_finished(b):
-    """docs/47 section 7, deep rows: a deep record that finishes holds its trigger element"""
+    """docs/47-record-contract.md, "Record", record information: a deep record that finishes holds
+    its trigger element"""
     b.start(ring_log2=0, pre=20, post=30)
     b.feed(70)
     b.take(-5, 8)                                       # triggered, ref = the trigger element
@@ -378,7 +364,8 @@ def deep_finished(b):
 
 
 def deep_cut_after_trigger(b):
-    """docs/47 section 7, deep rows: stopped after the trigger element, before all post elements"""
+    """docs/47-record-contract.md, "Record", record information: stopped after the trigger element,
+    before all post elements"""
     b.start(ring_log2=0, pre=20, post=200)
     b.feed(40)                                          # the trigger element and part of the post
     b.write(stop_req=1)
@@ -461,6 +448,26 @@ NAMES = {DUAL: "dual", SINGLE: "single", PEAK: "peak"}
 
 
 def main(path):
+    """Writes the file, one line per action, numbers decimal:
+
+    case NAME                                power-up
+    w ROW VALUE                              bus write
+    finish FMT N FIRST LENGTH TRIGGER LANE   a record finished; TRIGGER = its element in the record,
+                                             -1 = none
+    live FMT N FIRST LENGTH                  the record in flight (roll) as it is now
+    finishing                                the record in flight has its trigger and ends without a
+                                             further one
+    hold                                     single sweep or full sequence: no record starts
+    fetched COUNT                            words the fetch has delivered since the window was
+                                             placed
+    = READY EVENTS LENGTH START REF          what the host reads then: take_ready, the event bits 1
+                                             and 3 since the last line of this kind, the rows
+                                             take_len, take_start, take_ref
+    pop WORD...                              FIFO reads; ? = a word with a byte outside the record,
+                                             - = underrun
+
+    FMT is the number of record_model.py. FIRST is the index of the record's oldest element; its
+    ring position is FIRST modulo the ring, and lane L of element I holds the byte value(I, L)."""
     random.seed(47)
     lines = ["# written by fpga/verify/model/take_vectors.py, which explains the format; do not edit"]
     for case in CASES:

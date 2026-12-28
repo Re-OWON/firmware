@@ -1,22 +1,17 @@
-"""Port values of the recorder's parts, one line per clock, written while record_model.py runs
-(`fpga/verify/model/README.md`, "Port values of each clock").
+"""Port values of the recorder's parts, one line per clock, written while record_model.py runs. The
+file format: `fpga/verify/model/README.md`, "Port values of each clock". Names and widths of the
+columns come from SlotManagerPorts, RecordWriterPorts and SegmentTablePorts of
+fpga/hds307s/iface.py.
 
-    python3 selftest.py --vectors DIR [ROW ...]        one file per model that the rows make
-
-The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in
-fpga/hds307s/iface.py; names and widths are taken from there. The first line names them, `clock`
-first. A value is a hexadecimal number with all digits of its port. If some of its bits are
-undefined, a second number of the same length follows after a slash; its ones are the undefined
-bits: an input may have any value there, an output is not compared.
-
-The model gets `run`, `stop_req` and `restart` one clock later than the design (section 4.2). A line
-shows the design's clock, so these three come from the model's next clock, and a line is written one
-clock late. """
+    python3 selftest.py --vectors DIR [ROW ...]        one file per model that the rows make """
 from amaranth.hdl import Shape
 from amaranth.lib import data
 from hds307s.iface import READERS, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts, TakeKind
 from record_model import HOST, PEAK, SINGLE_SWEEP, STORE_BYTES
 
+# The model gets these three one clock later than the design (docs/47-record-contract.md, "Parts and
+# their ports"). A line shows the design's clock, so they come from the model's next clock, and a
+# line is written one clock late
 COMMANDS = ("run", "stop_req", "restart")
 
 
