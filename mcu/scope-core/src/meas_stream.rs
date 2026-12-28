@@ -490,7 +490,7 @@ impl Timing {
     #[cfg_attr(target_os = "none", optimize(speed))]
     #[expect(
         clippy::chunks_exact_to_as_chunks,
-        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+        reason = "each chunk is one lo / hi pair, read by index; the odd last pop it leaves out is kept after the loop"
     )]
     fn add_pairs(&mut self, pops: &[u8]) {
         let scale = self.pair_mid;
@@ -2329,7 +2329,7 @@ mod tests {
         clippy::vec_init_then_push,
         reason = "each case is pushed with its own helper call and comment so the table of waveforms reads one line per case; vec! would lose the order of the comments"
     )]
-    fn timing_result_fields_recorded_on_base_with_scaled_swings() {
+    fn timing_result_fields_match_the_recorded_text_with_scaled_swings() {
         let mut sets: Vec<(Vec<i8>, bool)> = Vec::new();
         sets.push((sine(100.0, 60.0, 0.0), false));
         sets.push((sine(1250.0, 62.0, 3.0), false));
@@ -2386,7 +2386,7 @@ mod tests {
     /// square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code with
     /// `scale_swings` (the 10 % and 90 % levels kept). One hash says that something changed, not
     /// which field: the fields are guarded one by one in
-    /// `timing_result_fields_recorded_on_base_with_scaled_swings`.
+    /// `timing_result_fields_match_the_recorded_text_with_scaled_swings`.
     #[test]
     fn golden_hash_levels_timing() {
         const GOLDEN: u64 = 0x96b9fa1763ee0e85;

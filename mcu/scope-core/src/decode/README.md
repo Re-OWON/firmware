@@ -345,16 +345,40 @@ inside an LED, and the decoder waits for the next reset. A frame starts only aft
 a record that starts inside a frame shows nothing of it.
 
 Rates from 5 MS/s on (`MIN_RATE`, else `CfgError`: no list). At every one the nominal bits and
-all of a WS2812 1 read right. Inside +-0.15 us these can read wrong, by the phase of the
-samples (high / low):
-- 5 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.6 us high or over 0.6 us low; a 0 of under
-  0.2 us high can lie between two samples (its LED is lost);
-- 10 and 12.5 MS/s: 0 of over 0.4 / under 0.8 us or over 0.48 / under 0.9 us; 1 of under 0.6 /
-  over 0.56 us;
-- 25 MS/s: 0 of over 0.4 / under 0.8 us; 1 of under 0.56 / over 0.68 us. Up to here a bit of the
-  other value gives the same samples: no rule reads both;
-- from 50 MS/s on: 0 of over 0.5 / under 0.78 us or over 0.43 us / at most 0.7 us; 1 of at most
-  0.56 us / over 0.68 us.
+all of a WS2812 1 read right. Inside +-0.15 us the widths below can read wrong, by the phase of
+the samples. The list is the table `RATE_LIMITS` of the test
+`the_widths_that_read_wrong_are_the_table_of_rate_limits` (`ws2812.rs`), which tries every width in
+steps of 10 ns at every phase:
+
+| Rate | Bit | High, ns | Low, ns | Reads |
+|---|---|---|---|---|
+| 5 MS/s | 0 | 150 to 190 | 750 to 1050 | not at all: the pulse can lie between two samples, its LED is lost |
+| 5 MS/s | 0 | 410 to 550 | 700 to 790 | 1 |
+| 5 MS/s | 1 | 450 to 590 | 450 to 750 | 0 |
+| 5 MS/s | 1 | 600 to 750 | 610 to 750 | 0 |
+| 10 MS/s | 0 | 410 to 550 | 700 to 790 | 1 |
+| 10 MS/s | 0 | 510 to 550 | 760 to 890 | 1 |
+| 10 MS/s | 1 | 450 to 490 | 610 to 690 | 0 |
+| 10 MS/s | 1 | 560 to 590 | 710 to 750 | 0 |
+| 12.5 MS/s | 0 | 410 to 440 | 700 to 710 | 1 |
+| 12.5 MS/s | 0 | 490 to 550 | 760 to 870 | 1 |
+| 12.5 MS/s | 1 | 450 to 470 | 570 to 690 | 0 |
+| 12.5 MS/s | 1 | 480 to 550 | 650 to 690 | 0 |
+| 25 MS/s | 0 | 410 to 440 | 700 to 710 | 1 |
+| 25 MS/s | 0 | 530 to 550 | 760 to 790 | 1 |
+| 25 MS/s | 1 | 450 to 510 | 690 | 0 |
+| 50 MS/s | 0 | 550 | 760 to 770 | 1 |
+| 50 MS/s | 1 | 450 to 510 | 690 | 0 |
+| 100 MS/s | none | | | |
+
+A high of 450 to 550 ns with a low of 700 to 750 ns is allowed as a 0 and as a 1: it has no right
+reading and is left out, also inside the ranges above. Up to 25 MS/s a bit of the other value gives
+the same samples as each of these: no rule reads both.
+
+Before a pause a high up to the first width never reads 1, from the second on never 0, and between
+them by the phase: 400 / 600 ns at 5 MS/s, 500 / 600 at 10, 480 / 560 at 12.5, 520 / 560 at 25,
+540 / 560 at 50, 540 / 550 at 100. So a 0 of over 400 ns can read 1 there at 5 MS/s, and a 1 of
+under 600 ns can read 0 at 5 and 10 MS/s.
 
 ### job
 

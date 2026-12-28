@@ -1396,7 +1396,7 @@ pub(crate) mod tests {
     /// A second, register-level form of the clean-jump rule, the reference for `point`: 8192 upload
     /// pairs (the last address repeats sample 8190), 15-bit step, one's-complement magnitude, 2-bit
     /// saturating count; one word per point.
-    fn capture_v2(s: impl Fn(usize) -> u16) -> (std::vec::Vec<(u16, u8)>, (u16, u8)) {
+    fn clean_jump_reference(s: impl Fn(usize) -> u16) -> (std::vec::Vec<(u16, u8)>, (u16, u8)) {
         let mut out = std::vec![(0u16, 0u8); POINTS];
         let mut last = (0u16, 0u8);
         let (mut prev, mut count, mut rough, mut jpos) = (s(TABLE_LEN - 2), 0u8, false, 0u8);
@@ -1453,7 +1453,7 @@ pub(crate) mod tests {
         clippy::needless_range_loop,
         reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
     )]
-    fn points_match_earlier_capture() {
+    fn points_match_the_clean_jump_reference() {
         let mut shapes = std::vec![Shape::Sine];
         for d in [1, 100, 333, 500, 999] {
             shapes.push(Shape::Square { duty: d });
@@ -1468,20 +1468,20 @@ pub(crate) mod tests {
         for &shape in &shapes {
             for f_uhz in [1_000_000, 1_000_000_000, 100_000_000_000] {
                 let s = |i| sample(shape, f_uhz, i);
-                let (v2, earlier_last) = capture_v2(s);
-                let v3: std::vec::Vec<_> = (0..POINTS).map(|k| point(s, k)).collect();
+                let (reference, reference_last) = clean_jump_reference(s);
+                let points: std::vec::Vec<_> = (0..POINTS).map(|k| point(s, k)).collect();
                 for a in 0..TABLE_LEN {
                     // same DAC stream; the reference gives the last segment's upper point apart
                     let (i, f) = (a >> 3, (a & 7) as u32);
-                    let o2 = play(
-                        v2[i],
-                        if i == POINTS - 1 { earlier_last } else { v2[i + 1] },
+                    let want = play(
+                        reference[i],
+                        if i == POINTS - 1 { reference_last } else { reference[i + 1] },
                         f,
                         i == POINTS - 1,
                     );
-                    let o3 = play(v3[i], v3[(i + 1) % POINTS], f, false);
+                    let got = play(points[i], points[(i + 1) % POINTS], f, false);
                     if a < TABLE_LEN - 8 {
-                        assert_eq!(o3, o2, "{shape:?} f={f_uhz} a={a}");
+                        assert_eq!(got, want, "{shape:?} f={f_uhz} a={a}");
                     }
                 }
                 for k in 0..POINTS {
@@ -1489,7 +1489,7 @@ pub(crate) mod tests {
                     assert_eq!(p.0, sample(shape, f_uhz, 8 * k), "{shape:?} k={k}");
                     if k > 0 {
                         // point 0 is not compared: its segment is the wrap 1023 -> 0 (tested below)
-                        assert_eq!(p, v2[k], "{shape:?} f={f_uhz} k={k}");
+                        assert_eq!(p, reference[k], "{shape:?} f={f_uhz} k={k}");
                     }
                     jumps += usize::from(p.1 != 0);
                 }
@@ -1499,7 +1499,7 @@ pub(crate) mod tests {
         // square: its 2 edges (one of them the wrap 1023 -> 0 at duty 500) are clean jumps
         let sq = |i| sample(Shape::Square { duty: 500 }, 1_000_000, i);
         assert_eq!((0..POINTS).filter(|&k| point(sq, k).1 != 0).count(), 2);
-        // the wrap 1023 -> 0 of point 0, which the `earlier_last` form does not hold (k = 0 above)
+        // the wrap 1023 -> 0 of point 0, which the reference does not hold (k = 0 above)
         assert_eq!(point(sq, 0), (FULL, 8 | 7));
     }
 }

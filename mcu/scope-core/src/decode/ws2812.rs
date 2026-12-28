@@ -147,6 +147,9 @@ fn is_one(high: u32, low: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::ops::RangeInclusive;
+
     use super::*;
     use crate::decode::level::Range;
     use crate::decode::test_support::pops;
@@ -459,6 +462,166 @@ mod tests {
             wrong_bits.push((sample, wrong));
         }
         assert_eq!(wrong_bits, UNREADABLE.map(|(sample, bits)| (sample, bits.to_vec())));
+    }
+
+    /// The widths of `bits` that read as `read` in some sample phase, though they are allowed only
+    /// as the bit `one`; None: the pulse can lie between two samples.
+    struct Misread {
+        one: bool,
+        read: Option<bool>,
+        highs: RangeInclusive<u32>,
+        lows: RangeInclusive<u32>,
+    }
+
+    /// What one rate reads wrong, all widths in ns.
+    struct RateLimits {
+        sample: u32,
+        misread: &'static [Misread],
+        /// Before a pause: the longest high that reads 1 in no phase, and the shortest that reads
+        /// 0 in no phase.
+        pause: (u32, u32),
+    }
+
+    const fn misread(
+        one: bool,
+        read: Option<bool>,
+        highs: RangeInclusive<u32>,
+        lows: RangeInclusive<u32>,
+    ) -> Misread {
+        Misread { one, read, highs, lows }
+    }
+
+    /// The widths in steps of 10 ns that can read wrong; the list of the decode README is this
+    /// table. 100 MS/s is in it because only its samples show a change of `ONE_NS` by 10 ns up.
+    const RATE_LIMITS: [RateLimits; 6] = [
+        RateLimits {
+            sample: 200,
+            misread: &[
+                misread(false, None, 150..=190, 750..=1050),
+                misread(false, Some(true), 410..=550, 700..=790),
+                misread(true, Some(false), 450..=590, 450..=750),
+                misread(true, Some(false), 600..=750, 610..=750),
+            ],
+            pause: (400, 600),
+        },
+        RateLimits {
+            sample: 100,
+            misread: &[
+                misread(false, Some(true), 410..=550, 700..=790),
+                misread(false, Some(true), 510..=550, 760..=890),
+                misread(true, Some(false), 450..=490, 610..=690),
+                misread(true, Some(false), 560..=590, 710..=750),
+            ],
+            pause: (500, 600),
+        },
+        RateLimits {
+            sample: 80,
+            misread: &[
+                misread(false, Some(true), 410..=440, 700..=710),
+                misread(false, Some(true), 490..=550, 760..=870),
+                misread(true, Some(false), 450..=470, 570..=690),
+                misread(true, Some(false), 480..=550, 650..=690),
+            ],
+            pause: (480, 560),
+        },
+        RateLimits {
+            sample: 40,
+            misread: &[
+                misread(false, Some(true), 410..=440, 700..=710),
+                misread(false, Some(true), 530..=550, 760..=790),
+                misread(true, Some(false), 450..=510, 690..=690),
+            ],
+            pause: (520, 560),
+        },
+        RateLimits {
+            sample: 20,
+            misread: &[
+                misread(false, Some(true), 550..=550, 760..=770),
+                misread(true, Some(false), 450..=510, 690..=690),
+            ],
+            pause: (540, 560),
+        },
+        RateLimits { sample: 10, misread: &[], pause: (540, 550) },
+    ];
+
+    /// Every high and low in steps of 10 ns over the +-150 ns of the nominal bits, and every high
+    /// before a pause, at every sample phase: what reads wrong is `RATE_LIMITS`, no width more and
+    /// none less. Widths allowed as a 0 and as a 1 are not judged. Up to 25 MS/s a misread bit
+    /// gives the samples of an allowed bit of the other value, so no rule reads both.
+    #[test]
+    fn the_widths_that_read_wrong_are_the_table_of_rate_limits() {
+        for RateLimits { sample, misread, pause } in RATE_LIMITS {
+            // the samples of a bit are all the decoder sees of its widths and its phase; widths and
+            // sample times are multiples of 10 ns, so are the phases that differ
+            let mut seen = BTreeMap::new();
+            let mut read = |high: u32, low: u32| -> Vec<((u32, u32), Option<bool>)> {
+                (0..sample)
+                    .step_by(10)
+                    .map(|phase| {
+                        let at = [phase, phase + high, phase + high + low];
+                        let at = at.map(|t| t.div_ceil(sample));
+                        let samples = (at[1] - at[0], at[2] - at[1]);
+                        let got = *seen.entry(samples).or_insert_with(|| {
+                            let (fed, got) = read_first(sample, phase, high, low);
+                            assert_eq!(fed, samples);
+                            got
+                        });
+                        (samples, got)
+                    })
+                    .collect()
+            };
+            let widths = |one| {
+                (150..=950)
+                    .step_by(10)
+                    .flat_map(|high| (300..=1050).step_by(10).map(move |low| (high, low)))
+                    .filter(move |&(high, low)| is_allowed(one, high, low))
+            };
+            let mut wrong = BTreeSet::new();
+            let mut wrong_samples = BTreeSet::new();
+            let mut allowed_samples = BTreeSet::new();
+            for one in [false, true] {
+                for (high, low) in widths(one) {
+                    let judged = !is_allowed(!one, high, low);
+                    for (samples, got) in read(high, low) {
+                        allowed_samples.insert((one, samples));
+                        if judged && got != Some(one) {
+                            wrong.insert((one, got, high, low));
+                            wrong_samples.insert((one, samples));
+                        }
+                    }
+                }
+            }
+            let listed: BTreeSet<_> = misread
+                .iter()
+                .flat_map(|m| {
+                    widths(m.one)
+                        .filter(|(high, low)| m.highs.contains(high) && m.lows.contains(low))
+                        .filter(|&(high, low)| !is_allowed(!m.one, high, low))
+                        .map(|(high, low)| (m.one, m.read, high, low))
+                })
+                .collect();
+            let differ: Vec<_> = wrong.symmetric_difference(&listed).collect();
+            assert!(
+                differ.is_empty(),
+                "{sample} ns/sample: {} widths differ from the table, the first is {:?}",
+                differ.len(),
+                differ[0]
+            );
+            if sample >= 40 {
+                for (one, samples) in wrong_samples {
+                    let twin = samples.0 == 0 || allowed_samples.contains(&(!one, samples));
+                    assert!(twin, "{sample} ns/sample: only a {one} gives {samples:?}");
+                }
+            }
+            let mut reads = |one: bool| -> Vec<u32> {
+                let always = |high: &u32| read(*high, 10_000).iter().all(|r| r.1 != Some(!one));
+                (150..=950).step_by(10).filter(always).collect()
+            };
+            let (zeros, ones) = (reads(false), reads(true));
+            let steps = |range: RangeInclusive<u32>| range.step_by(10).collect::<Vec<_>>();
+            let want = (steps(150..=pause.0), steps(pause.1..=950));
+            assert_eq!((zeros, ones), want, "{sample} ns/sample, before a pause");
+        }
     }
 
     /// A short 1 of an SK6812 with a low longer than its nominal one: 3/4 of that low is more than
