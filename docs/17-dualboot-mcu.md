@@ -115,7 +115,7 @@ What a power cut leaves ("What a failure leaves" has the other failures):
 | Cut during | Left behind | Next step |
 |---|---|---|
 | APP | no app record, so no valid app: our bootloader opens its port, dark screen | start the loader there, CHECK and WRITE again; equal units are skipped |
-| FPGA slot A | no image header: slot A holds no image | start the loader from the app or the bootloader's port, write again; window W2 |
+| FPGA slot A | an image whose first frame fails its CRC, so the FPGA goes on to slot B by the jump record (docs/18); in window W2 no preamble | start the loader from the app or the bootloader's port, write again |
 | BOOT and COMMIT | the old bootloader, a page 0 that starts the app directly, or the new bootloader | start the loader again, BOOT and COMMIT again; window W1 |
 | way back, app | our bootloader, no valid app: its port | start the loader there, send all three streams again |
 | way back, bootloader | our bootloader with its port, the original app by the start code, or the original bootloader | start the loader again, send all three streams again; window W1 |
@@ -125,7 +125,7 @@ Windows in which a cut can need a repair tool:
 | Window | Address range | When | Cut leaves | Repair |
 |---|---|---|---|---|
 | W1 page 0, interim and final | 0x08000000-0x080007FF | from the erase of page 0 until its reset vector is written; twice per bootloader write, about 0.1 s each | no reset vector | SWD |
-| W2 FPGA slot A | SPI1 0x000000-0x0BFFFF | from the first erase until the header is written | no FPGA image in slot A | the loader again. Open: an FPGA that keeps retrying may drive the SPI1 bus, and the loader then refuses the write (`ramloader/src/bus_quiet.rs`); whether slot B loads by the jump record (docs/18). Else flash clip or FPGA JTAG |
+| W2 FPGA slot A | SPI1 0x000000-0x0BFFFF | from the erase of block 0 until its page 0 (preamble and header) is programmed, directly after it | no preamble in slot A | the loader again. Open: an FPGA that keeps retrying may drive the SPI1 bus, and the loader then refuses the write (`ramloader/src/bus_quiet.rs`); whether slot B loads by the jump record (docs/18). Else flash clip or FPGA JTAG |
 
 ## RAM loader
 
@@ -215,7 +215,9 @@ Rules that hold before any erase (`ramloader/README.md`, "Write engine"): a WRIT
 arrived and its CRC-32 matched), the proof of a backup (the host sends the CRC-32 it read over the whole internal flash and the
 loader computes the same CRC itself), a battery reading of 3500 mV or more (the 3.4 V flash rule through the board's reading),
 answering chip and flash ids and a quiet SPI1 bus. A unit that already equals the new data is skipped. The old validity mark
-(APP record page, FPGA block 0) is erased first and written last, after a read-back CRC-32 of the whole range; an area whose
+(APP record page, FPGA block 0) is erased first and the new one written last, after a read-back CRC-32 of the whole range. The
+mark of an FPGA slot is its bytes 0x180..0x1FF, inside the first configuration frame: page 0 is programmed directly after the
+erase, so a cut write leaves a preamble and a first frame with a wrong CRC, which sends the FPGA to slot B. An area whose
 mark is not written yet is in the `unfinished` set of HELLO and STATUS. An FPGA unit of 64 KB does not fit the loader's RAM:
 for it the promise rests on the CHECK pass, the mark written last and the failsafe slot, not on holding the unit before its
 erase (`ramloader/README.md`, "RAM and the confirm-before-erase promise").
@@ -231,14 +233,14 @@ and page 0 is written last. An equal image writes no page.
 The loader writes only after a CHECK and a proof; each failure below is read from the code; no write has run on a scope yet, and
 none of the failures has been provoked on one.
 The `unfinished` set lives in the loader's RAM: it is gone when the loader restarts, and the bytes in the flash then say what
-is left (the app record, the FPGA header).
+is left (the app record, the bytes 0x180..0x1FF of slot A: erased = not whole).
 
 | Failure | During CHECK or backup | During APP | During FPGA_A | During DRIVE | During BOOT |
 |---|---|---|---|---|---|
 | bad or missing data | a wrong CRC-32 is `CrcMismatch`, a lost frame is sent again by the host (same sequence number, answered once); nothing is written | a piece of other data than the CHECK saw is caught before its unit is erased; a piece out of order is refused and changes nothing | same | same | the image is only in RAM: a wrong CRC-32 is `CrcMismatch`, a file that is not our bootloader `NotReady`; nothing is written |
 | USB link lost, host gone | nothing to lose; the loader waits, a backup folder has no manifest until its last file | the loader waits; 30 minutes without a valid request switch the unit off; after a reconnect HELLO names the unfinished area, the host sends the proof and CHECK again and WRITE skips the units already equal | same | same, units already written are skipped | before COMMIT nothing is written; after its reply the loader writes without the host, and HELLO names BOOT as unfinished only if a page failed; while BOOT is unfinished the 30 minutes do not switch the unit off |
-| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader opens its serial port; start the loader there, CHECK and WRITE again | slot A has no valid image (block 0 header erased first); window W2 of "Install and way back"; holding the Save key at power-on makes the FPGA load slot B (section "Save held at power-on", not tested behind our bootloader) | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | the old bootloader, a page 0 that starts the app, or the new bootloader; two spans of page 0 have no start, window W1 (below) |
-| flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same, no header | same | 5 tries per page; then BOOT is unfinished, the image stays in RAM and the same COMMIT can be sent again |
+| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader opens its serial port; start the loader there, CHECK and WRITE again | slot A has no valid image (its first frame fails its CRC), or no preamble in window W2 of "Install and way back"; holding the Save key at power-on makes the FPGA load slot B (section "Save held at power-on", not tested behind our bootloader) | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | the old bootloader, a page 0 that starts the app, or the new bootloader; two spans of page 0 have no start, window W1 (below) |
+| flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same; the bytes 0x180..0x1FF are programmed only after all others | same | 5 tries per page; then BOOT is unfinished, the image stays in RAM and the same COMMIT can be sent again |
 | watchdog | the loader kicks it in every wait | a hang resets the unit within about 19 s: the same as a power cut | same | same | same |
 
 The two page-0 spans, named: the first is the erase of page 0 of the bootloader until the interim vector words (stack pointer and

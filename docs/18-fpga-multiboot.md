@@ -28,7 +28,7 @@ Unit results are marked where they exist.
 | Original image running, our image at offset 0? | Only a power-on loads it; the loader ends such an install with OFF, and the user presses the power key | C (unit: after an install that ended with a restart the original image still ran) |
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
-| How the image gets into SPI1 | the RAM loader (`ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program, read-back CRC, image header last; the app has no code that writes SPI1 | C |
+| How the image gets into SPI1 | the RAM loader (`ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program (page 0 with the preamble directly after the erase of block 0), read-back CRC, then the bytes 0x180..0x1FF of the first frame last; the app has no code that writes SPI1 | C |
 | Trigger | the image's register 0xBE: MCU writes the key of the slot (**0xD007** = 0xB007 at the FPGA pads, slot A) twice, then 0 -> `rebootn` low for the wait between the second key and the 0 | C (unit) |
 | MCU prerequisites | float PB12-15 before triggering; wait for reg 0x49 to leave 1 and return; re-handshake after the reload | C |
 
