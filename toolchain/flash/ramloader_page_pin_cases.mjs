@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import RL from "./rl_page_state.js";
 import {unhex, blob, bootBlob} from "./ramloader_page_rig.mjs";
 import {PAGE_PIN, plain, raises, DATE, sessionOn, provenSession, fresh, test, same, fileOf, ok, asked, kindsSent, unit, MemDir, newUnit,
-  ORACLE, choosePart} from "./ramloader_page_harness.mjs";
+  ORACLE, releaseFile} from "./ramloader_page_harness.mjs";
 
 // ---- the pin of the loader image (the tool: ramloader_pin_test.py)
 const pinWith = (fields) => JSON.stringify({...JSON.parse(ORACLE.image.pin), ...fields});
@@ -84,18 +84,18 @@ test("pin: a loader that does not name its image is read, not written", async ()
   assert.equal((await rig.run(session.status())).phase, 0);
 });
 
-test("pin: a page without a pin connects and backs up, and stops a write and the bootloader with one sentence", async () => {
+test("pin: a page without a pin connects and backs up, and stops a write and the release file with one sentence", async () => {
   const rig = await newUnit();
   const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download() {}, date: DATE, pin: null});
   ok(await rig.run(c.connect()));
   ok(await rig.run(c.backupFolder(new MemDir())));
   await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 82)));
-  for (const withBoot of [false, true]) {
-    if (withBoot) { ok(await choosePart(c, "boot", bootBlob(5000, 83))); ok(c.setBootConfirmed(true)); }
-    const result = await rig.run(c.install());
+  for (const step of [() => rig.run(c.install()), () => c.chooseRelease(releaseFile())]) {
+    const result = await step();
     same([result.ok, !!result.blocked], [false, false]);
     assert.ok(plain(c.state.error.text).includes("No loader image is pinned"), c.state.error.text);
   }
+  same([c.state.release, Object.keys(c.state.files)], [null, ["drive"]]);
   assert.ok(!kindsSent(rig).some((name) => ["CHECK", ...RL.WRITE_KINDS].includes(name)));
 });
 

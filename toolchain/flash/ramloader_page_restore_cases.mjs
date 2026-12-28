@@ -8,9 +8,9 @@ import {join} from "node:path";
 import RL from "./rl_page_state.js";
 import RLRestore from "./rl_restore.js";
 import RLStart from "./rl_start.js";
-import {bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
-import {PAGE_PIN, unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, sha256, ok, blockedWith, test, same, kindsSent, UPP_GOOD,
-  bootPage, choosePart, releaseFile, LOADER, RELEASE_PIN} from "./ramloader_page_harness.mjs";
+import {blob} from "./ramloader_page_rig.mjs";
+import {unit, newUnit, originalUnit, MemDir, controllerOn, fileOf, ok, blockedWith, test, same, kindsSent,
+  bootPage, chooseToInstall, releaseFile, RELEASE_PIN} from "./ramloader_page_harness.mjs";
 
 const {STARTERS} = RLStart;
 const CHIPS = ["internal.bin", "option.bin", "drive.bin", "fpga.bin"];
@@ -23,8 +23,8 @@ const LINK_LOST = "The link to the scope is lost: check the cable and connect ag
 const LOADER_AGAIN = "Check the cable, press Connect and start the loader again.";
 const NOT_READ = "The state of the scope was not read: do not switch it off, start the loader again.";
 const NEXT = {
-  app: "The scope runs the Re:OWON firmware. Choose the loader file, then press Start the loader.",
-  rescue: "The scope is in rescue mode. Choose the loader file, then press Start the loader.",
+  app: "The scope runs the Re:OWON firmware. Choose the release file REOWON.UPP, then press Start the loader.",
+  rescue: "The scope is in rescue mode. Choose the release file REOWON.UPP, then press Start the loader.",
   started: "The loader runs. Press Connect once more and choose the scope again: it is a new port now.",
   backup: `Take a new backup into another folder, then press ${BUTTON}: the rest is written.`,
   confirm: `Confirm the risk of writing the bootloader, then press ${BUTTON}.`,
@@ -49,7 +49,7 @@ function equalsStart(start) {
   for (const name of CHIPS) assert.ok(now[name].equals(start[name]), `${name} differs from the start`);
 }
 
-// The page on `rig`, with the pin of the loader file LOADER. `seen`: every banner and leave warning it showed; `atProgress(progress)`
+// The page on `rig`, with the pin of the loader of releaseFile(). `seen`: every banner and leave warning it showed; `atProgress(progress)`
 // runs at each change while it is set.
 function pageOn(rig, core) {
   const seen = {banners: new Set(), warnings: new Set()};
@@ -63,7 +63,7 @@ function pageOn(rig, core) {
 }
 const banner = (c) => c.core.nextStep(c.state).text;
 
-// The scope was switched off and on and runs `starter`: Connect, the loader file, Start the loader; with `known` false the browser does
+// The scope was switched off and on and runs `starter`: Connect, the release file, Start the loader; with `known` false the browser does
 // not list the loader's port, so a second Connect follows. The banners on the way.
 async function loaderAgain(rig, c, starter, known = true) {
   await unit.call({op: "restart"});
@@ -83,9 +83,7 @@ async function firstInstall(core) {
   ok(await rig.run(c.connect()));
   assert.equal(c.state.message, ORIGINAL_FIRMWARE);
   ok(await rig.run(c.backupFolder(original)));
-  ok(await c.chooseRelease(fileOf("REOWON.UPP", UPP_GOOD())));
-  ok(await choosePart(c, "boot", bootBlob(9000, 92)));
-  ok(c.setBootConfirmed(true));
+  await chooseToInstall(c);
   ok(await rig.run(c.install()));
   assert.equal(c.state.link, "none");
   return {rig, c, start, original, installed: chips()};
@@ -249,7 +247,7 @@ CASES[RELOADED] = async (core) => {
   const c = pageOn(rig, core);
   ok(await rig.run(c.connect()));
   const unfinished = "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start " +
-    `again; leave it on USB power, take a new backup into another folder, then press Install with REOWON.UPP and the bootloader file chosen, or ${BUTTON}.`;
+    `again; leave it on USB power, take a new backup into another folder, then press Install with REOWON.UPP chosen, or ${BUTTON}.`;
   same([c.state.message, c.core.leaveWarning(c.state), c.state.restore.begun], [unfinished, unfinished, false]);
   assert.match(banner(c), /do not switch the scope off.* Take a new backup into another folder\.$/);
   ok(await rig.run(c.backupFolder(folder("after-the-reload"))));
@@ -347,7 +345,7 @@ const GATES = {
   },
   "restore gate: a file of step 3 is chosen": async () => {
     const {rig, c} = await readyPage();
-    ok(await choosePart(c, "fpga_a", fpgaBlob(20000, 93)));
+    ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 93))));
     await refusedBy(rig, c, "Remove the files chosen in step 3 first: this step writes only the backup.");
   },
   [NO_BACKUP]: async (core) => {

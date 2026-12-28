@@ -50,7 +50,7 @@ test("allowed actions: no write before a proven backup, in every state of the ba
   assert.equal(RL.allowedActions(ready({files, link: "lost", backup: "none"})).install, false);
   assert.ok(RL.blockedBy(ready({files, link: "lost"}), "install").includes("link to the scope is lost"));
   assert.ok(RL.blockedBy(ready({link: "none"}), "install").includes("not connected"));
-  assert.equal(RL.blockedBy(ready(), "install"), "Choose the files to install first.");
+  assert.equal(RL.blockedBy(ready(), "install"), "No release file is chosen: choose REOWON.UPP in step 1.");
 });
 
 test("allowed actions: no bootloader write without its confirmation; slot B only with its switch", () => {
@@ -142,7 +142,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({...on, backup: "proven", files: {boot: FILE}, fileProblem: "Bad file."}).id, "fixFiles");
   assert.equal(next({...on, backup: "stale", unwritten: "app", files: {app: FILE}}).text, REST_LEFT);
   same(next({...on, backup: "proven", unwritten: "app", files: {drive: FILE}}),
-    {id: "chooseFiles", text: "The scope has no complete firmware: choose the update file REOWON.UPP or the file of the app."});
+    {id: "chooseFiles", text: "The scope has no complete firmware: choose the release file REOWON.UPP in step 1."});
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
@@ -189,7 +189,7 @@ test("single files: the files of the closed Single files are named in one line, 
   const file = (name) => ({name, length: 100});
   const line = (files, upp = null) => RL.singleFilesLine(ready({files, upp}));
   for (const s of [line({}), line({boot: file("boot.bin")}), line({app: file("R.UPP"), fpga_a: file("R.UPP")}, {name: "R.UPP", areas: ["app", "fpga_a"]})]) assert.equal(s, null);
-  assert.equal(plain(line({fpga_a: file("fpga.bin"), app: file("fw.bin"), boot: file("boot.bin")})), "Install writes these single files: the app (fw.bin), FPGA slot A (fpga.bin).");
+  assert.equal(plain(line({fpga_b: file("b.bin"), drive: file("drive.bin"), app: file("R.UPP")})), "Install writes these single files: the drive (drive.bin), FPGA slot B (b.bin).");
   assert.equal(line({app: file("R.UPP"), drive: file("drive.bin")}, {name: "R.UPP", areas: ["app"]}), "Install writes these single files: the drive (drive.bin).");
   // the page draws it right behind the details, where its style hides it while they are open
   assert.match(html, /areaRow\("fpga_b", .*\[slotBSwitch\]\)\)\),\n +el\("p", \{class: "small when-closed", "data-id": "singleFiles"\}\),/);
@@ -201,7 +201,7 @@ test("single files: the files of the closed Single files are named in one line, 
 test("sentences: the title, the lead and the card Install", () => {
   for (const sentence of ["<title>Re:OWON installer</title>", "<h1>Re:OWON installer</h1>",
     "Install or update the Re:OWON firmware on the scope, over the USB cable. This page runs on your computer and sends nothing anywhere.",
-    "Choose the update file (REOWON.UPP). For the first install choose the bootloader file too. Everything is written in one go and read back.",
+    "Install writes the bootloader, the app and FPGA slot A of the release file in one go and reads them back. A bootloader that the scope has already is not written again.",
     "The bootloader starts everything else. If the cable or the battery fails while it is written, the scope may not start again.",
     "I understand that the scope may not start again if this step is interrupted."]) assert.equal(html.split(sentence).length, 2, sentence);
 });
