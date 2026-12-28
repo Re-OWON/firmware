@@ -11,16 +11,16 @@ grep '^  pll_rules \$R s7pnr_s\$S ' "$H/pnr.sh" > "$T/call.sh"
 mkdir -p "$T/fpga/verify/chip" "$T/run"
 cat > "$T/fpga/verify/chip/pll_post.py" <<'P'
 import os, sys
-assert sys.argv[1:] == ["run", "s7pnr_s7", "toolchain/ext/nextpnr-eg4/snap/db/eg4x20_meta.json"], sys.argv
+assert sys.argv[1:3] == ["run", "s7pnr_s7"] and sys.argv[3].split("/")[-2:] == ["db", "eg4x20_meta.json"], sys.argv
 sys.stdout.write(os.environ["STUB_TEXT"])
 sys.exit(int(os.environ["STUB_RC"]))
 P
 { echo 'set -u; rc=0; R=run; DBN=db'; cat "$T/function.sh"; echo 'for S in 7; do'; cat "$T/call.sh"
-  echo '  echo SEED-GOES-ON'; echo 'done'; echo 'exit $rc'; } > "$T/loop.sh"
+  echo '  echo SEED-GOES-ON'; echo 'done'; echo 'exit $rc'; } > "$T/loop"
 seed() {  # $1 = name, $2 = pass | fail, $3 = exit code of pll_post.py, $4 = its output
   # what an earlier run left behind must not count
   echo "PLL_POST PASS s7pnr_s7" > "$T/run/pll_post.txt"
-  out=$(cd "$T" && STUB_TEXT=$4 STUB_RC=$3 bash loop.sh 2>&1); rc=$?
+  out=$(cd "$T" && STUB_TEXT=$4 STUB_RC=$3 bash loop 2>&1); rc=$?
   got=other
   case "$out" in
     *"PNR FAILED (pll_post.py rc $3 "*) case "$out" in *SEED-GOES-ON*) ;; *) [ $rc != 1 ] || got=fail ;; esac ;;

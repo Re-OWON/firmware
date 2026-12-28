@@ -2,7 +2,7 @@
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd = hds307s/; run by
 chip/pnr.sh and the packaging). Usage: pll_post.py RUN_DIR NAME META (META = eg4x20_meta.json of the run's chip database).
 Reads RUN_DIR (chip/pll_run.py, plus hds.v, dec.sdf, fpga.bin); writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt,
-sta_domains.json, sta_loads.json, gclk_through.txt, hds_thru.v there. The rules (RULES) need no reference design and decide;
+sta_domains.json, sta_loads.json, gclk_through.txt, hds_thru.v there. The rules (list RULES) need no reference design and decide;
 chip/pll_ref_cmp.py then compares with the reference designs that are there and fails on a difference.
 Last line "PLL_POST PASS <name>" with exit code 0: every rule ran and nothing failed. Else "PLL_POST FAILED ...", exit code 1; 2 = usage.
 "TD" / "TD-seen" in a line = the vendor tool (Tang Dynasty) builds that configuration; it was found in its output."""
