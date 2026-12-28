@@ -59,7 +59,6 @@ PASS_EVENT = {
         'measure tick (100 ms)',
     r'^scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
-    r'^<app::sleeptest::Tick as ': 'a new line of the sleep test',
     r'^<app::command::App>::bode_tick_cold::':
         'measure tick (100 ms) of a Bode sweep or of a plot to release',
     # USB transfers
