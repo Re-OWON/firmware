@@ -35,8 +35,7 @@ pub(crate) fn pass_power(
             crate::pass::files::log_end(w.acq, w.ui, source, note, time.uptime.ms32());
         }
         store.port_a.release_power_hold();
-        // the unit runs on while the key is held: no file step until the power is gone
-        // (pass_files)
+        // the unit runs on while the key is held: no file step until the power is gone (pass_files)
         w.files.power_off_ms = Some(time.uptime.ms32());
     }
     // the clock is read again: a power-off flush kicked the watchdog, and each kick extended the
@@ -117,9 +116,9 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
 mod tests {
     use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 
-    /// A low-battery power-off that does not cut the power (USB supply) runs once: the
-    /// following passes do not flush again (which would drop a running drive transfer) and the
-    /// file steps resume after `POWER_OFF_MS`.
+    /// A low-battery power-off that does not cut the power (USB supply) runs once: the following
+    /// passes do not flush again (which would drop a running drive transfer) and the file steps
+    /// resume after `POWER_OFF_MS`.
     #[test]
     fn a_low_battery_power_off_runs_once() {
         let mut h = Harness::boot(drive_with(&[]));

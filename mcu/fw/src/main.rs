@@ -3,9 +3,9 @@
 //! drives the FPGA over the EXMC bus (`fpga_bus.rs`; register sequences: crate fpgamap), the LCD
 //! overlay (crate ui), the keys, the battery ADC, the multimeter chip (`dmm_link.rs`) and a USB
 //! composite device: mass storage on the SPI0 flash, the CDC console (crate console) and USBTMC
-//! with the SCPI engine (`tmc.rs`, `instrument.rs`). `boot` builds the state, then `main_pass`
-//! runs a fixed schedule of bounded pass functions once per loop and kicks the watchdog.
-//! Build, update path, state ownership and the schedule: `mcu/fw/README.md`.
+//! with the SCPI engine (`tmc.rs`, `instrument.rs`). `boot` builds the state, then `main_pass` runs
+//! a fixed schedule of bounded pass functions once per loop and kicks the watchdog. Build, update
+//! path, state ownership and the schedule: `mcu/fw/README.md`.
 // FWHOST in a comment of this crate marks code that exists for the host test harness only: `cargo
 // test` builds the crate for the host and `host_harness.rs` runs `boot` and `main_pass`.
 #![cfg_attr(not(test), no_std)]
@@ -267,8 +267,8 @@ impl State<'_> {
 /// binds usb_serial_simple to it).
 const USB_VID_PID: UsbVidPid = UsbVidPid(0x5345, 0x1235);
 
-/// Liveness counter for the SWD host scripts: +1 per main-loop pass. The host reads it over the
-/// AP without halting; unchanged over 2 s (or S_LOCKUP) = stalled -> the host halts the core (FWDGT
+/// Liveness counter for the SWD host scripts: +1 per main-loop pass. The host reads it over the AP
+/// without halting; unchanged over 2 s (or S_LOCKUP) = stalled -> the host halts the core (FWDGT
 /// held, PA1 kept).
 #[unsafe(no_mangle)]
 // static: debugger-read: liveness counter read over SWD
@@ -355,9 +355,9 @@ fn main() -> ! {
     let mut s = boot(&mut hw, slots, bufs, &mut pending);
     // Attach only now: the host's first descriptor read must find the main loop polling; attached
     // before the boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the
-    // host gave up. USB events from here on are captured in the USBD interrupt, the
-    // poll below reads them. The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before
-    // the host can write (`table_guard_session`).
+    // host gave up. USB events from here on are captured in the USBD interrupt, the poll below
+    // reads them. The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host
+    // can write (`table_guard_session`).
     drive::table_guard_session(
         true,
         s.hw.flash.as_ref().ok(),
@@ -418,8 +418,7 @@ pub(crate) fn boot<'a>(
         acquire::generator::master_settings_crc(),
     );
     kick();
-    // the reference waveform file SYSTEM/NREF.BIN: same rules, same call site, same lent
-    // block
+    // the reference waveform file SYSTEM/NREF.BIN: same rules, same call site, same lent block
     files
         .ref_io
         .open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block);
@@ -445,7 +444,7 @@ pub(crate) fn boot<'a>(
         clock,
     );
     let power = init_power(&mut slots.power);
-    // BUNDLE power-on configured the one image at SPI1 offset 0; no switch here (bounded wait for
+    // Power-on configured the one bundled image at SPI1 offset 0; no switch here (bounded wait for
     // 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
@@ -466,17 +465,15 @@ pub(crate) fn boot<'a>(
 }
 
 /// One main-loop pass: the schedule below (the order must stay). Each pass takes `Work` or the
-/// owners it
-/// uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs (state.rs
-/// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this
-/// function with every pass.
+/// owners it uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs
+/// (state.rs `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`)
+/// runs this function with every pass.
 pub(crate) fn main_pass(s: &mut State) {
     let (hw, mut work, power, diag, console) = s.split();
     let w = &mut work;
     // First: pass heartbeat, watchdog kick, DWT time (`t`, handed to the later passes by value),
-    // LOOP? statistics of the pass
-    // that ended, power key / low battery / auto power-off (settings saved, power hold dropped),
-    // battery poll.
+    // LOOP? statistics of the pass that ended, power key / low battery / auto power-off (settings
+    // saved, power hold dropped), battery poll.
     let t = pass_power(hw, w, power, diag);
     // A RAM-loader take owns the take-run memory until the reset: none of the passes below runs.
     if w.acq.ram_loader.active() {
@@ -496,8 +493,7 @@ pub(crate) fn main_pass(s: &mut State) {
     // The FPGA events register once per pass (`pass/measure.rs`).
     pass_events(&mut hw.fpga, w.acq.acquire.readout(), w.ui, diag);
     // Trigger Center wait, Self-cal and autoset passes, storing a scanned capture phase, a pending
-    // reboot
-    // (`Pending::reboot_at`, set by console REBOOT in an earlier pass).
+    // reboot (`Pending::reboot_at`, set by console REBOOT in an earlier pass).
     pass_tasks(hw, w, t);
     // `device.poll`, the CDC bytes of the pass.
     pass_usb_poll(w.usb);
@@ -508,9 +504,8 @@ pub(crate) fn main_pass(s: &mut State) {
     // message; a CHn? query's screen read-out start (a host read-out aborts the take run).
     pass_usb_service(hw, w.acq, w.ui, w.usb, w.files, t.ms);
     // The take run steps within the pass budget (`fpgamap::take_run`, glue take_run.rs), the span
-    // upload, the run count and next
-    // start; none while a page change's redraw runs (`Sweep::page_sweep`) unless a screenshot holds
-    // the sweep (pass_draw).
+    // upload, the run count and next start; none while a page change's redraw runs
+    // (`Sweep::page_sweep`) unless a screenshot holds the sweep (pass_draw).
     let page_sweep = w.ui.sweep.page_sweep() && !w.files.exports.shot.active();
     pass_take_run(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.

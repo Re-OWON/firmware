@@ -2,10 +2,10 @@
 use crate::adc;
 
 /// The battery reading of every battery rule (2 s poll + low-battery power-off, Save -> File,
-/// RAMLOADGO): the ADC with the console `BAT FORCE` value applied, so each refusal can be
-/// tested on the unit. `BAT?` reads the ADC itself (raw diagnosis, force not applied). Passed by
-/// value, not as a closure: two `&dyn Fn` captures at the `menu_key` calls cost ~560 B of the main
-/// loop (fast-flash region).
+/// RAMLOADGO): the ADC with the console `BAT FORCE` value applied, so each refusal can be tested on
+/// the unit. `BAT?` reads the ADC itself (raw diagnosis, force not applied). Passed by value, not
+/// as a closure: a closure would add code to the main loop, which sits in the small fast-flash
+/// region.
 #[derive(Clone, Copy)]
 pub(crate) struct BatterySource<'a> {
     pub(crate) adc: &'a Result<adc::BatteryAdc, adc::AdcError>,
@@ -17,7 +17,6 @@ pub(crate) struct BatterySource<'a> {
 
 impl BatterySource<'_> {
     /// (mV, external power); None = no ADC reading and no force.
-    // Use: 2 s poll, key and console paths.
     #[inline(never)]
     pub(crate) fn reading(self) -> Option<(u32, bool)> {
         match self.adc.as_ref().map(|adc| adc.read(self.gpiob)) {

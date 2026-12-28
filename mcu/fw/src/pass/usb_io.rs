@@ -155,8 +155,8 @@ mod tests {
     use crate::console_cmd::host_harness::{Harness, drive_with};
     use scope_core::readout::Holder;
 
-    /// The screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the
-    /// resume path of `usb_resume_read`) starts while a take run holds the read-out.
+    /// The screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the resume path
+    /// of `usb_resume_read`) starts while a take run holds the read-out.
     #[test]
     fn screen_start_preempts_a_running_take_run() {
         let mut h = Harness::boot(drive_with(&[]));

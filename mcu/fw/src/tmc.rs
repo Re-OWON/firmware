@@ -2,10 +2,9 @@
 //! protocol state machine (`mcu/usbtmc`) and the SCPI engine (`instrument.rs`). Interface FE/03/01,
 //! Bulk-OUT + Bulk-IN 64 B, Interrupt-IN 2 B (READ_STATUS_BYTE answers). Linux binds it with the
 //! usbtmc driver (/dev/usbtmcN), VISA as USB0::...::INSTR. Per pass: `device.poll(..)`, then
-//! `service(scpi, instrument)`: Bulk-OUT is read only while the state machine can take a packet
-//! (else the endpoint NAKs), a complete message executes at once, then the Bulk-IN packet is
-//! queued and a READ_STATUS_BYTE of this pass is answered on Interrupt-IN with the status after
-//! that message.
+//! `service(scpi, run)`: Bulk-OUT is read only while the state machine can take a packet (else the
+//! endpoint NAKs), a complete message executes at once, then the Bulk-IN packet is queued and a
+//! READ_STATUS_BYTE of this pass is answered on Interrupt-IN with the status after that message.
 
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
@@ -126,7 +125,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if self.state.take_unterminated() {
             scpi.push_error(scpi::Error::QUERY_UNTERMINATED);
         }
-        // a READ_STATUS_BYTE of this pass's poll gets the status after this pass's message (A) and
+        // a READ_STATUS_BYTE of this pass's poll gets the status after this pass's message and
         // leaves in the same pass
         self.state.answer_status_byte(|message_available| scpi.status_byte(message_available));
         if let Some(notification) = self.state.interrupt_packet() {
@@ -235,7 +234,7 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
         let Some(target) = self.target(&req) else { return };
         let mut buf = [0u8; CONTROL_REPLY_MAX];
         // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag:
-        // usb-device handles this SETUP before the IN-complete of the same poll, B)
+        // usb-device handles this SETUP before the IN-complete of the same poll)
         let in_fifo_loaded = crate::usb::USBD.in_packet_waiting(self.bulk_in.address());
         let _ =
             match self.state.control_in(req.request, req.value, target, in_fifo_loaded, &mut buf) {

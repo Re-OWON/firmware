@@ -1,6 +1,5 @@
-//! Console domain handler: paged take-run / FFT dumps
-//! (cold: mcu/README.md, flash placement). The reply text is `console::reply::pages` (plain values
-//! in, text pinned by the host tests there).
+//! Console domain handler: paged take-run / FFT dumps (cold: mcu/README.md, flash placement). The
+//! reply text is `console::reply::pages` (plain values in, text pinned by the host tests there).
 use crate::pass::state::AcqState;
 use crate::take_run;
 use console::reply::pages as reply;
@@ -128,8 +127,8 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&take_run::LatestFft>) {
     }));
 }
 
-/// One page of `FFT_PAGE_COLS` display columns of the shown run's FFT; `-` = no finished FFT run
-/// of the shown record.
+/// One page of `FFT_PAGE_COLS` display columns of the shown run's FFT; `-` = no finished FFT run of
+/// the shown record.
 #[inline(never)]
 fn fft_page_reply(out: &mut Line, cols: Option<&[i16]>, page: u8) {
     match cols {

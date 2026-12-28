@@ -26,8 +26,8 @@ const BAUD_REG: u32 = (APB1_HZ + dmm::BAUD / 2) / dmm::BAUD;
 const RING: usize = 256;
 // ISR-shared receive ring: the DMA writes it, the main loop reads it (`poll`).
 static mut RX_RING: [u8; RING] = [0; RING];
-/// No frame this long after the entry plan's TX_MODE = entry failed (own design). The DMM chip sends DCV
-/// frames 5 s after the power-up, so the wait is 5 s past that.
+/// No frame this long after the entry plan's TX_MODE = entry failed (own design). The DMM chip
+/// sends DCV frames 5 s after the power-up, so the wait is 5 s past that.
 pub const START_TIMEOUT_MS: u32 = 10000;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).
 #[cfg(feature = "debug-cmds")]
@@ -108,8 +108,8 @@ pub struct DmmLink {
     pub diag: DmmDiag,
     /// ms of the last `take_newest`.
     consumed_ms: u32,
-    /// ORERR seen since the last `open`: every STAT0 read here (`tx`, `rx_overrun`) is the
-    /// first step of the clear sequence, so the next DMA read of DATA clears the hardware flag.
+    /// ORERR seen since the last `open`: every STAT0 read here (`tx`, `rx_overrun`) is the first
+    /// step of the clear sequence, so the next DMA read of DATA clears the hardware flag.
     overrun: Cell<bool>,
 }
 
@@ -386,10 +386,9 @@ impl DmmLink {
         timeout
     }
 
-    /// Reads the ring to the DMA write index. A ring the DMA has run over (it started over and
-    /// the write index is at or past the read index) holds only new bytes: the unread ones are
-    /// gone, and a frame begun from them must not end in new ones, so the reader starts
-    /// again.
+    /// Reads the ring to the DMA write index. A ring the DMA has run over (it started over and the
+    /// write index is at or past the read index) holds only new bytes: the unread ones are gone,
+    /// and a frame begun from them must not end in new ones, so the reader starts again.
     fn drain_ring(&mut self, ms: u32) {
         let (remaining, lapped) = self.receive.remaining_lapped();
         // DMA write index = RING - remaining count.
@@ -451,8 +450,8 @@ mod tests {
     const ORERR: u32 = 1 << 3;
     const TBE: u32 = 1 << 7;
 
-    /// The overrun flag stays seen when a byte is sent after the overrun (`tx` reads
-    /// STAT0, the DMA read of DATA then clears ORERR in the hardware: the clear sequence).
+    /// The overrun flag stays seen when a byte is sent after the overrun (`tx` reads STAT0, the DMA
+    /// read of DATA then clears ORERR in the hardware: the clear sequence).
     #[test]
     fn rx_overrun_stays_after_a_byte_was_sent() {
         let (_dma, receive) = crate::dma::Dma::host();
@@ -466,8 +465,8 @@ mod tests {
         assert!(link.rx_overrun(), "sticky until the next open");
     }
 
-    /// `run` is refused on a closed link and taken on an open idle one (the two `dmm::pass`
-    /// callers drop the result for these reasons).
+    /// `run` is refused on a closed link and taken on an open idle one (the two `dmm::pass` callers
+    /// drop the result for these reasons).
     #[test]
     fn run_is_taken_after_open_only() {
         let (_dma, receive) = crate::dma::Dma::host();
@@ -487,8 +486,8 @@ mod tests {
         }
     }
 
-    /// A frame begun before the ring was run over does not end in the new bytes: the
-    /// "\r\n" after the lap must not complete the "f " + 7 payload bytes read before it.
+    /// A frame begun before the ring was run over does not end in the new bytes: the "\r\n" after
+    /// the lap must not complete the "f " + 7 payload bytes read before it.
     #[test]
     fn a_lapped_ring_does_not_complete_the_stale_frame() {
         let _ring = ring_user();

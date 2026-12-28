@@ -52,8 +52,8 @@ fn reload_reply(
     files: &mut FileState,
     target: fpgamap::image::Target,
 ) {
-    // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs
-    // (the reload ends the held record, the restart is running)
+    // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs (the
+    // reload ends the held record, the restart is running)
     if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::Reload, acq, &mut hw.fpga) {
         return out.say(console::reply::record::err("RELOAD", &super::scan_busy_text(busy)));
     }

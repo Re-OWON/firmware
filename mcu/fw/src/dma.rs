@@ -76,8 +76,8 @@ impl ReceiveChannel {
     #[cfg(not(test))]
     fn regs(&self) -> &pac::dma0::RegisterBlock {
         // SAFETY: a fixed peripheral address, clock on since `Dma::split`. `Dma` holds the PAC
-        // block; the methods here touch the channel 5 registers and the shared flag
-        // registers INTF / INTC (clear by writing 1) only; those of `Dma` touch no other channel.
+        // block; the methods here touch the channel 5 registers and the shared flag registers INTF
+        // / INTC (clear by writing 1) only; those of `Dma` touch no other channel.
         unsafe { &*pac::DMA0::ptr() }
     }
 
@@ -124,8 +124,8 @@ impl ReceiveChannel {
         (remaining, lapped)
     }
 
-    /// Host tests: the channel as the hardware leaves it, `remaining` bytes to the ring end and
-    /// the start-over flag.
+    /// Host tests: the channel as the hardware leaves it, `remaining` bytes to the ring end and the
+    /// start-over flag.
     #[cfg(test)]
     pub(crate) fn host_ring(&self, remaining: usize, lapped: bool) {
         let d = self.regs();
@@ -175,10 +175,10 @@ impl Dma {
     /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the overlay data
     /// register and runs `during` (which gets the bus the burst holds for its duration; in the host
     /// tests it may poll `transfer_ended`) while the DMA reads them, then waits for the end
-    /// (bounded). `bytes` is borrowed until the transfer has ended, so `during` cannot write it. `during` does not run when the start fails
-    /// (odd length / address, empty, a failed earlier transfer). The burst goes round the write
-    /// gate of the bus (`fpgamap::image::Gated`): the one register it can write is a row the gate
-    /// lets pass on any image.
+    /// (bounded). `bytes` is borrowed until the transfer has ended, so `during` cannot write it.
+    /// `during` does not run when the start fails (odd length / address, empty, a failed earlier
+    /// transfer). The burst goes round the write gate of the bus (`fpgamap::image::Gated`): the one
+    /// register it can write is a row the gate lets pass on any image.
     pub fn push_while<B: fpgamap::Bus, R>(
         &mut self,
         bus: &mut B,

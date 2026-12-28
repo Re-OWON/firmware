@@ -34,14 +34,12 @@ core::arch::global_asm!(
 );
 
 /// APB2RST bits of every interrupt-capable peripheral the bootloader may have left running: ADC0
-/// (9), ADC1 (10), TIMER0 (11),
-/// SPI0 (12), TIMER7 (13), USART0 (14), ADC2 (15), TIMER8-10 (19-21). Positions: gd32f3 PAC
-/// `rcu::apb2rst` field docs.
+/// (9), ADC1 (10), TIMER0 (11), SPI0 (12), TIMER7 (13), USART0 (14), ADC2 (15), TIMER8-10 (19-21).
+/// Positions: gd32f3 PAC `rcu::apb2rst` field docs.
 const APB2_PERIPHERALS: u32 = 0x0038_FE00;
 /// APB1RST bits of the same kind: TIMER1-6 (0-5), TIMER11-13 (6-8), SPI1-2 (14-15), USART1-2 and
-/// UART3-4 (17-20), I2C0-1 (21-22),
-/// USBD (23), CAN0 (25), DAC (29); not WWDGT (11), BKPI (27), PMU (28). Positions: gd32f3 PAC
-/// `rcu::apb1rst` field docs.
+/// UART3-4 (17-20), I2C0-1 (21-22), USBD (23), CAN0 (25), DAC (29); not WWDGT (11), BKPI (27), PMU
+/// (28). Positions: gd32f3 PAC `rcu::apb1rst` field docs.
 const APB1_PERIPHERALS: u32 = 0x22FE_C1FF;
 /// DMA channel count: GD32F303 DMA0 has 7, DMA1 has 5.
 const DMA0_CHANNELS: usize = 7;
@@ -56,9 +54,8 @@ const DMA_CHEN: u32 = 1;
 fn dma_channels_off(first_ctl: *mut u32, count: usize) {
     for channel in 0..count {
         // SAFETY: `first_ctl` is CH0CTL of a DMA controller and `count` its channel number: every
-        // CHxCTL lies `DMA_CHANNEL_STRIDE_WORDS`
-        // words after the one before (gd32f3 PAC `dma0` register block: 0x08, 0x1c, 0x30, ...); the
-        // access is a plain read-modify-write of CHEN.
+        // CHxCTL lies `DMA_CHANNEL_STRIDE_WORDS` words after the one before (gd32f3 PAC `dma0`
+        // register block: 0x08, 0x1c, 0x30, ...); the access is a plain read-modify-write of CHEN.
         unsafe {
             let ctl = first_ctl.add(channel * DMA_CHANNEL_STRIDE_WORDS);
             write_volatile(ctl, core::ptr::read_volatile(ctl) & !DMA_CHEN);
@@ -111,8 +108,8 @@ pub fn quiesce(rcu: &pac::RCU, dma0: &pac::DMA0, dma1: &pac::DMA1, cp: &mut cort
     // so the ICPR write follows the reset pulses above. A SysTick tick that came due before
     // `__pre_init`'s cpsid (the own bootloader runs none) would stay pending in ICSR (PENDSTSET),
     // which neither SYST CSR nor the NVIC ICPR clears. The app has no SysTick handler, so the first
-    // `cpsie` (usb::enable_interrupt) took it on DefaultHandler (FAULT_RECORD
-    // 'IRQ?' showed irqn -1). PendSV: same ICSR path, no handler either.
+    // `cpsie` (usb::enable_interrupt) took it on DefaultHandler (FAULT_RECORD 'IRQ?' showed irqn
+    // -1). PendSV: same ICSR path, no handler either.
     for icpr in cp.NVIC.icpr.iter().take(3) {
         // SAFETY: ICPR is a write-1-to-clear register of the core NVIC; clears the pending flags
         // after every line is disabled.

@@ -526,9 +526,9 @@ fn a_suspend_between_two_commands_changes_nothing() {
     }
 }
 
-/// The unsafe drive, a suspend at each stop of a WRITE: the blocks sent before are in
-/// place, nothing else changed, one FAILED status with ABORTED COMMAND; the same write sent again
-/// is right and counts as the host's write.
+/// The unsafe drive, a suspend at each stop of a WRITE: the blocks sent before are in place,
+/// nothing else changed, one FAILED status with ABORTED COMMAND; the same write sent again is right
+/// and counts as the host's write.
 #[test]
 fn unsafe_drive_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
@@ -755,8 +755,8 @@ fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
     }
 }
 
-/// VERIFY(10) with BYTCHK = 1 asks for a compare with data it sends: refused, never "equal"
-/// without a look. Without data it passes.
+/// VERIFY(10) with BYTCHK = 1 asks for a compare with data it sends: refused, never "equal" without
+/// a look. Without data it passes.
 #[test]
 fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
     for unprotected in [false, true] {

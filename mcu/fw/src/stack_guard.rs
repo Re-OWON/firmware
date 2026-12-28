@@ -1,10 +1,10 @@
 //! Stack overflow guard: the stack lies below the statics (memory.x `.stack`) and grows down from
 //! `_stack_start` (the start of .data) towards `_stack_end` (the RAM base). An MPU region with no
 //! access covers the lowest `_stack_guard_size` bytes (1024 B), based at the RAM base, so a deeper
-//! stack access faults on the guard; an access that jumps over it lands below the RAM base,
-//! outside RAM, never on the statics (they are above the stack top). `enable` disables every
-//! region but the guard (RASR is unknown at reset on ARMv7-M and a bootloader ran before us). A
-//! fault on the guard escalates to HardFault; `fault.rs` records it. See `mcu/fw/README.md`.
+//! stack access faults on the guard; an access that jumps over it lands below the RAM base, outside
+//! RAM, never on the statics (they are above the stack top). `enable` disables every region but the
+//! guard (RASR is unknown at reset on ARMv7-M and a bootloader ran before us). A fault on the guard
+//! escalates to HardFault; `fault.rs` records it. See `mcu/fw/README.md`.
 
 const RASR_ENABLE: u32 = 1;
 /// AP = 0b000: no access, privileged or not.
@@ -77,8 +77,8 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
 /// LOOP? stack line: (never-written bytes above the guard, stack bytes above the guard).
 /// cortex-m-rt `paint-stack` fills the stack with app::diag::PAINT at reset; the deepest use (main
 /// loop, interrupts, fault stacking) ends the painted run. The guard itself is not read (no access:
-/// a read would fault). Scan bound = the current stack pointer; at most the stack region (about
-/// 15 KB) = a few hundred us, so only on a `LOOP?` query.
+/// a read would fault). Scan bound = the current stack pointer; at most the stack region (about 15
+/// KB) = a few hundred us, so only on a `LOOP?` query.
 #[cfg(not(test))]
 pub fn stack_free() -> (u32, u32) {
     let base = core::ptr::addr_of!(_stack_end) as u32;
@@ -92,8 +92,8 @@ pub fn stack_free() -> (u32, u32) {
     ((app::diag::painted_words(words) * 4) as u32, top - low)
 }
 
-/// Host test double: the host test has no stack guard (no memory.x), so the answer is the one
-/// for "guard not enabled yet".
+/// Host test double: the host test has no stack guard (no memory.x), so the answer is the one for
+/// "guard not enabled yet".
 #[cfg(test)]
 pub fn stack_free() -> (u32, u32) {
     (0, 0)

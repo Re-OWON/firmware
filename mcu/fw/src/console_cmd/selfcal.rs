@@ -270,9 +270,9 @@ pub(crate) fn selfcal_end_reply(
 
 /// Console `SCAL SET`: one cell of the correction in force set to `code` and applied by a restart
 /// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
-/// correction's path). RAM only, lost at power-off, reboot, or a Self-cal run. Returns
-/// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
-/// only: mcu/README.md, flash placement).
+/// correction's path). RAM only, lost at power-off, reboot, or a Self-cal run. Writes
+/// the reply (or ERR) to `out`. Own frame (the master record copy; stack-frame budget check); cold
+/// (console only: mcu/README.md, flash placement).
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,
@@ -297,8 +297,8 @@ pub(crate) fn selfcal_set_cell(
             if acq.app.acq_setup().is_some() {
                 let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
                 let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-                // a running autoset ends too. A refused restart (NoCal: the master is
-                // there; ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
+                // a running autoset ends too. A refused restart (NoCal: the master is there;
+                // ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
                 let started = app.start(app::command::Start::Restart, &mut ports);
                 if page.shown {
                     ui.redraw.request();
@@ -342,8 +342,8 @@ mod tests {
         assert_eq!(h.line("PHASE 5"), "ERR PHASE no scope image\r\n");
     }
 
-    /// `SCAL SET` while the restart that applies it is refused (another image): the reply
-    /// says "not applied" (kind 6, image id, map rev), no `Applied`; on the scope image: Applied.
+    /// `SCAL SET` while the restart that applies it is refused (another image): the reply says "not
+    /// applied" (kind 6, image id, map rev), no `Applied`; on the scope image: Applied.
     #[test]
     fn scal_set_with_a_refused_restart_is_not_applied() {
         let mut h = Harness::boot(drive_with(&[]));

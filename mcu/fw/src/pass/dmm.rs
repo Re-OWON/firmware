@@ -3,8 +3,7 @@ use crate::Hw;
 use crate::pass::state::{DmmRequest, Mode, UiState};
 
 /// DMM: mode requests, the link's plan steps and chip events; the plan slot and the leave state are
-/// the session's
-/// (`dmm::Session::next_plan`, `close_due`). True = the screen changed.
+/// the session's (`dmm::Session::next_plan`, `close_due`). True = the screen changed.
 #[inline(never)]
 pub(crate) fn dmm_service(
     hw: &mut Hw,
@@ -22,8 +21,8 @@ pub(crate) fn dmm_service(
             link.open(rcu, port_a, gpiob, gpiod, fpga);
             link.abort();
             link.skip_frames(ms);
-            // open and abort just ran: the link takes the plan
-            // (dmm_link::tests run_is_taken_after_open_only)
+            // open and abort just ran: the link takes the plan (dmm_link::tests
+            // run_is_taken_after_open_only)
             let _ = link.run(d.enter(), ms);
             redraw = true;
         }

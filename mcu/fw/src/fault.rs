@@ -69,8 +69,8 @@ fn fault_status() -> FaultStatus {
     }
 }
 
-/// The app has run for `GOOD_RUN_MS`: the bootloader's count of restarts in a row starts again
-/// at 0.
+/// The app has run for `GOOD_RUN_MS`: the bootloader's count of restarts in a row starts again at
+/// 0.
 #[cfg(not(test))] // host: no preserved RAM
 pub(crate) fn clear_restart_count() {
     // SAFETY: aligned RAM outside every linker section (memory.x), used by the bootloader and here.

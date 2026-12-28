@@ -109,8 +109,8 @@ impl<'a> Store<'a> {
     }
 }
 
-/// The FPGA bus, the timebase, the storage drivers of one call: disjoint borrows
-/// of `Hw` (`Hw::io`).
+/// The FPGA bus, the timebase, the storage drivers of one call: disjoint borrows of `Hw`
+/// (`Hw::io`).
 pub(crate) struct Io<'a> {
     pub(crate) fpga: &'a mut crate::Fpga,
     pub(crate) dma: &'a mut crate::dma::Dma,
@@ -194,8 +194,8 @@ pub(crate) struct AcqState {
     pub(crate) ram_loader: app::ram_loader::RamLoader,
 }
 
-/// How the take loop spreads its compute steps over the passes. The console's debug commands
-/// change it; a build without them has `DEFAULT` alone.
+/// How the take loop spreads its compute steps over the passes. The console's debug commands change
+/// it; a build without them has `DEFAULT` alone.
 #[derive(Clone, Copy)]
 pub(crate) struct TakeRunTuning {
     /// Run-step time after which a deferred FFT compute step runs inside a stepping run; besides, a
@@ -247,7 +247,7 @@ pub(crate) struct About {
     pub(in crate::pass) serial: &'static str,
 }
 
-/// The DMM link request of a mode change and the Trigger Center wait (app layer types).
+/// The DMM link request of a mode change (an app layer type).
 pub(crate) use app::command::DmmRequest;
 
 /// Screen and key owner: key repeater, menu, cursors, timers, the band sweep and what the top bar
@@ -258,7 +258,7 @@ pub(crate) struct UiState {
     pub(crate) act: Option<ui::menu::Act>,
     pub(crate) cursors: ui::cursor::Cursors,
     /// The UI overlay band every draw outside the sweep's own buffer uses (`pass_draw`, SCREEN,
-    /// SHOT?, FRAME?, the screenshots, XW, SHADOWC?); `Sweep` owns the second band.
+    /// SHOT?, FRAME?, the screenshots, SHADOWC?); `Sweep` owns the second band.
     pub(crate) frame: &'static mut ui::Frame,
     /// backlight time and lamp state, auto shutdown
     pub(crate) timers: app::timers::Timers,
@@ -291,8 +291,8 @@ pub(crate) struct UiState {
     /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
     pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
     pub(crate) lock_polled_ms: u32,
-    /// The note line (`ui::note`): shown by the result of a save, Self-cal, a refused GEN
-    /// step; every screen draws it last (draw_screen).
+    /// The note line (`ui::note`): shown by the result of a save, Self-cal, a refused GEN step;
+    /// every screen draws it last (draw_screen).
     pub(crate) note: ui::note::Note,
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep
     /// (sampled once per setting change, so no band draw takes a `gen::Sampler::at`).
@@ -374,8 +374,8 @@ impl FileState {
 
 /// Power owner: battery poll, low-battery cutoff, auto power-off.
 pub(crate) struct PowerState {
-    /// What the status slot shows of the power: the last battery reading (`battery_poll`; none
-    /// yet: no value).
+    /// What the status slot shows of the power: the last battery reading (`battery_poll`; none yet:
+    /// no value).
     pub(crate) input: ui::main_screen::PowerInput,
     /// Failed battery readings in a row (`ui::main_screen::battery_bars_poll`).
     pub(in crate::pass) bar_misses: u8,

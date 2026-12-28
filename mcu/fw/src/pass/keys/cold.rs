@@ -7,10 +7,10 @@ use ui::selfcal_note::SelfCalNote;
 
 /// Cold (mcu/fw/memory.x): runs once per accepted key press, never every pass. One key press, the
 /// panel's and the console's alike (a console key = a panel key by construction): `acts` false =
-/// the press only woke the backlight (event Ignored, `KeyNote::Wake`); else `menu_key`, the
-/// menu's `Do` act queued in `ui.act`, then Reference > Target / Display. Returns the
-/// event, the console note and whether a file read / REF upload ran (the LOOP? exempt flag), and
-/// what the app did beyond the menu (`KeyDid`, for the console reply).
+/// the press only woke the backlight (event Ignored, `KeyNote::Wake`); else `menu_key`, the menu's
+/// `Do` act queued in `ui.act`, then Reference > Target / Display. Returns the event, the console
+/// note and whether a file read / REF upload ran (the LOOP? exempt flag), and what the app did
+/// beyond the menu (`KeyDid`, for the console reply).
 pub(crate) fn key_press(
     hw: &mut Hw,
     w: &mut Work<'_>,
@@ -49,8 +49,8 @@ pub(crate) fn key_press(
 }
 
 /// One accepted key press (`pass_keys` took it from the key events). Not named pass_*: it is cold
-/// (mcu/fw/memory.x, runs once per press and repeat) and check 6 of the architecture gate keeps
-/// every main-loop pass_* hot.
+/// (mcu/fw/memory.x, runs once per press and repeat); the architecture gate keeps every main-loop
+/// pass_* function hot.
 #[inline(never)]
 pub(super) fn keys_press_run(hw: &mut Hw, w: &mut Work<'_>, press: app::keyrep::Press, ms: u32) {
     // a key during a Self-cal run only cancels it (consumed).
@@ -63,8 +63,8 @@ pub(super) fn keys_press_run(hw: &mut Hw, w: &mut Work<'_>, press: app::keyrep::
 }
 
 /// One menu action (`pass_menu_act` took it from `ui.act`). Not named pass_*: it is cold
-/// (mcu/fw/memory.x, runs once per action) and check 6 of the architecture gate keeps every
-/// main-loop pass_* hot.
+/// (mcu/fw/memory.x, runs once per action); the architecture gate keeps every main-loop pass_*
+/// function hot.
 #[inline(never)]
 pub(super) fn menu_act_run(
     hw: &mut Hw,
@@ -80,9 +80,9 @@ pub(super) fn menu_act_run(
     // guards, notes and image branch below.
     let shot_key = a == ui::menu::Act::SaveImage;
     let a = if shot_key { ui::menu::Act::SaveFile } else { a };
-    // a power-off during a FAT/root erase+program loses the volume -> no act that writes the
-    // drive below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike
-    // RAMLOADGO an unreadable ADC does not block a save.
+    // a power-off during a FAT/root erase+program loses the volume -> no act that writes the drive
+    // below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike RAMLOADGO an
+    // unreadable ADC does not block a save.
     let refusal = app::save_guard::save_refusal(
         a.writes_drive(),
         || hw.battery_source(power.battery_force).mv(),
@@ -106,9 +106,9 @@ pub(super) fn menu_act_run(
         return;
     }
     if a == ui::menu::Act::SelfCal {
-        // Self-cal (HDS300 manual 'Automatic Correction', inputs idle): from no correction, step
-        // by step. a running autoset ends; inputs idle: the own generator output (test wire loop)
-        // off too; the run replaces the last end (no stale end text while running).
+        // Self-cal (HDS300 manual 'Automatic Correction', inputs idle): from no correction, step by
+        // step. a running autoset ends; inputs idle: the own generator output (test wire loop) off
+        // too; the run replaces the last end (no stale end text while running).
         let started = {
             let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
             let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
@@ -173,9 +173,9 @@ fn unsafe_drive_begin(
     ui.redraw.request();
 }
 
-/// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's
-/// calibration (`drive::restore_table` lends the drive, arms the guard again and tells the PC).
-/// The note line gives the end; a drive that is not free is the usual "Busy - retry".
+/// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's calibration
+/// (`drive::restore_table` lends the drive, arms the guard again and tells the PC). The note line
+/// gives the end; a drive that is not free is the usual "Busy - retry".
 #[inline(never)]
 pub(crate) fn restore_act(
     time: Time<'_>,
@@ -244,8 +244,8 @@ pub(super) fn file_act(
         match screenshot_flash(&mut glass, &state, &mut files.exports.shot) {
             Ok(_) => shot_mark(&mut files.shot_from_key, shot_key),
             Err(refused) => {
-                // refused: a save still removes its failed file, or the read-out refuses the
-                // claim; or a failed band push left the glass part old (no true picture to save)
+                // refused: a save still removes its failed file, or the read-out refuses the claim;
+                // or a failed band push left the glass part old (no true picture to save)
                 ui.menu.set_note(
                     a,
                     match refused {
@@ -295,16 +295,16 @@ pub(super) fn file_act(
 }
 
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the
-/// table cursor within the done page's total, the jump puts the selected frame in the screen
-/// centre (App::list_jump). Its own frame; no done page = the key is ignored.
+/// table cursor within the done page's total, the jump puts the selected frame in the screen centre
+/// (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
     use scope_core::decode::table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
     if a == Act::DecodeExport {
-        // the file text comes from the job's pages (files::decode_csv); a note at once only when
-        // it cannot start
+        // the file text comes from the job's pages (files::decode_csv); a note at once only when it
+        // cannot start
         let options = acq.app.settings().decode();
         let split = acq.acquire.engine.record().split;
         let shown = acq.app.acq_setup().as_ref().map(|s| (s, split));

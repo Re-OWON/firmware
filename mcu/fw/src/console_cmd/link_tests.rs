@@ -1,5 +1,4 @@
-//! What a terminal that opens on the CDC port (DTR set) gets (FWHOST harness: the fw's
-//! own passes).
+//! What a terminal that opens on the CDC port (DTR set) gets (FWHOST harness: the fw's own passes).
 use super::host_harness::{Harness, drive_with};
 use super::queue_reply;
 use crate::cdc_tx::TxQueue;
@@ -68,8 +67,7 @@ fn fwhost_idn_and_the_usb_serial_string_are_the_serial_of_the_identity_area() {
     }
 }
 
-/// A reply that finds the queue full is dropped; the next reply
-/// is led by the mark.
+/// A reply that finds the queue full is dropped; the next reply is led by the mark.
 #[test]
 fn a_dropped_reply_leaves_a_mark_the_host_reads() {
     let mut h = Harness::boot(drive_with(&[]));
@@ -80,8 +78,8 @@ fn a_dropped_reply_leaves_a_mark_the_host_reads() {
     assert!(second.starts_with("ERR reply lost\r\nID Re:OWON HDS307S "), "{second:?}");
 }
 
-/// The queue's own rule: a reply that does not fit is dropped whole; the next one that fits
-/// is led by the mark, once; a terminal that opens starts without it.
+/// The queue's own rule: a reply that does not fit is dropped whole; the next one that fits is led
+/// by the mark, once; a terminal that opens starts without it.
 #[test]
 fn queue_reply_marks_a_dropped_reply_once() {
     let mut q = TxQueue::new();
@@ -103,8 +101,8 @@ fn queue_reply_marks_a_dropped_reply_once() {
     assert_eq!(q.pending(), b"x");
 }
 
-/// A console query that waits for its record is answered from its own line, the rest of the
-/// message too; the line typed behind it runs after it.
+/// A console query that waits for its record is answered from its own line, the rest of the message
+/// too; the line typed behind it runs after it.
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn a_waiting_query_resumes_with_the_rest_of_its_message() {

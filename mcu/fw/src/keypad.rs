@@ -1,11 +1,10 @@
 //! Front-panel keys: line-reversal scan, one phase per PHASE_CYCLES. Rows PC14 PC13 PE1 PE0 -> word
 //! bits 0..3; columns PC0 PC1 PC2 PC15 -> bits 4..7; direct keys to GND on PC14 / PC13 -> bits 8 /
 //! 9; a bit is 0 when its line reads low. Phases: DIRECT (a direct key skips the matrix), ROWS
-//! (columns open-drain low: read rows), COLUMNS (rows open-drain low: read columns)
-//! Key words, numbers and names: app::keyscan `KEY_TABLE`. A word is accepted after equal
-//! consecutive scans spanning app::keyscan::DEBOUNCE_MS. Only the keypad pins' CTL nibbles are
-//! modified (PC5 = ADC, GPIOE EXMC untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13
-//! to PC15 limit).
+//! (columns open-drain low: read rows), COLUMNS (rows open-drain low: read columns) Key words,
+//! numbers and names: app::keyscan `KEY_TABLE`. A word is accepted after equal consecutive scans
+//! spanning app::keyscan::DEBOUNCE_MS. Only the keypad pins' CTL nibbles are modified (PC5 = ADC,
+//! GPIOE EXMC untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13 to PC15 limit).
 
 use crate::gpio::PinMode;
 use crate::ports::{PortC, PortE};

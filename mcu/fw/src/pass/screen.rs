@@ -14,26 +14,27 @@ pub(crate) use cold::show_busy_page;
 mod hot;
 pub(crate) use hot::{draw_screen, fft_lacks_record, held_refresh, sweep_track};
 
-/// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
-/// starts only if the pass time so far plus that band's own estimate (its last measured time; a
-/// band not measured yet: the slowest band of this sweep) is <= this budget; at least one band per
-/// pass, so a band slower than the budget = one pass of its own.
+/// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band starts only if
+/// the pass time so far plus that band's own estimate (its last measured time; a band not measured
+/// yet: the slowest band of this sweep) is <= this budget; at least one band per pass, so a band
+/// slower than the budget = one pass of its own.
 const SWEEP_BUDGET_US: u32 = 3_000;
-/// Pass target (p99, PLAN loop p99 <= 5 ms): measured from the pass start (pass_power's top), a
-/// sweep band starts only if the time the pass already used (take-run steps, console, decode) plus
-/// the band's estimate fits this; below the 5 ms bin edge by the estimate error. diag: take-run
-/// ~3.5 ms + sweep up to 3 ms (budget counted from the sweep start) + console = 5-10 ms in 1-5 % of
-/// the passes with decode on.
+/// Pass target (the 99th percentile of the main loop pass stays under 5 ms): measured from the pass
+/// start (pass_power's top), a sweep band starts only if the time the pass already used (take-run
+/// steps, console, decode) plus the band's estimate fits this; it sits below the 5 ms bin edge by
+/// the error of the estimate. Without the limit a pass with take-run work of about 3.5 ms, a sweep
+/// of up to 3 ms (the budget is counted from the sweep start) and the console took 5 to 10 ms in 1
+/// to 5 % of the passes with decode on.
 const PASS_TARGET_US: u32 = 4_500;
-/// Passes in a row whose sweep band waited for a lighter pass (ui::sweep::PassLimit::max_deferred)
-/// before one band runs anyway. A band waits only while one of the last ui::sweep::LIGHT_WINDOW (4)
-/// passes since the sweep began was light enough to hold it (band estimate + their lightest pass
-/// load <= PASS_TARGET_US, ui::sweep::Sweep::step_in_pass; a light pass older than that does not
-/// hold a band); a band none of them can hold draws at once. The cap of 8 (per band: passes in a
-/// row) bounds the wait of a band that light passes keep renewing: a 30-band sweep ends within 30 x
-/// (8 + 1) passes at the worst. LOOP SWEEP? shows the total of deferred passes over all bands and
-/// sweeps since LOOP CLEAR (deferred, Sweep::deferred_total; up to 30 x 8 a sweep), the full sweeps
-/// and the wall time of the last one.
+/// Passes in a row whose sweep band waited for a lighter pass
+/// (`ui::sweep::PassLimit::max_deferred`) before one band runs anyway. A band waits only while one
+/// of the last `ui::sweep::LIGHT_WINDOW` passes since the sweep began was light enough to hold it
+/// (band estimate + their lightest pass load <= PASS_TARGET_US, `ui::sweep::Sweep::step_in_pass`; a
+/// light pass older than that does not hold a band); a band none of them can hold draws at once.
+/// The cap of 8 (per band: passes in a row) bounds the wait of a band that light passes keep
+/// renewing: a sweep ends within (bands) x (8 + 1) passes at the worst. LOOP SWEEP? shows the total
+/// of deferred passes over all bands and sweeps since LOOP CLEAR (deferred,
+/// `Sweep::deferred_total`), the full sweeps and the wall time of the last one.
 const SWEEP_MAX_DEFERRED: u16 = 8;
 /// The sweep's limit within a pass (ui::sweep::Sweep::step_in_pass).
 const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
@@ -219,12 +220,12 @@ fn held_now(
     setup.is_some_and(|s| engine.held(fpga, s))
 }
 
-/// A running / requested band sweep finished now with this pass's state (FRAME? and both
-/// screenshot targets); only the screenshots read the glass back, so only they look at the result.
-/// The held flag is read now and the screen values are tracked once (`Sweep::finish_tracking`):
-/// the bands a running sweep drew before this call are drawn again with the new values, so the
-/// glass is one state. The flag may change under a running sweep because the tracking sees it;
-/// `held_drawn` stays what the glass shows afterwards, for the next pass's tracking.
+/// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot
+/// targets); only the screenshots read the glass back, so only they look at the result. The held
+/// flag is read now and the screen values are tracked once (`Sweep::finish_tracking`): the bands a
+/// running sweep drew before this call are drawn again with the new values, so the glass is one
+/// state. The flag may change under a running sweep because the tracking sees it; `held_drawn`
+/// stays what the glass shows afterwards, for the next pass's tracking.
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) -> SweepEnd {
     let held = held_now(&g.ac.engine, s.view.setup(), g.fpga);
     *g.held_drawn = held;
@@ -245,7 +246,6 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
 /// only for a started segmented shown setup; the capacity (`SegShown::max`, the user Setup at the
 /// largest choice) only while HOR page 3 shows (the Segments item clamps and wraps at it). Nothing
 /// segmented and page 3 not shown: no work. A change redraws (ui::screen::dirty).
-// Use: idle draw passes; returns at once unless segments are in use.
 #[inline(never)]
 pub(crate) fn seg_sync(
     menu: &mut ui::menu::Menu,
@@ -420,7 +420,8 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
         // one view for the pass: its bands share what `Screen` keeps over a frame
         let view = screen_view!(ui, acq, power, files);
         sweep_track(&mut ui.sweep, &view, ui.held_drawn);
-        // a copy: the draw reads ui.redraw's test screen (the sweep's take keeps it)
+        // a copy: `sweep_step` takes the request from it and it is written back below (the test
+        // screen number was read into `view` above)
         let mut redraw = ui.redraw;
         sweep_step(
             &mut ui.sweep,

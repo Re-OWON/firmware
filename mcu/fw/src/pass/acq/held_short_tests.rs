@@ -116,9 +116,9 @@ fn loop_run(acq: &mut AcqState, m: &mut Model, setup: &Setup) -> Result<bool, &'
 }
 
 /// Menu 4K and 8K, FFT off, a held record (RUN/STOP; a Single the same), then the FFT view on: the
-/// loop's first run carries the 8K FFT take of the padded record, the next two keep that result
-/// and carry the decode reads; a move of the horizontal position moves the window; RUN then gives
-/// the FFT depth and a run with the FFT take.
+/// loop's first run carries the 8K FFT take of the padded record, the next two keep that result and
+/// carry the decode reads; a move of the horizontal position moves the window; RUN then gives the
+/// FFT depth and a run with the FFT take.
 #[test]
 fn the_fft_view_over_a_held_short_record_keeps_the_runs() {
     for (length, samples) in [(LENGTH_4K, 4000), (LENGTH_8K, 8000)] {

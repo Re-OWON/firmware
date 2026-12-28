@@ -3,11 +3,9 @@
 use super::*;
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of
-/// the bus, and the
-/// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops
-/// every write but those of
-/// the image message (`fpgamap::image::Gated`), so nothing here and no job that was running needs
-/// its own check.
+/// the bus, and the state that lives in the FPGA is written again. On an image that is not this
+/// fw's the bus drops every write but those of the image message (`fpgamap::image::Gated`), so
+/// nothing here and no job that was running needs its own check.
 #[inline(never)]
 pub(crate) fn after_reload(
     hw: &mut Hw,
@@ -27,8 +25,8 @@ pub(crate) fn after_reload(
         // new configuration: power-up phase; the stored phase after its check
         acq.acquire.engine.forget_phase();
         // the chip lost its power with the image: an open DMM starts again with the function and
-        // range it had (the
-        // image is not this fw's: the gate drops the power write, the DMM stays as it is)
+        // range it had (the image is not this fw's: the gate drops the power write, the DMM stays
+        // as it is)
         let restart = if dmm.is_open() && acquire::scope_image(fpga) {
             ui.dmm_ui.restart_after_reload()
         } else {
@@ -50,10 +48,9 @@ pub(crate) fn after_reload(
 }
 
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
-/// `target` through its trigger
-/// (offset 0, or slot B), then `after_reload`. The caller asked `scan_gate_now` first and marks
-/// the pass exempt. At most
-/// fpgamap::image::RETURN_MS, with a watchdog kick every millisecond.
+/// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
+/// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS, with a
+/// watchdog kick every millisecond.
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -61,8 +58,8 @@ pub(crate) fn reload_image(
     files: &mut FileState,
     target: fpgamap::image::Target,
 ) -> (fpgamap::image::Reloaded, acquire::Outcome) {
-    // the take run ends before acq_setup is replaced by the restart below (its restore needs
-    // the setup and the old image)
+    // the take run ends before acq_setup is replaced by the restart below (its restore needs the
+    // setup and the old image)
     scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
     // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
     // before the restart

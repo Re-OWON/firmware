@@ -1,5 +1,5 @@
 //! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus
-//! write test, note / focus / REF queries (cold: mcu/README.md, flash placement).
+//! push-fault test (`XE`), note / focus / REF queries (cold: mcu/README.md, flash placement).
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
@@ -53,11 +53,11 @@ pub(super) fn console_screen(
         ScreenCmd::Shot(pace_us) => {
             shot_compare(out, pace_us, hw, w, power);
         }
-        // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
-        // flash write, no FPGA register beyond the band sweep finished first; one handler
-        // invocation. Screenshot(target usb|flash): the FPGA read-back of the glass -> the console
-        // (one handler pass, no flash write) | the BMP file (the Save > File > Image path). One arm
-        // with FRAME? (same inputs; the main loop's fast-flash code stays small).
+        // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no flash write,
+        // no FPGA register beyond the band sweep finished first; one handler invocation.
+        // Screenshot(target usb|flash): the FPGA read-back of the glass -> the console (one handler
+        // pass, no flash write) | the BMP file (the Save > File > Image path). One arm with FRAME?
+        // (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
             // FRAME? / SCREENSHOT hold the pass; SCREENSHOT FLASH's request pass draws a full sweep
             pending.loop_exempt = true; // the handler holds its pass
@@ -128,8 +128,8 @@ fn shot_compare(out: &mut Line, pace_us: u32, hw: &mut Hw, w: &mut Work<'_>, pow
     let Work { acq, ui, usb, files, pending } = &mut *w;
     // the compare holds the pass for a whole read-back: LOOP? exempt
     pending.loop_exempt = true; // the compare holds its pass (0.7 to 0.9 s)
-    // A key in the same pass (or the same CDC packet) requested a redraw, or a sweep is half
-    // done: finish it first, so the compare never sees the old LCD content.
+    // A key in the same pass (or the same CDC packet) requested a redraw, or a sweep is half done:
+    // finish it first, so the compare never sees the old LCD content.
     finish_running_sweep(hw, acq, ui, power, files);
     let mut link = held_usb!(usb, hw);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
@@ -139,8 +139,7 @@ fn shot_compare(out: &mut Line, pace_us: u32, hw: &mut Hw, w: &mut Work<'_>, pow
     out.say(console::reply::screen::shot(&r));
 }
 
-/// The running band sweep ends (the screen view + draw closure live only in this frame; XW keeps
-/// its test result in its own).
+/// The running band sweep ends (the screen view + draw closure live only in this frame).
 #[inline(never)]
 pub(super) fn finish_running_sweep(
     hw: &mut Hw,
@@ -212,7 +211,6 @@ impl<'a> FramePump<'a> {
 /// set here). Nothing else of the main loop runs in between. A stall ends it with Err(row) (row =
 /// the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
 /// caller replies `FRAME abort <row>` (cut_reply).
-// Use: console only.
 #[inline(never)]
 pub(crate) fn frame_dump(
     frame: &mut ui::Frame,
@@ -335,8 +333,8 @@ fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut crate::cdc_tx::TxQueue) -
 
 /// Console FRAME?: finish a running / requested band sweep (as SHOT?), dump the screen drawn from
 /// this pass's state (frame_dump into the overlay band, UiState::frame), request a redraw; the
-/// reply = None or the abort line. Out of main's code: the arm with its closures inline was ~0.6 KB
-/// of the fast-flash main loop.
+/// reply = None or the abort line. Kept out of main's code: the arm with its closures inline would
+/// grow the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn frame_command(
     out: &mut Line,

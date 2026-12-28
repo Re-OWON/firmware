@@ -82,9 +82,9 @@ fn erase_sector_clears_one_sector_and_refuses_an_unaligned_address() {
     );
 }
 
-/// The SPI flags stop coming, in the middle of a command or before it: every operation ends with
-/// an error (a failed read may leave part of the sector in the buffer: it is no data), and the
-/// next one works once the block does.
+/// The SPI flags stop coming, in the middle of a command or before it: every operation ends with an
+/// error (a failed read may leave part of the sector in the buffer: it is no data), and the next
+/// one works once the block does.
 #[test]
 fn a_stuck_spi_block_ends_every_operation_with_an_error() {
     use drivers::nor::NorError::Timeout;

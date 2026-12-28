@@ -1,5 +1,5 @@
-//! Host tests of `menu_act_run`'s refusal: an act the save guard refuses does
-//! nothing but show the note (FWHOST harness: the fw's own boot on a RAM drive).
+//! Host tests of `menu_act_run`'s refusal: an act the save guard refuses does nothing but show the
+//! note (FWHOST harness: the fw's own boot on a RAM drive).
 use super::menu_act_run;
 use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;

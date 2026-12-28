@@ -76,8 +76,8 @@ pub fn master_settings_crc() -> u32 {
 
 /// The signal generator's state in the acquisition owner (`Fw::generator`).
 pub(crate) struct Generator {
-    /// Zero trim in band-ref counts, on the gen-off value and the gen-on offset line (console
-    /// GENZ; stored in the settings file, set at boot by `load_gen_trim` before the first generator
+    /// Zero trim in band-ref counts, on the gen-off value and the gen-on offset line (console GENZ;
+    /// stored in the settings file, set at boot by `load_gen_trim` before the first generator
     /// write).
     trim: i16,
     /// The running setting (None = off), so a trim change reaches the live output.
@@ -215,7 +215,7 @@ impl Acquire {
     /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of
     /// `g` and the output on (the caller switches it off again when it was off before the
     /// selection) (`ArbLoad::finish`); `g` becomes the live setting. Err = not this map's image /
-    /// no master record (0): the caller aborts the job and takes the selection back (pass files
+    /// no master record: the caller aborts the job and takes the selection back (pass files
     /// `arb_revert`). `on` = false: point 0 and the settings only, the output registers stay off.
     pub fn arb_finish(
         &mut self,
@@ -235,8 +235,8 @@ impl Acquire {
         Ok(r)
     }
 
-    /// The modulation's step of a main-loop pass: a test of its state unless a sync is due or
-    /// the slope table of Sweep / AM / FM is being written.
+    /// The modulation's step of a main-loop pass: a test of its state unless a sync is due or the
+    /// slope table of Sweep / AM / FM is being written.
     #[inline]
     pub(crate) fn modulation_pass(
         &mut self,
@@ -364,8 +364,8 @@ mod tests {
         assert_eq!(mode, Some(scope_core::gen_mod::GEN_MODE_RAMP));
     }
 
-    /// A file load whose last step the generator refuses (no calibration record) shows
-    /// "No gen cal" on the GEN screen, not the file's "bad file".
+    /// A file load whose last step the generator refuses (no calibration record) shows "No gen cal"
+    /// on the GEN screen, not the file's "bad file".
     #[test]
     fn file_load_refused_for_the_calibration_shows_no_gen_cal() {
         let mut h = arb1_requested();
@@ -375,8 +375,7 @@ mod tests {
         assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"));
     }
 
-    /// An existing file on an image that is not this map's: "Not clean image", not
-    /// "No file".
+    /// An existing file on an image that is not this map's: "Not clean image", not "No file".
     #[test]
     fn file_request_on_another_image_shows_not_clean_image() {
         use fpgamap::regs::IMAGE_ID;
@@ -404,9 +403,9 @@ mod tests {
     }
 
     /// A request that goes stale (two Type changes before one pass) and finds an image that is not
-    /// this map's: the revert does not replay the settings (`arb_revert` replay = true calls
-    /// `set_gen`, which reads the image ID once more), so the pass reads the image ID as often as
-    /// without the second change.
+    /// this map's: the revert does not replay the settings (`arb_revert` with `RevertWrite::Replay`
+    /// calls `set_gen`, which reads the image ID once more), so the pass reads the image ID as
+    /// often as without the second change.
     #[test]
     fn stale_file_request_on_another_image_does_not_replay() {
         use fpgamap::regs::IMAGE_ID;

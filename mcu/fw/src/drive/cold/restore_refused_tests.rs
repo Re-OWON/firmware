@@ -1,5 +1,5 @@
-//! Host tests of `restore_table` when `lend` does not run: nothing was written,
-//! so the state of the PC's disk stays as before the call.
+//! Host tests of `restore_table` when `lend` does not run: nothing was written, so the state of the
+//! PC's disk stays as before the call.
 use crate::drive_flash::SECTOR_SIZE;
 use crate::gpio;
 use crate::msc::Disk;

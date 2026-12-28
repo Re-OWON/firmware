@@ -145,8 +145,8 @@ fn take_run_depth_reply(
     ui: &mut UiState,
     files: &mut FileState,
 ) {
-    // the record depth override goes through the menu choices, so every later
-    // menu apply keeps it; a changed setup restarts the acquisition (as PHASE SCAN)
+    // the record depth override goes through the menu choices, so every later menu apply keeps it;
+    // a changed setup restarts the acquisition (as PHASE SCAN)
     if super::record::console_claim(&mut hw.fpga, acq).is_err() {
         // no restart under a claimed FIFO (refused as SHADOW; a loop run is aborted first, as for
         // RDUMP?)
@@ -194,9 +194,9 @@ fn take_run_query_reply(out: &mut Line, hw: &mut Hw, w: &mut Work<'_>, power: &P
     }
 }
 
-/// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF
-/// words, the trace compare). Own frame: with the state replies in one frame it is 1188 B, over
-/// the 1024 B limit.
+/// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF words,
+/// the trace compare). Own frame: with the state replies in one frame it is 1188 B, over the 1024 B
+/// limit.
 #[inline(never)]
 fn take_run_compare_reply(
     out: &mut Line,
@@ -216,12 +216,12 @@ fn take_run_compare_reply(
         Err(refusal) => return out.say(refusal),
     };
     pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
-    // as Action::Shot: finish a pending sweep, then the composite read-back; the key
-    // pixels feed the trace compare (spans take-run)
+    // as Action::Shot: finish a pending sweep, then the composite read-back; the key pixels feed
+    // the trace compare (spans take-run)
     super::screen::finish_running_sweep(hw, acq, ui, power, files);
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    // REF: the shown REF slots' words into the arena (no run is active: the
-    // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
+    // REF: the shown REF slots' words into the arena (no run is active: the outcome is Spans; none
+    // starts during this handler) so 'composed' models the REF layer
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mask = files.ref_io.shown().mask();
     let mut drive = Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk);
@@ -277,8 +277,8 @@ fn take_run_compare_reply(
     );
 }
 
-/// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame: the record
-/// builder's buffers stay out of the capture frame of take_run_compare_reply (limit 1024 B).
+/// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame: the record builder's
+/// buffers stay out of the capture frame of take_run_compare_reply (limit 1024 B).
 #[inline(never)]
 fn compare_record(
     out: &mut Line,

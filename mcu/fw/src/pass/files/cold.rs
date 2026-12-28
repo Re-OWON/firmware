@@ -2,8 +2,8 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). The
-/// settings note and the two per-pass tails are in the hot part.
+/// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). The settings note
+/// and the two per-pass tails are in the hot part.
 #[inline(never)]
 pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if w.files.power_off_ms.is_some_and(|at| ms.wrapping_sub(at) < POWER_OFF_MS) {
@@ -14,8 +14,8 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let Work { acq, ui, usb, files, pending } = &mut *w;
     let mut kick = time.kick();
     // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the
-    // settings saver is counted by its write/error counters below); read before the Drive holds
-    // the disk
+    // settings saver is counted by its write/error counters below); read before the Drive holds the
+    // disk
     let exempt =
         crate::task::list(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()).exempt();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
@@ -113,12 +113,11 @@ pub(super) fn mask_band_step(
 }
 
 /// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one bounded slice
-/// of the live setting's table (`ArbLoad::render_poll`); the last slice ends in `arb_finish`
-/// (point 0, the settings, the output on). A table change is a new `set_gen` (it restarts the
-/// render), so the live setting is the same table in every slice. No setting (output off
-/// meanwhile): the render ends. a last slice `arb_finish` refuses (no calibration record, an
-/// image without the generator) ends the render and the output stays off with the note
-/// (`render_failed`).
+/// of the live setting's table (`ArbLoad::render_poll`); the last slice ends in `arb_finish` (point
+/// 0, the settings, the output on). A table change is a new `set_gen` (it restarts the render), so
+/// the live setting is the same table in every slice. No setting (output off meanwhile): the render
+/// ends. a last slice `arb_finish` refuses (no calibration record, an image without the generator)
+/// ends the render and the output stays off with the note (`render_failed`).
 #[inline(never)]
 pub(super) fn render_step(
     fpga: &mut impl fpgamap::Bus,
@@ -139,8 +138,8 @@ pub(super) fn render_step(
     }
 }
 
-/// A built-in table's render could not finish (`arb_finish` refused for `why`): the output goes
-/// off in the engine and on the screen, the GEN screen shows the note of a failed generator write
+/// A built-in table's render could not finish (`arb_finish` refused for `why`): the output goes off
+/// in the engine and on the screen, the GEN screen shows the note of a failed generator write
 /// (`App::gen_render_failed`).
 pub(super) fn render_failed(
     acq: &mut AcqState,
@@ -155,8 +154,8 @@ pub(super) fn render_failed(
 
 /// One pass of a running data log: a mode change away from the logged mode stops it, a due row is
 /// built (the only per-interval work) and queued, the writer steps (a sector write only when its
-/// flush policy says so), the end shows its word (menu item box in scope mode, the DMM note line
-/// in DMM mode).
+/// flush policy says so), the end shows its word (menu item box in scope mode, the DMM note line in
+/// DMM mode).
 #[inline(never)]
 pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::logger::{LogSource, dmm_row, scope_row};
@@ -213,12 +212,11 @@ pub(crate) fn log_end(
 }
 
 /// The main-loop side of a Gen > Type ARB<n> selection. The generator write (`Acquire::set_gen`,
-/// from a key, SCPI or console handler) left a request in the link: a built-in table or
-/// output-off write ends a running load first (`ArbLoad::abort`: the write itself made the table
-/// whole again), a file slot starts its load (`arb_start`). No file = the note "No file" and the
-/// selection goes back (`arb_revert`: the previous shape keeps playing; re-rendered when a load
-/// was aborted for it or when the table never got it: `Take::stale`, two Type changes before one
-/// pass).
+/// from a key, SCPI or console handler) left a request in the link: a built-in table or output-off
+/// write ends a running load first (`ArbLoad::abort`: the write itself made the table whole again),
+/// a file slot starts its load (`arb_start`). No file = the note "No file" and the selection goes
+/// back (`arb_revert`: the previous shape keeps playing; re-rendered when a load was aborted for it
+/// or when the table never got it: `Take::stale`, two Type changes before one pass).
 #[inline(never)]
 pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::Start};
@@ -278,8 +276,8 @@ impl RevertWrite {
     }
 }
 
-/// A file selection that found no file or whose load failed: the Type (and shape kind) goes back
-/// to the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too; the
+/// A file selection that found no file or whose load failed: the Type (and shape kind) goes back to
+/// the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too; the
 /// frequency and the sweep stop / FM deviation the file limit cut come back there), and `write`
 /// brings the generator to the settings the screen and SCPI show (every field of the Gen write the
 /// selection came with, the output on or off, the modulation): a built-in shape and the output
@@ -321,8 +319,8 @@ pub(super) fn arb_revert(
 /// current GEN settings (the output state before the selection is kept: off stays off); every
 /// failure = the selection goes back (`arb_revert`: the previous shape with its output state; a
 /// load that failed before its first table write never stopped it) and the note: the file's ("Bad
-/// file", "Busy", as the file saves: `file_result_note`) or, when the generator refuses the end
-/// (no calibration record, not this map's image), the GEN screen's (`render_failed`).
+/// file", "Busy", as the file saves: `file_result_note`) or, when the generator refuses the end (no
+/// calibration record, not this map's image), the GEN screen's (`render_failed`).
 #[inline(never)]
 pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::arb::ArbPass;

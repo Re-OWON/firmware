@@ -8,7 +8,6 @@ pub(crate) use hot::timers_poll;
 
 /// Timers: a key press (panel, console KEY) through the backlight rule; false = it only woke the
 /// backlight (or is an auto-repeat of the waking hold) and does not act.
-// Use: key path.
 pub(crate) fn key_acts(
     ui: &mut UiState,
     settings: &ui::menu::UserSettings,
@@ -35,7 +34,6 @@ pub(crate) fn key_acts(
 /// The sleep-current test: every main-loop pass (`key` false) the state change writes row 0xB9 and
 /// the state line follows the seconds left, the end writes 0 and shows "SLEEPTEST DONE"; a key
 /// (`key` true) aborts: row 0, "SLEEPTEST ABORTED".
-// Use: a test is a rare console run.
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap::Bus, key: bool) {

@@ -70,7 +70,7 @@ pub enum Opened {
 }
 
 impl Opened {
-    /// The variant name for the console `STAT?` line (no `derive(Debug)` text).
+    /// The variant name for the console `STAT?` line (fixed text, not the `Debug` output).
     pub const fn name(self) -> &'static str {
         match self {
             Opened::Loaded => "Loaded",

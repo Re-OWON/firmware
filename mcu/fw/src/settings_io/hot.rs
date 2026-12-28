@@ -13,8 +13,8 @@ impl Saver {
         else {
             return;
         };
-        // a flash error hold waits for touch / now_please; a slot change (Save / Factory) goes
-        // out without the debounce.
+        // a flash error hold waits for touch / now_please; a slot change (Save / Factory) goes out
+        // without the debounce.
         if !now_please && self.hold {
             return;
         }
@@ -59,8 +59,8 @@ impl Saver {
                 // power-off/reboot or the next change.
                 self.hold = true;
                 if now_please {
-                    // once: a held power key keeps the unit on and asks every pass, and
-                    // each try erases sectors
+                    // once: a held power key keeps the unit on and asks every pass, and each try
+                    // erases sectors
                     self.dirty_at = None;
                 }
                 self.errors += 1;
