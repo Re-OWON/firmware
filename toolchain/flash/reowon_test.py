@@ -18,6 +18,7 @@ import threading
 import time
 import traceback
 import tty
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -89,11 +90,11 @@ def node(*args):
     return subprocess.run([NODE, *args], capture_output=True, text=True, timeout=NODE_SECONDS, check=False)
 
 
-def reowon(loader, *args):
-    return node(TOOL, "--port", loader.path, *args)
+def reowon(loader, *args, tool=TOOL):
+    return node(tool, "--port", loader.path, *args)
 
 
-def stopped(loader, at, signal_number, *args):
+def stopped(loader, at, signal_number, *args, tool=TOOL):
     """The one sentence of a run that gets a signal in its request `at` (kind name, how many of this kind): the loader has the request and
     keeps the reply back. The run ends with exit 1 and leaves no part of a request in the loader, which answers nothing after this."""
     def on_reply(kind, frame, count):
@@ -102,7 +103,7 @@ def stopped(loader, at, signal_number, *args):
         run.send_signal(signal_number)
         return None
     loader.on_reply = on_reply
-    with subprocess.Popen([NODE, TOOL, "--port", loader.path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
+    with subprocess.Popen([NODE, tool, "--port", loader.path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
         try:
             _, told = run.communicate(timeout=NODE_SECONDS)
         finally:
@@ -318,11 +319,10 @@ STOPPED_IN = (      # layout, command, files; the request the signal comes in, t
      "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.\n"),
     ("original", "install", ("boot", "app"), ("COMMIT", 1), signal.SIGINT, set(),
      "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup into "
-     "another folder and run the same command again with it; if the loader is then not ready for the bootloader, that one is written: write the "
-     "other files with the command update, without --boot.\n"),
+     "another folder and run the same command again with it.\n"),
     ("original", "install", ("boot", "app"), ("WRITE", 5), signal.SIGINT, {"app"},
-     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and write the "
-     "other files with it and the command update, without --boot.\n"),
+     "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
+     "same command again with it.\n"),
     ("ours", "update", ("app",), ("WRITE", 5), signal.SIGINT, {"app"},
      "Stopped while writing the app, which is unfinished now: leave the scope switched on, take a new backup into another folder and run the "
      "same command again with it.\n"),
@@ -341,6 +341,102 @@ def test_a_stop_of_a_write_says_what_is_unfinished_and_what_to_do():
             assert told == sentence, (at, told)
             assert loader.model.unfinished == unfinished, (at, loader.model.unfinished)
             assert at[0] != "BOOT" or not loader.model.erased and unit.layout() == layout, loader.model.erased
+
+
+def written_again(loader, tmp, paths, command, *names, tool=TOOL):
+    """A new backup and `command` with the files `names`, which must end well: every file is in the unit and the unit restarts once.
+    Returns what the run told."""
+    paths = paths | {"backup": tempfile.mkdtemp(dir=tmp)}
+    assert reowon(loader, "backup", paths["backup"], tool=tool).returncode == 0
+    run = reowon(loader, command, *options(paths, *names, "pin", "backup"), tool=tool)
+    assert (run.returncode, run.stderr) == (0, ""), (run.returncode, run.stderr)
+    assert run.stdout.endswith("the scope was restarted.\n") and "undefined" not in run.stdout, run.stdout
+    for name in names:
+        with open(paths[name], "rb") as f:
+            data = f.read()
+        assert loader.model.unit.bytes_of(name.replace("-", "_"), 0, len(data)) == data, name
+    assert loader.kinds.count("RESET") == 1 and not loader.model.unfinished, loader.model.unfinished
+    return run.stdout
+
+
+ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
+
+
+def not_written_again(loader, told, path):
+    with open(path, "rb") as f:
+        assert told.count(ALREADY_THERE % zlib.crc32(f.read())) == 1, told
+    assert "to the bootloader" not in told and not {"BOOT", "COMMIT"} & set(loader.kinds), (told, set(loader.kinds))
+
+
+def install_after_a_stop(at, tool=TOOL):
+    """A first install stopped in the request `at`, at or behind the finished bootloader; then the same command, with a new backup."""
+    names, unit = ("boot", "app", "fpga-a", "drive"), M.Unit.small("original")
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as first, PtyLoader(unit) as loader:
+        paths = saved_files(tmp) | {"backup": os.path.join(tmp, "b")}
+        assert reowon(first, "backup", paths["backup"], tool=tool).returncode == 0
+        stopped(first, at, signal.SIGINT, "install", *options(paths, *names, "pin", "backup"), tool=tool)
+        assert unit.layout() == "ours" and not unit.starts_alone("ours")
+        loader.model = first.model                       # the loader still runs
+        log = logged_order(loader)
+        not_written_again(loader, written_again(loader, tmp, paths, "install", *names, tool=tool), paths["boot"])
+        assert log == [("WRITE", "app"), ("WRITE", "fpga_a"), ("WRITE", "drive"), ("RESET", "")], log
+
+
+def test_the_same_install_after_a_stop_behind_the_bootloader_writes_the_rest():
+    for at in ("COMMIT", 1), ("WRITE", 5):
+        install_after_a_stop(at)
+
+
+def test_update_with_the_bootloader_of_the_scope_writes_only_the_other_files():
+    for names in ("boot", "app", "drive"), ("boot", "fpga-a"), ("boot",):
+        unit = M.Unit.small()
+        with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+            paths = saved_files(tmp)
+            with open(paths["boot"], "rb") as f:
+                unit.put("boot", 0, f.read())
+            not_written_again(loader, written_again(loader, tmp, paths, "update", *names), paths["boot"])
+
+
+def update_of_one_byte(tool=TOOL):
+    unit = M.Unit.small()
+    with tempfile.TemporaryDirectory() as tmp, PtyLoader(unit) as loader:
+        paths = saved_files(tmp)
+        with open(paths["boot"], "rb") as f:
+            data = bytearray(f.read())
+        data[-1] ^= 1
+        unit.put("boot", 0, data)
+        told = written_again(loader, tmp, paths, "update", "boot", "drive", tool=tool)
+        assert "to the bootloader" in told and "already" not in told and loader.kinds.count("COMMIT") == 1, told
+
+
+def test_a_bootloader_that_differs_in_one_byte_is_written():
+    update_of_one_byte()
+
+
+def test_the_cases_see_a_comparison_that_is_left_out_or_always_equal():
+    good = 'await this.crc("boot", 0, image.length) === crc;'
+    for bad, case, want in (("false;", lambda tool: install_after_a_stop(("COMMIT", 1), tool), "The loader is not ready for confirming"),
+                            ("true;", update_of_one_byte, r"^boot$")):
+        with tempfile.TemporaryDirectory() as tmp:
+            core = os.path.join(tmp, "flash")
+            os.mkdir(core)
+            for beside in ("ramlaunch", "node_modules"):
+                os.symlink(os.path.join(os.path.dirname(HERE), beside), os.path.join(tmp, beside))
+            for name in os.listdir(HERE):
+                if re.fullmatch(r"(rl_|reowon).*\.m?js", name):
+                    shutil.copy(os.path.join(HERE, name), core)
+            path = os.path.join(core, "rl_session.js")
+            with open(path, encoding="utf-8") as f:
+                source = f.read()
+            assert source.count(good) == 1
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(source.replace(good, bad))
+            try:
+                case(os.path.join(core, "reowon.mjs"))
+            except AssertionError as err:
+                assert re.search(want, str(err)), err
+                continue
+            raise AssertionError("not seen: the comparison is always " + bad)
 
 
 def test_a_stop_of_status_or_backup_says_that_nothing_was_written():

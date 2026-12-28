@@ -20,6 +20,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
                the bootloader and the app together, as the first install on the original firmware needs them
   update --backup DIR --pin FILE [files]
                any of the files; the scope is restarted at the end when the bootloader is among them
+               (install and update do not write a bootloader again that the scope has already)
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
 For install and update:
 --backup DIR   a backup of this scope as it is now, taken with the backup command
@@ -79,12 +80,13 @@ async function write(session, options, {backup, files}) {
 }
 
 /* What an install or update has written, from the steps its Session tells (`hear`), and what to do when it is stopped there (`sentence`).
-   `files`: how many it has to write. */
+   `files`: how many it has to write, without a bootloader that is there already. */
 class Writes {
   constructor() { this.files = 0; this.done = []; this.unfinished = null; }
 
   hear({what, area, done, total}) {
-    if (what === "commit-sent") this.unfinished = "boot";
+    if (what === "boot-present") this.files -= 1;
+    else if (what === "commit-sent") this.unfinished = "boot";
     else if (what === "commit-confirmed") this.finish("boot");
     else if (what === "check" && done === total) this.unfinished = area;            // the first piece of its WRITE is the next request
     else if (what === "write" && done === total) this.finish(area);
@@ -92,22 +94,19 @@ class Writes {
 
   finish(area) { this.done.push(area); this.unfinished = null; }
 
-  /* A write into the internal flash changes it, so the backup is no proof any more. Behind a written bootloader the same command would send
-     the bootloader again, which the loader refuses while the app or another area is not whole. */
+  // A write into the internal flash changes it, so the backup is no proof any more. The same command then writes what is missing.
   sentence() {
-    const {done, unfinished} = this, boot = done.includes("boot");
+    const {done, unfinished} = this, internal = ["boot", "app"].some((area) => area === unfinished || done.includes(area));
     if (unfinished === "boot") {
       return "Stopped while the loader writes the bootloader, which may be unfinished: do not switch the scope off, wait a little, take a new backup " +
-        "into another folder and run the same command again with it; if the loader is then not ready for the bootloader, that one is written: " +
-        "write the other files with the command update, without --boot.";
+        "into another folder and run the same command again with it.";
     }
     if (unfinished === null && !done.length) return "Stopped before the first write: nothing was written; leave the scope switched on and run the same command again.";
     if (done.length === this.files) return "Stopped after the last file: all files are written; switch the scope off and on.";
     const where = unfinished === null ? `after writing ${done.map((area) => RLSession.AREA_LABEL[area]).join(", ")}`
       : `while writing ${RLSession.AREA_LABEL[unfinished]}, which is unfinished now`;
-    if (!boot && unfinished !== "app" && !done.includes("app")) return `Stopped ${where}: leave the scope switched on and run the same command again.`;
-    const again = boot ? "write the other files with it and the command update, without --boot" : "run the same command again with it";
-    return `Stopped ${where}: leave the scope switched on, take a new backup into another folder and ${again}.`;
+    const again = internal ? ", take a new backup into another folder and run the same command again with it" : " and run the same command again";
+    return `Stopped ${where}: leave the scope switched on${again}.`;
   }
 }
 
@@ -144,7 +143,9 @@ function commandLine(argv) {
 
 // A long step is told at its end; the loader's own write of the bootloader before it begins.
 function tellProgress(step) {
-  if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the unit off.`);
+  if (step.what === "boot-present") {
+    console.log(`The bootloader of this file is already in the scope (CRC-32 ${RLWire.hex8(step.crc32)}): it is not written again.`);
+  } else if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the unit off.`);
   else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
 }
 

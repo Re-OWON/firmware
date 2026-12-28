@@ -273,6 +273,14 @@ class Session {
     return this.commitBoot(image.length, crc32(image), reset);
   }
 
+  /* Whether the unit has the bootloader `image` already, whole. A unit that is not ours takes nothing but the bootloader, so there it is
+     always written. */
+  async holdsBoot(image, crc) {
+    if (this.layout() !== "ours") return false;
+    const {unfinished} = await this.status();
+    return !(unfinished >> AREAS.boot & 1) && await this.crc("boot", 0, image.length) === crc;
+  }
+
   // ---- first install and update
   /* Every file against the unit, before anything is sent. `files`: [{area, name, blob}], at most one per area; the answer is the plan of
      `update`: [{area, data}]. With a bootloader among them the other files are judged by the rows the loader has after it. */
@@ -290,29 +298,33 @@ class Session {
     });
   }
 
-  /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. The unit is
-     restarted last, and only after a written bootloader. `onWritten(item)` hears each finished area; the answer is the list of them. */
+  /* Writes a plan in `order`, all in one session with one backup proof: no HELLO between the bootloader and the app. A bootloader the
+     unit has already is not written again (`progress` tells "boot-present"): the loader replaces one only while the app is whole, which it
+     is not when an install was stopped behind the bootloader. The unit is restarted last, and only with a bootloader in the plan.
+     `onWritten(item)` hears each written area; the answer is the list of them. */
   async update(plan, unfreeze = false, onWritten = () => {}, order = INSTALL_ORDER) {
     requireInstall(this.layout(), plan.map((item) => item.area));
-    const done = [];
-    let bootCrc = null;
+    const done = [], boot = plan.find((item) => item.area === "boot"), fileCrc = boot ? crc32(boot.data) : null;
+    const present = !!boot && await this.resumable(() => this.holdsBoot(boot.data, fileCrc), "comparing the bootloader");
+    if (present) this.progress({what: "boot-present", area: "boot", length: boot.data.length, crc32: fileCrc});
+    let bootWritten = false;
     for (const area of order) {
       const item = plan.find((p) => p.area === area);
-      if (!item) continue;
+      if (!item || present && item === boot) continue;
       try {
         if (area === "boot") {
           await this.bootImage(item.data, false);
-          bootCrc = crc32(item.data);
-          done.push({area, offset: 0, length: item.data.length, crc32: bootCrc});
+          bootWritten = true;
+          done.push({area, offset: 0, length: item.data.length, crc32: fileCrc});
           if (this.proofCrc === null && plan.length > 1) throw new Failure("the loader forgot the backup proof when the link was lost (the flash changed since the backup).");
         } else done.push(await this.writeArea(area, item.data, 0, unfreeze));
       } catch (err) {
-        if (bootCrc === null || !(err instanceof Failure)) throw err;
+        if (!bootWritten || !(err instanceof Failure)) throw err;
         throw new Failure(AFTER_BOOT_FAILED(reasonOf(err)), {cause: err});
       }
       onWritten(done.at(-1));
     }
-    if (bootCrc !== null) await this.endUpdate(bootCrc);
+    if (boot) await this.endUpdate(fileCrc);
     return done;
   }
 
