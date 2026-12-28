@@ -27,9 +27,9 @@
 #              (or an INTERNAL entry of the tool)
 # Options:
 #   --full          the default run, then regdoc (the tables of docs/46-register-map.md are the
-#                   ones regmap_v3.py writes), fmt (`cargo fmt --check`), clippy (any warning fails):
-#                   workspace host target with tests, thumb target of fw and boot, mcu/host and
-#                   ramloader; and rescue-set (`cargo check` of the fw with
+#                   ones the register map generator writes), fmt (`cargo fmt --check`), clippy (any
+#                   warning fails): workspace host target with tests, thumb target of fw and boot,
+#                   mcu/host and ramloader; and rescue-set (`cargo check` of the fw with
 #                   --no-default-features and the host tests of console so); needs the Rust
 #                   toolchain and built targets
 #   --only CHECK    run one check

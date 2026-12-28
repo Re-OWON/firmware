@@ -270,7 +270,7 @@ def arch_line_trees(tree):
 
 
 def testdata_trees(tree):
-    """RECHECK-GATE-HOLES 2: production code of a crate pulls a file of mcu/testdata in; test code may."""
+    """Production code of a crate pulls a file of mcu/testdata in; test code may."""
     prod = ('mcu/boot/src/chip.rs', '#[path = "../../testdata/drive.rs"]\nmod gate_drive;\n')
     test = ('mcu/boot/src/chip.rs', '#[cfg(test)]\n#[path = "../../testdata/drive.rs"]\nmod gate_drive;\n')
     ui = ('mcu/ui/src/lib.rs', 'static GATE_PROBE: &[u8] = include_bytes!("../../testdata/drive.rs");\n')
@@ -288,7 +288,7 @@ def testdata_trees(tree):
 
 
 def dirty_style_trees(tree):
-    """RECHECK-GATE-HOLES 3: base = HEAD, a fault committed, one untracked file: not a pass without the hint."""
+    """Base = HEAD, a fault committed, one untracked file: not a pass without the hint."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     git_commit(tree, 'fault before the dirty file')
     open(os.path.join(tree, SMALL_RS), 'w').write(small + '// ' + 'x' * 120 + '\n')
@@ -303,7 +303,7 @@ def dirty_style_trees(tree):
 
 
 def sizes_row_trees(tree):
-    """RECHECK-GATE-HOLES 4: a sizes.tsv row above the measured value, or of an item that is gone, fails."""
+    """A sizes.tsv row above the measured value, or of an item that is gone, fails."""
     rel = 'toolchain/check/sizes.tsv'
     text = open(os.path.join(tree, rel)).read()
     rows = text.split('\n')
@@ -364,7 +364,7 @@ HOT_NAMES = [('TakeRunner::poll', '10TakeRunner4poll'), ('Sweep::step', '5Sweep(
 
 
 def release_elf():
-    """(the release ELF of this tree, else of the main checkout (read only); the memory.x of the tree it was built from); None when
+    """(the release ELF of this tree, else of the main checkout (read only); the memory.x of the tree that built it); None when
     there is no ELF. The cold globs of that memory.x are the ones the ELF is placed by."""
     sub = 'mcu/target/thumbv7em-none-eabihf/release/hds307s-fw'
     for base in (os.path.join(HERE, '..', '..'), os.path.join(git_common(), '..', 'hds307s')):
@@ -465,7 +465,8 @@ def absolute_style_trees(tree):
         before = open(os.path.join(tree, rel)).read()
         open(os.path.join(tree, rel), 'w').write(before + hit)
         git_commit(tree, 'an old hit')
-        git_commit(tree, 'after the old hit')   # the base of the run is HEAD~1: it has the hit already
+        # the base of the run is HEAD~1: it has the hit already
+        git_commit(tree, 'after the old hit')
         old.append((f'style: a hit of the base commit in {rel} fails', run(tree, '--only', 'style').returncode == 1))
         open(os.path.join(tree, rel), 'w').write(before)
         git_commit(tree, 'old hit back')

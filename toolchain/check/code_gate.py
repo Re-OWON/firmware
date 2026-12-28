@@ -56,7 +56,8 @@ STYLE_PATTERNS = {
     'vendor word': r'\bstock\b|V8\.8|disassembl|decompil', 'firmware address': r'\b0x(?:0?80|200)[0-9A-F]{5}\b',
     'docs/NN': r'\bdocs/\d\d\b(?!-[\w-]+\.md)', 'script name': r'\b[\w-]+\.(?:py|sh)\b',
     'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|was|before: \d+|as before|old fw|retired)\b',
-    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2), words such as AND-OR, an exponent (2^-FRAC-1)
+    # not ids: names of standards (CRC-32, UTF-8, RS-232, SPC-2), words such as AND-OR, an exponent
+    # (2^-FRAC-1)
     'work-item id': r'\bV\d{3,5}\b|\b(?<!\^-)(?!(?:CRC|UTF|FNV|SHA|SCPI|SPC|RS|AND|ASCII|HDS|PARTIAL)-)'
                     r'(?:[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b|[A-Z]{2,5}-[0-9]+)|[Bb]lock review|\([A-Z]\d{1,2}\)|\(C[0-9]+|\bstep \d+\)|\bRULES\b',
     'commit hash': r'\b(?!0b[01]+\b)(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b',
@@ -451,7 +452,7 @@ def comment_lines(rel):
     lines = text.split('\n')
     out = []
     if rel.endswith(('.rs', '.S')):
-        found = {}                                      # {line number: its comments}: two comments on a line count once
+        found = {}    # {line number: its comments}: two comments on a line count once
         for start, _, token in (t for t in rust_tokens(text) if t[2].startswith(('//', '/*'))):
             first = text.count('\n', 0, start)
             for k, part in enumerate(token.split('\n')):
@@ -639,7 +640,7 @@ def check_structure():
     return [l for l in r.stdout.splitlines() if l.startswith('FAIL')] or ([] if r.returncode == 0 else [r.stdout + r.stderr])
 
 
-# the checks of mcu_arch.sh that need no release ELF (2 to 5)
+# the checks of the architecture gate that need no release ELF (2 to 5)
 ARCH_CHECKS = 4
 
 
