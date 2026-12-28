@@ -37,7 +37,7 @@ const ORIGINAL_FIRMWARE = "This scope has the original firmware. The first insta
 const TOO_LOW = "The battery is too low to write flash: leave the scope on the charger, then start the step again.";
 const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
 const NOTHING_WRITTEN = "Nothing was written to the flash.";
-const STALE = "The unit was written after this backup, so it no longer shows the unit as it is: take a new backup first.";
+const STALE = "The scope was written after this backup, so it no longer shows the scope as it is: take a new backup first.";
 
 const chips = () => Object.fromEntries(CHIPS.map((name) => [name, readFileSync(join(unit.dir, name))]));
 const folder = (name) => Object.assign(new MemDir(), {name});
@@ -163,9 +163,9 @@ const cutBehind = (area, offset) => (progress) => {
 };
 
 const STATE = {
-  fpga_a: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts our firmware, without an image in FPGA " +
+  fpga_a: "With nothing of the original firmware in the flash, FPGA slot A unfinished: the scope may be switched off (it then starts the Re:OWON firmware, without an image in FPGA " +
     `slot A), but it is not restored yet; ${AGAIN}`,
-  app: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts our bootloader, which " +
+  app: "With FPGA slot A of the original firmware in the flash, the app unfinished: the scope may be switched off (it then starts the Re:OWON bootloader, which " +
     `finds no app and waits in rescue mode), but it is not restored yet; ${AGAIN}`,
   boot: "With FPGA slot A and the app of the original firmware in the flash, the bootloader unfinished: do not switch the scope off, it may not start " +
     `again; leave it on USB power, ${AGAIN}`,
@@ -208,7 +208,7 @@ CASES["restore: a cut in the app behind 0x3000: the scope waits in rescue mode, 
   same(await loaderAgain(rig, c, STARTERS.rescue, false), [`${KEEP_ON} ${NEXT.rescue}`, `${KEEP_ON} ${NEXT.started}`]);
   const half = chips(), before = writes(rig);
   const refused = await rig.run(c.loadFolder(present));
-  assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the unit, take a new one\.$/);
+  assert.match(refused.text, /^The loader's CRC-32 of the internal flash is [0-9a-f]{8}, not the one of the stored backup: the backup is of another state of the scope, take a new one\.$/);
   same([c.state.backup, c.state.error, c.state.restore.original], ["none", {text: refused.text, now: STATE.app, todo: `${prefix} ${NEXT.backup}`}, {name: "before-the-install"}]);
   same(await c.restoreOriginal(), {ok: false, blocked: true, text: RL.BACKUP_SENTENCE.none});
   assert.equal(writes(rig), before);
@@ -377,7 +377,7 @@ const GATES = {
     await unit.call({op: "model", set: {commit_fault: true}});
     assert.equal((await rig.run(c.install())).ok, false);
     same([c.state.link, c.state.afterCommit], ["connected", true]);
-    await refusedBy(rig, c, "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.");
+    await refusedBy(rig, c, "The bootloader on the scope is not finished: write the bootloader again first, and do not switch the scope off.");
   },
   "restore gate: no original backup is chosen, also after Remove": async () => {
     const {rig, c} = await readyPage();
@@ -441,7 +441,7 @@ CASES["restore refused: the original backup is of another unit"] = async () => {
   for (const [name, data] of original.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
   ok(await rig.run(c.chooseOriginalFolder(foreign)));
   ok(c.setRestoreConfirmed(true));
-  await refusedUnwritten(page, "The backups in the folder of the original backup and the folder of step 2 are of two different units: nothing is written.");
+  await refusedUnwritten(page, "The backups in the folder of the original backup and the folder of step 2 are of two different scopes: nothing is written.");
 };
 
 CASES["restore refused: the original backup holds our bootloader"] = async () => {

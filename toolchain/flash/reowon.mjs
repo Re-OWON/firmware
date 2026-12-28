@@ -166,7 +166,7 @@ function commandLine(argv) {
 function tellProgress(step) {
   if (step.what === "boot-present") {
     console.log(`The bootloader of this file is already in the scope (CRC-32 ${RLWire.hex8(step.crc32)}): it is not written again.`);
-  } else if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the unit off.`);
+  } else if (step.what === "commit-sent") console.log(`The loader writes the bootloader (at most ${Math.ceil(step.deadlineS)} s): do not switch the scope off.`);
   else if (step.total !== undefined && step.done === step.total) console.log(`${step.what === "read" ? "" : `${step.what} `}${step.area}: 100%`);
 }
 

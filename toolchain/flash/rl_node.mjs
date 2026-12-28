@@ -61,7 +61,7 @@ export function loaderPath(ports) {
   const found = ports.filter((p) => has(p.vendorId, USB.vendor) && has(p.productId, USB.product));
   if (found.length === 1) return found[0].path;
   const id = `${USB.vendor.toString(16)}:${USB.product.toString(16)}`;
-  throw new Failure(`${found.length ? "More than one" : "No"} serial port with USB id ${id}: connect the unit with the loader running, or name the port with --port.`);
+  throw new Failure(`${found.length ? "More than one" : "No"} serial port with USB id ${id}: connect the scope with the loader running, or name the port with --port.`);
 }
 
 const timer = (seconds) => {
@@ -119,7 +119,7 @@ export class NodeSerialPort {
     limit.cancel();
     if (got === null) return EMPTY;
     this.reading = null;
-    if (got.err) throw new LinkLost(`The serial port was closed by the unit (${reasonOf(got.err)}): check the cable.`);
+    if (got.err) throw new LinkLost(`The serial port was closed by the scope (${reasonOf(got.err)}): check the cable.`);
     return got.data;
   }
 

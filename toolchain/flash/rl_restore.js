@@ -25,7 +25,7 @@ const RECORD_NOTE = (kept) => `The last ${ORIGINAL.recordBytes} bytes of the app
 async function checkFiles(original, originalWhere, now, nowWhere) {
   const first = await wholeBackup(original, originalWhere), second = await wholeBackup(now, nowWhere);
   for (const id of ["chip_id", "jedec_drive", "jedec_fpga"]) {
-    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different units: nothing is written.`);
+    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different scopes: nothing is written.`);
   }
   const internal = original["internal.bin"];
   if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new Failure(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
@@ -116,14 +116,14 @@ function stateSentence(state, again) {
   if (state.boot === "unknown") return UNKNOWN_FLASH;
   if (whole === "original") return `All three parts of the original firmware are in the flash. ${SWITCH}`;
   if (whole === "ours") {
-    return "Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware). To restore, " +
+    return "Nothing of the original firmware is in the flash; the scope may be switched off (it then starts the Re:OWON firmware). To restore, " +
       `${again.replace("a new backup into another folder", "a backup")}.`;
   }
   const holds = `With ${labels("original") || "nothing"} of the original firmware in the flash${labels("none") && `, ${labels("none")} unfinished`}`;
   if (state.boot !== "ours") return `${holds}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
   const starts = state.app !== "ours" ? STARTS_WITHOUT.app
     : state.fpga_a === "none" ? STARTS_WITHOUT.fpga_a
-    : "our firmware, with the image of the original firmware in FPGA slot A";
+    : "the Re:OWON firmware, with the image of the original firmware in FPGA slot A";
   return `${holds}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
 }
 

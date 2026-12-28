@@ -97,7 +97,7 @@ test("controller boot: the link is cut at the confirmation before the loader too
   assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0, executed.PROOF], [0, 0, 1], "no second COMMIT, no proof in the new session");
   assert.equal(await bytesOf("boot", 0, 5000), before);
   assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["connected", true, "none"], "the new session has no proof");
-  assert.ok(c.state.error.now.includes("Do not switch the unit off"));
+  assert.ok(c.state.error.now.includes("Do not switch the scope off"));
   assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
   await unit.fault("no_kind_faults");
   // reading the state again: the CRC-32 of the bootloader is compared with the file before anything else; the warning stays until it is equal
@@ -160,7 +160,7 @@ test("controller boot: no answer on the way back, then Connect finds the bootloa
   await unit.fault("reopen_fails", {value: true});
   const failed = await rig.run(c.install());
   assert.equal(failed.ok, false);
-  assert.ok(failed.text.includes("not known") && failed.text.includes("Do not restart the unit or switch it off"), failed.text);
+  assert.ok(failed.text.includes("not known") && failed.text.includes("Do not restart the scope or switch it off"), failed.text);
   assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
   assert.equal(RL.nextStep(c.state).id, "connect");
   await unit.fault("reopen_fails", {value: false});
@@ -262,7 +262,7 @@ test("controller: after the restart a new backup is asked for; the old one is no
   await connectAgain();
   assert.equal((await rig.run(c.loadFolder(first))).ok, false);
   await c.chooseFile("drive", fileOf("d.bin", blob(100, 50)));
-  blockedWith(await c.install(), "no longer shows the unit");
+  blockedWith(await c.install(), "no longer shows the scope");
   assert.equal(RL.nextStep(c.state).id, "backup");
   const dir = new MemDir();
   ok(await rig.run(c.backupFolder(dir)));
@@ -503,7 +503,7 @@ test("install: the drive alone on a scope without an app: written, not restarted
   ok(await c.chooseFile("drive", fileOf("drive.bin", blob(5000, 98))));
   ok(await rig.run(c.install()));
   const ended = "Installed and read back: the drive. The scope did not restart, because the app is not whole: the scope may be switched off (it then " +
-    "starts our bootloader, which finds no app and waits in rescue mode). Next, choose the release file REOWON.UPP in step 1 and press Install.";
+    "starts the Re:OWON bootloader, which finds no app and waits in rescue mode). Next, choose the release file REOWON.UPP in step 1 and press Install.";
   same(RL.nextStep(c.state), {id: "chooseFiles", text: ended});
   assert.deepEqual([c.state.link, c.state.unwritten, c.state.error, RL.leaveWarning(c.state)], ["connected", "app", null, NO_FIRMWARE]);
   assert.equal(since().RESET, 0);
@@ -695,7 +695,7 @@ test("unfinished: a STATUS without an answer behind the last file: written but n
 // ---- the next step after a refusal for the battery
 
 const CHARGE = "The battery was too low to write flash: leave the scope connected until it is charged.";
-const BOOT_OWED = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
+const BOOT_OWED = "The bootloader on the scope is not the file's, it may be half written: do not switch the scope off.";
 const nextText = (c) => RL.nextStep(c.state).text;
 
 test("battery low: the next step is to charge the connected scope, then Install; the sentence goes when Install is pressed again", async () => {
@@ -737,7 +737,7 @@ test("battery low: the refusal behind a written bootloader counts too", async ()
   await chooseToInstall(c, {app: appBlob(150000, 91)});
   await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
   assert.equal((await rig.run(c.install())).text, "The bootloader is written and confirmed, but the next step failed: the battery is too low to " +
-    "write flash. Not every file is written yet: the scope may be switched off (it then starts our firmware, without an image in FPGA slot A). Charge the unit, then take a new backup into another folder and " +
+    "write flash. Not every file is written yet: the scope may be switched off (it then starts the Re:OWON firmware, without an image in FPGA slot A). Charge the scope, then take a new backup into another folder and " +
     "write the files that are left.");
   assert.deepEqual([c.state.written.map((w) => w.area), c.state.unwritten, c.state.afterCommit], [["boot", "app"], "rest", false]);
   assert.equal(nextText(c), `${CHARGE} Take a new backup into another folder, then press Install again.`);
@@ -749,7 +749,7 @@ test("battery without a reading behind a written bootloader: one instruction, th
   await unit.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: "none"});
   const {text} = await rig.run(c.install());
   assert.equal(text, "The bootloader is written and confirmed, but the next step failed: the loader got no usable reading of the battery. Not every " +
-    "file is written yet: the scope may be switched off (it then starts our firmware, without an image in FPGA slot A). Take a new backup into another folder and write the files that are left.");
+    "file is written yet: the scope may be switched off (it then starts the Re:OWON firmware, without an image in FPGA slot A). Take a new backup into another folder and write the files that are left.");
   same(c.state.error, {text, now: c.state.error.now, todo: REST_LEFT});
   assert.deepEqual([nextText(c), c.state.batteryLow, c.state.unwritten, c.state.backup, c.state.link], [REST_LEFT, false, "rest", "stale", "connected"]);
   await unit.fault("no_hook"); await setBattery(4000);

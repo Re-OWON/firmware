@@ -128,7 +128,7 @@ test("next step: one plain sentence for every state of the page, in the order of
   assert.equal(next({busy: "install", link: "connected"}).id, "wait");
   assert.equal(next({afterCommit: true, busy: "install", link: "connected"}).id, "wait");
   assert.equal(next({afterCommit: true, link: "lost"}).id, "connect");
-  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the unit off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the unit off"));
+  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the scope off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the scope off"));
   assert.equal(next({}).id, "connect");
   assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
   const on = {link: "connected"};
@@ -153,9 +153,9 @@ test("next step: one plain sentence for every state of the page, in the order of
 
 test("next step: after an unfinished bootloader write every link state says do not switch off", () => {
   for (const link of ["lost", "app", "rescue", "started", "connected"]) {
-    assert.match(plain(RL.nextStep(baseState({afterCommit: true, link})).text), /do not switch the unit off/i, link);
+    assert.match(plain(RL.nextStep(baseState({afterCommit: true, link})).text), /do not switch the scope off/i, link);
   }
-  for (const link of ["app", "rescue", "started"]) assert.doesNotMatch(RL.nextStep(baseState({link})).text, /switch the unit off/i, link);
+  for (const link of ["app", "rescue", "started"]) assert.doesNotMatch(RL.nextStep(baseState({link})).text, /switch the scope off/i, link);
 });
 
 test("next step: after a refusal for the battery the scope is charged first; an owed bootloader write keeps its warning in front", () => {
@@ -169,7 +169,7 @@ test("next step: after a refusal for the battery the scope is charged first; an 
   assert.equal(low({backup: "stale", restore: chosen}), `${charge} Take a new backup into another folder, then press Write the original firmware.`);
   assert.equal(low({backup: "stale", restore: chosen, files: {drive: FILE}}), `${charge} Take a new backup into another folder, then press Install again.`);
   const owed = low({afterCommit: true, files: {boot: FILE}, bootConfirmed: true});
-  assert.equal(owed, `The bootloader on the unit is not the file's, it may be half written: do not switch the unit off. ${charge} Then press Install again.`);
+  assert.equal(owed, `The bootloader on the scope is not the file's, it may be half written: do not switch the scope off. ${charge} Then press Install again.`);
   assert.doesNotMatch(low({link: "lost"}), /battery/, "a lost link is told alone");
   assert.doesNotMatch(low({link: "lost", restore: {...chosen, begun: true}}), /battery/, "also while a way back is not finished");
   assert.doesNotMatch(low({unit: {layout: "unknown"}}), /battery/, "nothing can be installed on that unit");

@@ -64,7 +64,7 @@ test("write guards: no folder, no manifest, another unit, another state, a damag
   const files = await new RL.FolderStore(dir).readAll();
   await unit.call({op: "new"});
   await unit.call({op: "unit", set: {chip_id: 0x11111111}});
-  await raises(RL.Failure, async () => check(files, await sessionOn(new DirectPort())), "another unit");
+  await raises(RL.Failure, async () => check(files, await sessionOn(new DirectPort())), "another scope");
   assert.equal((await unit.query("executed")).PROOF, undefined);
   await unit.call({op: "new"});
   await unit.call({op: "unit", poke: [{memory: "internal", offset: 100, xor: 1}]});

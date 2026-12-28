@@ -51,7 +51,7 @@ class WebSerialTransport {
       this.pending = null;
       if (winner.done) {
         timer.cancel();
-        throw new LinkLost(`The serial port was closed by the browser or the unit (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
+        throw new LinkLost(`The serial port was closed by the browser or the scope (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
       }
       chunks.push(winner.value);
     }

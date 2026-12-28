@@ -160,7 +160,7 @@ def test_restore_sends_fpga_slot_a_the_app_and_the_bootloader_with_the_original_
 def both_backups_of_another_unit(tool=None):
     with installed_unit() as (loader, paths, unit):
         unit.chip_id ^= 0x100
-        one_sentence(restore(loader, paths, tool), "of another unit")
+        one_sentence(restore(loader, paths, tool), "of another scope")
         nothing_sent(loader)
 
 
@@ -173,7 +173,7 @@ def test_a_backup_of_another_unit_is_refused():
         record["chip_id"] = "%08x" % (unit.chip_id ^ 0x100)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(record, f)
-        one_sentence(restore(loader, paths), "two different units")
+        one_sentence(restore(loader, paths), "two different scopes")
         assert loader.kinds == [], loader.kinds
 
 
@@ -244,12 +244,12 @@ def asked_after_the_stop(loader):
 
 
 def test_a_stop_says_what_is_in_the_flash_and_whether_the_scope_may_be_switched_off():
-    nothing = ("Stopped. Nothing of the original firmware is in the flash; the scope may be switched off (it then starts our firmware)",)
+    nothing = ("Stopped. Nothing of the original firmware is in the flash; the scope may be switched off (it then starts the Re:OWON firmware)",)
     for at, number, words in (
             (("CHECK", 3), signal.SIGINT, nothing),
             (("WRITE", LANDED - 1), signal.SIGINT, nothing),
             (("WRITE", LANDED), signal.SIGTERM, ("Stopped. With nothing of the original firmware in the flash, FPGA slot A unfinished",
-                                                 "may be switched off", "our firmware, without an image in FPGA slot A")),
+                                                 "may be switched off", "the Re:OWON firmware, without an image in FPGA slot A")),
             (("WRITE", SLOT + LANDED), signal.SIGINT, ("Stopped. With FPGA slot A of the original firmware in the flash, the app unfinished",
                                                        "may be switched off", "rescue mode")),
             (("WRITE", SLOT + APP + LANDED), signal.SIGINT, ("Stopped. " + BOOT_OPEN,))):

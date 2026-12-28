@@ -181,7 +181,7 @@ const RLPage = (() => {
       el("section", {class: "panel notice", id: "progress", hidden: ""}, el("p", {"data-id": "progress"}),
         el("progress", {"data-id": "bar", max: "100", "aria-label": "Progress"})),
       el("section", {class: "panel error", id: "error", role: "alert", hidden: ""}, el("h2", {}, "This did not work"), el("p", {"data-id": "errorText"}),
-        el("dl", {class: "facts"}, el("dt", {}, "The unit now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
+        el("dl", {class: "facts"}, el("dt", {}, "The scope now"), el("dd", {"data-id": "errorNow"}), el("dt", {"data-id": "errorTodoLabel"}, "What to do"), el("dd", {"data-id": "errorTodo"}))),
       el("section", {class: "panel notice", id: "message", role: "status", hidden: ""}, el("p", {"data-id": "message"})));
   }
 
