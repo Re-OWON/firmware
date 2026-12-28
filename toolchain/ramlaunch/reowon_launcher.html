@@ -57,8 +57,9 @@ is a separate file that you choose here.</p>
 </div>
 
 <script src="stock_stream.js"></script>
+<script src="stock_web_transport.js"></script>
 
-<!-- the page: file, button, log, and the Web Serial transport; the sequence is stock_stream.js -->
+<!-- the page: file, button, log; the Web Serial transport is stock_web_transport.js, the sequence is stock_stream.js -->
 <script>
 (function () {
   "use strict";
@@ -119,37 +120,16 @@ is a separate file that you choose here.</p>
     f.arrayBuffer().then(function (buf) { useLoader(buf, f.name); });
   });
 
-  // the transport of stock_stream.js on a Web Serial port
-  function webSerialTransport(port) {
-    return {
-      // write() only hands the bytes to the browser; close() of the writer waits until they are sent (port.writable is a new stream after it)
-      send: async function (bytes) {
-        var writer = port.writable.getWriter();
-        await writer.write(bytes);
-        await writer.close();
-      },
-      // cancel() ends the pending read; port.readable is a new stream after it
-      receive: async function (ms) {
-        var reader = port.readable.getReader(), chunks = [];
-        var timer = setTimeout(function () { reader.cancel().catch(function () {}); }, ms);
-        try {
-          for (;;) { var r = await reader.read(); if (r.done) break; chunks.push(r.value); }
-        } finally { clearTimeout(timer); reader.releaseLock(); }
-        return B.concat(chunks);
-      }
-    };
-  }
-
   go.addEventListener("click", async function () {
     if (!loader) return;
     var port = null;
     go.disabled = true;
     try {
-      port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x5345 }] });
+      port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x5345, usbProductId: 0x1234 }] });
       await port.open({ baudRate: 115200 });
       setStatus("Sending...", "muted");
       prog.style.display = "block";
-      var result = await B.launch(webSerialTransport(port), loader, {
+      var result = await B.launch(StockWebTransport(port), loader, {
         log: function (text) { log(text); },
         progress: function (sent, total) { prog.max = total; prog.value = sent; }
       });
