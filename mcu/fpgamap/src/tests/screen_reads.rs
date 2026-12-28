@@ -133,11 +133,9 @@ fn setup_5ns(ch2: bool) -> scope_core::setup::Setup {
 }
 
 /// Unit check at 5 ns/div (INTERP): the screen read-out puts the trigger step at the centre: CH1
-/// only
-/// (250 MSa/s, 40 points per sample) crossing in (280, 320], both (125 MSa/s, 80 points per sample)
-/// in (240, 320]. The
-/// old read-out took the INTERP window's WIN_LEN raw samples (300 samples over 600 points: the step
-/// at point 16 / 8).
+/// only (250 MSa/s, 40 points per sample) crossing in (280, 320], both (125 MSa/s, 80 points per
+/// sample) in (240, 320]. The old read-out took the INTERP window's WIN_LEN raw samples (300
+/// samples over 600 points: the step at point 16 / 8).
 #[test]
 fn screen_read_interp_step_at_the_centre() {
     for (ch2, lo, hi) in [(false, 280, 320), (true, 240, 320)] {
@@ -156,12 +154,10 @@ fn screen_read_interp_step_at_the_centre() {
 }
 
 /// Unit check: the INTERP read-out takes the PASS source of its window: 3 samples of the
-/// interpolation filter and
-/// trig_align::SPARE (4) before the window's first sample. The screen is 60 ns: CH1 only 15 samples
-/// of 4 ns, both 7.5 of
-/// 8 ns; with the 7 filter samples and 2 SPARE that is 30 samples = 15 words (SINGLE) and 23 words
-/// (DUAL). Three window
-/// rows, the take, the pops, the release: nothing is written back.
+/// interpolation filter and trig_align::SPARE (4) before the window's first sample. The screen is
+/// 60 ns: CH1 only 15 samples of 4 ns, both 7.5 of 8 ns; with the 7 filter samples and 2 SPARE that
+/// is 30 samples = 15 words (SINGLE) and 23 words (DUAL). Three window rows, the take, the pops,
+/// the release: nothing is written back.
 #[test]
 fn screen_read_interp_takes_the_source() {
     for (ch2, words) in [(false, 15u16), (true, 23)] {
@@ -252,11 +248,9 @@ fn screen_read_step_at_the_centre_everywhere() {
 }
 
 /// screen_wait::ScreenWait over the step record: the take claims the Screen buffer; no READY =
-/// still waiting; READY =
-/// the codes of `screen_read` (claim held until `reply_done`), then NoRecord at once; the deadline,
-/// a new record
-/// generation or no shown acquisition end with NoRecord (released, CMD_RELEASE); no setup or a busy
-/// arbiter = no take.
+/// still waiting; READY = the codes of `screen_read` (claim held until `reply_done`), then NoRecord
+/// at once; the deadline, a new record generation or no shown acquisition end with NoRecord
+/// (released, CMD_RELEASE); no setup or a busy arbiter = no take.
 #[test]
 fn screen_wait_ready_deadline_same_record() {
     let setup = setup_5ns(false);

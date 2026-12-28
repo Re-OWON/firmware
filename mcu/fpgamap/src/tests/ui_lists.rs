@@ -1,13 +1,11 @@
-//! ---- UI frame lists (fpga/verify/v3stim/v3/ui_*.lst + <list>_<n>.rgb565 expected frames)
-//! ----------------------- The fw's own display functions (glass::display::write_palette /
-//! upload_all / upload_band, spans::FrameUpload::pass, glass::shot_stream::capture) run on a
-//! recording bus that writes the replay list text; the expected frame of every `L` capture =
-//! glass::compose::Layers::row over the overlay words the bus holds (overlay_ptr model: The
-//! register
-//! map row 0x03, the stream wraps 19199 -> 0). truth UIFRAME / UISHOT judge the replayed LCD pins /
-//! read-back against these files. The frame itself is a screen-like test pattern (the ui crate
-//! depends on fpgamap, so the product main screen is not reachable from here): all 13 palette codes
-//! in a status strip, a menu strip, a boxed block, two cursor lines, the rest key.
+//! UI frame lists (fpga/verify/v3stim/v3/ui_*.lst and the expected frames `<list>_<n>.rgb565`).
+//! The display functions (`glass::display::write_palette`, `upload_all`, `upload_band`,
+//! `spans::FrameUpload::pass`, `glass::shot_stream::capture`) run on a recording bus that writes
+//! the replay list text. The expected frame of every `L` capture is `glass::compose::Layers::row`
+//! over the overlay words the bus holds (register map row 0x03; the stream wraps 19199 -> 0). The
+//! frame is a screen-like test pattern (the `ui` crate depends on fpgamap, so the product main
+//! screen is out of reach here): all 13 palette codes in a status strip, a menu strip, a boxed
+//! block, two cursor lines, the rest key.
 use crate::Bus;
 use crate::glass::readback::Waiter;
 use crate::glass::{
@@ -72,8 +70,8 @@ impl Bus for UiBus {
         self.flush_pops();
         if reg == addr::SHOT_READY {
             // the fw loop: a 0 first (the stale done gone), then ready; the replay polls once for
-            // the ready
-            // before the first strobe and after a ready no request is open: not in the log
+            // the ready before the first strobe and after a ready no request is open: not in the
+            // log
             let Some(reads) = &mut self.ready_reads else { return 1 };
             *reads += 1;
             if *reads == 1 {
@@ -241,9 +239,9 @@ pub fn lists() -> Vec<UiList> {
     s.capture(&layers);
     let (ops, frames) = s.finish();
     let trace = ("ui_trace", ops, frames);
-    // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels)
-    // and an LCD capture of the same picture; truth UISHOT compares the 76800 popped words with
-    // the LCD pins
+    // ui_shot: the screen, then the screenshot capture (settle, 40 windows of 1920 pixels) and an
+    // LCD capture of the same picture; the replay compares the 76800 popped words with the LCD
+    // pins
     struct Null(Rc<RefCell<Vec<String>>>);
     impl Waiter for Null {
         fn wait_us(&mut self, us: u32) {
@@ -270,13 +268,10 @@ pub fn lists() -> Vec<UiList> {
     vec![full, trace, shot, boot_full(), xy()]
 }
 
-/// ui_xy (truth UIFRAME, XYDOTS): the screen, start() with the XY view on (K4 DUAL, one record
-/// longer than a ramp
-/// period), the empty span frame the fw shows in XY, two display frames, a capture. '# ramp bofs
-/// 64': CH2 = CH1 + 64
-/// codes, so exchanged axes show. The expected frame file holds the screen without the dots;
-/// the truth script adds them (docs/38-render.md
-/// section 1) from the list's own rows.
+/// ui_xy: the screen, `start()` with the XY view on (DUAL, one record longer than a ramp period),
+/// the empty span frame shown in XY, two display frames, a capture. '# ramp bofs 64': CH2 = CH1 +
+/// 64 codes, so exchanged axes show. The expected frame file holds the screen without the dots;
+/// the replay script adds them (docs/38-render.md) from the list's own rows.
 fn xy() -> UiList {
     use crate::start::start;
     use scope_core::setup::Setup;
@@ -307,14 +302,13 @@ fn xy() -> UiList {
 }
 
 /// Capture phase the fw's boot scan ends on in the host harness (host_harness `Harness::boot_bare`
-/// log: the last two
-/// writes, 0xB0 = 0x0010, 0xB1 = 0x0001 = phase::apply(16); the host FPGA gives the scan no
-/// record). The replay has no scan:
-/// its phase scan would read the RTL's own records, which a fixed list cannot follow.
+/// log: the last two writes, 0xB0 = 0x0010, 0xB1 = 0x0001 = phase::apply(16); the host FPGA gives
+/// the scan no record). The replay has no scan: its phase scan would read the RTL's own records,
+/// which a fixed list cannot follow.
 const BOOT_PHASE: u8 = 16;
 /// Ramp, poll and image reads, ref layer, generator off, start rows, first redraw, one take, one
-/// span upload with
-/// swap, two LCD frames; then one take every `BOOT_TAKE_MS` up to `BOOT_END_MS` of simulated time.
+/// span upload with swap, two LCD frames; then one take every `BOOT_TAKE_MS` up to `BOOT_END_MS` of
+/// simulated time.
 const BOOT_TAKE_MS: u32 = 20;
 const BOOT_END_MS: u32 = 500;
 /// Simulated time of the first take's READY wait (boot_full.log of the base replay: 6133.7 us, the
@@ -337,10 +331,8 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     let mut us: u64 = 0;
     s.op("A ramp");
     // main.rs boot: boot_ready_wait (0x49), load_image (Loaded::read: 0x49, 0xBE, 0x04, 0x06,
-    // 0x05), ref_io.image_loaded
-    // (scope_image = the same five reads, then refwave::clear), GenOff (scope_check reads,
-    // gen::off),
-    // engine.start (Loaded::read once more)
+    // 0x05), ref_io.image_loaded (scope_image = the same five reads, then refwave::clear), GenOff
+    // (scope_check reads, gen::off), engine.start (Loaded::read once more)
     let image_reads = |s: &Sess| {
         for r in [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND] {
             s.op(format!("R {:02x}", r.addr()));

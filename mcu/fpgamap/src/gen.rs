@@ -1,11 +1,8 @@
-//! Signal generator output sequences over the register bus (the FPGA generator contract): the table
-//! upload (`Upload`), retune, stop and the modulation writes (`mod_hw`, `mod_trigger`, the slope
-//! table of `ModRun`). The output model (calibration record, settings, register values, shape
-//! tables,
-//! built-in waveforms, the file-preview table `TablePreview`, the upload point / clean-jump rule
-//! `point`) is `scope_core::gen`, the pure modulation maths (`RampTable` / `burst_regs`) is
-//! `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this
-//! file writes the `Bus`.
+//! Signal generator output sequences over the register bus: the table upload (`Upload`), retune,
+//! stop and the modulation writes (`mod_hw`, `mod_trigger`, the slope table of `ModRun`). The
+//! output model (calibration record, settings, register values, shape tables, built-in waveforms,
+//! `TablePreview`, the upload point rule `point`) is `scope_core::gen`; the modulation maths
+//! (`RampTable`, `burst_regs`) is `scope_core::gen_mod`. Every fn in this file writes the `Bus`.
 
 use crate::{Bus, regs};
 use scope_core::gen::*;
@@ -97,7 +94,7 @@ impl Upload {
 
     /// All TABLE_LEN samples fed: point 0 (the address wrapped to 0), then the settings of `g` and,
     /// with `on`, the output on (gen_output, gen_on, then the apply command). `on` = false leaves
-    /// GEN_ON / GEN_OUTPUT untouched: a file load for a generator that was off stays off (no on /
+    /// GEN_ON / GEN_OUTPUT untouched: a file load for a generator that is off stays off (no on /
     /// off blink on the output).
     pub fn finish<B: Bus>(
         &mut self,

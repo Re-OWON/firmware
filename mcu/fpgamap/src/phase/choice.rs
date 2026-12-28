@@ -1,11 +1,11 @@
-//! Capture phase choice of a fresh FPGA configuration (boot, RELOAD; ex fw acquire.rs `establish` /
-//! `calibrate` / `check` / `traced`): the stored phase of the loaded configuration's key after a
-//! `check_logged`, else a scan (`calibrate`), with the poll budgets, the watchdog kicks inside the
-//! waits and the trace / scan log the console reports (PHASE?, PHASE LOG?). Generic over the `Bus`
-//! and a watchdog kick callback; the time base and the scan log ring are the caller's (`ScanHost`:
-//! the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey) and the stored
-//! phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean scan
-//! (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
+//! Capture phase choice of a fresh FPGA configuration (boot, RELOAD): the stored phase of the
+//! loaded configuration's key after a `check_logged`, else a scan (`calibrate`), with the poll
+//! budgets, the watchdog kicks inside the waits and the trace / scan log the console reports
+//! (PHASE?, PHASE LOG?). Generic over the `Bus` and a watchdog kick callback; the time base and
+//! the scan log ring are the caller's (`ScanHost`). The configuration key
+//! (scope_core::phase::PhaseKey) and the stored phase stay with the caller: it hands in the lookup
+//! result (`Stored`) and stores a clean scan (`Choice::take_scanned`). Host tests:
+//! src/tests/phase_choice.rs (bus model `Eye`).
 use super::{
     Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate, check_logged,
     scan_offsets, scan_setup,
@@ -56,11 +56,11 @@ pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
 /// counted) does not race the FWDGT; the budgets still bound every scan, so a hung FPGA ends the
 /// scan, not the kicks.
 pub const SCAN_KICK_POLLS: u32 = 100_000;
-/// Check of a stored phase, one budget per stage (CheckBudget). Until one 1.5 s budget covered all:
-/// on a cold power-on the centring took 3-4 trim steps (48 / 60 records) and the budget ran out at
-/// the first judged phase (PHASE? `settle 20 budget void 46 ms 1581`), so the stored phase stayed
-/// unchecked. Centring: CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each
-/// (150_000 polls spent by >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the
+/// Check of a stored phase, one budget per stage (CheckBudget). The centring has its own budget:
+/// on a cold power-on it takes 3-4 trim steps (48 / 60 records), which would use up one budget
+/// shared with the judged phases, so the stored phase would stay unchecked. Centring:
+/// CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each (150_000 polls
+/// spent by >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the
 /// first after the scan setup up to ~54_000 (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 =
 /// 211_200 -> 2.2 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
@@ -119,7 +119,7 @@ pub fn log_fields(e: u32) -> LogRecord {
 /// The capture phase of the loaded configuration: chosen, how, the stored-phase use and check, and
 /// the last scan's trace, duration and log count.
 pub struct Choice {
-    /// The phase and how it was chosen; None until the first establish after a configuration (boot,
+    /// The phase and how it was chosen; None until the first choice after a configuration (boot,
     /// RELOAD).
     chosen: Option<(u8, How)>,
     /// The stored phase at the last choice.

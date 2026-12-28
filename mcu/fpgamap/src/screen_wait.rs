@@ -11,8 +11,8 @@ use scope_core::window::{Fmt, Place};
 mod cold;
 
 /// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The
-/// caller owns the
-/// read-out arbiter (`start` claims its Screen buffer; fw: the static of readout.rs).
+/// caller owns the read-out arbiter (`start` claims its Screen buffer; fw: the static of
+/// readout.rs).
 pub struct ScreenWait<'r> {
     /// The record of the query in flight.
     taken: Option<Taken>,
@@ -42,12 +42,10 @@ impl<'r> ScreenWait<'r> {
     }
 
     /// Takes the record of the shown acquisition through its display window's take window (unit
-    /// INTERP =
-    /// the PASS source the MCU interpolates; h-pos and roll as displayed) for the query of channel
-    /// `ch`. None running, or
-    /// a hold with no record (FPGA stopped and no DONE record): nothing taken (the display window
-    /// back),
-    /// the next `poll` ends with NoRecord at once, no READY deadline.
+    /// INTERP = the PASS source the MCU interpolates; h-pos and roll as displayed) for the query of
+    /// channel `ch`. None running, or a hold with no record (FPGA stopped and no DONE record):
+    /// nothing taken (the display window back), the next `poll` ends with NoRecord at once, no
+    /// READY deadline.
     pub fn start<B: Bus>(
         &mut self,
         bus: &mut B,

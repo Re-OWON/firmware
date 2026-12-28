@@ -1,25 +1,10 @@
-//! Test model of the compositor's trace port, built from fpga/hds307s/compose (`_layer_writers`,
-//! the power-up content in `elaborate`, the frame-start swap in `_scan`), NOT from
-//! `spans::push_lanes`, so the upload tests judge the writer against the port's rules:
-//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 3..6 = REF
-//!    slots; a column > 299, the absent lane 7 or any of the bits [15:12] is a stream overrun
-//!    (event [4]) (regmap_v3 row 0x68); the low 12 bits are still latched, so the words that follow
-//!    land at that lane and column (lane 7: they are dropped, and lane 7 wraps to lane 0 after
-//!    column 299, as `next_lane` in compose `_layer_writers` computes it);
-//!  - each span_data (0x69) word goes to that lane at the column, a live lane in its back buffer
-//!    (the one the LCD does not show), then column + 1 (9 bit), column 299 -> column 0 of the next
-//!    lane (0 -> 1 -> 2 -> 0, 3 -> 4 -> 5 -> 6 -> 3);
-//!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending
-//!    = filled != front (status [6]) until `frame()` (an LCD frame start) takes it;
-//!  - both buffers of all live lanes and every REF slot start EMPTY (0x807F).
-//!
-//! Any live lane write or swap request while a swap is pending is counted in `pending_writes` (the
-//! words would land in the buffer about to be shown, or the swap would be ignored): the upload
-//! contract is "no write while pending". A `fpga_model::Behaviour`: the test drives it through
-//! `fpga_model::RegFile` (`SpanPort::bus()`), which checks every access against the row kinds and
-//! logs it; the port state is reached through the register file's `Deref`. Test builds only
-//! (fpgamap tests; ui tests through the `span-port-model` feature, which brings fpga-model in as an
-//! optional dependency; the fw enables neither).
+//! Test model of the compositor's trace port, built from fpga/hds307s/compose (not from
+//! `spans::push_lanes`), so the upload tests judge the writer against the port's rules. A
+//! `fpga_model::Behaviour`: the test drives it through `fpga_model::RegFile`
+//! (`SpanPort::bus()`), which checks every access against the row kinds and logs it. Any live
+//! lane write or swap request while a swap is pending is counted in `pending_writes`: the upload
+//! contract is "no write while pending". Test builds only (fpgamap tests; ui tests through the
+//! `span-port-model` feature). The port rules it models are in README.md.
 use crate::regs;
 use scope_core::spans::{EMPTY_WORD, SPAN_COLS, Span};
 

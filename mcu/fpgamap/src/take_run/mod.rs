@@ -1,28 +1,10 @@
-//! TakeRunner driver: the MCU's own analysis of a record (the take plan): the held record
-//! (STOP / finished Single) or, in the take loop (app::take_loop, run by fw pass/take_run.rs, on
-//! by default), the newest finished one. Console `SHADOW` starts one run: fpgamap::take's plan, one
-//! step per main-loop pass (as screen_wait::ScreenWait): the display window as written (a screen
-//! take reads the render's window), the shown lanes popped straight into
-//! fpgamap::spans (no sample buffer), release. `SHADOW?` (fw console_cmd/take_run.rs) then reads
-//! the composite back (capture_compare + fpgamap::glass::trace_compare) and replies the counts.
-//! Measure (the only measurement path: interface v3 has no FPGA measure engine): read 0 feeds
-//! Levels (the levels lane from its FFT read 0 pops: shared FFT pops) and Timing runs from the
-//! read-0 codes kept in the arena (Step::Replay, one-read measure: the arena free, no FFT;
-//! scope_core::take::Plan::ram_lanes), from the 8K FFT input codes in the arena before compute step
-//! 0 (the levels lane, scope_core::take::Plan::fft_codes_lane) or a FIFO read 1; each finished run
-//! publishes them (`latest_meas`, input of scope_core::measure::Update in fw pass/measure.rs);
-//! `SHADOWM? <ch>` (fw console_cmd/take_run.rs) replies the raw numbers. FFT (`SHADOW FFT ..`, the
-//! only FFT path: no FPGA FFT block in v3): the FFT take's pops go into the 16 KB ARENA
-//! (fft_mcu::Run::load, 64-pop staging), each Compute step = one fft_mcu step; `SHADOWF? [p]` (fw
-//! console_cmd/pages.rs) replies the spectrum (peak + 300 columns), judged host-side (FFT test
-//! rows). ARENA = the shared 16 KB RAM arena; its owner = scope_core::take::arena_owner (the run, a
-//! pending deferred FFT, a RAW result or free). Borrowed while free for the shown REF words
-//! (`ref_arena`). `SHADOW DEPTH` sets the record depth (FFT N <= depth); the run reads the record
-//! at the display window the fw wrote (Window::at); results belong to one record: cleared at start,
-//! tied to setup + record generation (acquire::record_gen); a preempted run ends Failed; the FFT
-//! view config is echoed. The step machine lives here, generic over `Bus + Burst` (the fw:
-//! FpgaBus + DMA, fw/src/take_run.rs FifoIo), host-tested on the FIFO model (take_run_tests.rs);
-//! the fw keeps the DMA impl and the arena + TakeRunBufs statics.
+//! TakeRunner driver: the MCU's own analysis of a record (the take plan): the held record (STOP /
+//! finished Single) or, in the take loop, the newest finished one. One step per main-loop pass:
+//! the display window as written, the shown lanes popped straight into `crate::spans` (no sample
+//! buffer), release. Measurements (levels, timing) and the FFT (`fft_mcu`, in the 16 KB arena)
+//! are computed from the same pops; results belong to one record (tied to the setup and the
+//! record generation). The step machine is generic over `Bus + Burst`, host-tested on the FIFO
+//! model (take_run_tests.rs). The console commands that drive it are in README.md.
 
 use crate::take;
 use crate::window;
@@ -469,11 +451,11 @@ pub struct TakeRunBufs {
     hold: Hold,
 }
 
-// RAM budget: the hold state grows TakeRunBufs by <= 2432 B;
-// Mask adds <= 48 B of statics (12 B: counts, Mask-off latch, lane-1 owners);
-// ETS adds <= 64 B (state, counts, 20-entry residue histogram);
-// the kept setup of the held frames adds <= 60 B;
-// the count of statistics resets the Trend ring follows adds 8 B (1 B and its padding).
+// RAM budget of `Hold`, at most 2576 B = 2432 B of words and tags
+// + 12 B for Mask (counts, Mask-off latch, lane-1 owners)
+// + 64 B for ETS (state, counts, 20-entry residue histogram)
+// + 60 B for the kept setup of the held frames
+// + 8 B for the count of statistics resets the Trend ring follows (1 B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
 // all buffers together, on the 64-bit host (the thumb target is smaller)
 const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8000);
@@ -628,8 +610,8 @@ impl<'a> TakeRunner<'a> {
     /// otherwise retried each pass (no wait, `start` not delayed). when the acquisition setup is
     /// gone (`has_setup` false after true) an owed frame is dropped and one clear upload (both
     /// lanes EMPTY) follows, retried each pass while a swap is pending; a new acquisition cancels
-    /// it (its runs upload their own frames). Not inlined, slow flash: keeps the code out of the
-    /// main loop (fast-flash margin, R5); the 602-write loop itself (fpgamap) is fast.
+    /// it (its runs upload their own frames). Not inlined: keeps the code out of the main
+    /// loop; the span write loop itself (`spans::push_lanes`) is fast.
     #[inline(never)]
     pub fn upload_spans<B: Bus>(
         &mut self,
@@ -666,7 +648,7 @@ impl<'a> TakeRunner<'a> {
         self.run.is_some()
     }
 
-    /// B3: the finished run's (display window, record generation) while it belongs to the shown
+    /// The finished run's (display window, record generation) while it belongs to the shown
     /// record (same setup, same record generation); None = no finished run of this record (SHADOW?
     /// says why).
     pub fn current(&self, setup: Option<&Setup>, rec: RecordView) -> Option<(Window, u32)> {

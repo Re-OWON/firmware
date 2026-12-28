@@ -1,7 +1,7 @@
-//! Host tests of `phase::Choice` (ex fw acquire.rs establish / calibrate / check / traced) on the
+//! Host tests of `phase::Choice` (establish / calibrate / check / traced) on the
 //! unit-eye bus model `Eye` (tests.rs): stored-phase match, key mismatch -> scan, Glitch -> rescan,
 //! scan fallback, the watchdog kicks in the waits, the scan log, and the register writes against
-//! the pre-move fw sequence.
+//! a reference sequence with literal budgets.
 use super::{Eye, eye};
 use crate::acquire::{Acquire, Outcome, StartPort};
 use crate::phase::{self, Check, Choice, ScanEnv};
@@ -204,9 +204,8 @@ fn choice_chosen_establishes_once_per_configuration() {
     );
 }
 
-/// The pre-move fw sequence (acquire.rs @ ead224219, Acquire::establish / calibrate / check /
-/// traced l.411-588): scan setup written, then the check (stored match) and / or the scan with its
-/// literal budgets.
+/// The reference sequence with literal budgets: scan setup written, then the check (stored
+/// match) and / or the scan.
 fn reference(bus: &mut Eye, stored: Stored) {
     let (cal, setup) = (cal(), Setup::default());
     let traced = |bus: &mut Eye, run: &mut dyn FnMut(&mut Eye, &phase::Offsets) -> bool| {

@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::refwave` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::refwave`; the model and the pure parts are in that module.
 use scope_core::refwave::*;
 
 use crate::{Bus, regs, spans::push_lanes};

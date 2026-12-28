@@ -1,23 +1,9 @@
-//! Span take-run check, compare half: the fw compares its own (ymin, ymax) per column with the
-//! composite read-back (SHOT?-style counts ...), equal at pass/zip, <= 1 row interpolated. The own
-//! spans come from crate::spans (the MCU's model of the render); the composite is the 0x63
-//! read-back that `capture_compare` walks.
-//!
-//! Geometry (the compose notes + layers): plot column c = screen column 11 + c (c < 300), a span
-//! row y = screen row 119 - y (y = -100 ..= 100 -> rows 19 ..= 219, compose's PLOT_ROWS), the span
-//! covers bottom ..= top; layers: overlay (non-key) > CH1 span (palette 2) > CH2 span (palette 3) >
-//! REF > graticule > black. Only pixels where the overlay is key are judged (the caller feeds
-//! exactly those).
-//!
-//! Per judged pixel: expected = the channel whose colour the composed picture (`compose`) shows
-//! there, else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
-//! bottom) of a drawn span of either channel in that column (the interpolated tolerance), else
-//! `far`.
-//!
-//! Optional `seen` (with_seen): the observed extent per plot column and trace colour (top =
-//! highest, bottom = lowest row shown in that colour; EMPTY = none), the per-column view of the
-//! counts (SHADOWC?, diagnosis). A CH2 row under the CH1 span shows CH1 there (layer order), so the
-//! CH2 extent is the visible part only.
+//! Span take-run check, compare half: the firmware compares its own (ymin, ymax) per column with
+//! the composite read-back, equal at pass/zip, <= 1 row interpolated. The own spans come from
+//! `crate::spans` (the MCU's model of the render); the composite is the 0x63 read-back that
+//! `capture_compare` walks. Per judged pixel the expected colour is the channel the composed
+//! picture (`compose`) shows there; a mismatch is `near` within 1 row of a span edge, else `far`.
+//! The geometry and the optional `seen` extents are in README.md.
 
 use scope_core::spans::{SPAN_COLS, Span};
 

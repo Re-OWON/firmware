@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::acq` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::acq`; the model and the pure parts are in that module.
 use scope_core::acq::*;
 use scope_core::channel::ChannelId;
 

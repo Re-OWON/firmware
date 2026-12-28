@@ -628,8 +628,7 @@ fn a_shot_resume_key_keeps_the_picked_segment() {
 }
 
 /// The split belongs to the record: a pan of a held record past its range leaves it, so the reads
-/// of
-/// the record keep its trigger sample, and RUN writes the record shape of the panned h_pos.
+/// of the record keep its trigger sample, and RUN writes the record shape of the panned h_pos.
 #[test]
 fn a_held_record_keeps_its_split_over_a_pan_until_run() {
     use crate::WriteRegs;

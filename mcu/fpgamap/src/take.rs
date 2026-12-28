@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::take` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::take`; the model and the pure parts are in that module.
 use scope_core::take::*;
 
 use crate::{Bus, regs};
@@ -47,7 +46,7 @@ pub fn placed_part<B: Bus>(
 /// The bus writes of a plan step; the fw take runs exactly these (pops, waits and compute only
 /// read): Take = its window placed `at` + CMD_TAKE (first read) / CMD_REWINDOW (later reads),
 /// Release = CMD_RELEASE. Never CMD_ARM: the recorder re-arms itself, ARM only in start::start /
-/// resume (roll review).
+/// resume.
 pub fn write_step<B: Bus>(
     step: Step,
     bus: &mut B,

@@ -3970,7 +3970,7 @@ fn new_record_generation_shows_no_old_spectrum() {
     assert_first_frame_is_record(&sh, &s, a, 0, "generation A");
     old_record_run(&mut sh, &s, b, 1).unwrap();
     assert_first_frame_is_record(&sh, &s, b, 1, "generation B, first frame");
-    // the compute of a later frame of the same generation is kept as before (no recompute per
+    // the compute of a later frame of the same generation is kept (no recompute per
     // frame)
     assert_eq!(
         old_record_run(&mut sh, &s, b, 1),

@@ -30,9 +30,9 @@ pub fn capture_compare<F: BandFrame>(
         first: None,
     };
     waiter.wait_us(SETTLE_MS * 1000);
-    // Band held in `frame` (None = not drawn yet: the caller's frame may hold any band or
-    // stale content). The shift
-    // probes p - 1 / p + 1 read the key across a band boundary (counted as no shift there).
+    // Band held in `frame` (None = not drawn yet: the caller's frame may hold any band or stale
+    // content). The shift probes p - 1 / p + 1 read the key across a band boundary (counted as no
+    // shift there).
     let mut drawn: Option<usize> = None;
     for window in 0..WINDOWS {
         waiter.kick(); // also when the window never gets ready

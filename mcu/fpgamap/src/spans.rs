@@ -1,5 +1,4 @@
-//! The bus sequences of `scope_core::spans` (the model and the pure parts are there; re-exported
-//! here).
+//! The bus sequences of `scope_core::spans`; the model and the pure parts are in that module.
 use scope_core::spans::*;
 
 mod math;
@@ -469,10 +468,9 @@ struct AlignedLane<'a> {
 /// trigger lane's read places the record's crossing (`trig_align::with_place`, the windowed-sinc
 /// search: an ETS read only) when the lane has the trigger edge, then `Hold::ets_read` (the other
 /// lane: `ets_read_other`) feeds the bins; true = the lane was drawn from the bin means into `cs`
-/// (`Hold::ets_points`), false = the
-/// caller draws the real-time trace. Not generic over the bus and never inlined: the fw's one
-/// display read (`display_lanes`, speed) carries only this call, and the ETS code builds once at
-/// the crate's size level (flash growth).
+/// (`Hold::ets_points`), false = the caller draws the real-time trace. Not generic over the bus and
+/// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and
+/// the ETS code builds once at the crate's size level (flash growth).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(

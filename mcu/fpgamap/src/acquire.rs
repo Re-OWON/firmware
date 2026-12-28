@@ -1,11 +1,10 @@
-//! Acquisition owner on the interface v3 FPGA image (moved from the fw's acquire.rs): the image
-//! gate of a start, the start sequence with the capture phase of the loaded configuration
-//! (`phase::Choice`), the RUN/STOP state (`RunState`) with the screenshot hold, the record
-//! generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
-//! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter
-//! static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
-//! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal
-//! correction, stored phase).
+//! Acquisition owner on the interface v3 FPGA image: the image gate of a start, the start
+//! sequence with the capture phase of the loaded configuration (`phase::Choice`), the RUN/STOP
+//! state (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger
+//! readings. Generic over `Bus`; the firmware parts of a start (the internal-flash calibration
+//! record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the
+//! DWT scan time base) come through `StartPort`. The firmware's `acquire::Acquire` = this engine
+//! + its port (generator trim and live setting, self-cal correction, stored phase).
 use crate::acq::{trig_levels_moved, write_trig_levels};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
@@ -54,7 +53,7 @@ pub enum Outcome {
     Started,
 }
 
-/// The fw side of a start (fw acquire.rs: `Fw`).
+/// The firmware side of a start.
 pub trait StartPort {
     /// The calibration in use (master record with the self-cal correction for the 20 MHz limit
     /// state `bw_limit` per channel, Setup::bw_limit); None = it does not parse (Outcome::NoCal).
@@ -343,7 +342,7 @@ impl Acquire {
     /// record's own range; `start::pan`); Some(the h_pos_ps of both) = done that way (no restart,
     /// the record stays). A running roll ignores h_pos (scope_core::setup::display_window: the
     /// window stays at the record end, no restart). None = running: the caller restarts.
-    /// The read-out renders the held record again at the new window (checked on the device).
+    /// The read-out renders the held record again at the new window.
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &Setup) -> Option<i64> {
         let held = self.held(bus, shown);
         crate::start::pan(shown, user, held, &self.record())
@@ -351,10 +350,10 @@ impl Acquire {
 
     /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual
     /// 'Single: When a trigger is detected, a waveform is sampled and then stopped' -> top bar
-    /// 'Stop', as seen on the device). The decision is `start::held` (roll review): a STOP is
+    /// 'Stop'). The decision is `start::held`: a STOP is
     /// acknowledged at once (held on the next status read) when the record in flight is abandoned
     /// (slot mode) or a roll; a deep record (one store) finishes first and is held once the
-    /// recorder is idle (FPGA row). Until the acknowledge the record counts as running. The
+    /// recorder is idle. Until the acknowledge the record counts as running. The
     /// read-out serves the held record by itself (the register map 0x15: the readout holds while
     /// run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.
     pub fn held<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
@@ -454,8 +453,8 @@ impl Acquire {
         stop
     }
 
-    /// Screenshot (seen on the device: a free-running trace read back window by window over seconds
-    /// = rows of different records, a mosaic): Save -> File -> Image stops a running recorder for
+    /// Screenshot (a free-running trace read back window by window over seconds gives rows of
+    /// different records, a mosaic): Save -> File -> Image stops a running recorder for
     /// the read-back, so the file shows the record on screen at the key press. The user's RUN/STOP
     /// state (top bar) is not touched. The stop is the RUN/STOP one (`start::stop`): the record in
     /// flight is abandoned and the last finished record read back. Roll and deep mode (one store)
@@ -522,8 +521,8 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
     Ok(StartGate { cal, key: PhaseKey { image: image.id(), build, kind } })
 }
 
-/// The register writes of start::start, in their own frame: inlined into start() the frame would be
-/// 1116 B, over the fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
+/// The register writes of start::start, in their own frame: inlined into start() the frame would
+/// pass the 1 KB limit of the stack guard of the firmware (no frame above 1 KB).
 #[inline(never)]
 fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup, trig_means: [i16; 2]) -> Fe {
     crate::start::start_at_mean(bus, cal, setup, trig_means)

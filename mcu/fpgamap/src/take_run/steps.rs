@@ -251,7 +251,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let r = Render::default();
         let run = &mut *self.run;
         let s = &run.setup;
-        // roll review running / held roll record = the written part only (TAKE_LEN), right-aligned;
+        // a running or held roll record = the written part only (TAKE_LEN), right-aligned;
         // a cut deep record = its written part (take::read_part, at the READY)
         let part = run.part.unwrap_or(scope_core::setup::Partial::Whole);
         // sub-sample trigger alignment (trig_align): the trigger lane finds the crossing (edge
