@@ -2,7 +2,7 @@
 //! refusal while a message is suspended and the output overflow rule live here once. Host tests:
 //! tests/session.rs (session_*).
 
-use crate::{Device, Error, Full, Output, Run, Scpi};
+use crate::{Device, Error, Full, Output, Queued, Run, Scpi};
 
 /// The transport a message came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +43,11 @@ impl<D: Device> ScpiSession<D> {
 
     pub fn push_error(&mut self, e: Error) {
         self.engine.push_error(e);
+    }
+
+    /// An error whose text ends with a value.
+    pub fn push_queued(&mut self, e: Queued) {
+        self.engine.push_queued(e);
     }
 
     pub fn status_byte(&self, mav: bool) -> u8 {

@@ -210,7 +210,7 @@ impl T {
     fn errors(&mut self) -> Vec<i16> {
         let mut v = Vec::new();
         while !self.s.errors.is_empty() {
-            v.push(self.s.errors.pop().code());
+            v.push(self.s.errors.pop().error.code());
         }
         v
     }

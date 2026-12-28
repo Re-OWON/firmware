@@ -16,7 +16,8 @@ if not __package__:
 from hds307s import regmap_scan, rows_base, rows_compose, rows_fectl, rows_frontend, rows_gen, rows_pads, rows_readout
 from hds307s import rows_recorder, rows_stats, rows_trigger, rows_trigser, rows_unit_test, rows_xy
 from hds307s.flash_map import BLOCK, PAGE, RECORD_BASE, RELOAD_SLOTS, SLOT_A_END, SPI1_SIZE      # noqa: F401  (the importers read them here)
-from hds307s.regtypes import IMAGE_ID_V3, MAP_REV, RELOAD_KEY, RELOAD_KEY_B, Follows, Row, See, Sink     # noqa: F401
+from hds307s.regtypes import IMAGE_ID_V3, MAP_REV, RELOAD_KEY, RELOAD_KEY_B, RESTORE_MAP_REV            # noqa: F401
+from hds307s.regtypes import Follows, Row, See, Sink                                                  # noqa: F401
 from hds307s.rows_unit_test import UNIT_REV                                                           # noqa: F401
 
 # Rules of the table. The SPI1 flash map and the reload slots are in flash_map.py. The status

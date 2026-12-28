@@ -472,6 +472,10 @@ pub(crate) fn boot<'a>(
     if ui.power_cycle_needed {
         usb.scpi.push_error(scpi::Error::POWER_CYCLE_NEEDED);
     }
+    if let Some(build) = ui.image.restore_build() {
+        let error = scpi::Error::RESTORE_IMAGE;
+        usb.scpi.push_queued(scpi::Queued { error, word: Some(build) });
+    }
     image_features(&ui.image, acq);
     // no REF shown (an MCU reset keeps a running image's layer); power-up configuration:
     // generator output on (acquire::start keeps the gen as set) -> off. first trace at power-up on

@@ -57,6 +57,6 @@ pub(crate) fn image_loaded(
         map_rev,
         build: l.v3().map(|(_, build)| build),
         expect: fpgamap::image::EXPECTED,
-        state: l.state().name(),
+        state: l.name(),
     }
 }

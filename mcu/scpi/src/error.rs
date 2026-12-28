@@ -43,6 +43,7 @@ errors! {
     DATA_STALE = -230 "Data corrupt or stale";
     HARDWARE_MISSING = -241 "Hardware missing";
     POWER_CYCLE_NEEDED = -300 "Device-specific error;FPGA image not loaded, switch off and on";
+    RESTORE_IMAGE = -310 "System error;FPGA image restore, build";
     QUEUE_OVERFLOW = -350 "Queue overflow";
     INPUT_BUFFER_OVERRUN = -363 "Input buffer overrun";
     QUERY = -400 "Query error";
@@ -92,22 +93,34 @@ impl From<Error> for Stop {
 
 const CAPACITY: usize = 16;
 
+/// An error in the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Queued {
+    pub error: Error,
+    /// The value the text ends with (four hex digits), for an error whose text names one.
+    pub word: Option<u16>,
+}
+
+impl Queued {
+    const NONE: Queued = Queued { error: Error::NONE, word: None };
+}
+
 /// FIFO of errors; when full, the newest entry is replaced by -350 (SCPI 1999 21.8.1).
 pub struct ErrorQueue {
-    entries: [Error; CAPACITY],
+    entries: [Queued; CAPACITY],
     head: usize,
     len: usize,
 }
 
 impl ErrorQueue {
     pub const fn new() -> Self {
-        ErrorQueue { entries: [Error::NONE; CAPACITY], head: 0, len: 0 }
+        ErrorQueue { entries: [Queued::NONE; CAPACITY], head: 0, len: 0 }
     }
 
-    pub fn push(&mut self, e: Error) {
+    pub fn push(&mut self, e: Queued) {
         if self.len == CAPACITY {
             let newest = (self.head + CAPACITY - 1) % CAPACITY;
-            self.entries[newest] = Error::QUEUE_OVERFLOW;
+            self.entries[newest] = Queued { error: Error::QUEUE_OVERFLOW, word: None };
             return;
         }
         self.entries[(self.head + self.len) % CAPACITY] = e;
@@ -115,9 +128,9 @@ impl ErrorQueue {
     }
 
     /// Oldest error, or 'No error'.
-    pub fn pop(&mut self) -> Error {
+    pub fn pop(&mut self) -> Queued {
         if self.len == 0 {
-            return Error::NONE;
+            return Queued::NONE;
         }
         let e = self.entries[self.head];
         self.head = (self.head + 1) % CAPACITY;
