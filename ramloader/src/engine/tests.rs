@@ -1115,7 +1115,7 @@ fn hello_reports_our_layout_and_the_passed_ids() {
         panic!("HELLO answers HELLO");
     };
     assert_eq!(hello.protocol, crate::protocol::PROTOCOL_VERSION);
-    assert_eq!(hello.loader_version, super::LOADER_VERSION);
+    assert_eq!(hello.loader_version, crate::image_header::LOADER_VERSION);
     assert_eq!(hello.battery_mv, 4000);
     assert_eq!(hello.chip_id, 0x1234_5678);
     assert_eq!(hello.jedec_drive, [0xC8, 0x40, 0x17]);

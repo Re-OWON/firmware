@@ -24,8 +24,7 @@ use ramloader::spi_flash::{Drive, FpgaFlash};
 /// Chip identifier reported in HELLO: the DBGMCU IDCODE register.
 const DBGMCU_IDCODE: *const u32 = 0xE004_2000 as *const u32;
 
-/// `BUSY_TIMEOUT_MS` in cycles of the core clock. On the 8 MHz of a failed crystal it is 15 s,
-/// still inside the 19 s of the watchdog.
+/// `BUSY_TIMEOUT_MS` in cycles of the core clock.
 const BUSY_TIMEOUT_CYCLES: u32 = BUSY_TIMEOUT_MS * CYCLES_PER_MS;
 
 /// The RAM for a whole new bootloader.

@@ -156,6 +156,11 @@ impl<D: Device> Engine<'_, D> {
         Ok(Reply::Committed)
     }
 
+    /// An accepted COMMIT waits for `run_commit`.
+    pub fn commit_pending(&self) -> bool {
+        matches!(self.boot, BootImage::Committed { .. })
+    }
+
     /// Write the bootloader an accepted COMMIT left; without one it does nothing. The caller sends
     /// the reply of the COMMIT first: from here on nothing of the host is needed. BOOT is
     /// `unfinished` until every page holds its content; after a fault the image stays in RAM, so

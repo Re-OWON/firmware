@@ -20,12 +20,9 @@ use ramloader::runtime::{self, Action, Deadline, IdleOff};
 use ramloader::spi_flash::{Drive, FpgaFlash};
 use usb_registers::UsbRegisters;
 
-/// A reply has at most this long to leave the port before RESET or OFF acts, so a host that stays
-/// configured but stops reading cannot hold the loader (and its dead power key) for ever.
+/// A reply has at most this long to leave the port, so a host that stays configured but stops
+/// reading cannot hold the loader (and its dead power key) for ever.
 const SEND_DEADLINE_CYCLES: u32 = 5 * SYSCLK_HZ;
-/// After the last byte is in the hardware buffers, this window lets the final IN packet go out
-/// before `send_all` returns and the action runs.
-const SETTLE_CYCLES: u32 = 2 * CYCLES_PER_MS;
 /// 30 minutes with no valid request switches the unit off (design 5.7), summed in cycles.
 const IDLE_OFF_CYCLES: u64 = 30 * 60 * SYSCLK_HZ as u64;
 /// The power key held this long switches the unit off.
@@ -66,37 +63,40 @@ fn poll_power_key(key: &mut HeldKey, port: &PortA, now: u32) {
     }
 }
 
-/// Send a whole reply, polling the device so the packets flush and kicking the watchdog. The reply
-/// bytes are first handed to the port, then `flush` drains the write buffer into the hardware
-/// buffers and a short settle window lets the last packet leave, so RESET and OFF only act after
-/// the reply is on its way out. Bounded by a deadline and the power key is polled in it, so a host
-/// that stays configured but stops reading can neither keep the watchdog kicked for ever nor dead
-/// the power key. Returns early when the port closes (the host repeats its request on reconnect).
-fn send_all(device: &mut Device, clock: Clock, key: &mut HeldKey, port: &PortA, reply: &[u8]) {
+/// Poll the device, the watchdog and the power key until `done` says so, the port closes or the
+/// send deadline passes: a host that stays configured but stops reading can neither keep the
+/// watchdog kicked for ever nor dead the power key.
+fn serve_until(
+    device: &mut Device,
+    clock: Clock,
+    key: &mut HeldKey,
+    port: &PortA,
+    mut done: impl FnMut(&mut Device) -> bool,
+) {
     let deadline = Deadline::new(clock.now_cycles(), SEND_DEADLINE_CYCLES);
-    let mut sent = 0;
-    let mut settle: Option<Deadline> = None;
     loop {
         clock.kick();
         device.poll();
         let now = clock.now_cycles();
         poll_power_key(key, port, now);
-        if device.state() != State::Configured || deadline.reached(now) {
+        if device.state() != State::Configured || deadline.reached(now) || done(device) {
             return;
         }
-        if sent < reply.len() {
-            if let Some(n) = device.write(&reply[sent..]) {
-                sent += n;
-            }
-        } else if let Some(settle) = settle {
-            if settle.reached(now) {
-                return; // the last packet had its window to leave
-            }
-        } else if device.flush() {
-            // every byte is now in the hardware buffers; let the last packet leave
-            settle = Some(Deadline::new(now, SETTLE_CYCLES));
-        }
     }
+}
+
+/// Hand a whole reply to the port: every byte is in the endpoint when this returns, the last
+/// packet may still wait for the host. After a closed port the host repeats its request.
+fn send_all(device: &mut Device, clock: Clock, key: &mut HeldKey, port: &PortA, reply: &[u8]) {
+    let mut sent = 0;
+    serve_until(device, clock, key, port, |device| {
+        if sent < reply.len() {
+            sent += device.write(&reply[sent..]).unwrap_or(0);
+            false
+        } else {
+            device.flush()
+        }
+    });
 }
 
 /// Resets the blocks the loader configures, so a state left by the program before it cannot leak
@@ -155,10 +155,13 @@ pub extern "C" fn run() -> ! {
     let clock = Clock::start(p.FWDGT, &mut core);
     reset_used_blocks(&p.RCU);
 
-    // If the external crystal fails, the core keeps its 8 MHz IRC8M: USB needs the 48 MHz PLL and
-    // cannot enumerate, so no host connects, but the watchdog, the power key and the 30-minute
-    // idle-off still run (slower, but monotonic), so nothing hangs and the result is dropped.
-    let _ = clock::setup_120mhz(&p.RCU, &p.PMU);
+    // Without the crystal clock USB cannot enumerate and no host reaches the loader: switch off.
+    // If the supply stays (the key is held), the watchdog resets the chip, as after a fault.
+    if !clock::setup_120mhz(&p.RCU, &p.PMU) {
+        port_a.release_power_hold();
+        #[expect(clippy::empty_loop, reason = "nothing is left to do; the watchdog ends the loop")]
+        loop {}
+    }
 
     let internal = Internal::new(p.FMC, p.CRC, &p.RCU, clock);
     let drive = Drive::open(spi::drive_bus(p.SPI0, &p.RCU, &port_a, clock)).ok();
@@ -216,14 +219,16 @@ fn serve_loop(
         // Reborrow the engine as the handler for this pass; `acting` records a RESET or OFF reply.
         let mut acting = Acting { engine: &mut *engine, pending: None };
         if let Some(n) = device.read(&mut buf) {
-            last_rx = now;
             let mut served = false;
             link.receive(&buf[..n], &mut frame_crc, &mut acting, |reply| {
                 served = true;
                 send_all(&mut device, clock, &mut key, &port_a, reply);
             });
+            // A handler can run for seconds (an erase, the CRC of the drive): the silence and the
+            // 30 minutes count from its end.
+            last_rx = clock.now_cycles();
             if served {
-                idle_off.seen_request(now); // a valid request answered: restart the 30-minute count
+                idle_off.seen_request(last_rx); // a valid request answered
             }
         } else if now.wrapping_sub(last_rx) >= idle_cycles {
             last_rx = now;
@@ -232,14 +237,18 @@ fn serve_loop(
             });
         }
         let pending = acting.pending;
-        engine.run_commit(); // an accepted COMMIT: its reply left the port above
+        // What follows the reply of a RESET, an OFF or a COMMIT takes the port away: the host must
+        // have taken the last packet first.
+        if pending.is_some() || engine.commit_pending() {
+            serve_until(&mut device, clock, &mut key, &port_a, |device| device.sent());
+        }
+        engine.run_commit();
 
         poll_power_key(&mut key, &port_a, now);
         if idle_off.expired() {
             port_a.release_power_hold(); // 30 minutes with no valid request: switch off
         }
         match pending {
-            // The reply left the port above (send_all drains it) before the action runs.
             Some(Action::Reset) => cortex_m::peripheral::SCB::sys_reset(),
             Some(Action::PowerOff) => port_a.release_power_hold(),
             None => {}

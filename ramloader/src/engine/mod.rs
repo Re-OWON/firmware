@@ -47,8 +47,6 @@ const CHUNK: usize = 1024;
 const TRIES: u8 = 5;
 /// The header of an FPGA image, written last of block 0.
 const HEADER_BYTES: usize = crate::fpga_image::HEADER_BYTES;
-/// The loader's version, reported by HELLO.
-pub const LOADER_VERSION: u16 = 1;
 
 /// Why a request is refused, with the detail of its error reply.
 struct Refuse {
@@ -322,7 +320,7 @@ impl<'a, D: Device> Engine<'a, D> {
         };
         Reply::Hello(Hello {
             protocol: crate::protocol::PROTOCOL_VERSION,
-            loader_version: LOADER_VERSION,
+            loader_version: crate::image_header::LOADER_VERSION,
             battery_mv: battery_mv.unwrap_or(0).min(u32::from(u16::MAX)) as u16,
             chip_id: self.device.chip_id(),
             jedec_drive: self.device.jedec(Space::Spi0),
