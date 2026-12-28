@@ -28,7 +28,7 @@ row by its name only and repeat no address (docs/31, introduction).
 |---|---|---|---|
 | [09](09-fpga-pinout.md) | FPGA pinout and clocks | balls, IO standards, PLLs, every stock output pin | `fpga/hds307s/pins.py` |
 | [17](17-dualboot-mcu.md) | MCU flash layout, bootloader and brick safety | internal flash map, bootloader behaviour | `mcu/fw/memory.x`, `toolchain/flash/` |
-| [18](18-fpga-multiboot.md) | FPGA multiboot, SPI1 layout, reload | the one image at offset 0, slot B failsafe image, reload sequence, persist bit | `mcu/fpgamap/src/image.rs`, `mcu/fw/src/fpga_reload.rs`, `fpga/hds307s/multiboot.py` |
+| [18](18-fpga-multiboot.md) | FPGA multiboot, SPI1 layout, reload | the image in slot A, the restore image in slot B, the jump record, reload sequence, persist bit | `mcu/fpgamap/src/image.rs`, `mcu/fw/src/fpga_reload.rs`, `fpga/hds307s/multiboot.py` |
 | [28](28-stock-screen-layout.md) | Screen layout | stock screen geometry + own menu bar | `mcu/ui/src/main_screen.rs`, `mcu/ui/src/menu/mod.rs` |
 | [29-generator-design](29-generator-design.md) | Generator (AWG) core | phase accumulator, 1024-point table + jumps | `fpga/hds307s/gen_core.py` |
 | [30-amaranth-fpga](30-amaranth-fpga.md) | FPGA design overview | mechanisms, block list, document template, layout | `fpga/hds307s/` |

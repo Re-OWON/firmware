@@ -43,8 +43,8 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 ## Image reload
 
 Slot A (SPI1 offset 0) is the one image the power-on configuration loads; the app
-reloads it at its start when an update changed it (`start_image`), at most once. Slot B (SLOT_B..SLOT_B_END) holds the failsafe image, reached on request only
-(console `RELOAD B`). Nothing of ours writes the block 0x0D0000. The reload (source
+reloads it at its start when an update changed it (`start_image`), at most once. Slot B (SLOT_B..SLOT_B_END) holds the restore image, reached through the jump record (docs/18) or on request
+(console `RELOAD B`). Only the RAM loader writes the jump record at 0x0D0000. The reload (source
 fpga/hds307s/multiboot, `MultibootTrigger`): register 0xBE = key, 1 ms, 0xBE = 0 (the reboot line
 is a low pulse: the release gives the edge); reg 0x49 leaves 1 within `LEAVE_MS` and is 1 again for
 `STABLE` reads; the whole wait ends within `RETURN_MS`. The key picks the slot
