@@ -267,15 +267,15 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 
 ## Resources of the firmware image
 
-The release image `hds307s-fw` at commit `9481d1cb1e` (the build the merge gates measured; the flash end, `.data` and stack lines
+The release image `hds307s-fw` at commit `1b42e260d6` (the build the merge gates measured; the flash end, `.data` and stack lines
 below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
 `cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B = 0x0803f000 | 24976 B | `sh toolchain/flash/stack_frames.sh` |
-| code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B = 0x0807c000 | 5052 B | `sh toolchain/flash/stack_frames.sh` |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08037038 | 0x08040000 less 4096 B = 0x0803f000 | 32712 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 34100 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x08079a14 | 0x0807d000 less 4096 B = 0x0807c000 | 9708 B | `sh toolchain/flash/stack_frames.sh` |
 | static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
 | stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14284 B | 676 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
