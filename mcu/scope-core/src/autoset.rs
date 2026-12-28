@@ -23,19 +23,21 @@ pub use settle::*;
 pub const TARGET_DIV: u64 = 5;
 /// Below this peak-to-peak (codes) a channel counts as flat: noise, or a signal too small for its
 /// range. A smaller V/div separates the two: a signal grows in codes, noise keeps its few codes.
-/// An open input shows less at every range from 50 mV/div on; at `RANGE_MIN` the noise is taller
-/// (`least_codes`).
+/// An input without a signal shows less at every range from 50 mV/div on; up to `SMALL_LOOK_RANGE`
+/// its noise can be taller (`least_codes`).
 pub const FLAT_CODES: u8 = 8;
-/// Peak-to-peak (codes) from where on a record at `RANGE_MIN` shows a signal. No smaller range
-/// makes it taller, so it must be enough for the edge trigger, whose hysteresis is at least as tall
-/// as the noise. Half of `TRIG_HYST` above it is still below 1 division with noise on it.
-const fn least_codes(bw_limit: bool) -> i16 {
-    edge_hyst(RANGE_MIN, bw_limit) + TRIG_HYST / 2
-}
-
 /// The largest range where a sine of 10 mVpp, the smallest signal AUTO takes, is `FLAT_CODES` tall
 /// (20 mV/div).
 const SMALL_LOOK_RANGE: u8 = RANGE_MIN + 1;
+
+/// Peak-to-peak (codes) from where on a record at `range`, up to `SMALL_LOOK_RANGE`, shows a
+/// signal: that of the trigger hysteresis, which is at least as tall as the noise. At 20 mV/div
+/// that is below the 12.5 codes of a sine of 10 mVpp. No range below `RANGE_MIN` makes a signal
+/// taller, so there it must be enough for the edge trigger: half of `TRIG_HYST` more is still
+/// below 1 division with noise on it.
+const fn least_codes(range: u8, bw_limit: bool) -> i16 {
+    edge_hyst(range, bw_limit) + if range <= RANGE_MIN { TRIG_HYST / 2 } else { 0 }
+}
 
 /// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
 /// +119 / -120 (the same on both channels), not at the ADC's -128..127: a limit of 120 would never
@@ -282,8 +284,8 @@ pub struct Autoset {
     resume_tb: Option<Tb>,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
-    /// Per channel: at `RANGE_MIN` the counter counts the noise, as a record that would show its
-    /// period did not, or was too low for a signal.
+    /// Per channel: up to `SMALL_LOOK_RANGE` the counter counts the noise, as a record that would
+    /// show its period did not, or was too low for a signal.
     counts_noise: [bool; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
@@ -364,16 +366,17 @@ impl Autoset {
         true
     }
 
-    /// The measure `cm` of channel `ch` at Setup `s` as the passes judge it: at `RANGE_MIN` one
-    /// below `least_codes` is that of a flat input, its period that of the noise. A taller one has
-    /// the period its record shows, as the counter can count the noise on it. A counter period
-    /// that the record does not show (too long for it, or perhaps an alias) is looked at first.
+    /// The measure `cm` of channel `ch` at Setup `s` as the passes judge it: up to
+    /// `SMALL_LOOK_RANGE` one below `least_codes` is that of a flat input, its period that of the
+    /// noise. A taller one has the period its record shows, as the counter can count the noise on
+    /// it. A counter period that the record does not show (too long for it, or perhaps an alias)
+    /// is looked at first.
     fn or_noise(&mut self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
         let c = ch.index();
         if !cm.noise_counts(s, ch) {
             return cm;
         }
-        let tall = i16::from(cm.level.p2p) >= least_codes(s.bw_limit[c]);
+        let tall = i16::from(cm.level.p2p) >= least_codes(s.ch[c].range, s.bw_limit[c]);
         let own = ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
         let sampled = cm.sampled(s);
         if tall && (!cm.hidden || sampled && own.period_ps.is_some()) {
@@ -639,7 +642,13 @@ impl Autoset {
                 (look, Refit::Look)
             }
             _ if noise || fit == range => (range, Refit::Settled),
-            _ => (fit, Refit::Range),
+            _ => {
+                // Noise can be as tall as a small signal: the smaller range tells them apart.
+                if fit < range && !cm.level.flat() && cm.noise_counts(s, ch) {
+                    self.look[c] = Look { taken: MAX_LOOKS, from: from.or(Some(range)) };
+                }
+                (fit, Refit::Range)
+            }
         };
         n.pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(n.range)));
         self.fitted[c] = cm.period_ps.is_some() && n.range == range;
@@ -1159,7 +1168,7 @@ mod tests {
         duty: f64,
         /// Peak-to-peak noise in codes, the same at every range.
         noise_codes: u8,
-        /// More of it at `RANGE_MIN`.
+        /// More of it at `RANGE_MIN`, half of that at the next range: the amplifier's noise.
         noise_at_min: u8,
         /// Offset error in codes, above GND at every second range and below it at the others.
         offset_codes: f64,
@@ -1200,7 +1209,11 @@ mod tests {
             let side = if c.range % 2 == 0 { 1.0 } else { -1.0 };
             let gnd = side * self.offset_codes + f64::from(c.pos) + self.dc_uv / code_uv;
             let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
-            let more = if c.range == RANGE_MIN { self.noise_at_min } else { 0 };
+            let more = match c.range {
+                RANGE_MIN => self.noise_at_min,
+                SMALL_LOOK_RANGE => self.noise_at_min / 2,
+                _ => 0,
+            };
             let noise_codes = self.noise_codes + more;
             let mut random = 0x2F6E_2B1Du32;
             let mut noise = || {
@@ -1729,12 +1742,13 @@ mod tests {
         }
     }
 
-    /// The noise of 10 mV/div is no signal, though the counter counts it: AUTO ends at the user's
-    /// range and the default timebase, and beside a signal on the other channel at that one's.
+    /// The noise of 10 and 20 mV/div is no signal, though it is taller than `FLAT_CODES` and the
+    /// counter counts it: AUTO ends at the user's range and the default timebase, and beside a
+    /// signal on the other channel at that one's.
     #[test]
-    fn the_noise_at_10_mv_div_is_no_signal() {
+    fn the_noise_of_the_small_ranges_is_no_signal() {
         let open = Input { noise_at_min: 24, ..Input::noise(2) };
-        for from_uv in [10_000, 100_000, 1_000_000] {
+        for from_uv in [10_000, 20_000, 100_000, 1_000_000] {
             for tb in [TB_DEFAULT, Tb::Us5, Tb::Ns200] {
                 let user = user_at(from_uv, tb, [true, false]);
                 let (n, passes, ms) = auto_with(&user, [open; 2]);

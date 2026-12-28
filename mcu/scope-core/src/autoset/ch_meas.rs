@@ -1,6 +1,8 @@
 //! What one pass measured on a channel, and what the record and the FPGA counter say of its period.
 
-use super::{COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, fit_tb, mean_px};
+use super::{
+    COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb, mean_px,
+};
 use crate::acq::edge_hyst;
 use crate::channel::ChannelId;
 use crate::fe::{RANGE_MAX, RANGE_MIN, vdiv_uv};
@@ -36,12 +38,13 @@ impl ChMeas {
         self.hidden && self.period_ps.is_some_and(|counter| counter >= 2 * step_ps)
     }
 
-    /// The thresholds of the counter, a quarter of the height apart, are closer than the noise at
-    /// `RANGE_MIN` is tall: it can count the noise on the slopes of a signal, too.
+    /// The thresholds of the counter, a quarter of the height apart, are closer than the noise is
+    /// tall, up to `SMALL_LOOK_RANGE`: it can count the noise on the slopes of a signal, too.
     pub(super) fn noise_counts(&self, s: &Setup, ch: ChannelId) -> bool {
         let c = ch.index();
         let apart = i16::from(self.level.p2p) / 4;
-        s.ch[c].range <= RANGE_MIN && apart < edge_hyst(RANGE_MIN, s.bw_limit[c])
+        let range = s.ch[c].range;
+        range <= SMALL_LOOK_RANGE && apart < edge_hyst(range, s.bw_limit[c])
     }
 
     /// The channel is on and has a period that the counter did not get from the noise.
