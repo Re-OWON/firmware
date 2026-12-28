@@ -104,11 +104,12 @@ export async function webProven(rig, progress = () => {}) {
 export const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
 export const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
 
-export function controllerOn(rig, options = {}) {
+// `core`: the page's core, or a changed copy of it that a case must notice.
+export function controllerOn(rig, options = {}, core = RL) {
   const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
-  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
+  const c = new core.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
     date: DATE, pin: PAGE_PIN, onChange: (s) => {
-      const warning = RL.leaveWarning(s);
+      const warning = core.leaveWarning(s);
       if (warning) watch.warnings.add(warning);
       if (s.busy) watch.busy.add(s.busy);
       if (watch.commit[watch.commit.length - 1] !== s.afterCommit) watch.commit.push(s.afterCommit);
