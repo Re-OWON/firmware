@@ -36,15 +36,17 @@ SEED_EXEMPT = [
     ('allow', 'mcu/testdata/drive.rs', 'shared test helper: each crate uses its part'),
     ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
 ]
-# #[path] that leave their crate outside test code: (file, resolved target). The two testdata rows are
-# test code the check cannot see as such: the parent declares the file `#[cfg(test)] mod` (app/src/lib.rs `command_tests`, fw
-# console_cmd/mod.rs `host_harness`); other production code that pulls in mcu/testdata fails
+# #[path] that leave their crate outside test code: (file, resolved target). The two testdata rows
+# are test code the check cannot see as such: the parent declares the file `#[cfg(test)] mod`
+# (app/src/lib.rs `command_tests`, fw console_cmd/mod.rs `host_harness`); other production code that
+# pulls in mcu/testdata fails
 LISTED_PATHS = {('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
                 ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv')}
 # the source directories of the bootloader image and the only files its code may read at build time
 # (its dependencies in mcu/boot/Cargo.toml and fat, which settings links; not listed: scope-core,
 # fpgamap and regs, which come in through settings and drivers)
-BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/crc32/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/memloops/src', 'mcu/settings/src', 'mcu/usbd/src']
+BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/crc32/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/memloops/src',
+                   'mcu/settings/src', 'mcu/usbd/src']
 BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/app_region.rs")']
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
