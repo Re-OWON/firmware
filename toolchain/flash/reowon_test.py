@@ -183,13 +183,24 @@ def test_a_wrong_byte_leaves_no_manifest():
         assert not os.path.exists(os.path.join(tmp, "manifest.json"))
 
 
-def test_a_unit_that_leaves_the_bus_ends_the_backup():
+def test_a_unit_that_leaves_the_bus_ends_the_command():
     with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small(), lambda kind, frame, count: b"" if (kind, count) == ("READ", 700)
                                                          else frame) as loader:
         t0 = time.monotonic()
         one_sentence(reowon(loader, "backup", tmp), "serial port")
         assert time.monotonic() - t0 < 10
         assert "manifest.json" not in os.listdir(tmp)
+    # Before the confirmation of the bootloader the message stands alone, behind it the last resort
+    # follows. Without the time per unit of flash the tool waits 3 s for the write.
+    last = "If 'status' gets no answer twice, with the USB cable plugged in again: INSTALL.md, \"When something is cut\".\n"
+    with changed_tool("rl_wire.js", "UNIT_TRIES: 5}", "UNIT_TRIES: 0}") as tool:
+        for kind, sentence, told_last in (("BOOT", "serial port", ""), ("COMMIT", "did not answer after the confirmation", last)):
+            with tempfile.TemporaryDirectory() as tmp, PtyLoader(M.Unit.small()) as loader:
+                (upp, _), backup = release(tmp), new_backup(loader, tmp)
+                loader.on_reply = lambda name, frame, count, kind=kind: b"" if name == kind else frame
+                run = reowon(loader, "install", upp, "--backup", backup, tool=tool)
+                first, rest = run.stderr.split("\n", 1)
+                assert (run.returncode, rest) == (1, told_last) and sentence in first, (kind, run.returncode, run.stderr)
 
 
 # Runs in Node with the port path: every writing request through the tool's own port, then the

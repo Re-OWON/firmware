@@ -132,6 +132,7 @@ async function restoreState(binding, path, again, deadlineS) {
   } finally { await port.close(); }
 }
 
+const NO_ANSWER_TWICE = "If 'status' gets no answer twice, with the USB cable plugged in again: INSTALL.md, \"When something is cut\".";
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
 
@@ -207,6 +208,8 @@ async function main(argv) {
       told = `${stopped ? "Stopped." : told} ${await restoreState(binding, options.port, command.again(...operands), deadlineS)}`;
     }
     console.error(told);
+    // a refusal is an answer: the loader did not take the confirmation and writes no bootloader
+    if (!stopped && writes && writes.unfinished === "boot" && !(err instanceof RLWire.Refused)) console.error(NO_ANSWER_TWICE);
     return 1;
   } finally { if (port) await port.close(); }
 }
