@@ -1888,10 +1888,12 @@ mod tests {
         let (wall, deferred, passes, after) = edge(&mut sweep, false);
         assert!(
             wall > 100_000 && deferred == 0,
-            "old fw model: wall {wall} us, deferred {deferred}, {passes} passes"
+            "take_run in every pass: wall {wall} us, deferred {deferred}, {passes} passes"
         );
         assert_eq!(after, BASE_US + TAKE_RUN_US);
-        std::eprintln!("old fw model: wall {wall} us, deferred {deferred}, {passes} passes");
+        std::eprintln!(
+            "take_run in every pass: wall {wall} us, deferred {deferred}, {passes} passes"
+        );
         let (wall, deferred, passes, after) = edge(&mut sweep, true);
         std::eprintln!("take_run held: wall {wall} us, deferred {deferred}, {passes} passes");
         assert!(wall <= 40_000, "take_run held: wall {wall} us > 40 ms ({passes} passes)");

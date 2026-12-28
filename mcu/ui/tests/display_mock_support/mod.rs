@@ -1,21 +1,16 @@
 //! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay +
 //! read-back, the picture helpers.
-#![allow(dead_code, unused_imports)]
 extern crate std;
 use fpga_model::{Behaviour, Written};
-use fpgamap::Bus as _;
-use fpgamap::glass::display::*;
 use fpgamap::glass::readback::Waiter;
 use fpgamap::glass::shot_compare::*;
 use fpgamap::regs::addr::{
-    BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO,
-    SHOT_READY, SHOT_STROBE,
+    OVERLAY_DATA, OVERLAY_PTR, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE,
 };
 use std::boxed::Box;
 use std::collections::VecDeque;
-use std::string::String;
 use std::vec::Vec;
-use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, code_rgb565, screens};
+use ui::{FRAME_WORDS, Frame, HEIGHT, Image, WIDTH, code_rgb565};
 /// Colour the FPGA layers show under the key in the mock composite (not a palette colour).
 pub const FPGA_LAYER: u16 = 0x0841;
 pub const PIXELS: usize = WIDTH * HEIGHT;
@@ -30,9 +25,6 @@ pub struct Screen {
     pub composite: Vec<u16>,
     pub fill_us: u32,
     pub never_ready: bool,
-    /// The FIFO delivers the word of this pixel twice (a duplicated 0x63 word: later pixels shift
-    /// by one).
-    pub dup_at: Option<usize>,
     pub start: Option<u32>,
     pub filled: bool,
     pub fifo: VecDeque<u16>,
@@ -53,7 +45,6 @@ pub fn mock(frame: &Image) -> Mock {
         composite,
         fill_us: 40,
         never_ready: false,
-        dup_at: None,
         start: None,
         filled: false,
         fifo: VecDeque::new(),
@@ -77,14 +68,7 @@ impl Screen {
         let addr =
             (written.or(SHOT_ADDR_LO, 0) as usize) | (written.or(SHOT_ADDR_HI, 0) as usize) << 16;
         self.fifo.clear();
-        let mut p = addr;
-        while self.fifo.len() < 1920 {
-            self.fifo.push_back(self.composite.get(p).copied().unwrap_or(0));
-            if Some(p) == self.dup_at && self.fifo.len() < 1920 {
-                self.fifo.push_back(self.composite[p]);
-            }
-            p += 1;
-        }
+        self.fifo.extend((addr..addr + 1920).map(|p| self.composite.get(p).copied().unwrap_or(0)));
         self.filled = true;
     }
 }

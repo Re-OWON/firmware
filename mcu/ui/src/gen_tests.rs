@@ -1440,7 +1440,7 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
 /// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key does
 /// something.
 #[track_caller]
-fn f2_label_matches_key(g: &Rig, what: &str) {
+fn assert_f2_label_matches_key(g: &Rig, what: &str) {
     // what the screen shows: the visible rows (label and value), the selection, the F2 label
     fn shown(g: &Rig) -> std::vec::Vec<std::string::String> {
         let v = vw(g);
@@ -1475,7 +1475,7 @@ fn f2_label_matches_key(g: &Rig, what: &str) {
 }
 
 #[test]
-fn f2_label_is_shown_exactly_when_the_key_changes_something() {
+fn the_f2_label_is_shown_exactly_when_the_key_changes_something() {
     for &from in Kind::ALL.iter() {
         for &kind in Kind::ALL.iter() {
             for mode in ModMode::ALL {
@@ -1493,9 +1493,9 @@ fn f2_label_is_shown_exactly_when_the_key_changes_something() {
                     g.s.set_mod_mode(mode);
                     for _ in 0..12 {
                         let what = std::format!("{from:?} -> {kind:?} {mode:?} x{presses}");
-                        f2_label_matches_key(&g, &what);
+                        assert_f2_label_matches_key(&g, &what);
                         g.key(Key::F2);
-                        f2_label_matches_key(&g, &what);
+                        assert_f2_label_matches_key(&g, &what);
                         g.key(Key::F4);
                     }
                 }

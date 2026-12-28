@@ -72,7 +72,7 @@ pub(crate) struct SetByMessage {
 }
 
 /// The deviation in FM, else the sweep stop, of `m` (the value it holds, cut or not).
-fn f2_hz(m: &scope_core::gen_mod::GenMod, mode: ModMode) -> u32 {
+fn deviation_or_stop_hz(m: &scope_core::gen_mod::GenMod, mode: ModMode) -> u32 {
     if mode == ModMode::Fm { m.dev_hz() } else { m.stop_hz() }
 }
 
@@ -86,8 +86,8 @@ impl TypeCut {
         let (b, n) = (before.modulation(), only.modulation());
         let mode = n.mode();
         Self {
-            before: (before.f_uhz(), f2_hz(b, mode)),
-            after: (only.f_uhz(), f2_hz(n, mode), mode),
+            before: (before.f_uhz(), deviation_or_stop_hz(b, mode)),
+            after: (only.f_uhz(), deviation_or_stop_hz(n, mode), mode),
             set,
         }
     }
@@ -97,7 +97,10 @@ impl TypeCut {
     fn kept(&self, s: &GenSettings) -> (bool, bool) {
         let m = s.modulation();
         let (f, f2, mode) = self.after;
-        (!self.set.freq && s.f_uhz() == f, !self.set.f2 && f2_hz(m, mode) == f2 && m.mode() == mode)
+        (
+            !self.set.freq && s.f_uhz() == f,
+            !self.set.f2 && deviation_or_stop_hz(m, mode) == f2 && m.mode() == mode,
+        )
     }
 
     /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says;
