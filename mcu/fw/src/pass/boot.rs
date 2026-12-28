@@ -202,8 +202,6 @@ pub(crate) fn init_ui(
                     display: scope_core::display_id::DisplayKind::Unnamed,
                 },
                 remote_use: false,
-                #[cfg(feature = "debug-cmds")]
-                sleeptest: app::sleeptest::SleepTest::new(),
                 redraw: ui::sweep::Redraw::default(),
                 gen_preview: ui::gen_screen::PreviewCache::EMPTY,
                 console_hold: app::keyrep::ConsoleHold::new(),

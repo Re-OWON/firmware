@@ -87,8 +87,6 @@ pub enum DeviceCmd {
     DmmPwr(bool),
     /// `BL <duty>`: backlight duty, 0..=1000.
     Backlight(u16),
-    /// `SLEEPTEST <delay s>`: the sleep states one after the other, for a current meter.
-    SleepTest(u16),
     /// `GENZ <counts>`: generator zero trim, stored.
     GenTrim(i16),
     /// `GEN <shape> ..` / `GEN OFF` (None): the generator, through the state of the GEN screen.

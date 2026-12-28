@@ -42,10 +42,6 @@ pub(crate) fn pass_power(
     // uptime to a time newer than `now`; updating with `now` would add a whole wrap (35.8 s)
     hw.uptime.update(hw.clock.now_cycles());
     let ms = hw.uptime.ms32();
-    #[cfg(feature = "debug-cmds")]
-    if w.ui.sleeptest.active() {
-        crate::pass::timers::sleeptest_pass(w.ui, ms, &mut hw.fpga, false);
-    }
     if ms.wrapping_sub(power.power_polled_ms) >= POWER_POLL_MS {
         power.power_polled_ms = ms;
         battery_poll(hw, w, power, ms);

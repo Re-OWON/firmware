@@ -206,7 +206,7 @@ mod route {
     #[test]
     fn shot_leaves_the_note_and_the_centre_wait() {
         let mut u = on(Mode::Osc);
-        u.note.show_text(0, format_args!("Kept"));
+        u.note = ui::note::Note::showing("Kept", ui::note::Tone::Info);
         let user = *u.app.user();
         u.app.centre.start(&user, true, 1000);
         assert_eq!(step(&mut u, Key::Shot, false), KeyStep::Done(Event::Do(Act::SaveImage)));

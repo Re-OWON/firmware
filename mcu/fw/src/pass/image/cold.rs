@@ -122,11 +122,6 @@ pub(crate) fn reload_image(
     // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-    // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
-    #[cfg(feature = "debug-cmds")]
-    if ui.sleeptest.active() {
-        crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms32(), &mut hw.fpga, true);
-    }
     // the last measure results and a running autoset go with the image (after_reload)
     let reloaded = fpga_reload::reload(
         &mut hw.fpga,

@@ -246,12 +246,6 @@ fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     ));
     assert!(matches!(line(c, b"PIX? 76784", end), Action::Screen(ScreenCmd::Pixels(76784))));
     assert!(matches!(line(c, b"BL 1000", end), Action::Device(DeviceCmd::Backlight(1000))));
-    {
-        assert!(matches!(line(c, b"SLEEPTEST 15", end), Action::Device(DeviceCmd::SleepTest(15))));
-        assert!(matches!(line(c, b"SLEEPTEST 0", end), Action::Device(DeviceCmd::SleepTest(0))));
-        assert!(!matches!(line(c, b"SLEEPTEST 601", end), Action::Device(_)));
-        assert!(!matches!(line(c, b"SLEEPTEST x", end), Action::Device(_)));
-    }
 }
 
 /// ACQ and the SCAL? queries and SCAL GAIN, the 20 MHz and ADC half cells.

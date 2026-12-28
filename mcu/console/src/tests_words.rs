@@ -92,7 +92,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
         f_uhz: 1_000_000_000, ampl_mv: 2000, offset_mv: 0, load: Load::Ohm(50),
     }))),
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
-    b"SLEEPTEST 600" => Device(DeviceCmd::SleepTest(600)),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite { register: 255, value: 65535 }),
 };
@@ -234,7 +233,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"GEN MODX", GEN_ERR),
     (b"GEN MOD?X", GEN_ERR),
     (b"GEN SIN", GEN_ERR),
-    (b"SLEEPTEST 601", b"ERR SLEEPTEST <delay s 0..600>"),
     (b"REG? 256", b"ERR register 0..255"),
     (b"REG 1", b"ERR REG <0..255> <0..65535>"),
     (b"REG 256 1", b"ERR REG <0..255> <0..65535>"),

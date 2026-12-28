@@ -386,7 +386,7 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
-    /// `console_device` Gen / GenQuery / SleepTest, screen.rs `console_screen` NoteQuery /
+    /// `console_device` Gen / GenQuery / DmmRead, screen.rs `console_screen` NoteQuery /
     /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
     /// SCAN; a line the editor answers itself).
@@ -398,8 +398,7 @@ impl Harness {
             Action::None
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
-            | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
-            | Action::Device(DeviceCmd::DmmRead | DeviceCmd::SleepTest(_))
+            | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery | DeviceCmd::DmmRead)
             | Action::Screen(
                 ScreenCmd::NoteQuery
                 | ScreenCmd::GenUiQuery
@@ -712,7 +711,7 @@ mod tests {
 
     /// After a reload to an image of another map (the old image ID, an older major map revision)
     /// the main loop writes only the rows of the image message, whatever ran before it: the
-    /// acquisition, a sleep-current test, the generator with an ARB file load, then the generator
+    /// acquisition, the generator with an ARB file load, then the generator
     /// keys and lines. The control (the same steps, reloaded to the matching image) writes other
     /// rows. The passes without host double (drawing, trace upload, DMM link) are not in it
     /// (fpgamap tests.rs has them).
@@ -723,8 +722,6 @@ mod tests {
         let foreign_writes = |id: u16, rev: u16| {
             let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
             h.line("GEN SIN 100 2000 0");
-            #[cfg(feature = "debug-cmds")]
-            assert!(h.s.ui.sleeptest.start(h.ms, 1));
             h.s.files.arb.render_start(&mut h.s.hw.fpga);
             let rows = &mut h.s.hw.fpga.ungated().0.rows;
             rows.answer(IMAGE_ID.addr(), id);
@@ -738,7 +735,7 @@ mod tests {
                 s.files,
                 fpgamap::image::Reloaded::Loaded,
             );
-            h.passes(300); // past the delay of the sleep test
+            h.passes(300);
             for l in [
                 "KEY MODE",
                 "KEY MODE",
@@ -760,7 +757,6 @@ mod tests {
         assert_eq!(foreign_writes(IMAGE_ID_V3, MAP_REV_V3 - 0x100), [], "old major");
         let own = foreign_writes(IMAGE_ID_V3, MAP_REV_V3);
         for r in [
-            fpgamap::regs::addr::SLEEP,
             fpgamap::regs::addr::DMM_AUX,
             fpgamap::regs::addr::REF_SHOW,
             fpgamap::regs::addr::GEN_ON,
