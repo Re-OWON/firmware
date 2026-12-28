@@ -21,6 +21,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
+import flashmap  # noqa: E402
 import package as packer  # noqa: E402
 import ramloader as R  # noqa: E402
 import ramloader_header as H  # noqa: E402
@@ -111,7 +112,7 @@ def oracle(pin):
         "image": {"fields": list(W.LoaderImage._fields), "limits": {"HEADER_LEN": H.LEN, "MAX_LEN": H.MAX_LEN},
                   "numbers": P.parse(json.dumps(pin))._asdict(), "pin": json.dumps(pin),
                   "damaged": DAMAGED, "changed_crc": "%08x" % (int(pin["read_only_crc"], 16) ^ 0xFFFFFFFF)},
-        "commit": COMMIT, "boot_write_s": BOOT_WRITE_S,
+        "commit": COMMIT, "boot_write_s": BOOT_WRITE_S, "original_app_at": flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE,
     }
 
 
