@@ -206,17 +206,14 @@ fn unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
             });
             assert!(first > 0 && states[0] == EtsState::Fill, "ratio {ratio}: filling first");
             let kept = states[first..].iter().filter(|&&s| s == EtsState::Lock).count();
-            std::println!(
-                "ratio {ratio}: locked {kept} of {} records after the first lock; {:?}",
-                400 - first,
-                hold.ets_report()
-            );
-            assert!(kept * 10 >= (400 - first) * 9, "ratio {ratio}: stays locked");
-            std::println!(
-                "ratio {ratio} tb {:?} {:?}: lock after {} records",
+            assert!(
+                kept * 10 >= (400 - first) * 9,
+                "ratio {ratio} tb {:?} {:?}: locked {kept} of {} records after the first lock (record {}); {:?}",
                 acq.tb,
                 acq.depth,
-                first + 1
+                400 - first,
+                first + 1,
+                hold.ets_report()
             );
         }
     }
@@ -245,7 +242,7 @@ fn locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not() {
     let mut rng = Rng(0x9e37_79b9);
     let mut hold = ets_on();
     let mut locked_at = None;
-    let (mut worst_rt, mut worst_ets) = (0.0f64, 0.0f64);
+    let mut worst_rt = 0.0f64;
     for i in 0..1200 {
         let rec = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() };
         let (_, skip, _) = rec.read(Some((&mut hold, run_of(&Setup::default()))));
@@ -280,19 +277,17 @@ fn locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not() {
         let mut pts = Vec::new();
         hold.ets_points(lane, |v| pts.push(v));
         let e = max_err(&pts, |c| amp * sig(c as f64 / f64::from(ratio) + k));
-        worst_ets = worst_ets.max(e);
         let errs: Vec<f64> = pts
             .iter()
             .enumerate()
             .map(|(c, &v)| f64::from(v) - amp * sig(c as f64 / f64::from(ratio) + k))
             .collect();
         let rms = (errs.iter().map(|e| e * e).sum::<f64>() / errs.len() as f64).sqrt();
-        std::println!("lane {lane}: ETS max error {e:.2} codes, rms {rms:.2}");
+        assert!(
+            e <= 2.0,
+            "lane {lane}, lock after {locked_at} records: ETS trace {e:.2} codes from the truth, rms {rms:.2}"
+        );
     }
-    std::println!(
-        "lock after {locked_at} records; ETS max error {worst_ets:.2}, real-time (Lanczos) max error {worst_rt:.2} codes"
-    );
-    assert!(worst_ets <= 2.0, "ETS trace {worst_ets:.2} codes from the truth");
     assert!(
         worst_rt > 2.0,
         "the real-time frame is within 2 codes too ({worst_rt:.2}): the test does not separate"
@@ -307,8 +302,8 @@ fn locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not() {
 /// `locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not`), every column 0..300. The
 /// edge columns are the worst: an extrapolated outer bin carries the unaveraged placement error of
 /// one sample per filled bin. Bound 12.5 codes = below the real-time (Lanczos) frame's error on
-/// this signal (16.68 codes; that test prints it), so the first locked trace is never worse than
-/// Sample's.
+/// this signal (16.68 codes, `worst_rt` of that test), so the first locked trace is never worse
+/// than Sample's.
 #[test]
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
@@ -331,7 +326,6 @@ fn lock_by_coverage() {
                 }
             }
         }
-        std::println!("ratio {ratio}: {locked} of 100 seeds locked within 40 fed records");
         assert!(locked >= 99, "ratio {ratio}: {locked} of 100 seeds locked within 40 fed records");
     }
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
@@ -339,7 +333,6 @@ fn lock_by_coverage() {
     let sig = move |u: f64| 60.0 * (w * u).sin();
     let k = f64::from(trig_align::nominal_skip(&win, 40) + 1) / 40.0 + 3.0
         - f64::from(trig_align::trig_index(&win, &acq));
-    let mut worst = 0.0f64;
     for seed in 0..20u32 {
         let mut rng = Rng(0x7f4a_7c15 ^ seed.wrapping_mul(0x85eb_ca6b));
         let mut hold = ets_on();
@@ -365,17 +358,13 @@ fn lock_by_coverage() {
                         .total_cmp(&(f64::from(pts[b]) - amp * sig(b as f64 / 40.0 + k)).abs())
                 })
                 .unwrap();
-            std::println!(
-                "seed {seed} lane {lane}: first lock at record {}, max error {e:.2} codes at column {col}",
+            assert!(
+                e <= 12.5,
+                "seed {seed} lane {lane}: the first locked ETS trace (record {}) is {e:.2} codes from the truth at column {col} (real-time frame: 16.68)",
                 first + 1
             );
-            worst = worst.max(e);
         }
     }
-    assert!(
-        worst <= 12.5,
-        "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68)"
-    );
 }
 
 /// A 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
@@ -439,11 +428,11 @@ fn a_sine_of_uniform_random_phase_fills_every_residue_class() {
                 hold = ets_on();
             }
         }
-        std::println!("amp {amp}: nominal {} hist {hist:?}", trig_align::nominal_skip(&win, 40));
         let mean = hist.iter().sum::<u32>() / 20;
         assert!(
             hist.iter().all(|&n| 2 * n >= mean && 2 * n <= 3 * mean),
-            "amp {amp}: placement skewed {hist:?}"
+            "amp {amp}: placement skewed {hist:?} (nominal skip {})",
+            trig_align::nominal_skip(&win, 40)
         );
     }
 }
@@ -520,32 +509,27 @@ fn ets_residual_comes_from_the_gain_rounding() {
     };
     let (unity, cut, nearest) =
         (residual(1024, 512, 1024), residual(963, 0, 1024), residual(963, 512, 1024));
-    std::println!(
-        "ETS residual: gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows"
-    );
     assert_eq!(unity, residual(1024, 0, 1024), "at gain 1024 both gain stages give the ADC code");
-    assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.3}");
+    assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.4} rows");
     assert!(
         cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47,
-        "cut off {cut:.3}, nearest {nearest:.3}"
+        "gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows"
     );
     // Third case: the same records through the fixed read-out, which is told the gain rows
     // (`code64`: the bins take the mean of the ADC codes a stored code stands for, `ets_place` the
     // same for its taps): the second rounding is gone.
     let cases =
         [963, 955].map(|gain| (gain, residual(gain, 512, gain as i16), residual(gain, 512, 1024)));
-    for (gain, fixed, rounded) in cases {
-        std::println!(
-            "ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})"
-        );
-    }
     // A gain < 1024 stores some neighbour ADC codes as one: that part no read-out gets back. The
     // ADC and gain stage alone, in one-column bins (computed outside this test): 0.137 codes at
     // 1024, 0.245 / 0.192 through `code64` at 963 / 955, and 0.226 / 0.177 with the best table for
     // this very signal. Limit = `unity` with its own part exchanged for the gain's.
     for ((gain, fixed, rounded), part) in cases.into_iter().zip([0.245f64, 0.192]) {
         let limit = (unity * unity - 0.137 * 0.137 + part * part).sqrt();
-        assert!(fixed <= limit, "gain {gain}: read-out with the gain {fixed:.4} > {limit:.4}");
+        assert!(
+            fixed <= limit,
+            "gain {gain}: read-out with the gain {fixed:.4} > {limit:.4} (rounded {rounded:.4}, gain 1024 {unity:.4})"
+        );
         assert!(
             fixed < rounded,
             "gain {gain}: read-out with the gain {fixed:.4} not below the rounded {rounded:.4}"
