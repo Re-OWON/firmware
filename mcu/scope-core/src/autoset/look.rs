@@ -32,6 +32,14 @@ pub(super) struct Seen {
     pub(super) found: bool,
 }
 
+impl Seen {
+    /// One look at `ch` must do, the closest one: it is beside a signal. Not when its flat record
+    /// shows the period of its own signal: that shows the height, too, and the look fits it.
+    pub(super) fn one_look(seen: &[Seen; 2], ch: ChannelId) -> bool {
+        seen[ch.other().index()].signal && !seen[ch.index()].found
+    }
+}
+
 /// A signal of `FLAT_CODES` at one range is at most 8 divisions tall this many ranges below: the
 /// look after a clipped one at `SMALL_LOOK_RANGE`.
 pub(super) const FLAT_FIT_RANGES: u8 = 4;

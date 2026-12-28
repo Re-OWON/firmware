@@ -369,7 +369,8 @@ impl Autoset {
     /// `SMALL_LOOK_RANGE` one below `least_codes` is that of a flat input, its period that of the
     /// noise. A taller one has the period its record shows, as the counter can count the noise on
     /// it. A counter period that the record does not show (too long for it, or perhaps an alias)
-    /// is looked at first.
+    /// is looked at first: noise only makes the counter's shorter, so a record with a shorter one
+    /// yet shows the noise on a part of a slower signal.
     fn or_noise(&mut self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
         let c = ch.index();
         if !cm.noise_counts(s, ch) {
@@ -378,7 +379,7 @@ impl Autoset {
         let tall = i16::from(cm.level.p2p) >= least_codes(s.ch[c].range, s.bw_limit[c]);
         let own = ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
         let sampled = cm.sampled(s);
-        if tall && (!cm.hidden || sampled && own.period_ps.is_some()) {
+        if tall && (!cm.hidden || sampled && own.period_ps > cm.period_ps) {
             return own;
         }
         // the record would show the period of the counter, if a signal had it
@@ -431,7 +432,7 @@ impl Autoset {
             {
                 refit[c] = Refit::Look;
             } else {
-                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, seen[ch.other().index()].signal);
+                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, Seen::one_look(&seen, ch));
             }
         }
         // Trigger source: a channel with edges first, before all one with a period that is not that
@@ -1985,6 +1986,11 @@ mod tests {
             assert_eq!(n.tb, fit_tb((1e12 / hz) as u64), "{at}");
             assert!(passes <= 5, "{at}");
         }
+        // the closest look at 1 kHz: a record at 2 us/div shows a part of it, with noise on it
+        let s = user_at(vdiv_uv(SMALL_LOOK_RANGE), Tb::Us2, [true; 2]);
+        let (period_ps, record_ps) = (Some(1_000_000_000), Some(551_312));
+        let part = ChMeas { period_ps, record_ps, hidden: true, ..sine(31, 0, None) };
+        assert_eq!(Autoset::new().or_noise(&s, ChannelId::Ch2, part), part);
     }
 
     #[test]
