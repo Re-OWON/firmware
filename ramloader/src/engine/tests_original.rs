@@ -145,6 +145,20 @@ fn an_original_app_that_is_there_already_is_zero_ops() {
     assert!(again.device_mut().ops.is_empty());
 }
 
+/// Both apps are there: the bootloader starts the one of the record, so the record must go.
+#[test]
+fn an_original_app_that_is_there_under_a_record_of_ours_is_written_and_the_record_goes() {
+    let mut eng = ours();
+    let img = original_app(PAGE, 0);
+    eng.device_mut().set_up_bytes(Space::Internal, ORIGINAL_APP_BASE, &img).unwrap();
+    let mut eng = restarted(&mut eng);
+    assert!(holds(&mut eng, &img) && eng.device_mut().app_valid().is_some());
+    assert_eq!(Sent::original_app(&img).check_and_write(&mut eng), Ok(Stage::Done));
+    let magic = internal(&mut eng, layout::RECORD, 4);
+    assert_eq!(magic, [0xFF; 4], "our record is gone");
+    assert!(holds(&mut eng, &img));
+}
+
 /// Our bootloader is never touched and finds no app of ours once the write began; the vectors of
 /// the original layout start an app only when all of it is there.
 #[test]
@@ -213,6 +227,18 @@ fn an_original_app_at_another_start_or_over_our_record_is_out_of_range() {
     assert_eq!(Sent::original_app(&longest).piece(&mut eng, false, 0), Ok(DATA_MAX as u32));
     let over = original_app(layout::APP_MAX - START + 4, 0);
     assert_eq!(Sent::original_app(&over).check(&mut eng), Err((Reason::OutOfRange, 0)));
+}
+
+#[test]
+fn an_original_app_shorter_than_its_vectors_is_out_of_range() {
+    let mut eng = ours();
+    // the vectors of this one stay in the window buffer
+    let whole = original_app(PAGE, 0);
+    Sent::original_app(&whole).check(&mut eng).unwrap();
+    for len in [4, 7] {
+        let answer = Sent::original_app(&whole[..len]).check(&mut eng);
+        assert_eq!(answer, Err((Reason::OutOfRange, 0)), "{len}");
+    }
 }
 
 #[test]

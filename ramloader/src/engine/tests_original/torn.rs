@@ -185,6 +185,40 @@ fn a_page_0_with_other_code_or_before_other_pages_is_read_only() {
     }
 }
 
+/// A COMMIT over the original layout was cut in its last erase of page 0: page 0 starts nothing,
+/// the layout is not ours and the pages behind are those of our bootloader. The way back is cut
+/// next, in the reset vector of the start code: only the sign tells that page 0 from a foreign one.
+#[test]
+fn a_page_0_that_starts_nothing_gets_the_sign_before_the_start_code() {
+    let backup = Backup::new();
+    let mut original = unit(&backup);
+    send(&mut original, &backup.streams()).unwrap();
+    let own = bootloader(3 * PAGE - 98, 9);
+    let mut whole = restarted(&mut original);
+    replace(&mut whole, &own);
+    let is_erase =
+        |op: &super::super::double::Op| (op.kind, op.addr) == (OpKind::Erase, FLASH_BASE);
+    let last = whole.device_mut().ops.iter().rposition(is_erase).unwrap();
+    let mut eng = restarted(&mut original);
+    eng.device_mut().cut = Some((last, Torn::After));
+    replace(&mut eng, &own);
+    let mut cut = restarted(&mut eng);
+    assert_eq!(internal(&mut cut, FLASH_BASE, PAGE_LEN), [0xFF; PAGE_LEN]);
+
+    let mut whole = restarted(&mut cut);
+    assert_eq!(send(&mut whole, &backup.streams()), DONE);
+    let ops = &whole.device_mut().ops;
+    assert_eq!((ops[0].kind, ops[0].addr), (OpKind::Erase, APP_BASE), "the sign goes first");
+    let vector = (OpKind::Program, FLASH_BASE + 4);
+    let vector = ops.iter().position(|op| (op.kind, op.addr) == vector).unwrap();
+    let mut again = cut_at(&mut cut, &backup, vector, Torn::After);
+    let page = internal(&mut again, FLASH_BASE, PAGE_LEN);
+    set_page_0(&mut again, &with_reset(&page, 0x1000, false));
+    let mut again = restarted(&mut again);
+    assert_eq!(send(&mut again, &backup.streams()), DONE);
+    assert_eq!(below_the_app(&mut again), backup.boot);
+}
+
 /// A sign that does not land is a fault before page 0 is touched.
 #[test]
 fn a_sign_page_that_cannot_be_written_leaves_our_bootloader() {

@@ -731,9 +731,10 @@ impl<'a, D: Device> Engine<'a, D> {
 
 /// The stream covers `[start, start + length)` of the area and respects the shape's alignment.
 fn bounds(shape: Shape, size: u32, start: u32, length: u32) -> Result<(), Refuse> {
-    // the original bootloader ends behind BOOT of our layout; its arm names its whole range
-    let fits = shape == Shape::OriginalBoot
-        || (length > 0 && start.checked_add(length).is_some_and(|end| end <= size));
+    // the original bootloader ends behind BOOT of our layout; its arm names its whole range. The
+    // codec passes no empty piece, so no stream is empty
+    let fits =
+        shape == Shape::OriginalBoot || start.checked_add(length).is_some_and(|end| end <= size);
     let aligned = match shape {
         Shape::App => start == 0 && (8..=layout::APP_MAX).contains(&length),
         // from its vectors to, at most, the record of ours that must stay erased

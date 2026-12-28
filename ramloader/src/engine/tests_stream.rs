@@ -122,6 +122,32 @@ fn fpga_b_with_the_flag_is_written_at_its_slot_and_nowhere_else() {
 }
 
 #[test]
+fn a_second_fpga_block_that_cannot_be_erased_is_a_flash_fault_at_its_address() {
+    let block = areas::geometry(Area::FpgaA).start + image::BLOCK;
+    let img = two_block_image();
+    let mut eng = ready();
+    Sent::check(Area::FpgaA, &img).rest(&mut eng, 0).unwrap();
+    eng.device_mut().fail_erase_addr = Some(block);
+    let answer = Sent::write(Area::FpgaA, &img).rest(&mut eng, 0);
+    assert_eq!(answer, Err((Reason::FlashFault, block)));
+    // the first block took one erase, the second one all its tries
+    assert_eq!(eng.device_mut().erase_calls, 1 + u32::from(super::TRIES));
+    assert!(eng.device_mut().ops.iter().all(|op| op.addr < block));
+    assert!(eng.unfinished.contains(Area::FpgaA));
+}
+
+/// An image with our header passes the CHECK with and without the flag, so only the flag differs.
+#[test]
+fn a_write_flagged_as_original_after_a_plain_check_is_not_checked() {
+    let img = fpga_image(WINDOW);
+    let mut eng = ready();
+    Sent::check(Area::FpgaA, &img).rest(&mut eng, 0).unwrap();
+    let flagged = Sent { flags: ORIGINAL, ..Sent::write(Area::FpgaA, &img) };
+    assert_eq!(flagged.piece(&mut eng, 0), Err((Reason::NotChecked, 0)));
+    assert!(eng.device_mut().ops.is_empty());
+}
+
+#[test]
 fn fpga_b_without_the_flag_is_read_only_and_nothing_is_written() {
     let img = two_block_image();
     let mut eng = ready();
