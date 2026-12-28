@@ -42,20 +42,6 @@ fn main() {
     // The feature set: the default one (the unit image) keeps the id; an image without `debug-cmds`
     // is told apart.
     let id = build_id::with_features(id, env::var_os("CARGO_FEATURE_DEBUG_CMDS").is_some());
-    // Optional tag (set by the bootloader install test): two builds of one commit report different
-    // ids.
-    // Unset or empty = no change.
-    println!("cargo:rerun-if-env-changed=HDS_APP_TAG");
-    let id = match env::var("HDS_APP_TAG") {
-        Ok(tag) if !tag.is_empty() => {
-            assert!(
-                tag.bytes().all(|b| b.is_ascii_alphanumeric()),
-                "HDS_APP_TAG: letters and digits only"
-            );
-            format!("{id}.{tag}")
-        }
-        _ => id,
-    };
     println!("cargo:rustc-env=HDS_APP_BUILD={id}");
     if let Some(d) = git(&["rev-parse", "--absolute-git-dir"]) {
         println!("cargo:rerun-if-changed={d}/logs/HEAD");
