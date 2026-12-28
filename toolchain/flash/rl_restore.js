@@ -1,0 +1,117 @@
+"use strict";
+/* The way back to the original firmware (ramloader/README.md "Way back"): the three streams out of the backup taken before the first
+   install, what is refused before the first of them, and what a stop or a fault leaves. Loaded after rl_session.js, in the same two ways. */
+const RLRestore = ((wire, core) => {
+const {REASONS, crc32, hex8, view, Failure, Refused} = wire;
+const {AREA_LABEL, RAM, wholeBackup, verifyBackup} = core;
+
+const ORIGINAL_FLAG = 2;                                  // ramloader/src/protocol/request.rs ORIGINAL: on every CHECK and WRITE piece
+/* Offsets in internal.bin. codeBytes, codeCrc: ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC; appAt: app_start.rs
+   ORIGINAL_APP_BASE; recordAt: layout.rs RECORD, the 16 bytes the loader erases and does not write. */
+const ORIGINAL = {codeBytes: 0x8004, codeCrc: 0xD859BAE6, appAt: 0xC800, recordAt: 0x7CFF0, recordBytes: 16};
+const BATTERY_FLOOR_MV = 3500;                            // ramloader/src/battery.rs: the floor of a write
+const ORDER = ["fpga_a", "app", "boot"];                  // the loader takes the bootloader only after the app, in the same start of it
+
+const NOT_ORIGINAL = (where, why) => `The backup in ${where} does not hold the original firmware (${why}): name the backup taken before the ` +
+  "first install of this scope.";
+const NOT_PRESENT = (where) => `The backup in ${where} is not this scope's flash as it is now: take a new backup into another folder and ` +
+  "name it with --backup.";
+const RECORD_NOTE = (kept) => `The ${ORIGINAL.recordBytes} bytes at 0x0807CFF0 are not restored, they stay erased` +
+  (kept ? "; the backup holds other bytes there" : " as they are in the backup");
+
+// What can be judged without the scope: both backups whole, of one unit, and the first one with the original firmware in it.
+async function checkFiles(original, originalWhere, now, nowWhere) {
+  const first = await wholeBackup(original, originalWhere), second = await wholeBackup(now, nowWhere);
+  for (const id of ["chip_id", "jedec_drive", "jedec_fpga"]) {
+    if (first[id] !== second[id]) throw new Failure(`The backups in ${originalWhere} and ${nowWhere} are of two different units: nothing is written.`);
+  }
+  const internal = original["internal.bin"];
+  if (internal.length < ORIGINAL.recordAt + ORIGINAL.recordBytes) throw new Failure(NOT_ORIGINAL(originalWhere, "its internal flash file is too short"));
+  if (crc32(internal.subarray(0, ORIGINAL.codeBytes)) !== ORIGINAL.codeCrc) throw new Failure(NOT_ORIGINAL(originalWhere, "its bootloader is another one"));
+}
+
+/* The three streams [{area, start, data}] in the order of the loader, cut from the files of the original backup by the rows of HELLO. */
+function streamsOf(original, hello) {
+  const internal = original["internal.bin"], fpga = original["fpga.bin"];
+  const appAt = hello.row("app").start - hello.row("internal").start, slotBytes = hello.row("fpga_a").length;
+  const all = {
+    fpga_a: {start: 0, data: fpga.subarray(0, slotBytes)},
+    app: {start: ORIGINAL.appAt - appAt, data: internal.subarray(ORIGINAL.appAt, ORIGINAL.recordAt)},
+    boot: {start: 0, data: internal.subarray(0, ORIGINAL.appAt)},
+  };
+  return ORDER.map((area) => ({area, ...all[area]}));
+}
+
+/* Both backups against the unit that answers, the app of the original one against its place, the battery, then the present backup as
+   proof to the loader. Nothing is written here; the answer is the plan of `restore`. */
+async function planRestore(session, original, originalWhere, now, nowWhere) {
+  const hello = session.hello;
+  await verifyBackup(original, hello, originalWhere);
+  const proof = await verifyBackup(now, hello, nowWhere);
+  const streams = streamsOf(original, hello), app = streams.find((stream) => stream.area === "app"), base = hello.row("app").start + app.start;
+  const [stack, start] = [view(app.data).getUint32(0, true), view(app.data).getUint32(4, true)];
+  if (!(stack > RAM.start && stack <= RAM.end && start % 2 === 1 && start >= base + 8 && start < base + app.data.length)) {
+    throw new Failure(NOT_ORIGINAL(originalWhere, "no app begins at 0x0800C800"));
+  }
+  const {batteryMv} = await session.status();
+  if (batteryMv < BATTERY_FLOOR_MV) throw new Failure(wire.refusalSentence(REASONS_BY_NAME.BatteryLow, 0, 0));
+  await session.link.requirePinnedImage();
+  try { await session.prove(proof); } catch (err) {
+    if (err instanceof Refused && REASONS[err.reason] === "CrcMismatch") throw new Failure(NOT_PRESENT(nowWhere));
+    throw err;
+  }
+  const record = original["internal.bin"].subarray(ORIGINAL.recordAt, ORIGINAL.recordAt + ORIGINAL.recordBytes);
+  return {streams, note: `${RECORD_NOTE(record.some((byte) => byte !== 0xFF))}.`};
+}
+const REASONS_BY_NAME = Object.fromEntries(Object.entries(REASONS).map(([code, name]) => [name, Number(code)]));
+
+/* Sends the plan: each stream CHECK then WRITE with the original flag. `onWritten({area, length, crc32})` hears each finished stream.
+   The loader restarts nothing: the unit starts the original firmware at the next power-on. */
+async function restore(session, plan, onWritten = () => {}) {
+  for (const {area, start, data} of plan.streams) {
+    const crc = await session.resumable(async () => {
+      await session.stream("CHECK", area, ORIGINAL_FLAG, start, data);
+      return session.stream("WRITE", area, ORIGINAL_FLAG, start, data);
+    }, `writing ${AREA_LABEL[area]}`);
+    onWritten({area, length: data.length, crc32: crc});
+  }
+  return `The original firmware is written and the loader confirmed all three parts. ${plan.note} Switch the scope off and on: it starts the original firmware.`;
+}
+
+/* What a restore has written, from the steps its Session tells (`hear`), and what to do when it stops there. `command`: the text of the
+   command to run again, with NEW_DIR for the folder of a new backup. */
+class RestoreLog {
+  constructor(command) { this.command = command; this.done = []; this.unfinished = null; this.begun = false; }
+
+  hear({what, area, done, total}) {
+    this.begun = true;
+    if (what === "check" && done === total) this.unfinished = area;                 // the first piece of its WRITE is the next request
+    else if (what === "write" && done === total) { this.done.push(area); this.unfinished = null; }
+  }
+
+  // The state of the unit in one text: what is written, whether it may be switched off, what to run.
+  state() {
+    const {done, unfinished} = this, again = `take a new backup into another folder and run '${this.command}' with it`;
+    if (done.length === ORDER.length) return "All three parts are written: switch the scope off and on, it starts the original firmware.";
+    if (unfinished === null && !done.length) {
+      return `Nothing was written; the scope may be switched off. To restore, ${again.replace("a new backup into another folder", "a backup")}.`;
+    }
+    const written = done.length ? `${done.map((area) => AREA_LABEL[area]).join(" and ")} of the original firmware written` : "nothing whole written";
+    const open = unfinished === null ? "" : `, ${AREA_LABEL[unfinished]} unfinished`;
+    if (unfinished === "boot") {
+      return `With ${written}${open}: do not switch the scope off, it may not start again; leave it on USB power, ${again}.`;
+    }
+    const starts = done.includes("app") || unfinished === "app" ? "our bootloader, which finds no app and waits in rescue mode"
+      : "our firmware, without an image in FPGA slot A";
+    return `With ${written}${open}: the scope may be switched off (it then starts ${starts}), but it is not restored yet; ${again}.`;
+  }
+
+  sentence() { return `Stopped. ${this.state()}`; }
+
+  // A refusal before the first stream is its own sentence: nothing was sent.
+  fault(message) { return this.begun ? `${message} ${this.state()}` : message; }
+}
+
+return {ORIGINAL_FLAG, ORIGINAL, BATTERY_FLOOR_MV, ORDER, checkFiles, streamsOf, planRestore, restore, RestoreLog};
+})(typeof module === "object" ? require("./rl_wire.js") : RLWire, typeof module === "object" ? require("./rl_session.js") : RLSession);
+if (typeof module === "object") module.exports = RLRestore;
