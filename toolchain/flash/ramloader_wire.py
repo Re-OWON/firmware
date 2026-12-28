@@ -25,6 +25,7 @@ UNFREEZE = 1
 KINDS = {"HELLO": 1, "CRC": 2, "READ": 3, "CHECK": 4, "WRITE": 5, "BOOT": 6, "COMMIT": 7, "STATUS": 8, "RESET": 9, "OFF": 10, "PROOF": 11,
          "IMAGE": 12}
 WRITE_KINDS = ("WRITE", "BOOT", "COMMIT")     # what leads to a changed flash: sent only to the pinned loader image (Link.ask)
+JUMP_RECORDS = {1: "record written", 2: "record present", 3: "record foreign"}      # reply.rs JumpRecord; 0 = no WRITE of FPGA_B yet
 AREAS = {"internal": 1, "boot": 2, "app": 3, "status": 4, "cal": 5, "opt": 6, "drive": 7, "fpga_a": 8, "gap": 9, "fpga_b": 10}
 AREA_NAMES = {code: name for name, code in AREAS.items()}
 ACCESS_READ_ONLY, ACCESS_WHOLE, ACCESS_UNITS, ACCESS_UNITS_FLAG = 0, 1, 2, 3

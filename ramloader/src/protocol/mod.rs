@@ -24,7 +24,9 @@ pub use area::{Access, Area, AreaInfo, AreaSet, AreaTable, MAX_AREAS};
 pub use crc::Crc32;
 pub use frame::{Frame, HEADER_LEN, IDLE_MS, MAX_FRAME, MAX_PAYLOAD, Parser, SYNC, encode};
 pub use link::{Handler, Link};
-pub use reply::{ERROR_KIND, Hello, Phase, Progress, Reason, Reply, RunningImage, Stage, Status};
+pub use reply::{
+    ERROR_KIND, Hello, JumpRecord, Phase, Progress, Reason, Reply, RunningImage, Stage, Status,
+};
 pub use request::{
     CHUNK_HEADER_LEN, Chunk, DATA_MAX, Fault, Kind, ORIGINAL, REPLY_FLAG, Range, Request, UNFREEZE,
 };

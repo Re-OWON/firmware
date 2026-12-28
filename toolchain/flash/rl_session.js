@@ -194,7 +194,7 @@ class Session {
 
   async status(deadlineS = null) {
     const payload = deadlineS === null ? await this.ask("STATUS") : await this.link.ask("STATUS", EMPTY, deadlineS);
-    if (payload.length !== 10) throw new Failure(NO_VERSION);
+    if (payload.length !== 11) throw new Failure(NO_VERSION);
     const v = view(payload);
     this.reported = {phase: v.getUint8(0), area: AREA_NAMES[v.getUint8(1)] || null, nextOffset: v.getUint32(2, true), batteryMv: v.getUint16(6, true),
       unfinished: v.getUint16(8, true)};

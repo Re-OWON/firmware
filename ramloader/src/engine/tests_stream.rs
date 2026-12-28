@@ -12,8 +12,8 @@ use crate::formats;
 use crate::fpga_image as image;
 use crate::layout::{self, Space};
 use crate::protocol::{
-    Area, Chunk, DATA_MAX, Handler, ORIGINAL, Phase, Progress, Range, Reason, Reply, Request,
-    Stage, UNFREEZE,
+    Area, Chunk, DATA_MAX, Handler, JumpRecord, ORIGINAL, Phase, Progress, Range, Reason, Reply,
+    Request, Stage, UNFREEZE,
 };
 
 const PAGE: u32 = layout::PAGE;
@@ -92,7 +92,7 @@ fn two_block_image() -> Bytes {
 }
 
 #[test]
-fn fpga_b_with_the_flag_is_written_at_its_slot_and_nowhere_else() {
+fn fpga_b_with_the_flag_is_written_at_its_slot_with_the_jump_record_behind_it() {
     let slot = areas::geometry(Area::FpgaB);
     assert_ne!(slot.start, 0, "the test is about a slot that does not start the chip");
     let img = two_block_image();
@@ -105,12 +105,15 @@ fn fpga_b_with_the_flag_is_written_at_its_slot_and_nowhere_else() {
     assert_eq!(flash_bytes(&mut eng, Space::Spi1, slot.start, img.len()), img);
     let inside = slot.start..slot.start + slot.size;
     let ops = &eng.device_mut().ops;
+    // outside the slot nothing but the jump record, after everything else
+    let (record, ops) = ops.split_last().unwrap();
+    assert_eq!((record.kind, record.addr), (OpKind::Program, image::JUMP_RECORD_AT));
     assert!(!ops.is_empty());
     for op in ops {
         assert_eq!(op.space, Space::Spi1, "{op:?}");
         assert!(inside.contains(&op.addr) && op.addr + op.len <= inside.end, "{op:?}");
     }
-    // the mark is the last program: the header at the start of the slot
+    // the mark is the last program in the slot: the header at the start of the slot
     let last = ops.last().unwrap();
     assert_eq!((last.kind, last.addr), (OpKind::Program, slot.start));
     assert_eq!(last.len as usize, image::HEADER_BYTES);
@@ -445,4 +448,51 @@ fn the_original_flag_opens_no_area_but_the_bootloader_the_app_and_fpga_slot_a() 
         assert!(matches!(refused, Reason::ReadOnly | Reason::NotReady), "{area:?}: {refused:?}");
         assert!(eng.device_mut().ops.is_empty());
     }
+}
+
+// --- the jump record behind slot B --------------------------------------------------------------
+
+/// Write slot B over what `found` left at the place of the record; the answer of the WRITE, what
+/// STATUS says and the bytes there afterwards.
+fn slot_b_over(
+    found: &[u8],
+    corrupt: Option<u32>,
+) -> (Answer, Option<JumpRecord>, [u8; image::JUMP_RECORD.len()]) {
+    let mut eng = ready();
+    let at = image::JUMP_RECORD_AT;
+    eng.device_mut().set_up_bytes(Space::Spi1, at, found).unwrap();
+    eng.device_mut().corrupt_addr = corrupt;
+    let img = fpga_image(WINDOW);
+    let flags = UNFREEZE;
+    Sent { flags, ..Sent::check(Area::FpgaB, &img) }.rest(&mut eng, 0).unwrap();
+    let answer = Sent { flags, ..Sent::write(Area::FpgaB, &img) }.rest(&mut eng, 0);
+    let Reply::Status(status) = eng.handle(Request::Status) else { panic!("no STATUS") };
+    let mut bytes = [0; image::JUMP_RECORD.len()];
+    eng.device_mut().read(Space::Spi1, at, &mut bytes).unwrap();
+    (answer, status.jump_record, bytes)
+}
+
+/// Without the record the scope shows nothing when slot A is broken.
+#[test]
+fn a_whole_slot_b_gets_the_jump_record_on_erased_bytes_only() {
+    let (answer, record, bytes) = slot_b_over(&[], None);
+    assert!(answer.is_ok());
+    assert_eq!((record, bytes), (Some(JumpRecord::Written), image::JUMP_RECORD));
+
+    let (answer, record, bytes) = slot_b_over(&image::JUMP_RECORD, None);
+    assert!(answer.is_ok());
+    assert_eq!((record, bytes), (Some(JumpRecord::Present), image::JUMP_RECORD));
+
+    let mut other = image::JUMP_RECORD;
+    other[17] = 0x0E;
+    let (answer, record, bytes) = slot_b_over(&other, None);
+    assert!(answer.is_ok());
+    assert_eq!((record, bytes), (Some(JumpRecord::Foreign), other));
+}
+
+#[test]
+fn a_jump_record_that_does_not_land_is_a_flash_fault_and_not_reported_as_written() {
+    let at = image::JUMP_RECORD_AT;
+    let (answer, record, _) = slot_b_over(&[], Some(at));
+    assert_eq!((answer.unwrap_err(), record), ((Reason::FlashFault, at), None));
 }

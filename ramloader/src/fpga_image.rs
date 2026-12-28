@@ -15,14 +15,23 @@ pub const SLOT_A_END: u32 = 0x0C_0000;
 pub const SLOT_B: u32 = 0x10_0000;
 pub const SLOT_B_END: u32 = SPI1_SIZE;
 
-/// The block of the dual-boot jump record: with it the FPGA loads slot B when slot A does not
-/// configure. `program_ok` never writes it, so an erase would lose that fallback for good.
-const JUMP_RECORD_BLOCK: u32 = 0x0D_0000;
+/// Place of the dual-boot jump record: with it the FPGA loads slot B when slot A does not
+/// configure. Its block is never erased.
+pub const JUMP_RECORD_AT: u32 = 0x0D_0000;
+/// The record that leads to slot B, in the format of TD's `merge_dualboot_bit`: eight erased bytes,
+/// the preamble, the command 0xC9, the command 0x03 with the address, and the CRC-16 (polynomial
+/// 0x8005) of the two commands. Source: the recorded images of the configuration flash that hold
+/// it; the CRC-32 of its first 16 bytes, 0x9B11_A660, was read back on a scope, and the CRC-16 rule
+/// gives that of a file TD wrote (docs/18-fpga-multiboot.md, "Flash layout").
+pub const JUMP_RECORD: [u8; 22] = [
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xCC, 0x55, 0xAA, 0x33, 0xC9, 0x00, 0x00, 0x06,
+    0x03, 0x10, 0x00, 0x00, 0x2E, 0xCD,
+];
 
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the
 /// one image at 0) but the one of the jump record.
 pub const fn erase_ok(addr: u32) -> bool {
-    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE && addr != JUMP_RECORD_BLOCK
+    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE && addr != JUMP_RECORD_AT
 }
 
 /// `len` bytes from `addr` lie in [lo, hi) and inside one page.
@@ -36,9 +45,14 @@ const fn page_in(addr: u32, len: u32, lo: u32, hi: u32) -> bool {
 }
 
 /// A program of `len` bytes at `addr` stays inside one page of slot A [0, SLOT_A_END) or slot B
-/// [SLOT_B, SLOT_B_END); the gap (jump record 0x0D0000 included) is never programmed.
+/// [SLOT_B, SLOT_B_END). In the gap only `is_jump_record` is programmed.
 pub const fn program_ok(addr: u32, len: u32) -> bool {
     page_in(addr, len, 0, SLOT_A_END) || page_in(addr, len, SLOT_B, SLOT_B_END)
+}
+
+/// The one program outside the slots: the whole jump record at its place.
+pub fn is_jump_record(addr: u32, data: &[u8]) -> bool {
+    addr == JUMP_RECORD_AT && data == JUMP_RECORD
 }
 
 /// The bytes `is_own_image` judges.

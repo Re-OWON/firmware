@@ -10,6 +10,7 @@
 mod commit;
 mod device;
 mod image;
+mod jump_record;
 mod sign;
 
 #[cfg(not(target_os = "none"))] // host builds: the tests and `ramloader/host`
@@ -36,7 +37,7 @@ use crate::crc::Crc;
 use crate::formats::{self, Layout};
 use crate::layout::{self, Grant, Rule, Space};
 use crate::protocol::{
-    Area, AreaSet, Handler, Hello, Phase, Range, Reason, Reply, Request, Status,
+    Area, AreaSet, Handler, Hello, JumpRecord, Phase, Range, Reason, Reply, Request, Status,
 };
 use crate::swap;
 
@@ -170,6 +171,8 @@ struct Stream {
     equal_image: bool,
     /// The host flagged the stream as a part of the original firmware: no header of ours.
     original: bool,
+    /// A WRITE of FPGA_B with the permission to change the slot: the jump record follows it.
+    jump_record: bool,
     /// The first bytes of an FPGA image (block 0), written last; also the APP vectors live here,
     /// those of an app of the original layout until they are written last.
     header: [u8; HEADER_BYTES],
@@ -221,6 +224,8 @@ pub struct Engine<'a, D> {
     /// loader started and no APP write erased anything since. The original bootloader is written
     /// behind it only.
     original_app: bool,
+    /// What the last finished WRITE of FPGA_B found; it describes the flash, so a HELLO keeps it.
+    jump_record: Option<JumpRecord>,
     stream: Option<Stream>,
     checked: Option<Checked>,
     boot: BootImage,
@@ -238,6 +243,7 @@ impl<'a, D: Device> Engine<'a, D> {
             ours: None,
             unfinished: AreaSet::new(),
             original_app: false,
+            jump_record: None,
             stream: None,
             checked: None,
             boot: BootImage::Empty,
@@ -384,7 +390,14 @@ impl<'a, D: Device> Engine<'a, D> {
         };
         let battery_mv =
             self.device.battery_reading_mv().unwrap_or(0).min(u32::from(u16::MAX)) as u16;
-        Reply::Status(Status { phase, area, next_offset, battery_mv, unfinished: self.unfinished })
+        Reply::Status(Status {
+            phase,
+            area,
+            next_offset,
+            battery_mv,
+            unfinished: self.unfinished,
+            jump_record: self.jump_record,
+        })
     }
 
     fn read(&mut self, range: Range) -> Reply<'_> {

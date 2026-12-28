@@ -319,7 +319,9 @@ impl Memories for Fake {
                 let page = layout::PROGRAM_PAGE;
                 len > 0 && addr % page + len <= page && addr + len <= layout::DRIVE_BYTES
             }
-            Space::Spi1 => fpga_image::program_ok(addr, len),
+            Space::Spi1 => {
+                fpga_image::program_ok(addr, len) || fpga_image::is_jump_record(addr, data)
+            }
         };
         assert!(allowed, "program of {space:?} at {addr:#x}, {len} bytes");
         self.flash.program_bytes(space, addr, data)

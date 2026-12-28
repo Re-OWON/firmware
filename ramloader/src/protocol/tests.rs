@@ -171,6 +171,7 @@ fn every_reply_round_trips() {
         next_offset: 7,
         battery_mv: 3500,
         unfinished: AreaSet::new(),
+        jump_record: Some(JumpRecord::Foreign),
     };
     let all = [
         Reply::Hello(hello),

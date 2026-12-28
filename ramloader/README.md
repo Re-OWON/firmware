@@ -103,7 +103,7 @@ refused with `BadPayload`.
 | 6 | BOOT | data piece, area = 2 (BOOT) | progress |
 | 7 | COMMIT | length u32, crc u32 of the BOOT image once more | empty |
 | 11 | PROOF | crc u32: the CRC-32 the host read over the whole internal flash | empty: the proof was accepted |
-| 8 | STATUS | empty | phase u8, area u8 (0 = none), next_offset u32, battery_mv u16, unfinished u16 |
+| 8 | STATUS | empty | phase u8, area u8 (0 = none), next_offset u32, battery_mv u16, unfinished u16, jump_record u8 (below) |
 | 9 | RESET | empty | empty, sent before the loader resets |
 | 10 | OFF | empty | empty, sent before the loader switches the unit off |
 | 12 | IMAGE | empty | image_length u32, header_crc u32, read_only_length u32, read_only_crc u32: which loader image runs (below) |
@@ -114,6 +114,12 @@ be done to it is the loader's area table; HELLO lists it. `access` in a row: 0 r
 1 written whole only, 2 written in erase units, 3 written in erase units and only with the unfreeze flag.
 `start` is a bus address for the internal flash and a byte offset in the chip for the two SPI flashes.
 The `unfinished` set has bit n for area code n.
+
+**jump_record** (STATUS): what the last finished WRITE of FPGA_B found at 0x0D0000, where the FPGA looks for the
+record that leads it to slot B when slot A does not load. 0 no such WRITE since the loader started; 1 written: the
+bytes were erased, the loader programmed the record and read it back; 2 present: the record stood there; 3 foreign:
+other bytes, nothing written. The loader writes the record by itself, from a constant; no command writes or erases
+that block. A record that does not read back is refused with `FlashFault` (detail 0x0D0000); slot B is whole then.
 
 **Data piece** (CHECK, WRITE, BOOT): area u8, flags u8, start u32, offset u32, total_length u32,
 total_crc u32, then 1 to 1006 data bytes (a host sends 1004; the payload stays within 1024). Every piece
@@ -334,7 +340,7 @@ Library (`src/lib.rs`), host-tested. Files are below `src/`.
 | `protocol/crc.rs`, `protocol/wire.rs` | the frame CRC (`Crc32`, for every `CrcUnit`); bounds-checked field reading and writing |
 | `layout.rs` | the flash map and its rules: `APP_BASE`, `APP_END`, `RECORD`, `STATUS_PAGE`, `CALIBRATION`, `OPT`, `DRIVE_BYTES`, `spec` (place, size, erase unit and `Rule` of each area), `read_ok`, `erase_ok`, `loader_app_writable` |
 | `areas.rs` | wire area to flash area, and the table HELLO lists |
-| `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image` |
+| `fpga_image.rs` | the FPGA flash: `BLOCK`, `SLOT_A_END`, `SLOT_B`, `erase_ok`, `program_ok`, `is_own_image`, the jump record (`JUMP_RECORD`, `is_jump_record`) |
 | `formats.rs` | what the flash holds: app record (`APP_MAGIC`, `valid_app`), marker of our bootloader (`BOOT_MARKER`), `is_ours` |
 | `image_header.rs` | header of the loader image and its RAM: `MAGIC`, `FORMAT`, `LOADER_VERSION`, `LEN`, `LINK_ADDR`, `MAX_LEN`, `WORK`; `build.rs` puts them into the link script |
 | `app_start.rs` | page 0 while the original bootloader is replaced: vectors and a small start code that hand a reset to the app of the original layout |

@@ -202,6 +202,10 @@ impl<'a, D: Device> Engine<'a, D> {
             block_erased: false,
             equal_image,
             original,
+            // an equal image passes the gate without this permission
+            jump_record: writing
+                && flash == layout::Area::FpgaB
+                && layout::erase_ok(flash, 0, spec.size, grant),
             header: [0; HEADER_BYTES],
         })
     }
@@ -640,6 +644,10 @@ impl<'a, D: Device> Engine<'a, D> {
         self.unfinished.remove(s.area);
         if s.shape == Shape::OriginalApp {
             self.original_app = true;
+        }
+        if s.jump_record {
+            self.jump_record = None;
+            self.jump_record = Some(self.put_jump_record()?);
         }
         Ok(Reply::Write(done))
     }

@@ -71,7 +71,7 @@ def loader_values():
         "RECORD_AT": layout.RECORD - base, "APP_MAX": layout.APP_MAX, "RECORD_PAGE": layout.RECORD_PAGE - layout.APP_BASE,
         "RAM_START": layout.RAM_START, "RAM_END": layout.RAM_END, "ORIGINAL_BOOTLOADER_END": layout.ORIGINAL_BOOTLOADER_END,
         "INTERNAL_BYTES": layout.CALIBRATION.stop - base, "OPT_ADDRESS": layout.OPT.start, "OPT_BYTES": len(layout.OPT),
-        "FPGA_BLOCK": image.BLOCK, "FPGA_HEADER_BYTES": image.HEADER_BYTES, "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
+        "FPGA_BLOCK": image.BLOCK, "FPGA_HEADER_BYTES": image.HEADER_BYTES, "JUMP_RECORD": bytes(image.JUMP_RECORD), "SPI1_SIZE": image.SPI1_SIZE, "WINDOW": engine.WINDOW,
         "BOOTLOADER_MAX": boot.BOOTLOADER_MAX, "RECORD_MAGIC": struct.pack("<I", formats.APP_MAGIC),
         "MARKER_AT": formats.BOOT_MARKER_AT - base, "MARKER": struct.pack("<2I", *formats.BOOT_MARKER),
         "ORIGINAL_CODE_BYTES": formats.ORIGINAL_CODE_BYTES, "ORIGINAL_CODE_CRC": formats.ORIGINAL_CODE_CRC,
@@ -155,6 +155,21 @@ def test_cut_fpga_write_loses_block_0_again_when_it_is_resumed():
         session.write_area("fpga_a", image)
         assert port.reopened == 1 and port.model.erased.count(("fpga_a", 0)) == 2, port.model.erased
         assert port.model.unit.bytes_of("fpga_a", 0, len(image)) == image
+
+
+def test_a_whole_slot_b_gets_the_jump_record_on_erased_bytes_only():
+    """The three cases of engine/jump_record.rs: a scope without the record stays dark when slot A is broken."""
+    foreign = M.JUMP_RECORD[:17] + b"\x0E" + M.JUMP_RECORD[18:]
+    for found, says, left in ((b"\xFF" * 22, "record written", M.JUMP_RECORD), (M.JUMP_RECORD, "record present", M.JUMP_RECORD),
+                              (foreign, "record foreign", foreign)):
+        with tempfile.TemporaryDirectory() as tmp:
+            port, session = proven_session(tmp)
+            unit = port.model.unit
+            unit.put("gap", unit.record_in_gap, found)
+            assert session.status()["jump_record"] is None
+            session.write_area("fpga_b", fpga_blob(5000, 74), unfreeze=True)
+            assert session.status()["jump_record"] == says
+            assert unit.bytes_of("gap", unit.record_in_gap, 22) == left, says
 
 
 def test_equal_last_fpga_block_keeps_what_lies_behind_its_last_window():

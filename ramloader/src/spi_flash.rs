@@ -133,10 +133,11 @@ impl<B: NorBus, S: SharedBus> FpgaFlash<B, S> {
         self.claimed(|nor| nor.erase(Erase::Block64K, address))
     }
 
-    /// Programs `data` inside one erased page of a slot. No read-back here: the engine checks the
-    /// whole range.
+    /// Programs `data` inside one erased page of a slot, or the jump record. No read-back here: the
+    /// engine checks what it wrote.
     pub fn program_page(&mut self, address: u32, data: &[u8]) -> Result<(), FlashFault> {
-        if !fpga_image::program_ok(address, data.len() as u32) {
+        let in_a_slot = fpga_image::program_ok(address, data.len() as u32);
+        if !in_a_slot && !fpga_image::is_jump_record(address, data) {
             return Err(FlashFault);
         }
         self.clear_to_use()?;

@@ -79,6 +79,18 @@ wire_enum! {
     }
 }
 
+wire_enum! {
+    /// What the last finished WRITE of FPGA_B found at the place of the jump record.
+    pub enum JumpRecord {
+        /// Erased bytes: the loader programmed the record and read it back.
+        Written = 1,
+        /// The record stood there.
+        Present = 2,
+        /// Other bytes: nothing was written.
+        Foreign = 3,
+    }
+}
+
 /// The answer to a data piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
@@ -110,6 +122,8 @@ pub struct Status {
     pub next_offset: u32,
     pub battery_mv: u16,
     pub unfinished: AreaSet,
+    /// `None` until a WRITE of FPGA_B finishes.
+    pub jump_record: Option<JumpRecord>,
 }
 
 /// Which loader image runs, as IMAGE reports it.
@@ -190,7 +204,8 @@ impl<'a> Reply<'a> {
                 put.u8(status.area.map_or(0, Area::code))?;
                 put.u32(status.next_offset)?;
                 put.u16(status.battery_mv)?;
-                status.unfinished.put(put)
+                status.unfinished.put(put)?;
+                put.u8(status.jump_record.map_or(0, JumpRecord::code))
             }
             Reply::Image(image) => {
                 put.u32(image.length)?;
@@ -310,5 +325,9 @@ fn get_status(get: &mut Get) -> Result<Status, Fault> {
         next_offset: get.u32().ok_or(Fault::Length)?,
         battery_mv: get.u16().ok_or(Fault::Length)?,
         unfinished: AreaSet::get(get).ok_or(Fault::Value)?,
+        jump_record: match get.u8().ok_or(Fault::Length)? {
+            0 => None,
+            code => Some(JumpRecord::from_code(code).ok_or(Fault::Value)?),
+        },
     })
 }
