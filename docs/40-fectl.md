@@ -78,10 +78,12 @@ Limits of this:
 
 The syncs fit the word 0x19E0 of the list, which sets both to active high (READ): docs/39, row "LCD pins".
 
-**State.** The frames are checked in simulation, at the pads of the whole chip. They have not run on a scope yet.
+**State.** The frames are checked in simulation, at the pads of the whole chip. Since December 2026 the firmware sends the
+46 words of type 1 at every start of the authors' scope; nobody has judged the picture by eye yet.
 
 **Backlight.** The duty is not part of this bus. A scope with the letter U gets a stronger lamp, whatever its display type: step x
 (step / 10) + 190, at most 1000, for step = 10 to 100; any other scope gets step x 10 (`mcu/app/src/timers.rs`, `Lamp::duty`).
+The original firmware there: 7, 10, 15, 22, 31, 42, 55, 70, 87, 100 % (READ).
 
 ## 4. Not here
 out28 / out29 / out30 are the generator's (docs/42). Pad order and pad power-up values are the top's (docs/43).
