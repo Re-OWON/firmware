@@ -73,13 +73,6 @@ host	fpgamap	dep
 host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
-loader-agreement	../ramloader	dev
-loader-agreement	app	dev
-loader-agreement	boot	dev
-loader-agreement	drivers	dev
-loader-agreement	fpgamap	dev
-loader-agreement	settings	dev
-loader-agreement	usbd	dev
 scope-core	crc32	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev

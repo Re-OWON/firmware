@@ -1,0 +1,6 @@
+# Settings of the website for the Jekyll that GitHub Pages runs on the Markdown pages.
+# No address of the site stands here or in a page: every link is relative, so the same
+# files work under any address and under a path.
+title: "Re:OWON"
+description: "A new firmware for the OWON HDS307S oscilloscope"
+markdown: kramdown
