@@ -98,7 +98,8 @@ fn a_normal_signal_takes_no_pass_for_the_closer_look() {
     }
 }
 
-/// Bursts: flat in every record at the user's range, beyond the rails in every closer look.
+/// Bursts: a flat record between two of them at the user's range, beyond the rails in every closer
+/// look, which can show a period.
 #[test]
 fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
     let clipped = LevelSample { p2p: 239, top: 119, base: -120, mean_milli_code: 0 };
@@ -111,7 +112,7 @@ fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
             let m = if seen {
                 ChMeas { level: clipped, ..sine(0, 0, period_ps) }
             } else {
-                sine(3, 0, period_ps)
+                sine(3, 0, None)
             };
             match a.step(&s, [Some(m), None]) {
                 Step::Again(n) => s = n,
@@ -119,7 +120,7 @@ fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
             }
         };
         assert_eq!(end.ch[0].range, user.ch[0].range, "{period_ps:?}");
-        assert!(a.pass <= 2 * MAX_LOOKS + 1, "{period_ps:?}: {} passes", a.pass);
+        assert!(a.pass < MAX_PASSES, "{period_ps:?}: {} passes", a.pass);
     }
 }
 

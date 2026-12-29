@@ -2,15 +2,18 @@
 
 use super::*;
 
-/// The way back of the flat look (`resume_tb`) ends with a pass that finds a period: a later
-/// pass without one searches on from its own timebase, not from the flat pass's.
+/// The way back of the flat look (`resume_tb`) ends with a pass at the timebase of a period that
+/// shows it: a later pass without one searches on from its own timebase. Else the search leaves out
+/// the timebases up to that of the flat pass, and a signal there is found late or not at all.
 #[test]
 fn a_period_ends_the_resume_of_the_flat_look() {
     let mut a = Autoset::new();
     a.pass = 1;
     assert_eq!(a.next_tb(TB_DEFAULT, &sine(0, 0, None)), (TB_FAST, true));
     a.pass = 2;
-    assert!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))).1);
+    let own = fit_tb(1_000_000);
+    assert_eq!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))), (own, true));
+    assert_eq!(a.next_tb(own, &sine(60, 0, Some(1_000_000))), (own, true));
     assert_eq!(a.next_tb(Tb::Us2, &sine(60, 0, None)), (Tb::Us20, true));
 }
 
