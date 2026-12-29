@@ -21,10 +21,16 @@
   --md-footer-bg-color--dark: #000;
 }
 .md-header { background: var(--bar); border-bottom: 1px solid var(--grid); }
-.md-nav__link--active { color: var(--ch1); }
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--ch1); background: var(--bar); }
 .md-typeset h1 { color: var(--text); font-weight: 700; letter-spacing: -.02em; }
 .md-typeset h2, .md-typeset h3 { font-weight: 700; }
 
 /* The documents have tables of many columns and long paths in code. A table scrolls inside itself. */
 .md-typeset table:not([class]) th, .md-typeset table:not([class]) td { padding: .5em .8em; min-width: 4rem; }
 .md-typeset :not(pre, td) > code { overflow-wrap: anywhere; }
+@media (max-width: 45em) {
+  .md-typeset table:not([class]):has(th:nth-child(4)) { min-width: 32rem; }
+}
+
+/* The box of the repository link stays empty (mkdocs.yml: no repo_url) and would hold the search away from the edge. */
+.md-header__source { display: none; }
