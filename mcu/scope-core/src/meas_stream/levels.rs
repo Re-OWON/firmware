@@ -64,8 +64,10 @@ pub const fn v2(code: i8) -> i16 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignalLevels {
     pub n: u32,
+    /// The extremes of all samples.
     pub min: i8,
     pub max: i8,
+    /// The levels: the mode of each half, or its extreme (of a low record without rare codes).
     pub top: i8,
     pub base: i8,
     /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli` /
@@ -172,11 +174,11 @@ impl LevelHistogram {
         // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
         // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
         // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
-        // its edge / overshoot codes); else the extreme (ramp, sine without plateau)
+        // its edge / overshoot codes); else the extreme (ramp, sine without plateau; `end` below)
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
-            let mut best = extreme;
             let mut total = 0u32;
             let (r0, r1) = (*range.start(), *range.end());
+            let mut best = if outer_hi { r1 } else { r0 };
             for i in range {
                 let (h, b) = (self.hist[i], self.hist[best]);
                 total += u32::from(h);
@@ -207,10 +209,27 @@ impl LevelHistogram {
             ..=(g + LEVEL_NOISE_CODES).min(hi))
             .map(|i| u32::from(self.hist[i]))
             .sum();
-        let (top, base) = if hi - lo < LEVEL_SPAN_CODES && near + u32::from(need) > self.n {
+        let low = hi - lo < LEVEL_SPAN_CODES;
+        let (top, base) = if low && near + u32::from(need) > self.n {
             (g, g)
         } else {
-            (if hi > mid { mode(mid + 1..=hi, true, hi) } else { hi }, mode(lo..=mid, false, lo))
+            // In a low record one noise code is a large part of the height: it moves `mid`, and
+            // with the hysteresis of `Thresholds::of` the signal then misses a threshold. So the
+            // outer codes that together hold less than the noise share are no level. A pulse that
+            // holds more keeps its top, also spread over two codes.
+            let end = |extreme: usize, inward: isize| {
+                let (mut code, mut held) = (extreme, u32::from(self.hist[extreme]));
+                while low && held < u32::from(need) {
+                    code = code.wrapping_add_signed(inward); // ends in lo..=hi: they hold n >= need
+                    held += u32::from(self.hist[code]);
+                }
+                code
+            };
+            let (high, deep) = (end(hi, -1), end(lo, 1));
+            (
+                if hi > mid { mode(mid + 1..=hi, true, high) } else { high },
+                mode(lo..=mid, false, deep),
+            )
         };
         // n <= MAX_N: no bin saturated, the bins give the exact sums (256 terms, |code| <= 128).
         let (mut sum, mut sq) = (0i64, 0u64);
