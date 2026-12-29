@@ -53,7 +53,7 @@ pub(super) fn lists(inst: &Instrument) -> Vec<List> {
     ]
 }
 
-/// STATUS 0x0E [1] done_any / [2] trig_wait (`window::ready` reads the whole word), events 0x0F [0]
+/// STATUS 0x0E [1] done_any / [2] trig_seen (`window::ready` reads the whole word), events 0x0F [0]
 /// record done (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one
 /// pop past the release).
 fn status_events(inst: &Instrument) -> Vec<String> {
@@ -69,8 +69,9 @@ fn status_events(inst: &Instrument) -> Vec<String> {
     se
 }
 
-/// trig_mean 0x3D/0x3E (`Acquire::read_trig_means`) after two mean periods (2^22 clocks = 33.6 ms
-/// each, trigger mean_bits) and trig_wait (`Acquire::read_trig_state`).
+/// trig_mean 0x3D/0x3E (`Acquire::read_trig_means`) after two blocks (2^22 clocks = 33.6 ms
+/// each, trigger mean_bits; each block has a mean of its own in the 0.4 s after the front-end
+/// write) and trig_seen (`Acquire::read_trig_state`).
 fn trig_mean(inst: &Instrument) -> Vec<String> {
     let mut tm = inst.ops(&Setup::default(), &[]);
     tm.push("D 80000".into());
@@ -83,7 +84,7 @@ fn trig_mean(inst: &Instrument) -> Vec<String> {
 }
 
 /// Flat input, no edge ('# ramp on 0'): Normal at tb 3; STATUS before the force (no record;
-/// trig_wait = 1 inside the power-up timeout, trigger trig_wait), the take run's one take
+/// trig_seen = 1 inside the power-up timeout, trigger trig_seen), the take run's one take
 /// (`window::take`, taken before the record it reads), `start::force` (0x30), STATUS after
 /// (done_any), then the pops of that pending take ('P'). A run-mode take answers only a record DONE
 /// after it (the record contract, NEXT: a take after the forced record waits for a second trigger,
@@ -165,7 +166,8 @@ fn stats(inst: &Instrument) -> Vec<String> {
 fn take_short(inst: &Instrument) -> Vec<String> {
     let cut = Setup { depth: Depth::K32, tb: Tb::Ms5, ..Setup::default() };
     assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
-    let held = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
+    let held =
+        RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
     let mut ts = inst.ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(|b| crate::start::stop(b, &cut));

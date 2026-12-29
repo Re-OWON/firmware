@@ -20,6 +20,7 @@ use fpgamap::take_run::TakeRunner;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::setup::Setup;
 use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::timebase::Tb;
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write
 /// of the re-sync (the caller applies it).
@@ -87,6 +88,9 @@ pub trait TakeRunView {
     fn settled(&self) -> bool;
     /// The setup the shown trace was taken with (None: no run finished yet).
     fn setup(&self) -> Option<&Setup>;
+    /// The time base the shown trace was drawn with (a held record is looked at with another one
+    /// than its own, `RecordView::view`).
+    fn picture_tb(&self) -> Option<Tb>;
     /// The shown spans per channel.
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2];
 }
@@ -97,6 +101,9 @@ impl TakeRunView for TakeRunner<'_> {
     }
     fn setup(&self) -> Option<&Setup> {
         self.shown_setup()
+    }
+    fn picture_tb(&self) -> Option<Tb> {
+        self.shown_tb()
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
         self.shown_spans()
@@ -459,13 +466,14 @@ impl RefIo {
         let trace = &take_run.spans()[ch];
         // the trace of an older setup keeps its own range and time base: it is what the screen
         // shows
-        let (Some(now), Some(s)) = (acq_setup, take_run.setup()) else {
+        let (Some(now), Some(s), Some(tb)) = (acq_setup, take_run.setup(), take_run.picture_tb())
+        else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
         if !(now.ch[ch].on && s.ch[ch].on && trace.iter().any(|c| *c != EMPTY)) {
             return Some(SaveEnd::note(RefSaved::NoWave));
         }
-        let info = Info { source: p.source, range: s.ch[ch].range, tb: s.tb, probe: p.probe };
+        let info = Info { source: p.source, range: s.ch[ch].range, tb, probe: p.probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
             return Some(SaveEnd::note(RefSaved::Missing(unavailable)));

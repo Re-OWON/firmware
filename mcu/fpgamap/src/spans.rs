@@ -378,11 +378,12 @@ pub fn display_lanes<B: crate::Bus>(
     let n = win.win_len;
     let style = Style::of(win.mode);
     let Some(ratio) = aligned_ratio(win, count) else {
-        let mask = part.mask(acq, win);
+        let skip = held_skip(read, align.held);
+        let mask = skip.map_or_else(|| part.mask(acq, win), |skip| part.mask_at(acq, win, skip));
         let [o0, o1] = out;
         let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, n, mask));
         let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, n, mask));
-        crate::window::window_points(bus, single, win, part.samples(acq), count, |[a, b]| {
+        crate::window::window_points(bus, single, win, part.samples(acq), count, skip, |[a, b]| {
             if let Some(c) = ca.as_mut() {
                 c.push(a);
             }
@@ -408,7 +409,7 @@ pub fn display_lanes<B: crate::Bus>(
         }
         let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
-        let phase = lane_phase(x, read, ratio, edge, &mut align.skip);
+        let phase = lane_phase(x, read, ratio, edge, align);
         // the columns outside the record move with the trace
         let mask = part.mask_at(acq, win, phase.skip);
         let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, n, mask);
@@ -505,7 +506,7 @@ fn ets_lane(
 /// trig_align::SRC_MAX); None = the nominal read (`window::window_points`). The ratio is 2 or more:
 /// `Window::of` interpolates only where the screen holds fewer samples than columns.
 #[inline(always)]
-fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Option<u16> {
+pub(crate) fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Option<u16> {
     match win.interp_source() {
         Some((src, ratio)) if count == src.win_len && count as usize <= trig_align::SRC_MAX => {
             Some(ratio)
@@ -514,25 +515,40 @@ fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Option<u16> {
     }
 }
 
+/// The skip of a held record in an INTERP window of more samples than `aligned_ratio` takes: no
+/// crossing is looked for, that of the record holds if it is known. None = the nominal start.
+#[inline(always)]
+fn held_skip(read: &DisplayRead, held: Option<trig_align::HeldTrace>) -> Option<u16> {
+    let DisplayRead { win, acq, part } = *read;
+    held?.known_skip(win, acq, part.samples(acq))
+}
+
 /// The phase of one lane of the aligned `read` from its source points `x`. The trigger lane (`edge`
-/// Some) finds the crossing and stores its skip; the other lane takes the stored one.
+/// Some) finds the crossing and stores its skip; the other lane takes the stored one. A held record
+/// keeps the place of its trace (`trig_align::HeldTrace`).
 #[inline(always)]
 fn lane_phase(
     x: &[i8],
     read: &DisplayRead,
     ratio: u16,
     edge: Option<trig_align::Edge>,
-    skip: &mut Option<u16>,
+    align: &mut Align,
 ) -> scope_core::hold::EtsPhase {
+    let DisplayRead { win, acq, part } = *read;
+    let Align { skip, held, .. } = align;
+    let mut placed = |found: u16| match held {
+        Some(trace) => trace.skip(found, win, acq, part.samples(acq), ratio),
+        None => found,
+    };
     match edge {
         Some(e) => {
-            let (win, acq) = (read.win, read.acq);
-            let p = trig_align::phase_of(&trig_align::Take { x, win, acq, ratio, edge: e });
+            let mut p = trig_align::phase_of(&trig_align::Take { x, win, acq, ratio, edge: e });
+            p.skip = placed(p.skip);
             *skip = Some(p.skip);
             p
         }
         None => {
-            let skip = skip.unwrap_or_else(|| trig_align::nominal_skip(read.win, ratio));
+            let skip = skip.unwrap_or_else(|| placed(trig_align::nominal_skip(win, ratio)));
             scope_core::hold::EtsPhase { skip, place: skip, ok: false }
         }
     }
@@ -1301,7 +1317,7 @@ mod lane2_tests {
             let mut skips = [0; 2];
             for lane in [0u8, 1] {
                 let own = lane as usize;
-                let mut al = Align { edge: Some(edge), lane, skip: None };
+                let mut al = Align { edge: Some(edge), lane, skip: None, held: None };
                 let mut bus = sine(early);
                 let plain = lanes(&mut bus, &acq, &win, [y; 2], &mut al);
                 assert_eq!(bus.pops, count as usize);
@@ -1317,13 +1333,14 @@ mod lane2_tests {
                 );
                 assert_ne!(nominal[own], plain[own]);
                 // the channels exchanged and the trigger with them: the same traces, exchanged
-                let mut swapped = Align { edge: Some(edge), lane: 1 - lane, skip: None };
+                let mut swapped =
+                    Align { edge: Some(edge), lane: 1 - lane, skip: None, held: None };
                 let mut bus = sine([early[1], early[0]]);
                 let [b, a] = lanes(&mut bus, &acq, &win, [y; 2], &mut swapped);
                 assert_eq!((swapped.skip, [a, b]), (al.skip, plain), "{early:?} lane {lane}");
                 // the Math read of the same window
                 let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                let mut am = Align { edge: Some(edge), lane, skip: None };
+                let mut am = Align { edge: Some(edge), lane, skip: None, held: None };
                 let mut bus = sine(early);
                 display_math(
                     &mut bus,
@@ -1345,7 +1362,7 @@ mod lane2_tests {
         }
         // no crossing near the trigger sample: the nominal read
         let flat = || fifo(false, |_, _| 20);
-        let mut al = Align { edge: Some(edge), lane: 0, skip: None };
+        let mut al = Align { edge: Some(edge), lane: 0, skip: None, held: None };
         let f = lanes(&mut flat(), &acq, &win, [y; 2], &mut al);
         let g = lanes(&mut flat(), &acq, &win, [y; 2], &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
@@ -1475,7 +1492,12 @@ mod lane2_tests {
                             let tc = ti - j as f64 / PHASES as f64;
                             let mut bus =
                                 fifo(acq.derive().regs.single(), |_, k| edge(k as f64 - tc));
-                            let mut al = Align { edge: Some(level), lane: lane as u8, skip: None };
+                            let mut al = Align {
+                                edge: Some(level),
+                                lane: lane as u8,
+                                skip: None,
+                                held: None,
+                            };
                             let y = [ChanY::default(); 2];
                             let out = lanes(&mut bus, &acq, &win, y, &mut al);
                             drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN)
@@ -1879,6 +1901,7 @@ mod lane2_tests {
                     &rw,
                     scope_core::window::Samples::whole(acq.depth.samples()),
                     src.win_len,
+                    None,
                     |[c, _]| cs.push(c),
                 );
                 for c in 0..30 {

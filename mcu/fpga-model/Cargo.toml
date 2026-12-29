@@ -1,6 +1,7 @@
 [package]
 name = "fpga-model"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "Host-only recording FPGA register model of the HDS307S app (`regs::Bus`) for host tests; never a fw dependency"

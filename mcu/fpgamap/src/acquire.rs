@@ -14,8 +14,10 @@ use scope_core::phase::{CapPhase, PhaseKey, Stored};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 
 mod cold;
+pub use cold::STOP_WAIT_MS;
 
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a
 /// running recorder for the read-back; `shot_release` resumes it). Every `start` -> `Running`.
@@ -26,6 +28,10 @@ pub enum RunState {
     /// Running for the user (top bar), the recorder stopped by a screenshot: `shot_release` resumes
     /// it.
     ShotHold,
+    /// RUN/STOP pressed on a running deep record: it records on until `Acquire::finish_stop` writes
+    /// the stop, and counts as running until then. `since_ms` = the first pass after the key, the
+    /// low 16 bits of its ms.
+    Stopping { since_ms: Option<u16> },
     /// Stopped by the RUN/STOP key. `shot` = pressed while a screenshot held the recorder and that
     /// screenshot is not yet released: a RUN/STOP resume before the release returns to `ShotHold`
     /// without a write (the release resumes once).
@@ -35,6 +41,10 @@ pub enum RunState {
 impl RunState {
     pub fn stopped(self) -> bool {
         matches!(self, RunState::Stopped { .. })
+    }
+    /// The recorder runs, for the user and in fact.
+    fn records(self) -> bool {
+        matches!(self, RunState::Running | RunState::Stopping { .. })
     }
 }
 
@@ -91,7 +101,8 @@ pub struct Acquire {
     /// The front-end words of the last front_end() write (start): console `FE?`.
     last_fe: Option<Fe>,
     /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed
-    /// point read as its high byte = floor; one mean period = 2^22 clocks): the AC trigger level
+    /// point read as its high byte = floor; over 2^25 clocks, over 2^22 for 0.4 s after a change
+    /// of the front end, so up to 2^26 clocks old): the AC trigger level
     /// reference. Read by read_trig_means() every measure period.
     trig_mean: [i8; 2],
     /// The means of both channels the FPGA thresholds were placed for (start, follow_trig).
@@ -109,6 +120,8 @@ pub struct Acquire {
     /// belong to it only while this is unchanged (a RUN -> STOP with the same setup holds a new
     /// record).
     record_gen: u32,
+    /// Of these, the ones `view` counted since the record was new (`RecordView::view_steps`).
+    view_steps: u32,
     run: RunState,
     /// Capture phase of the loaded FPGA configuration (phase::Choice: chosen at the first start()
     /// after a configuration).
@@ -124,6 +137,9 @@ pub struct Acquire {
     /// The split of the record the FPGA holds or records (`RecordView::split`): set by a start and
     /// by the resume that arms.
     split: i16,
+    /// The time base the held record is looked at with (`RecordView::view`): set by `view`, None
+    /// again with the next start or resume.
+    view: Option<Tb>,
     /// The split of the record shape (PRE / POST) a RUN/STOP inside a screenshot save wrote without
     /// an arm; None = the registers hold the shape of `split`. The next arm (`shot_release`, a
     /// RUN/STOP resume) makes it `split`.
@@ -148,12 +164,14 @@ impl Acquire {
             placed_hyst: Hyst { codes: 0, past: 0 },
             triggered: false,
             record_gen: 0,
+            view_steps: 0,
             run: RunState::Running,
             choice: Choice::new(),
             loaded: None,
             scanned: None,
             seg_pick: None,
             split: 0,
+            view: None,
             written_split: None,
             shot_segments: 1,
             settling: None,
@@ -163,6 +181,7 @@ impl Acquire {
     /// A new record generation; it ends the segment pick and the wait for a forced record.
     fn bump_gen(&mut self) {
         self.record_gen = self.record_gen.wrapping_add(1);
+        self.view_steps = 0;
         self.seg_pick = None;
         self.forced = false;
     }
@@ -181,6 +200,8 @@ impl Acquire {
             gen: self.record_gen,
             gain: self.ets_gain(),
             split: self.split,
+            view: self.view,
+            view_steps: self.view_steps,
         }
     }
 
@@ -201,7 +222,7 @@ impl Acquire {
     /// The analog side moves: `arm_settled` is due in every pass (not in a STOP, which keeps the
     /// wait of its acquisition for the next RUN).
     pub fn is_settling(&self) -> bool {
-        self.settling.is_some_and(|s| !s.holds_trigger() || self.run == RunState::Running)
+        self.settling.is_some_and(|s| !s.holds_trigger() || self.run.records())
     }
 
     /// Write `setup` and start the acquisition if the image of this map is loaded. A fresh
@@ -233,6 +254,7 @@ impl Acquire {
         self.placed_means = self.means();
         self.write_start(bus, &gate.cal, setup, port.host(), before);
         self.split = setup.acq().split_i16();
+        self.view = None;
         self.written_split = None;
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
@@ -328,10 +350,10 @@ impl Acquire {
         self.trig_mean.map(i16::from)
     }
 
-    /// FPGA status trigger wait state (status bits [3:2]) != 0 = real source edges within the auto
+    /// FPGA status bit 2 (`trig_seen`) = real source edges within the auto
     /// timeout (top bar Trig / Ready / Auto). Read every measure period.
     pub fn read_trig_state<B: Bus>(&mut self, bus: &mut B) {
-        self.triggered = bus.read_row(regs::STATUS) & regs::status::TRIG_WAIT != 0;
+        self.triggered = bus.read_row(regs::STATUS) & regs::status::TRIG_SEEN != 0;
     }
 
     pub fn triggered(&self) -> bool {
@@ -350,8 +372,26 @@ impl Acquire {
     /// window stays at the record end, no restart). None = running: the caller restarts.
     /// The read-out renders the held record again at the new window.
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &Setup) -> Option<i64> {
-        let held = self.held(bus, shown);
+        let held = self.held_or_stopping(bus, shown);
         crate::start::pan(shown, user, held, &self.record())
+    }
+
+    /// Look at the held record of `shown` with the time base `tb`. False (the picture stays) unless
+    /// the record is held and takes it (`scope_core::setup::view_allowed`). Another
+    /// picture is a new record generation: the take run in flight ends and the traces are taken
+    /// again from the same record.
+    pub fn view<B: Bus>(&mut self, bus: &mut B, shown: &Setup, tb: Tb) -> bool {
+        if !scope_core::setup::view_allowed(shown, &self.record(), tb) || !self.held(bus, shown) {
+            return false;
+        }
+        let view = (tb != shown.tb).then_some(tb);
+        if view != self.view {
+            self.view = view;
+            let steps = self.view_steps.wrapping_add(1);
+            self.bump_gen();
+            self.view_steps = steps;
+        }
+        true
     }
 
     /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual
@@ -364,6 +404,18 @@ impl Acquire {
     /// of the hold exists.
     pub fn held<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
         crate::start::held(&self.record(), setup, bus.read_row(regs::STATUS))
+    }
+
+    /// `held`, or RUN/STOP waits for the record to hold (`RunState::Stopping`): what a command of
+    /// the user sees, so a setting changed in the wait is kept for RUN as in a STOP, and does not
+    /// undo the key.
+    pub fn held_or_stopping<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
+        self.is_stopping() || self.held(bus, setup)
+    }
+
+    /// RUN/STOP waits for the record to hold: a host read-out waits too.
+    pub fn is_stopping(&self) -> bool {
+        matches!(self.run, RunState::Stopping { .. })
     }
 
     /// Show segment `k` of the held segmented record `setup` (`start::select_segment`) and bump the
@@ -418,11 +470,31 @@ impl Acquire {
         SegmentView { count, index, time_clocks: time }
     }
 
+    /// The stop that RUN/STOP asked of a running deep record (`RunState::Stopping`), once per pass
+    /// and at each READY of a take run: written while the read-out owns a finished record
+    /// (`owns_record`), so the held record is whole; else `STOP_WAIT_MS` after the key, and the
+    /// record in flight ends as far as written.
+    #[inline(never)]
+    pub fn finish_stop<B: Bus>(&mut self, bus: &mut B, setup: &Setup, owns_record: bool, ms: u32) {
+        let RunState::Stopping { since_ms } = self.run else { return };
+        let now = ms as u16; // the wait is far below one turn of 65 s
+        let since = since_ms.unwrap_or(now);
+        if owns_record || now.wrapping_sub(since) >= STOP_WAIT_MS {
+            self.bump_gen();
+            crate::start::stop(bus, setup);
+            self.run = RunState::Stopped { shot: false };
+        } else {
+            self.run = RunState::Stopping { since_ms: Some(since) };
+        }
+    }
+
     /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished
     /// Single) -> running (re-arms the Single in one press). Returns the new stopped state. The
     /// stop abandons the record in flight and freezes the last finished one except in deep mode and
     /// roll (`start::stop`). The resume of the shown `setup` re-arms with the split of its h_pos
-    /// (`start::resume_setup`). The screenshot hold carries over (RunState::Stopped { shot }).
+    /// (`start::resume_setup`). The screenshot hold carries over (RunState::Stopped { shot }). A
+    /// running deep record: nothing is written, `finish_stop` stops it; the key again before that
+    /// takes the stop back.
     pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &Setup) -> bool {
         let stop = match self.run {
             // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
@@ -430,7 +502,17 @@ impl Acquire {
             // the FPGA's stopped state is the screenshot's stop: for the user the scope runs
             RunState::ShotHold => true,
             RunState::Running => !self.held(&mut *bus, setup),
+            // a Single that finished in the wait is held: the key re-arms it
+            RunState::Stopping { .. } if self.held(&mut *bus, setup) => false,
+            RunState::Stopping { .. } => {
+                self.run = RunState::Running;
+                return false;
+            }
         };
+        if stop && self.run == RunState::Running && scope_core::setup::stop_waits(setup) {
+            self.run = RunState::Stopping { since_ms: None };
+            return false;
+        }
         let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
         let seg_pick = self.seg_pick;
         self.bump_gen();
@@ -449,6 +531,7 @@ impl Acquire {
             let mut written = self.written_split.take().unwrap_or(self.split);
             crate::start::resume_setup(&mut *bus, setup, &mut written);
             self.split = written;
+            self.view = None;
         }
         self.run = match (stop, shot) {
             (true, _) => RunState::Stopped { shot },
@@ -492,7 +575,7 @@ impl Acquire {
                 self.bump_gen();
             }
             RunState::Stopped { shot: true } => self.run = RunState::Stopped { shot: false },
-            RunState::Running | RunState::Stopped { shot: false } => {}
+            RunState::Running | RunState::Stopping { .. } | RunState::Stopped { shot: false } => {}
         }
     }
 }
@@ -526,6 +609,8 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
     Ok(StartGate { cal, key: PhaseKey { image: image.id(), build, kind } })
 }
 
+#[cfg(test)]
+mod deep_stop_tests;
 #[cfg(test)]
 #[path = "acquire_tests.rs"]
 mod tests;

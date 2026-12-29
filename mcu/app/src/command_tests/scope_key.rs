@@ -325,7 +325,7 @@ fn block(min: i8, max: i8) -> [StatsRaw; 2] {
 /// `stats` read and judged at `ms`.
 fn look(u: &mut Unit, stats: &[StatsRaw; 2], ms: u32) -> Option<Next> {
     u.app.autoset_stats(stats);
-    u.app.autoset_step(&mut u.engine, &mut u.note, stats, ms).map(|l| l.next)
+    u.app.autoset_step(&mut u.engine, &mut u.note, stats, &[0; 2], ms).map(|l| l.next)
 }
 
 /// AUTO at 1000 ms on a signal taller than the screen: the second look runs with other ranges.
@@ -382,7 +382,7 @@ fn auto_again_after_no_signal_takes_the_envelope_of_two_seconds() {
         assert_eq!(look(&mut u, &block(code, code), ms), None);
     }
     let stats = block(50, 50);
-    let judged = u.app.autoset_step(&mut u.engine, &mut u.note, &stats, 13_100).unwrap();
+    let judged = u.app.autoset_step(&mut u.engine, &mut u.note, &stats, &[0; 2], 13_100).unwrap();
     assert_eq!((judged.wait_ms, judged.seen[0].map(|s| (s.min, s.max))), (2000, Some((-50, 50))));
     // it ends without a signal: no third search is offered
     let mut u = Unit::boot();
@@ -397,6 +397,32 @@ fn auto_again_after_no_signal_takes_the_envelope_of_two_seconds() {
         assert_eq!(look(&mut u, &no_reading, end), nothing, "{key}");
         assert_eq!(u.note.text(), note_of(message, end).text(), "{key}");
     }
+}
+
+/// Fault: AUTO again with a signal connected since the first press takes 2 s for each look, or an
+/// open input whose noise the counter reads (17 codes at 10 mV/div) ends the long look.
+#[test]
+fn auto_again_ends_a_long_look_when_a_signal_has_a_frequency() {
+    let mut u = Unit::boot();
+    for ch in &mut u.app.user.ch {
+        ch.range = scope_core::fe::RANGE_MIN;
+    }
+    let auto = |u: &mut Unit, ms| u.app.apply(Command::Autoset { ms }, &mut u.engine);
+    assert_eq!(auto(&mut u, 1000), Ok(true));
+    assert_eq!(look(&mut u, &[StatsRaw::default(); 2], 1100), Some(Next::End(Found::Nothing)));
+    assert_eq!(auto(&mut u, 2000), Ok(true));
+    assert_eq!(look(&mut u, &block(-8, 9), 2100), None, "noise");
+    assert_eq!(look(&mut u, &block(-120, 119), 2200), Some(Next::Look));
+    // the signal goes away: this is still the end of the second press
+    u.note = ui::note::Note::new();
+    let rail =
+        [StatsRaw { extremes: Some(Extremes { min: 60, max: 61 }), ..Default::default() }; 2];
+    let mut ms = 3000;
+    while look(&mut u, &rail, ms) == Some(Next::Look) {
+        ms += 100;
+    }
+    assert!(u.app.autoset().is_none() && ms < 7000);
+    assert_eq!((u.app.autoset_failed_ms, u.note.text()), (None, None));
 }
 
 /// The record the Trigger Center wait waits for arrives, the start with the new level is refused.

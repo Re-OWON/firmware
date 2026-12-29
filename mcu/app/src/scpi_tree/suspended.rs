@@ -16,6 +16,8 @@ pub enum Need {
     /// `:DECode:DATA?`: the part of the reply in the transport's buffer left; the resumed query
     /// goes on at `row` of its page.
     Room { row: u8 },
+    /// A read of the record: the stop of RUN/STOP is written (`Remote::settle_stop`).
+    Stop,
 }
 
 /// The one wait of a message between its runs. `:DECode:DATA?` takes it, so every run starts from
@@ -44,8 +46,8 @@ impl Suspended {
         Some(need)
     }
 
-    /// One look at the running wait of a `:DECode:DATA?`, `met` = its need is met. True = the wait
-    /// ended, the fw resumes the message.
+    /// One look at a running wait that is not for a record, `met` = its need is met. True = the
+    /// wait ended, the fw resumes the message.
     pub fn poll(&mut self, ms: u32, met: bool) -> bool {
         let Self::Waiting { need, since_ms } = *self else { return false };
         if met {

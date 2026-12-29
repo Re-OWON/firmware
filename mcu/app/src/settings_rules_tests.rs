@@ -17,7 +17,7 @@ use ui::refs::RefMenuWrite;
 /// The console `SHADOW DEPTH`: the override, the menu apply, the restart when the Setup changed.
 fn console_depth(u: &mut Unit, depth: Option<Depth>) {
     u.engine.depth = depth;
-    if u.app.menu_apply(&u.engine, NO_MEANS) {
+    if u.app.menu_apply(&u.engine, NO_MEANS, None) {
         let _ = u.app.start(Start::Restart, &mut u.engine);
     }
 }
@@ -214,7 +214,7 @@ fn a_menu_apply_after_any_step_changes_nothing() {
         random_steps(20_000, seed, |u, at| {
             let before = *u.app.user;
             assert!(
-                !u.app.menu_apply(&u.engine, NO_MEANS),
+                !u.app.menu_apply(&u.engine, NO_MEANS, None),
                 "{at}:\n{before:?}\nmenu apply gives\n{:?}",
                 *u.app.user
             );
@@ -283,7 +283,7 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     want.set_log_running(true);
     u.scpi_between("*RST", |app| app.set_log_running(true));
     assert_eq!(*u.app.settings, want);
-    assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
+    assert!(!u.app.menu_apply(&u.engine, NO_MEANS, None), "the Setup is the reset choices'");
 }
 
 /// A recalled state brings its own Invert, Default Setting ends it Off; Segments are not stored and
@@ -322,7 +322,7 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
         let c = u.app.settings.acq_choices().runtime;
         assert_eq!((c.invert, c.segments), (want, 0), "{ctx}: choices");
         assert!(
-            !u.app.menu_apply(&u.engine, NO_MEANS),
+            !u.app.menu_apply(&u.engine, NO_MEANS, None),
             "{ctx}: the next menu apply changes nothing"
         );
     }

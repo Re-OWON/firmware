@@ -16,7 +16,7 @@ const FACTORY_ID: u16 = 0x5307;
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!((id, rev), (0x53C4, 0x0404));
+    assert_eq!((id, rev), (0x53C4, 0x0405));
     let kind_of = |id: u16, rev: u16, kind: u16| {
         RegFile::with((
             Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]),
@@ -26,6 +26,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
+    assert_eq!(state(id, 0x0404), image::ImageState::Match, "the map without the latch counts");
     assert_eq!(state(id, 0x0403), image::ImageState::Match, "the map without the extremes rows");
     assert_eq!(state(id, 0x0402), image::ImageState::Match, "the map without the display word");
     assert_eq!(state(id, 0x0401), image::ImageState::Match, "the map without the level qualifier");

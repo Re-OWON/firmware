@@ -243,7 +243,7 @@ fn new_app<'a>(
 /// frame, not in `init_acq`'s.
 #[inline(never)]
 fn apply_menu(acq: &mut AcqState) {
-    acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means());
+    acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means(), None);
 }
 
 /// Acquisition owner: the user's choices and setup (loaded or default; the Setup's menu fields

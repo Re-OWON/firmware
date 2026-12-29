@@ -227,6 +227,12 @@ def partly_shared_status_rows():
     return sorted({a for rows in row_sets for other in row_sets if rows != other for a in set(rows) & set(other)})
 
 
+def _words(row, block, field, width):
+    """the rows a field needs whose first row is `row`; above another field it starts at its lsb"""
+    lsb = next(s.lsb for s in ROW[row].sinks if (s.block, s.field) == (block, field))
+    return -(-(lsb + width) // 16)
+
+
 def check():
     """refuse a table that breaks a rule of the row files or disagrees with the block structs;
     returns the row count"""
@@ -267,7 +273,7 @@ def check():
             width = struct_of(b, role)[f][0]
             assert rows == list(range(rows[0], rows[0] + len(rows))), "%s.%s: rows %s are not adjacent" % (
                 b, f, ", ".join(V3[a][0] for a in rows))
-            assert len(rows) == -(-width // 16), "%s.%s: %d bit on %d rows" % (b, f, width, len(rows))
+            assert len(rows) == _words(rows[0], b, f, width), "%s.%s: %d bit on %d rows" % (b, f, width, len(rows))
         for b in blocks:
             named = {f for block, f in sources if block == b}
             if role == "Status":

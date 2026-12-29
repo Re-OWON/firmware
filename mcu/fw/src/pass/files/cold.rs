@@ -85,9 +85,9 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 }
 
 /// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after
-/// entry), taken back when Mask is off (R4's previous shown state returns, over several passes
-/// while the PC transfers on the drive; NREF.BIN is only read). Some = the Display write of the
-/// end.
+/// entry), taken back when Mask is off or a Bode sweep pauses it (R4's previous shown state
+/// returns, over several passes while the PC transfers on the drive; NREF.BIN is only read). Some =
+/// the Display write of the end.
 #[inline(never)]
 pub(super) fn mask_band_step(
     hold: &scope_core::hold::Hold,
@@ -97,7 +97,7 @@ pub(super) fn mask_band_step(
     fpga: &mut crate::Fpga,
 ) -> Option<ui::refs::RefMenuWrite> {
     let band = ref_io.shown().band();
-    let in_mask = hold.mode() == scope_core::hold::HoldMode::Mask;
+    let in_mask = hold.mask_runs();
     if in_mask && !band.settled() {
         if let Some(lane) = hold.mask_ref_lane() {
             let words = (0..scope_core::refwave::COLS).map(|c| {

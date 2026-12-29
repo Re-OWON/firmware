@@ -52,7 +52,7 @@ class TriggerSettings(data.Struct):
 # status of the trigger block, read by the facade: the fields of the read rows. The register table
 # (rows_*.py) names the fields and takes width and sign from this struct
 class TriggerStatus(data.Struct):
-    trig_wait: 1
+    trig_seen: 1
     trig_mean_ch1: signed(16)
     trig_mean_ch2: signed(16)
 
@@ -114,7 +114,7 @@ class LevelQualifier(data.Struct):
 # SETTLE clocks after the write and is the first one judged by the new settings alone. It takes up
 # the state of the signal: on an idle line the time of the timeout type starts there. Events and the
 # times of the other types begin with the beat after it. The write also ends a running holdoff
-# (docs/33 section 2). Relative levels: a new running mean (every 2^mean_bits clocks) moves the
+# (docs/33 section 2). Relative levels: a new running mean moves the
 # thresholds without blanking, as blanking would cut every longer time measurement. If a constant
 # signal lies between the old and the new threshold its state changes, and that can give an event
 # with no edge in the record.
@@ -129,10 +129,16 @@ class Trigger(wiring.Component):
     BEAT_TO_STAGE3 = 2
     # the inner band starts this many codes inside the thresholds (runt, window)
     RUNT_DEPTH = 4
+    # blocks of 2^mean_bits clocks with a mean each after a change of the front end: 0.40 s, the
+    # time the input takes to settle with the attenuator relay (RELAY_SETTLE_MS in
+    # mcu/fpgamap/src/acquire/cold.rs). Fewer blocks: the first long mean holds a part of the move
+    SETTLE_BLOCKS = 12
+    # log2 of the blocks of one long mean: 2^25 clocks = 0.27 s
+    LONG_BITS = 3
 
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
         # auto tick 2^20 clocks (8.39 ms), auto timeout 2^26 (0.537 s, counted in ticks), mean
-        # period 2^22; smaller only in the testbench
+        # block 2^22 (33.6 ms); smaller only in the testbench
         assert tick_bits <= min(mean_bits, timeout_bits)
         # an element leaves the front end REC_D + 1 clocks after its last raw beat; the event must
         # not come before it
@@ -150,6 +156,8 @@ class Trigger(wiring.Component):
             "qualifier": In(LevelQualifier),
             # a trigger row was written; high in the first clock of its new value
             "restart": In(1),
+            # a setting that moves the input got another value; one clock
+            "front_end_changed": In(1),
             "cmd": In(Commands),
             "timebase": In(mean_bits),             # free-running clock count (top.py)
             "status": Out(TriggerStatus),
@@ -183,28 +191,60 @@ class Trigger(wiring.Component):
         return m
 
     def _means(self, m, group):
-        """running mean per channel: 8 integer and 8 fractional bits, new every 2^mean_bits clocks"""
+        """running mean per channel: 8 integer and 8 fractional bits. Long: over 2^LONG_BITS blocks of
+        2^mean_bits clocks. For SETTLE_BLOCKS blocks after a change of the front end: over each
+        block, as the input moves and a trigger armed after the move needs the new mean"""
         nb = self.mean_bits
         period = self.timebase
-        # period_end = (period == 0) as a register, as it drives the Mux of both sums and the enable
-        # of both means. The compare is made ahead in two halves: low_top = the low half is all ones
-        # now, period_end = the whole count was all ones one clock ago = it is 0 now
+        # period_end = (period == 0), the first clock of a block, as a register. The compare is made
+        # ahead in two halves: low_top = the low half is all ones now, high_top = the high half is
+        # (it moves only when the low half wraps), at_top = period_end comes with the next clock
         h = nb // 2
         # period[0:h] all ones (registered from "== all ones - 1")
         low_top = Signal()
+        high_top = Signal(name="mean_high_top")
+        at_top = low_top & high_top
         period_end = Signal(init=1)          # power-up period = 0
         m.d.sync += [low_top.eq(period[0:h] == (1 << h) - 2),
-                     period_end.eq(low_top & (period[h:nb] == (1 << (nb - h)) - 1))]
+                     high_top.eq(period[h:nb] == (1 << (nb - h)) - 1),
+                     period_end.eq(at_top)]
+        # The mode and the count step only at a block's end. A change waits until then
+        # (change_waits) and is judged one clock ahead like period_end (change_seen); one that comes
+        # in between waits for the next end
+        settling = Signal(init=1, name="mean_settling")
+        blocks_left = Signal(range(max(self.SETTLE_BLOCKS, 1 << self.LONG_BITS)), init=self.SETTLE_BLOCKS - 1,
+                             name="mean_blocks_left")
+        change_waits = Signal(name="mean_change_waits")
+        change_seen = Signal(name="mean_change_seen")
+        m.d.sync += [change_waits.eq((change_waits & ~change_seen) | self.front_end_changed),
+                     change_seen.eq(at_top & change_waits)]
+        with m.If(change_seen):
+            m.d.sync += [settling.eq(1), blocks_left.eq(self.SETTLE_BLOCKS - 1)]
+        with m.Elif(period_end):
+            m.d.sync += blocks_left.eq(blocks_left - 1)
+            with m.If(blocks_left == 0):
+                m.d.sync += [settling.eq(0), blocks_left.eq((1 << self.LONG_BITS) - 1)]
+        # sum_end: the sums start again; mean_load: the means take them. Both are registers in the
+        # clock of period_end, as they drive the Mux of both sums and the enable of both means. A
+        # long sum with a change in it is dropped; a settling block is taken also then, so a row
+        # written all the time (a turned knob) does not stop the mean
+        sum_end = Signal(init=1, name="mean_sum_end")
+        mean_load = Signal(init=1)
+        last_block = blocks_left == 0
+        m.d.sync += [sum_end.eq(at_top & (settling | last_block | change_waits)),
+                     mean_load.eq(at_top & (settling | (last_block & ~change_waits)))]
         mean = {}
         for g in ("a", "b"):
-            total = Signal(signed(nb + 8), name=f"sum_{g}")
+            total = Signal(signed(nb + 8 + self.LONG_BITS), name=f"sum_{g}")
             # 8 integer + 8 fractional bits (mean_int = the high byte)
             mean[g] = Signal(signed(16), name=f"mean_{g}")
-            m.d.sync += total.eq(Mux(period_end, group[g], (total + group[g])[:nb + 8]))
-            with m.If(period_end):
-                # total / 2^nb * 256 = total[nb-8 : nb+8] (Cat pads the low bits with zeros when nb
-                # < 8: tb builds)
-                m.d.sync += mean[g].eq(Cat(Const(0, 8), total)[nb:nb + 16])
+            m.d.sync += total.eq(Mux(sum_end, group[g], (total + group[g])[:len(total)]))
+            # total / 2^nb * 256 = total[nb-8 : nb+8] (Cat pads the low bits with zeros when nb
+            # < 8: tb builds); the long sum is 2^LONG_BITS times as large
+            block_mean = Cat(Const(0, 8), total)[nb:nb + 16]
+            long_mean = Cat(Const(0, 8), total)[nb + self.LONG_BITS:nb + self.LONG_BITS + 16]
+            with m.If(mean_load):
+                m.d.sync += mean[g].eq(Mux(settling, block_mean, long_mean))
         return mean
 
     def _samples(self, m, source):
@@ -415,7 +455,7 @@ class Trigger(wiring.Component):
         source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])
         m.d.sync += [tick.eq(self.timebase[:self.tick_bits] == 0), auto.eq(st.trig_sweep == TrigSweep.AUTO),
                      force.eq(Mux(auto, tick & ~(source_on & waiting), self.cmd.cmd_force))]
-        m.d.comb += self.status.trig_wait.eq(waiting & source_on)
+        m.d.comb += self.status.trig_seen.eq(waiting & source_on)
         return force
 
     def _event(self, m, merged, lane, force, consumed, restart_beat, is_timeout):

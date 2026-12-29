@@ -276,6 +276,11 @@ impl Loaded {
         self.is_from(0x0404) == Some(true)
     }
 
+    /// The image counts the pairs its frequency counters latch (LATCHES_CH1 / LATCHES_CH2).
+    pub fn has_latches(&self) -> bool {
+        self.is_from(0x0405) == Some(true)
+    }
+
     /// The image has the map revision `since` or a later one; None = the image is not one this app
     /// runs on.
     fn is_from(&self, since: u16) -> Option<bool> {

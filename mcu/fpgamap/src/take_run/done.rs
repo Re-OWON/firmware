@@ -47,7 +47,7 @@ pub(super) fn poll_done(
     }
     if *outcome == Outcome::Running {
         *outcome = Outcome::Spans { setup: *s, win: *win, gen };
-        publish_meas(res, &mut bufs.meas, run, ms);
+        publish_meas(res, &mut bufs.meas, run, &rec, ms);
         if let Some(f) = res.fft.as_mut() {
             f.done = true;
             if let Some(cfg) = f.view.filter(|_| f.kept) {
@@ -79,13 +79,25 @@ pub(super) fn poll_done(
 /// `LatestMeas::seq` counts new measurements of the measure source (autoset, self-cal and the
 /// statistics count it, fw pass_measure_update). Math source: the run measured the Math stream; the
 /// channels beside it never count. Channel source: not counted only for a thinned run that measured
-/// no lane (a run without thinning measures every lane it measures at all).
+/// no lane (a run without thinning measures every lane it measures at all). A lane of a held record
+/// that has its value already (a run after a pan or `Acquire::view`) is no new measurement.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
-fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u32) {
-    let Run { plan, setup, gen, run_means, .. } = run;
-    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
-    let latest = latest_or_empty(&mut res.latest_meas, setup, *gen);
+fn publish_meas(
+    res: &mut Results,
+    states: &mut [MeasState; 2],
+    run: &Run,
+    rec: &RecordView,
+    ms: u32,
+) {
+    let Run { plan, setup, run_means, .. } = run;
+    let gen = rec.record_gen();
+    let same = res.latest_meas.as_ref().is_some_and(|l| l.is_of(setup, gen));
+    let math_source = plan.measures_math();
+    let held = res.held_record.is_some_and(|h| h.gen == gen);
+    let latest = latest_or_empty(&mut res.latest_meas, setup, gen);
+    // a held record gives each lane one measurement for each measure source
+    let mut again = same && held && latest.math_source == math_source;
     let before = MathLevel::of(latest);
     let (mut renewed, mut kept) = (false, false);
     for lane in [Lane::Ch1, Lane::Ch2, Lane::Math] {
@@ -100,6 +112,7 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
             None
         } else {
             renewed = true;
+            again &= res.meas_renewed[i].0.is_some();
             res.meas_renewed[i] = RenewedAt::at(ms);
             match (lane, &states[lane.half()]) {
                 (Lane::Math, _) => res.math_result,
@@ -117,13 +130,12 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     for state in states {
         *state = MeasState::Idle;
     }
-    let math_source = plan.measures_math();
     let of_source =
         if math_source { plan.measure_renews(Lane::Math.slot() as u8) } else { renewed || !kept };
-    if of_source {
+    if of_source && !again {
         res.meas_seq = res.meas_seq.wrapping_add(1);
     }
-    (latest.setup, latest.gen) = (*setup, *gen);
+    (latest.setup, latest.picture_tb, latest.gen) = (*setup, rec.picture_tb(setup.tb), gen);
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
     let math = MathLevel::of(latest);
     // The three results are of one signal: of one record (Math and CH1 in one run), or of the turns
@@ -149,6 +161,7 @@ fn latest_or_empty<'a>(
 ) -> &'a mut LatestMeas {
     latest.get_or_insert(LatestMeas {
         setup: *setup,
+        picture_tb: setup.tb,
         gen,
         seq: 0,
         ch: [RunMeas::NONE; 2],
@@ -196,11 +209,13 @@ pub(super) fn hold_frame(
     }
     // The record generation was held at a run's first take (`capture_run_means`; it stays held
     // until the generation changes)
-    let gen_held = matches!(res.held_run_means, Some((g, _)) if g == *gen);
+    let gen_held = res.held_record.is_some_and(|h| h.gen == rec.record_gen());
     let single = scope_core::setup::fed_once(s, gen_held);
     let stepped = scope_core::setup::stepped(s, gen_held);
+    // another time base of the picture restarts the hold as another setup does
+    let pictured = Setup { tb: rec.picture_tb(s.tb), ..*s };
     let feed = hold::Feed {
-        setup: s,
+        setup: &pictured,
         gen: *gen,
         stopped: rec.stopped,
         single,

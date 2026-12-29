@@ -141,7 +141,7 @@ impl TakeRunner<'_> {
         let measure_math = self.res.measures_math();
         // FFT-run measure thinning (8K too): the ages of the published values (Plan ignores them
         // without an FFT take)
-        let meas_age = Some(self.res.meas_age(s, rec.gen, ms));
+        let meas_age = Some(self.res.meas_age(s, rec.record_gen(), ms));
         let cfg = scope_core::take::Config {
             display: win,
             depth: acq.depth.samples(),

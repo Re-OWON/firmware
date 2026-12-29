@@ -157,6 +157,7 @@ impl RampTable {
 /// The slope per tick that brings `value` to `target` in `ticks` ticks, held inside a signed word
 /// of `bits` bits. What rounding or the word leaves over stays in `value` and so goes into the next
 /// slope.
+#[cfg_attr(target_os = "none", optimize(size))] // as `segment`
 fn slope(value: &mut i64, target: i64, ticks: u32, bits: u32) -> i64 {
     #[cfg(test)]
     crate::num::div_hit(1);

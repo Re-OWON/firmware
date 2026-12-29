@@ -153,7 +153,7 @@ SECTIONS
       .text.*_7fpgamap5image[!5]*);
     /* DSP, CRC32, registers, key policy, readouts, drawing */
     *(.text.*_10scope_core[0-9]* .text.*_5crc32[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls*
-      .text.*_3app12readout_view*);
+      .text.*_3app12readout_view* .text.*_3app7keyscan*);
     *(.text.*_2ui[0-9N]* .text.*17embedded_graphics* .text.*22embedded_graphics_core*);
     /* core, float and integer helpers, memory copies */
     *(.text.*4core[0-9]* .text.*4libm[0-9]* .text.*17compiler_builtins* .text.mem*
@@ -164,8 +164,10 @@ SECTIONS
     *(.text._RNvCs*_10hds307s_fw* .text.*4pass*pass_* .text.*4pass7measure*
       .text._RN*_10hds307s_fw3dma*);
     /* USB: the stack, its bus driver (`[!6]`: not each function with the bus as a type argument),
-       the serial port, the interrupt entries (vector names carry no module) */
-    *(.text.*10usb_device* .text.*_4usbd3bus[!6]* .text.*_11usbd_serial11serial_port* .text.USBD_*);
+       the serial port, the poll of the USB drive, the interrupt entries (vector names carry no
+       module) */
+    *(.text.*10usb_device* .text.*_4usbd3bus[!6]* .text.*_11usbd_serial11serial_port* .text.USBD_*
+      .text.*_6usbmsc9transport3bbb*4poll*);
     /* outlined code that link_cold.py leaves here because hot code uses it */
     *(.text.OUTLINED_FUNCTION_*);
     . = ALIGN(8); /* .text needs 8 */

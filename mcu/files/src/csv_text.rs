@@ -187,8 +187,8 @@ impl Csv<'_> {
 /// record: `RecordExport`). Zip windows hold (max, min) pairs: one row per pair (the mean), with
 /// Peak detect (`peak`) two (the minimum, then the maximum); the interval = the screen span (DIVS
 /// divisions) / rows. INTERP windows: the v3 FPGA reads them as PASS (no INTERP read-out), so the
-/// file holds the window's raw samples (span(), from win_start), one row each at the sample
-/// interval (unit rows = win_len at span / win_len labelled 300 raw samples as 60 ns at 5 ns/div).
+/// file holds raw samples, one row each at the sample interval: those of the window and
+/// `trig_align::SPARE` more on each side, as far as the trigger alignment can move the trace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowRows {
     pub n: usize,
@@ -217,13 +217,17 @@ impl WindowRows {
         &rows[start..end - points(tail).min(end - start)]
     }
 
-    /// An INTERP display window `win` as the raw samples its CSV holds: `n` PASS points from its
-    /// first sample (the v3 FPGA has no INTERP read-out); any other window is itself. The one place
-    /// the CSV window is built: `take_window` and `mask` both start from it.
+    /// An INTERP display window `win` as the raw samples its CSV holds: `n` PASS points from
+    /// `trig_align::SPARE` samples before its first one (the v3 FPGA has no INTERP read-out); any
+    /// other window is itself. The one place the CSV window is built: `take_window` and `mask` both
+    /// start from it. It can reach past the ends of the record: `mask` cuts it there.
     fn raw_window(&self, win: &scope_core::window::Window) -> scope_core::window::Window {
+        use scope_core::trig_align::SPARE;
         use scope_core::window::{Mode, Window};
         match win.mode {
-            Mode::Interp(_) => Window::new(Mode::Pass, win.first(), self.n as u16),
+            Mode::Interp(_) => {
+                Window::new(Mode::Pass, win.first() - i32::from(SPARE), self.n as u16)
+            }
             _ => *win,
         }
     }
@@ -238,9 +242,8 @@ impl WindowRows {
     /// (head, tail) for `valid_samples` (`Partial::mask` of the written part `part`,
     /// `take::read_part` at the take's READY): a roll record (running or held) =
     /// (`Window::roll_miss`, 0); a held deep record cut by a stop request = `Window::cut_mask` (a
-    /// complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
-    /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that
-    /// PASS window.
+    /// complete or whole record = (0, 0)). An INTERP window's CSV holds raw samples (`raw_window`):
+    /// of any record, those outside its written samples.
     #[inline(never)]
     pub fn mask(
         &self,
@@ -248,20 +251,21 @@ impl WindowRows {
         win: &scope_core::window::Window,
         part: scope_core::setup::Partial,
     ) -> (u32, u32) {
-        // a roll record's cut mask is that of the display window itself (`Window::roll_miss`)
-        let read = match part {
-            scope_core::setup::Partial::Roll { .. } => *win,
-            _ => self.raw_window(win),
-        };
-        part.mask(acq, &read)
+        match win.mode {
+            scope_core::window::Mode::Interp(_) => self.raw_window(win).cut_mask(part.samples(acq)),
+            _ => part.mask(acq, win),
+        }
     }
 }
 
-pub fn window_rows(acq: &scope_core::acq::Acq) -> WindowRows {
-    use scope_core::window::{DIVS, Mode, WIN_MAX, Window};
-    let win = Window::of(acq);
+/// The rows of the display window `win` of the record of `acq` (`setup::display_window`: a held
+/// record's window may have another time base than the record), each the samples it stands for
+/// apart.
+pub fn window_rows(acq: &scope_core::acq::Acq, win: &scope_core::window::Window) -> WindowRows {
+    use scope_core::trig_align::SPARE;
+    use scope_core::window::{Mode, WIN_MAX};
     if let Mode::Interp(_) = win.mode {
-        let n = (win.span() as usize).clamp(1, WIN_MAX as usize);
+        let n = (win.span() as usize + 2 * usize::from(SPARE)).clamp(1, WIN_MAX as usize);
         return WindowRows { n, zip: false, peak: false, rows: n, interval_ps: sample_ps(acq) };
     }
     let n = (win.win_len as usize).clamp(1, WIN_MAX as usize);
@@ -272,8 +276,12 @@ pub fn window_rows(acq: &scope_core::acq::Acq) -> WindowRows {
         (true, false) => n / 2,
         (false, false) => n,
     };
-    let span_ps = u64::from(DIVS) * acq.tb.ns() * 1000;
-    WindowRows { n, zip, peak, rows, interval_ps: span_ps / rows as u64 }
+    let samples = match win.mode {
+        Mode::Zip(ratio) if zip => u64::from(ratio),
+        _ => 1,
+    };
+    let interval_ps = samples * sample_ps(acq) / if peak { 2 } else { 1 };
+    WindowRows { n, zip, peak, rows, interval_ps }
 }
 
 /// Most FIFO pops (= samples) of one main-loop pass of a whole-record export (`RecordExport::fill`
@@ -815,7 +823,8 @@ mod tests {
                 lp: 0,
             };
             assert!(a.roll(scope_core::acq::Sweep::Auto, false));
-            let (wr, win) = (window_rows(&a), Window::roll(&a));
+            let win = Window::roll(&a);
+            let wr = window_rows(&a, &win);
             for take_len in [0u16, 1, 100, 20_000, 32_768] {
                 let miss = win.roll_miss(&a, take_len);
                 let stale_rows =
@@ -870,7 +879,7 @@ mod tests {
         use scope_core::window::zip_cut_cases;
         let mut cases = 0;
         for c in zip_cut_cases::all() {
-            let wr = window_rows(&c.acq);
+            let wr = window_rows(&c.acq, &scope_core::window::Window::of(&c.acq));
             let rows_per_pair = if wr.peak { 2 } else { 1 };
             assert_eq!(wr.peak, c.acq.derive().peak_active());
             assert!(wr.zip && wr.rows * 2 == c.win.win_len as usize * rows_per_pair, "{:?}", c.win);
@@ -932,20 +941,21 @@ mod tests {
         let dom = i64::from(a.derive().sample_dom());
         let cap = (depth / dom) as u16;
         let post = ((depth - i64::from(a.derive().trig_sample)) / dom) as u16;
-        let wr = window_rows(a);
+        let wr = window_rows(a, &Window::of(a));
         let (lo_ps, hi_ps) = Window::h_range_ps(a);
         for win in [Window::of(a), Window::at(a, lo_ps), Window::at(a, hi_ps)] {
-            // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw sample first
-            // + j
-            let (first, n) = (i64::from(win.first()), wr.n as i64);
-            let span = if let Mode::Interp(_) = win.mode { n } else { i64::from(win.span()) };
+            // read point j covers the record samples [s0(j), s1(j)) of the window the take reads
+            let read = wr.take_window(&win);
+            let (first, n, span) = (i64::from(read.first()), wr.n as i64, i64::from(read.span()));
+            let interp = matches!(win.mode, Mode::Interp(_));
             let s0 = |j: i64| first + j * span / n;
             let s1 = |j: i64| first + ((j + 1) * span + n - 1) / n;
-            counts.interp += u32::from(matches!(win.mode, Mode::Interp(_)));
+            counts.interp += u32::from(interp);
             for short in [0u16, post / 2, post] {
                 for len in [cap, cap / 2, 1000, 1, 0] {
                     let written = scope_core::window::written_until(a, len, short);
-                    let (lo, hi) = (i64::from(written.0), i64::from(written.1));
+                    // the range can reach past the ends of the record, a row cannot
+                    let (lo, hi) = (i64::from(written.0).max(0), i64::from(written.1).min(depth));
                     let stale = |j: i64| s0(j) < lo || s1(j) > hi;
                     let row_stale = |r: usize| {
                         let pair = if wr.peak { r / 2 } else { r } as i64;
@@ -973,7 +983,9 @@ mod tests {
                         kept.len()
                     );
                     if (short, len) == (0, cap) {
-                        assert_eq!(kept.len(), wr.rows, "{ctx}: complete record");
+                        // an INTERP take at an end of the record reaches past it
+                        let whole = if interp { written } else { wr.rows };
+                        assert_eq!(kept.len(), whole, "{ctx}: complete record");
                     }
                     counts.partial += u32::from(!kept.is_empty() && kept.len() < wr.rows);
                     counts.cases += 1;
@@ -983,7 +995,7 @@ mod tests {
     }
 
     /// The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no register read,
-    /// no row masked.
+    /// no row of a sample of the record masked.
     fn records_smaller_than_a_slot_are_never_cut() {
         use scope_core::acq::Depth;
         use scope_core::window::Window;
@@ -997,10 +1009,14 @@ mod tests {
         for a in slot_fit {
             assert!(!a.derive().deep(), "{a:?}");
             let part = Partial::of(&a, false, || panic!("{a:?}: a whole record reads nothing"));
-            let wr = window_rows(&a);
+            let wr = window_rows(&a, &Window::of(&a));
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
-                assert_eq!(wr.mask(&a, &win, part), (0, 0), "{a:?} {win:?}");
+                // only an INTERP take reaches past the record, at its ends
+                let read = wr.take_window(&win);
+                let after = read.first() + read.span() as i32 - a.depth.samples() as i32;
+                let outside = ((-read.first()).max(0) as u32, after.max(0) as u32);
+                assert_eq!(wr.mask(&a, &win, part), outside, "{a:?} {win:?}");
             }
         }
     }
@@ -1011,8 +1027,9 @@ mod tests {
     /// part / the whole post part before the record's x take_len full / half / 1000 / 1 / 0: a row
     /// whose read point reaches a sample outside `window::written_until` [lo, hi) is code 127
     /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps
-    /// every row. The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no
-    /// register read, no row masked. K32 SINGLE fills its slot: one sample less than the record.
+    /// every row of a sample it has. The records smaller than a slot (S16K DUAL / SINGLE / PEAK)
+    /// are never cut: no register read, no written row masked. K32 SINGLE fills its slot: one
+    /// sample less than the record.
     #[test]
     fn cut_deep_record_exports_written_rows_only() {
         use scope_core::acq::{Acq, Depth};
@@ -1057,7 +1074,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        let (wr, win) = (window_rows(&r), Window::roll(&r));
+        let win = Window::roll(&r);
+        let wr = window_rows(&r, &win);
         assert_eq!(wr.mask(&r, &win, Partial::Roll { take_len: 100 }), (win.roll_miss(&r, 100), 0));
     }
 
@@ -1079,7 +1097,7 @@ mod tests {
                     Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
                 let w = Window::of(&a);
                 let Mode::Zip(z) = w.mode else { continue };
-                let r = window_rows(&a);
+                let r = window_rows(&a, &Window::of(&a));
                 assert!(r.zip && r.rows == w.win_len as usize / 2 && r.rows <= 500, "{a:?} {r:?}");
                 let zip_ps =
                     u128::from(z) * 1_000_000_000_000_000 / u128::from(a.derive().rate_milli_sps());
@@ -1090,10 +1108,47 @@ mod tests {
         assert!(seen > 0);
     }
 
-    /// Unit an INTERP timebase exports the raw samples of the window (the FPGA reads it as PASS) at
-    /// the sample interval: at 5 ns/div K4 CH1 only (250 MSa/s) rows x interval is within one
-    /// sample (4 ns) of the screen's 60 ns; the same for every INTERP acquisition (one sample of
-    /// the 12-division span).
+    /// The rows of `r` that lie in the picture of `win` at its nominal place: an INTERP window has
+    /// `SPARE` more on each side.
+    fn picture_rows(r: &WindowRows, win: &scope_core::window::Window) -> u64 {
+        let interp = matches!(win.mode, scope_core::window::Mode::Interp(_));
+        r.rows as u64 - if interp { 2 * u64::from(scope_core::trig_align::SPARE) } else { 0 }
+    }
+
+    /// A stopped record looked at closer: rows x interval is the time of the picture (within one
+    /// row and one sample), and a row is a whole number of samples of the record.
+    #[test]
+    fn rows_of_a_closer_view_have_the_time_of_the_picture() {
+        use scope_core::acq::{Acq, Depth};
+        use scope_core::window::{DIVS, Window};
+        let mut seen = 0;
+        for own in Tb::ALL {
+            for (depth, mode) in Depth::ALL
+                .into_iter()
+                .flat_map(|d| [AcqMode::Sample, AcqMode::Peak].map(|m| (d, m)))
+            {
+                let ch_on = [true, depth != Depth::K64];
+                let a = Acq { tb: own, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
+                for tb in Tb::ALL.into_iter().filter(|&t| t != own && Window::view_fits(&a, t)) {
+                    let win = Window::viewed(&a, tb, 0);
+                    let r = window_rows(&a, &win);
+                    let picture_ps = u64::from(DIVS) * tb.ns() * 1000;
+                    let one = r.interval_ps * if r.peak { 2 } else { 1 } + sample_ps(&a);
+                    assert!(
+                        (picture_rows(&r, &win) * r.interval_ps).abs_diff(picture_ps) <= one,
+                        "{a:?} {tb:?} {r:?}"
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    /// An INTERP timebase exports raw samples (the FPGA reads it as PASS) at the sample interval:
+    /// at 5 ns/div K4 CH1 only (250 MSa/s) the rows of the picture x interval are within one sample
+    /// (4 ns) of the screen's 60 ns, and 4 rows more on each side; the same for every INTERP
+    /// acquisition (one sample of the 12-division span).
     #[test]
     fn interp_window_rows_are_samples() {
         use scope_core::acq::{Acq, Depth};
@@ -1107,8 +1162,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        let r = window_rows(&a);
-        assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (15, 15, false, 4000), "{r:?}");
+        let r = window_rows(&a, &Window::of(&a));
+        assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (23, 23, false, 4000), "{r:?}");
         let mut seen = 0;
         for tb in Tb::ALL {
             for depth in Depth::ALL {
@@ -1123,12 +1178,13 @@ mod tests {
                         lp: 0,
                     };
                     let Mode::Interp(_) = Window::of(&a).mode else { continue };
-                    let r = window_rows(&a);
+                    let r = window_rows(&a, &Window::of(&a));
                     let sample_ps = 1_000_000_000_000_000 / a.derive().rate_milli_sps();
                     let span_ps = u64::from(DIVS) * a.tb.ns() * 1000;
                     assert_eq!((r.n, r.interval_ps), (r.rows, sample_ps), "{a:?}");
                     assert!(
-                        (r.rows as u64 * r.interval_ps).abs_diff(span_ps) <= sample_ps,
+                        (picture_rows(&r, &Window::of(&a)) * r.interval_ps).abs_diff(span_ps)
+                            <= sample_ps,
                         "{a:?} {r:?}"
                     );
                     seen += 1;

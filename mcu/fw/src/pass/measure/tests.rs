@@ -267,6 +267,11 @@ fn a_channel_alone_reads_the_counter_its_samples_go_to() {
     (setup.tb, setup.depth) = (fast, scope_core::acq::Depth::K4);
     let mut hold = app::readout_view::CounterHold::NEW;
     let mut read = |setup: &scope_core::setup::Setup, ms: u32| {
+        // steady signals: another count of latched pairs ([14:11]) at each read
+        let count = (ms / 100 % 16) as u16;
+        for addr in [regs::addr::TICKS_HI_CH1, regs::addr::TICKS_HI_CH2] {
+            h.s.hw.fpga.ungated().0.rows.answer(addr, hi | count << 11);
+        }
         hold.track(setup, h.s.acq.app.settings(), ms);
         pass_measure_update(&mut h.s.hw.fpga, h.s.acq, &h.s.ui.image, &mut hold, setup, ms);
         *hold.last()
@@ -288,4 +293,48 @@ fn a_channel_alone_reads_the_counter_its_samples_go_to() {
         }
         assert_eq!(read(&setup, ms + 1400), expected, "{on:?}");
     }
+}
+
+/// A stopped record looked at closer, then moved: it is measured again for each picture, and that
+/// is one measurement, not three. The fault: turning the time base in Stop fills the statistics and
+/// the Trend with copies of one record, and the readouts blink to '-' at each step.
+#[test]
+fn a_look_at_a_held_record_is_no_new_measurement() {
+    use scope_core::{acq::Sweep, timebase::Tb};
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let mut setup = scope_core::setup::Setup {
+        tb: Tb::Us500,
+        sweep: Sweep::Single,
+        ..h.s.acq.app.acq_setup().expect("started")
+    };
+    (setup.ch[0].on, setup.ch[1].on) = (true, true);
+    let mut m = model(&setup, 0);
+    let mut hold = app::readout_view::CounterHold::NEW;
+    let mut tick = |h: &mut Harness,
+                    m: &mut fpga_model::RegFile<fpga_model::Take>,
+                    setup: &scope_core::setup::Setup,
+                    runs: bool| {
+        let acq = &mut h.s.acq;
+        if runs {
+            let rec = acq.acquire.engine.record();
+            let record = fpgamap::take_run::RunRecord { setup: Some(setup), view: rec };
+            acq.take_run
+                .start(&mut *m, record, Default::default(), 0, Holder::TakeRun)
+                .expect("start");
+            while acq.take_run.active() {
+                acq.take_run.poll(&mut *m, Some(setup), 0, rec, &mut ());
+            }
+        }
+        let bus = &mut h.s.hw.fpga;
+        let fresh = pass_measure_update(bus, acq, &h.s.ui.image, &mut hold, setup, 0);
+        (fresh, std::format!("{:?}", acq.app.meas_last().map(|m| m.map(|u| u.timing))))
+    };
+    let (fresh, values) = tick(&mut h, &mut m, &setup, true);
+    assert!(fresh && !values.contains("None, None"), "the record's own measurement: {values}");
+    assert!(h.s.acq.acquire.engine.view(&mut m, &setup, Tb::Us100), "the record can be looked at");
+    assert_eq!(tick(&mut h, &mut m, &setup, false), (false, values.clone()), "before the run");
+    assert_eq!(tick(&mut h, &mut m, &setup, true), (false, values.clone()), "another time base");
+    setup.h_pos_ps += 20_000_000;
+    assert_eq!(tick(&mut h, &mut m, &setup, false), (false, values.clone()), "before the run");
+    assert_eq!(tick(&mut h, &mut m, &setup, true), (false, values), "a pan");
 }

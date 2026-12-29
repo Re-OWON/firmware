@@ -16,6 +16,8 @@ use scope_core::measure::{Kind, LevelUnit, Source, Value};
 use scope_core::num::pow10;
 use scope_core::user::Probe;
 
+mod bode_label;
+
 pub use scope_core::measure::{TYPE_NAMES, chosen};
 /// At most this many types are chosen (manual: up to 6 shown at the lower left): the model's limit,
 /// one definition (`scope_core::user::SHOWN_MAX`).
@@ -366,6 +368,25 @@ pub fn draw_trend_labels(
         TREND_TOP + crate::draw::CELL_BASE,
         (&[hi.parts().0, lo.parts().0], &[hi.parts().1, lo.parts().1]),
         carbon::CH2,
+    );
+}
+
+/// Draws the label of the Bode plot on the first row of the Trend labels, in the plot's colour:
+/// "Bode 23/50" (points done / points), after the end "Bode 100Hz-100kHz".
+#[inline(never)]
+pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl BandWork) {
+    let rows = (TREND_TOP, TREND_TOP + LINE_H - 1);
+    if !f.rows_hit(rows.0, rows.1) {
+        return;
+    }
+    let t = work.format(|| bode_label::bode_label_text(label));
+    crate::draw::label_block(
+        f,
+        KEY_AREA.x1 - 3,
+        rows,
+        TREND_TOP + crate::draw::CELL_BASE,
+        (&["Bode "], &[t.as_str()]),
+        carbon::ORANGE,
     );
 }
 

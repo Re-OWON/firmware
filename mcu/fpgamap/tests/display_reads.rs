@@ -515,7 +515,7 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
         let record =
             Record::new(Fmt::Dual, a.derive().regs.ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
         for edge in [Some(Edge { level: 0, falling: false }), None] {
-            let mut align = Align { edge, lane: trigger_lane, skip: None };
+            let mut align = Align { edge, lane: trigger_lane, skip: None, held: None };
             let (out, b) = draw_aligned(
                 &a,
                 false,
@@ -573,8 +573,12 @@ fn interpolated_single_window_keeps_the_edge_in_the_centre() {
                 [&x, &[]],
                 Some((t / 2, second)),
             );
-            let mut align =
-                Align { edge: Some(Edge { level: 0, falling: false }), lane: l, skip: None };
+            let mut align = Align {
+                edge: Some(Edge { level: 0, falling: false }),
+                lane: l,
+                skip: None,
+                held: None,
+            };
             let (out, _) =
                 draw_aligned(&a, false, Take::held(vec![record], HELD), &win, on, &mut align);
             check_line(
@@ -819,7 +823,8 @@ fn math_of_an_interpolated_window_is_aligned_with_its_lanes() {
     let ch = [edge_at(t, n, 4), edge_at(t, n, 2)];
     let record =
         Record::new(Fmt::Dual, a.derive().regs.ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
-    let mut align = Align { edge: Some(Edge { level: 0, falling: false }), lane: 0, skip: None };
+    let mut align =
+        Align { edge: Some(Edge { level: 0, falling: false }), lane: 0, skip: None, held: None };
     let (out, _) = draw_math(&a, Take::held(vec![record], HELD), &win, sum(), 0, &mut align);
     for (l, slope0) in [4.0, 2.0, 6.0].into_iter().enumerate() {
         // the sum stays on the screen for 16 samples on each side of the crossing
@@ -938,7 +943,7 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
         [&halves[0][..n as usize], if single { &[] } else { &halves[1][..n as usize] }],
         Some(((whole.derive().trig_sample / dom) as usize, 0)),
     );
-    let (lo, hi) = Window::pan_range_ps(&whole);
+    let (lo, hi) = Window::pan_range_ps(&whole, whole.tb);
     for (what, h_pos, codes) in
         [("whole, start", hi, codes), ("whole, end", lo, codes.map(|v| v / 2 + 50))]
     {
@@ -997,7 +1002,7 @@ fn interpolated_lanes_use_only_samples_of_the_record() {
     every_border([true, true], |b| {
         for l in 0..2 {
             for edge in [None, RISING] {
-                let mut align = Align { edge, lane: 0, skip: None };
+                let mut align = Align { edge, lane: 0, skip: None, held: None };
                 let (out, _) = draw_aligned(
                     &b.acq,
                     false,
@@ -1027,7 +1032,7 @@ fn interpolated_single_lane_uses_only_samples_of_the_record() {
 /// The three traces of a border.
 fn math_border(b: &Border, math: Math) {
     for edge in [None, RISING] {
-        let mut align = Align { edge, lane: 0, skip: None };
+        let mut align = Align { edge, lane: 0, skip: None, held: None };
         let (out, _) = draw_math(
             &b.acq,
             Take::held(vec![b.record.clone()], HELD),
@@ -1086,7 +1091,12 @@ fn screen_readout_uses_only_samples_of_the_record() {
                     at.single(),
                     &b.win,
                     part.samples(&b.acq),
-                    window::ScreenCut { points: scope_core::window::SCREEN_POINTS, skip, tail },
+                    window::ScreenCut {
+                        points: scope_core::window::SCREEN_POINTS,
+                        skip,
+                        tail,
+                        start: None,
+                    },
                     |c| got.push(c),
                 );
                 let code = if at.single() { b.codes[0] } else { b.codes[ch] };
@@ -1202,7 +1212,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}",
                         edge.is_some()
                     );
-                    let mut align = Align { edge, lane: 0, skip: None };
+                    let mut align = Align { edge, lane: 0, skip: None, held: None };
                     let (out, _) = draw_aligned(
                         &a,
                         false,
@@ -1228,7 +1238,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, math",
                         edge.is_some()
                     );
-                    let mut align = Align { edge, lane: 0, skip: None };
+                    let mut align = Align { edge, lane: 0, skip: None, held: None };
                     let (out, _) = draw_math(
                         &a,
                         Take::held(vec![record.clone()], HELD),
@@ -1286,7 +1296,7 @@ fn ets_border_feed(
     let mut hold = scope_core::hold::Hold::new();
     hold.set_ets(true);
     let mut out = [[OLD; SPAN_COLS]; 2];
-    let mut align = Align { edge: RISING, lane: 0, skip: None };
+    let mut align = Align { edge: RISING, lane: 0, skip: None, held: None };
     display_lanes(
         b,
         &DisplayRead { win, acq: a, part },

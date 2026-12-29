@@ -16,6 +16,7 @@ use fpga_model::{
     Answers, Behaviour, Fmt, Otherwise, Record, RegFile, Status, Take, Words, Written,
 };
 
+mod held_screen_reads;
 mod image_gate;
 mod phase_calibrate;
 mod phase_choice;

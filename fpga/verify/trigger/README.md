@@ -25,7 +25,7 @@ the firmware's host test replays; where the stored copy is in the tree, a differ
   rows with written expectations and the `spi` run show it.
 - That the rules are the wanted ones is shown by the rows with written expectations, and for type 6 also by the vectors of the
   firmware's host test.
-- Not modelled, checked by `tb_trigger.v`: relative levels, running means, auto sweep, `trig_wait`.
+- Not modelled, checked by `tb_trigger.v`: relative levels, running means, auto sweep, `trig_seen`.
 
 ## How ref_model.py works
 

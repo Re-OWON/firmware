@@ -14,7 +14,7 @@ module tb_trigger_ref;
   reg [7:0] tb_time = 0;
   always @(posedge clk) tb_time <= tb_time + 1'b1;
   reg [297:0] sv = 0;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({2'b00, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(sv[297:296]), .restart(restart),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({2'b00, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(sv[297:296]), .restart(restart), .front_end_changed(1'b0),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;

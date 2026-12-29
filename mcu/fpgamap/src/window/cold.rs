@@ -4,12 +4,14 @@ use super::*;
 use scope_core::channel::ChannelId;
 
 /// How many screen points a read-out makes and which of them it leaves out: `points` in all,
-/// without the first `skip` and the last `tail`.
+/// without the first `skip` and the last `tail`. `start` = the skip of the trace in an INTERP
+/// window (`scope_core::trig_align`), None = the nominal one.
 #[derive(Clone, Copy)]
 pub struct ScreenCut {
     pub points: usize,
     pub skip: usize,
     pub tail: usize,
+    pub start: Option<u16>,
 }
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
@@ -35,11 +37,11 @@ pub fn screen_points_cut<B: Bus>(
     cut: ScreenCut,
     mut emit: impl FnMut(i8),
 ) {
-    let ScreenCut { points, skip, tail } = cut;
+    let ScreenCut { points, skip, tail, start } = cut;
     let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
     let end = points.saturating_sub(tail);
     let (mut j, mut k) = (0usize, 0usize);
-    window_points(bus, single, display, record, take_pops(display), |lanes| {
+    window_points(bus, single, display, record, take_pops(display), start, |lanes| {
         // window point j emits the screen points that map to it
         while k < points && k * n / points == j {
             if k >= skip && k < end {

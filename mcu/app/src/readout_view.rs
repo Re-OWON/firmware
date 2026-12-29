@@ -18,8 +18,8 @@ mod cold;
 /// redraw and upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
-/// The longest hold stays a few seconds whatever the counter rows read (810 + 3 x 537 = 2421 ms).
-const _: () = assert!(measure::counter_hold_ms(u32::MAX) <= 4_000);
+/// A counter reading counts after a few seconds whatever the rows read (810 + 3 x 537 = 2421 ms).
+const _: () = assert!(measure::counter_settled_ms(u32::MAX) <= 4_000);
 
 /// What the counter readings of a channel depend on.
 #[derive(Clone, Copy, PartialEq)]
@@ -45,6 +45,12 @@ pub struct CounterHold {
     /// Period of the last shown reading (0 = none): the signal at the input is the same after the
     /// change.
     period_ms: [u32; 2],
+    /// The FPGA's count of latched pairs as last read (None = the image has none), and when (the
+    /// change, until it is read after it).
+    latches: [Option<u8>; 2],
+    read_ms: [u32; 2],
+    /// The FPGA was seen to latch a pair of the new signal (`StatsRaw::counter_replaced`).
+    replaced: [bool; 2],
     /// The last readings that `filter` gave.
     last: [StatsRaw; 2],
 }
@@ -55,11 +61,19 @@ impl CounterHold {
         since: [0; 2],
         hold_ms: [0; 2],
         period_ms: [0; 2],
+        latches: [None; 2],
+        read_ms: [0; 2],
+        replaced: [false; 2],
         last: [StatsRaw { events: 0, ticks: 0, extremes: None }; 2],
     };
 
     pub fn last(&self) -> &[StatsRaw; 2] {
         &self.last
+    }
+
+    /// The ms of the last change of each channel's front end.
+    pub fn changed_ms(&self) -> &[u32; 2] {
+        &self.since
     }
 
     pub fn held(&self, ch: ChannelId) -> bool {
@@ -68,8 +82,23 @@ impl CounterHold {
 
     /// The usable reading of channel `ch`: 0 / 0 (none) and no extremes in a hold: the block they
     /// are of can have begun before the change. After it the extremes as read, the counter as
-    /// `StatsRaw::counter_unsure` until `COUNTER_CLEAR_MS` unless it is steady.
-    pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
+    /// `StatsRaw::counter_unsure` until it is replaced or settled (`measure::counter_settled_ms`).
+    /// Without a count of latched pairs a steady one counts at once, also one of false events.
+    /// `latches` = the count of latched pairs of the same snapshot: another count is another pair,
+    /// also one of the same value.
+    pub fn filter(
+        &mut self,
+        ch: ChannelId,
+        raw: StatsRaw,
+        latches: Option<u8>,
+        ms: u32,
+    ) -> StatsRaw {
+        let c = ch.index();
+        let before = core::mem::replace(&mut self.latches[c], latches);
+        let before_ms = core::mem::replace(&mut self.read_ms[c], ms).wrapping_sub(self.since[c]);
+        if before.zip(latches).is_some_and(|(then, now)| then != now) {
+            self.replaced[c] |= raw.counter_replaced(before_ms);
+        }
         self.last[ch.index()] = self.usable(ch, raw, ms);
         self.last[ch.index()]
     }
@@ -79,7 +108,11 @@ impl CounterHold {
             return StatsRaw::default();
         }
         let since_ms = ms.wrapping_sub(self.since[ch.index()]);
-        if !raw.counter_steady() && since_ms < measure::COUNTER_CLEAR_MS {
+        let settled = since_ms >= measure::counter_settled_ms(self.period_ms[ch.index()]);
+        let steady = self.latches[ch.index()].is_none()
+            && raw.counter_steady()
+            && since_ms >= measure::counter_passed_ms(self.period_ms[ch.index()]);
+        if !(steady || self.replaced[ch.index()] || settled) {
             return StatsRaw { events: 0, ..raw };
         }
         self.period_ms[ch.index()] =

@@ -187,6 +187,7 @@ impl App {
         k: &ScopeKey,
     ) -> bool {
         let means = ports.trig_means();
+        let held = self.held_record(ports);
         let math_on = self.settings.math() != 0;
         // the item is pressed, or the change (a channel or Math off) ended a set qualifier
         let qualifier = matches!(k.event, Event::Set(Setting::TriggerQualifier, _))
@@ -197,7 +198,7 @@ impl App {
         match k.event {
             Event::Set(..) | Event::Reapply => {
                 fft_math_guard(math_on, ports); // Math off takes the FFT's Math source with it
-                self.menu_apply(ports, means)
+                self.menu_apply(ports, means, held.as_ref())
             }
             // Measure > FFT item: the same config path as the console FFT command (set_fft_view),
             // then the menu apply (Peak -> Sample while the view is on)
@@ -205,11 +206,11 @@ impl App {
                 let back = matches!(k.event, Event::FftBack(_));
                 fft_item_store(item, back, math_on, ports);
                 fft_math_guard(math_on, ports);
-                self.menu_apply(ports, means)
+                self.menu_apply(ports, means, held.as_ref())
             }
             Event::Do(Act::HorCenter) => controls::hor_centre(&mut self.user),
             // HOR page 3 Segments: the choice (`UserSettings::seg_choice`) like any menu value
-            Event::Do(Act::Segments) => self.menu_apply(ports, means),
+            Event::Do(Act::Segments) => self.menu_apply(ports, means, held.as_ref()),
             // HOR page 3 Segment (held, more than one finished): the next segment, wrapping; the
             // fw's seg sync shows the new k
             Event::Do(Act::SegmentNext) => {
@@ -247,7 +248,8 @@ impl App {
         match k.chord {
             Some(chord) => self.chord_key(ports, chord, note, k.ms),
             None => arrow_of(k.press.key).is_some_and(|a| {
-                controls::arrow(&mut self.user, k.focus, a, means, k.press.repeat)
+                let held = self.held_record(ports);
+                controls::arrow(&mut self.user, k.focus, a, means, held.as_ref(), k.press.repeat)
             }),
         }
     }
@@ -283,7 +285,8 @@ impl App {
     ) -> bool {
         controls::fft_view_store(menu, &mut self.settings, view, ports);
         let means = ports.trig_means();
-        let changed = self.menu_apply(ports, means);
+        let held = self.held_record(ports);
+        let changed = self.menu_apply(ports, means, held.as_ref());
         if changed && self.acq_setup.is_some() {
             // console FFT view: a setup change
             self.centre.clear();

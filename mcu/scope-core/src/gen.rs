@@ -254,6 +254,7 @@ impl GenCal {
         GenCal::parse_shifted(rec, crate::fe::MASTER_SHIFT)
     }
 
+    #[cfg_attr(target_os = "none", optimize(size))] // at boot
     fn parse_shifted(rec: &[u8], shift: usize) -> Option<GenCal> {
         if rec.len() + shift < offset_line::OFS_LINE + 16 {
             return None;
@@ -479,6 +480,7 @@ pub struct Gen {
 impl Gen {
     /// The frequency (uHz) held inside the shape's range. Out of line: `regs` runs on a generator
     /// change only, and an inlined copy brings the limits of `max_uhz` along.
+    #[cfg_attr(target_os = "none", optimize(size))]
     #[inline(never)]
     pub fn f_clamped(&self) -> u64 {
         self.f_uhz.clamp(MIN_UHZ, self.shape.max_uhz())

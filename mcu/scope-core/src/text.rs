@@ -70,30 +70,35 @@ fn append(buf: &mut [u8], len: &mut u8, s: &str) -> core::fmt::Result {
     Ok(())
 }
 
-/// `v` in decimal, left-padded with zeros to at least `width` digits; digits by `write_char`, no
-/// `core::fmt::write` (the formatting machinery and u128 `Display` live in slow flash).
+/// `v` in decimal, left-padded with zeros to at least `width` digits (at most 20, the digits of
+/// `u64::MAX`), written as one piece; no `core::fmt::write` (the formatting machinery and u128
+/// `Display` live in slow flash).
+#[inline(never)]
 pub fn write_dec<W: Write>(w: &mut W, v: u64, width: usize) -> core::fmt::Result {
-    let mut digits = [0u8; 20]; // u64::MAX has 20 digits, least significant first
-    let (mut rest, mut n) = (v, 0);
+    w.write_str(digits(&mut [b'0'; 20], v, width))
+}
+
+/// The digits of `write_dec` in `buf` (all `'0'`): one copy of the code for every writer.
+#[inline(never)]
+fn digits(buf: &mut [u8; 20], v: u64, width: usize) -> &str {
+    let (mut rest, mut from) = (v, buf.len());
     // soft u64 divisions only for the digits above u32::MAX, the rest in u32
     while rest > u64::from(u32::MAX) {
-        digits[n] = (rest % 10) as u8;
+        from -= 1;
+        buf[from] = b'0' + (rest % 10) as u8;
         rest /= 10;
-        n += 1;
     }
     let mut small = rest as u32;
     loop {
-        digits[n] = (small % 10) as u8;
+        from -= 1;
+        buf[from] = b'0' + (small % 10) as u8;
         small /= 10;
-        n += 1;
         if small == 0 {
             break;
         }
     }
-    for _ in n..width {
-        w.write_char('0')?;
-    }
-    digits[..n].iter().rev().try_for_each(|&d| w.write_char((b'0' + d) as char))
+    let from = from.min(buf.len().saturating_sub(width));
+    core::str::from_utf8(&buf[from..]).unwrap_or("")
 }
 
 /// `-`? `a` / 10^`decimals` with exactly `decimals` digits after the point ("1.234", "-6.0"; 0

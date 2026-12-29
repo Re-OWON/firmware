@@ -61,8 +61,11 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     ) -> Option<i64> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
     }
-    fn record_split(&self) -> i16 {
-        self.ac.engine.record().split
+    fn view(&mut self, shown: &scope_core::setup::Setup, tb: scope_core::timebase::Tb) -> bool {
+        self.ac.engine.view(&mut *self.bus, shown, tb)
+    }
+    fn record(&self) -> scope_core::record_view::RecordView {
+        self.ac.engine.record()
     }
     fn force(&mut self) {
         self.ac.engine.force(&mut *self.bus);
@@ -71,7 +74,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
         self.ac.engine.trig_means()
     }
     fn held(&mut self, shown: &scope_core::setup::Setup) -> bool {
-        self.ac.engine.held(&mut *self.bus, shown)
+        self.ac.engine.held_or_stopping(&mut *self.bus, shown)
     }
     fn run_stop(&mut self, shown: &scope_core::setup::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);

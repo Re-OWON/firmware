@@ -571,7 +571,8 @@ impl Timing {
         self.close(false, self.prev);
         // judged by the widths of all parts, those of noise too
         self.r.no_period = self.pair_edges.missed(&self.r, self.k).map(NoPeriod::Missed);
-        self.long_highs.judge_edges(self.lv, self.pair_mid, self.squares, &mut self.r);
+        let ends = [self.last_edge.unwrap_or(0), self.k];
+        self.long_highs.judge_edges(self.lv, self.pair_mid, self.squares, ends, &mut self.r);
         self.r
     }
 }

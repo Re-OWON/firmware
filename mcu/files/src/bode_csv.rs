@@ -1,18 +1,19 @@
 //! Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the
-//! drive root: the header line `Frequency_Hz,Gain_dB`, then one line per point (Hz and gain with 3
-//! decimals, CRLF ended). Every point line is exactly `SHORT_ROW` bytes (right-padded with spaces),
-//! so the file length is known before the first cluster (`Source::len`). The gains are read from
-//! the Trend ring at each cluster; a gap point is a line with an empty gain field. The details and
-//! the early ends are in README.md, section "bode_csv".
+//! drive root: the header line `HEADER`, then one line per point (Hz and gain with 3 decimals, `<`
+//! or nothing, CRLF ended). Every point line is exactly `SHORT_ROW` bytes (right-padded with
+//! spaces), so the file length is known before the first cluster (`Source::len`). The gains are
+//! read from the Trend ring at each cluster. The kinds of points and the early ends are in
+//! README.md, section "bode_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::Write;
-use scope_core::bode::{GAP, Sweep};
+use scope_core::bode::{Sweep, ring_gain};
 use scope_core::hold::Hold;
 use scope_core::text::rounded;
+use scope_core::tone::Gain;
 
 pub const NAME: &str = "BODE.CSV";
-const HEADER: &str = "Frequency_Hz,Gain_dB";
+const HEADER: &str = "Frequency_Hz,Gain_dB,At_most";
 
 /// The export: its head is the points exported (Sweep::done_points at the request).
 pub type BodeCsvIo = Export<u16>;
@@ -23,20 +24,25 @@ impl Default for BodeCsvIo {
     }
 }
 
-/// The line of point `k`: `milli` = its frequency (mHz), `mdb` = its ring value (None = no point
-/// in the ring). Hz right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`,
-/// ` -120.250`; empty for GAP.
-fn point_line(out: &mut [u8; MAX_ROW], milli: u64, mdb: Option<i32>) -> usize {
+/// The line of a point: `milli` = its frequency (mHz), `word` = its ring word (None = no point in
+/// the ring). Hz right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`,
+/// ` -120.250`, empty for a gap. The last field is `<` when the gain is at most this, else empty.
+fn point_line(out: &mut [u8; MAX_ROW], milli: u64, word: Option<i32>) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let fits = (|| {
         rounded(&mut l, milli as i64, 3, 3)?;
         l.align_right(0, 12);
         l.write_str(",")?;
-        if let Some(v) = mdb.filter(|&v| v != GAP) {
-            rounded(&mut l, i64::from(v), 3, 3)?;
+        let (mdb, at_most) = match word.and_then(ring_gain) {
+            Some(Gain::Measured(mdb)) => (Some(mdb), ","),
+            Some(Gain::AtMost(mdb)) => (Some(mdb), ",<"),
+            None => (None, ","),
+        };
+        if let Some(mdb) = mdb {
+            rounded(&mut l, i64::from(mdb), 3, 3)?;
             l.align_right(13, 9);
         }
-        Ok::<(), core::fmt::Error>(())
+        l.write_str(at_most)
     })();
     // a row that does not fit is cut by `finish` (CRLF kept); no sweep point has such a value
     debug_assert!(fits.is_ok(), "Bode row does not fit");

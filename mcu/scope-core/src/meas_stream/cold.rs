@@ -52,6 +52,56 @@ const FEW_RISES: u32 = 3;
 /// Above this `stretch` one part is short beside the others of its kind (chosen; equal ones: 100).
 const SHORT_PART_STRETCH: i32 = 200;
 
+/// Noise makes several rises of the only slow one of a record shorter than a period: at most one
+/// swing from 10 % to 90 % each way, and before or after these rises more than this many of their
+/// mean distances without one. Fitted, on generated records: with 2 to 6 clean sines whose
+/// amplitude is modulated by 90 % lose right periods, with 8 none does.
+const FREE_PERIODS: u64 = 8;
+/// Up to this many rises of noise can be even by chance; more even ones are a burst, also when it
+/// does not reach the level the signal rests at, and so never swings from 10 % to 90 %. Fitted.
+const EVEN_NOISE_RISES: u32 = 8;
+
+/// Are the low, the high parts all made by noise at slow edges? They are when the record begins or
+/// ends in a part of their kind that is longer than all whole ones together (by a quarter: an edge
+/// at the very end of the record may be missed): the signal has no whole one of them in it. Three
+/// edges of a periodic signal hold a whole part of each kind, and none that is cut is longer. Only
+/// with at most two swings from 10 % to 90 % and two edges or more beside them: bursts have more.
+/// `last_edge` and `end` = the last edge and the end of the record.
+fn noise_parts(r: &TimingResult, last_edge: i64, end: i64) -> [bool; 2] {
+    let swings = r.rise.count + r.fall.count;
+    if swings > 2 || r.high.count + r.low.count <= swings {
+        return [false; 2];
+    }
+    let first_edge = last_edge - r.high.sum - r.low.sum;
+    let mut cut = [0; 2];
+    cut[usize::from(first_edge != r.first_rise)] = first_edge;
+    let after = &mut cut[usize::from(last_edge == r.last_rise)];
+    *after = (end - last_edge).max(*after);
+    [r.low.sum * 5 < cut[0] * 4, r.high.sum * 5 < cut[1] * 4]
+}
+
+/// Of uneven parts, with fewer than this many of one kind and one more of the other, that one can
+/// move the duty by more than 2.5 % when it is short. Derived: it lowers the mean of its kind by up
+/// to 1 / 10, which at a duty of 50 % is 2.5 %.
+const FEW_PARTS: u32 = 10;
+
+/// Drops the widths that give no duty: `noise` = the low, the high parts are all made by noise, or
+/// uneven parts are too few for one more of a kind (`FEW_PARTS`). Widths that are alike stay.
+fn drop_noise(r: &mut TimingResult, noise: [bool; 2]) {
+    let unequal = r.high.count != r.low.count && r.high.count.min(r.low.count) < FEW_PARTS;
+    let unlike = match r.no_period {
+        Some(NoPeriod::Uneven { high_alike, low_alike }) => [!low_alike, !high_alike],
+        None if r.rising >= 2 => return,
+        _ => [false; 2],
+    };
+    if noise[0] || unequal && unlike[0] {
+        r.low = Sums::default();
+    }
+    if noise[1] || unequal && unlike[1] {
+        r.high = Sums::default();
+    }
+}
+
 /// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
 /// at the edges, and a part that holds missed cycles raises the mean. A larger ratio lets widths
 /// with missed cycles in them pass. Chosen, not derived: of 20 / 19, 17 / 16, 24 / 23 and 32 / 31
@@ -115,9 +165,11 @@ const SHORTEST_CYCLE: i32 = 2 * SUB32 + SUB32 / 16;
 impl LongHighs {
     /// The parts are uneven because the frequency varies: none jumps (`follow`), high and low ones
     /// are equal on average, and the samples resolve the shortest cycle. Every edge of `r` counts
-    /// then, however short its part is: mean period and widths are right.
+    /// then, however short its part is: mean period and widths are right. Up to `FEW_RISES` rises
+    /// show no such change: the two or three parts between edges of noise can be equal too.
     fn varies(&self, r: &TimingResult) -> bool {
-        self.jumps <= 1
+        r.rising > FEW_RISES
+            && self.jumps <= 1
             && self.shortest[1] > SHORTEST_CYCLE - self.shortest[0]
             && equal(r.high, r.low)
     }
@@ -130,9 +182,11 @@ impl LongHighs {
     /// than that period holds missed edges; the widths stay those of all parts.
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
-    /// those between all edges: `NoPeriod::Uneven` (for `FEW_RISES` edges of noise are enough), and
-    /// drops the widths that alone hold missed cycles. The times of a frequency that varies are
-    /// kept as they are (`varies`): its short high parts are cycles, not noise.
+    /// those between all edges, `last_edge` (1/256 steps) and `end` = the length of the record
+    /// (steps): `NoPeriod::Uneven` (for `FEW_RISES` edges of noise are enough, and so is a free
+    /// end: `FREE_PERIODS`), and drops the widths that alone hold missed cycles and those of noise
+    /// (`drop_noise`). The times of a frequency that varies are kept as
+    /// they are (`varies`): its short high parts are cycles, not noise.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -141,12 +195,17 @@ impl LongHighs {
         lv: Thresholds,
         scale: PairMid,
         mut squares: u64,
+        [last_edge, end]: [i32; 2],
         r: &mut TimingResult,
     ) {
         lv.scale_swings(r);
         if scale.hyst >= NOISE_HYST || self.varies(r) {
             return;
         }
+        // of all rises: the last one may begin a high part the record ends in, which is no long one
+        let end = i64::from(end * SUB32);
+        let free = r.first_rise.max(end - r.last_rise) as u64;
+        let noise = noise_parts(r, i64::from(last_edge), end);
         let mut few_noisy = false;
         if self.longest >= NOISE_LONGEST
             && self.count >= 2
@@ -175,22 +234,24 @@ impl LongHighs {
         let (span, n) = r.rise_span();
         let square = span * span;
         let even = if scale.shift == 0 { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
+        let free_end = n > 0 && r.rise.count + r.fall.count <= 2 && free * n > span * FREE_PERIODS;
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
             && n * squares - square > square / even
         {
             r.no_period = Some(NoPeriod::Uneven {
-                high_alike: alike(r.high, self.shortest[1]),
-                low_alike: alike(r.low, self.shortest[0]),
+                high_alike: !free_end && alike(r.high, self.shortest[1]),
+                low_alike: !free_end && alike(r.low, self.shortest[0]),
             });
             let high = stretch(r.high, self.shortest[1]);
             let low = stretch(r.low, self.shortest[0]);
             if high.min(low) <= CLEAN_STRETCH && high.abs_diff(low) > MISSED_STRETCH {
                 *(if high > low { &mut r.high } else { &mut r.low }) = Sums::default();
             }
-        } else if few_noisy && r.no_period.is_none() {
+        } else if (free_end && r.rising <= EVEN_NOISE_RISES || few_noisy) && r.no_period.is_none() {
             r.no_period = Some(NoPeriod::Uneven { high_alike: false, low_alike: false });
         }
+        drop_noise(r, noise);
     }
 }
 

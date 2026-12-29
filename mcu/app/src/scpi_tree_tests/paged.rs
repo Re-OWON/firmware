@@ -18,6 +18,8 @@ enum Need {
     Page { page: u8, table: Option<u8> },
     /// The part of the reply in the buffer left.
     Room,
+    /// The stop of RUN/STOP is written.
+    Stop,
 }
 
 /// Takes the need the query suspended with.
@@ -27,6 +29,7 @@ fn need(i: &mut Instrument) -> Need {
             Need::Page { page, table: list.then_some(page) }
         }
         crate::scpi_tree::Need::Room { .. } => Need::Room,
+        crate::scpi_tree::Need::Stop => Need::Stop,
         crate::scpi_tree::Need::Record { .. } => unreachable!("a decode query asks no record"),
     }
 }
@@ -340,7 +343,14 @@ fn window_bench(shown: Setup, decoded_of: &Setup) -> Bench {
 
 /// The record view the key of `setup` is made at (generation 2, held).
 fn held_record() -> scope_core::record_view::RecordView {
-    scope_core::record_view::RecordView { stopped: false, gen: 2, gain: [1024; 2], split: 0 }
+    scope_core::record_view::RecordView {
+        stopped: false,
+        gen: 2,
+        gain: [1024; 2],
+        split: 0,
+        view: None,
+        view_steps: 0,
+    }
 }
 
 /// The job once it decoded the window of `setup` (a silent record: no entries, the page is answered
@@ -483,4 +493,44 @@ fn a_count_with_the_list_off_is_of_the_window_cut_at_64() {
     let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
     b.no_error();
     assert_eq!(sent.concat(), "64\n");
+}
+
+/// A read while RUN/STOP waits for the record it holds, or in the message of the stop itself,
+/// answers from the held record: the length of HEAD is that of the CHn? behind it, and a decode
+/// list is of that record.
+#[test]
+fn reads_behind_a_stop_answer_from_the_held_record() {
+    let old = job_of(0, DecodeItem::Decode.put(DEFAULT, 0));
+    for (msg, reply) in [
+        (":DATa:WAVe:SCReen:HEAD?", "\"DATALEN\":150,"),
+        (":DECode:COUNt?", "70"),
+        (":DECode:DATA? 0", "1,-"),
+    ] {
+        let mut b = bench();
+        (b.facts.stopping, b.facts.decode) = (true, old);
+        let mut waits = 0;
+        let sent = parts(&mut b, msg, |b, need| {
+            if need == Need::Stop {
+                waits += 1;
+                (b.facts.stopping, b.facts.screen_len, b.facts.decode) = (false, 150, job(0));
+            }
+            true
+        });
+        assert!(waits == 1 && sent[0].contains(reply), "{msg}: {waits} waits, {sent:?}");
+        b.no_error();
+    }
+    let mut b = Bench::new();
+    (b.facts.stopped, b.facts.stopping, b.facts.screen_available) = (true, true, true);
+    (b.fake, b.fake_codes) = (ScreenRead::Ready(&[]), |_| std::vec![1; 600]);
+    assert_eq!(b.bytes(":DATa:WAVe:SCReen:CH1?;CH2?").len(), 2 * 604);
+    assert_eq!(b.suspensions, 3, "one wait for the stop, one per record");
+}
+
+/// `:RUN` in the wait takes the stop back at once: it waits for nothing.
+#[test]
+fn a_run_in_the_wait_of_a_stop_does_not_wait() {
+    let mut b = bench();
+    b.facts.stopping = true;
+    assert_eq!(b.run(":RUNN RUN"), "");
+    assert!(!b.facts.stopped && b.suspensions == 0);
 }

@@ -1,6 +1,7 @@
 [package]
 name = "fpgamap"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "The sequences over the FPGA register bus (`regs::Bus`) of the HDS307S app: acquisition, front-end, generator, take-run, span upload; no_std"

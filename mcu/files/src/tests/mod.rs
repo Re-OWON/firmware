@@ -180,7 +180,7 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
     let first = win.first().rem_euclid(codes.len() as i32) as usize;
     let at = |k: usize| i16::from(codes[(first + k) % codes.len()]);
     let (zip, _) = win.ratios();
-    let n = crate::csv_text::window_rows(&acq).n;
+    let n = crate::csv_text::window_rows(&acq, &win).n;
     if zip == 1 {
         return (0..n).map(|k| at(k) as i8).collect();
     }
@@ -192,7 +192,8 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
         .collect()
 }
 
-const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0 };
+const REC: RecordView =
+    RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
 
 /// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
 fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {

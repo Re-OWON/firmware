@@ -20,6 +20,7 @@ use scope_core::acq::Depth;
 use scope_core::fe::Cal;
 use scope_core::fft::{Fft, MenuItem};
 use scope_core::gen::Gen;
+use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
@@ -32,9 +33,11 @@ use ui::menu::{Event, Key, Menu, UserSettings};
 /// set_fft_view / depth; the generator writes one marker row (GEN_ON) per call.
 pub(crate) struct Engine {
     cal: Cal,
-    stopped: bool,
+    pub(crate) stopped: bool,
     /// As fpgamap::acquire::Acquire: the split of the last start or resume (`RecordView::split`).
     split: i16,
+    /// As fpgamap::acquire::Acquire: the time base of the picture (`RecordView::view`).
+    picture: Option<Tb>,
     /// SEG_COUNT of the model (fw: the FPGA row 0x1C) and the segments `select_segment` showed
     seg_count: u8,
     picked: Vec<u8>,
@@ -68,6 +71,7 @@ impl Engine {
             cal: plain_cal(),
             stopped: false,
             split: 0,
+            picture: None,
             seg_count: 0,
             picked: Vec::new(),
             view: None,
@@ -99,19 +103,31 @@ impl Ports for Engine {
         }
         fpgamap::start::start(&mut self.bus, &self.cal, setup);
         self.split = setup.acq().split_i16();
-        self.stopped = false;
+        (self.stopped, self.picture) = (false, None);
         true
     }
     fn refused(outcome: &bool) -> Option<StartRefused> {
         (!outcome).then_some(StartRefused::Calibration)
     }
-    /// As fpgamap::acquire::Acquire::pan: a held record pans, a running one restarts (None). The
-    /// window registers and the clamp of h_pos are not modelled.
-    fn pan(&mut self, _shown: &Setup, user: &Setup) -> Option<i64> {
-        self.stopped.then_some(user.h_pos_ps)
+    /// As fpgamap::acquire::Acquire::pan: a held record pans, a running one restarts (None).
+    fn pan(&mut self, shown: &Setup, user: &Setup) -> Option<i64> {
+        fpgamap::start::pan(shown, user, self.stopped, &self.record())
     }
-    fn record_split(&self) -> i16 {
-        self.split
+    /// As fpgamap::acquire::Acquire::view.
+    fn view(&mut self, shown: &Setup, tb: Tb) -> bool {
+        let views = self.stopped && scope_core::setup::view_allowed(shown, &self.record(), tb);
+        if views {
+            self.picture = (tb != shown.tb).then_some(tb);
+        }
+        views
+    }
+    fn record(&self) -> RecordView {
+        RecordView {
+            stopped: self.stopped,
+            split: self.split,
+            view: self.picture,
+            ..RecordView::RUNNING
+        }
     }
     fn force(&mut self) {
         fpgamap::start::force(&mut self.bus);
@@ -129,7 +145,7 @@ impl Ports for Engine {
         } else {
             fpgamap::start::resume_setup(&mut self.bus, shown, &mut self.split);
         }
-        self.stopped = stop;
+        (self.stopped, self.picture) = (stop, None);
     }
     /// fw fpgamap::acquire::Acquire::select_segment: held and segmented and k < SEG_COUNT, else
     /// nothing written; the write is fpgamap::start::select_segment's SEG_SEL (RELEASE / TAKE need
@@ -210,6 +226,7 @@ impl Unit {
                 cal: plain_cal(),
                 stopped: false,
                 split: 0,
+                picture: None,
                 seg_count: 0,
                 picked: Vec::new(),
                 view: None,
@@ -222,7 +239,7 @@ impl Unit {
             scpi: Scpi::new(&TREE),
             i: Instrument::new("v1", "0001"),
         };
-        apply_menu(&mut u.app.user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
+        apply_menu(&mut u.app.user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS, None);
         u.app.start_shown(&mut u.engine, *u.app.user);
         assert!(u.app.acq_setup.is_some());
         u.engine.bus.clear_log();
@@ -287,6 +304,7 @@ impl Unit {
             screen_available: true,
             stopped: self.app.acq_setup.is_some() && self.engine.stopped,
             record_split: self.engine.split,
+            record_view: self.engine.picture,
             means: NO_MEANS,
             fft_on: mc.runtime.fft.is_some(),
             fft_size: mc.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
@@ -969,6 +987,7 @@ fn saved_record_loads_into_user_settings() {
         cal: plain_cal(),
         stopped: false,
         split: 0,
+        picture: None,
         seg_count: 0,
         picked: Vec::new(),
         view: None,
@@ -979,7 +998,7 @@ fn saved_record_loads_into_user_settings() {
         bus: RegFile::default(),
     };
     let mut app = App::new(back.current.setup, loaded);
-    app.menu_apply(&engine_view, NO_MEANS);
+    app.menu_apply(&engine_view, NO_MEANS, None);
 
     // the choices: the saved values after the menu's clamp, the saved measures
     let mut want = UserSettings::new();
@@ -995,7 +1014,7 @@ fn saved_record_loads_into_user_settings() {
     // the Setup's menu fields as `put_choices` + `clamp_ranges` derive them from the saved Setup
     let mut old = back.current.setup;
     scope_core::user::put_choices(&mut old, &want.acq_choices());
-    crate::controls::clamp_ranges(&mut old, NO_MEANS);
+    crate::controls::clamp_ranges(&mut old, NO_MEANS, None);
     assert_eq!(*app.user(), old);
     assert_ne!(
         *app.user(),
@@ -2837,8 +2856,10 @@ fn plain_cal() -> Cal {
     Cal::parse(&r).unwrap()
 }
 
+mod autoset_slow;
 mod scope_key;
 mod scpi_garbage;
+mod stop_view;
 
 /// Every part of the stored state (user Setup, menu choices, generator) marks its change once.
 /// The levels saved with a calibration that reaches beyond the built-in limit come back whole.
@@ -2975,7 +2996,7 @@ fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
     let mut s = *u.app.user();
     s.ch[0].invert = true;
     assert!(u.app.start(Start::Acquire(s), &mut u.engine));
-    u.app.menu_apply(&u.engine, NO_MEANS);
+    u.app.menu_apply(&u.engine, NO_MEANS, None);
     assert!(u.app.user().ch[0].invert, "the choice followed the Setup");
 }
 

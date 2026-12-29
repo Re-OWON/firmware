@@ -113,7 +113,17 @@ fn acquire_start_writes_the_start_sequence() {
     );
     assert_eq!(
         (a.run_state(), a.record()),
-        (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain(), split: 0 })
+        (
+            RunState::Running,
+            RecordView {
+                stopped: false,
+                gen: 1,
+                gain: a.ets_gain(),
+                split: 0,
+                view: None,
+                view_steps: 0
+            }
+        )
     );
     // The record carries the gain rows of the start's front-end write (`Fe::gain` of this setup,
     // the test table's calibration)
@@ -175,7 +185,14 @@ fn acquire_run_stop_stops_and_resumes() {
         (a.run_state(), a.record()),
         (
             RunState::Stopped { shot: false },
-            RecordView { stopped: true, gen: 2, gain: a.ets_gain(), split: 0 }
+            RecordView {
+                stopped: true,
+                gen: 2,
+                gain: a.ets_gain(),
+                split: 0,
+                view: None,
+                view_steps: 0
+            }
         )
     );
     assert!(a.held(&mut stopped_fpga(), &setup));
@@ -183,7 +200,17 @@ fn acquire_run_stop_stops_and_resumes() {
     assert_eq!(bus.take(), writes(|b| crate::start::resume_setup(b, &Setup::default(), &mut 0)));
     assert_eq!(
         (a.run_state(), a.record()),
-        (RunState::Running, RecordView { stopped: false, gen: 3, gain: a.ets_gain(), split: 0 })
+        (
+            RunState::Running,
+            RecordView {
+                stopped: false,
+                gen: 3,
+                gain: a.ets_gain(),
+                split: 0,
+                view: None,
+                view_steps: 0
+            }
+        )
     );
     // a finished Single (status stopped) is held: the key resumes it
     let single = Setup { sweep: scope_core::acq::Sweep::Single, ..setup };
@@ -332,7 +359,14 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     assert!(!ops.contains(&('w', regs::addr::CMD_ARM)), "{ops:?}");
     assert_eq!(
         a.record(),
-        RecordView { stopped: false, gen: gen + 1, gain: a.ets_gain(), split: 0 },
+        RecordView {
+            stopped: false,
+            gen: gen + 1,
+            gain: a.ets_gain(),
+            split: 0,
+            view: None,
+            view_steps: 0
+        },
         "one generation bump"
     );
     // not a finished segment / no segments: nothing written, no bump
@@ -1262,4 +1296,37 @@ fn a_start_from_stop_arms_when_the_changed_analog_side_has_settled() {
         ]
     );
     assert!(!a.is_settling());
+}
+
+/// Up / Down on a stopped record: the picture takes the time base, the record stays, and the next
+/// start shows the acquisition at its own time base again. A running record takes no view.
+#[test]
+fn a_held_record_is_looked_at_closer_until_the_next_start() {
+    use scope_core::setup::display_window;
+    let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
+    let taken =
+        Setup { tb: Tb::Ms2, depth: scope_core::acq::Depth::K32, h_pos_ps: 0, ..Setup::default() };
+    a.set_phase(&mut bus, 0);
+    assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
+    assert!(!a.view(&mut bus, &taken, Tb::Us10), "running");
+    assert!(!a.run_stop(&mut bus, &taken), "the stop waits for the whole record");
+    assert!(!a.view(&mut bus, &taken, Tb::Us10), "stopping");
+    a.finish_stop(&mut bus, &taken, true, 0);
+    let (mut held, whole) = (stopped_fpga(), a.record());
+    assert!(!a.view(&mut held, &taken, Tb::Ms5), "slower than the record");
+    assert!(!a.view(&mut held, &taken, Tb::Ns5), "more than 20 points per sample");
+    assert_eq!(a.record(), whole);
+    assert!(a.view(&mut held, &taken, Tb::Us10));
+    let closer = a.record();
+    assert_eq!((closer.view, closer.split), (Some(Tb::Us10), whole.split));
+    assert_ne!(closer.gen, whole.gen, "the traces are taken again");
+    let (near, all) = (display_window(&taken, &closer), display_window(&taken, &whole));
+    assert!(near.span() * 100 < all.span(), "{near:?} {all:?}");
+    assert!(a.view(&mut held, &taken, Tb::Us10));
+    assert_eq!(a.record(), closer, "the same view again changes nothing");
+    assert!(a.view(&mut held, &taken, Tb::Ms2));
+    assert_eq!(display_window(&taken, &a.record()), all);
+    assert!(a.view(&mut held, &taken, Tb::Us10));
+    assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
+    assert_eq!(a.record().view, None);
 }

@@ -62,4 +62,11 @@ Further words exist for service at the factory: `:SERial`, `:SECurity`, `:AUToca
 
 There is no command for the full record of 4000 or 8000 samples. `:DATa:WAVe:DEEP` of other OWON series gets no answer.
 
-The command words of our firmware are in `mcu/app/src/scpi_tree/mod.rs`, `TREE`.
+## Our firmware
+
+The command words of our firmware are in `mcu/app/src/scpi_tree/mod.rs`, `TREE`. Its `:AUToseton`:
+
+- Does what the [Auto key](../user/first-signal.md#3-auto) does, on the oscilloscope screen only; on another screen it is error -221.
+- Sent again within 10 s after an end without a signal or without a frequency, it is the second press and searches longer.
+- Ends within about 5 s. When no signal is found, all settings are as they were before the command.
+- Any command that sets something ends a running search, and the settings from before it come back.

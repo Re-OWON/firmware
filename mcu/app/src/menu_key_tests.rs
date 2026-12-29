@@ -71,7 +71,7 @@ fn second_channel_at_64k_stores_32k() {
     m.set(Setting::Ch2Switch, 1);
     m.set(Setting::RecordLength, LENGTH_64K);
     let mut s = scope_core::setup::Setup::default();
-    assert!(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS));
+    assert!(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS, None));
     assert_eq!(s.depth, Depth::K64);
     let mut depths = std::vec::Vec::new();
     for _ in 0..2 {
@@ -79,8 +79,8 @@ fn second_channel_at_64k_stores_32k() {
         let ev = m.key(Key::F1, 10); // Switch: Off -> On, then On -> Off
         m.key(Key::Ch2, 20);
         assert!(matches!(ev, Event::Set(Setting::Ch2Switch, _)), "{ev:?}");
-        let restarts = u32::from(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS))
-            + u32::from(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS));
+        let restarts = u32::from(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS, None))
+            + u32::from(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS, None));
         assert_eq!(restarts, 1, "one restart per change");
         depths.push(s.depth);
     }
@@ -105,7 +105,7 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     m.key(Key::Return, 10);
     assert!(!m.is_open());
     let (pos, level) = (s.ch[0].pos, s.trig_level_px);
-    assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, 0));
+    assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, None, 0));
     assert_eq!(s.ch[0].pos, pos, "channel position unchanged");
     assert_ne!(s.trig_level_px, level, "trigger level moved");
 }
@@ -128,7 +128,7 @@ fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it
     assert_eq!(m.focus(), Focus::Trigger, "Type None: the focus before");
     let mut s = scope_core::setup::Setup::default();
     let level = s.trig_level_px;
-    assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, 0));
+    assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, None, 0));
     assert_ne!(s.trig_level_px, level, "Up moved the trigger level");
     // Type on again (set_values): the stored CURSOR focus is back
     v[Setting::CursorType as usize] = 1;

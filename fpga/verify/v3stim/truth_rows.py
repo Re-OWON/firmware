@@ -23,7 +23,7 @@ class Report:
 
 
 # STATUS 0x0E, docs/developer/46-register-map.md, "status (0x0E), events (0x0F)"
-ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04
+ST_DONE_ANY, ST_TRIG_SEEN = 0x02, 0x04
 
 
 def mean_step(v):

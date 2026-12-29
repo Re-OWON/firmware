@@ -31,7 +31,8 @@ alignment.
 - `hold_ets`: equivalent-time sampling on top of the hold buffer
 - `hold_tests`: host tests of the hold
 - `trig_align`: sub-sample alignment of the drawn edge to the trigger column; `cold` holds its
-  event-time parts
+  event-time parts and the place of a held record (`HeldTrace`): one crossing for all its pictures,
+  the ends of the trace on the first and the last sample
 
 ## hold
 

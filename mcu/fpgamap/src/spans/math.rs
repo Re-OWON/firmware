@@ -2,8 +2,8 @@
 //! plan steps.
 
 use super::{
-    ColumnPos, ColumnSpans, DisplayRead, Frame, SPAN_COLS, Span, Style, aligned_ratio, lane_phase,
-    read_source,
+    ColumnPos, ColumnSpans, DisplayRead, Frame, SPAN_COLS, Span, Style, aligned_ratio, held_skip,
+    lane_phase, read_source,
 };
 use crate::Bus;
 use scope_core::meas_stream::code;
@@ -109,7 +109,9 @@ struct InterpSource {
 }
 
 /// The INTERP source read of `display_math`, in its own frame so its sample buffer and
-/// interpolators do not add to the chunked read's stack frame.
+/// interpolators do not add to the chunked read's stack frame. The rule of `display_lanes`: the
+/// samples `aligned_ratio` takes go through the buffer and the crossing places the trace; more of
+/// them are drawn as they are popped, at the place of the held record (`held_skip`).
 #[inline(never)]
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
@@ -135,14 +137,16 @@ fn display_math_interp<B: Bus>(
             f.step(a, b);
         }
     });
+    let record = part.samples(acq);
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
-    read_source(bus, false, win, part.samples(acq), count, &mut buf);
-    let skip = match aligned_ratio(win, count).filter(|_| align.edge.is_some()) {
+    let aligned = aligned_ratio(win, count);
+    let skip = match aligned {
         Some(r) => {
+            read_source(bus, false, win, record, count, &mut buf);
             let x = &buf[(align.lane & 1) as usize][..count as usize];
-            lane_phase(x, read, r, align.edge, &mut align.skip).skip
+            lane_phase(x, read, r, align.edge, align).skip
         }
-        None => trig_align::nominal_skip(win, ratio),
+        None => held_skip(read, align.held).unwrap_or_else(|| trig_align::nominal_skip(win, ratio)),
     };
     // the columns outside the record move with the trace
     traces.set_mask(part.mask_at(acq, win, skip));
@@ -165,8 +169,12 @@ fn display_math_interp<B: Bus>(
             shf.push([c], |[y]| traces.math.push(span_code((i32::from(y) - pos) as i16)));
         }
     };
-    for i in 0..count as usize {
-        draw([buf[0][i], buf[1][i]]);
+    if aligned.is_some() {
+        for i in 0..count as usize {
+            draw([buf[0][i], buf[1][i]]);
+        }
+    } else {
+        crate::window::pop_source(bus, false, win, record, count, draw);
     }
 }
 

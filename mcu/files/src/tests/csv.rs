@@ -3,6 +3,7 @@
 //! the parent module's (`Ram`, `bus`, `file`, ...).
 use super::*;
 use scope_core::timebase::Tb;
+use scope_core::window::{Mode, Window};
 
 #[test]
 fn csv_save_writes_the_fpgamap_text() {
@@ -151,7 +152,8 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
     v
 }
 
-const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
+const STOPPED_REC: RecordView =
+    RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
 
 /// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file =
 /// crate::csv_text text of the whole source lane over the save's own header, many clusters.
@@ -344,4 +346,89 @@ fn a_rolling_slow_record_without_a_finished_one_ends_no_data_at_its_deadline() {
     let (note, ms) = save_at_sweep("10s", scope_core::acq::Sweep::Auto, false, false);
     assert_eq!(note, FileResult::NoData, "after {ms} ms");
     assert!(ms > scope_core::acq::READY_MAX_MS - 500, "{ms} ms");
+}
+
+/// The samples of the held K4 record `ramp` in the file saved with `setup` and the view `rec`, as
+/// (first, one past the last). The record is written nowhere else in its ring.
+fn saved_samples(setup: &Setup, rec: &RecordView) -> (i32, i32) {
+    use fpgamap::regs::status::{DONE_ANY, STOPPED};
+    let acq = setup.record_acq(rec.split);
+    let d = acq.derive();
+    let record = ramp(acq.depth.samples() as usize, 3);
+    let trigger = d.trig_sample as usize;
+    let (fmt, other, trigger) = if setup.ch[1].on {
+        (fpga_model::Fmt::Dual, &record[..], (trigger, 0))
+    } else {
+        (fpga_model::Fmt::Single, &[][..], (trigger / 2, (trigger % 2) as u8))
+    };
+    let held = fpga_model::Record::new(fmt, d.regs.ring_log2(), 0, [&record, other], Some(trigger));
+    let mut bus = fpga_model::RegFile::with(fpga_model::Take::held(vec![held], STOPPED | DONE_ANY));
+    let (mut d, mut io, mut rows) = (ram(), CsvIo::new(), Vec::new());
+    assert!(io.request(&mut bus, readout(), &wanted(0, 0, Some(setup)), rec, 0).is_none());
+    let header = io.text();
+    let answer = (1..1000).find_map(|ms| {
+        if io.percent().is_some() {
+            rows = io.rows().to_vec();
+        }
+        io.poll(&mut bus, ms, &mut d, Some(setup), rec)
+    });
+    assert_eq!(answer.expect("an answer").note, FileResult::Saved);
+    let csv = crate::csv_text::Csv { samples: &rows, ..header };
+    assert_eq!(file(&mut d, "WAVE1.CSV").unwrap(), text(&csv));
+    let near = scope_core::setup::display_window(setup, rec).first();
+    let first = (near - 20).max(0) as usize;
+    let at = (first..first + 40).find(|&at| record[at..].starts_with(&rows));
+    let at = at.unwrap_or_else(|| panic!("{setup:?} {rec:?}: a row is no sample of the record"));
+    (at as i32, (at + rows.len()) as i32)
+}
+
+/// A user stops, zooms in, pans to an end of the record and saves: the file must hold every sample
+/// that lies inside the picture, wherever the trigger alignment places the trace, and no sample
+/// that is not of the record.
+#[test]
+fn a_held_zoomed_record_is_saved_with_every_sample_of_its_picture() {
+    use scope_core::trig_align::{HeldTrace, SPARE, nominal_skip};
+    let mut cases = 0;
+    let mut missing = Vec::new();
+    for dual in [true, false] {
+        let mut setup = Setup { tb: Tb::Us1, ..Setup::default() };
+        setup.ch[1].on = dual;
+        let acq = setup.record_acq(0);
+        let depth = acq.depth.samples() as i32;
+        for tb in Tb::ALL.into_iter().filter(|&tb| Window::view_fits(&acq, tb)) {
+            let (last, first) = Window::pan_range_ps(&acq, tb);
+            for h_pos_ps in [first, 0, last] {
+                let setup = Setup { h_pos_ps, ..setup };
+                let rec = RecordView { view: Some(tb), ..STOPPED_REC };
+                let win = scope_core::setup::display_window(&setup, &rec);
+                let Mode::Interp(ratio) = win.mode else { continue };
+                cases += 1;
+                let (from, to) = saved_samples(&setup, &rec);
+                let written = scope_core::window::Samples::whole(depth as u32);
+                let (r, points) = (i32::from(ratio), i32::from(win.win_len));
+                // the samples between the first and the last point of the trace of a crossing
+                let drawn = |found: u16| {
+                    let end = Window::pan_end(&acq, tb, h_pos_ps);
+                    let mut trace = HeldTrace { crossing: None, end };
+                    let skip = i32::from(trace.skip(found, &win, &acq, written, ratio));
+                    let before = win.first() - i32::from(SPARE);
+                    let a = before + (skip + r - 1).div_euclid(r);
+                    let b = before + (skip + points - 1).div_euclid(r) + 1;
+                    (a.max(0), b.min(depth))
+                };
+                let nominal = drawn(nominal_skip(&win, ratio));
+                let any = (0..=2 * SPARE * ratio).map(drawn);
+                let (a, b) = any.reduce(|x, y| (x.0.min(y.0), x.1.max(y.1))).unwrap();
+                if a < from || b > to {
+                    missing.push(std::format!(
+                        "dual {dual} {} h_pos {h_pos_ps} ps: file {from}..{to}, picture \
+                         {nominal:?} without a crossing, {a}..{b} over all crossings",
+                        tb.label()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(cases >= 12, "{cases} zoomed pictures");
+    assert!(missing.is_empty(), "of {cases}:\n{}", missing.join("\n"));
 }

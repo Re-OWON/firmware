@@ -30,6 +30,13 @@ pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
     ((f_uhz >> sh) << 32) / (rate_uhz >> sh).max(1)
 }
 
+/// Whole periods of `f_uhz` in `n` samples at `rate_uhz` (not 0), from the exact ratio (the rounded
+/// step would lose one at an exact fit); u64 only (records <= 2^16 samples at <= 25 MHz in uHz:
+/// n f < 2^62). None = above u64.
+pub fn whole_periods(f_uhz: u64, rate_uhz: u64, n: u32) -> Option<u64> {
+    Some(u64::from(n).checked_mul(f_uhz)? / rate_uhz)
+}
+
 /// The tone of one measure read: phase step (Q32 cycles per sample) and the number of samples
 /// summed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +57,7 @@ impl Cfg {
         if step == 0 || step > MAX_STEP {
             return None;
         }
-        // whole periods and their length from the exact ratio (the rounded step would lose one at
-        // an exact fit); u64 only (records <= 2^16 samples at <= 25 MHz in uHz: n f < 2^62)
-        let cycles = u64::from(n).checked_mul(f_uhz)? / rate_uhz;
+        let cycles = whole_periods(f_uhz, rate_uhz, n)?;
         if cycles < MIN_CYCLES {
             return None;
         }
@@ -148,22 +153,47 @@ impl Acc {
 }
 
 /// Both bins of one record at one tone; None = a missing bin, bins of different tones / lengths, or
-/// a tone below MIN_MAG2.
-fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
+/// a tone below MIN_MAG2 on `a`.
+fn on_tone(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
     let (a, b) = (a?, b?);
-    (a.step == b.step && a.mag2() >= MIN_MAG2 && b.mag2() >= MIN_MAG2).then_some((a, b))
+    (a.step == b.step && a.mag2() >= MIN_MAG2).then_some((a, b))
 }
 
-/// Gain of CH2 over CH1 in milli-dB: 20 log10(|X2| scale2 / (|X1| scale1)), `scale` = uV per code
-/// of each channel.
-pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
-    let (a, b) = pair(ch1, ch2)?;
+/// `on_tone` with the tone of `b` at MIN_MAG2 or above too.
+fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
+    on_tone(a, b).filter(|(_, b)| b.mag2() >= MIN_MAG2)
+}
+
+/// Gain of CH2 over CH1 (milli-dB).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gain {
+    Measured(i32),
+    /// CH2 holds less than the smallest tone that counts (`MIN_MAG2`): the gain is at most this.
+    AtMost(i32),
+}
+
+impl Gain {
+    /// The gain itself; None = only a bound is known.
+    pub fn measured(self) -> Option<i32> {
+        match self {
+            Gain::Measured(mdb) => Some(mdb),
+            Gain::AtMost(_) => None,
+        }
+    }
+}
+
+/// Gain of CH2 over CH1: 20 log10(|X2| scale2 / (|X1| scale1)), `scale` = uV per code of each
+/// channel; for a CH2 below the tone floor the same with the floor as |X2|. None = no tone on CH1
+/// or no pair of bins.
+pub fn gain(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<Gain> {
+    let (a, b) = on_tone(ch1, ch2)?;
     // 20 log10(r) = 10 log10(r^2): the squares, no square root scale = V/div (up to 1e7 uV) x probe
     // (up to 1000) = 1e10: past u32, so no u32 clamp; the scale ratio first (f32)
     let [ka, kb] = scale.map(|k| k.max(1) as f32);
     let kr = kb / ka;
-    let ratio2 = (b.mag2() / a.mag2()) * (kr * kr);
-    Some(libm::roundf(10.0 * core::f32::consts::LOG10_E * libm::logf(ratio2) * 1000.0) as i32)
+    let ratio2 = (b.mag2().max(MIN_MAG2) / a.mag2()) * (kr * kr);
+    let mdb = libm::roundf(10.0 * core::f32::consts::LOG10_E * libm::logf(ratio2) * 1000.0) as i32;
+    Some(if b.mag2() >= MIN_MAG2 { Gain::Measured(mdb) } else { Gain::AtMost(mdb) })
 }
 
 /// Phase of CH2 relative to CH1 in milli-degrees, (-180000, 180000]: arg(X2 conj X1); positive =
@@ -194,6 +224,10 @@ pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
+        gain(ch1, ch2, scale)?.measured()
+    }
 
     /// Codes of A cos(2 pi f n / rate + phi) + dc + a small deterministic noise (+-`noise` codes),
     /// as FIFO pops.
@@ -333,6 +367,26 @@ mod tests {
             assert_eq!(gain_mdb(a, b, [1, 1]).is_some(), some, "{a:?} {b:?}");
             assert_eq!(phase_mdeg(a, b).is_some(), some, "{a:?} {b:?}");
         }
+    }
+
+    /// CH1 at 30 codes and CH2 at 0.1 code: the gain is at most that of a CH2 of 1/4 code, 20
+    /// log10(0.25 / 30) = -41.6 dB, moved by the channel scales as a gain is; no bound without a
+    /// tone on CH1.
+    #[test]
+    fn a_ch2_below_the_tone_floor_bounds_the_gain() {
+        let step = core::num::NonZeroU32::new(1000).unwrap();
+        let codes = |a: f64| Some(Bin { re: (a * 16384.0) as i32, im: 0, step });
+        let at_most = |ch1, ch2, scale| match gain(ch1, ch2, scale) {
+            Some(Gain::AtMost(mdb)) => mdb,
+            other => panic!("{other:?}"),
+        };
+        let bound = at_most(codes(30.0), codes(0.1), [1, 1]);
+        assert!((bound + 41_584).abs() <= 100, "{bound}");
+        assert_eq!(at_most(codes(30.0), codes(0.0), [1, 1]), bound, "whatever CH2 reads");
+        let bound = at_most(codes(30.0), codes(0.1), [10, 1]);
+        assert!((bound + 61_584).abs() <= 100, "CH2 at a tenth of the volts per code: {bound}");
+        assert_eq!(gain(codes(0.1), codes(0.1), [1, 1]), None);
+        assert_eq!(gain(codes(30.0), None, [1, 1]), None);
     }
 
     /// A tone of one code on a DC level of 75 codes reads the gain and phase it has without the DC.

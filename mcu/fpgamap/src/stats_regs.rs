@@ -31,13 +31,19 @@ pub fn rows_of(acq: &AcqRegs, ch: ChannelId) -> Option<ChannelId> {
 }
 
 /// Reciprocal-counter pair (events, ticks) in the rows of channel `ch` (`rows_of`) from the last
-/// snap_stats, without the extremes (`read_extremes`).
+/// snap_stats, without the extremes (`read_extremes`) and the count (`read_latches`).
 pub fn read_stats<B: Bus>(bus: &mut B, ch: ChannelId) -> StatsRaw {
     StatsRaw {
         events: bus.read_wide(regs::EVENTS_CH[ch.index()]) as u32,
         ticks: bus.read_wide(regs::TICKS_CH[ch.index()]) as u32,
         extremes: None,
     }
+}
+
+/// The count of the pairs that the counter of the rows `ch` (`rows_of`) has latched, of the same
+/// snap_stats as the pair of `read_stats`; None and no read on an `image` that does not count them.
+pub fn read_latches<B: Bus>(bus: &mut B, image: &Loaded, ch: ChannelId) -> Option<u8> {
+    image.has_latches().then(|| bus.read_wide(regs::LATCHES_CH[ch.index()]) as u8)
 }
 
 /// Extremes of the last finished level block in the row of channel `ch` (`rows_of`) from the last
@@ -112,5 +118,24 @@ mod tests {
         assert_eq!(read(0x0404, ChannelId::Ch1), Some(Extremes { min: -10, max: 100 }));
         assert_eq!(read(0x0404, ChannelId::Ch2), Some(Extremes { min: -128, max: -1 }));
         assert_eq!(read(0x0403, ChannelId::Ch1), None);
+    }
+
+    /// The count of latched pairs stands above the clocks in their high row; an image of map 4.4
+    /// has none (its 0 would be a pair that never changes).
+    #[test]
+    fn latches_are_the_bits_above_the_ticks_and_none_on_an_image_without_them() {
+        let read = |map_rev, ch| {
+            let v3 = Some((map_rev, 0));
+            let image = Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT));
+            assert!(image.is_match());
+            let mut b = RegFile::with(Answers::new(&[
+                (regs::addr::TICKS_HI_CH1, 0x4FFF),
+                (regs::addr::TICKS_HI_CH2, 0xF800),
+            ]));
+            read_latches(&mut b, &image, ch)
+        };
+        assert_eq!(read(0x0405, ChannelId::Ch1), Some(9));
+        assert_eq!(read(0x0405, ChannelId::Ch2), Some(15));
+        assert_eq!(read(0x0404, ChannelId::Ch1), None);
     }
 }

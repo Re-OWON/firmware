@@ -248,7 +248,14 @@ fn loop_runs(s: &Setup, reads: RunReads, runs: usize) -> String {
     for k in 0..runs {
         let mut m = model(s);
         overlap_record(&mut m, k);
-        let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+        let rec = RecordView {
+            stopped: true,
+            gen: LOOP_GEN,
+            gain: [1024; 2],
+            split: 0,
+            view: None,
+            view_steps: 0,
+        };
         log.run(&mut m, Case { s, rec, reads }, None);
     }
     log.text
@@ -260,7 +267,14 @@ fn ets_runs(s: &Setup) -> String {
     let mut log = Log::new();
     log.sh.set_ets(true);
     for gen in [1, 2] {
-        let rec = RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
+        let rec = RecordView {
+            stopped: false,
+            gen,
+            gain: [1024; 2],
+            split: 0,
+            view: None,
+            view_steps: 0,
+        };
         log.run(&mut model(&s), Case { s: &s, rec, reads: RunReads::default() }, None);
         assert_ne!(log.sh.ets_state(), scope_core::hold::EtsState::Off);
     }

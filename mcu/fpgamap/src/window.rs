@@ -22,12 +22,17 @@ pub fn take<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
 /// record' at once, without the READY deadline). Every other case takes and returns true. `roll` =
 /// the ROLL row the fw wrote.
 pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut Claim<'_>) -> bool {
-    let status = bus.read_row(regs::STATUS);
-    if !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0 {
+    if no_record(bus, roll) {
         return false;
     }
     take(bus, claim);
     true
+}
+
+/// A hold with nothing recorded (`take_record`).
+pub(crate) fn no_record<B: Bus>(bus: &mut B, roll: bool) -> bool {
+    let status = bus.read_row(regs::STATUS);
+    !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0
 }
 
 /// STATUS TAKE_READY: the claimed record is readable.
@@ -126,9 +131,9 @@ pub fn pop_source<B: Bus>(
 /// take of `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP =
 /// the 8-tap MCU interpolation of the PASS source (`pop_source` with the samples `record` of the
 /// record, `scope_core::setup::Partial::samples`; `interp::Shift`; the first win_len outputs after
-/// the nominal skip). With count = take_pops(win) exactly win_len points. One implementation for
-/// the display (spans) and the screen read-out (`screen_points_cut`); inlined into each caller (its
-/// own section: the display's hot, the screen's cold).
+/// `skip`, None = the nominal one). With count = take_pops(win) exactly win_len points. One
+/// implementation for the display (spans) and the screen read-out (`screen_points_cut`); inlined
+/// into each caller (its own section: the display's hot, the screen's cold).
 #[inline(always)]
 pub fn window_points<B: Bus>(
     bus: &mut B,
@@ -136,6 +141,7 @@ pub fn window_points<B: Bus>(
     win: &Window,
     record: Samples,
     count: u16,
+    skip: Option<u16>,
     mut f: impl FnMut([i8; 2]),
 ) {
     match win.interp_source() {
@@ -144,7 +150,7 @@ pub fn window_points<B: Bus>(
             let mut sh = scope_core::interp::Shift::<2>::with_skip(
                 ratio,
                 win.win_len,
-                scope_core::trig_align::nominal_skip(win, ratio),
+                skip.unwrap_or_else(|| scope_core::trig_align::nominal_skip(win, ratio)),
             );
             pop_source(bus, single, win, record, count, |v| sh.push(v, &mut f));
         }

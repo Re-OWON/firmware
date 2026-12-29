@@ -466,6 +466,83 @@ fn trend_ramp_is_monotonic() {
     }
 }
 
+/// A Bode point without a reading is an empty place in the plot: no line down to its bottom row
+/// (that reads as -60 dB) and none across to the next point, also as the first or the last point.
+/// A measurement that saturates at the same number is a value: drawn at the bottom.
+#[test]
+fn a_bode_gap_is_empty_and_no_line_crosses_it() {
+    use crate::bode::{PLOT_MDB, TREND_KIND, ring_word};
+    let gain = |mdb| Some(crate::tone::Gain::Measured(mdb));
+    let points = [None, gain(0), gain(-20_000), None, None, gain(-20_000), None];
+    let mut h = trend_hold(PLOT_MDB);
+    for (i, v) in points.into_iter().enumerate() {
+        for c in 0..6 {
+            h.trend_push(TREND_KIND, ring_word(v), i == 0 && c == 0);
+        }
+    }
+    let lane = trend_lane(&h);
+    let mut want = [EMPTY; SPAN_COLS];
+    let at = |point: usize| 6 * point;
+    want[at(1)..at(2)].fill(row(50)); // 10 dB a division of 25 rows, 0 dB on a grid line
+    want[at(2)..at(3)].fill(row(0));
+    want[at(2)] = Span { top: 50, bottom: 0 }; // two points side by side are joined
+    want[at(5)..at(6)].fill(row(0));
+    assert_eq!(lane, want);
+    let mut h = trend_hold((i32::MIN, 0));
+    h.trend_push(Kind::Mean.index() as u8, ring_word(None), true);
+    assert_eq!(trend_lane(&h)[SPAN_COLS - 1], row(TREND_ROW_LOW));
+}
+
+/// A Bode point stays at its place from the moment it is drawn to the last point: the left edge is
+/// Start and the right edge Stop also while the sweep runs and after an early stop. A plot that
+/// moves with each point shows a wrong frequency at every column until its end.
+#[test]
+fn a_bode_point_keeps_its_column_from_the_first_point_to_the_last() {
+    use crate::bode::{PLOT_MDB, TREND_KIND, ring_word};
+    let mut h = trend_hold(PLOT_MDB);
+    h.trend_push(TREND_KIND, ring_word(None), true); // a sweep before: the ring starts elsewhere
+    let mut before = [EMPTY; SPAN_COLS];
+    for point in 0..50 {
+        for c in 0..6 {
+            let gain = crate::tone::Gain::Measured(-1000 * point);
+            h.trend_push(TREND_KIND, ring_word(Some(gain)), point == 0 && c == 0);
+        }
+        let lane = trend_lane(&h);
+        let (old, new) = (6 * point as usize, 6 * (point as usize + 1));
+        assert_eq!(lane[..old], before[..old], "point {point} moved the points before it");
+        assert!(lane[old..new].iter().all(|s| *s != EMPTY), "point {point} is not in its columns");
+        assert!(lane[new..].iter().all(|s| *s == EMPTY), "after point {point}");
+        before = lane;
+    }
+}
+
+/// A Bode point below the floor fills its columns from its bound down to the bottom row, joined to
+/// neither neighbour; a line down to the bound would read as a measured gain. A bound above or
+/// below the plot's range starts at its edge.
+#[test]
+fn a_bode_point_at_most_is_a_block_below_its_bound_and_no_line_reaches_it() {
+    use crate::bode::{PLOT_MDB, TREND_KIND, ring_word};
+    use crate::tone::Gain::{AtMost, Measured};
+    let points = [Measured(0), AtMost(-20_000), AtMost(-24_000), Measured(-20_000)];
+    let points = points.map(Some).into_iter();
+    let points =
+        points.chain([None, Some(Measured(0)), Some(AtMost(20_000)), Some(AtMost(-60_000))]);
+    let mut h = trend_hold(PLOT_MDB);
+    for (i, v) in points.enumerate() {
+        for c in 0..6 {
+            h.trend_push(TREND_KIND, ring_word(v), i == 0 && c == 0);
+        }
+    }
+    let lane = trend_lane(&h);
+    let (low, high) = (TREND_ROW_LOW as i8, TREND_ROW_HIGH as i8);
+    let block = |top| Span { top, bottom: low };
+    let want = [row(50), block(0), block(-10), row(0), EMPTY, row(50), block(high), block(low)];
+    assert!(lane[6 * want.len()..].iter().all(|&s| s == EMPTY));
+    for (k, (got, want)) in lane.chunks(6).zip(want).enumerate() {
+        assert_eq!(got, [want; 6], "point {k}");
+    }
+}
+
 /// The points come out oldest first at every fill and past every wrap of the ring; a restart and a
 /// change of the type drop the older ones wherever the ring stands.
 #[test]
@@ -811,6 +888,33 @@ fn mask_setup_change_leaves_mask() {
     h.set_mode(HoldMode::Mask);
     assert_eq!(h.mode(), HoldMode::Mask);
     assert_eq!(counts(&h), (0, 0));
+}
+
+/// A Bode sweep changes nothing of a Mask test: its records, with an equal Setup or another one,
+/// are not counted, do not stop and do not leave Mask; the band and the counts go on with the
+/// user's next record.
+#[test]
+fn mask_is_paused_on_the_records_of_a_sweep() {
+    let (good, bad) = (|| cols(&[(150, row(0))], EMPTY), || cols(&[(150, row(50))], EMPTY));
+    let mut h = mask_from(good(), LaneOwner::Ch2);
+    h.set_on_fail_stop(true);
+    for ms in 1..5 {
+        assert!(!test_frame(&mut h, good(), running(ms)));
+    }
+    assert!(test_frame(&mut h, bad(), running(5)) && h.take_stop());
+    let band = h.mask_band(0, 150);
+    assert!(band.is_some() && counts(&h) == (5, 1));
+    h.set_mask_paused(true);
+    for level in [7, 8] {
+        h.apply(&mut bad(), Feed { setup: setup_of(level), ..running(10) });
+        assert_eq!((h.mode(), counts(&h)), (HoldMode::Mask, (5, 1)), "level {level}");
+        assert!(!h.take_stop() && !h.take_mask_off(), "level {level}");
+        assert!(!h.mask_runs() && h.mask_ref_lane().is_none(), "the band is not drawn");
+    }
+    h.set_mask_paused(false);
+    assert_eq!(h.mask_band(0, 150), band);
+    assert!(!test_frame(&mut h, good(), running(20)), "tested against the same band");
+    assert_eq!(counts(&h), (6, 1));
 }
 
 /// Entering Mask from a fed Envelope takes the envelope union per column (widened); its setup key

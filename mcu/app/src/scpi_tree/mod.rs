@@ -159,10 +159,12 @@ pub enum TreeItem {
     ProbeUnit(ChannelId),
     /// `:MEASurement:CHn:<item>?`, `:MEASurement:MATH:<level or power item>?`
     Measure(Source, Kind),
-    /// `:DATa:WAVe:SCReen:CHn?`
+    /// `:DATa:WAVe:SCReen:HEAD?`, `:CHn?`
+    ScreenHead,
     Screen(ChannelId),
-    /// `:DECode:DATA?`
+    /// `:DECode:DATA?`, `:COUNt?`
     DecodeData,
+    DecodeCount,
     /// `:DMM:CONFigure:VOLTage`, `:CURRent`.
     DmmGroup(Group),
 }
@@ -201,7 +203,11 @@ impl Item<Instrument> for TreeItem {
         match self.own() {
             TreeItem::Branch(_) | TreeItem::Parent(_) => false,
             TreeItem::Own(own) => own.has(query),
-            TreeItem::Measure(..) | TreeItem::Screen(_) | TreeItem::DecodeData => query,
+            TreeItem::Measure(..)
+            | TreeItem::ScreenHead
+            | TreeItem::Screen(_)
+            | TreeItem::DecodeData
+            | TreeItem::DecodeCount => query,
             _ => true,
         }
     }
@@ -220,8 +226,10 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Branch(_)
             | TreeItem::Parent(_)
             | TreeItem::Measure(..)
+            | TreeItem::ScreenHead
             | TreeItem::Screen(_)
-            | TreeItem::DecodeData => Err(Error::UNDEFINED_HEADER),
+            | TreeItem::DecodeData
+            | TreeItem::DecodeCount => Err(Error::UNDEFINED_HEADER),
         }
     }
 
@@ -229,9 +237,11 @@ impl Item<Instrument> for TreeItem {
         let answered = match *self.own() {
             TreeItem::Branch(_) | TreeItem::Parent(_) => Err(Error::UNDEFINED_HEADER),
             TreeItem::Own(ref own) => return own.query(i, call, out),
-            // these two may suspend the message
+            // these four may suspend the message
+            TreeItem::ScreenHead => return head_query(i, call, out),
             TreeItem::Screen(c) => return screen_query(c, i, call, out),
             TreeItem::DecodeData => return decode_data_query(i, call, out),
+            TreeItem::DecodeCount => return decode_count_query(i, call, out),
             TreeItem::Menu(s, _, vocab) => i.menu_query(s, vocab, call, out),
             TreeItem::Gen(field) => gen_query(field, i, call, out),
             TreeItem::Modulation(ref value) | TreeItem::ModulationF2(ref value) => {

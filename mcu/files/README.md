@@ -73,16 +73,17 @@ digits (more are cut); the scaling works in fixed point with 14 digits relative 
 ## bode_csv
 
 Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the drive
-root: the header line `Frequency_Hz,Gain_dB`, then one line per point (Hz with 3 decimals, gain with
-3 decimals, CRLF ended).
+root: the header line `Frequency_Hz,Gain_dB,At_most`, then one line per point (Hz with 3 decimals,
+gain with 3 decimals, `<` or nothing, CRLF ended). `<` = the gain is at most Gain_dB
+(`tone::Gain::AtMost`: too little on CH2); a measured gain has an empty third field, a gap point
+(CH1 without the tone) an empty second and third. Every gain is written, also one outside the plot's
+range.
 
 Every point line is exactly `SHORT_ROW` bytes (right-padded with spaces before the CRLF, so a
 reader's number parse trims them): the file length is known before the first cluster
 (`Source::len`); the header line has no padding. The gains are read from the Trend ring
 (hold::Hold::trend_points, oldest first; point k is the word k x `Sweep::cols`, every point fills
-that many columns) at each cluster, 0 B of copy. A gap point (bode::GAP: no tone found) is a line
-with an empty gain field; every measured gain is written, also one outside the plot's range. A new
-Go during the export (the ring is rewritten), a released plot, or `crate::SAVE_DEADLINE_MS` ends the
+that many columns) at each cluster, 0 B of copy. A new Go during the export (the ring is rewritten), a released plot, or `crate::SAVE_DEADLINE_MS` ends the
 save early (file removed, note).
 
 ## csv_text
@@ -91,7 +92,10 @@ CSV export, Save -> File -> Wave csv: the source channel as one text file, one t
 header `Csv::header`, rows by `Csv::row`), written front to back by one `RowCursor`; two sources of
 the codes: the display window (<= WIN_MAX points in RAM, `WindowRows`; sized first with `len`) and
 the whole record (depth K32 / K64, record held: 32768 / 65536 rows, read once through the FIFO by
-`RecordExport`, which opens the file with an upper bound `max_len`). A Peak-detect record gives two
+`RecordExport`, which opens the file with an upper bound `max_len`). A picture with fewer samples
+than columns gives its raw samples, never the interpolated points, and `trig_align::SPARE` more on
+each side: every sample inside the picture is a row wherever the trigger alignment places the
+trace. Samples outside the record are left out. A Peak-detect record gives two
 rows per pair in both paths, the minimum and then the maximum, and 'Time interval' is half the
 pair's time: where in its pair's time a peak was is not recorded, both rows lie in it. Layout kept
 compatible with the original firmware (CRLF, nine 'label,value' header lines, blank line,

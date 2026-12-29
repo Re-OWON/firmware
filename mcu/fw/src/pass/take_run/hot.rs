@@ -67,6 +67,7 @@ pub(super) fn loop_start(
     );
     // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)
     acq.take_run.set_hold(scope_core::hold::HoldMode::of(u.hold()));
+    acq.take_run.hold().set_mask_paused(acq.app.bode().own_record());
     // Acquisition ETS (fpgamap hold_ets.rs): the bins live in the hold buffer (Hold is Normal then)
     acq.take_run.set_ets(u.ets());
     // Trend draws on span lane 2 (Measure > Auto > Trend); a switch resets lane 1's half of the

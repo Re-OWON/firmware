@@ -33,13 +33,14 @@ pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     note_expire(&mut w.ui.note, ms); // a timed note line goes after its 3 s / 5 s
 }
 
-/// No file work waits: nothing for `files_body`. Mask without a band to show counts as idle.
+/// No file work waits: nothing for `files_body`. Mask without a band to show counts as idle, a
+/// paused one as off.
 #[inline(always)] // part of the hot stub
 fn files_idle(w: &mut Work<'_>) -> bool {
     let Work { acq, usb, files, .. } = w;
     let band = files.ref_io.shown().band();
     let hold = acq.take_run.hold();
-    let band_quiet = if hold.mode() == scope_core::hold::HoldMode::Mask {
+    let band_quiet = if hold.mask_runs() {
         band.settled() || hold.mask_ref_lane().is_none()
     } else {
         band == ui::refs::Band::None

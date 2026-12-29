@@ -7,12 +7,14 @@
 //! bytes, so a mode change refills them (`reset`).
 //! Storage views and reset rules: `mcu/scope-core/src/acq/README.md`, section "hold".
 
+use crate::bode;
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
 
 #[path = "hold_ets.rs"]
 mod ets;
 use crate::spans::{EMPTY, Frame, SPAN_COLS, Span, Y_BOTTOM, Y_TOP};
+use crate::tone::Gain;
 pub use ets::{
     ACQ_ETS, ETS_AGE, ETS_HIST, ETS_MIN_RATIO, ETS_MIN_STEP, ETS_WIDE_RATIO, EtsPhase, EtsReport,
     EtsRun, EtsSrc, EtsState,
@@ -203,6 +205,8 @@ struct Tags {
     /// A Setup change left Mask; set until `take_mask_off` (the menu's Hold still says Mask until
     /// then)
     mask_off: bool,
+    /// The records are a Bode sweep's own (`set_mask_paused`)
+    mask_paused: bool,
     /// On fail = Stop (the menu's choice, `set_on_fail_stop`)
     stop_on_fail: bool,
     /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame
@@ -242,6 +246,7 @@ impl Tags {
             mask_tested: 0,
             mask_failed: 0,
             mask_off: false,
+            mask_paused: false,
             stop_on_fail: false,
             stop_wanted: false,
             lane1_fed: Some(LaneOwner::Ch2),
@@ -351,6 +356,17 @@ impl Hold {
         core::mem::take(&mut self.tags.mask_off)
     }
 
+    /// The records from now on are a Bode sweep's own (`bode::Sweep::own_record`, every take-run
+    /// start): Mask is paused. The band, its Setup and the counts stay for the user's next record.
+    pub fn set_mask_paused(&mut self, paused: bool) {
+        self.tags.mask_paused = paused;
+    }
+
+    /// Mask tests the records and its band is drawn (in Mask, not paused).
+    pub fn mask_runs(&self) -> bool {
+        self.tags.mode == HoldMode::Mask && !self.tags.mask_paused
+    }
+
     /// On fail = Stop (every take-run start / measure tick from the menu).
     pub fn set_on_fail_stop(&mut self, stop: bool) {
         self.tags.stop_on_fail = stop;
@@ -372,10 +388,10 @@ impl Hold {
         MaskCounts { tested: self.tags.mask_tested, failed: self.tags.mask_failed }
     }
 
-    /// The Mask band of lane `lane` at column `col` (None = not in Mask, no band yet, lane 1 owned
-    /// by Trend, or an empty band column: any drawn span there fails).
+    /// The Mask band of lane `lane` at column `col` (None = not in Mask or paused, no band yet,
+    /// lane 1 owned by Trend, or an empty band column: any drawn span there fails).
     pub fn mask_band(&self, lane: usize, col: usize) -> Option<Span> {
-        if self.tags.mode != HoldMode::Mask || self.tags.fresh {
+        if !self.mask_runs() || self.tags.fresh {
             return None;
         }
         let w = self.words(lane)?[col];
@@ -514,8 +530,11 @@ impl Hold {
     /// Draws the Trend trace into `lane` (lane 1 of the finished frame), all 300 columns from the
     /// raw ring every time (a range change rescales the whole trace). Column c shows its point as
     /// one row; from the second point on the span also reaches the previous column's row (a step is
-    /// one tall column, a ramp stays monotone). Columns without a point stay undrawn. No range =
-    /// nothing drawn.
+    /// one tall column, a ramp stays monotone). A Bode point "at most" fills its columns from the
+    /// bound down to the bottom row; those of a gap and those without a point stay undrawn; the
+    /// trace is joined to none of these. The newest point of a trend is at the right edge; a Bode
+    /// plot starts at the left edge, so its columns are the same frequencies during the sweep,
+    /// after the last point and after an early stop. No range = nothing drawn.
     pub fn draw_trend(&self, lane: &mut [Span; SPAN_COLS]) {
         lane.fill(EMPTY);
         let (lo, hi) = self.tags.trend_range;
@@ -524,8 +543,25 @@ impl Hold {
         }
         let mut prev: Option<i8> = None;
         let first = self.trend_first();
-        for (col, out) in lane.iter_mut().enumerate().skip(first) {
-            let row = trend_row(self.trend_value(col), lo, hi);
+        let bode_plot = self.tags.trend_kind == bode::TREND_KIND;
+        let left = if bode_plot { 0 } else { first };
+        for (out, col) in lane[left..].iter_mut().zip(first..SPAN_COLS) {
+            let mut value = self.trend_value(col);
+            if bode_plot {
+                value = match bode::ring_gain(value) {
+                    Some(Gain::Measured(mdb)) => mdb,
+                    Some(Gain::AtMost(mdb)) => {
+                        *out = Span { top: trend_row(mdb, lo, hi), bottom: TREND_ROW_LOW as i8 };
+                        prev = None;
+                        continue;
+                    }
+                    None => {
+                        prev = None;
+                        continue;
+                    }
+                };
+            }
+            let row = trend_row(value, lo, hi);
             let from = prev.unwrap_or(row);
             *out = Span { top: row.max(from), bottom: row.min(from) };
             prev = Some(row);
@@ -664,8 +700,11 @@ impl Hold {
     /// Ch2 / Math gives the band (widened like the first frame; lane 0 is tested and counted on
     /// it), lane 1 is tested from the frame after it. A Ch2 or Math band is kept while another
     /// owner draws lane 1 and is tested again when its owner returns; Ch2 <-> Math tests nothing
-    /// until the owner of the band is back.
+    /// until the owner of the band is back. Paused: the record is not the user's, nothing changes.
     fn mask_apply(&mut self, frame: &Frame, feed: Feed) {
+        if self.tags.mask_paused {
+            return;
+        }
         if self.tags.fresh {
             self.adopt(feed.setup);
             self.tags.stopped_seen = feed.stopped;

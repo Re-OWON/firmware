@@ -8,7 +8,7 @@
 //! mode, the DMM link request and the generator screen state.
 use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
-use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
+use crate::controls::{self, CentreWait, HeldRecord, Means, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
 use scope_core::channel::ChannelId;
 use scope_core::gen_settings::GenSettings;
@@ -98,10 +98,10 @@ pub enum Command<'a> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Start {
     /// Restart with the user Setup (console FFT / SHADOW DEPTH / SCAL SET / SCAL ABORT, recall):
-    /// the last measure results go, a running autoset ends.
+    /// the last measure results go, a running autoset and a running frequency sweep end.
     Restart,
     /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started;
-    /// a running autoset ends.
+    /// a running autoset and a running frequency sweep end.
     Acquire(Setup),
     /// An FPGA image is (re)loaded (boot, console RELOAD): the last measure results go, a running
     /// autoset ends, a fresh configuration (`fresh`) gets the generator off (`App::gen_off`), then
@@ -271,7 +271,7 @@ impl App {
     ) -> Setup {
         load_settings(&mut self.settings, st, sync);
         let mut user = st.setup;
-        controls::apply_menu(&mut user, &menu_choices(&self.settings, view), means);
+        controls::apply_menu(&mut user, &menu_choices(&self.settings, view), means, None);
         user
     }
 
@@ -408,14 +408,21 @@ impl App {
     }
     /// Restart the acquisition with the user's Setup; the engine's outcome.
     pub(crate) fn restart_user<P: Ports>(&mut self, ports: &mut P) -> P::Outcome {
-        self.restart(ports, *self.user)
+        let user = self.setup_to_start();
+        self.restart(ports, user)
     }
 
     /// The menu choices (settings + the view's depth and FFT view) into the user Setup; true = it
     /// changed. No restart here (boot, console SHADOW DEPTH): the caller's `Start::Restart` (or the
-    /// boot start) follows.
-    pub fn menu_apply<V: FftView + ?Sized>(&mut self, view: &V, means: Means) -> bool {
-        controls::apply_menu(&mut self.user, &menu_choices(&self.settings, view), means)
+    /// boot start) follows. `held` = the held record on the screen, which such a start replaces
+    /// (None) and a key leaves.
+    pub fn menu_apply<V: FftView + ?Sized>(
+        &mut self,
+        view: &V,
+        means: Means,
+        held: Option<&HeldRecord>,
+    ) -> bool {
+        controls::apply_menu(&mut self.user, &menu_choices(&self.settings, view), means, held)
     }
 }
 
@@ -451,6 +458,11 @@ impl App {
                 Ok(true)
             }
             Command::RunStopToggle => Ok(self.run_stop_shown(ports)),
+            Command::RunStop { stop: false } if self.bode.own_acquisition() => {
+                self.bode_end(ports); // RUN in a sweep: the user's Setup runs
+                self.started()?;
+                Ok(true)
+            }
             Command::RunStop { stop } => {
                 let toggle = self.acq_setup.map_or(!stop, |s| ports.held(&s) != stop);
                 let acted = toggle && self.run_stop_shown(ports);
@@ -526,11 +538,14 @@ impl App {
     pub fn start<P: Ports>(&mut self, seq: Start, ports: &mut P) -> P::Outcome {
         match seq {
             Start::Restart => {
-                self.autoset = None; // a console / recall restart ends a running autoset
+                // a console / recall restart ends a running autoset and a running frequency sweep
+                self.autoset = None;
+                self.bode_leave(ports);
                 self.restart_user(ports)
             }
             Start::Acquire(s) => {
                 self.autoset = None;
+                self.bode_leave(ports);
                 let outcome = self.restart(ports, s);
                 if self.acq_setup.is_some() {
                     *self.user = s;
@@ -545,8 +560,9 @@ impl App {
                     self.gen_off(ports);
                 }
                 // a running frequency sweep ends with the generator frequency back
-                self.bode_end(ports);
-                self.start_shown(ports, *self.user)
+                self.bode_leave(ports);
+                let user = self.setup_to_start();
+                self.start_shown(ports, user)
             }
             Start::SelfCalStep(s) => self.restart(ports, s),
             Start::SelfCalEnd => self.restart_user(ports),

@@ -5,7 +5,9 @@ use crate::controls::Means;
 use scope_core::acq::Depth;
 use scope_core::fft::Fft;
 use scope_core::gen::Gen;
+use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
+use scope_core::timebase::Tb;
 
 /// Why a generator write is refused (nothing is written).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,14 +54,17 @@ pub trait Ports: FftView {
     /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan)
     /// to the h_pos_ps returned; None = running, the caller restarts.
     fn pan(&mut self, shown: &Setup, user: &Setup) -> Option<i64>;
-    /// The split of the shown record (`RecordView::split`).
-    fn record_split(&self) -> i16;
+    /// Look at the held record of `shown` with the time base `tb`; false = the picture stays (the
+    /// record runs, or `tb` is outside its limits: `Window::view_fits`).
+    fn view(&mut self, shown: &Setup, tb: Tb) -> bool;
+    /// The shown record as its readers see it: its split, the time base of its picture.
+    fn record(&self) -> RecordView;
     /// Force a trigger on the started acquisition (fw: the register write of `fpgamap::start`, on
     /// the port's bus).
     fn force(&mut self);
     /// The running means of the trigger sources (AC trigger level reference).
     fn trig_means(&self) -> Means;
-    /// The shown record is held (stopped or a finished Single).
+    /// The shown record is held (stopped or a finished Single), or RUN/STOP waits to hold it.
     fn held(&mut self, shown: &Setup) -> bool;
     /// RUN/STOP on a started acquisition (running -> stopped, held -> running).
     fn run_stop(&mut self, shown: &Setup);

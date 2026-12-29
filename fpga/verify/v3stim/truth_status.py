@@ -1,6 +1,6 @@
 """The rows of truth.py for the row_* lists that read status, counters and events (none_rows)."""
 from signs import s16
-from truth_rows import ST_DONE_ANY, ST_TRIG_WAIT, fe_code, reads_of, reload_of, ring_elements, take_rows
+from truth_rows import ST_DONE_ANY, ST_TRIG_SEEN, fe_code, reads_of, reload_of, ring_elements, take_rows
 from truth_text import list_regs
 
 # EVENTS 0x0F, docs/developer/46-register-map.md, "status (0x0E), events (0x0F)"
@@ -37,8 +37,8 @@ def cut_wait_us(text):
 #   EVRECDONE poll 1 [0] record done = 1.
 #   EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the
 #             release = an empty FIFO).
-# row_trig_mean (base start, ramp sh 11, 80 ms > two mean periods of 2^22 clocks, the mean
-# bits of the trigger block):
+# row_trig_mean (base start, ramp sh 11, 80 ms > two blocks of 2^22 clocks, the mean
+# bits of the trigger block; in the 0.4 s after the front-end write each block has its own mean):
 #   TRIGMEAN  0x3D and 0x3E = 8.8 fixed point (docs/developer/46-register-map.md row 0x3D: codes x 256, mean
 #             over 2^22 clocks; the low byte is the fraction, Acquire::read_trig_means takes the
 #             integer part = the high byte, i16 >> 8). The mean window (2^22 clocks) holds 2^22 /
@@ -50,10 +50,10 @@ def cut_wait_us(text):
 #   TRIGWAIT  STATUS [2] = 1 (the read of Acquire::read_trig_state).
 # row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force,
 # 'P' pops it):
-#   CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1
-#             (docs/developer/33-trigger.md, "Contract", row trig_wait: the source CH1's enable until the 64th
+#   CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_seen [2] = 1
+#             (docs/developer/33-trigger.md, "Contract", row trig_seen: the source CH1's enable until the 64th
 #             auto tick after the last real event, and power-up counts as one: 2^26 clocks = 537
-#             ms; the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1
+#             ms; the read is ~2 ms after power-up); after it: done_any 1 and trig_seen still 1
 #             (forced events do not restart it, same row); the one pending take completes with
 #             samples (no BAD take; judge()).
 # row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
@@ -93,7 +93,7 @@ def none_rows(report, name, d):
         s = st[0]
         evs = "events polls " + " ".join("0x%02x" % e for e in ev)
         report.row("DONEANY", name, s & ST_DONE_ANY != 0, "STATUS 0x%04x after the take" % s)
-        report.row("TRIGWAIT", name, s & ST_TRIG_WAIT != 0, "STATUS 0x%04x after the take" % s)
+        report.row("TRIGWAIT", name, s & ST_TRIG_SEEN != 0, "STATUS 0x%04x after the take" % s)
         report.row("EVRECDONE", name, ev[0] & EV_RECORD_DONE != 0, evs)
         report.row("EVUNDER", name, ev[1] & EV_UNDERRUN == 0 and ev[2] & EV_UNDERRUN != 0, evs)
     elif name == "row_trig_mean":
@@ -107,10 +107,10 @@ def none_rows(report, name, d):
         report.row("TRIGMEAN", name, ok, "trig_mean ch1, ch2 %s = integer %s (want %s, integer %d each)"
             % (["0x%04x" % v for v in rd], [s16(v) >> 8 for v in rd],
                ["0x%04x" % (x & 0xFFFF) if x is not None else None for x in want], MEAN_RAMP))
-        report.row("TRIGWAIT", name, len(st) == 1 and st[0] & ST_TRIG_WAIT != 0, "STATUS %s" % ["0x%04x" % s for s in st])
+        report.row("TRIGWAIT", name, len(st) == 1 and st[0] & ST_TRIG_SEEN != 0, "STATUS %s" % ["0x%04x" % s for s in st])
     elif name == "row_cmd_force":
-        ok = len(st) == 2 and st[0] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_TRIG_WAIT \
-            and st[1] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_DONE_ANY | ST_TRIG_WAIT \
+        ok = len(st) == 2 and st[0] & (ST_DONE_ANY | ST_TRIG_SEEN) == ST_TRIG_SEEN \
+            and st[1] & (ST_DONE_ANY | ST_TRIG_SEEN) == ST_DONE_ANY | ST_TRIG_SEEN \
             and len(d["takes"]) == 1 and d["takes"][0] is not None and all(d["takes"][0]["lanes"])
         report.row("CMDFORCE", name, ok, "STATUS before / after the force %s, takes %d" %
             (["0x%04x" % s for s in st], len(d["takes"])))

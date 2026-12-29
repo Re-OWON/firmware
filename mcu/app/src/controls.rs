@@ -6,20 +6,23 @@
 //! crate, section "Key use"; the code of it is `focus`, `arrow_of`, `chord` and `h_step_mult`.
 use crate::command::FftView;
 use crate::timers::reached;
+use scope_core::acq::Acq;
 use scope_core::channel::ChannelId;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
 use scope_core::focus::*;
 use scope_core::measure::Update;
 use scope_core::num::{cold::div_round, div_round_i128};
-use scope_core::setup::Setup;
+use scope_core::record_view::RecordView;
+use scope_core::setup::{Setup, view_allowed};
+use scope_core::timebase::Tb;
 use scope_core::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};
 
 mod cold;
 pub use cold::{
-    apply_menu, arrow, choices_under, clamp_ranges, fft_arrow, fft_math_guard, menu_choices,
-    put_h_pos, source_extremes,
+    HeldRecord, apply_menu, arrow, choices_under, clamp_h_pos, clamp_level, clamp_ranges,
+    fft_arrow, fft_math_guard, menu_choices, put_h_pos, source_extremes,
 };
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
@@ -58,7 +61,7 @@ pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     let sum = min + max;
     let mid = (sum + sum.signum()) / 2; // half away from zero
     s.trig_level_px = mid - level_ref(s, means);
-    clamp_ranges(s, means);
+    clamp_level(s, means);
     s.trig_level_px != was
 }
 

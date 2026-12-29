@@ -874,8 +874,8 @@ pub static BODE: MenuDef = MenuDef {
 };
 
 /// The Start / Stop options (scope_core::bode::START_HZ / STOP_HZ): no gap.
-const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
-const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
+pub(crate) const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
+pub(crate) const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
 const _: () = assert!(
     BODE_START_TEXT.len() == scope_core::bode::START_HZ.len()
         && BODE_STOP_TEXT.len() == scope_core::bode::STOP_HZ.len()

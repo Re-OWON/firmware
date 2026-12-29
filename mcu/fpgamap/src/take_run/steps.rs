@@ -183,7 +183,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             &run.setup,
             self.rec,
             &mut run.run_means,
-            &mut self.res.held_run_means,
+            &mut self.res.held_record,
         );
         StepEnd::Finished
     }
@@ -271,7 +271,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             None
         };
         let shown = crate::spans::DisplayRead { win: &run.win, acq: &acq, part };
-        let mut align = scope_core::trig_align::Align { edge, lane: src, skip: run.align_skip };
+        let held = held_trace(self.res, &run.win, &acq, s.h_pos_ps, &self.rec);
+        let mut align =
+            scope_core::trig_align::Align { edge, lane: src, skip: run.align_skip, held };
         let popped = match math {
             // CH1, CH2 and the Math trace on lane 2 from one paired read, popped by bursts
             Some(m) => {
@@ -320,6 +322,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             }
         };
         run.align_skip = align.skip;
+        if let (Some(trace), Some(record)) = (align.held, self.res.held_record.as_mut()) {
+            record.crossing = trace.crossing;
+        }
         match popped {
             Ok(()) => StepEnd::Finished,
             Err(_) => StepEnd::Failed(Fail::DisplayPop),
@@ -554,6 +559,35 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         }
         StepEnd::Finished
     }
+}
+
+/// The place of the trace in an INTERP picture of a held record (`trig_align::HeldTrace`), from the
+/// earlier pictures of it; None for a running acquisition and for every other window.
+#[inline(always)]
+fn held_trace(
+    res: &Results,
+    win: &scope_core::window::Window,
+    acq: &Acq,
+    h_pos_ps: i64,
+    rec: &RecordView,
+) -> Option<scope_core::trig_align::HeldTrace> {
+    if !matches!(win.mode, scope_core::window::Mode::Interp(_)) {
+        return None;
+    }
+    let record = res.held_record.filter(|h| h.gen == rec.record_gen())?;
+    Some(trace_at(record.crossing, acq, h_pos_ps, rec))
+}
+
+/// The place of the trace of a held record with the crossing `crossing` at `h_pos_ps`.
+#[inline(always)]
+pub(super) fn trace_at(
+    crossing: Option<scope_core::trig_align::Crossing>,
+    acq: &Acq,
+    h_pos_ps: i64,
+    rec: &RecordView,
+) -> scope_core::trig_align::HeldTrace {
+    let end = Window::pan_end(acq, rec.picture_tb(acq.tb), h_pos_ps);
+    scope_core::trig_align::HeldTrace { crossing, end }
 }
 
 /// What ETS needs of the record of `run`. Not Single, not segmented, not 64K, no XY (a Math read is

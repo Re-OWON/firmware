@@ -1,6 +1,7 @@
 [package]
 name = "ui"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "HDS307S UI: screens, menus, drawn into the 320x240 4 bpp overlay frame in FPGA upload order (embedded-graphics target); no_std"

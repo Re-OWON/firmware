@@ -215,6 +215,12 @@ impl TakeRunTuning {
 }
 
 impl AcqState {
+    /// RUN/STOP waits for the record it holds: a host read-out waits until the stop is written, at
+    /// most `fpgamap::acquire::STOP_WAIT_MS`.
+    #[inline]
+    pub(in crate::pass) fn stop_waits(&self) -> bool {
+        self.app.acq_setup().is_some() && self.acquire.engine.is_stopping()
+    }
     #[cfg(feature = "debug-cmds")]
     #[inline]
     pub(in crate::pass) fn take_run_tuning(&self) -> TakeRunTuning {
@@ -452,9 +458,11 @@ impl DiagState {
 }
 
 // AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
-// (App::settings) and at most 484 B more. A new member raises the constant by its size and padding.
+// (App::settings) and at most 490 B more; 8 B of them are the start of the wait of RUN/STOP for a
+// deep record (`fpgamap::acquire::RunState::Stopping`). A new member raises the constant by its
+// size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 485);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 491);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]

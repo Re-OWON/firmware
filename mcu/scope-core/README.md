@@ -67,13 +67,33 @@ generator's own level; a point above the generator shape's limit (`gen::Shape::m
 the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this
 module is the plan.
 
+The sweep runs its own acquisition (`setup`): the user's Setup with both channels on, 4K, Sample,
+trigger Auto, no segments, no XY, Low-pass off, horizontal position 0 and a time base that fits the
+tone (`time_base`). A time base stays while the record holds 8 to 80 whole periods; else the
+shortest one with at least 8 is taken, never a roll (at the lowest frequencies the record then has
+fewer periods) and none past the first with the highest sample rate. The acquisition starts again
+only for another time base (`Sweep::restart_at`). The user's Setup and the stored settings do not
+change; at every end of the sweep the app starts the user's Setup again. A change the user makes to
+the acquisition during the sweep ends it and takes effect.
+
+Hold = Mask is paused on the sweep's records (`Sweep::own_record`, also one that a STOP holds;
+hold::Hold::set_mask_paused): nothing is tested, counted or stopped, and the band is not drawn. The
+band and the counts stay, and the first record of the user's Setup after the sweep is tested again.
+
 A point counts after SETTLE fresh measure updates whose two bins are at the point's tone
 (`tone::Bin::step` = the point's phase step at the record's rate: a record of the previous tone,
 or one binned with the previous tone, does not count); after GIVE_UP fresh updates without that
-it is a gap (too few periods in the record, above 0.4 x the sample rate, a channel off or flat),
-drawn at the bottom edge of the plot. The ring holds the gains as measured; the plot
-(hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge, BODE.CSV (files::bode_csv)
-writes them all.
+it is a gap (CH1 shows no signal, or too little to count as a tone). With a tone on CH1 and too
+little on CH2 the point counts after SETTLE updates too, as the largest gain it can have
+(`tone::Gain::AtMost`). The ring holds the gains as measured, each with the mark "at most" in one
+word (`ring_word`, `ring_gain`). The plot (hold::Hold::draw_trend) shows those outside PLOT_MDB at
+its edge; the columns of a point "at most" are filled from its gain down to the bottom row, those
+of a gap are empty, and the line is joined to neither. It starts at the left edge and a point keeps
+its columns, so the edges are Start and Stop during the sweep and after an early stop. BODE.CSV (files::bode_csv) writes every
+gain, with a mark for "at most" and an empty field for a gap.
+
+The label beside the plot (`Sweep::label`): the points done while the sweep runs; after its end or a
+Stop the Start and Stop of the sweep, as long as the plot owns the Trend lane.
 
 ### interp
 
@@ -122,6 +142,9 @@ first `len` samples count, `len` = the longest prefix holding a whole number of 
 r) / r): the negative-frequency image cancels to within one sample's share, no window is needed;
 `Acc::finish` removes the DC share. A sine of amplitude A on the bin gives |X| = A len 32768
 / 2.
+
+Below 1/4 code amplitude (MIN_MAG2) a bin is no tone: Phase, Delay and the Gain readout have no
+value then. `gain` gives a bound when only CH2 is below: the gain that a CH2 of 1/4 code would have.
 
 Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample:
 well below Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min /
@@ -177,6 +200,31 @@ The take loop (on from boot) ends a run and starts the next one in the same pass
 record, so a TakeLoop claim is held at every console dispatch, in RUN and STOP. A Console claim
 therefore preempts the loop run as the SCPI screen read-out does (`claim_preempting`); a console
 SHADOW single run (`TakeRun`) ends by itself and refuses.
+
+### setup: display_window
+
+A stopped record can be looked at with a faster time base than it was taken with
+(`RecordView::view`, limits in `view_allowed`) and moved by the horizontal position. Only
+`display_window` follows; the record keeps its rate, depth and trigger sample (`Setup::record_acq`).
+
+| Reader of a held record | Data | Time per sample or division |
+|---|---|---|
+| Trace, H box, cursors | the window | time base of the picture (`RecordView::picture_tb`) |
+| Saved reference (`files::refs`) | the drawn trace | time base of the picture (`TakeRunner::shown_tb`) |
+| CSV of a K32 or K64 record (`RecordExport`) | the whole record | one sample |
+| CSV of any other record (`window_rows`) | the window | the samples of one row |
+| `:DATa:WAVe:SCReen` HEAD and CHn | the window | HEAD: time base and offset of the picture |
+| Decode row, list and DECODE.CSV | the window | rate of the record, times from its trigger |
+| Measurements, `:MEASure`, HEAD frequency | the whole record | rate of the record |
+| FFT | the record, from its take plan | rate of the record |
+| `:HORizontal:OFFSet` | position of the picture | divisions of the picture |
+| `:HORizontal:SCALe?` | the user's setting | that of the picture inside the limits |
+
+Outside the limits the picture stays and the note says that the setting applies at Run:
+`:HORizontal:SCALe?` then gives the time base Run starts with, HEAD and `:HORizontal:OFFSet` stay
+with the picture. A new view is a new record generation, so every reader takes its data again.
+The measurements are of the record: they stay on the screen through a new view or a pan, and the
+statistics and the Trend count the record once (`RecordView::record_gen`, `LatestMeas::seq`).
 
 ### refwave
 

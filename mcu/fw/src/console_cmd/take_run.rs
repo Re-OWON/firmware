@@ -157,7 +157,7 @@ fn take_run_depth_reply(
             16384 => Some(Depth::S16K),
             _ => None, // 0: the menu's depth
         });
-        if acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means())
+        if acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means(), None)
             && acq.app.acq_setup().is_some()
         {
             // before the restart

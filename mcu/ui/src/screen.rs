@@ -157,6 +157,9 @@ pub struct Screen<'a> {
     pub shown: &'a Setup,
     /// The split of the shown record (`RecordView::split`), of the setup's h_pos while none runs.
     pub split: i16,
+    /// The time base of the picture (`RecordView::picture_tb`; `shown.tb` but for a held record
+    /// looked at closer).
+    pub tb: Tb,
     /// An acquisition setup is running (run marker, held state).
     pub running: bool,
     /// The key focus is on the cursors (the active cursor line is drawn solid).
@@ -179,9 +182,9 @@ pub struct Screen<'a> {
     pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a scope_core::measure::Stats,
-    /// The Bode plot owns the Trend lane (`App::bode_plot`): the measure Trend's "Mx:" / "Mn:"
-    /// labels stay off.
-    pub bode_plot: bool,
+    /// The label of the Bode plot while it owns the Trend lane (`App::bode_label`), in the place of
+    /// the measure Trend's "Mx:" / "Mn:" labels.
+    pub bode_label: Option<scope_core::bode::Label>,
     pub power: main_screen::PowerInput,
     pub triggered: bool,
     pub trig_means: [i32; 2],
@@ -331,7 +334,7 @@ fn scope_live<'a>(
     work: impl BandWork,
 ) -> main_screen::MainView<'a> {
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
-    let mut inp = live_input(v.menu, v.user, (v.shown, v.split), run, v.power, v.trig_means);
+    let mut inp = live_input(v.menu, v.user, (v.shown, v.split, v.tb), run, v.power, v.trig_means);
     // ETS chosen: the take-run's state (Off = not yet started: filling)
     if inp.ets != scope_core::hold::EtsState::Off && v.ets != scope_core::hold::EtsState::Off {
         inp.ets = v.ets;
@@ -389,7 +392,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 frame,
                 cursors,
                 cursor_kind,
-                (&cursor_scale(user, shown), work),
+                (&cursor_scale(user, shown, v.tb), work),
                 cursor::Active::from_menu(user),
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
@@ -413,14 +416,16 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 3 => measure_view::draw_all(frame, &view, meas_bottom(menu), work),
                 _ => measure_view::draw(frame, &view, meas_bottom(menu), work),
             }
-            if trend_labels_shown(user, v.bode_plot) {
-                measure_view::draw_trend_labels(
+            match TrendLabels::of(user, v.bode_label) {
+                TrendLabels::Off => {}
+                TrendLabels::Bode(label) => measure_view::draw_bode_label(frame, label, work),
+                TrendLabels::Measure => measure_view::draw_trend_labels(
                     frame,
                     user.measures(),
                     v.meas_stats,
                     user.level_unit(),
                     work,
-                );
+                ),
             }
             if let Some(counts) = v.mask {
                 readouts::draw_mask(frame, counts.failed, counts.tested, work);
@@ -460,9 +465,24 @@ fn draw_panels(frame: &mut Frame, v: &Screen<'_>) {
     }
 }
 
-/// The measure Trend's labels are drawn: Trend is on and the Bode plot does not own the lane.
-pub(crate) fn trend_labels_shown(user: &menu::UserSettings, bode_plot: bool) -> bool {
-    user.trend() && !bode_plot
+/// What the rows of the Trend labels show (`measure_view::TREND_ROWS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TrendLabels {
+    Off,
+    /// The statistics' maximum and minimum of the measure Trend.
+    Measure,
+    /// The Bode plot owns the lane.
+    Bode(scope_core::bode::Label),
+}
+
+impl TrendLabels {
+    fn of(user: &menu::UserSettings, bode: Option<scope_core::bode::Label>) -> TrendLabels {
+        match bode {
+            _ if !user.trend() => TrendLabels::Off,
+            Some(label) => TrendLabels::Bode(label),
+            None => TrendLabels::Measure,
+        }
+    }
 }
 
 /// The frequency counter is on (menu Counter item: 0 = Off, 1 = On).
@@ -637,12 +657,12 @@ impl RunMarks {
     }
 }
 
-/// Main-screen chrome from the shown setup (running, else the user's), its record's split and the
-/// menu.
+/// Main-screen chrome from the shown setup (running, else the user's), its record's split, the time
+/// base of the picture and the menu.
 pub fn live_input(
     menu: &menu::Menu,
     user: &menu::UserSettings,
-    (s, split): (&Setup, i16),
+    (s, split, tb): (&Setup, i16, Tb),
     run: RunMarks,
     power: main_screen::PowerInput,
     trig_means: [i32; 2],
@@ -650,7 +670,7 @@ pub fn live_input(
     use main_screen::LiveChannel;
     let acq = s.record_acq(split);
     let roll = acq.roll(s.sweep, s.xy);
-    let win = scope_core::window::Window::at(&acq, s.h_pos_ps);
+    let win = scope_core::window::Window::viewed(&acq, tb, s.h_pos_ps);
     let channel = |c: ChannelId| {
         let front = &s.ch[c.index()];
         LiveChannel {
@@ -678,7 +698,7 @@ pub fn live_input(
             roll,
         }),
         roll,
-        tb_label: s.tb.label(),
+        tb_label: tb.label(),
         ch: ChannelId::each(channel),
         rate_milli_sps: acq.derive().rate_milli_sps(),
         trig_source: s.trig_channel(),
@@ -688,7 +708,7 @@ pub fn live_input(
         trig_mean_px: trig_means[s.trig_channel().index()],
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,
-        tb_ps: tb_ps(s),
+        tb_ps: tb_ps(tb),
         record: main_screen::RecordWindow {
             samples: s.depth.samples(),
             first: win.first(),
@@ -698,9 +718,9 @@ pub fn live_input(
     }
 }
 
-/// Picoseconds per division of the shown setup's timebase.
-fn tb_ps(s: &Setup) -> u64 {
-    s.tb.ns() * 1000
+/// Picoseconds per division of the time base `tb`.
+fn tb_ps(tb: Tb) -> u64 {
+    tb.ns() * 1000
 }
 
 /// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the probe factor of
@@ -715,9 +735,10 @@ pub fn fft_items(cfg: Option<scope_core::fft::Fft>) -> scope_core::fft::MenuOpti
     cfg.unwrap_or_default().menu_options()
 }
 
-/// Cursor readout scale from the shown setup (running, else the user's).
-pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
-    let tb_ps = tb_ps(s);
+/// Cursor readout scale from the shown setup (running, else the user's) and the time base of the
+/// picture.
+pub fn cursor_scale(user: &menu::UserSettings, s: &Setup, tb: Tb) -> cursor::Scale {
+    let tb_ps = tb_ps(tb);
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
     cursor::Scale {
         tb_ps,

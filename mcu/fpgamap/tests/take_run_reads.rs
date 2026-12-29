@@ -13,7 +13,8 @@ use scope_core::spans::EMPTY;
 use scope_core::take::{DecodeTake, FftSize, FftSource, FftTake, Lane};
 use scope_core::timebase::Tb;
 
-const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0 };
+const REC: RecordView =
+    RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
 
 /// What a run reads besides the display and the measure.
 #[derive(Default)]

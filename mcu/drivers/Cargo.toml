@@ -1,6 +1,7 @@
 [package]
 name = "drivers"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive. No main, no state."

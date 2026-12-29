@@ -132,6 +132,10 @@ class Row:
         self.stream = self.kind in "TP" or (self.kind == "W" and not self.settings)
 
 
+# the rows that move the signal at the input of the trigger
+INPUT_ROWS = {"fe_ch1", "fe_ch2", "offset_ch1", "offset_ch2", "gain_a", "gain_b", "adc_ofs_a", "adc_ofs_b"}
+
+
 # ---- register model ------------------------------------------------------------------------------
 class Model:
     """what the facade must show at its ports after each bus access: the register interface rules,
@@ -202,6 +206,12 @@ class Model:
         (docs/developer/41-facade.md, "Contract", trigger restart)"""
         row = self.at.get(addr)
         return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
+
+    def input_moves(self, addr, data):
+        """this write gives front_end_changed one pulse: another value in a row that moves the input
+        (docs/developer/41-facade.md, "Contract", front-end change). Asked before `write`"""
+        row = self.at.get(addr)
+        return row is not None and row.name in INPUT_ROWS and self.value[row.name] != data & (1 << row.width) - 1
 
     def read(self, addr):
         """one bus read; returns (word, the Q row whose FIFO pops or None)"""
@@ -304,6 +314,8 @@ class Bench:
                                            now >> self.stream_data_at & (1 << data_bits) - 1))
             if self.ctx.get(self.dut.trigger_restart):
                 seen["restart_at"].append(seen["t"])
+            if self.ctx.get(self.dut.front_end_changed):
+                seen["moved_at"].append(seen["t"])
             settings = self.ctx.get(self.settings)
             if settings != seen["settings"][-1]:
                 seen["settings"].append(settings)
@@ -315,7 +327,7 @@ class Bench:
 
     def record(self):
         return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)], "t": 0,
-                "start_at": [], "settings_at": [], "restart_at": []}
+                "start_at": [], "settings_at": [], "restart_at": [], "moved_at": []}
 
     async def bus_write(self, addr, data):
         x, ctx, seen = self.dut.exmc, self.ctx, self.record()
@@ -359,6 +371,7 @@ class Bench:
     async def write(self, addr, data, what=None):
         """a bus write beside the model, then all outputs compared"""
         what = what or "%s write %s" % (self.tag, self.model.name_at(addr))
+        moves = self.model.input_moves(addr, data)
         seen = await self.bus_write(addr, data)
         commands, stream = self.model.write(addr, data)
         chk(sorted(seen["commands"]), sorted(commands), what, "command clocks")
@@ -369,6 +382,10 @@ class Bench:
         chk(len(seen["restart_at"]), int(self.model.restarts(addr)), what, "trigger_restart pulses")
         if self.model.restarts(addr) and seen["settings_at"]:
             chk(seen["restart_at"], sorted(set(seen["settings_at"])), what, "trigger_restart clock")
+        # front_end_changed: one pulse in the clock after the new value, none for an equal value or
+        # another row. One check per write
+        chk(seen["moved_at"], [seen["settings_at"][0] + 1] if moves and seen["settings_at"] else [1] * moves, what,
+            "front_end_changed clock")
         # the pending values, the run / stop value and record_start reach the blocks in one clock
         if "record_start" in commands:
             chk(sorted(set(seen["settings_at"]) - set(seen["start_at"])), [], what, "settings change outside the record_start clock")
@@ -547,6 +564,9 @@ class Bench:
                     await self.write(V.ADDR[w.name], data, "%s write %s" % (self.tag, r.name))
                 if r.apply == "row":
                     await self.write(V.ADDR["cmd_arm"], 1, "%s write %s" % (self.tag, r.name))
+            # the same value again, as at every start of a record
+            if r.name in INPUT_ROWS:
+                await self.write(V.ADDR[r.name], self.model.value[r.name], "%s write %s again" % (self.tag, r.name))
 
     async def random_walk(self):
         """random writes with random reads between; wide value words and record starts more often
