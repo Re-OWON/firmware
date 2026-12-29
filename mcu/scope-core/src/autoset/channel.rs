@@ -2,7 +2,8 @@
 
 use super::look::{FLAT_FIT_RANGES, Look, MAX_LOOKS};
 use super::{
-    Autoset, ChMeas, Levels, Refit, SMALL_LOOK_RANGE, centre_pos, code_uv, fit_range, fits,
+    Autoset, ChMeas, Levels, Refit, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, centre_pos, code_uv,
+    fit_range, fits,
 };
 use crate::channel::ChannelId;
 use crate::fe::{Channel, RANGE_MAX, RANGE_MIN, vdiv_uv};
@@ -106,14 +107,15 @@ impl Autoset {
             }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
             // the range before the look, and measured there at the timebase of the period. After
-            // a closer look, which a flat one at a larger range led to, that is a few ranges up.
+            // a closer look, which a flat one at a larger range led to, that is a few ranges up. So
+            // it is without a period at the end of the search, as no pass at a slower one comes.
             if let Some(from) = self.look[c].from.take() {
-                if self.look[c].taken == 1 || cm.period_ps.is_none() {
-                    n.range = from;
-                    let refit = if cm.period_ps.is_some() { Refit::Look } else { Refit::Settled };
-                    return (n, refit);
+                let back = Channel { range: from, ..n };
+                match cm.period_ps {
+                    Some(_) if self.look[c].taken == 1 => return (back, Refit::Look),
+                    None if s.tb < TB_NO_EDGE_MAX => return (back, Refit::Settled),
+                    _ => self.look[c].end_looks(),
                 }
-                self.look[c].end_looks();
             }
             n.range = (range + 2).min(RANGE_MAX);
             return (n, Refit::Range);

@@ -263,3 +263,21 @@ fn two_slow_signals_from_unlike_ranges_are_shown_whole_and_tall() {
         }
     }
 }
+
+/// A sine of 0.7 Hz alone, flat in the records at 1 V/div. Only the closer look at the end of the
+/// search can show that it is no flat input, and clips. Else AUTO ends at 1 V/div at some phases,
+/// where 400 mVpp are a line of 10 codes.
+#[test]
+fn a_slow_signal_alone_that_clips_the_last_look_is_fitted() {
+    for vpp_uv in [400e3, 1e6] {
+        for tb in [Tb::Ms1, Tb::Us5, Tb::Ns200] {
+            for step in 0..20 {
+                let phase = f64::from(step) / 20.0;
+                let slow = Input { phase, noise_codes: 2, ..Input::sine(0.7, vpp_uv) };
+                let (n, ..) = auto_with(&user_at(1_000_000, tb, [true, false]), [slow; 2]);
+                let vdiv = f64::from(vdiv_uv(n.ch[0].range));
+                assert!(vpp_uv >= 2.0 * vdiv, "{vpp_uv} uV, {tb:?}, phase {phase}: {n:?}");
+            }
+        }
+    }
+}
