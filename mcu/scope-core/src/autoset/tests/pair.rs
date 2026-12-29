@@ -170,6 +170,22 @@ fn a_sine_that_clips_the_closest_look_is_fitted_beside_a_fast_pulse() {
     }
 }
 
+/// The same with a signal that is flat at 500 mV/div with its period in the record, as 0 to 100 mV
+/// is: it swings between that range and the closest look, and ends as a flat line at 10 V/div.
+#[test]
+fn a_square_that_clips_the_closest_look_and_is_flat_after_it_is_fitted() {
+    for hz in [1e3, 100e3] {
+        let input = Input { logic: true, noise_codes: 2, noise_at_min: 19, ..Input::sine(hz, 100e3) };
+        for (c, other_uv) in [(0, 50_000), (1, 50_000), (0, 1_000_000), (1, 1_000_000)] {
+            let mut user = user_at(other_uv, TB_DEFAULT, [true; 2]);
+            user.ch[c].range = RANGE_MAX;
+            let (n, passes, _) = auto_with(&user, [input; 2]);
+            let at = std::format!("{hz} Hz, 10 V/div on {c}, {other_uv}: {passes} passes {n:?}");
+            assert!(n.ch.iter().all(|ch| vdiv_uv(ch.range) <= 50_000) && passes < 9, "{at}");
+        }
+    }
+}
+
 /// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
 /// that does not clip, the whole of it does. At 50 mV/div the short records clip too.
 #[test]

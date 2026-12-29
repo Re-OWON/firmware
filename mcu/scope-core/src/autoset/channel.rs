@@ -206,7 +206,7 @@ impl Autoset {
             _ if noise && look < range && self.look[c].taken < MAX_LOOKS && self.passes_left() => {
                 let taken = (self.look[c].taken + 1).min(MAX_LOOKS);
                 self.look[c] = Look { taken, from: Look::back_to(from.unwrap_or(range)) };
-                if beside_signal && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
+                if beside_signal && taken == 1 && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
                     (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
                     self.fitted[c] = false;
                     return (n, Refit::Look);
