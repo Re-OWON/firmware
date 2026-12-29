@@ -197,7 +197,8 @@ flow or against old revisions of the repository) is not listed.
 LCD) and builds with Verilator and the C harness of the build tools (bus timing, ADC stimulus, LCD capture) one shared
 library per key, `libcosim_s7top_<key>.so`; the key covers the sources, the tool versions and the flags.
 `cosim_new.py` loads it into Python (`RawFpga`: register writes / reads with bus timing, an ADC ramp or the loopback of
-the generator's DAC, LCD capture). No firmware runs on the model: the replay below drives it with register lists.
+the generator's DAC, LCD capture). The replay below drives it with register lists; the firmware compiled for the PC runs on
+it in the tests with the feature `cosim` (`mcu/fpga-cosim`).
 `cosim/README.md` describes the model forms and the variables of the build, `cosim/EXPECT.md` names the check that covers
 each function of the instrument.
 
