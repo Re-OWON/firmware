@@ -7,7 +7,7 @@
 //! shows `MIN_PERIODS` periods of it (none: slower, `end_tb` at the end). Last: a channel
 //! hidden there, or too slow to count (`Levels`); two signals `apart`; `Levels::trig_level_px`.
 
-use crate::acq::{Slope, Sweep, TrigQual};
+use crate::acq::{Slope, Sweep, TrigQual, edge_hyst};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
@@ -272,8 +272,17 @@ impl Autoset {
         // from the new GND marker
         let src = src.index();
         n.trig_level_px = m[src].filter(|_| s.ch[src].on).map_or(0, |cm| {
-            let new_vdiv = u64::from(vdiv_uv(n.ch[src].range));
-            mean_px(cm.level.mean_milli_code, old_vdiv(src), new_vdiv) as i32
+            let range = n.ch[src].range;
+            let new_vdiv = u64::from(vdiv_uv(range));
+            let mean = mean_px(cm.level.mean_milli_code, old_vdiv(src), new_vdiv) as i32;
+            // `done` places it where the passes kept the levels of the signal; of a low one, or one
+            // hidden in each record, only this record has them
+            let kept = self.levels[src].is_some_and(|l| l.signal);
+            if kept || cm.period_ps.is_none() || cm.level.clipped_at(self.clip_limit()) {
+                return mean;
+            }
+            let hyst = edge_hyst(range, s.bw_limit[src]);
+            Levels::of_signal(&cm, s.ch[src].range, s.ch[src].pos).trig_level_px(mean, range, hyst)
         });
         n.slope = Slope::Rising;
         n.sweep = Sweep::Auto;

@@ -5,16 +5,26 @@ use super::{PackedOptions, Sweep, one_two_five};
 use crate::channel::ChannelId;
 use crate::fe::RANGE_MIN;
 
-/// Edge trigger hysteresis in ADC codes (`edge_hyst`).
+/// Edge trigger hysteresis in ADC codes at 20 mV/div, and the largest one with the bandwidth limit
+/// on (`edge_hyst`).
 pub const TRIG_HYST: i16 = 12;
-/// The same at 10 mV/div without the bandwidth limit, where the noise is largest: a slow edge stays
-/// near the level for many samples, and with less hysteresis the noise alone passes both
-/// thresholds there, so the trigger fires on the edge of the other direction.
-const TRIG_HYST_NOISY: i16 = 24;
 
-/// Edge trigger hysteresis of a channel at `range` with its bandwidth limit on or off (`bw_limit`).
+/// Edge trigger hysteresis of a channel at `range` with its bandwidth limit on or off (`bw_limit`):
+/// by the noise of the range. The trigger compares every sample (8 ns), so a slow edge stays near
+/// the level for many of them, and with less hysteresis the noise alone passes both thresholds
+/// there: the trigger fires on the edge of the other direction. From 50 mV/div on that takes an
+/// edge slower than that of a sine of 10 Hz. With more hysteresis a low signal does not trigger.
 pub const fn edge_hyst(range: u8, bw_limit: bool) -> i16 {
-    if range == RANGE_MIN && !bw_limit { TRIG_HYST_NOISY } else { TRIG_HYST }
+    const MV_20: u8 = RANGE_MIN + 1;
+    const MV_50: u8 = RANGE_MIN + 2;
+    const MV_100: u8 = RANGE_MIN + 3;
+    match range {
+        RANGE_MIN if !bw_limit => 24,
+        0..=MV_20 => TRIG_HYST,
+        MV_50 => 8,
+        MV_100 => 6,
+        _ => 5,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

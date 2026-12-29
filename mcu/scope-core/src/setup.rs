@@ -467,8 +467,8 @@ mod tests {
     }
 
     /// A noisy slow edge must not trigger in the wrong direction: at 10 mV/div without the
-    /// bandwidth limit the re-arm threshold is 24 codes from the level, else 12; each lane by its
-    /// own channel.
+    /// bandwidth limit the re-arm threshold is 24 codes from the level. A ripple of 4 codes at
+    /// 500 mV/div must trigger: from 50 mV/div on it is closer. Each lane by its own channel.
     #[test]
     fn edge_hysteresis_follows_the_noise_of_each_channel() {
         let words = |range, limited, slope, trig_source| {
@@ -481,11 +481,13 @@ mod tests {
         use ChannelId::{Ch1, Ch2};
         use Slope::{Falling, Rising};
         // CH2 stays at 1 V/div without the limit
-        assert_eq!(words(4, false, Rising, Ch1), [0, -24, 0, -12], "10 mV/div");
-        assert_eq!(words(4, false, Falling, Ch1), [24, 0, 12, 0], "10 mV/div, falling");
-        assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -12], "10 mV/div, limited");
-        assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -12], "20 mV/div");
-        assert_eq!(words(4, false, Rising, Ch2), [0, -12, 0, -24], "10 mV/div on the other lane");
+        assert_eq!(words(4, false, Rising, Ch1), [0, -24, 0, -5], "10 mV/div");
+        assert_eq!(words(4, false, Falling, Ch1), [24, 0, 5, 0], "10 mV/div, falling");
+        assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -5], "10 mV/div, limited");
+        assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -5], "20 mV/div");
+        assert_eq!(words(4, false, Rising, Ch2), [0, -5, 0, -24], "10 mV/div on the other lane");
+        let hyst = |range| words(range, false, Rising, Ch1)[1];
+        assert_eq!([6, 7, 8, 9, 13].map(hyst), [-8, -6, -5, -5, -5], "50 mV/div and up");
     }
 
     /// Serial I2C (SCL1 SDA2, Source CH1): the threshold counts from the data lane's (CH2)

@@ -39,3 +39,17 @@ fn a_symmetric_signal_keeps_the_level_at_its_mean() {
         }
     }
 }
+
+/// Small pulses on a DC part, 2.5 to 12.5 codes tall at the V/div the DC part needs: AUTO ended with
+/// a level that no edge passed, and the picture ran through.
+#[test]
+fn a_small_narrow_pulse_on_dc_triggers() {
+    for (vpp_uv, dc_uv) in [(50e3, 1.5e6), (100e3, 1e6)] {
+        for both in [false, true] {
+            let sine = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, vpp_uv) };
+            let inputs = [Input { logic: true, duty: 0.05, dc_uv, ..sine }; 2];
+            let n = auto_with(&user_at(1_000_000, TB_DEFAULT, [true, both]), inputs).0;
+            assert!(fires_in_record(&n, inputs), "{vpp_uv} uV, both {both}: {n:?}");
+        }
+    }
+}

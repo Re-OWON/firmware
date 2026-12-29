@@ -282,7 +282,7 @@ fn a_small_signal_without_a_period_in_one_record_is_not_a_slow_one() {
 
 /// A ripple of 4 to 10 codes on a rail, on both channels: a record at a slow timebase misses cycles
 /// of it. Else AUTO ends at the timebase of its period once and at 1 ms/div the next time, where it
-/// is a flat band.
+/// is a flat band. It triggers there: else the picture runs through.
 #[test]
 fn a_ripple_on_a_rail_ends_at_the_timebase_of_its_period() {
     let ripples = [(1e3, Tb::Us200), (10e3, Tb::Us20), (30e3, Tb::Us10), (100e3, Tb::Us2)];
@@ -300,6 +300,7 @@ fn a_ripple_on_a_rail_ends_at_the_timebase_of_its_period() {
                 let inputs = [ripple(part - 0.5), ripple(0.3)];
                 let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true; 2]), inputs);
                 assert_eq!(n.tb, tb, "{hz} Hz, {vpp_uv} uV, offset and phase {part}");
+                assert!(fires_in_record(&n, inputs), "{hz} Hz, {vpp_uv} uV, {part}: {n:?}");
             }
         }
     }

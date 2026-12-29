@@ -217,6 +217,16 @@ pub(super) fn triggers(s: &Setup, uv: (f64, f64)) -> bool {
     trigger_margin(s, uv) > -1.0
 }
 
+/// Whether the edge trigger of `s` fires on `inputs`: both thresholds are levels that the record of
+/// the source shows, its noise included.
+pub(super) fn fires_in_record(s: &Setup, inputs: [Input; 2]) -> bool {
+    let src = s.trig_source;
+    let cm = inputs[src.index()].meas(s, src);
+    let [hi, lo] = s.trig().levels_within(src, 127, 0);
+    let min = i16::from(cm.min);
+    min <= lo && hi <= min + i16::from(cm.level.p2p)
+}
+
 /// The user's setup with the channels of `on` at `uv` V/div and timebase `tb`.
 pub(super) fn user_at(uv: u32, tb: Tb, on: [bool; 2]) -> Setup {
     let mut user = Setup { tb, ..Setup::default() };
