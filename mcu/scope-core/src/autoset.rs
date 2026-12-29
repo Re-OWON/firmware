@@ -136,8 +136,8 @@ impl Autoset {
     /// DC, and else there is nothing. The second press goes all the way in one step. Below the
     /// floor off GND, a DC voltage: the smallest range that has its line on screen. Else
     /// `fit_range` of the height; up to `STAY_CODES` a larger range is not taken. So a look keeps
-    /// its range only when no smaller one left fits, and a range left as too small is not tried again.
-    /// The position puts the middle at `place`; a new range or coupling needs a look, a new
+    /// its range only when no smaller one left fits, and a range left as too small is not tried
+    /// again. The position puts the middle at `place`; a new range or coupling needs a look, a new
     /// position none.
     fn look(&mut self, s: &Setup, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
