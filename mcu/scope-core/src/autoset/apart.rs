@@ -84,11 +84,13 @@ impl Trace {
     fn fits_half(&self, range: u8) -> bool {
         self.below_edge(range, MARGIN_PX).is_some_and(|p| 2 * p.lowest >= GAP_PX)
     }
+}
 
-    /// At `range` it is taller than `BOTH_PX`.
-    fn tall(&self, range: u8) -> bool {
-        self.hi_uv - self.lo_uv - INPUT_NOISE_UV > BOTH_PX * code_uv(range)
-    }
+/// The signal of these `levels` is taller than `BOTH_PX` at `range`, as its records showed it: the
+/// room of a `Trace` is not shown.
+fn tall(levels: &Levels, range: u8) -> bool {
+    let (lo, hi) = levels.ends_uv();
+    hi - lo - INPUT_NOISE_UV > BOTH_PX * code_uv(range)
 }
 
 /// The levels of CH1 and CH2 are those of one signal: both ends within `SAME_PX` of the smaller of
@@ -131,7 +133,7 @@ fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [
         if same {
             ranges = [ranges[0].max(ranges[1]); 2];
         }
-        let tall = same && ranges[0] < RANGE_MAX && traces.iter().all(|t| t.tall(ranges[0]));
+        let tall = same && ranges[0] < RANGE_MAX && levels.iter().all(|l| tall(l, ranges[0]));
         if let Some(pos) = positions(&traces, ranges).filter(|_| !tall) {
             return Some((ranges, pos));
         }

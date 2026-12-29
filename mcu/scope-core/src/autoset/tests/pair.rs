@@ -345,3 +345,30 @@ fn two_equal_signals_trigger_on_ch1() {
     }
     assert_eq!(source([200; 2], [70, 115], 0), ChannelId::Ch2);
 }
+
+/// 400 mVpp too slow for a record of the search, the same on both channels: 2 divisions at
+/// 200 mV/div. With the room for a taller signal counted as height it is under 1, at 500 mV/div.
+#[test]
+fn one_slow_signal_on_both_channels_is_a_division_or_taller() {
+    for phase in [0.0, 0.25, 0.5, 0.75] {
+        let sine = Input { phase, noise_codes: 2, noise_at_min: 19, ..Input::sine(0.7, 400e3) };
+        let (n, _, _) = auto_with(&user_at(1_000_000, Tb::Ms1, [true; 2]), [sine; 2]);
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [200_000; 2], "phase {phase}");
+        assert!(shown_apart(&n, [(-200e3, 200e3); 2]), "phase {phase}: {:?}", n.ch);
+    }
+}
+
+/// A part of a slow signal on both channels, off GND, with the period of its noise on one of them:
+/// at the timebase of that one AUTO would end after 2 s, with a flat line. A rail with a ripple
+/// that low ends there after one look more.
+#[test]
+fn a_period_of_noise_on_one_slow_signal_does_not_end_the_search() {
+    let mut s = user_at(50_000, TB_FAST, [true; 2]);
+    (s.ch[0].pos, s.ch[1].pos) = (-75, -75);
+    let part = |period| Some(sine(5, 90_000, period));
+    let m = [part(Some(7_600_000)), part(None)];
+    let mut a = Autoset::new();
+    let Step::Again(n) = a.step(&s, m) else { panic!("ends on a period of noise") };
+    assert!(a.pass_ms(&n) > fresh_ms(&n), "the look waits longer");
+    assert!(matches!(a.step(&n, m), Step::Done(_)));
+}
