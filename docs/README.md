@@ -50,6 +50,9 @@ row by its name only and repeat no address (docs/31, introduction).
 | [PROVENANCE](PROVENANCE.md) | Where the facts come from | facts taken from the original device, formats kept compatible | - |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
+[index.md](index.md) is the start page of these documents as web pages, https://re-owon.github.io/firmware/. A new document
+gets its row above and its place in the menu there (`nav` in `mkdocs.yml`).
+
 Folders:
 - [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the glitch method and its unit runs (history; layout in use: docs/17, docs/18).
 

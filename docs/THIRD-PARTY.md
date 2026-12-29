@@ -92,5 +92,12 @@ firmware is our own (`mcu/ui/src/face.rs`, the tables of `face_tables.rs` are ge
   what the converted Verilog expresses.
 - The simulation models of the FPGA primitives (`toolchain/sim/eg4_prims.v`, `eg4_logic_sim.v`) are our own work.
 - No FPGA vendor file, IP core or netlist is part of this tree.
-- Other Python in the export uses the standard library only, and the Verilog simulator and the synthesis tools of
+- Other Python in the export uses the standard library only (except the menu check of the documentation pages, below), and the
+  Verilog simulator and the synthesis tools of
   `fpga/README.md` are programs the reader installs; none is included.
+
+## Documentation pages
+
+Zensical, MIT, https://github.com/zensical/zensical, makes web pages of `docs/`; `requirements-docs.txt` names it and the packages
+it needs, each at one version. Nothing of it is in the firmware. Its templates, style sheets and scripts go into the pages;
+their licence texts are in `site_theme/licenses.txt`, which is published with the pages.

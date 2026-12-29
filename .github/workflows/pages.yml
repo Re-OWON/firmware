@@ -1,29 +1,47 @@
-# The site of this repository on GitHub Pages: the documentation, and beside it REOWON.UPP and manifest.json of the
-# newest release, which the installer page loads. Every step writes into site/; without a release the two files are not there.
+# The site of this repository on GitHub Pages: the documentation (mkdocs.yml), and beside it REOWON.UPP and manifest.json
+# of the newest release, which the installer page loads. Without a release the two files are not there.
+# A pull request only builds the documentation, so that a broken link shows there.
 name: Pages
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+  pull_request:
   release:
     types: [released]   # neither a draft nor a pre-release
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
-concurrency: pages
+concurrency: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
 jobs:
-  publish:
+  # The run of a release belongs to its tag, and GitHub lets only the main branch publish: start a run there.
+  release:
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
-    environment: github-pages
+    permissions:
+      actions: write
     steps:
-      # DOCUMENTATION: its steps go here, before the release, because a site builder may empty site/ first.
+      - run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - name: Build the documentation into site/
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --quiet -r requirements-docs.txt
+          "$RUNNER_TEMP/docs/bin/python" scripts/check-docs-menu.py
+          "$RUNNER_TEMP/docs/bin/zensical" build --clean
       - name: Put the newest release into the site and compare it with its manifest
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mkdir -p site
           release=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
           if [ -z "$release" ]; then echo "No release yet: the site goes out without its files."; exit 0; fi
           gh release download --dir site --pattern REOWON.UPP --pattern manifest.json
@@ -31,6 +49,16 @@ jobs:
           test "$(stat -c %s REOWON.UPP)" = "$(jq .file.length manifest.json)"
           echo "$(jq -r .file.sha256 manifest.json)  REOWON.UPP" | sha256sum --check --strict
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
+        if: github.event_name != 'pull_request'
         with:
           path: site
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1

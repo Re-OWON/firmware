@@ -1,0 +1,83 @@
+# The documentation of docs/ as web pages: https://re-owon.github.io/firmware/ (.github/workflows/pages.yml publishes it).
+#   python3 -m venv ENV && ENV/bin/pip install -r requirements-docs.txt
+#   ENV/bin/python scripts/check-docs-menu.py && ENV/bin/zensical build --clean      writes site/
+# "strict" ends the build at a link or an anchor that leads nowhere; check-docs-menu.py at a document outside "nav".
+site_name: "Re:OWON firmware"
+site_url: https://re-owon.github.io/firmware/
+site_description: How the replacement firmware for the OWON HDS307S works.
+copyright: >-
+  <a href="https://github.com/Re-OWON/firmware/blob/HEAD/LICENSE">GPL-3.0-or-later</a> ·
+  <a href="/firmware/licenses.txt">Licences of the page builder</a>
+docs_dir: docs
+site_dir: site
+strict: true
+exclude_docs: |
+  /README.md
+# No repo_url: with it every page asks api.github.com for the stars of the repository.
+theme:
+  name: material
+  language: en
+  custom_dir: site_theme
+  logo: icon.svg
+  favicon: icon.svg
+  font: false
+  palette:
+    scheme: slate
+    primary: custom
+    accent: custom
+  features:
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+extra_css:
+  - site.css
+plugins:
+  - search
+markdown_extensions:
+  - tables
+  - fenced_code
+  - sane_lists
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.highlight
+  - pymdownx.superfences
+validation:
+  nav:
+    omitted_files: warn
+nav:
+  - Start: index.md
+  - Overview:
+      - FPGA design: 30-amaranth-fpga.md
+      - Interfaces between the blocks: 31-interfaces.md
+      - Glossary: GLOSSARY.md
+  - Capture and display:
+      - Sample front end: 32-frontend.md
+      - Trigger: 33-trigger.md
+      - Record and read-out: 47-record-contract.md
+      - Reading a record on the MCU: 34-take-plan.md
+      - Measurement statistics: 37-stats.md
+      - FFT: 45-fft.md
+      - XY plot: 38-render.md
+      - Picture composition: 39-compose.md
+      - Screen layout: 28-stock-screen-layout.md
+  - Generator:
+      - Generator core: 29-generator-design.md
+      - Settings and output: 42-gen.md
+  - Chip and board:
+      - Register map: 46-register-map.md
+      - Host interface: 41-facade.md
+      - FPGA pins and clocks: 09-fpga-pinout.md
+      - Relays, buzzer and display bus: 40-fectl.md
+      - Chip top: 43-top.md
+      - Test image: 44-unittest.md
+  - Flash and start-up:
+      - MCU flash and bootloader: 17-dualboot-mcu.md
+      - FPGA configuration flash: 18-fpga-multiboot.md
+      - FPGA failsafe (history): fpga-failsafe/README.md
+      - RAM start on the original firmware: 50-stock-ram-launch.md
+  - Origin and licences:
+      - Where the facts come from: PROVENANCE.md
+      - Third-party components: THIRD-PARTY.md
+  - Source on GitHub: https://github.com/Re-OWON/firmware
