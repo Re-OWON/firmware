@@ -108,7 +108,7 @@ of its application in `installer/ramloader/src/app_start.rs`.
 
 ## Install and way back
 
-For the user: [INSTALL.md](../installer/INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
+For the user: [INSTALL.md](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
 `installer/ramloader/README.md` ("Bootloader write", "Way back"). Every write needs the proof of a backup.
 
 Install, on the original firmware: the loader is started from it, then in one session BOOT and COMMIT replace the original
@@ -156,8 +156,8 @@ request of a host. It is the one path to install, update, repair and restore a u
 code: the app and the bootloader write neither the internal flash nor the FPGA flash. Its source is a workspace of its own,
 `installer/ramloader/`; frame, commands, error replies and size are in `installer/ramloader/README.md`.
 
-Host side: one JavaScript implementation of the protocol (`installer/flash/rl_wire.js`, `rl_session.js`), used by a web page (Web
-Serial, `installer/flash/ramloader.html`) and by a command line tool, `installer/flash/reowon.mjs`. The tool did every backup, install
+Host side: one JavaScript implementation of the protocol (`installer/common/rl_wire.js`, `rl_session.js`), used by a web page (Web
+Serial, `installer/webinstall/install.html`) and by a command line tool, `installer/cli/reowon.mjs`. The tool did every backup, install
 and way back named under "Status"; the page has not been used with a scope.
 
 An SWD probe is a development tool (app flash, dump, restore of the bootloader), not a path for users.
@@ -188,8 +188,8 @@ Status, all in December 2026 on the one scope of the authors. After every write 
   `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no task runs (drive transfer, data log, file save, Self-cal), writes a pending settings change,
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
-- From the original firmware V8.8.2, over its USB serial port: `installer/ramlaunch/` (a Web Serial page and a Node.js
-  driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md).
+- From the original firmware V8.8.2, over its USB serial port: `installer/common/stock_v8_8_2.js`, used by the
+  page and the tool, in the installer repository, [github.com/Re-OWON/installer](https://github.com/Re-OWON/installer).
 - From our bootloader: its serial port 5345:1237 takes the same rows as the app console ("What the
   bootloader does").
 
@@ -296,6 +296,6 @@ Built, with host tests or emulator runs, but never done on a scope:
 - Save held at power-on with our bootloader;
 - the start of the loader from our bootloader's port, and the light of the Run/Stop key in that mode;
 - the port at the third watchdog start in a row, with the present bootloader (an earlier version did it);
-- the page `ramloader.html` with a scope, in any browser;
+- the page `install.html` with a scope, in any browser;
 - a write of DRIVE;
 - a first install that also writes the restore image.

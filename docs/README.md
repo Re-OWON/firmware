@@ -4,7 +4,7 @@ Each document states the current design: what it specifies, the code that implem
 it and, where the behaviour is modelled on the original firmware, the reference. Paths are
 relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); terms are in [GLOSSARY.md](GLOSSARY.md).
 
-To install the firmware on a scope, and to go back to the original one: [INSTALL.md](../installer/INSTALL.md).
+To install the firmware on a scope, and to go back to the original one: [INSTALL.md](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).
 
 ## Reading order for a newcomer
 
@@ -49,6 +49,9 @@ row by its name only and repeat no address (docs/31, introduction).
 | [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over, host read-out and XY reader | `fpga/hds307s/record_capture.py`, `readout.py`, `xy.py`, `fpga/verify/model/` |
 | [PROVENANCE](PROVENANCE.md) | Where the facts come from | facts taken from the original device, formats kept compatible | - |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
+
+[index.md](index.md) is the start page of these documents as web pages, https://re-owon.github.io/firmware/. A new document
+gets its row above and its place in the menu there (`nav` in `mkdocs.yml`).
 
 Folders:
 - [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the glitch method and its unit runs (history; layout in use: docs/17, docs/18).

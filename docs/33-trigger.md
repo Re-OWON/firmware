@@ -30,6 +30,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 | condition | `trig_type` [3] = 0 longer than the time, 1 shorter; acts for pulse width and slope only, timeout and runt are always "longer" | `trig_type` |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type reads it as its bit time, §2.2); the low word waits and both words change when the high word is written | `trig_time_lo`, `trig_time_hi` |
 | holdoff | 32-bit count of 8 ns clocks, 0 = off; low word waits as for the time; a real (not forced) event fires H + 2 clocks after the last real event or later (H = the count); forced events are not gated and do not restart it | `trig_holdoff_lo`, `trig_holdoff_hi` |
+
 The window position relative to the trigger is the recorder's, from `idx` (docs/47 section 4).
 
 ## 2. New inside
@@ -87,6 +88,7 @@ high and "idle" = low, for a falling slope the reverse. The types, from the same
   none of the other direction; a DC level at hi / lo fires nothing. A jump across the whole band without an inner sample
   (below lo -> above hi inside one sample) is no window event (the signal was never inside); a band with hi - lo < 8
   has no inner code and never fires (the firmware's smallest band, 13 codes, leaves 5 inner codes).
+
 Thresholds: types 0, 1, 2 keep the edge hysteresis H (rising: hi = level, lo = level - H; falling: hi = level + H, lo =
 level), so widths are taken at hi (rising) and at lo (falling), H apart: a slow edge makes a pulse measure longer or shorter
 by its crossing time of H. H is 24 codes for a channel at 10 mV/div with its bandwidth limit
@@ -142,6 +144,7 @@ Modes (ser_cfg [7:6]):
   frame); samples at the clock's rising edges. DUAL beats only (data = one channel, clock = the other).
 - 2 SPI: start = the first clock edge of the selected polarity after a pause of the clock, also inside a frame; that edge
   is sample 0, the next N - 1 edges of that polarity follow. DUAL only. K and T are not used.
+
 Pause of the SPI clock: more than 4 clock periods from one selected edge to the next, or more than 2^20 clocks (8.4 ms)
 since the last selected edge or the restart beat of a settings write. The period is measured between two selected edges
 after the write; until then only the 8.4 ms count. So the first word after a settings write or a start triggers if the

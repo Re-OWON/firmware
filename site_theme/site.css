@@ -1,0 +1,36 @@
+/* The look of the documentation: the colours and the type of the start page of the website, which are those of the
+   scope's own screen. The names of the variables are Zensical's (scheme "slate"). */
+[data-md-color-scheme="slate"] {
+  --ch1: #ffe600; --ch2: #6ac6f6; --bar: #101418; --grid: #4a4c4a; --text: #f2f4f5; --soft: #b4b6bd;
+
+  --md-text-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-code-font: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --md-default-bg-color: #000;
+  --md-default-bg-color--light: var(--bar);
+  --md-default-fg-color: var(--text);
+  --md-default-fg-color--light: var(--soft);
+  --md-primary-fg-color: var(--bar);
+  --md-primary-bg-color: var(--text);
+  --md-accent-fg-color: var(--ch1);
+  --md-typeset-color: var(--text);
+  --md-typeset-a-color: var(--ch2);
+  --md-typeset-table-color: var(--grid);
+  --md-code-bg-color: #171c21;
+  --md-code-fg-color: var(--text);
+  --md-footer-bg-color: #000;
+  --md-footer-bg-color--dark: #000;
+}
+.md-header { background: var(--bar); border-bottom: 1px solid var(--grid); }
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--ch1); background: var(--bar); }
+.md-typeset h1 { color: var(--text); font-weight: 700; letter-spacing: -.02em; }
+.md-typeset h2, .md-typeset h3 { font-weight: 700; }
+
+/* The documents have tables of many columns and long paths in code. A table scrolls inside itself. */
+.md-typeset table:not([class]) th, .md-typeset table:not([class]) td { padding: .5em .8em; min-width: 4rem; }
+.md-typeset :not(pre, td) > code { overflow-wrap: anywhere; }
+@media (max-width: 45em) {
+  .md-typeset table:not([class]):has(th:nth-child(4)) { min-width: 32rem; }
+}
+
+/* The box of the repository link stays empty (mkdocs.yml: no repo_url) and would hold the search away from the edge. */
+.md-header__source { display: none; }

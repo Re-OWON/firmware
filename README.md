@@ -10,10 +10,11 @@ relative to this directory.
 | `fpga/` | the FPGA design in Amaranth (`fpga/hds307s/`, one module per block) with its testbenches (`fpga/verify/`) | Verilog of the chip; start with `fpga/README.md` |
 | `mcu/` | the MCU application, a Rust workspace (`no_std`, GD32F303) and the host-side screen renderer `mcu/host` | `cd mcu && cargo build --release -p hds307s-fw`; see `mcu/README.md` |
 | `docs/` | specifications of the blocks, register map, flash layout, glossary | |
-| `toolchain/` | the few tools that the builds above call, and the installer: the page `flash/ramloader.html` and the command line tool `flash/reowon.mjs` | |
-| `scripts/` | `check-no-vendor.sh`, a guard for commits | |
+| `toolchain/` | the few tools that the builds above call | |
+| `scripts/` | `check-no-vendor.sh`, a guard for commits; `check-docs-menu.py`, and `github_blocks.py`, used when the documentation pages are built | |
+| `mkdocs.yml`, `site_theme/` | settings and look of the documentation pages | `docs/` as web pages: https://re-owon.github.io/firmware/ |
 
-To put the firmware on a scope, and to go back to the original one: [installer/INSTALL.md](installer/INSTALL.md).
+To put the firmware on a scope, and to go back to the original one: [INSTALL.md](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).
 
 Licence: GPL-3.0-or-later, the text is in [LICENSE](LICENSE).
 The crates, fonts and tools of other projects that this tree uses: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).

@@ -47,13 +47,13 @@ The steps are `take::Step` (Take, WaitReady, Pop, Replay, Compute, Release, Done
 4. **FFT take(s)** (FFT view on): the record has depth N (8192 / 16384); N consecutive samples of the source lane from the
    record start, source lane only. A held record of 4000 / 8000 samples goes whole into the 8K take, less its mean and
    with zeros after it (`fft_mcu::Run`); a 16K view of a record below 16384 samples gets the 8K take. Each read has `FFT_COMPUTE_STEPS` (8) compute steps.
-   - 8K: one read; DMA straight into the 16 KB arena (x[2k], x[2k+1] = re, im of point k), then compute (window x
-     code >> 8, 12 radix-2 DIF stages with block exponent, bit-reversed read + real split + column fold).
-   - 16K: two reads of the held record (re-windows of the claimed record). Read 0 folds the windowed halves into the
-     arena (`fft_mcu::fold2_add`) and runs the 8K real path: the even bins 2k. Read 1 streams the 16384 samples through
-     `fft_mcu::dif4_add` (y[m] = sum_q (-j)^q (w x >> 10)[m + 4096 q]), then twiddle W^m + 4096-point FFT -> bins 4k + 1;
-     bins 4k + 3 follow by conjugate symmetry of a real record (|X[N - f]| = |X[f]|). The bins fold into the view columns
-     / peak. Host-proved vs the DFT (`dif4_matches_dft`, `post_equals_per_bin_post` in `fft_mcu_tests.rs`).
+    - 8K: one read; DMA straight into the 16 KB arena (x[2k], x[2k+1] = re, im of point k), then compute (window x
+      code >> 8, 12 radix-2 DIF stages with block exponent, bit-reversed read + real split + column fold).
+    - 16K: two reads of the held record (re-windows of the claimed record). Read 0 folds the windowed halves into the
+      arena (`fft_mcu::fold2_add`) and runs the 8K real path: the even bins 2k. Read 1 streams the 16384 samples through
+      `fft_mcu::dif4_add` (y[m] = sum_q (-j)^q (w x >> 10)[m + 4096 q]), then twiddle W^m + 4096-point FFT -> bins 4k + 1;
+      bins 4k + 3 follow by conjugate symmetry of a real record (|X[N - f]| = |X[f]|). The bins fold into the view columns
+      / peak. Host-proved vs the DFT (`dif4_matches_dft`, `post_equals_per_bin_post` in `fft_mcu_tests.rs`).
 5. **Release** (once, after the last FIFO read), then Done. Every read writes its own window; nothing is written back.
 
 Preemption (`Plan::abort`; CSV/SCPI readout user, setting change, run restart, READY deadline): Release if claimed,
@@ -131,6 +131,7 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
 | Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
 | 16K run total | 2 reads x (2.3 ms pops + 8 compute steps) | spread over the passes of both reads |
+
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).
 Multi-step passes: `main.rs` runs further plan steps in one pass while the shadow time of the pass is < SHADOW_PASS_BUDGET_US (2 ms); a Compute step only first in a pass (before: one step per pass = ~18 Pop passes per run).
 
@@ -170,8 +171,8 @@ the FFT trace.
   (cg = window coherent gain: rect 0, Hann -128, flat-top -283.5 codes; the FPGA's flat-top ref - 155 leaves -128.5).
   y = clamp(((c - ref_eff) x gain) >> 16, -100, 99) with c in FPGA units = c_mcu + K(window) (K rect 1920, Hann 1792,
   flat-top 1636 + 155 = 1791 at the ref; Q6 exact from sum_w, not rounded constants).
-- **Trace mode** per column state s (Q6 fraction, 12 + 6 bits as the FPGA): first/normal s = c x 64; average s += (c x 64
-  - s) >> k; max hold s = max. first = settings (bits 0-7, 9-14, start) changed, first run, after a skip; not on a
+- **Trace mode** per column state s (Q6 fraction, 12 + 6 bits as the FPGA): first/normal s = c x 64; average s += (c x 64 -
+  s) >> k; max hold s = max. first = settings (bits 0-7, 9-14, start) changed, first run, after a skip; not on a
   marker / linear toggle. y from s >> 6.
 - **Linear:** e = ref_eff - c; lin = LIN_T[e mod 128] >> (e div 128) (e <= 0 -> 4096, shift >= 13 -> 0);
   y = clamp(((lin x gain) >> 16) - 100).

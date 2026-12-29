@@ -71,6 +71,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 
   HYPOTHESIS: bit 0 = 0 means the rising edge and the lag of C2 has the sign given above; a margin measured at the panel pins would prove it.
   Whether the controller of kinds U and Z has this register is UNKNOWN. The picture does not depend on it: either edge has at least 38.5 ns.
+
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
   with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks `fpga_ready` never
@@ -79,13 +80,14 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   slow a net and the router offers no global buffer for a set / reset pin.
 - Which core registers have a reset. The reset is the default. A register of a block may be `reset_less` only in one of two
   classes:
-  - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It then keeps
-    its power-up value, also on an irregular clock edge during the release.
-  - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
-  In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and clocks.py
-  clock with `core` have no reset, because the domain itself has none. They hold because their inputs come from registers
-  that are held: the toggle that carries the phase command to the phase stepper (`pulse_to` in clocks.py) sees no command,
-  and the switch of the DAC clock pad (pads.py) waits for the release.
+    - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It then keeps
+      its power-up value, also on an irregular clock edge during the release.
+    - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
+
+    In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and clocks.py
+    clock with `core` have no reset, because the domain itself has none. They hold because their inputs come from registers
+    that are held: the toggle that carries the phase command to the phase stepper (`pulse_to` in clocks.py) sees no command,
+    and the switch of the DAC clock pad (pads.py) waits for the release.
 - Ready and lock lost: `fpga_ready` = 1 needs the released core and both locks. After the release, `ref` sets the sticky flag
   behind `pll_lock_lost` when a lock is low; locks are sampled every 100 ns, so a shorter low pulse can be missed. A loss resets
   nothing: the firmware would not know that its settings are gone. The firmware waits for `fpga_ready` = 1 before it writes any
