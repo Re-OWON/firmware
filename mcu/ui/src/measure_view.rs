@@ -13,6 +13,7 @@ use crate::{Frame, carbon};
 use core::fmt::Write as _;
 use scope_core::channel::ChannelId;
 use scope_core::measure::{Kind, LevelUnit, Source, Value};
+use scope_core::num::pow10;
 use scope_core::user::Probe;
 
 pub use scope_core::measure::{TYPE_NAMES, chosen};
@@ -226,7 +227,7 @@ mod amp_tests {
 /// `milli` / 1000 with `decimals` (1 or 2) fraction digits, rounded half away from zero, e.g.
 /// "-6.02dB", "45.0\u{b0}".
 fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Result {
-    let div = 10u64.pow(3 - decimals);
+    let div = pow10(3 - decimals);
     let q = (milli.unsigned_abs() + div / 2) / div;
     crate::text::fixed(t, milli < 0 && q != 0, q, decimals)?;
     t.write_str(unit)

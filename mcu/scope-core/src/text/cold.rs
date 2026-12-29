@@ -8,7 +8,7 @@ use super::*;
 /// it lies in the slow flash.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn rounded(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> core::fmt::Result {
-    let div = 10u64.pow(scale - dec);
+    let div = crate::num::pow10(scale - dec);
     let q = (v.unsigned_abs() + div / 2) / div;
     let neg = v < 0 && q != 0;
     let mut t = Text24::new(); // a sign, the 20 digits of a u64 and a point

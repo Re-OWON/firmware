@@ -4,6 +4,7 @@
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use scope_core::num::cold::div_round;
+use scope_core::num::pow10;
 use scpi::{Dec, Error, cmp_pow10};
 
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
@@ -31,7 +32,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
             digits += 1;
         }
         let int_digits = digits as i32 - n.decimals as i32;
-        (n.neg, n.q / 10u64.pow(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
+        (n.neg, n.q / pow10(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
     };
     scope_core::text::rounded(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
     write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
@@ -41,7 +42,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
 pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Result {
     // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned
     // there too)
-    scope_core::text::rounded(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
+    scope_core::text::rounded(out, div_round(num.saturating_mul(pow10(d) as i64), den), d, d)
 }
 
 /// 3 significant digits + SI prefix + unit (trigger level: '12.3mV').

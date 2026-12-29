@@ -102,7 +102,7 @@ pub fn fixed<W: Write>(w: &mut W, neg: bool, a: u64, decimals: u32) -> core::fmt
     if neg {
         w.write_char('-')?;
     }
-    let p = 10u64.pow(decimals);
+    let p = crate::num::pow10(decimals);
     write_dec(w, a / p, 0)?;
     w.write_char('.')?;
     write_dec(w, a % p, decimals as usize)
