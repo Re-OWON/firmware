@@ -100,6 +100,7 @@ nav:
       - Flash layouts: reverse-engineering/flash.md
       - Screen and menus: reverse-engineering/screen.md
       - USB and SCPI: reverse-engineering/usb-scpi.md
+      - Starting our code on the original firmware: reverse-engineering/stock-ram-launch.md
       - Where the facts come from: reverse-engineering/PROVENANCE.md
   - Glossary: GLOSSARY.md
   - Licences: THIRD-PARTY.md
