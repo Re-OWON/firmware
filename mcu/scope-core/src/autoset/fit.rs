@@ -13,17 +13,17 @@ const GAIN_ERROR_PERCENT: u64 = 2;
 /// counts as height.
 const NOISE_CODES: u64 = 4;
 
-/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at
+/// Whether a signal of `vpp_uv` around a middle of `mid_uv` (absolute, from GND) fits range `r`: at
 /// most TARGET_DIV divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the
 /// position, still on screen).
-pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
-    fits_with(0, vpp_uv, mean_uv, r)
+pub fn fits(vpp_uv: u64, mid_uv: u64, r: u8) -> bool {
+    fits_with(0, vpp_uv, mid_uv, r)
 }
 
 /// `fits`, up to `error_uv` taller.
-fn fits_with(error_uv: u64, vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
+fn fits_with(error_uv: u64, vpp_uv: u64, mid_uv: u64, r: u8) -> bool {
     let vdiv = u64::from(vdiv_uv(r));
-    vpp_uv <= TARGET_DIV * vdiv + error_uv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
+    vpp_uv <= TARGET_DIV * vdiv + error_uv && mid_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
 }
 
 /// What a record at `range` can add to the height of a signal that fits `r`. The noise is more uV
@@ -36,13 +36,13 @@ fn error_uv(range: u8, r: u8) -> u64 {
 }
 
 /// Smallest range that `fits` (RANGE_MAX if none).
-pub(crate) fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
-    (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mean_uv, r)).unwrap_or(RANGE_MAX)
+pub(crate) fn fit_range(vpp_uv: u64, mid_uv: u64) -> u8 {
+    (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mid_uv, r)).unwrap_or(RANGE_MAX)
 }
 
 impl Autoset {
     /// The range for a signal of channel `ch` that its record at `range` shows `vpp_uv` tall around
-    /// `mean_uv`: the smallest that fits, but none that a record of its own showed too small. At
+    /// `mid_uv`: the smallest that fits, but none that a record of its own showed too small. At
     /// the limit of `fits` the record of the next range, with fewer codes, can say that it fits.
     /// One that clips tells no height. A signal alone may be taller by the errors of the record,
     /// 131 of the 200 codes of the screen; beside another one that height is needed for both.
@@ -52,10 +52,10 @@ impl Autoset {
         range: u8,
         clipped: bool,
         vpp_uv: u64,
-        mean_uv: u64,
+        mid_uv: u64,
     ) -> u8 {
         let alone = !self.levels[ch.other().index()].is_some_and(|l| l.signal);
-        let fits = |r| fits_with(if alone { error_uv(range, r) } else { 0 }, vpp_uv, mean_uv, r);
+        let fits = |r| fits_with(if alone { error_uv(range, r) } else { 0 }, vpp_uv, mid_uv, r);
         let least = &mut self.least_range[ch.index()];
         if !(clipped || fits(range)) {
             *least = (range + 1).min(RANGE_MAX).max(*least);

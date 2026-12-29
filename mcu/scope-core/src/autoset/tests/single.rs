@@ -215,10 +215,9 @@ fn clipped_steps_up_and_offset_is_centred() {
     let Step::Again(n) = a.step(&s, [Some(clip), None]) else { panic!() };
     assert_eq!(n.ch[0].range, 8, "x4 up");
     // At 200 mV/div (8 mV/code): 40 codes p2p = 320 mV with a +20-code mean (+160 mV).
-    let Step::Again(n2) = a.step(&n, [Some(sine(40, 20_000, Some(10_000_000))), None]) else {
-        panic!()
-    };
-    // 320 mVpp -> 100 mV/div (3.2 div); mean 160 mV = 40 px at 100 mV/div -> pos -40, level
+    let above = ChMeas { min: 0, ..sine(40, 20_000, Some(10_000_000)) };
+    let Step::Again(n2) = a.step(&n, [Some(above), None]) else { panic!() };
+    // 320 mVpp -> 100 mV/div (3.2 div); middle 160 mV = 40 px at 100 mV/div -> pos -40, level
     // +40.
     assert_eq!(
         (VDIV_UV[n2.ch[0].range as usize], n2.ch[0].pos, n2.trig_level_px),
