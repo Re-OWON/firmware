@@ -19,6 +19,7 @@ pub const TB_UNDERSAMPLED: Tb = Tb::Us10;
 /// Timebase of the pass for a signal slower than the FPGA counter measures (100 ms/div): its record
 /// holds a period of 0.7 Hz and takes 1.6 s, three of them per pass. A slower signal gets the
 /// range of the levels all passes showed, which can be less than its height.
+/// A slower timebase that a period leads to is not measured: such a pass takes 25 s or more.
 pub const TB_SLOW: Tb = Tb::Ms100;
 /// Timebase when no period is found (1 ms/div).
 pub const TB_DEFAULT: Tb = Tb::Ms1;

@@ -300,7 +300,7 @@ impl Autoset {
                 let (tb, moves) = self.next_tb(s.tb, &cm);
                 // a look at the end of the search stays at its timebase
                 if moves || !again {
-                    again |= moves && (tb != s.tb || cm.unsure(s, &n, src));
+                    again |= moves && (tb != s.tb && tb <= TB_SLOW || cm.unsure(s, &n, src));
                     n.tb = if moves { tb } else { end_tb };
                 }
             }
