@@ -49,9 +49,8 @@ A record holds more than the screen shows.
 
 1. Set the generator to Sine, 50 kHz. Press HOR, F1 (Acquisition) for Sample and F2 (Length) for 32K, and set 2 ms per
    division: the sine is a solid band. 64K needs one channel off, and neither Peak nor Math.
-2. Press Run/Stop. The box at the top left reads Stop.
-3. Press Up or Down to change the time per division, Left or Right to move through the record.
-   At 10 μs per division you see single periods.
+2. Press Run/Stop. The box at the top left reads Stop. Part of the band can be missing.
+3. The stopped picture cannot be enlarged yet: a new time per division applies at the next Run.
 
 ## Several events, long pauses: Segments
 
