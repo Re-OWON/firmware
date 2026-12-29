@@ -108,7 +108,7 @@ of its application in `installer/ramloader/src/app_start.rs`.
 
 ## Install and way back
 
-For the user: [INSTALL.md](../installer/INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
+For the user: [INSTALL.md](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
 `installer/ramloader/README.md` ("Bootloader write", "Way back"). Every write needs the proof of a backup.
 
 Install, on the original firmware: the loader is started from it, then in one session BOOT and COMMIT replace the original
