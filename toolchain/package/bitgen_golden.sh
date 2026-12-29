@@ -12,7 +12,9 @@ O=$1; META=$2; G=toolchain/package/bitgen_golden; T=toolchain/nextpnr_eg4
 mkdir -p $O/a $O/b
 gv() { sed -n "s/^$1 \([0-9a-f]*\).*/\1/p" $G/golden.txt; }
 chk() { [ "$(sha256sum $2 | cut -d' ' -f1)" = "$(gv $1)" ] || { echo "PKG FAIL: bitgen golden input $2 sha != golden.txt $1"; exit 1; }; }
-xz -dc $G/routed.json.xz > $O/routed.json; chk routed_json $O/routed.json; chk pads_json $G/pads.json; chk params_own_json $G/params_own.json
+# Python unpacks it: the tools container of the pipeline has no xz program
+python3 -I -c 'import lzma, shutil, sys; shutil.copyfileobj(lzma.open(sys.argv[1]), open(sys.argv[2], "wb"))' $G/routed.json.xz $O/routed.json
+chk routed_json $O/routed.json; chk pads_json $G/pads.json; chk params_own_json $G/params_own.json
 . toolchain/prjeagle_env.sh || exit 1   # the pinned prjeagle: PYTHONPATH, PRJEAGLE_DB = its chip database
 DB_DIR=$PRJEAGLE_DB
 python3 -m prjeagle.bitgen $O/routed.json $META $DB_DIR $G/params_own.json - $O/a --pads $G/pads.json > $O/a/bitgen.log
