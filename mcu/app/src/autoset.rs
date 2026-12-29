@@ -6,7 +6,7 @@ use crate::controls::menu_choices;
 use crate::timers::reached;
 use scope_core::acq::{Sweep, TrigQual};
 use scope_core::autoset::{Autoset, Found, Seen, Step};
-use scope_core::measure::{Update, counter_milli_hz};
+use scope_core::measure::counter_milli_hz;
 use scope_core::{channel::ChannelId, selfcal::fresh_ms};
 use ui::note::{Message, Note};
 
@@ -62,7 +62,7 @@ impl App {
             self.autoset = None;
             return false;
         };
-        let unsure = || self.meas_last.iter().flatten().any(Update::counter_unsure);
+        let unsure = || self.meas_last.iter().flatten().any(|u| u.stats.counter_unsure());
         if !reached(ms, r.due_ms) || r.updates < AUTOSET_UPDATES || unsure() {
             return false;
         }

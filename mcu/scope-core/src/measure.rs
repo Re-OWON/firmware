@@ -12,7 +12,9 @@ use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
 
 mod cold;
+mod counter;
 pub use cold::{Power, pair_value};
+pub use counter::{COUNTER_CLEAR_MS, COUNTER_HOLD_MS, counter_hold_ms, counter_wait_ms};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa (period_ps = PS_MILLI_SPS /
 /// rate_milli_sps).
@@ -184,11 +186,6 @@ impl Update {
 
     pub fn period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
         period_ps(&self.timing?, rate_milli_sps)
-    }
-
-    /// The counter's clocks without its events: a reading that can be from a change of the input.
-    pub fn counter_unsure(&self) -> bool {
-        self.stats.events == 0 && self.stats.ticks != 0
     }
 
     /// Duty cycle in 1/1000 from the mean high and low widths.

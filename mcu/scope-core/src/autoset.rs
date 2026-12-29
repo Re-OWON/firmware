@@ -4,13 +4,14 @@
 //! on shows, until `Step::Done`. A look changes the channels only: range and position, and the
 //! coupling of an AC channel that shows nothing (one look with DC; it stays DC with a find).
 //! The second press (`long`) is the same with looks over `ENVELOPE_MS`, for signals too slow
-//! for one level block.
+//! for one level block, and a look that shows nothing goes to the smallest range at once.
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
 use crate::fe::{
     Channel, Coupling, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, RANGES, range_slot, vdiv_uv,
 };
+use crate::measure::counter_wait_ms;
 use crate::setup::Setup;
 use crate::timebase::Tb;
 
@@ -28,12 +29,10 @@ const STAY_CODES: core::ops::RangeInclusive<i32> = 40..=162;
 /// Ranges in a factor 10 of V/div: the step of a look that clips or shows nothing.
 const DECADE: u8 = 3;
 /// AUTO ends within this time of the key (ms): no look starts that would end later.
-const DEADLINE_MS: u32 = 5000;
-/// The wait of a look of the first press (ms): the counter hold of the app.
-const LOOK_MS: u32 = 700;
-/// Second press: a look is the envelope of the level blocks that end in this time (ms) after
-/// the Setup is applied; the full height from 0.7 Hz.
-pub const ENVELOPE_MS: core::ops::Range<u32> = 540..2000;
+pub const DEADLINE_MS: u32 = 5000;
+/// Second press: a look is the envelope of the level blocks read in this time (ms) after the Setup
+/// is applied, from the end of the counter hold on; the full height from 0.8 Hz.
+pub const ENVELOPE_MS: u32 = 2000;
 /// The timebase of a height or a voltage without a frequency (roll).
 const ROLL_TB: Tb = Tb::Ms100;
 /// The extremes of a level block reach this code on a clipped input (the rails are +119 / -120).
@@ -126,13 +125,14 @@ impl Autoset {
     }
 
     /// The time after a Setup is applied whose level blocks make one look, as their envelope
-    /// (ms); None = the newest block and the counter hold of the app.
-    pub fn envelope_ms(&self) -> Option<core::ops::Range<u32>> {
+    /// (ms); None = the newest block, once the counter reading counts (`counter_wait_ms`).
+    pub fn envelope_ms(&self) -> Option<u32> {
         self.long.then_some(ENVELOPE_MS)
     }
 
     /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0. Below the noise
-    /// floor at GND: a decade down; at the smallest range left an AC channel gets its look with
+    /// floor at GND: a decade down, in the second press, which has the time of two looks, to the
+    /// smallest range left; there an AC channel gets its look with
     /// DC, and else there is nothing. Below the floor off GND, a DC voltage: the smallest range
     /// that has its line on screen. Else `fit_range` of the height, unless it is within
     /// `STAY_CODES`. The position puts the middle at `place`; a new range or coupling needs a
@@ -157,7 +157,8 @@ impl Autoset {
         } else if height < floor && mid.abs() <= floor {
             fit.found = false;
             if now.range > *least {
-                fit.ch.range = now.range.saturating_sub(DECADE).max(*least);
+                let down = if self.long { RANGE_MAX } else { DECADE };
+                fit.ch.range = now.range.saturating_sub(down).max(*least);
             } else if now.coupling == Coupling::Ac {
                 fit.ch.coupling = Coupling::Dc;
             }
@@ -194,7 +195,11 @@ impl Autoset {
             n.ch[ch.index()] = fit.ch;
             Some(fit)
         });
-        let look_ms = if self.long { ENVELOPE_MS.end } else { LOOK_MS };
+        // the next look waits for the counter as a signal of the period of this one needs it
+        let period_ms = |s: &Seen| 1_000_000_u64.checked_div(s.milli_hz?);
+        let period_ms = seen.iter().flatten().filter_map(period_ms).max();
+        let period_ms = period_ms.map_or(0, |p| p.min(u64::from(DEADLINE_MS)) as u32);
+        let look_ms = self.envelope_ms().unwrap_or_else(|| counter_wait_ms(period_ms, period_ms));
         if fits.iter().flatten().any(|f| f.again) && elapsed_ms + look_ms <= DEADLINE_MS {
             return Step::Again(n);
         }
@@ -267,6 +272,7 @@ pub fn fit_tb(period_ps: u64) -> Tb {
 mod tests {
     extern crate std;
     use super::*;
+    use crate::measure::COUNTER_HOLD_MS;
 
     /// A signal at the inputs: peak to peak and middle in uV, frequency in mHz (0 = none).
     #[derive(Clone, Copy)]
@@ -292,11 +298,11 @@ mod tests {
     }
 
     /// AUTO from `user` with `sig` on each channel: the end and its time. The first press looks
-    /// at once and then every `LOOK_MS`, the second after each envelope.
+    /// at once and then every `COUNTER_HOLD_MS`, the second after each envelope.
     fn auto(user: &Setup, sig: [Signal; 2], long: bool) -> (Setup, Found, u32) {
         let (mut model, mut s) = Autoset::begin(user, long);
         for look in 0..20 {
-            let ms = model.envelope_ms().map_or(look * LOOK_MS, |e| (look + 1) * e.end);
+            let ms = model.envelope_ms().map_or(look * COUNTER_HOLD_MS, |e| (look + 1) * e);
             match model.step(&s, [seen(sig[0], &s, 0), seen(sig[1], &s, 1)], ms) {
                 Step::Again(n) => s = n,
                 Step::Done(n, found) => return (n, found, ms),
@@ -411,6 +417,15 @@ mod tests {
         assert_eq!((found, s.trig_source, s.trig_level_px), (Found::Signal, ChannelId::Ch2, 12));
         // 1 ms period: 2.4 periods on 12 div of 200 us
         assert_eq!((s.tb, s.slope, s.sweep), (Tb::Us200, Slope::Rising, Sweep::Auto));
+    }
+
+    /// Fault: a small slow signal at 1 V/div stays unseen, because the two looks the second press
+    /// has time for end above its range.
+    #[test]
+    fn the_second_press_looks_at_the_smallest_range_next() {
+        let slow = Signal { pp_uv: 20_000, mid_uv: 0, milli_hz: 0 };
+        let (s, found, ms) = auto(&user(V1), [slow, OPEN], true);
+        assert_eq!((s.ch[0].range, found, ms), (RANGE_MIN, Found::NoFrequency, 4000));
     }
 
     /// Fault: the second press starts a look that ends after 5 s.

@@ -18,21 +18,11 @@ mod cold;
 /// redraw and upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
-/// No counter value for this long after a change of the channel's front end: the FPGA edge levels
-/// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
-/// ticks later (671 ms), if the new signal gives events.
-pub const COUNTER_HOLD_MS: u32 = 700;
-/// Without events that pair stays until 16 whole ticks have none: up to 40 ticks (1343 ms).
-pub const COUNTER_CLEAR_MS: u32 = 1400;
-/// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong
-/// pair later, after up to 3 periods more.
-const COUNTER_TICK_MS: u32 = 33;
-
 /// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the FPGA
-/// pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3 s). `track`
-/// adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32.
+/// pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3 s).
+/// `measure::counter_hold_ms` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32.
 const _: () = assert!(
-    COUNTER_HOLD_MS as u64
+    measure::COUNTER_HOLD_MS as u64
         + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::CLOCK_HZ as u64 / 1000))
         <= 4_000
 );
@@ -64,14 +54,13 @@ impl CounterHold {
 
     /// The usable reading of channel `ch`: 0 / 0 (none) and no extremes in a hold: the block they
     /// are of can have begun before the change. After it the extremes as read, the counter as
-    /// `Update::counter_unsure` until `COUNTER_CLEAR_MS` unless its events span the window (2^23
-    /// clocks) as steady ones do.
+    /// `StatsRaw::counter_unsure` until `COUNTER_CLEAR_MS` unless it is steady.
     pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
         if self.held(ch) {
             return StatsRaw::default();
         }
-        let steady = raw.events >= 8 && raw.ticks >= 3 << 21;
-        if !steady && ms.wrapping_sub(self.since[ch.index()]) < COUNTER_CLEAR_MS {
+        let since_ms = ms.wrapping_sub(self.since[ch.index()]);
+        if !raw.counter_steady() && since_ms < measure::COUNTER_CLEAR_MS {
             return StatsRaw { events: 0, ..raw };
         }
         self.period_ms[ch.index()] =
@@ -313,7 +302,7 @@ fn counter(
     ms: u32,
 ) {
     let ch = setup.trig_source;
-    let unsure = meas_last[ch.index()].is_some_and(|u| u.counter_unsure());
+    let unsure = meas_last[ch.index()].is_some_and(|u| u.stats.counter_unsure());
     if s.counter_on() && (hold.held(ch) || unsure) {
         *shown = CounterShown { at_ms: ms.wrapping_sub(MEAS_SHOW_MS), ch, milli_hz: None };
     } else if s.counter_on() && ms.wrapping_sub(shown.at_ms) >= MEAS_SHOW_MS {

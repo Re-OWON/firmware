@@ -553,7 +553,7 @@ fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
         hold.track(&s, &user, ms);
         update(3, 0).map(|u| Update { stats: hold.filter(ChannelId::Ch1, raw, ms), ..u }).unwrap()
     };
-    let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.counter_unsure());
+    let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.stats.counter_unsure());
     assert_eq!(shows(read(switching, 10_000)), (None, false));
     // the extremes of a level block of the old range are none of the new one
     assert_eq!([10_699, 10_700].map(|ms| read(switching, ms).stats.extremes), [None, extremes]);
