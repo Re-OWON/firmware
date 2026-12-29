@@ -26,15 +26,10 @@ No schematic of the HDS307S is public. The column "found by" says how a fact was
 
 ## How the parts connect
 
-```
-inputs -> front end -> ADC -> FPGA -> display
-                               | |--> DAC -> generator output
-                               |
-                               | 16-bit memory bus
-                              MCU -- USB
-                               |---- SPI flash chips
-                               |---- serial line, multimeter chip
-```
+![The parts around the FPGA and the MCU, and the lines between them](img/board.svg)
+
+Yellow is the way of the measured signal, blue the way of the generator signal. The FPGA also drives the buzzer, the backlight and
+the power switch of the multimeter.
 
 ## MCU pins and clocks
 

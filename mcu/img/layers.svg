@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 358" role="img" aria-labelledby="t">
+  <title id="t">The layers of the MCU firmware, from the keys, SCPI and the console down to the drivers</title>
+  <defs>
+    <marker id="a" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#b4b6bd"/></marker>
+  </defs>
+  <style>
+    text { font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #b4b6bd; text-anchor: middle }
+    .n { font-size: 15px; font-weight: 600; fill: #f2f4f5 }
+    .l { font-size: 12px; text-anchor: start }
+    rect { fill: #171c21; stroke: #6b6e72; stroke-width: 1.2 }
+    .core { fill: #232a31; stroke: #ffe600; stroke-width: 1.6 }
+    path.w { fill: none; stroke: #b4b6bd; stroke-width: 1.4 }
+    path.d { stroke-dasharray: 5 4 }
+  </style>
+  <rect width="690" height="358" rx="8" style="fill:#101418;stroke:none"/>
+
+  <rect x="10" y="10" width="170" height="52" rx="5"/><text class="n" x="95" y="41">Keys</text>
+  <rect x="200" y="10" width="170" height="52" rx="5"/><text class="n" x="285" y="32">SCPI</text><text x="285" y="51">from the PC</text>
+  <rect x="390" y="10" width="170" height="52" rx="5"/><text class="n" x="475" y="32">Console</text><text x="475" y="51">diagnosis</text>
+  <rect class="core" x="10" y="110" width="550" height="52" rx="5"/><text class="n" x="285" y="132">app</text><text x="285" y="151">decides what a command changes</text>
+  <rect x="10" y="172" width="170" height="52" rx="5"/><text class="n" x="95" y="194">ui</text><text x="95" y="213">draws the screen</text>
+  <rect x="200" y="172" width="170" height="52" rx="5"/><text class="n" x="285" y="194">fpgamap</text><text x="285" y="213">steps of the FPGA</text>
+  <rect x="390" y="172" width="170" height="52" rx="5"/><text class="n" x="475" y="194">other services</text><text x="475" y="213">files, USB, multimeter</text>
+  <rect x="10" y="234" width="550" height="52" rx="5"/><text class="n" x="285" y="256">tasks</text><text x="285" y="275">long jobs in short steps, a poll each</text>
+  <rect x="10" y="296" width="550" height="52" rx="5"/><text class="n" x="285" y="318">drivers</text><text x="285" y="337">memory bus, DMA, USB, flash, ADC, keys</text>
+  <path class="w" marker-end="url(#a)" d="M95 62V110"/>
+  <path class="w" marker-end="url(#a)" d="M285 62V110"/>
+  <path class="w" marker-end="url(#a)" d="M475 62V110"/>
+  <text class="l" x="295" y="91">Command</text>
+  <path class="w d" marker-end="url(#a)" d="M560 36H600V322H560"/>
+  <text class="l" x="609" y="184">diagnosis</text><text class="l" x="609" y="200">goes direct</text>
+</svg>

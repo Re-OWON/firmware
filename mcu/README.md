@@ -73,19 +73,16 @@ protocol of that harness begins its lines with the same word.
 
 ## Layers and rules
 
-```
-front-ends   keys (keypad + app::keyrep)   SCPI tree (scpi engine)   console parser
-                   \                      |                     /   (diagnostic arms go straight to drivers / diag)
-app          Command -> App::apply(cmd, ports); App = user / acquisition Setup, screen mode, last measurements,
-             AUTO passes, Trigger Center wait, DMM request, GenSettings; controls, scpi_tree, scpi_link, keyrep, timers,
-             low_battery, save_guard, loophold, scangate, diag, crash_record (host-tested)
-services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass)
-             settings / fat, usb-disk, dmm, usbtmc, scpi, console (parse + reply text)
-tasks (fw)   TakeRunner (fpgamap::take_run on the field `arena` of the fw static STAGING, FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
-drivers      fw: fpga_bus + dma, keypad, usb (crate usbd), dmm_link, uptime
-             crate drivers: clock, gpio, ports, power, adc, drive_flash (SPI0), config_flash (SPI1), usb_drive
-main.rs      boot, build the state structs, the fixed schedule of pass functions (<= 800 lines)
-```
+![The layers of the firmware: keys, SCPI and console give commands to the app, below it services, tasks and drivers](img/layers.svg)
+
+| layer | parts |
+|---|---|
+| front-ends | keys (`keypad` + `app::keyrep`), SCPI tree (`scpi` engine), console parser (its diagnostic arms go straight to drivers / `diag`) |
+| app | `Command` -> `App::apply(cmd, ports)`; `App` = user / acquisition `Setup`, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, `GenSettings`; `controls`, `scpi_tree`, `scpi_link`, `keyrep`, `timers`, `low_battery`, `save_guard`, `loophold`, `scangate`, `diag`, `crash_record` (host-tested) |
+| services | `ui` (draw only); `fpgamap`: sequences over `Bus` (start, window, phase, front end, gen, image, glass); `settings` / `fat`, `usb-disk`, `dmm`, `usbtmc`, `scpi`, `console` (parse + reply text) |
+| tasks (`fw`) | `TakeRunner` (`fpgamap::take_run` on the field `arena` of the fw static `STAGING`, `FifoIo`), `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait`, `DmmLink`: struct + poll |
+| drivers | `fw`: `fpga_bus` + `dma`, `keypad`, `usb` (crate `usbd`), `dmm_link`, `uptime`; crate `drivers`: `clock`, `gpio`, `ports`, `power`, `adc`, `drive_flash` (SPI0), `config_flash` (SPI1), `usb_drive` |
+| `main.rs` | boot, build the state structs, the fixed schedule of pass functions (<= 800 lines) |
 
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
 the code gate, `toolchain/check/code_gate.sh`: its checks `arch` and `sizes`):

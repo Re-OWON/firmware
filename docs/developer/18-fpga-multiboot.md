@@ -55,12 +55,12 @@ the TD command line only:
 
 ### Flash layout
 
-```
-0x000000  slot A, the product image (verbatim .bin, bitstreams are position independent)
-0x0C0000  end of slot A: the image must end below this
-0x0D0000  jump record -> 0x100000, 22 bytes: FF x8, CC 55 AA 33, C9 00 00 06, 03 <addr24>, CRC16
-0x100000  slot B, the restore image (to 0x200000 = chip end)
-```
+| address | content |
+|---|---|
+| 0x000000 | slot A, the product image (verbatim .bin, bitstreams are position independent) |
+| 0x0C0000 | end of slot A: the image must end below this |
+| 0x0D0000 | jump record to 0x100000, 22 bytes: FF x8, CC 55 AA 33, C9 00 00 06, 03 `<addr24>`, CRC16 |
+| 0x100000 | slot B, the restore image (to 0x200000 = chip end) |
 
 The record format is TD's `merge_dualboot_bit` output (C); its bytes are `JUMP_RECORD` in `installer/ramloader/src/fpga_image.rs`. The SPI1 image
 checker (`check`) lists the bitstreams and any jump record in an SPI1 dump. Whether the record is also used when an **MBOOT** reload
