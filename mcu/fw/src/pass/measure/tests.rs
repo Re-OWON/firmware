@@ -118,9 +118,9 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [false, false], "nothing handed on yet");
     // the measure tick of the pass
     let mut hold = app::readout_view::CounterHold::NEW;
-    let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup, 0);
+    let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &h.s.ui.image, &mut hold, &setup, 0);
     assert!(fresh, "a new measurement of the channels and Math");
-    let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup, 0);
+    let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &h.s.ui.image, &mut hold, &setup, 0);
     assert!(!fresh, "the same run");
     assert!(acq.math_take(&setup).is_some_and(|m| m.power.is_some()), "the power values");
     assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [true, true], "the channels' values");
@@ -195,7 +195,7 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
                 acq.take_run.poll(&mut m, Some(&setup), ms, rec, &mut ());
             }
         }
-        fresh[k] = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup, ms);
+        fresh[k] = pass_measure_update(&mut h.s.hw.fpga, acq, &h.s.ui.image, &mut hold, &setup, ms);
     }
     assert_eq!(fresh, [true; 4], "every run is a new measurement");
     assert!(acq.app.meas_last()[0].is_some_and(|u| u.levels.tone.is_some()), "the tone bin");

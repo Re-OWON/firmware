@@ -1,9 +1,8 @@
 // stats tb (docs/37-stats.md): the emitted `stats` on raw streams of squares and sines with known
-// periods; after every cmd_stats_snap it reads the 8 status words (events and ticks of both
-// channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
-// or one less). The extremes have no read rows and the block no setting, so only the frequency
-// that they produce is checked. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.
-// Rows (a) to (h), the scaled time and the window rule: fpga/verify/stats/README.md. The commands
+// periods; after every cmd_stats_snap it reads the 10 status words (events, ticks and extremes
+// of both channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
+// or one less). The extremes are compared with the levels of the driven signal. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.
+// Rows (a) to (i), the scaled time and the window rule: fpga/verify/stats/README.md. The commands
 // come from fields.vh (fpga/verify/native/mk_fields_vh.py stats).
 `timescale 1ns/1ps
 `include "fields.vh"
@@ -35,7 +34,8 @@ module tb_stats;
   function integer row_of(input integer i);
     case (i)
       0: row_of = 0;  1: row_of = 1;  2: row_of = 4;  3: row_of = 5;  4: row_of = 2;  5: row_of = 3;  6: row_of = 6;
-      default: row_of = 7;
+      7: row_of = 7;
+      default: row_of = i;  // 8, 9 = extremes CH1, CH2 (rows 0xFA, 0xFB)
     endcase
   endfunction
   function [15:0] r(input integer i); r = status[16 * row_of(i) +: 16]; endfunction
@@ -69,6 +69,11 @@ module tb_stats;
     else begin l0 = ((2 * cyc) % 1600) < 800 ? 40 : -40; l1 = ((2 * cyc + 1) % 1600) < 800 ? 40 : -40; end
   end
   task snap; begin @(posedge clk) cmd[`C_CMD_STATS_SNAP] <= 1; @(posedge clk) cmd[`C_CMD_STATS_SNAP] <= 0; repeat (3) @(posedge clk); #2; end endtask
+  // (i) extremes of channel ch = {maximum, minimum} of the last finished block
+  task chk_ext(input integer ch, input integer hi, input integer lo);
+    if (r(8 + ch) === {hi[7:0], lo[7:0]}) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD (i) extremes ch%0d got %h exp max %0d min %0d", ch + 1, r(8 + ch), hi, lo); end
+  endtask
   task two_windows; begin repeat (2 * 8388608 + 16) @(posedge clk); #2; end endtask
   task chk_freq(input integer ch, input integer p);
     integer k, t, kmax; begin k = {r(2 * ch + 1), r(2 * ch)}; t = {r(5 + 2 * ch), r(4 + 2 * ch)};
@@ -159,10 +164,11 @@ module tb_stats;
     // window)
     repeat (10 * 4194304 + 16) @(posedge clk); #2;
     // (a) no strobe yet: every row reads 0 (the counters run)
-    for (i = 0; i < 8; i = i + 1) chk(i, 0);
+    for (i = 0; i < 10; i = i + 1) chk(i, 0);
     // (b) phase 1 DUAL: the first strobe shows both periods
     snap;
     chk_freq(0, 1000); chk_freq(1, 1250);
+    chk_ext(0, 50, -50); chk_ext(1, 30, -30);
     held = status;
     single = 1;
     two_windows;                                    // the window across the switch is not checked
@@ -206,12 +212,15 @@ module tb_stats;
     slow_sine = 0; single = 1;
     repeat (34 * 4096) @(posedge clk); snap;
     check(kind_of(1) == 0, "(g) SINGLE", 50, 1, kind_of(1));
+    chk_ext(1, 0, 0);                               // no samples: 0 / 0
     single = 0;
     for (i = 0; i < 2; i = i + 1) begin                        // (h) 100 Hz, then 5 Hz
       set_period(i ? 50 : 1000);
       repeat (80 * 4096) @(posedge clk);
       step_row(i ? 50 : 1000, 12, 10, 0, 0); step_row(i ? 50 : 1000, 50, 30, 0, 0);
-      step_row(i ? 50 : 1000, 50, 30, 70, -70); step_row(i ? 50 : 1000, 50, 30, 0, 0);
+      step_row(i ? 50 : 1000, 50, 30, 70, -70);
+      chk_ext(0, 120, 20); chk_ext(1, -40, -100);
+      step_row(i ? 50 : 1000, 50, 30, 0, 0);
     end
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;

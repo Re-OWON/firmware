@@ -1,8 +1,8 @@
 # Streaming stats (spec docs/37): on the full-rate raw stream, per channel a reciprocal frequency
 # counter (rows `events_*` / `ticks_*`, 0xF2-0xF9) on own Schmitt edges whose level comes from the
-# extremes of the previous 8-tick block (the extremes are internal: they have no read rows). Clock
-# domain: core. Ports: raw (RawStream) from the front end, timebase from top.py; no settings;
-# cmd.cmd_stats_snap (register 0xF0) latches the read rows 0xF2-0xF9 (docs/46-register-map.md):
+# extremes of the previous 8-tick block (rows `extremes_*`, 0xFA / 0xFB). Clock domain: core.
+# Ports: raw (RawStream) from the front end, timebase from top.py; no settings;
+# cmd.cmd_stats_snap (register 0xF0) latches the read rows 0xF2-0xFB (docs/46-register-map.md):
 # rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock;
 # reads have no side effect). Verification: fpga/verify/stats/.
 from amaranth.hdl import *
@@ -40,6 +40,9 @@ class StatsStatus(data.Struct):
     ticks_ch1: TICKS_BITS
     events_ch2: EVENT_BITS
     ticks_ch2: TICKS_BITS
+    # {maximum [15:8], minimum [7:0]} of the last finished level block, signed codes
+    extremes_ch1: 16
+    extremes_ch2: 16
 
 
 class Sample(data.Struct):
@@ -61,6 +64,7 @@ class ChannelStats(wiring.Component):
             "span_wrapped": In(1),                 # the window end is also the end of a hold span
             "events_rb": Out(EVENT_BITS),          # read-back pair of the last finished window
             "ticks_rb": Out(TICKS_BITS),
+            "extremes": Out(16),                   # {max, min} of the last finished level block
         })
 
     def elaborate(self, platform):
@@ -98,13 +102,14 @@ class ChannelStats(wiring.Component):
         mx = Mux(beat_above, beat_max, run_max)
         mn = Mux(beat_below, beat_min, run_min)
         seen = run_seen | beat_seen
-        # block pair = the finished block's extremes, held until the next block ends (no read row)
+        # block pair = the finished block's extremes, held until the next block ends
         block_max, block_min = Signal(signed(8), name="block_max"), Signal(signed(8), name="block_min")
         with m.If(block_end_q):
             m.d.sync += [run_max.eq(-128), run_min.eq(127), run_seen.eq(0),
                          block_max.eq(Mux(seen, mx, 0)), block_min.eq(Mux(seen, mn, 0))]
         with m.Else():
             m.d.sync += [run_max.eq(mx), run_min.eq(mn), run_seen.eq(seen)]
+        m.d.comb += self.extremes.eq(Cat(block_min, block_max))
 
         # ---- edge level from the finished block --------------------------------------------------
         # p2p and max + min are registered one clock after the block pair, the levels one clock
@@ -232,16 +237,16 @@ class Stats(wiring.Component):
         # ---- snapshot (register 0xF0 cmd_stats_snap) ---------------------------------------------
         # The strobe is registered once (snap_q: no bus decode in front of the row enables), then
         # every row of both channels is copied in that one clock. The sources are registers that
-        # load in one clock each (events_rb / ticks_rb of both channels at the same window end), so
-        # one snapshot = one window for both channels and both words of a pair (no facade pair
-        # snapshot). Power-up 0 = what the rows read before the first strobe.
+        # load in one clock each (events_rb / ticks_rb of both channels at the same window end, the
+        # extremes of both at the same block end), so one snapshot = one window and one block for
+        # both channels and both words of a pair (no facade pair snapshot). Power-up 0 = what the rows read before the first strobe.
         snap_q = Signal(name="snap_q")
         m.d.sync += snap_q.eq(self.cmd.cmd_stats_snap)
         # plain values; packing = facade (regmap_v3.STATUS_FIELDS)
         st = self.status
         for c, ch in enumerate((ch1, ch2)):
             n = f"_ch{c + 1}"
-            rows = {"events": ch.events_rb, "ticks": ch.ticks_rb}
+            rows = {"events": ch.events_rb, "ticks": ch.ticks_rb, "extremes": ch.extremes}
             for f, live in rows.items():
                 snap = Signal.like(live, name="snap_" + f + n, init=0)
                 with m.If(snap_q):

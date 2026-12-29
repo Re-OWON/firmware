@@ -690,7 +690,7 @@ fn serial_level_reference_is_the_engine_lane() {
             Some(l),
             None,
             None,
-            scope_core::measure::StatsRaw { events: 0, ticks: 0 },
+            scope_core::measure::StatsRaw { events: 0, ticks: 0, extremes: None },
         )
     };
     meas[0] = ext(1, 2);

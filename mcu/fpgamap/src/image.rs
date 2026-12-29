@@ -270,6 +270,12 @@ impl Loaded {
         self.is_from(0x0403) == Some(true)
     }
 
+    /// The rows `extremes_ch1` and `extremes_ch2` (0xFA, 0xFB) are in this image and this app runs
+    /// on it.
+    pub fn has_extremes(&self) -> bool {
+        self.is_from(0x0404) == Some(true)
+    }
+
     /// The image has the map revision `since` or a later one; None = the image is not one this app
     /// runs on.
     fn is_from(&self, since: u16) -> Option<bool> {
