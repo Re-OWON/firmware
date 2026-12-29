@@ -3,11 +3,14 @@
 //! focus.
 use super::*;
 use crate::acquisition::{StartNote, StartRefused};
+use crate::autoset::Next;
 use crate::command::{AfterMenu, KeyDid};
 use crate::keyrep::Press;
 use fpgamap::regs::addr::SEQUENCE;
+use scope_core::autoset::Found;
 use scope_core::fft::Source;
 use scope_core::focus::Focus;
+use scope_core::measure::{Extremes, StatsRaw};
 use ui::cursor::Cursors;
 use ui::menu::{Act, KeyResult, Setting};
 use ui::note::Message;
@@ -196,11 +199,7 @@ fn auto_and_run_stop_act_only_when_the_menu_ignored_them() {
         after(&mut u, Key::Auto, 0, Event::Ignored),
         AfterMenu { redraw: true, did: KeyDid::Autoset }
     );
-    assert_eq!(u.app.autoset().unwrap().due_ms, {
-        let mut other = Unit::boot();
-        let _ = other.app.apply(Command::Autoset { ms: 1000 }, &mut other.engine);
-        other.app.autoset().unwrap().due_ms
-    });
+    assert!(u.app.autoset().is_some());
     // RUN/STOP ends the autoset (user Setup back) and stops in the same key
     assert_eq!(
         after(&mut u, Key::RunStop, 0, Event::Ignored),
@@ -222,12 +221,9 @@ fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
     assert_eq!(starts(&u), one_start);
-    // a key that changes nothing ends it too: back to the user Setup (here not the one autoset
-    // starts with), a redraw
+    // a key that changes nothing ends it too: back to the user Setup, a redraw
     let mut u = Unit::boot();
-    u.app.user.h_pos_ps = 5_000_000;
-    let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
-    assert_ne!(u.app.acq_setup, Some(*u.app.user));
+    in_second_look(&mut u);
     assert_eq!(after(&mut u, Key::F4, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
     assert_eq!(u.app.acq_setup, Some(*u.app.user));
@@ -320,47 +316,87 @@ fn note_of(message: Message<'static>, ms: u32) -> ui::note::Note {
     n
 }
 
-/// A running autoset whose settle time and measure updates are over; its due ms.
-fn autoset_due(u: &mut Unit) -> u32 {
-    let _ = u.app.apply(Command::Autoset { ms: 1000 }, &mut u.engine);
-    for _ in 0..crate::autoset::AUTOSET_UPDATES {
-        u.app.autoset_measured();
-    }
-    u.app.autoset().unwrap().due_ms
+/// A reading of the stats block, 1 kHz on both channels.
+fn block(min: i8, max: i8) -> [StatsRaw; 2] {
+    let extremes = Some(Extremes { min, max });
+    [StatsRaw { events: 66, ticks: 66 * 125_000, extremes }; 2]
 }
 
-/// The start of an autoset pass is refused: the user Setup and the settings stay, the note names
-/// the reason; the same when the pass measured nothing.
+/// `stats` read and judged at `ms`.
+fn look(u: &mut Unit, stats: &[StatsRaw; 2], ms: u32) -> Option<Next> {
+    u.app.autoset_stats(stats);
+    u.app.autoset_step(&mut u.engine, &mut u.note, stats, ms).map(|l| l.next)
+}
+
+/// AUTO at 1000 ms on a signal taller than the screen: the second look runs with other ranges.
+fn in_second_look(u: &mut Unit) {
+    let _ = after(u, Key::Auto, 0, Event::Ignored);
+    assert_eq!(look(u, &block(-120, 119), 1000), Some(Next::Look));
+    assert_ne!(u.app.acq_setup, Some(*u.app.user));
+}
+
+/// Fault: AUTO that cannot start leaves the user with a Setup of its own or without a reason.
 #[test]
 fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason() {
-    for measured in [true, false] {
+    for stats in [block(-120, 119), block(0, 1)] {
         let mut u = Unit::boot();
         u.app.user.trig_level_px = 25;
-        let due = autoset_due(&mut u);
+        in_second_look(&mut u);
         let (user, values) = (*u.app.user, u.app.settings.values());
-        if measured {
-            u.app.meas_last = record_of(-60, 60);
-        }
         u.engine.master = false;
-        assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
+        assert_eq!(look(&mut u, &stats, 1700), Some(Next::Refused));
         assert!(u.app.autoset().is_none() && u.app.acq_setup.is_none());
-        assert_eq!((*u.app.user, u.app.settings.values()), (user, values), "{measured}");
-        assert!(u.note == note_of(Message::CalibrationBad, due), "{measured}: the reason");
+        assert_eq!((*u.app.user, u.app.settings.values()), (user, values));
+        assert!(u.note == note_of(Message::CalibrationBad, 1700), "the reason");
     }
 }
 
-/// A pass whose counter still shows the events of its range change is not read: its period would be
-/// the timebase AUTO ends at.
+/// Fault: a counter that still has the clocks of the range before gives AUTO a wrong timebase, or
+/// one that never settles makes it run for ever.
 #[test]
-fn an_autoset_pass_waits_for_a_sure_counter() {
+fn an_autoset_look_waits_for_a_sure_counter_for_five_seconds_at_most() {
     let mut u = Unit::boot();
-    let due = autoset_due(&mut u);
-    u.app.meas_last = record_of(0, 3);
-    u.app.meas_last[0].as_mut().unwrap().stats.ticks = 286_861;
-    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
-    assert!(u.app.autoset().is_some());
-    u.app.meas_last = record_of(0, 3);
-    assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due + 450));
+    in_second_look(&mut u);
+    let mut unsure = block(-50, 50);
+    unsure[0].events = 0;
+    assert_eq!(look(&mut u, &unsure, 5999), None);
+    assert!(matches!(look(&mut u, &unsure, 6000), Some(Next::End(_))));
+}
+
+/// Fault: the second press looks no longer than the first, takes the last block of a slow signal
+/// for its height, or asks for a third press.
+#[test]
+fn auto_again_after_no_signal_takes_the_envelope_of_two_seconds() {
+    let nothing = Some(Next::End(Found::Nothing));
+    let no_reading = [StatsRaw::default(); 2]; // an FPGA image without the rows of the extremes
+    let mut u = Unit::boot();
+    let user = *u.app.user;
+    let auto = |u: &mut Unit, ms| u.app.apply(Command::Autoset { ms }, &mut u.engine);
+    assert_eq!(auto(&mut u, 1000), Ok(true));
+    assert_eq!(look(&mut u, &no_reading, 1100), nothing);
+    assert_eq!((*u.app.user, u.app.acq_setup), (user, Some(user)));
+    assert!(u.note == note_of(Message::AutoNoSignal, 1100));
+    // the second press: a rise from -50 to 50 codes, each block flat
+    assert_eq!(auto(&mut u, 11_100), Ok(true));
+    for (code, ms) in [(-50, 11_200), (0, 12_000), (50, 13_099)] {
+        assert_eq!(look(&mut u, &block(code, code), ms), None);
+    }
+    let stats = block(50, 50);
+    let judged = u.app.autoset_step(&mut u.engine, &mut u.note, &stats, 13_100).unwrap();
+    assert_eq!((judged.wait_ms, judged.seen[0].map(|s| (s.min, s.max))), (2000, Some((-50, 50))));
+    // it ends without a signal: no third search is offered
+    let mut u = Unit::boot();
+    for (key, end, message) in [
+        (1000, 1100, Message::AutoNoSignal),
+        (2000, 4000, Message::NoSignal),
+        (5000, 5100, Message::AutoNoSignal),
+        // later than 10 s after the end: a first press
+        (15_101, 15_200, Message::AutoNoSignal),
+    ] {
+        assert_eq!(auto(&mut u, key), Ok(true));
+        assert_eq!(look(&mut u, &no_reading, end), nothing, "{key}");
+        assert_eq!(u.note.text(), note_of(message, end).text(), "{key}");
+    }
 }
 
 /// The record the Trigger Center wait waits for arrives, the start with the new level is refused.
@@ -406,9 +442,8 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
             if !h_pos_only {
                 u.app.user.sweep = Sweep::Normal;
             }
-            let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
+            in_second_look(&mut u);
             let (pass, before) = (u.app.acq_setup, starts(&u));
-            assert_ne!(pass, Some(*u.app.user));
             if remote {
                 u.scpi(":RUNN STOP");
             } else {
@@ -428,19 +463,17 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
     }
 }
 
-/// Sweep Normal, AUTO, STOP in its first pass, then sweep Auto from the menu: the user Setup then
-/// equals the pass except h_pos, but the sweep differs from the one armed at the STOP, so the held
-/// record restarts (AUTO/NORMAL/SINGLE is the arm command) and the scope runs.
+/// Sweep Normal, AUTO, STOP in its first look, then sweep Auto from the menu: the sweep differs
+/// from the one armed at the STOP, so the held record restarts (AUTO/NORMAL/SINGLE is the arm
+/// command) and the scope runs.
 #[test]
-fn a_sweep_chosen_after_stop_in_an_autoset_pass_restarts_the_held_record() {
+fn a_sweep_chosen_after_stop_in_an_autoset_restarts_the_held_record() {
     use scope_core::acq::Sweep;
     let mut u = focused(Focus::Trigger);
     u.app.settings.set(Setting::TriggerMode, Sweep::Normal as u8);
     let _ = after(&mut u, Key::F4, 0, Event::Set(Setting::TriggerMode, Sweep::Normal as u8));
     assert_eq!(u.app.user.sweep, Sweep::Normal);
     let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
-    let pass = u.app.acq_setup.unwrap();
-    assert_eq!(pass.sweep, Sweep::Auto, "the autoset pass runs in Auto");
     let _ = after(&mut u, Key::RunStop, 0, Event::Ignored);
     assert!(u.engine.stopped, "STOP holds the pass");
     let before = starts(&u);
@@ -451,12 +484,12 @@ fn a_sweep_chosen_after_stop_in_an_autoset_pass_restarts_the_held_record() {
     assert_eq!((starts(&u) > before, u.app.acq_setup), (true, Some(*u.app.user)));
 }
 
-/// AUTO on a signal runs and ends with an edge trigger, no holdoff and no qualifier (the user
-/// manual says AUTO "ensures a stable display of any waveform"): the passes, the Setup it leaves,
-/// the menu values SCPI reads. The time and band of the other types stay for the next pick.
+/// AUTO on a signal ends with an edge trigger, no holdoff and no qualifier (the user
+/// manual says AUTO "ensures a stable display of any waveform"): the Setup it leaves, the menu
+/// values SCPI reads. The time and band of the other types stay for the next pick.
 #[test]
-fn autoset_runs_and_ends_with_a_plain_edge_trigger() {
-    use scope_core::acq::{OtherLevel, TrigKind, TrigQual};
+fn autoset_ends_with_a_plain_edge_trigger() {
+    use scope_core::acq::{OtherLevel, TrigKind};
     for kind in [
         TrigKind::Edge,
         TrigKind::Pulse,
@@ -479,17 +512,11 @@ fn autoset_runs_and_ends_with_a_plain_edge_trigger() {
             (kind, 4, OtherLevel::High),
             "{kind:?}"
         );
-        let mut due = autoset_due(&mut u);
-        for _ in 0..12 {
-            assert_eq!(u.app.acq_setup.unwrap().trig_qual, TrigQual::EDGE, "{kind:?} pass");
-            u.app.meas_last = record_of(-60, 60);
-            for _ in 0..crate::autoset::AUTOSET_UPDATES {
-                u.app.autoset_measured();
-            }
-            assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
-            let Some(run) = u.app.autoset() else { break };
-            due = run.due_ms;
-        }
+        let _ = u.app.apply(Command::Autoset { ms: 1000 }, &mut u.engine);
+        let next = (0..5).find_map(|n| {
+            look(&mut u, &block(-60, 60), 1000 + n * 700).filter(|next| *next != Next::Look)
+        });
+        assert_eq!(next, Some(Next::End(Found::Signal)), "{kind:?}");
         assert!(u.app.autoset().is_none(), "{kind:?}: the run ended");
         assert_eq!(u.app.user.trig_qual.kind, TrigKind::Edge, "{kind:?}");
         assert_eq!(u.app.user.trig_qual.holdoff, 0, "{kind:?}");

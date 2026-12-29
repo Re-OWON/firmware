@@ -1,122 +1,150 @@
-//! The AUTO key autoset run on the application: its pass timing, the passes `autoset_step` takes
-//! and the entry points the keys, SCPI and the fw measure tick call (`autoset_begin`,
-//! `autoset_measured`).
+//! The run of the AUTO key: it applies the Setups of `scope_core::autoset`, waits until the FPGA
+//! stats block (docs/37-stats.md) shows the signal at the new front end, and leaves the last Setup
+//! as the user's. Records are not read, so any trigger and timebase of the user will do.
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
-use crate::timers::reached;
-use scope_core::acq::{Sweep, TrigQual};
-use scope_core::autoset::{Autoset, Found, Seen, Step};
-use scope_core::measure::counter_milli_hz;
-use scope_core::{channel::ChannelId, selfcal::fresh_ms};
+use scope_core::autoset::{Autoset, DEADLINE_MS, Found, Seen, Step};
+use scope_core::channel::ChannelId;
+use scope_core::measure::{Extremes, StatsRaw, counter_milli_hz};
+use scope_core::setup::Setup;
 use ui::note::{Message, Note};
 
-/// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
+/// AUTO again within this time (ms) after an end without a signal or a frequency is the second
+/// press, which searches longer.
+const AGAIN_MS: u32 = 10_000;
+
+/// A running AUTO.
 pub struct AutosetRun {
-    pub(crate) model: Autoset,
+    model: Autoset,
     /// The ms of the key.
-    pub(crate) begun_ms: u32,
-    pub(crate) due_ms: u32,
-    /// Measure updates since the pass's start (a stalled loop must not feed update 1 to step()).
-    pub(crate) updates: u8,
+    begun_ms: u32,
+    /// The ms of the start with the Setup of this look.
+    applied_ms: u32,
+    /// The extremes of each channel in the level blocks of this look (`App::autoset_stats`): the
+    /// newest block, or in the second press the envelope of all. None = no reading yet.
+    extremes: Option<[Option<Extremes>; 2]>,
 }
 
-/// Measure updates a pass waits for besides the settle time (old-setup record, old-range
-/// thresholds, clean).
-pub const AUTOSET_UPDATES: u8 = 3;
+/// A look that `App::autoset_step` judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// The time since the key and since the start with the Setup of this look (ms).
+    pub elapsed_ms: u32,
+    pub wait_ms: u32,
+    /// The ranges it was taken with.
+    pub ranges: [u8; 2],
+    /// None = the channel is off or has no reading.
+    pub seen: [Option<Seen>; 2],
+    pub next: Next,
+}
+
+/// What follows a look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    Look,
+    End(Found),
+    /// AUTO ended: the acquisition does not start.
+    Refused,
+}
+
+impl AutosetRun {
+    /// The look can be judged: the counter reading of every channel that is on counts and the
+    /// envelope of the second press is complete, or the time of AUTO is over.
+    fn due(&self, setup: &Setup, stats: &[StatsRaw; 2], ms: u32) -> bool {
+        let unsure = |c: &ChannelId| setup.ch[c.index()].on && stats[c.index()].counter_unsure();
+        let look_ms = self.model.envelope_ms().unwrap_or(0);
+        let complete = ms.wrapping_sub(self.applied_ms) >= look_ms;
+        self.extremes.is_some() && complete && !ChannelId::BOTH.iter().any(unsure)
+            || ms.wrapping_sub(self.begun_ms) >= DEADLINE_MS
+    }
+}
+
+fn envelope(a: Extremes, b: Extremes) -> Extremes {
+    Extremes { min: a.min.min(b.min), max: a.max.max(b.max) }
+}
 
 impl App {
-    /// Start the autoset passes from the user's setup (fw main loop: autoset_pass). AUTO key and
-    /// SCPI `:AUToseton`, scope mode with a started acquisition.
-    pub fn autoset_begin<P: Ports>(&mut self, ac: &mut P, ms: u32) {
-        let (model, mut s) = Autoset::begin(&self.user, false);
-        // TODO: until the looks come from the FPGA stats block alone they need records whatever
-        // the signal: Auto sweep, a plain edge trigger and a timebase of 1 ms/div or faster.
-        (s.trig_qual, s.sweep, s.h_pos_ps) = (TrigQual::EDGE, Sweep::Auto, 0);
-        s.tb = s.tb.min(scope_core::timebase::Tb::Ms1);
-        self.restart(ac, s);
-        self.autoset = self.acq_setup.is_some().then(|| AutosetRun {
+    /// AUTO key and SCPI `:AUToseton`: start the first look, with the user's Setup.
+    pub(crate) fn autoset_begin<P: Ports>(&mut self, ac: &mut P, ms: u32) {
+        let long = self.autoset_failed_ms.take().is_some_and(|t| ms.wrapping_sub(t) <= AGAIN_MS);
+        let (model, setup) = Autoset::begin(&self.user, long);
+        self.restart(ac, setup);
+        self.autoset = self.acq_setup.is_some().then_some(AutosetRun {
             model,
             begun_ms: ms,
-            due_ms: ms.wrapping_add(fresh_ms(&s)),
-            updates: 0,
+            applied_ms: ms,
+            extremes: None,
         });
     }
 
-    /// A fresh measure update: counts toward the running autoset's pass (`AUTOSET_UPDATES`).
-    pub fn autoset_measured(&mut self) {
-        if let Some(r) = self.autoset.as_mut() {
-            r.updates = r.updates.saturating_add(1);
-        }
+    /// A new reading of the stats block. The caller gives none while the hold of a channel that is
+    /// on runs (`CounterHold`): it can be of the front end before.
+    pub fn autoset_stats(&mut self, stats: &[StatsRaw; 2]) {
+        let Some(run) = self.autoset.as_mut() else { return };
+        let before = run.extremes.filter(|_| run.model.envelope_ms().is_some());
+        run.extremes = Some(ChannelId::each(|ch| {
+            let new = stats[ch.index()].extremes?;
+            let before = before.and_then(|b| b[ch.index()]);
+            Some(before.map_or(new, |b| envelope(b, new)))
+        }));
     }
 
-    /// One autoset pass once the running setup has settled (`due_ms` passed, `AUTOSET_UPDATES`
-    /// fresh measure updates, no `counter_unsure`): what the latest results show into the model,
-    /// restart with its next Setup; the final one becomes the user Setup and its trigger choices
-    /// go into the settings (`UserSettings::set_trigger`), from which the Setup's menu fields are
-    /// derived again (`put_choices`). Nothing measured (no channel on) = back to the user Setup. A
-    /// refused start ends the run with its reason on the note line and leaves the user Setup and
-    /// the settings as they were.
-    /// true = it restarted or ended (redraw).
-    pub fn autoset_step<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
-        let (Some(r), Some(setup)) = (self.autoset.as_mut(), self.acq_setup) else {
+    /// Judge the look once it is due (`AutosetRun::due`): start the next one or end. `stats` = the
+    /// last reading (`CounterHold::last`), of which the counters are used. A refused
+    /// start ends the run with its reason on the note line; the user's Setup and the settings
+    /// stay. Some = it restarted or ended (redraw).
+    pub fn autoset_step<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        stats: &[StatsRaw; 2],
+        ms: u32,
+    ) -> Option<Look> {
+        let (Some(run), Some(setup)) = (self.autoset.as_mut(), self.acq_setup) else {
             self.autoset = None;
-            return false;
+            return None;
         };
-        let unsure = || self.meas_last.iter().flatten().any(|u| u.stats.counter_unsure());
-        if !reached(ms, r.due_ms) || r.updates < AUTOSET_UPDATES || unsure() {
-            return false;
+        if !run.due(&setup, stats, ms) {
+            return None;
         }
-        let meas_last = &self.meas_last;
-        // TODO: the extremes of the newest record stand in for those of a level block until the
-        // FPGA stats block has read rows for them and the pass waits for the counter alone.
         let seen = ChannelId::each(|ch| {
-            meas_last[ch.index()].filter(|_| setup.ch[ch.index()].on).map(|u| Seen {
-                max: u.levels.max,
-                min: u.levels.min,
-                milli_hz: counter_milli_hz(&u.stats),
-            })
+            let read = run.extremes.filter(|_| setup.ch[ch.index()].on)?;
+            let Extremes { min, max } = read[ch.index()]?;
+            Some(Seen { max, min, milli_hz: counter_milli_hz(&stats[ch.index()]) })
         });
-        if seen == [None, None] {
-            // nothing measured (no channel on): end without touching the user's setup.
-            self.autoset = None;
-            self.restart_user(ports);
-            self.show_start_note(note, ms);
-            return true;
-        }
-        let (next, found) = match r.model.step(&setup, seen, ms.wrapping_sub(r.begun_ms)) {
-            Step::Again(n) => (n, None),
-            Step::Done(_, Found::Nothing) => (*self.user, Some(Found::Nothing)),
-            Step::Done(n, found) => (n, Some(found)),
+        let (elapsed_ms, wait_ms) =
+            (ms.wrapping_sub(run.begun_ms), ms.wrapping_sub(run.applied_ms));
+        let (setup_next, mut next) = match run.model.step(&setup, seen, elapsed_ms) {
+            Step::Again(s) => (s, Next::Look),
+            Step::Done(s, found) => (s, Next::End(found)),
         };
-        let done = found.is_some();
-        r.due_ms = ms.wrapping_add(fresh_ms(&next));
-        r.updates = 0;
-        self.restart(ports, next);
-        let refused = self.acq_setup.is_none();
-        if done || refused {
+        let second = run.model.envelope_ms().is_some();
+        (run.applied_ms, run.extremes) = (ms, None);
+        self.restart(ports, setup_next);
+        if self.acq_setup.is_none() {
+            next = Next::Refused;
             self.autoset = None;
-        }
-        if refused {
             self.show_start_note(note, ms);
-        } else if done {
-            self.settings.set_trigger(
-                next.trig_source,
-                next.slope,
-                next.sweep,
-                next.trig_ac,
-                next.trig_qual,
-            );
-            *self.user = next;
+        } else if let Next::End(found) = next {
+            self.autoset = None;
+            if found != Found::Nothing {
+                let s = &setup_next;
+                self.settings.set_trigger(s.trig_source, s.slope, s.sweep, s.trig_ac, s.trig_qual);
+                *self.user = setup_next;
+                // the menu fields of the Setup follow the settings
+                scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
+            }
+            self.autoset_failed_ms = (found != Found::Signal && !second).then_some(ms);
             let message = match found {
-                Some(Found::Nothing) => Some(Message::AutoNoSignal),
-                Some(Found::NoFrequency) => Some(Message::AutoNoFrequency),
-                Some(Found::Signal) | None => None,
+                Found::Signal => None,
+                Found::NoFrequency => (!second).then_some(Message::AutoNoFrequency),
+                Found::Nothing if second => Some(Message::NoSignal),
+                Found::Nothing => Some(Message::AutoNoSignal),
             };
             if let Some(message) = message {
                 note.show(ms, message);
             }
-            scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
         }
-        true
+        Some(Look { elapsed_ms, wait_ms, ranges: setup.ch.map(|c| c.range), seen, next })
     }
 }

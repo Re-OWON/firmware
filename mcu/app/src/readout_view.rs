@@ -43,11 +43,22 @@ pub struct CounterHold {
     /// Period of the last shown reading (0 = none): the signal at the input is the same after the
     /// change.
     period_ms: [u32; 2],
+    /// The last readings that `filter` gave.
+    last: [StatsRaw; 2],
 }
 
 impl CounterHold {
-    pub const NEW: CounterHold =
-        CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
+    pub const NEW: CounterHold = CounterHold {
+        seen: [None; 2],
+        since: [0; 2],
+        hold_ms: [0; 2],
+        period_ms: [0; 2],
+        last: [StatsRaw { events: 0, ticks: 0, extremes: None }; 2],
+    };
+
+    pub fn last(&self) -> &[StatsRaw; 2] {
+        &self.last
+    }
 
     pub fn held(&self, ch: ChannelId) -> bool {
         self.hold_ms[ch.index()] != 0
@@ -57,6 +68,11 @@ impl CounterHold {
     /// are of can have begun before the change. After it the extremes as read, the counter as
     /// `StatsRaw::counter_unsure` until `COUNTER_CLEAR_MS` unless it is steady.
     pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
+        self.last[ch.index()] = self.usable(ch, raw, ms);
+        self.last[ch.index()]
+    }
+
+    fn usable(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
         if self.held(ch) {
             return StatsRaw::default();
         }

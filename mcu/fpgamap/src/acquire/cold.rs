@@ -160,7 +160,7 @@ impl Acquire {
 
     /// End of the move (`is_settling`). An acquisition that waited for it gets the trigger of its
     /// setup and CMD_ARM, so that no element of the record is older than this. `own_wait` = the
-    /// caller's sequence (Self-cal, autoset) waits by itself: at once. CMD_ARM withdraws a take
+    /// caller's sequence (Self-cal) waits by itself: at once. CMD_ARM withdraws a take
     /// that waits for the record: it is asked again, with the window rows it wrote (nothing
     /// finished since the start, so no take is ready).
     pub fn arm_settled<B: Bus, P: StartPort + ?Sized>(

@@ -1232,15 +1232,32 @@ mod tests {
         assert!(words(after) >= WORDS, "{way}: the live screen after it");
     }
 
-    /// The run of the AUTO key, its first pass started (KEY and SCPI are debug commands).
+    /// AUTO on a signal taller than the screen, its second look started: another Setup than the
+    /// user's (KEY is a debug command).
     #[cfg(feature = "debug-cmds")]
     fn with_autoset() -> Harness {
         let mut h = Harness::boot(drive_with(&[]));
-        h.line("SCPI :TRIGger:SWEep NORMal"); // the passes of the autoset run with another sweep
         h.line("KEY AUTO");
         assert!(h.s.acq.app.autoset().is_some(), "an autoset runs");
+        let next = autoset_look(&mut h, scope_core::measure::Extremes { min: -120, max: 119 });
+        assert_eq!(next, Some(app::autoset::Next::Look));
         h.passes(20);
         h
+    }
+
+    /// The look of a running AUTO judged with `extremes` on both channels.
+    #[cfg(feature = "debug-cmds")]
+    fn autoset_look(
+        h: &mut Harness,
+        extremes: scope_core::measure::Extremes,
+    ) -> Option<app::autoset::Next> {
+        let stats =
+            [scope_core::measure::StatsRaw { extremes: Some(extremes), ..Default::default() }; 2];
+        let ms = h.ms;
+        let (hw, work, ..) = h.s.split();
+        work.acq.app.autoset_stats(&stats);
+        let (app, mut ports) = work.acq.app_view(&mut hw.fpga);
+        app.autoset_step(&mut ports, &mut work.ui.note, &stats, ms).map(|l| l.next)
     }
 
     #[cfg(feature = "debug-cmds")]
@@ -1261,10 +1278,7 @@ mod tests {
     fn fwhost_an_autoset_pass_shows_the_page_before_a_scan() {
         let mut h = with_autoset();
         assert_page_before_scan(&mut h, "autoset pass", &|h| {
-            for _ in 0..app::autoset::AUTOSET_UPDATES {
-                h.s.acq.app.autoset_measured();
-            }
-            let ms = h.ms + 60_000;
+            let ms = h.ms + scope_core::autoset::DEADLINE_MS; // it ends without a reading
             let (hw, mut work, ..) = h.s.split();
             crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
         });
