@@ -234,20 +234,23 @@ impl Autoset {
     /// `s`. Source: a channel with edges first, before all one with a period (`periodic`) that is
     /// not that of noise, then one that needed no closer look (the hum of an open input does), then
     /// the taller signal in divisions at the new ranges; a tie keeps CH1.
+    /// Of two channels with the same edges CH2 needs 3/2 the volts of CH1: at 10 mV/div the noise
+    /// makes one of two equal signals up to 1.3 times as tall.
     fn set_trigger(&self, s: &Setup, m: &[Option<ChMeas>; 2], periodic: [bool; 2], n: &mut Setup) {
         // V/div of channel `c`'s range when `m` was taken
         let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
-                (
-                    u8::from(periodic[c]) + u8::from(cm.period_ps.is_some()),
-                    self.look[c].taken == 0,
-                    u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
-                )
+                let edges = u8::from(periodic[c]) + u8::from(cm.period_ps.is_some());
+                let height = u64::from(cm.level.p2p) * old_vdiv(c);
+                let divisions = height / u64::from(vdiv_uv(n.ch[c].range));
+                ((edges, self.look[c].taken == 0, divisions), height)
             })
         };
         n.trig_source = match (rank(0), rank(1)) {
-            (Some(a), Some(b)) if b > a => ChannelId::Ch2,
+            (Some((a, ch1)), Some((b, ch2))) if b > a && (b.0 > a.0 || 2 * ch2 > 3 * ch1) => {
+                ChannelId::Ch2
+            }
             (None, Some(_)) => ChannelId::Ch2,
             (Some(_), _) => ChannelId::Ch1,
             (None, None) => source_of_no_signal(s),

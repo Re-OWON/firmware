@@ -302,3 +302,30 @@ fn slow_and_mixed_sines_converge() {
         );
     }
 }
+
+/// The same signal on both channels, one of them `more` codes taller by its noise: the trigger is
+/// on CH1 for either channel, also where the other range of 100 mVpp or a closer look makes CH2
+/// taller on the screen. Else the T mark jumps from one AUTO to the next. A CH2 clearly taller,
+/// in volts and on the screen, is the source.
+#[test]
+fn two_equal_signals_trigger_on_ch1() {
+    let period = Some(1_000_000_000);
+    let source = |mv: [u32; 2], p2p: [u8; 2], looks: u8| {
+        let mut s = user_at(1_000_000, fit_tb(1_000_000_000), [true; 2]);
+        (s.ch[0].range, s.ch[1].range) = (range_of(mv[0] * 1000), range_of(mv[1] * 1000));
+        let mut a = Autoset::new();
+        a.look[0].taken = looks;
+        let m = p2p.map(|p2p| Some(sine(p2p, 0, period)));
+        let (Step::Again(n) | Step::Done(n)) = a.step(&s, m);
+        n.trig_source
+    };
+    for (mv, p2p) in [([200; 2], [100, 100]), ([50, 20], [50, 125]), ([20, 50], [125, 50])] {
+        for (ch1, ch2) in [(0, 2), (2, 0)] {
+            for looks in [0, 1] {
+                let p2p = [p2p[0] + ch1, p2p[1] + ch2];
+                assert_eq!(source(mv, p2p, looks), ChannelId::Ch1, "{mv:?} {p2p:?} {looks}");
+            }
+        }
+    }
+    assert_eq!(source([200; 2], [70, 115], 0), ChannelId::Ch2);
+}
