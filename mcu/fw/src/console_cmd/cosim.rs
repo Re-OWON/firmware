@@ -150,6 +150,15 @@ fn cosim_sine_of_the_generator_is_triggered_and_measured() {
     });
 }
 
+/// Writes the picture on the display of `h` as raw pins (`Model::lcd_pins`, little endian) for the
+/// script that runs the tests, which makes a PNG of it; nothing without `COSIM_LCD`, its path.
+fn save_picture(h: &mut Harness) {
+    let Ok(path) = std::env::var("COSIM_LCD") else { return };
+    let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
+    let bytes: Vec<u8> = model.lcd_pins().iter().flat_map(|pins| pins.to_le_bytes()).collect();
+    std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
+}
+
 const PULSE_LINE: &str = "GEN PULS 100000 2000 0 DUTY=500 RISE=20";
 const EDGE_TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 5e-9";
 /// The plot column of the trigger point at horizontal position 0.
@@ -212,6 +221,7 @@ fn cosim_a_fast_edge_is_drawn_at_the_trigger_mark() {
                 frames.push(trace);
             }
         }
+        save_picture(h);
         let found: Vec<f64> = frames.iter().filter_map(drawn_crossing).collect();
         std::println!("{} frames, {} passes left, crossings {found:.2?}", frames.len(), left);
         assert_eq!(frames.len(), EDGE_FRAMES, "different frames");
