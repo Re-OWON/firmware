@@ -214,16 +214,17 @@ impl Autoset {
     }
 
     /// The source is final in `n`: true = the other channel `ch` needs another pass, at the
-    /// timebase `own_tb` that shows its signal or, `beside_signal`, a longer time after this one.
+    /// timebase `own_tb` that shows its signal, or channel `longer` needs one, a longer time after
+    /// this one.
     fn last_look(
         &mut self,
         ch: ChannelId,
         own_tb: Option<Tb>,
-        beside_signal: bool,
+        longer: Option<ChannelId>,
         n: &mut Setup,
     ) -> bool {
         let Some(own_tb) = own_tb else {
-            return beside_signal && self.uneven_look(ch, &mut n.ch[ch.index()]);
+            return longer.is_some_and(|ch| self.uneven_look(ch, &mut n.ch[ch.index()]));
         };
         self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
         n.tb = own_tb;
@@ -330,7 +331,11 @@ impl Autoset {
                 let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
                 hidden.or(slow[ch.index()].then_some(TB_SLOW))
             });
-            if self.last_look(ch, own_tb, periodic[src], &mut n) {
+            // The period of a flat record can be that of the noise on a part of a slow signal.
+            let noise = |cm: ChMeas| cm.level.flat() && cm.period_ps.is_some();
+            let doubtful = both_slow && m[src].is_some_and(noise);
+            let longer = if periodic[src] { Some(ch) } else { doubtful.then_some(n.trig_source) };
+            if self.last_look(ch, own_tb, longer, &mut n) {
                 return Step::Again(n);
             }
         }
