@@ -125,6 +125,11 @@ impl Levels {
         lo.midpoint(hi)
     }
 
+    /// The larger one of the ranges they were measured at.
+    pub(super) fn coarsest_range(&self) -> u8 {
+        self.lo_range.max(self.hi_range)
+    }
+
     /// Their height in uV, at least that of their last record `cm`, measured at `range`: when it is
     /// low, only its mean counts as a level.
     pub(super) fn vpp_uv(&self, cm: &ChMeas, range: u8) -> u64 {

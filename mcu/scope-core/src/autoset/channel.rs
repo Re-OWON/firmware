@@ -91,7 +91,9 @@ impl Autoset {
         };
         let mut n = old;
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        n.range = self.fit_from(ch, range, false, l.vpp_uv(cm, range), l.mid_uv().unsigned_abs());
+        let coarsest = l.coarsest_range().max(range);
+        n.range =
+            self.fit_from(ch, coarsest, false, l.vpp_uv(cm, range), l.mid_uv().unsigned_abs());
         n.pos = l.centre_pos(n.range);
         (n, if n.range == range { Refit::Settled } else { Refit::Range })
     }
