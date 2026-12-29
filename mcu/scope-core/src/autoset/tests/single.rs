@@ -288,13 +288,17 @@ fn flat_record_at_a_fast_timebase_searches_slower() {
     let mut s = Setup::default();
     s.ch[1].on = false;
     s.tb = Tb::Us5;
-    let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
+    let Step::Again(mut n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
         panic!("flat searches")
     };
     assert_eq!(n.tb, Tb::Us50);
     let mean_mc = -200_000 / vdiv_uv(n.ch[0].range) as i32 * 25_000;
-    let Step::Again(n) = a.step(&n, [Some(sine(0, mean_mc, None)), None]) else { panic!() };
-    assert_eq!(n.tb, Tb::Us500);
+    // once a look for a fast signal, then on from there
+    for tb in [TB_FAST, Tb::Us500] {
+        let Step::Again(next) = a.step(&n, [Some(sine(0, mean_mc, None)), None]) else { panic!() };
+        assert_eq!(next.tb, tb);
+        n = next;
+    }
     let Step::Again(n) = a.step(&n, [Some(sine(10, 0, Some(5_000_000_000))), None]) else {
         panic!("edges: zoom")
     };
