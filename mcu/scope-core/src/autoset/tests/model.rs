@@ -168,15 +168,26 @@ pub(super) fn auto_from(user: &Setup, sig: [(f64, f64); 2]) -> (Setup, u8, u32) 
 
 /// AUTO on `inputs` from the user's setup, as `auto_from`.
 pub(super) fn auto_with(user: &Setup, inputs: [Input; 2]) -> (Setup, u8, u32) {
+    auto_run(user, |s, ms| {
+        ChannelId::each(|ch| {
+            let c = ch.index();
+            s.ch[c].on.then(|| inputs[c].after(ms).meas(s, ch))
+        })
+    })
+}
+
+/// AUTO from the user's setup on what `meas` gives for a Setup and the ms since the start: the
+/// final Setup, the passes and the ms.
+pub(super) fn auto_run(
+    user: &Setup,
+    mut meas: impl FnMut(&Setup, u32) -> [Option<ChMeas>; 2],
+) -> (Setup, u8, u32) {
     let mut a = Autoset::new();
     let mut s = Autoset::begin(user);
     let mut ms = 0;
     loop {
         ms += a.pass_ms(&s);
-        let m = ChannelId::each(|ch| {
-            let c = ch.index();
-            s.ch[c].on.then(|| inputs[c].after(ms).meas(&s, ch))
-        });
+        let m = meas(&s, ms);
         match a.step(&s, m) {
             Step::Again(n) => s = n,
             Step::Done(n) => return (n, a.pass, ms),

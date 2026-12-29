@@ -345,18 +345,6 @@ fn after_roll_passes(periods: &[(Option<u64>, Option<u64>)]) -> Setup {
 /// A period the counter gets from the noise at the crest of a slow signal (200 us).
 const NOISE_PS: u64 = 200_000_000;
 
-/// 0.7 Hz: AUTO went on at the period of the noise and ended on a flat line.
-#[test]
-fn noise_counted_on_a_slow_signal_that_a_record_showed_sets_no_timebase() {
-    let period_ps = Some(1_430_000_000_000);
-    for before in [None, period_ps] {
-        for now in [None, period_ps] {
-            let n = after_roll_passes(&[(None, before), (Some(NOISE_PS), now)]);
-            assert!(n.tb > TB_NO_EDGE_MAX, "{before:?} {now:?}: {:?}", n.tb);
-        }
-    }
-}
-
 /// 10 kHz sampled at 100 ms/div can look like a slow signal; judged as one it gets a wrong range.
 #[test]
 fn a_fast_signal_that_a_slow_record_aliases_is_judged_at_its_period() {
@@ -405,19 +393,66 @@ fn after_period_checked(tb: Tb, vdiv: u32, counted_ps: u64, codes: [u8; 2]) -> S
     s
 }
 
-/// 0.7 Hz and 1 Hz, 100 mVpp: AUTO met them first at 100 ms/div with their noise counted, and began
-/// the search again from the timebase of the noise, or ended there.
-#[test]
-fn noise_counted_in_the_first_slow_record_leads_back_to_it() {
-    let n = after_period_checked(TB_NO_EDGE_MAX, 50_000, NOISE_PS, [53, 5]);
-    assert_eq!(n.tb, TB_SLOW);
+/// AUTO's end on CH1 alone, first measured at `vdiv` and `tb`: `record` gives the height (uV) of a
+/// record at a timebase, the period of the counter and that of the record.
+fn end_on_parts(
+    tb: Tb,
+    vdiv: u32,
+    mut record: impl FnMut(Tb) -> (i64, Option<u64>, Option<u64>),
+) -> Setup {
+    let mut a = Autoset::new();
+    let mut s = Autoset::begin(&user_at(vdiv, TB_DEFAULT, [true, false]));
+    s.tb = tb;
+    loop {
+        let (uv, counter, record_ps) = record(s.tb);
+        let p2p = (uv / code_uv(s.ch[0].range)).min(239) as u8;
+        let half = (p2p / 2) as i8;
+        let cm = ChMeas {
+            level: LevelSample { mean_milli_code: 0, p2p, top: half, base: -half },
+            min: -half,
+            period_ps: counter.or(record_ps),
+            record_ps,
+            hidden: counter.is_some(),
+        };
+        match a.step(&s, [Some(cm), None]) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => return n,
+        }
+    }
 }
 
-/// 1 Hz, 100 mVpp: the same on a part of a slope at 10 mV/div, where the noise alone is 20 codes.
+/// 0.7 Hz with its noise counted in every pass, met first at 100 ms/div or on a slope at 10 ms/div:
+/// AUTO ends where the signal is shown. Else it is a flat line at the timebase of the noise.
 #[test]
-fn noise_counted_on_a_slope_leads_to_the_slow_record() {
-    let n = after_period_checked(Tb::Ms10, 10_000, NOISE_PS, [121, 20]);
-    assert_eq!(n.tb, TB_SLOW);
+fn noise_counted_on_a_slow_signal_sets_no_timebase() {
+    for (tb, vdiv) in [(TB_SLOW, 50_000), (Tb::Ms10, 10_000)] {
+        for shown in [None, Some(1_430_000_000_000)] {
+            let n = end_on_parts(tb, vdiv, |tb| match tb {
+                _ if tb >= TB_SLOW => (100_000, Some(NOISE_PS), shown),
+                _ if tb >= Tb::Ms10 => (48_000, Some(NOISE_PS), None),
+                _ => (8_000, Some(NOISE_PS), None),
+            });
+            assert!(n.tb >= TB_SLOW, "{tb:?} {shown:?}: {n:?}");
+        }
+    }
+}
+
+/// A slope at 10 ms/div with its noise counted, then the crest there with a period of noise in every
+/// record. The record at 1 ms/div, where that leads to, is over half as tall as the crest, but not
+/// as the slope, the tallest record. Else AUTO goes to and fro between the two until `MAX_PASSES`
+/// and ends on a part of the signal.
+#[test]
+fn a_second_period_of_noise_is_judged_by_the_tallest_record_of_all() {
+    let noise_ps = Some(5_000_000_000);
+    let mut slope = true;
+    let n = end_on_parts(Tb::Ms10, 20_000, |tb| match tb {
+        _ if tb >= TB_SLOW => (100_000, None, None),
+        _ if tb >= Tb::Ms10 && core::mem::take(&mut slope) => (48_000, Some(NOISE_PS), None),
+        _ if tb >= Tb::Ms10 => (30_000, None, noise_ps),
+        Tb::Ms1 => (18_000, None, None),
+        _ => (8_000, None, None),
+    });
+    assert!(n.tb >= TB_SLOW, "{n:?}");
 }
 
 /// 10 kHz, sampled once per period by the slow record, is as tall at its own timebase.
@@ -442,4 +477,69 @@ fn a_last_pass_that_clips_still_sets_the_timebase_of_the_period() {
         Step::Again(_) => None,
     });
     assert_eq!(ends, period_ps.map(fit_tb));
+}
+
+/// A period of noise that a pass at this timebase and V/div (mV) meets once; `counted`: the counter
+/// gives it, else the record shows it.
+struct Noise {
+    tb: Tb,
+    vdiv_mv: u32,
+    ps: u64,
+    counted: bool,
+}
+
+/// AUTO from 1 V/div and 1 ms/div on a sine of 100 mVpp and `hz` alone, from any phase, whose passes
+/// meet the periods `met` in this order: it ends whole on the screen, 1 division tall or more, at
+/// 100 ms/div or slower.
+fn slow_sine_is_shown_whole_despite(hz: f64, met: &[Noise]) {
+    for step in 0..500 {
+        for noise_codes in [2, 3] {
+            let phase = f64::from(step) / 500.0;
+            let sine = Input { phase, noise_codes, noise_at_min: 19, ..Input::sine(hz, 100e3) };
+            let mut left = met.iter().peekable();
+            let (n, ..) = auto_run(&user_at(1_000_000, TB_DEFAULT, [true, false]), |s, ms| {
+                let mut cm = sine.after(ms).meas(s, ChannelId::Ch1);
+                // no other period than those of `met` and that of the sine
+                (cm.period_ps, cm.hidden) = (cm.record_ps, false);
+                let here = |n: &&Noise| (n.tb, n.vdiv_mv * 1000) == (s.tb, vdiv_uv(s.ch[0].range));
+                if let Some(n) = left.next_if(here) {
+                    (cm.period_ps, cm.hidden) = (Some(n.ps), n.counted);
+                    cm.record_ps = cm.period_ps.filter(|_| !n.counted);
+                }
+                [Some(cm), None]
+            });
+            let px = 100e3 * 25.0 / f64::from(vdiv_uv(n.ch[0].range));
+            let whole = px >= 25.0 && px / 2.0 + f64::from(n.ch[0].pos.abs()) <= 104.0;
+            assert!(whole && n.tb >= TB_SLOW, "phase {phase}, {noise_codes} codes: {n:?}");
+        }
+    }
+}
+
+/// 1 Hz. Else the search goes up and down between parts of the slope until `MAX_PASSES`, and the
+/// signal ends cut off at the edge of the screen.
+#[test]
+fn periods_of_noise_on_a_slope_do_not_use_up_the_passes() {
+    let noise = |tb, ps| Noise { tb, vdiv_mv: 10, ps, counted: false };
+    let met = [
+        noise(Tb::Ms1, 67_000_000),
+        noise(Tb::Ms10, 3_450_000_000),
+        noise(Tb::Ms10, 5_100_000_000),
+    ];
+    slow_sine_is_shown_whole_despite(1.0, &met);
+}
+
+/// 1.4 Hz. Else the passes at the timebases of the two periods leave none for the signal: AUTO ends
+/// on a flat line.
+#[test]
+fn a_period_of_noise_counted_and_one_recorded_leave_passes_for_the_signal() {
+    let noise = |ps, counted| Noise { tb: Tb::Ms1, vdiv_mv: 10, ps, counted };
+    slow_sine_is_shown_whole_despite(1.4, &[noise(33_000, true), noise(50_000_000, false)]);
+}
+
+/// 1 Hz, and a flat record at 1 V/div after the closer look with a period of noise that fits its
+/// timebase. Else AUTO ends there after 3 passes, on a flat line.
+#[test]
+fn a_period_of_a_flat_record_after_the_looks_ends_no_search() {
+    let noise = Noise { tb: Tb::Us100, vdiv_mv: 1000, ps: 590_000_000, counted: false };
+    slow_sine_is_shown_whole_despite(1.0, &[noise]);
 }
