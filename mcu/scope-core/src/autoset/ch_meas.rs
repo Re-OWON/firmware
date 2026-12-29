@@ -1,6 +1,8 @@
 //! What one pass measured on a channel, and what the record and the FPGA counter say of its period.
 
-use super::{COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb};
+use super::{
+    Autoset, COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb,
+};
 use crate::acq::edge_hyst;
 use crate::channel::ChannelId;
 use crate::setup::Setup;
@@ -109,3 +111,18 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
 
 /// Period in ps = this / frequency in mHz.
 const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
+
+impl Autoset {
+    /// Trigger level (px from GND) of a signal that no pass kept the levels of (`done` places it
+    /// where one did), low or hidden in each record: the two thresholds around the middle of the
+    /// record `cm` of channel `c` at Setup `s`. Both are codes it shows if it is as tall as the
+    /// hysteresis; the mean of a narrow pulse is on its base.
+    pub(super) fn low_level_px(&self, s: &Setup, c: usize, cm: &ChMeas) -> Option<i32> {
+        let kept = self.levels[c].is_some_and(|l| l.signal);
+        if kept || cm.level.clipped_at(self.clip_limit()) || cm.period_ps.is_none() {
+            return None;
+        }
+        let hyst = i32::from(edge_hyst(s.ch[c].range, s.bw_limit[c]));
+        Some(i32::from(cm.min) - s.ch[c].pos + (i32::from(cm.level.p2p) + hyst) / 2)
+    }
+}

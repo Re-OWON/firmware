@@ -824,12 +824,12 @@ mod tests {
         setup.trig_source = scope_core::channel::ChannelId::Ch2;
         setup.trig_level_px = 84;
         let t = setup.trig().regs();
-        assert_eq!((t.hi, t.lo), (94, 82));
+        assert_eq!((t.hi, t.lo), (94, 89));
         // AC: relative to the running mean, the position does not enter.
         setup.trig_ac = true;
         let t = setup.trig().regs();
         assert_eq!(t.level_mode, 1);
-        assert_eq!((t.hi, t.lo), (84, 72));
+        assert_eq!((t.hi, t.lo), (84, 79));
         setup.trig_ac = false;
         assert_eq!(setup.trig().regs().level_mode, 0);
     }

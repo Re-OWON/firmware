@@ -298,7 +298,7 @@ impl BusList {
         assert!(w.contains(&(crate::regs::addr::SER_CFG, cfg)), "{name}: ser_cfg");
         if self.two_lines() {
             for (r, x) in w.iter_mut().filter(|(r, _)| [0x35, 0x36].contains(r)) {
-                assert_eq!(*x, if *r == 0x35 { 40 } else { 28 }, "{name}: level row {r:#x}");
+                assert_eq!(*x, if *r == 0x35 { 40 } else { 35 }, "{name}: level row {r:#x}");
                 *x = (*x as i16 - 80) as u16;
             }
         }

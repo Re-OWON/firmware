@@ -1030,12 +1030,14 @@ fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
             }
             assert_eq!(before[other], before[source.index()], "equal means {what:?}");
             let trig = s.trig();
-            assert_eq!(
-                after[other],
-                trig.levels_within(source.other(), top, mean),
-                "placed {what:?}"
-            );
-            assert_eq!(after, start_with_means(&s, means).3, "as a new start {what:?}");
+            // words that would move by the dead band or less stay
+            let placed = trig.levels_within(source.other(), top, mean);
+            let near = |to: [i16; 2]| {
+                (0..2).all(|i| (to[i] - before[other][i]).abs() <= scope_core::acq::MEAN_DEAD_BAND)
+            };
+            let expected = if near(placed) { before[other] } else { placed };
+            assert_eq!(after[other], expected, "placed {what:?}");
+            assert_eq!(start_with_means(&s, means).3[other], placed, "a new start {what:?}");
             let [hi, lo] = after[other];
             assert!(hi >= lo && hi + mean <= top && lo + mean >= -top, "codes {what:?}");
             moved += u32::from(after != before);

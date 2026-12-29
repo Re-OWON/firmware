@@ -40,8 +40,8 @@ fn a_symmetric_signal_keeps_the_level_at_its_mean() {
     }
 }
 
-/// Small pulses on a DC part, 2.5 to 12.5 codes tall at the V/div the DC part needs: AUTO ended with
-/// a level that no edge passed, and the picture ran through.
+/// Small pulses on a DC part, 2.5 to 12.5 codes tall at the V/div the DC part needs: AUTO ended
+/// with a level that no edge passed, and the picture ran through.
 #[test]
 fn a_small_narrow_pulse_on_dc_triggers() {
     for (vpp_uv, dc_uv) in [(50e3, 1.5e6), (100e3, 1e6)] {
