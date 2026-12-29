@@ -90,13 +90,14 @@ fn same_signal(levels: [Levels; 2], ranges: [u8; 2]) -> bool {
     apart_uv <= SAME_PX * code_uv(ranges[0].min(ranges[1]))
 }
 
-/// The positions of the `upper` and the `lower` trace (upside down) at `ranges`: half of the free
-/// height or, if that is more, `GAP_PX` between them and the rest at the edges. Where the position
-/// span does not allow that, both are at the edges. None: not `GAP_PX` apart there either.
+/// The positions of the `upper` and the `lower` trace (upside down) at `ranges`, `GAP_PX` or more
+/// apart and as far from the edges as that allows, at most half of the free height. None: not
+/// `GAP_PX` apart at the edges either, as the position span holds a trace back, or beyond them.
 fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
     let height = |(lo, hi)| hi - lo;
     let free = 2 * EDGE_PX - height(upper.px(ranges[0])) - height(lower.px(ranges[1]));
-    [(free / 4).min((free - GAP_PX) / 2), MARGIN_PX].into_iter().find_map(|edge_px| {
+    let even = (free / 4).min((free - GAP_PX) / 2);
+    (MARGIN_PX..=even).rev().find_map(|edge_px| {
         let up = upper.below_edge(ranges[0], edge_px)?;
         let low = lower.below_edge(ranges[1], edge_px)?;
         (up.lowest + low.lowest >= GAP_PX).then_some([up.pos as i32, -low.pos as i32])

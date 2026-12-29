@@ -31,6 +31,22 @@ fn two_signals_end_apart() {
     }
 }
 
+/// A square of 1 Vpp on +1 V on both channels: CH2 is at the end of the position span and leaves CH1
+/// more room than it needs. CH1 stays half a division or more below the upper edge, not with its top
+/// on the first line of the grid, where it reads as cut off. Below GND it is CH2 at the lower edge.
+#[test]
+fn a_signal_on_dc_on_both_channels_keeps_away_from_the_edge() {
+    for dc_uv in [500e3, -1.5e6] {
+        let square = Input { logic: true, dc_uv, noise_codes: 3, ..Input::sine(1e3, 1e6) };
+        let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [square; 2]);
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [500_000; 2], "{n:?}");
+        assert!(shown_apart(&n, [(dc_uv, dc_uv + 1e6); 2]), "{n:?}");
+        let px = |uv: f64, c: usize| uv / 20e3 + f64::from(n.ch[c].pos);
+        let room_px = (100.0 - px(dc_uv + 1e6, 0)).min(100.0 + px(dc_uv, 1));
+        assert!(room_px >= 12.5, "{room_px} px, {n:?}");
+    }
+}
+
 /// One signal on both channels, whose records differ by offset and noise: both end at the same
 /// V/div, whatever its height, also as logic, which lies on one side of GND, and as a ripple on a
 /// rail, also where that is too small for the V/div of the rail and one record shows it as flat.
