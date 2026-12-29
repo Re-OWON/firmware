@@ -71,6 +71,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 
   HYPOTHESIS: bit 0 = 0 means the rising edge and the lag of C2 has the sign given above; a margin measured at the panel pins would prove it.
   Whether the controller of kinds U and Z has this register is UNKNOWN. The picture does not depend on it: either edge has at least 38.5 ns.
+
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
   with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks `fpga_ready` never
