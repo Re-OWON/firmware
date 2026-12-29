@@ -57,7 +57,8 @@ impl Model {
     }
 
     /// Noise on both ADC inputs, on top of the source: `sigma` in ADC codes, 0 = none (the power-up
-    /// value), a new value every `hold` core clocks (8 ns each). An error for a value or a form of the model that has no such noise.
+    /// value), a new value every `hold` core clocks (8 ns each). An error for a value or a form of
+    /// the model that has no such noise.
     pub fn adc_noise(&mut self, sigma: f64, hold: u16) -> Result<(), String> {
         // SAFETY: as `adc_source`.
         match unsafe { (self.library.adc_noise)(sigma, hold.into()) } {
