@@ -110,6 +110,30 @@ fn slow_ch1_and_fast_ch2_are_both_fitted() {
     both_channels_fitted([100.0, 1e6], [2_000_000; 2], Tb::Us5, ChannelId::Ch2);
 }
 
+/// A sine of 200 mVpp beside a fast narrow pulse, from 10 V/div. It clips the closest look and is
+/// too low for the counter in the next one, at 500 mV/div: with the timebase of the pulse that one
+/// is flat, and AUTO takes the sine for noise and ends with a flat line at 10 V/div.
+#[test]
+fn a_sine_that_clips_the_closest_look_is_fitted_beside_a_fast_pulse() {
+    let noisy = |input| Input { noise_codes: 3, noise_at_min: 19, ..input };
+    let sine = noisy(Input::sine(1e3, 200e3));
+    for (duty, hz, vpp_uv, dc_uv) in [
+        (0.05, 20e3, 300e3, -1.3e6),
+        (0.05, 20e3, 100e3, -50e3),
+        (0.05, 100e3, 300e3, 2e6),
+        (0.99, 20e3, 3e6, 0.0),
+    ] {
+        let pulse = noisy(Input { logic: true, duty, dc_uv, ..Input::sine(hz, vpp_uv) });
+        for (inputs, c) in [([sine, pulse], 0), ([pulse, sine], 1)] {
+            let user = user_at(10_000_000, TB_DEFAULT, [true; 2]);
+            let (n, passes, _) = auto_with(&user, inputs);
+            let vdiv = vdiv_uv(n.ch[c].range);
+            let at = std::format!("{duty} at {hz} Hz, sine on {c}: {passes} passes {n:?}");
+            assert!([50_000, 100_000].contains(&vdiv) && passes < MAX_PASSES, "{at}");
+        }
+    }
+}
+
 /// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
 /// that does not clip, the whole of it does. At 50 mV/div the short records clip too.
 #[test]

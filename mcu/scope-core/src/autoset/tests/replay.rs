@@ -1,7 +1,7 @@
 //! AUTO replayed over many starts, to compare two versions of it: `grid` on recorded codes, `model`
 //! on the inputs of the other tests, `pulses` on narrow pulses. They print; none judges. With
-//! `TRACE=1` `grid` and `model` print every pass (Setup, measures, state of `Autoset`),
-//! the same bytes for the same behaviour. Run one with
+//! `TRACE=1` they print every pass (Setup, measures, state of `Autoset`), the same bytes for the
+//! same behaviour. Run one with
 //! `cargo test --target <host> -p scope-core --lib autoset::tests::replay::<name> -- --ignored
 //! --nocapture`.
 
@@ -346,13 +346,20 @@ fn pulses() {
         let sine = noisy(Input::sine(1e3, 200e3));
         let inputs = if beside == "sine" { [sine, pulse] } else { [pulse; 2] };
         let user = user_at(from_uv, Tb::Ms1, [true, beside != "alone"]);
-        let (n, passes, _) = auto_with(&user, inputs);
+        let mut trace = new_trace();
+        let (n, passes, _) = auto_traced(&user, None, &mut trace, |s, ms| {
+            ChannelId::each(|ch| {
+                let c = ch.index();
+                s.ch[c].on.then(|| inputs[c].after(ms).meas(s, ch))
+            })
+        });
         let on_sine = beside == "sine" && n.trig_source == ChannelId::Ch1;
         let uv = if on_sine { (-100e3, 100e3) } else { (dc_uv, dc_uv + vpp_uv) };
         let ends = n.ch.map(|c| (vdiv_uv(c.range) / 1000, c.pos));
         format!(
-            "R {} % {hz} Hz {} mVpp dc {} {beside} from {}: {:?} {ends:?} {:?} level {} trig {} \
+            "{}R {} % {hz} Hz {} mVpp dc {} {beside} from {}: {:?} {ends:?} {:?} level {} trig {} \
              margin {:.1} passes {passes}",
+            trace.unwrap_or_default(),
             duty * 100.0,
             vpp_uv / 1e3,
             dc_uv / 1e3,
