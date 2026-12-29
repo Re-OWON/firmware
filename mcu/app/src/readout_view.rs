@@ -20,7 +20,8 @@ pub const MEAS_SHOW_MS: u32 = 500;
 
 /// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the FPGA
 /// pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3 s).
-/// `measure::counter_hold_ms` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32.
+/// `measure::counter_hold_ms` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few
+/// seconds and in u32.
 const _: () = assert!(
     measure::COUNTER_HOLD_MS as u64
         + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::CLOCK_HZ as u64 / 1000))
