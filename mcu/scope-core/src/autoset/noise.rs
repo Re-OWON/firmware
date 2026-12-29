@@ -39,6 +39,7 @@ impl Autoset {
     /// shorter than the period of the signal; or a record would show it that is not at the rail
     /// and so low that the counter counts its noise (`noise_counts`). From then on the counter
     /// counts the noise, and a period of a record leads to a faster timebase only above the floor.
+    /// A record at the rail has no period of its own: there the counter's is kept above the floor.
     /// A flat record at GND after the looks has no period either: they showed it to be noise.
     /// The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower one
     /// is the hum of an open input, which the range it goes back to does not show.
@@ -48,9 +49,8 @@ impl Autoset {
         let low = range <= SMALL_LOOK_RANGE
             && i16::from(cm.level.p2p) < least_codes(range, s.bw_limit[c]);
         let record = Tallest { codes: cm.level.p2p, range };
-        // a record at the rail shows nothing of its signal
         let clipped = cm.level.clipped_at(self.clip_limit());
-        let part = 2 * record.uv() < self.tallest[c].uv() && !clipped;
+        let part = 2 * record.uv() < self.tallest[c].uv();
         let faster = self.resume_tb.is_some() && s.trig_source == ch;
         if faster && (low || part) {
             self.floor_tb[c] = self.floor_tb[c].max(Some(s.tb));
@@ -68,7 +68,9 @@ impl Autoset {
         let at_rest = cm.level.flat() && cm.at_gnd() && self.look[c].taken == MAX_LOOKS;
         // the floor bounds the steps to a faster timebase only
         let signal = |p: &u64| fit_tb(*p) >= s.tb || Some(fit_tb(*p)) > self.floor_tb[c];
-        if cm.hidden && self.floor_tb[c].is_some() {
+        let above = cm.period_ps.is_some_and(|p| Some(fit_tb(p)) > self.floor_tb[c]);
+        // with a floor the counter counts the noise, but for a record at the rail
+        if cm.hidden && self.floor_tb[c].is_some() && !(clipped && above) {
             (cm.period_ps, cm.hidden) = (cm.record_ps, false);
         }
         cm.period_ps = cm.period_ps.filter(|p| signal(p) && (cm.hidden || !at_rest));
