@@ -87,11 +87,11 @@ entries name the tool that is missing here.
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
-| `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
+| `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `goods` (those of several variants side by side), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
 | `check_names.py`, `no_damage.tsv` | every check name of a Verilog bench has a damage that proves it, or a line with the reason; every `verify.sh` with a Verilog bench calls it. Not called: `facade/` (its Python bench makes the names per register row), `port_rules/` (breaks one line per rule itself), `model/` (no Verilog) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
-| `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
+| `damage.py` | format of the damage tables (read its header); applies one damage, judges one log, looks whether every damage of a table finds its text (`fit`) | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
 | `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), eight negative tests (`emit_damages.tsv`: unwired input, unread setting, unnamed Signal, unnamed memory port, and four of the chip level: a clock domain the chip does not define, a board input without connection, a misspelt clock net, an output pin without a driver); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
 
@@ -154,8 +154,10 @@ testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit 
 (relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
 checked for release outside a read. Last line
 `VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth sim= test= ut= dmg= ...`.
-The `CHECKS <hash>` line names the testbench, tables and check scripts of the run; `DMG_PASSED="<hash> <job>"` of a job that
-passed with its damages skips them while the hash is the same (`dmg=not-run`).
+The `CHECKS <hash>` line names the testbench, tables and check scripts of the run. `chip/damages_passed.txt` holds the hash of the last run that
+caught every damage: while the hash is the same, no damage runs, and the last line says `dmg=not-run` and names that run. Every damage
+still has to find its text in the design (`damage.py fit`, line `DAMAGE_TEXT`). `chip/verify.sh --checks` prints the hash and `same <run>` or
+`changed` without a simulation. After a PASS with every damage, write the new line into that file by hand.
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:
 

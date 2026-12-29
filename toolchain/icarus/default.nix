@@ -7,12 +7,12 @@
 #   nix-build default.nix --argstr variant check  # patched, every fast_cast also runs dynamic_cast and aborts on a difference
 #   nix-build --check default.nix                 # rebuild and compare: the output must be bit identical
 #
-# variant profgen (instrumented fast) exists only for make_profile.sh.
+# variant profgen is the instrumented vvp that records a profile.
 # The store path is the identity of the tool; `vvp -V` names the variant: "(eb2f75a2a+fast_cast+lto+pgo)".
 { variant ? "fast" }:
 let
   nixpkgs = fetchTarball {
-    # NixOS/nixpkgs 679429ff581232d6927f59c362bd670c40b2fcdb (the nixos-unstable channel of gf on 2026-12-23: gcc 16.2.0, iverilog 13.0)
+    # NixOS/nixpkgs 679429ff581232d6927f59c362bd670c40b2fcdb (gcc 16.2.0)
     url = "https://github.com/NixOS/nixpkgs/archive/679429ff581232d6927f59c362bd670c40b2fcdb.tar.gz";
     sha256 = "sha256-E4e9bM6FFBaaxGVlR7AfX/mHjpaUEL/Zw9vn6Ft1ZSE=";
   };
