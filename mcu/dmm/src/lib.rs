@@ -37,9 +37,12 @@ pub const AUTO_WAIT_MS: u16 = 600;
 pub const KICK_WAIT_MS: u16 = 500;
 /// Wait after the DMM power is switched on, before the mode byte (`mode_plan`; 500 ms).
 pub const POWER_MS: u16 = 500;
-/// The chip stays powered this long after a leave (`leave_plan`): a new entry within it finds the
-/// chip running, so stepping through the modes never cuts the supply for a moment only.
-pub const LEAVE_HOLD_MS: u16 = 2000;
+/// The chip stays powered this long after a leave (`leave_plan`), as in the original firmware: an
+/// entry within it finds the chip running. A chip just switched on shows wrong values for some
+/// seconds (docs/29-dmm.md).
+pub const LEAVE_HOLD_MS: u32 = 300_000;
+/// The hold as the longest waits a plan step takes.
+const HOLD_STEP_MS: u16 = 60_000;
 /// Shortest time the DMM power stays off before an entry switches it on again (500 ms): a shorter
 /// gap may leave the chip half reset.
 pub const POWER_OFF_MS: u16 = 500;
@@ -629,7 +632,9 @@ pub fn mode_plan() -> Plan {
 pub fn leave_plan() -> Plan {
     let mut p = Plan::new();
     p.push(Step::Pattern(Pattern::V));
-    p.push(Step::WaitMs(LEAVE_HOLD_MS));
+    for _ in 0..LEAVE_HOLD_MS / u32::from(HOLD_STEP_MS) {
+        p.push(Step::WaitMs(HOLD_STEP_MS));
+    }
     p.push(Step::Power(false));
     p.push(Step::WaitMs(POWER_OFF_MS));
     p

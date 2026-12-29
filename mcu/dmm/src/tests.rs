@@ -465,15 +465,14 @@ fn mode_plan_powers_on_and_leave_plan_powers_off() {
     assert!(!mode_plan().steps().contains(&Step::Power(false)));
     assert!(!mode_plan().steps().contains(&Step::Tx(TX_START)));
     // the leave: V input, the hold, power off, then the off time an entry waits for
-    assert_eq!(
-        leave_plan().steps(),
-        &[
-            Step::Pattern(Pattern::V),
-            Step::WaitMs(LEAVE_HOLD_MS),
-            Step::Power(false),
-            Step::WaitMs(POWER_OFF_MS),
-        ]
-    );
+    let leave = leave_plan();
+    let (first, rest) = leave.steps().split_first().expect("steps");
+    let (hold, end) = rest.split_at(rest.len() - 2);
+    assert_eq!(*first, Step::Pattern(Pattern::V));
+    assert_eq!(end, &[Step::Power(false), Step::WaitMs(POWER_OFF_MS)]);
+    let held: u32 =
+        hold.iter().map(|s| if let Step::WaitMs(ms) = s { u32::from(*ms) } else { 0 }).sum();
+    assert_eq!(held, LEAVE_HOLD_MS);
 }
 
 #[test]

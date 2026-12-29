@@ -1665,7 +1665,7 @@ mod tests {
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_the_mode_key_opens_and_closes_the_dmm_link() {
-        const LEAVE_PASSES: u32 = 3000 / PASS_MS;
+        const LEAVE_PASSES: u32 = (dmm::LEAVE_HOLD_MS + 1000) / PASS_MS;
         let mut h = Harness::boot(drive_with(&[]));
         assert!(!h.s.hw.dmm.is_open());
         h.line("KEY MODE");
@@ -1692,7 +1692,7 @@ mod tests {
         while h.s.hw.dmm.power() {
             h.passes(1);
             passes += 1;
-            assert!(passes * PASS_MS <= u32::from(dmm::LEAVE_HOLD_MS) + 100, "chip still on");
+            assert!(passes * PASS_MS <= dmm::LEAVE_HOLD_MS + 100, "chip still on");
         }
         let off_at = h.ms;
         h.line("KEY MODE");
@@ -1716,7 +1716,7 @@ mod tests {
             }
         }
         h.line("KEY MODE");
-        for _ in 0..2 * u32::from(dmm::LEAVE_HOLD_MS) / PASS_MS {
+        for _ in 0..2 * dmm::LEAVE_HOLD_MS / PASS_MS {
             h.passes(1);
             assert!(h.s.hw.dmm.power(), "a leave of the rounds before switched the chip off");
         }
