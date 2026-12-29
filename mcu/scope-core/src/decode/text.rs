@@ -62,6 +62,12 @@ fn uart_label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     w.write_char('1')
 }
 
+/// The text for a box that is too narrow for `entry_text`: the byte of a 1-Wire ROM command ("33").
+/// Nothing for any other entry.
+pub fn entry_short<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
+    if e.kind == Kind::Control && e.value > 0x1F { num(w, e.value, f, 2) } else { Ok(()) }
+}
+
 /// One decoded byte as text: Hex "41" (two upper-case digits), ASCII "A" (printable 0x20..=0x7E,
 /// else "."), Dec "65".
 #[inline(never)]
