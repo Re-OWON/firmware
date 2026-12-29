@@ -702,3 +702,12 @@ fn a_slow_signal_low_in_the_look_at_the_search_end_is_no_hum() {
     let (n, _, _) = auto_with(&user, [sine; 2]);
     assert!(vdiv_uv(n.ch[0].range) <= 100_000, "{n:?}");
 }
+
+/// 0.3 Hz of 100 mVpp on 0.3 V from 100 mV/div: the flat record at 50 mV/div, 100 us/div has a
+/// period of noise that fits its timebase. Else AUTO ends there, with a flat line.
+#[test]
+fn a_period_of_a_flat_record_where_the_counter_counts_noise_ends_no_search() {
+    let flat = [(300, None), (310, None), (290, None), (300, Some(450_000_000))];
+    let n = end_on_levels(100_000, &flat, [250, 350]);
+    assert!(n.tb >= TB_SLOW, "{n:?}");
+}

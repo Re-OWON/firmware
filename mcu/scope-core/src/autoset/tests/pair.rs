@@ -382,8 +382,7 @@ fn one_slow_signal_on_both_channels_is_a_division_or_taller() {
 }
 
 /// A part of a slow signal on both channels, off GND, with the period of its noise on one of them:
-/// at the timebase of that one AUTO would end after 2 s, with a flat line. A rail with a ripple
-/// that low ends there after one look more.
+/// at the timebase of that one AUTO would end after 2 s, with a flat line.
 #[test]
 fn a_period_of_noise_on_one_slow_signal_does_not_end_the_search() {
     let mut s = user_at(50_000, TB_FAST, [true; 2]);
@@ -392,6 +391,5 @@ fn a_period_of_noise_on_one_slow_signal_does_not_end_the_search() {
     let m = [part(Some(7_600_000)), part(None)];
     let mut a = Autoset::new();
     let Step::Again(n) = a.step(&s, m) else { panic!("ends on a period of noise") };
-    assert!(a.pass_ms(&n) > fresh_ms(&n), "the look waits longer");
-    assert!(matches!(a.step(&n, m), Step::Done(_)));
+    assert!(n.tb > s.tb, "the search goes on slower: {n:?}");
 }
