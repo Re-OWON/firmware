@@ -470,6 +470,7 @@ impl UserSettings {
     }
 
     /// The chosen types of a loaded or recalled record: its own field `low` and its `values`.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per settings load or recall
     pub fn load_measures(&mut self, low: u16, values: &[u8; SETTINGS]) {
         let high = values[Setting::MeasuresHigh as usize];
         self.set_measures(u32::from(low) | u32::from(high) << u16::BITS);
