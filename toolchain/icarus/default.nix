@@ -1,5 +1,6 @@
 # Icarus Verilog main eb2f75a2a with the fast_cast patch (vvp/vthread.cc), built with LTO + PGO. Pinned: nixpkgs by tarball hash,
-# iverilog by rev + source hash, the profile by file + sha256. Build host: gf (x86-64, AMD Zen).
+# iverilog by rev + source hash, the profile by file + sha256. The build needs x86-64-v3. iverilog, ivl and vvp have the same bytes with
+# the nix sandbox and without it (the tools container, toolchain/ci/Containerfile).
 #
 #   nix-build default.nix                         # variant fast  (patched, -flto, profile used)
 #   nix-build default.nix --argstr variant plain  # upstream main, same flags, no patch, no profile
@@ -22,7 +23,8 @@ let
   patched = variant != "plain";
   usePgo = variant == "fast";
 
-  # the profile: a tar of the .gcda files (names = the mangled object paths of the sandbox build, /build/source/vvp/*.o)
+  # the profile: a tar of the .gcda files (names = the mangled object paths of a build in the
+  # sandbox, /build/source/vvp/*.o; postPatch gives them the directory of this build)
   profile = ./profile/vvp-pgo.tar;
   profileSha256 = lib.removeSuffix "\n" (builtins.readFile ./profile/vvp-pgo.tar.sha256);
   profileOk = assert builtins.hashFile "sha256" profile == profileSha256; true;
@@ -30,7 +32,7 @@ let
   # one target, never the build machine: the output must not depend on where it was built
   common = "-O2 -march=x86-64-v3 -flto=auto";
   vvpExtra =
-    if usePgo then "-fprofile-use=/build/pgo -fprofile-partial-training -fprofile-correction -Werror=coverage-mismatch"
+    if usePgo then "-fprofile-use=$(NIX_BUILD_TOP)/pgo -fprofile-partial-training -fprofile-correction -Werror=coverage-mismatch"
     else if variant == "profgen" then "-fprofile-generate=/icarus_pgo -fprofile-update=single"
     else "";
   # no blanks in the tag: the iverilog driver parses `ivlpp -V`
@@ -59,12 +61,13 @@ pkgs.iverilog.overrideAttrs (o: {
       echo '#define VERSION_TAG "${tag}"' > release_tag.h
     ''
     + lib.optionalString usePgo ''
-      test "$NIX_BUILD_TOP" = /build   # the .gcda names carry the object path: /build/source/vvp/<file>.o
-      mkdir -p /build/pgo
-      tar -xf ${profile} -C /build/pgo
+      # gcc looks for the .gcda file by the whole path of the object, "/" written as "#"
+      mkdir "$NIX_BUILD_TOP/pgo"
+      tar -xf ${profile} -C "$NIX_BUILD_TOP/pgo" --transform "s|^#build#source#|''${PWD//\//#}#|"
     '';
-  # the profile flags go to vvp only: the compiler (ivl) has no profile
+  # the profile flags go to vvp only: the compiler (ivl) has no profile. $(NIX_BUILD_TOP) is read by make.
+  # A C++ file without its profile is an error; draw_tt.c (CFLAGS), a generator that only the build runs, has none
   postConfigure = (o.postConfigure or "") + lib.optionalString (vvpExtra != "") ''
-    sed -i '/^CXXFLAGS = /s|$| ${vvpExtra}|; /^CFLAGS = /s|$| ${vvpExtra}|; /^LDFLAGS = /s|$| ${vvpExtra}|' vvp/Makefile
+    sed -i '/^CXXFLAGS = /s|$| ${vvpExtra}${lib.optionalString usePgo " -Werror=missing-profile"}|; /^CFLAGS = /s|$| ${vvpExtra}|; /^LDFLAGS = /s|$| ${vvpExtra}|' vvp/Makefile
   '';
 })

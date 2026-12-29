@@ -4,6 +4,8 @@ row); the format is described in fpga/verify/README.md, section "Damages". Lines
 # are comments; the comment line directly above a damage is its label.
     python3 -I damage.py list TSV             number, file, variant, expected row, label
     python3 -I damage.py apply TSV N FILE     apply damage N to FILE; exit 1 = not applicable
+    python3 -I damage.py fit TSV SOURCES GOOD  does every damage find its text: a .py file in SOURCES, a generated
+                                              one in GOOD_<variant>/; prints DAMAGE_TEXT PASS|FAIL <n>/<all>
     python3 -I damage.py caught LOG EXPECTED  exit 0 = LOG has the line "BAD <expected>", no TIMEOUT
 """
 import os
@@ -62,6 +64,31 @@ def damaged(text, file, old, new):
     return changed, None
 
 
+def applied(row, path):
+    """The file at `path` with the damage `row` in it, as damaged() gives it"""
+    file, old, new = row[:3]
+    if old.startswith("re:") and re.search(r"@\w+@", old):
+        with open(os.path.join(os.path.dirname(path), "fields.vh"), encoding="utf-8") as f:
+            fields = f.read()
+        old = re.sub(r"@(\w+)@", lambda m: re.search(rf"^`define {m[1]} (\d+)$", fields, re.M)[1], old)
+    with open(path, encoding="utf-8") as f:
+        return damaged(f.read(), file, old, new)
+
+
+def fit(table, sources, good):
+    """Exit code of `fit`: 0 = every damage of the table finds its text"""
+    missed, all_rows = 0, rows(table)
+    for number, row in enumerate(all_rows, 1):
+        path = os.path.join(sources if row[0].endswith(".py") else f"{good}_{row[3]}", row[0])
+        why = applied(row, path)[1] if os.path.isfile(path) else f"no file {path}"
+        if why:
+            missed += 1
+            print(f"damage {number} ({row[5]}): {why}")
+    ok = all_rows and not missed
+    print(f"DAMAGE_TEXT {'PASS' if ok else 'FAIL'} {len(all_rows) - missed}/{len(all_rows)}")
+    return 0 if ok else 1
+
+
 def is_row(line, expected):
     head = "BAD " + expected
     return line.startswith(head) and not re.match(r"\w", line[len(head):])
@@ -72,15 +99,13 @@ def main(argv):
         for number, (file, _, _, variant, expected, label) in enumerate(rows(argv[1]), 1):
             print(number, file, variant, expected, label, sep="\t")
     elif argv[:1] == ["apply"] and len(argv) == 4:
-        file, old, new = rows(argv[1])[int(argv[2]) - 1][:3]
-        if old.startswith("re:") and re.search(r"@\w+@", old):
-            fields = open(os.path.join(os.path.dirname(argv[3]), "fields.vh"), encoding="utf-8").read()
-            old = re.sub(r"@(\w+)@", lambda m: re.search(rf"^`define {m[1]} (\d+)$", fields, re.M)[1], old)
-        changed, why = damaged(open(argv[3], encoding="utf-8").read(), file, old, new)
+        changed, why = applied(rows(argv[1])[int(argv[2]) - 1], argv[3])
         if why:
             sys.exit(why)
         with open(argv[3], "w", encoding="utf-8") as f:
             f.write(changed)
+    elif argv[:1] == ["fit"] and len(argv) == 4:
+        sys.exit(fit(*argv[1:]))
     elif argv[:1] == ["caught"] and len(argv) == 3:
         log = open(argv[1], encoding="utf-8", errors="replace").read().split("\n")
         if any(line.startswith("TIMEOUT") for line in log):

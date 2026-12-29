@@ -1,0 +1,3 @@
+# The checks of the whole chip whose damages (damages.tsv) were all caught, and the run that did it.
+# While verify.sh --checks prints this hash, no damage runs. One line, written by hand after a PASS
+# with every damage: <hash of its CHECKS line> <the run>

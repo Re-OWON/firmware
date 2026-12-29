@@ -17,7 +17,7 @@ LONG="slot_manager chip trigger stats facade frontend"
 # line that starts with this text. A script that crashed leaves no such line.
 own_checks() {
   case $1 in
-    chip) printf '%s\n' '2 ADC_PINS PASS' '2 CDC_CROSS PASS' '1 CDC_CROSS selftest \([0-9]*\)/\1$' \
+    chip) printf '%s\n' '1 DAMAGE_TEXT PASS' '2 ADC_PINS PASS' '2 CDC_CROSS PASS' '1 CDC_CROSS selftest \([0-9]*\)/\1$' \
       '1 flow_build_test: PASS' '1 cross_bound_test: PASS' ;;
     gen) echo '1 ARITH_CHECK PASS' ;;
   esac

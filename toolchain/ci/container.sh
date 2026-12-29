@@ -13,6 +13,11 @@ FILES=(
   toolchain/ci/Containerfile
   toolchain/ci/image_tools.sh
   toolchain/ci/tools.pin
+  toolchain/ci/vvp_check.sh
+  toolchain/icarus/default.nix
+  toolchain/icarus/fast_cast.patch
+  toolchain/icarus/profile/vvp-pgo.tar
+  toolchain/icarus/profile/vvp-pgo.tar.sha256
   toolchain/amaranth_pin.txt
   toolchain/prjeagle_pin.txt
   toolchain/yosys_pin.txt

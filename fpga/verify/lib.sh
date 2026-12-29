@@ -104,24 +104,39 @@ src_copy() {
     cp toolchain/amaranth_pin.txt "$t/toolchain/" && echo "$t/fpga"
 }
 GOOD=" "
-# good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void). It takes the
-# same way as a damage run: an unchanged copy of the package is emitted and simulated.
+# good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void)
 good() {
+  case $GOOD in *" $1 "*) ;; *) GOOD="$GOOD$1 "; good_run "$1" ;; esac
+  OK=; BAD=; read -r OK BAD < "$O/good_$1.result" || true
+}
+# goods VARIANT...: these undamaged runs, DMG_JOBS (damage.sh) at the same time. `good` then only
+# reads the result. Their output comes when all have ended, in the order of the arguments.
+goods() {
+  local v running=0
+  for v in "$@"; do
+    if [ $running -ge "${DMG_JOBS:-1}" ]; then wait -n || true; running=$((running - 1)); fi
+    : > "$O/good_$v.result"; GOOD="$GOOD$v "
+    good_run "$v" > "$O/good_$v.out" 2> "$O/good_$v.err" < /dev/null &
+    running=$((running + 1))
+  done
+  wait
+  for v in "$@"; do cat "$O/good_$v.err" >&2; cat "$O/good_$v.out"; done
+}
+# good_run VARIANT: the run itself, result in $O/good_VARIANT.result. It takes the same way as a
+# damage run: an unchanged copy of the package is emitted and simulated.
+good_run() {
   local d=$O/good_$1 r=$O/good_$1.result t
-  case $GOOD in *" $1 "*) ;; *)
-    GOOD="$GOOD$1 "; : > "$r"; mkdir -p "$d"; cp -r "$BASE/." "$d/"
-    t=$(src_copy "$O")
-    if dut "$1" "$t" "$d" > "$O/good_$1.emit" 2>&1; then
-      OK=; BAD=; read -r OK BAD <<< "$(sim "$1" "$d" "good_$1")" || true
-      expect_checks "$1" "$OK" "$BAD" > "$r"
-    else
-      cat "$O/good_$1.emit"; echo "undamaged $1: emit failed"
-    fi
-    read -r OK BAD < "$r" || true
-    echo "undamaged $1: ok=${OK:-none} bad=${BAD:-none}"
-    [ ! -f "$O/good_$1.log" ] || grep '^INFO' "$O/good_$1.log" | head -40 || true ;;
-  esac
+  : > "$r"; mkdir -p "$d"; cp -r "$BASE/." "$d/"
+  t=$(src_copy "$O")
+  if dut "$1" "$t" "$d" > "$O/good_$1.emit" 2>&1; then
+    OK=; BAD=; read -r OK BAD <<< "$(sim "$1" "$d" "good_$1")" || true
+    expect_checks "$1" "$OK" "$BAD" > "$r"
+  else
+    cat "$O/good_$1.emit"; echo "undamaged $1: emit failed"
+  fi
   OK=; BAD=; read -r OK BAD < "$r" || true
+  echo "undamaged $1: ok=${OK:-none} bad=${BAD:-none}"
+  [ ! -f "$O/good_$1.log" ] || grep '^INFO' "$O/good_$1.log" | head -40 || true
 }
 
 # synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted
