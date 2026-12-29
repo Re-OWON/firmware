@@ -543,3 +543,16 @@ fn a_period_of_a_flat_record_after_the_looks_ends_no_search() {
     let noise = Noise { tb: Tb::Us100, vdiv_mv: 1000, ps: 590_000_000, counted: false };
     slow_sine_is_shown_whole_despite(1.0, &[noise]);
 }
+
+/// 0.3 Hz at 100 ms/div, half a period in the record: noise on its rise or fall is no period. Else
+/// AUTO can end at the timebase of that period, with less than one of the signal on the screen.
+#[test]
+fn half_a_period_with_noise_on_an_edge_has_no_period() {
+    let mut s = user_at(50_000, TB_SLOW, [true, false]);
+    for (step, noise_codes) in (0..1000).flat_map(|step| [4, 6, 8].map(|noise| (step, noise))) {
+        let phase = f64::from(step) / 1000.0;
+        s.ch[0].range = range_of(if step % 2 == 0 { 50_000 } else { 100_000 });
+        let cm = Input { phase, noise_codes, ..Input::sine(0.3, 100e3) }.meas(&s, ChannelId::Ch1);
+        assert_eq!(cm.record_ps, None, "phase {phase}, {noise_codes} codes of noise");
+    }
+}
