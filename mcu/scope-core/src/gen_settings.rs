@@ -646,23 +646,6 @@ impl GenSettings {
         changed
     }
 
-    /// The values a frequency change clamps (`set` Freq).
-    pub fn freq_dependent(&self) -> FreqDependent {
-        FreqDependent {
-            f_uhz: self.f_uhz,
-            period_ns: self.period_ns,
-            hi_mv: self.hi_mv,
-            lo_mv: self.lo_mv,
-            rise_ns: self.rise_ns,
-            fall_ns: self.fall_ns,
-            count: self.modulation.count(),
-            burst_us: self.modulation.burst_period_us(),
-            dev_hz: self.modulation.dev_hz(),
-            dc_ampl: if self.kind == Kind::Dc { self.pre_dc_ampl } else { 0 },
-            edge_set: None,
-        }
-    }
-
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later
     /// kind (an index this build does not know) restores as the power-up shape instead of rejecting
     /// the block.

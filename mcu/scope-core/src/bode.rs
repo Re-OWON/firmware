@@ -202,6 +202,8 @@ impl Sweep {
 
     /// The user changed the generator from `before` to `now`: what the edit set is given back at
     /// the end of a running sweep. Not for the sweep's own writes.
+    // Use: a generator key, a menu press or a remote message.
+    #[cfg_attr(target_os = "none", optimize(size))]
     pub fn edited(&mut self, before: &GenSettings, now: &GenSettings) {
         if self.active {
             now.keep_edit(&mut self.kept, &before.freq_dependent());
