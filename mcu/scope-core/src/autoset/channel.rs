@@ -8,6 +8,7 @@ use super::{
 use crate::channel::ChannelId;
 use crate::fe::{Channel, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
+use core::num::NonZeroU8;
 
 impl Autoset {
     /// Adds the levels of `cm`, channel `ch` at Setup `s`; true = they move from record to record.
@@ -97,7 +98,7 @@ impl Autoset {
         let mut n = s.ch[c];
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
         let hidden = cm.hidden_until(s.tb).is_some();
-        if let (true, Some(from)) = (hidden, self.look[c].from) {
+        if let (true, Some(from)) = (hidden, self.look[c].from.map(NonZeroU8::get)) {
             // The counter alone saw the signal. The first look is repeated at a timebase that shows
             // it; a later one waits for that timebase, as the other channel may set another. After
             // the last pass none comes: the range of the look was fitted to no signal.
@@ -114,14 +115,14 @@ impl Autoset {
         if clipped && range < RANGE_MAX {
             n.pos = 0;
             self.fitted[c] = false;
-            if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from, range) {
+            if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from.map(NonZeroU8::get), range) {
                 return self.after_closest_look(n, ch, cm, from);
             }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
             // the range before the look, and measured there at the timebase of the period. After
             // a closer look, which a flat one at a larger range led to, that is a few ranges up. So
             // it is without a period at the end of the search, as no pass at a slower one comes.
-            if let Some(from) = self.look[c].from.take() {
+            if let Some(from) = self.look[c].from.take().map(NonZeroU8::get) {
                 let back = Channel { range: from, ..n };
                 match cm.period_ps {
                     Some(_) if self.look[c].taken == 1 => return (back, Refit::Look),
@@ -149,7 +150,7 @@ impl Autoset {
         let noise = cm.level.flat() && cm.at_gnd() && fits(0, centre_uv, range);
         // a record of 0 codes can hide a signal of up to 1 code
         let look = fit_range(vpp_uv.max(one_code_uv), centre_uv);
-        let from = self.look[c].from.take();
+        let from = self.look[c].from.take().map(NonZeroU8::get);
         // above that range a flat look leaves a sine of 10 mVpp possible
         let closer = from.is_some() && noise && range > SMALL_LOOK_RANGE;
         if from.is_some() && !closer {
@@ -159,7 +160,7 @@ impl Autoset {
         (n.range, refit) = match from {
             _ if noise && look < range && self.look[c].taken < MAX_LOOKS && self.passes_left() => {
                 let taken = (self.look[c].taken + 1).min(MAX_LOOKS);
-                self.look[c] = Look { taken, from: from.or(Some(range)) };
+                self.look[c] = Look { taken, from: Look::back_to(from.unwrap_or(range)) };
                 if beside_signal && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
                     (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
                     self.fitted[c] = false;
@@ -172,7 +173,7 @@ impl Autoset {
             _ => {
                 // Noise can be as tall as a small signal: the smaller range tells them apart.
                 if fit < range && !cm.level.flat() && cm.noise_counts(s, ch) {
-                    self.look[c].from = from.or(Some(range));
+                    self.look[c].from = Look::back_to(from.unwrap_or(range));
                     self.look[c].end_looks();
                 }
                 (fit, Refit::Range)

@@ -4,6 +4,7 @@ use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT, TB_NO_EDGE_MAX, fit_r
 use crate::channel::ChannelId;
 use crate::fe::{Channel, PX_PER_DIV, RANGE_MAX, vdiv_uv};
 use crate::setup::Setup;
+use core::num::NonZeroU8;
 
 /// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
 /// off GND is repeated, which a signal in bursts could ask for until `MAX_PASSES`.
@@ -16,8 +17,16 @@ pub(super) const MAX_LOOKS: u8 = 3;
 pub(super) struct Look {
     /// Looks taken; `MAX_LOOKS` once one has told signal from noise.
     pub(super) taken: u8,
-    /// The running pass is a look: the range to go back to when it shows only noise.
-    pub(super) from: Option<u8>,
+    /// The running pass is a look: the range to go back to when it shows only noise (a range is
+    /// `RANGE_MIN` or more, never 0).
+    pub(super) from: Option<NonZeroU8>,
+}
+
+impl Look {
+    /// `from` of a look from `range`.
+    pub(super) fn back_to(range: u8) -> Option<NonZeroU8> {
+        NonZeroU8::new(range)
+    }
 }
 
 /// What a pass tells of one channel, for the look at the other one.
@@ -86,7 +95,7 @@ impl Autoset {
             return false;
         };
         self.next_waits_longer();
-        self.look[c].from = Some(fitted.range);
+        self.look[c].from = Look::back_to(fitted.range);
         self.look[c].end_looks();
         // none that did not clip: the range fitted
         let range = Some(levels.clean_range.get()).filter(|r| *r <= RANGE_MAX);
@@ -130,7 +139,7 @@ impl Autoset {
             let mean_uv = u64::from(codes * vdiv_uv(ch.range) / PX_PER_DIV as u32);
             let range = fit_range(2 * mean_uv, mean_uv).max(SLOW_LOOK_RANGE);
             if flat && ch.on && range < ch.range && look.from.is_none() {
-                look.from = Some(ch.range);
+                look.from = Look::back_to(ch.range);
                 look.end_looks();
                 (ch.range, ch.pos) = (range, 0);
             }

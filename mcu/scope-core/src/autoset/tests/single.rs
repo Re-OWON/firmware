@@ -91,9 +91,9 @@ fn clip_limit_from_the_top_code() {
     let at = |top: i16| {
         let mut a = Autoset::new();
         a.set_top_code(top);
-        a.clip
+        a.clip_limit()
     };
-    assert_eq!([at(115), at(119), at(124), at(127)], [Some(113), Some(117), Some(117), Some(117)]);
+    assert_eq!([at(115), at(119), at(124), at(127)], [113, 117, 117, 117]);
     let l = LevelSample { mean_milli_code: 0, p2p: 0, top: 113, base: 113 };
     assert!(l.clipped_at(113) && !l.clipped());
 }
@@ -266,11 +266,7 @@ fn no_edge_search_ends_on_tb_no_edge_max_from_every_start() {
                     n = m;
                 }
                 Step::Done(f) => {
-                    assert_eq!(
-                        (*w, f.tb),
-                        (None, TB_PART),
-                        "start {start:?}: ends after {seen:?}"
-                    );
+                    assert_eq!((*w, f.tb), (None, TB_PART), "start {start:?}: ends after {seen:?}");
                     break;
                 }
             }

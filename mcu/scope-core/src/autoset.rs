@@ -12,7 +12,7 @@ use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 use crate::timebase::Tb;
-use core::num::NonZeroU8;
+use core::num::{NonZeroI8, NonZeroU8};
 
 mod apart;
 mod ch_meas;
@@ -130,7 +130,7 @@ pub struct Autoset {
     /// period, whatever pass that is.
     fast_look: bool,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
-    clip: Option<i8>,
+    clip: Option<NonZeroI8>,
     /// Per channel: the slowest timebase that proved too fast for its signal (`or_noise`).
     floor_tb: [Option<Tb>; 2],
     /// Per channel: the tallest record of this AUTO.
@@ -159,12 +159,12 @@ impl Autoset {
     /// limit becomes 2 codes below it, at most CLIP_CODE. A one-channel record with the halves
     /// trim ends below the rail CLIP_CODE assumes.
     pub fn set_top_code(&mut self, top: i16) {
-        self.clip = Some((top - 2).clamp(0, i16::from(CLIP_CODE)) as i8);
+        self.clip = NonZeroI8::new((top - 2).clamp(1, i16::from(CLIP_CODE)) as i8);
     }
 
     /// The clip limit of the running pass.
     fn clip_limit(&self) -> i8 {
-        self.clip.unwrap_or(CLIP_CODE)
+        self.clip.map_or(CLIP_CODE, NonZeroI8::get)
     }
 
     /// Another pass may follow the running one.
