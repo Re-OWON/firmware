@@ -452,7 +452,8 @@ impl Harness {
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
-    /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
+    /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery /
+    /// AutosetQuery, device.rs
     /// `console_device` Gen / GenQuery / DmmRead, screen.rs `console_screen` NoteQuery /
     /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
@@ -464,7 +465,7 @@ impl Harness {
         match self.check.feed(b'\n') {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
+            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery)
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery | DeviceCmd::DmmRead)
             | Action::Screen(
                 ScreenCmd::NoteQuery
@@ -1258,6 +1259,61 @@ mod tests {
         work.acq.app.autoset_stats(&stats);
         let (app, mut ports) = work.acq.app_view(&mut hw.fpga);
         app.autoset_step(&mut ports, &mut work.ui.note, &stats, ms).map(|l| l.next)
+    }
+
+    /// What a script that polls `AUTO?` sees of a press on 1 kHz: every look in its order, the last
+    /// with the end word. A script on the wrong look judges the wrong range.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_auto_query_answers_the_looks_of_a_press_in_order() {
+        use fpgamap::regs;
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_eq!(h.line("AUTO?"), "AUTO -\r\n");
+        // 1000 Hz: 67 events in 67 ms of 125 MHz
+        let (events, ticks) = (67, 8_375_000_u32);
+        let rows = [
+            (regs::addr::EVENTS_HI_CH1, regs::addr::EVENTS_LO_CH1, events),
+            (regs::addr::EVENTS_HI_CH2, regs::addr::EVENTS_LO_CH2, events),
+            (regs::addr::TICKS_HI_CH1, regs::addr::TICKS_LO_CH1, ticks),
+            (regs::addr::TICKS_HI_CH2, regs::addr::TICKS_LO_CH2, ticks),
+        ];
+        for (hi, lo, value) in rows {
+            let answers = &mut h.s.hw.fpga.ungated().0.rows;
+            answers.answer(hi, (value >> 16) as u16);
+            answers.answer(lo, value as u16);
+        }
+        let show = |h: &mut Harness, max: i8, min: i8| {
+            for row in regs::EXTREMES_CH {
+                let word = u16::from_be_bytes([max, min].map(i8::cast_unsigned));
+                h.s.hw.fpga.ungated().0.rows.answer(row.addr(), word);
+            }
+        };
+        let press = |h: &mut Harness| {
+            // the first look clips, the second fits
+            show(h, 119, -120);
+            let before = h.line("AUTO?");
+            h.line("KEY AUTO");
+            let mut seen: std::vec::Vec<String> = std::vec::Vec::new();
+            loop {
+                let runs = h.s.acq.app.autoset().is_some();
+                let reply = h.line("AUTO?");
+                if reply != before && seen.last() != Some(&reply) {
+                    show(h, 30, -30);
+                    seen.push(reply);
+                }
+                if !runs {
+                    return seen;
+                }
+            }
+        };
+        for _ in 0..2 {
+            let seen = press(&mut h);
+            let [first, second] = &seen[..] else { panic!("two looks: {seen:?}") };
+            assert!(first.starts_with("AUTO 1 ms ") && first.contains(" next r "), "{first}");
+            assert!(first.contains(" ch1 -120/119 1000000"), "{first}");
+            assert!(second.starts_with("AUTO 2 ms ") && second.contains(" Signal r "), "{second}");
+            assert!(second.contains(" ch1 -30/30 1000000"), "{second}");
+        }
     }
 
     #[cfg(feature = "debug-cmds")]

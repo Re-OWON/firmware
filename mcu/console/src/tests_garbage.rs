@@ -11,6 +11,7 @@ mod garbage;
 /// Command heads and forms of the grammar (the lines tests.rs sends, valid and refused).
 const HEADS: &[&str] = &[
     "ACQ",
+    "AUTO?",
     "BAT?",
     "BAT FORCE",
     "BL",

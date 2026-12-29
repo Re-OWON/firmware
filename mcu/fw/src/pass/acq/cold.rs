@@ -98,6 +98,11 @@ pub(super) fn tasks_steps(
         let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         app.autoset_step(&mut ports, &mut ui.note, ui.readout.counter_hold().last(), ms)
     };
+    #[cfg(feature = "debug-cmds")]
+    if let Some(look) = stepped {
+        let last = ui.autoset_pass;
+        ui.autoset_pass = Some(crate::pass::state::AutosetPass::after(last, look, ms));
+    }
     if stepped.is_some() {
         ui.redraw.request();
     }

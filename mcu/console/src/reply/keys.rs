@@ -1,4 +1,5 @@
-//! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
+//! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`,
+//! `AUTO?`.
 use super::fields::{record, record_fields};
 use super::line;
 use super::names::write_event;
@@ -6,6 +7,7 @@ use super::raw::{self, words};
 use crate::{Line, ReplyText, reply_lit};
 use core::fmt::{self, Write};
 use fpgamap::image::ImageId;
+use scope_core::autoset::Seen;
 use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
@@ -472,6 +474,45 @@ pub fn slot_query<'a>(slots: &'a [SlotState; 8]) -> impl ReplyText + 'a {
     })
 }
 
+/// One look of the AUTO key, for `AUTO?`.
+pub struct AutosetLook {
+    /// 1 = the first look of a press.
+    pub pass: u32,
+    /// The time since the key and since the start with the Setup of this look (ms).
+    pub elapsed_ms: u32,
+    pub wait_ms: u32,
+    /// The ranges it was taken with.
+    pub ranges: [u8; 2],
+    /// None = the channel is off or has no reading.
+    pub seen: [Option<Seen>; 2],
+    /// What followed: `next` (a further look) or the end of AUTO.
+    pub next: &'static str,
+}
+
+/// `AUTO <pass> ms <since key> wait <ms> <next> r <r1>/<r2> ch1 <min>/<max> <mHz|-> ch2 ..`,
+/// `ch<n> -` without a reading; `AUTO -` before the first look.
+pub fn autoset(look: Option<AutosetLook>) -> impl ReplyText {
+    line(move |out| {
+        let Some(AutosetLook { pass, elapsed_ms, wait_ms, ranges, seen, next }) = look else {
+            let _ = out.write_str("AUTO -");
+            return;
+        };
+        let [r1, r2] = ranges.map(u32::from);
+        let _ = write!(out, "AUTO {pass} ms {elapsed_ms} wait {wait_ms} {next} r {r1}/{r2}");
+        for (n, seen) in (1u32..).zip(seen) {
+            let Some(Seen { max, min, milli_hz }) = seen else {
+                let _ = write!(out, " ch{n} -");
+                continue;
+            };
+            let _ = write!(out, " ch{n} {}/{} ", i32::from(min), i32::from(max));
+            let _ = match milli_hz {
+                Some(f) => write!(out, "{f}"),
+                None => out.write_str("-"),
+            };
+        }
+    })
+}
+
 /// `SLOT CLR <1..8> ok|err`: err = the clear is refused (no drive, or an earlier slot change not
 /// written yet).
 pub fn slot_clear(slot: u8, ok: bool) -> impl ReplyText {
@@ -490,6 +531,31 @@ mod tests {
     use scope_core::setup::AcqMode;
     extern crate alloc;
     use alloc::format;
+
+    /// `AUTO?` without a look, with a channel without a reading or a frequency, and at its longest.
+    #[test]
+    fn autoset_texts_and_worst_case() {
+        assert_eq!(text(autoset(None)), "AUTO -\r\n");
+        let slow = AutosetLook {
+            pass: 3,
+            elapsed_ms: 2100,
+            wait_ms: 1400,
+            ranges: [4, 10],
+            seen: [Some(Seen { max: 34, min: -12, milli_hz: None }), None],
+            next: "NoFrequency",
+        };
+        let want = "AUTO 3 ms 2100 wait 1400 NoFrequency r 4/10 ch1 -12/34 - ch2 -\r\n";
+        assert_eq!(text(autoset(Some(slow))), want);
+        let longest = AutosetLook {
+            pass: u32::MAX,
+            elapsed_ms: u32::MAX,
+            wait_ms: u32::MAX,
+            ranges: [u8::MAX; 2],
+            seen: [Some(Seen { max: i8::MIN, min: i8::MIN, milli_hz: Some(u64::MAX) }); 2],
+            next: "NoFrequency",
+        };
+        assert!(text(autoset(Some(longest))).ends_with(" 18446744073709551615\r\n"));
+    }
 
     #[test]
     fn slot_texts() {

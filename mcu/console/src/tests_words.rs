@@ -145,6 +145,7 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SETUP2?" => Keys(KeyCmd::SetupQuery(SetupPart::Overlay)),
     b"SETUP3?" => Keys(KeyCmd::SetupQuery(SetupPart::Held)),
     b"SETUP ALL?" => Keys(KeyCmd::SetupQuery(SetupPart::All)),
+    b"AUTO?" => Keys(KeyCmd::AutosetQuery),
     b"SLOT?" => Keys(KeyCmd::SlotQuery),
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),

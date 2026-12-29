@@ -117,6 +117,7 @@ Builds with `debug-cmds` only:
 | `FFT 0`, `FFT 1` | FFT view off / on with the default settings | `FFT off`, `FFT on` |
 | `FFT 1 <RECT\|HANN\|FLAT> <src> <size> <zoom> <start> <N\|A\|M> <k> <lin> <marker> <ref> <gain>` | FFT view with these settings; src 1, 2, 3 = Math, 4 = CH1+CH2; size 0 to 3 = 8192 >> size points, 4 = 16384 | `FFT on view` |
 | `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` | the state one page is drawn from; only `ALL` gives the three lines of one pass | `%SETUP`, `%SETUP2`, `%SETUP3`: `keys.rs` `setup`, `Setup2`, `Setup3` |
+| `AUTO?` | the last look of the AUTO key: its number in the press, the ms since the key and since its start, what followed, and what it was taken with and showed (extremes in codes, frequency in mHz) | `AUTO <pass> ms <since key> wait <ms> <next\|Signal\|NoFrequency\|Nothing\|refused> r <r1>/<r2> ch1 <min>/<max> <mHz\|-> ch2 ..`, `ch<n> -` = off or no reading, `AUTO -` = none yet |
 | `SLOT?` | setting slots S1..S8: used, empty, unreadable | `SLOT <8 x U\|E\|?>` |
 | `SLOT CLR <1..8>` | empties one slot | `SLOT CLR <n> <ok\|err>` |
 | `SCAL?` | state and trace of the run | `%SCAL` `selfcal.rs` `query` |
