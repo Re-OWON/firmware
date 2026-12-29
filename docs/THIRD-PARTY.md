@@ -104,6 +104,9 @@ firmware is our own (`mcu/ui/src/face.rs`, the tables of `face_tables.rs` are ge
   > DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
   > WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE
   > USE OR PERFORMANCE OF THIS SOFTWARE.
+- `toolchain/icarus/fast_cast.patch` changes `vvp/vthread.cc` of [Icarus Verilog](https://github.com/steveicarus/iverilog)
+  (Copyright (c) 2001-2026 Stephen Williams, GPL-2.0-or-later) and has the same licence. The build of the simulator fetches the
+  source; nothing of it is in the firmware or the FPGA image.
 - No FPGA vendor file, IP core or netlist is part of this tree.
 - Other Python in the export uses the standard library only (except the menu check of the documentation pages, below), and the
   Verilog simulator and the synthesis tools of

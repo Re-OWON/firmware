@@ -26,7 +26,7 @@ Five steps for the FPGA, in the order of the flow; the commands and the table of
 
 | step | what | from this tree today |
 |---|---|---|
-| 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | yes: `bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds all four forks at their pins; it needs nix |
+| 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory; `nix-build toolchain/icarus/default.nix` builds those of the container), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | yes: `bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds all four forks at their pins; it needs nix |
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit` | yes |
 | 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
 | 4 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` | yes, with the chip data of step 5 |
@@ -62,6 +62,8 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
 - `firmware` builds the firmware and the bootloader; `firmware-checks` has its size, its stack and the tests.
 - `verilog` makes the Verilog from Amaranth, once. `sim` (the blocks), `bench` (the whole chip) and `image` (synthesis, place and
   route, bitstream, timing checks) take it. Only the damaged designs of the simulations are made there.
+- `bench` also simulates damaged copies of the whole chip, each of which has to be found, in eight jobs. They run only if the testbench, a table
+  or a check script changed since the run that `fpga/verify/chip/damages_passed.txt` names. Else `bench` is one job without them, and says so in its name and its last line.
 - `pack` builds `REOWON.UPP` and fails if its firmware or bootloader is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet.
 
 A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after
