@@ -239,6 +239,33 @@ def test_no_writing_request_leaves_the_tool_and_the_loader_is_found_by_its_id():
         assert got["one"] == "/dev/c" and got["none"].startswith("No serial port") and got["two"].startswith("More than one"), got
 
 
+def test_restart_starts_a_whole_app_and_no_other():
+    """A restart without a whole app leaves the user with a dark scope and no loader."""
+    with LoaderOnPty(EngineUnit()) as loader:
+        run = reowon(loader, "restart")
+        assert run.returncode == 0 and "The scope was restarted." in run.stdout, (run.returncode, run.stderr)
+        assert loader.kinds[-1] == "RESET" and not set(loader.kinds) & set(wire().WRITE_KINDS), loader.kinds
+    unit = EngineUnit()
+    unit.put("app", 0, b"\xFF" * 4096)
+    with LoaderOnPty(unit) as loader:
+        one_sentence(reowon(loader, "restart"), "The scope was not restarted, because the app in it is missing or not whole")
+        assert "RESET" not in loader.kinds, loader.kinds
+
+
+def test_the_record_holds_the_steps_and_the_end_and_is_not_written_over():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        where = os.path.join(tmp, "new", "record")
+        run = reowon(loader, "--record", where, "backup", os.path.join(tmp, "ours"))
+        assert run.returncode == 0, run.stderr
+        with open(os.path.join(where, "steps.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        assert record["exit"] == 0 and record["told"] in run.stdout and "backup" in record["command"], record
+        assert set(record["hello"]["areas"]) == set(loader.areas) and record["steps"], record
+        asked = len(loader.kinds)
+        one_sentence(reowon(loader, "--record", where, "status"), "is there already")
+        assert len(loader.kinds) == asked, loader.kinds[asked:]
+
+
 def test_a_wrong_command_line_opens_nothing():
     install = ["install", "f", "--backup", "b"]
     for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--port", "", "status"], ["toString"], ["install"],
