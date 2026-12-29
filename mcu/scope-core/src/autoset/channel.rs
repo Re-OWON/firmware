@@ -66,6 +66,21 @@ impl Autoset {
         (n, refit)
     }
 
+    /// `n`, channel `ch` clipped at the closest look as `cm`, at the range for a signal that fits
+    /// the flat record at `from`. It can be a few codes tall there, too low for the counter: a
+    /// timebase that shows its period is kept.
+    fn after_closest_look(
+        &self,
+        mut n: Channel,
+        ch: ChannelId,
+        cm: &ChMeas,
+        from: u8,
+    ) -> (Channel, Refit) {
+        n.range = from.saturating_sub(FLAT_FIT_RANGES).max(SMALL_LOOK_RANGE + 1);
+        n.pos = self.levels[ch.index()].map_or(0, |l| l.centre_pos(n.range));
+        (n, if cm.period_ps.is_some() { Refit::Range } else { Refit::Look })
+    }
+
     /// Channel `ch` with the range and position for its signal, measured as `cm` at Setup `s`:
     /// unchanged when the record hides the signal, 2 ranges up when it clips, back at the range the
     /// look started from when the look shows only noise. `beside_signal`, where each pass is one
@@ -99,11 +114,8 @@ impl Autoset {
         if clipped && range < RANGE_MAX {
             n.pos = 0;
             self.fitted[c] = false;
-            // The closest look: a signal that fits the flat record is next.
             if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from, range) {
-                n.range = from.saturating_sub(FLAT_FIT_RANGES).max(range + 1);
-                n.pos = self.levels[c].map_or(0, |l| l.centre_pos(n.range));
-                return (n, Refit::Look);
+                return self.after_closest_look(n, ch, cm, from);
             }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
             // the range before the look, and measured there at the timebase of the period. After
