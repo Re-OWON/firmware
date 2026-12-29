@@ -372,3 +372,80 @@ fn pulses() {
         )
     });
 }
+
+/// AUTO on two slow sines, 100 mVpp, 300 mVpp and 1 Vpp each beside each and alone, from 4 V/div
+/// at 40 phases. One line per cell: the runs that end with a trace under 1 division, one cut off
+/// or the same signal at two V/div, the mean passes and ms. With `PATHS=1` the passes of each such
+/// run follow, with `PATHS=all` those of every run.
+#[test]
+#[ignore = "prints 11520 runs to compare, judges nothing"]
+fn slow_pairs() {
+    let vpp = [100e3, 300e3, 1e6];
+    let mut pairs: Vec<[f64; 2]> = vpp.iter().flat_map(|&a| vpp.map(|b| [a, b])).collect();
+    pairs.extend(vpp.map(|a| [a, 0.0]));
+    let mut cells = Vec::new();
+    for hz in [0.7, 1.0, 1.4, 2.0, 2.5, 3.0] {
+        for from_uv in [500_000, 2_000_000, 5_000_000, 10_000_000] {
+            cells.extend(pairs.iter().map(|&pair| (hz, from_uv, pair)));
+        }
+    }
+    let paths = env("PATHS", "");
+    print_cells(cells.len(), |i| {
+        let (hz, from_uv, pair) = cells[i];
+        let on = pair.map(|vpp_uv| vpp_uv > 0.0);
+        let (mut bad, mut passes, mut all_ms, mut text) = ([0; 3], 0, 0, String::new());
+        for step in 0..40 {
+            let phase = f64::from(step) / 40.0;
+            let inputs = pair.map(|v| Input {
+                phase,
+                noise_codes: 2,
+                noise_at_min: 19,
+                ..Input::sine(hz, v)
+            });
+            let mut path = String::new();
+            let user = user_at(from_uv, Tb::Ms1, on);
+            let (n, p, ms) = auto_traced(&user, None, &mut None, |s, ms| {
+                let m = ChannelId::each(|ch| {
+                    on[ch.index()].then(|| inputs[ch.index()].after(ms).meas(s, ch))
+                });
+                path += &format!(" > {:?}", s.tb);
+                for (cm, c) in m.iter().zip(&s.ch) {
+                    if let Some(cm) = cm {
+                        let kind = match cm.period_ps {
+                            None => '-',
+                            Some(_) if cm.hidden => 'c',
+                            Some(_) => 'r',
+                        };
+                        path += &format!(" {}:{}{kind}", vdiv_uv(c.range) / 1000, cm.level.p2p);
+                    }
+                }
+                m
+            });
+            let shown = [0, 1].map(|c| {
+                let px = pair[c] / f64::from(vdiv_uv(n.ch[c].range)) * f64::from(PX_PER_DIV);
+                (px, px / 2.0 + f64::from(n.ch[c].pos.abs()))
+            });
+            let is_bad = [
+                (0..2).any(|c| on[c] && shown[c].0 < 25.0),
+                (0..2).any(|c| on[c] && shown[c].1 > 104.0),
+                pair[0] == pair[1] && n.ch[0].range != n.ch[1].range,
+            ];
+            for (count, is) in bad.iter_mut().zip(is_bad) {
+                *count += u32::from(is);
+            }
+            (passes, all_ms) = (passes + u32::from(p), all_ms + ms);
+            if paths == "all" || !paths.is_empty() && is_bad != [false; 3] {
+                let ends = n.ch.map(|c| (vdiv_uv(c.range) / 1000, c.pos));
+                text += &format!("\n  {step}{path} > end {:?} {ends:?} {ms} ms", n.tb);
+            }
+        }
+        let [flat, cut, two] = bad;
+        format!(
+            "R {hz} Hz {:?} mVpp from {}: flat {flat} cut {cut} two {two} passes {} ms {}{text}",
+            pair.map(|v| v / 1e3),
+            from_uv / 1000,
+            f64::from(passes) / 40.0,
+            all_ms / 40,
+        )
+    });
+}

@@ -618,3 +618,26 @@ fn the_smaller_range_for_a_slow_period_takes_no_pass_of_its_own() {
         }
     }
 }
+
+/// 100 mVpp at 0.7 Hz from 10 V/div, alone and beside 1 Vpp. A code there is 0.4 V, so only the
+/// looks before show that the signal is near GND, and the one at the search end is close enough for
+/// it. Else it is taken for the hum of an open input and stays a flat line at 10 V/div.
+#[test]
+fn a_small_slow_signal_from_a_large_range_is_shown_tall() {
+    for (step, beside) in (0..40).flat_map(|step| [(step, false), (step, true)]) {
+        let phase = f64::from(step) / 40.0;
+        let vpp_uv = [100e3, 1e6];
+        let inputs = vpp_uv.map(|v| Input {
+            phase,
+            noise_codes: 2,
+            noise_at_min: 19,
+            ..Input::sine(0.7, v)
+        });
+        let (n, ..) = auto_with(&user_at(10_000_000, TB_DEFAULT, [true, beside]), inputs);
+        for c in 0..1 + usize::from(beside) {
+            let px = vpp_uv[c] / f64::from(vdiv_uv(n.ch[c].range)) * f64::from(PX_PER_DIV);
+            let whole = px / 2.0 + f64::from(n.ch[c].pos.abs()) <= 104.0;
+            assert!(px >= 25.0 && whole, "phase {phase}, beside {beside}: {:?}", n.ch);
+        }
+    }
+}

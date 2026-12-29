@@ -132,11 +132,15 @@ impl Autoset {
         if n.tb != TB_NO_EDGE_MAX || s.tb >= TB_NO_EDGE_MAX {
             return n;
         }
-        for ((cm, look), ch) in m.iter().zip(&mut self.look).zip(&mut n.ch) {
+        let parts = m.iter().zip(&mut self.look).zip(&self.levels);
+        for (((cm, look), levels), ch) in parts.zip(&mut n.ch) {
             let flat = cm.is_some_and(|cm| cm.period_ps.is_none() && cm.level.flat());
             // the position is the level in whole codes: it can be up to one more
             let codes = ch.pos.unsigned_abs() + 1;
             let mean_uv = u64::from(codes * vdiv_uv(ch.range) / PX_PER_DIV as u32);
+            // a code of a large range is taller than a small signal: the looks saw the level finer
+            let seen_uv = levels.filter(|l| !l.signal).map(|l| l.beyond_uv());
+            let mean_uv = seen_uv.map_or(mean_uv, |uv| uv.min(mean_uv));
             let range = fit_range(2 * mean_uv, mean_uv).max(SLOW_LOOK_RANGE);
             if flat && ch.on && range < ch.range && look.from.is_none() {
                 look.from = Look::back_to(ch.range);
