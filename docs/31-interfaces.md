@@ -114,14 +114,16 @@ only: the MCU interpolates.
   trigger (mean period), stats (tick). No block keeps its own free-running counter.
   A block keeps an applied copy only of fields with a boundary; immediate fields are read from the facade register.
 - **Apply boundary per group:**
-  | Group | Boundary |
-  |---|---|
-  | acquisition (the APPLY rows of docs/46 §0) | record start |
-  | trigger (every settings row of the trigger, docs/46) | the write itself: it restarts the qualifier, and all its settings act from one beat on, armed or not (docs/33 §2) |
-  | read-out window (`win_offset`, `win_words`, `zip_m1`) | at `cmd_take` and at `cmd_rewindow` (docs/47 section 7.2) |
-  | display | frame start (lcd) / render start (core) |
-  | generator settings | `cmd_gen_apply`: all rows are taken in one clock (gen.py) |
-  | front end, board, generator levels | immediate in the facade, hand-over to the domain (slow controls) |
+
+    | Group | Boundary |
+    |---|---|
+    | acquisition (the APPLY rows of docs/46 §0) | record start |
+    | trigger (every settings row of the trigger, docs/46) | the write itself: it restarts the qualifier, and all its settings act from one beat on, armed or not (docs/33 §2) |
+    | read-out window (`win_offset`, `win_words`, `zip_m1`) | at `cmd_take` and at `cmd_rewindow` (docs/47 section 7.2) |
+    | display | frame start (lcd) / render start (core) |
+    | generator settings | `cmd_gen_apply`: all rows are taken in one clock (gen.py) |
+    | front end, board, generator levels | immediate in the facade, hand-over to the domain (slow controls) |
+
   An arm forces one record-start boundary (`record_start`).
 - **Commands:** `cmd: In(Commands)`: 1-clock events, one per docs/46 S row (`regmap_v3.COMMANDS`), in this order:
   `cmd_arm`, `cmd_run_hold`, `cmd_force` (one forced trigger per write outside auto mode), `cmd_take`, `cmd_release`,
@@ -186,6 +188,7 @@ only: the MCU interpolates.
 | channel gain | front end | | | 2 |
 | XY plot scale | xy | | | 1 |
 | **sum** | | **59** of 64 | **16** of 16 | **5** of 32 |
+
 LUT / FF: each block VERDICT records them; the sum must stay <= 70 % of the device. The chip VERDICT reports the
 measured totals.
 

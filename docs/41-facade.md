@@ -130,5 +130,6 @@ write started by one sample, a pop decided by one address sample, each of which 
 |---|---|---|
 | full map | every row has exactly one path / source, checked at elaboration (`regmap_v3.check()`); a row without one fails the emit; the structs of the settings and status ports must have the width and sign of the table (`Facade.__init__`) | all `regmap_v3` rows |
 | top record | `top_settings` = the settings of `clocks.py`: capture phase `cap_phase`; its command: `cmd_cap_phase` | `cap_phase`, `cmd_cap_phase` |
+
 The ADC clock phase is moved by the PLL phase step to `cap_phase` at `cmd_cap_phase` (HYPOTHESIS: phase step, not a serial
 setting) in the top (docs/43).

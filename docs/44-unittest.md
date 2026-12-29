@@ -20,6 +20,7 @@ registers (OWN).
 | product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core timebase counter stays (top.py `timebase`) |
 | debug image (kind 2) | `HDS_IMAGE=debug` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
 | unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF; the oscilloscope blocks are those of the product image |
+
 The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, 15); a host decoder refuses another revision.
 
 ## 2. Page 1 bank 0x91-0x9F (debug and unit images; read-only, strobe path, no clock needed)
@@ -34,6 +35,7 @@ reads which clocks run. 0x49 (fpga_ready = 1) and 0xBE (image ID) are answered t
 | 0x9C | BRAM probe: bit 0 done, bit 1 INIT mismatch seen |
 | 0x9D | INIT mismatch count (512 words, pattern `init_word`) |
 | 0x9F | word at address 5, written after the INIT check with 0xA5C3 and read back in the next clock (0xA5C3). 0x9E is no row (reads 0) |
+
 How to read: counters twice ~1 s apart with host time: f = delta x 4096 / dt (16 bits wrap after 2.1 s at 125 MHz).
 There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would add a load to the clock pad net). Lock
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an

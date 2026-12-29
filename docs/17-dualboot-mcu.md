@@ -189,7 +189,7 @@ Status, all in December 2026 on the one scope of the authors. After every write 
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
 - From the original firmware V8.8.2, over its USB serial port: `installer/ramlaunch/` (a Web Serial page and a Node.js
-  driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md).
+  driver over one library) in the installer repository, [github.com/Re-OWON/installer](https://github.com/Re-OWON/installer).
 - From our bootloader: its serial port 5345:1237 takes the same rows as the app console ("What the
   bootloader does").
 

@@ -114,10 +114,13 @@ trigger fires on the first key and ignores the second.
 running image goes on and the console answers `RELOAD failed slot B empty` (or A); the same with
 `RELOAD failed slot B incomplete` (or A) while the 128 bytes at 0x180 of the slot, which the RAM loader writes last,
 read 0xFF; while reg 0x49 is not 1 the flash is not read and the sequence runs unchecked;
-1. float PB12-15; 2. write the key to 0xBE twice (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
+1. float PB12-15;
+2. write the key to 0xBE twice (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
 3. reg 0x49 leaves 1 within `LEAVE_MS` (200 ms; else `no trigger`) and is 1 again for `STABLE` (20) consecutive
-reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never a hang); 4. the app reads the image id /
+reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never a hang);
+4. the app reads the image id /
 map_rev / build word (`FPGA?`) and shows the mismatch/missing state when they are not its own.
+
 Console: `RELOAD` (= A), `RELOAD A`, `RELOAD B`.
 
 ### Reload after a lost PLL lock (`fpgamap/src/lock.rs`, `mcu/fw/src/pass/image.rs` `lock_poll`)

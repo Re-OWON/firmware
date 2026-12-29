@@ -19,6 +19,7 @@ information, linear interpolation. The outer contract (registers, apply command,
 | `clear` (`phase_clear`) | phase to 0 at an apply command whose word has bit 0 set (docs/42 §2) |
 | `stop`, `trigger`, `burst`, `manual`, `count` (16 bit), `period` (32 bit) | the burst gate (§3, docs/42 §3): stop = an apply command (returns to idle), trigger = a burst command |
 | outputs | the interpolated sample to the output stage of docs/42 |
+
 Before the first complete upload (point 1023 written) the output stage plays the mid code 0x2000. The generator plays
 the uploaded table only: the MCU uploads every waveform shape (sine, square, ramp, arbitrary) as points.
 
