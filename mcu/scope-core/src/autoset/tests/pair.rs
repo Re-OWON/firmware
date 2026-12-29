@@ -31,9 +31,10 @@ fn two_signals_end_apart() {
     }
 }
 
-/// A square of 1 Vpp on +1 V on both channels: CH2 is at the end of the position span and leaves CH1
-/// more room than it needs. CH1 stays half a division or more below the upper edge, not with its top
-/// on the first line of the grid, where it reads as cut off. Below GND it is CH2 at the lower edge.
+/// A square of 1 Vpp on +1 V on both channels: CH2 is at the end of the position span and leaves
+/// CH1 more room than it needs. CH1 stays half a division or more below the upper edge, not with
+/// its top on the first line of the grid, where it reads as cut off. Below GND it is CH2 at the
+/// lower edge.
 #[test]
 fn a_signal_on_dc_on_both_channels_keeps_away_from_the_edge() {
     for dc_uv in [500e3, -1.5e6] {
@@ -44,6 +45,25 @@ fn a_signal_on_dc_on_both_channels_keeps_away_from_the_edge() {
         let px = |uv: f64, c: usize| uv / 20e3 + f64::from(n.ch[c].pos);
         let room_px = (100.0 - px(dc_uv + 1e6, 0)).min(100.0 + px(dc_uv, 1));
         assert!(room_px >= 12.5, "{room_px} px, {n:?}");
+    }
+}
+
+/// Pulses of 100 mVpp on +1 V or on -1 V on both channels, which AUTO sees as a level only: at the
+/// end of the position span both would lie one on the other. CH1 ends above CH2, both complete.
+/// On 3.3 V no position brings CH1 higher: both stay where the span ends.
+#[test]
+fn a_small_signal_on_a_rail_on_both_channels_does_not_lie_on_itself() {
+    for (dc_uv, apart) in [(950e3, true), (-1050e3, true), (3250e3, false)] {
+        for noise_codes in [0, 3] {
+            let pulses =
+                Input { logic: true, duty: 0.05, dc_uv, noise_codes, ..Input::sine(1e3, 100e3) };
+            let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [pulses; 2]);
+            assert_eq!(n.ch[0].range, n.ch[1].range, "{n:?}");
+            let code_uv = f64::from(vdiv_uv(n.ch[0].range)) / f64::from(PX_PER_DIV);
+            let px = |uv: f64, c: usize| uv / code_uv + f64::from(n.ch[c].pos);
+            assert_eq!(px(dc_uv, 0) > px(dc_uv + 100e3, 1), apart, "{n:?}");
+            assert!(px(dc_uv + 100e3, 0) <= 100.0 && px(dc_uv, 1) >= -100.0, "{n:?}");
+        }
     }
 }
 
