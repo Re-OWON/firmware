@@ -16,10 +16,10 @@
 #   inputs     the bootloader image reads project source only: no included binary, no #[path
 #              (mcu/boot/src, mcu/drivers/src), no build script in drivers
 #   allow      an `allow(` attribute only in the exempt test files, not above its listed count
-#   names      no `#[test]` function of mcu/ and ramloader/ has a name that starts with a step id
+#   names      no `#[test]` function of mcu/ and installer/ramloader/ has a name that starts with a step id
 #              (d1, f1, m1, t1, uib1, s1_); other functions are not judged (t0, f2_limit_hz)
 #   coding     every path named in CODING.md exists (an INFO line while the file is missing)
-#   style      comment classes (N1, N2, N3, N5 of the page) of mcu/, ramloader/, fpga/ and the
+#   style      comment classes (N1, N2, N3, N5 of the page) of mcu/, installer/ramloader/, fpga/ and the
 #              exported tool scripts. Rust and assembly: no hit; Python, docstrings too: no original
 #              device, past, item id, commit hash; both: no module header over 8 lines. The other
 #              classes and files, and all in the published tree: no file above its count at the

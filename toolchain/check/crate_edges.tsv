@@ -73,7 +73,7 @@ host	fpgamap	dep
 host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
-loader-agreement	../ramloader	dev
+loader-agreement	../installer/ramloader	dev
 loader-agreement	app	dev
 loader-agreement	boot	dev
 loader-agreement	drivers	dev

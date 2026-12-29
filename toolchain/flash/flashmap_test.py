@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""flashmap.py vs its other copies: STATUS_PAGE of the RAM loader (ramloader/src/layout.rs)
+"""flashmap.py vs its other copies: STATUS_PAGE of the RAM loader (installer/ramloader/src/layout.rs)
 equals the value flashmap.py derives from memory.x; a layout.rs with another value and a memory.x
 without exactly one FLASH line or exactly one _fast_flash_end line are refused (scratch copies).
 The app base is set only by the FLASH line of memory.x: any other
@@ -24,7 +24,7 @@ def rust_const(rel, name, root=ROOT):
     return int(m.group(1).replace('_', ''), 16) if m.group(1) else rust_const(rel, m.group(2), root)
 
 
-LAYOUT = 'ramloader/src/layout.rs'
+LAYOUT = 'installer/ramloader/src/layout.rs'
 
 
 def status_page_refusal(root):
@@ -69,7 +69,7 @@ for page_start in range(C, E, P):
         assert not W(lo - P if lo - P >= 0 else 0, page_start + P, True) and not W(page_start, page_start + P, False)
 
 # The code in the browser cannot import this map: its copy of the original app base is equal.
-m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', open(os.path.join(ROOT, 'toolchain/flash/rl_restore.js')).read(), re.M)
+m = re.search(r'^const ORIGINAL = \{.*\bappAt: (0x[0-9A-Fa-f]+)\b', open(os.path.join(ROOT, 'installer/flash/rl_restore.js')).read(), re.M)
 assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_BASE, 'rl_restore.js ORIGINAL.appAt != flashmap.ORIGINAL_APP_BASE'
 
 # The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the
@@ -79,7 +79,7 @@ SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'logs', 'ext'}
 SKIP_SUFFIX = {'.md', '.bin', '.elf', '.png', '.upp', '.gz', '.pyc', '.o', '.a', '.rlib', '.rmeta', '.d', '.lock'}
 STOCK_BASE_LINES = {'toolchain/flash/flashmap.py': re.compile('^ORIGINAL_APP_BASE = '), 'mcu/boot/src/layout.rs': re.compile('^pub const ORIGINAL_APP_BASE: u32 = '),
                     'mcu/boot/build.rs': re.compile('// ORIGINAL_APP_BASE$'),
-                    'toolchain/flash/rl_restore.js': re.compile(r'^const ORIGINAL = \{.*\bappAt: 0x')}
+                    'installer/flash/rl_restore.js': re.compile(r'^const ORIGINAL = \{.*\bappAt: 0x')}
 FLASH_LINE = re.compile(r'^[ \t]*FLASH[ \t]*:[ \t]*ORIGIN[ \t]*=')
 
 
