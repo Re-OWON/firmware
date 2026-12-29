@@ -188,6 +188,7 @@ export const kindsSent = (rig) => rig.written.map((frame) => RL.KIND_NAMES[frame
 export const RESTARTED = "The scope restarted and runs the Re:OWON firmware. You can unplug it.";
 export const NEW_IMAGE = "The scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows RESTORE MODE, switch the scope off and on.";
 export const SWITCHED_OFF = "The scope has switched itself off. Press the power key: the new FPGA image is loaded only at power-on.";
+export const NO_ANSWER = "The link to the scope ended before its last answer. If the scope does not show its normal picture, switch it off and on.";
 export const RESTORE_HINT = "If the screen still shows RESTORE MODE, switch the scope off and on.";
 export const NO_FIRMWARE = "The scope has the Re:OWON bootloader but no complete firmware: the scope may be switched off (it then starts the Re:OWON bootloader, " +
   "which finds no app and waits in rescue mode).";

@@ -513,6 +513,21 @@ def test_an_update_without_slot_a_ends_with_a_restart():
     assert got == ([0, 1], "restarted", None), got
 
 
+def test_a_link_lost_before_the_last_request_is_not_told_as_a_restart_or_a_switch_off():
+    """Every file is written, then the cable goes before RESET or OFF reaches the loader: the scope still runs the loader."""
+    for layout, kind in (("ours", "RESET"), ("original", "OFF")):
+        with tempfile.TemporaryDirectory() as tmp, Core(layout) as core:
+            core.proven()
+
+            def cut(name, frame, core=core, kind=kind):
+                core.port.down = core.port.down or name == kind
+                return None if core.port.down else frame
+            core.port.on_request = cut
+            done = core.update(small_install(tmp, 56) | save(tmp, fpga_a=made_up_fpga(70000, 58)), False)
+            assert core.ran("RESET", "OFF") == [0, 0] and core.unit.end is None and not core.unit.unfinished, core.port.executed
+            assert (done["end"], done["missing"]) == ("no answer", None), (kind, done)
+
+
 def test_a_slow_proof_and_a_slow_erase_are_waited_for():
     with tempfile.TemporaryDirectory() as tmp, Core() as core:
         core.backup(os.path.join(tmp, "b"))

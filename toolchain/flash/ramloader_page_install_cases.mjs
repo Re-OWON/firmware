@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import RL from "./rl_page_state.js";
 import {hex, blob, appBlob, bootBlob, fpgaBlob} from "./ramloader_page_rig.mjs";
 import {plain, test, same, PIECE, bytesOf, fileOf, controllerOn, ok, blockedWith, connectedPage, provenPage, asked, bootPage,
-  kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore} from "./ramloader_page_harness.mjs";
+  kindsSent, RESTARTED, NEW_IMAGE, SWITCHED_OFF, NO_ANSWER, RESTORE_HINT, NO_FIRMWARE, REST_LEFT, originalUnit, unit, MemDir, choosePart, chooseToInstall, releaseFile, releaseBytes, changedCore} from "./ramloader_page_harness.mjs";
 
 test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
   const {rig, c} = await provenPage(), image = bootBlob(4000, 42);
@@ -198,6 +198,23 @@ test("install: a cut behind the bootloader keeps the warning, a new backup and I
   assert.equal(await bytesOf("app", 0, app.length), hex(app));
   assert.equal(RL.leaveWarning(c.state), null);
   assert.equal(kindsSent(rig).at(-1), "OFF");
+});
+
+test("install: the link ends before the loader has OFF: the page does not say that the scope is off, and the next install still switches it off", async () => {
+  const {rig, c, app, boot} = await firstInstallPage();
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  await chooseToInstall(c, {app, boot});
+  await unit.fault("cut_at_request_of", {kind: "OFF"});
+  ok(await rig.run(c.install()));
+  assert.equal(c.state.ended, `Installed and read back: the bootloader, the app, FPGA slot B, FPGA slot A. ${NO_ANSWER}`);
+  assert.deepEqual([(await unit.query("executed")).OFF, await unit.query("gone"), c.state.link], [undefined, false, "none"]);
+  await unit.fault("no_kind_faults");
+  rig.serial.replug();
+  ok(await rig.run(c.connect()));                                  // the loader still runs, and the FPGA image of the original firmware
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  ok(await c.chooseFile("drive", fileOf("d.bin", blob(5000, 105))));
+  ok(await rig.run(c.install()));
+  assert.deepEqual([(await unit.query("executed")).OFF, c.state.ended], [1, `Installed and read back: the drive. ${SWITCHED_OFF}`]);
 });
 
 test("sentences: other bytes in the page of the start code, and no port chosen", async () => {

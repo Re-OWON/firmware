@@ -315,6 +315,8 @@ SWITCHED_OFF = ("Everything is written and checked. The scope has switched itsel
                 "only at power-on.\nIf the screen still shows RESTORE MODE, switch the scope off and on.\n")
 NEW_IMAGE = ("Everything is written and checked. The scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows "
              "RESTORE MODE, switch the scope off and on.\n")
+NO_ANSWER = ("Everything is written and checked. The link to the scope ended before its last answer. If the scope does not show its normal picture, "
+             "switch it off and on.\n")
 ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
 
 
@@ -451,6 +453,14 @@ def test_app_missing_no_restart():
                      "the scope may be switched off (it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode). "
                      "Take a new backup into another folder and run the same command again with it.")
         assert run.stdout.count("Wrote ") == 4 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
+
+
+def test_an_install_without_an_answer_to_the_restart_does_not_say_that_the_scope_restarted():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        (upp, _), backup = release(tmp), new_backup(loader, tmp)
+        loader.on_reply = lambda kind, frame, _count: b"" if kind == "RESET" else frame
+        run = reowon(loader, "install", upp, "--backup", backup)
+        assert (run.returncode, run.stderr) == (0, "") and run.stdout.endswith(NO_ANSWER), (run.returncode, run.stdout, run.stderr)
 
 
 def install_over_one_other_byte(tool=None):

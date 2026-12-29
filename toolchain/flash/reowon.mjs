@@ -40,7 +40,7 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --help         this text`;
 
 const ENDED = {[RLSession.ENDS.RESTARTED]: "The scope was restarted.", [RLSession.ENDS.RESTARTED_NEW_IMAGE]: RLSession.NEW_IMAGE_TEXT,
-  [RLSession.ENDS.SWITCHED_OFF]: RLSession.SWITCHED_OFF_TEXT};
+  [RLSession.ENDS.SWITCHED_OFF]: RLSession.SWITCHED_OFF_TEXT, [RLSession.ENDS.NO_ANSWER]: RLSession.NO_ANSWER_TEXT};
 const EVERY_COMMAND = {port: {type: "string"}, record: {type: "string"}};
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};

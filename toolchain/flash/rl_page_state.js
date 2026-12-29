@@ -7,7 +7,7 @@ const {
   AREA_NAMES, crc32, hex8, reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted,
 } = wire;
 const {AREA_LABEL, INSTALL_ORDER, UNKNOWN_FLASH, isoDate, Session, verifyBackup, FolderStore, DownloadStore, readChosen, releaseParts, sourceBytes,
-  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
+  singleFileBytes, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, switchOffClause, unfinishedAreas, UNTESTED_DISPLAY, displayKind} = session;
 const {programOn, loaderFileFault, startLoader, startLoaderStock, StreamStopped} = pageStart;
 const {NO_SERIAL, ignoringErrors, WebSerialPort} = pagePort;
 const {checkFiles, planRestore, restore, readUnitState, wholeFirmware, stateNotRead, longestPieceS} = wayBack;
@@ -311,7 +311,7 @@ function describeUnit(session) {
 
 const installedText = (areas, then) => `Installed and read back: ${areas.map((area) => AREA_LABEL[area]).join(", ")}. ${then}`;
 const END_TEXT = {[ENDS.RESTARTED]: "The scope restarted and runs the Re:OWON firmware. You can unplug it.", [ENDS.RESTARTED_NEW_IMAGE]: NEW_IMAGE_TEXT,
-  [ENDS.SWITCHED_OFF]: SWITCHED_OFF_TEXT};
+  [ENDS.SWITCHED_OFF]: SWITCHED_OFF_TEXT, [ENDS.NO_ANSWER]: NO_ANSWER_TEXT};
 const BOOT_THERE = "The bootloader of this file was in the scope already and was not written again.";
 /* The end of an install behind which the scope would start no app: `area` ("app" or "boot") is not whole, so nothing was restarted.
    `proven`: the backup is still the scope's, so the next Install asks for no new one. */
@@ -581,7 +581,7 @@ class Controller {
       return;
     }
     const found = this.bootTry && this.bootTry.found, last = missing ? NOT_RESTARTED(missing, this.state.backup === "proven") : END_TEXT[end];
-    if (end !== null && this.session.slotAWritten) this.slotAWrittenOn = null;
+    if (end !== null && end !== ENDS.NO_ANSWER && this.session.slotAWritten) this.slotAWrittenOn = null;     // without an answer the loader may still run
     if (end === ENDS.SWITCHED_OFF) this.originalOn = null;
     const then = [found && BOOT_THERE, last, !missing && restoreModeHint(this.state.written, end)].filter(Boolean).join(" ");
     this.end(installedText(this.state.written.map((w) => w.area), then));
