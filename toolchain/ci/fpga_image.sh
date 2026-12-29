@@ -17,8 +17,8 @@ verdict() {
   [ "$1" = BUILT ] && { echo "VERDICT fpga_image $*"; exit 0; }
   # on GitHub the log of a job needs a login, an error note on the run does not: the lines of the log that name the failed check,
   # and its last lines (a program that was killed names no check)
-  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=FPGA image::$*, rc ${rc:-none} $({ grep -hE '^(PNR .*(FAILED|refused)|FAIL|ERROR)' \
-    fpga/build/fpga_image.log fpga/build/image_gates.log | head -n 12; echo 'last lines:'; tail -n 6 fpga/build/fpga_image.log; } 2>/dev/null \
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=FPGA image::$*, rc ${rc:-none} $({ grep -hE '^(PNR .*(FAILED|refused)|PKG (FAIL|VOID)|FAIL|ERROR)' \
+    fpga/build/fpga_image.log fpga/build/image_gates.log | head -n 12; echo 'last lines:'; tail -q -n 6 fpga/build/fpga_image.log fpga/build/image_gates.log; } 2>/dev/null \
     | cut -c1-200 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n\r')"
   echo "VERDICT fpga_image $*"; exit 1
 }
