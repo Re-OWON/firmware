@@ -146,6 +146,8 @@ def make_run(path, place):
                   "meta.json": {"iob": {"X20Y71/IOB1": {"td_tile": "iol4_t_x20y71", "site": 1}}}})
     for f, data in files.items():
         write(os.path.join(path, f), data)
+    subprocess.run([sys.executable, "toolchain/nextpnr_eg4/names.py", path + "/net_names.json",
+                    path + "/nl"], stdout=subprocess.DEVNULL, check=True)
 
 
 def references(place):
@@ -188,7 +190,7 @@ def workdir(base, refs, absent):
     """a working directory like hds307s/ that has only the wanted reference files"""
     os.makedirs(base + "/toolchain/ext")
     for d in ("toolchain", "toolchain/ext"):
-        for f in os.listdir(d):
+        for f in os.listdir(d) if os.path.isdir(d) else ():   # a fresh clone has no toolchain/ext
             if f not in ("ext", "simtest", "stock307"):
                 os.symlink(os.path.join(ROOT, d, f), os.path.join(base, d, f))
     os.symlink(ROOT + "/fpga", base + "/fpga")
@@ -611,8 +613,21 @@ def rule_that_stops():
     pll_post.RULES = known
 
 
+def counted_endpoints():
+    """an endpoint below 0 ns counts once, with its worst slack; one at 0 ns does not"""
+    rows = [("-0.100", "a"), ("0.000", "b"), ("-0.300", "a"), ("-0.200", "c"), ("0.500", "a")]
+    table = "".join("%s\tclk\tx1y1_s0\t%s\t9.000\t2.000\t0.200\n" % row for row in rows)
+    with tempfile.TemporaryDirectory() as tmp:
+        last = pll_post.failing_endpoints(table, tmp + "/newfail.txt")
+        got = open(tmp + "/newfail.txt").read()
+    good = got == "-0.300 clk x1y1_s0 a\n-0.200 clk x1y1_s0 c\n%s\n" % last and last.startswith("2 ")
+    print("%s counted endpoints" % ("ok  " if good else "FAIL"))
+    if not good:
+        bad.append("counted endpoints")
+
+
 def main():
-    for group in (passes, moved_rules, changed_behaviour, rules, declared_pin, declared_term,
+    for group in (counted_endpoints, passes, moved_rules, changed_behaviour, rules, declared_pin, declared_term,
                   void_pin_compare, declared_pin_ground, ground_ties, bits_below_terms,
                   oracle_differs, factory_differs, derived_declaration, reference_unusable,
                   rule_that_stops):

@@ -25,14 +25,19 @@ damage_run() {
 # writes only its own $O/dmg<n>* files and its own copy of the package. The report comes at the
 # end, in the order of the table; before that, $O/dmg<n>.why exists for each damage that is done
 # (empty = caught). DMG_ONLY=none (environment): only the undamaged runs of all variants, no
-# damage; every damage then counts as not caught, so such a run never passes. Sets DMG =
-# "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one mark
-# per damage: <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> = the
-# [X] at the start of the label, else the number of the damage.
+# damage; every damage then counts as not caught, so such a run never passes. DMG_PART=<k>/<n>
+# (environment, default 1/1): only every n-th damage, from the k-th on; the runs 1/n to n/n have
+# each damage once. Such a run is judged by its own damages, and its verdict names the part. Sets
+# DMG = "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one
+# mark per damage: <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> =
+# the [X] at the start of the label, else the number of the damage.
 damages() {
-  local n file variant row label id why caught=0 total=0 running=0
+  local n file variant row label id why caught=0 total=0 running=0 part=${DMG_PART:-1/1}
   DMARKS=
-  python3 -I fpga/verify/damage.py list "$V/damages.tsv" > "$O/damages.list" || { DMG=0/0; DMG_OK=0; return 0; }
+  [[ $part =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
+    { echo "DMG_PART='$part': need <k>/<n> with k from 1 to n" >&2; exit 2; }
+  python3 -I fpga/verify/damage.py list "$V/damages.tsv" > "$O/damages.all" || { DMG=0/0; DMG_OK=0; return 0; }
+  awk -v k="${BASH_REMATCH[1]}" -v n="${BASH_REMATCH[2]}" 'NR % n == k % n' "$O/damages.all" > "$O/damages.list"
   while IFS=$'\t' read -r n file variant row label <&3; do
     good "$variant"; rm -f "$O/dmg$n.why"
     if [ -z "${GF_PREFLIGHT:-}" ] && ! simok "$OK" "$BAD"; then
@@ -55,4 +60,5 @@ damages() {
     esac
   done 3< "$O/damages.list"
   DMG=$caught/$total; DMG_OK=0; [ $total = 0 ] || [ $caught != $total ] || DMG_OK=1
+  [ -z "${DMG_PART:-}" ] || DMG="$DMG part=$part"
 }

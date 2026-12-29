@@ -1,5 +1,5 @@
-// yosys blackboxes of the EG4 primitives for the nextpnr eg4 flow: yosys share/anlogic/eagle_bb.v (0.67)
-// + EG_PHY_PAD 'clk' (the IO tile's local clock pin, eg4_verilog.py --sim) and 'eninr_dyn'.
+// yosys blackboxes of the EG4 primitives for the nextpnr eg4 flow: the file eagle_bb.v of yosys (0.67)
+// + EG_PHY_PAD 'clk' (the IO tile's local clock pin, prjeagle.verilog --sim) and 'eninr_dyn'.
 // Anlogic Eagle - Blackbox cells
 // FIXME: Create sim models
 

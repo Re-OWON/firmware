@@ -275,8 +275,8 @@ for S in $SEEDS; do
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
   pll_rules $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json "$CLOCK_LIST" || { rc=1; continue; }
   # with the switch the build has to be clean on its own: no setup endpoint below 0 ns (newfail.txt
-  # last line "N new failing endpoints"; without a reference table every negative endpoint is
-  # NEW). Without the switch the judgement of the STA stays with the package step
+  # last line "N failing endpoints"). Without the switch the judgement of the STA stays with the
+  # package step
   if [ -n "$NOREF" ]; then
     NF=$(tail -1 $R/newfail.txt 2>/dev/null | awk '{print $1}')
     [ "$NF" = 0 ] || { echo "PNR FAILED (PNR_NO_STOCK_REF=1: '$NF' failing endpoints in $R/newfail.txt)"; rc=1; }

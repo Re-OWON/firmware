@@ -2,6 +2,7 @@
 //! readouts, the trigger state, Hold = Mask, the Trend ring and the Bode sweep.
 use crate::pass::state::{AcqState, DiagState, UiState};
 use app::readout_view;
+use scope_core::measure::StatsRaw;
 
 /// Measure period: the newest take-run-loop measurement + the FPGA counter are picked up this often
 /// (the loop itself publishes one per finished run, ~20-25 runs/s at fast timebases).
@@ -114,12 +115,14 @@ fn pass_measure_update(
         .latest_meas(Some(setup), acq.acquire.engine.record())
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
+    // `setup` is the one of the last start, so its registers are those the FPGA runs with
+    let regs = setup.acq().derive().regs;
     let stats = scope_core::channel::ChannelId::each(|ch| {
-        let raw = scope_core::measure::StatsRaw {
-            extremes: fpgamap::stats_regs::read_extremes(&mut *fpga, image, ch),
-            ..fpgamap::stats_regs::read_stats(&mut *fpga, ch)
-        };
-        hold.filter(ch, raw, ms)
+        let raw = fpgamap::stats_regs::rows_of(&regs, ch).map(|rows| StatsRaw {
+            extremes: fpgamap::stats_regs::read_extremes(&mut *fpga, image, rows),
+            ..fpgamap::stats_regs::read_stats(&mut *fpga, rows)
+        });
+        hold.filter(ch, raw.unwrap_or_default(), ms)
     });
     // AUTO reads no record: its looks go on without a trigger and at any timebase
     if !scope_core::channel::ChannelId::BOTH.iter().any(|&c| setup.ch[c.index()].on && hold.held(c))

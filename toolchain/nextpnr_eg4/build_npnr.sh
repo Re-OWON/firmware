@@ -2,7 +2,7 @@
 # Build a nextpnr-himbaechel binary and record its version stamp: md5 of the binary
 # with the hash of the uarch sources it was built from and the build time go to toolchain/ext/nextpnr-eg4/stamps.tsv and
 # BUILD_DIR/nextpnr-himbaechel.stamp; every flow prints "stamp binary <id> chipdb <id>" (eg4_stamp.py) from them.
-#   toolchain/nextpnr_eg4/build_npnr.sh BUILD_DIR [JOBS]       (runs in hds307s/; BUILD_DIR configured as ../docs/23 Setup)
+#   toolchain/nextpnr_eg4/build_npnr.sh BUILD_DIR [JOBS]       (runs in hds307s/; BUILD_DIR configured by fork_build.sh)
 #   copying the binary elsewhere keeps its id (md5). For a binary built another way: eg4_stamp.py record binary FILE
 set -e
 cd "$(dirname "$0")/../.."

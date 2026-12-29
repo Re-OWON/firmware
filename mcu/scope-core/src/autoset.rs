@@ -29,6 +29,9 @@ const BOTH_AT_DIV: i32 = 2;
 const STAY_CODES: i32 = 162;
 /// Ranges in a factor 10 of V/div: the step of a look that clips or shows nothing.
 const DECADE: u8 = 3;
+/// The smallest range (100 mV/div) of the looks with DC at a channel that shows nothing with AC:
+/// two decades below the largest, so AUTO finds a rail in time also from there.
+const BEHIND_AC_RANGE: u8 = RANGE_MAX - 2 * DECADE;
 /// AUTO ends within this time of the key (ms): no look starts that would end later.
 pub const DEADLINE_MS: u32 = 5000;
 /// Second press: a look is the envelope of the level blocks read in this time (ms) after the Setup
@@ -36,15 +39,14 @@ pub const DEADLINE_MS: u32 = 5000;
 pub const ENVELOPE_MS: u32 = 2000;
 /// The timebase of a height or a voltage without a frequency (roll).
 const ROLL_TB: Tb = Tb::Ms100;
-/// The extremes of a level block reach this code on a clipped input (the rails are +119 / -120).
-/// HYPOTHESIS: the block extremes end where the record levels do; the extremes of an overdriven
-/// input per range, both channels, prove it and give the value that replaces this one.
-const CLIP_CODE: i8 = 117;
+/// The extremes of a level block reach this code on a clipped input: measured from 10 mV/div to
+/// 1 V/div on both channels, an overdriven input ends at 118 to 122 codes; 3 codes below that, and
+/// above the screen edge at 100.
+const CLIP_CODE: i8 = 115;
 /// Per range from `RANGE_MIN`: below this height (codes) a look shows the noise of the input only.
-/// HYPOTHESIS: the tallest record of an open input (28, 16, 6, then 4 codes) + 4; the block
-/// extremes of an open input per range and channel prove it and give the table that replaces
-/// this one.
-const FLOOR_CODES: [u8; RANGES] = [32, 20, 10, 8, 8, 8, 8, 8, 8, 8];
+/// Measured: the tallest of 50 level blocks without a signal, both channels on or one alone, + 3:
+/// more hides 2 Vpp at 10 V/div (5 codes and the noise).
+const FLOOR_CODES: [u8; RANGES] = [41, 23, 13, 10, 8, 8, 8, 8, 7, 8];
 
 /// What a look shows of one channel: the extremes of a level block (signed codes, 0 = the screen
 /// centre, 1 code = 1 px, so GND is at the channel's position) and the counter reading.
@@ -132,13 +134,13 @@ impl Autoset {
     }
 
     /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0. Below the noise
-    /// floor at GND: a decade down; at the smallest range left an AC channel gets its look with
-    /// DC, and else there is nothing. The second press goes all the way in one step. Below the
-    /// floor off GND, a DC voltage: the smallest range that has its line on screen. Else
-    /// `fit_range` of the height; up to `STAY_CODES` a larger range is not taken. So a look keeps
-    /// its range only when no smaller one left fits, and a range left as too small is not tried
-    /// again. The position puts the middle at `place`; a new range or coupling needs a look, a new
-    /// position none.
+    /// floor at GND: a decade down; at the smallest range left an AC channel gets its looks with
+    /// DC, from `BEHIND_AC_RANGE` on, and else there is nothing. The second press goes all the way
+    /// in one step. Below the floor off GND, a DC voltage: the smallest range that has its line on
+    /// screen. Else `fit_range` of the height; up to `STAY_CODES` a larger range is not taken. So a
+    /// look keeps its range only when no smaller one left fits, and a range left as too small is
+    /// not tried again. The position puts the middle at `place`; a new range or coupling needs a
+    /// look, a new position none.
     fn look(&mut self, s: &Setup, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
         let vdiv = i64::from(vdiv_uv(now.range));
@@ -163,6 +165,8 @@ impl Autoset {
                 fit.ch.range = now.range.saturating_sub(jump).max(*least);
             } else if now.coupling == Coupling::Ac {
                 fit.ch.coupling = Coupling::Dc;
+                fit.ch.range = now.range.max(BEHIND_AC_RANGE);
+                *least = fit.ch.range;
             }
         } else {
             // a line has no height to hold

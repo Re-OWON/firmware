@@ -1320,6 +1320,33 @@ fn slow_slope_period_with_noise() {
     }
 }
 
+/// A sine or triangle of 50 mVpp at 20 mV/div with 1.6 periods in the record: it rises once, in the
+/// middle, and noise makes more rises on the falls half a period before and after. The user must
+/// not read the double frequency. The duty needs no period.
+#[test]
+fn noisy_slow_signal_with_one_rise_shows_no_period() {
+    let sine = |x: f64| (2.0 * PI * x).sin();
+    for (name, wave) in
+        [("sine", &sine as &dyn Fn(f64) -> f64), ("triangle", &|x| sine(x).asin() / (PI / 2.0))]
+    {
+        let mut r = Lcg(7);
+        let mut half = 0;
+        for record in 0..40 {
+            let x: Vec<i8> = (0..N)
+                .map(|k| (31.0 * wave((k as f64 - 4000.0) / 5000.0) + 1.58 * r.g()).round() as i8)
+                .collect();
+            let t = measure(&x).1.unwrap();
+            half += usize::from(t.period().is_some_and(|p| (2300..2700).contains(&(p / SUB))));
+            assert_eq!(t.periods(), None, "{name} {record}: {t:?}");
+            assert!(
+                t.duty_permille().is_some_and(|d| d.abs_diff(500) <= 25),
+                "{name} {record}: {t:?}"
+            );
+        }
+        assert!(half > 0, "{name}: no record with a rise on a fall");
+    }
+}
+
 /// Coherent sampling (10 / 12.5 samples per period) spreads a sine / ramp over ~all codes
 /// evenly: no plateau, so top / base sit at the signal extremes: from the noise-free extreme -
 /// 1 code out to the record max / min (noise may lift the extreme), never an interior code

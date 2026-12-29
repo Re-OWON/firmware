@@ -7,6 +7,7 @@
 use super::*;
 use crate::console_cmd::host_harness::Harness;
 use app::command::Command;
+use fpgamap::regs;
 use scope_core::chan_math::OpChoice;
 use scope_core::readout::Holder;
 use scope_core::user::{MEASURE_SOURCE_MATH, Setting};
@@ -206,4 +207,85 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
     }
     assert!(!acq.app.selfcal().active());
     assert!(acq.app.runs_measure_math(), "the user's Math source is used again");
+}
+
+/// The counter and the extremes of a channel come from the rows its signal is counted in: with one
+/// channel alone at a fast timebase both ADC lanes sample it and the FPGA counts them in the CH1
+/// rows. A reading of the CH2 rows gives CH2 alone no frequency and AUTO no signal. After a change
+/// of the input of a lane the rows keep the steady pair of the other channel for up to 1343 ms:
+/// shown, it is the frequency of a signal that is not on this channel.
+#[test]
+fn a_channel_alone_reads_the_counter_its_samples_go_to() {
+    use scope_core::channel::ChannelId;
+    use scope_core::measure::Extremes;
+    use scope_core::timebase::Tb;
+    let h = Harness::boot(crate::test_drive::drive());
+    // events 66, ticks 66 x 125000 (1 kHz) in the CH1 rows, 33 and the double (500 Hz) in CH2's
+    let ticks = (66 * 125_000_u32).to_be_bytes();
+    let [hi, lo] = [[ticks[0], ticks[1]], [ticks[2], ticks[3]]].map(u16::from_be_bytes);
+    let answers = &mut h.s.hw.fpga.ungated().0.rows;
+    for (addr, value) in [
+        (regs::addr::EVENTS_LO_CH1, 66),
+        (regs::addr::TICKS_HI_CH1, hi),
+        (regs::addr::TICKS_LO_CH1, lo),
+        (regs::addr::EXTREMES_CH1, 0x1EE2),
+        (regs::addr::EVENTS_LO_CH2, 33),
+        (regs::addr::TICKS_HI_CH2, hi),
+        (regs::addr::TICKS_LO_CH2, lo),
+        (regs::addr::EXTREMES_CH2, 0x14EC),
+    ] {
+        answers.answer(addr, value);
+    }
+    let ch1_rows = StatsRaw {
+        events: 66,
+        ticks: 66 * 125_000,
+        extremes: Some(Extremes { min: -30, max: 30 }),
+    };
+    let ch2_rows =
+        StatsRaw { events: 33, extremes: Some(Extremes { min: -20, max: 20 }), ..ch1_rows };
+    let off = StatsRaw::default();
+    let (fast, slow) = (Tb::Us1, Tb::Ms1);
+    for (on, tb, lanes_joined, expected) in [
+        ([false, true], fast, true, [off, ch1_rows]),
+        ([false, true], slow, false, [off, ch2_rows]),
+        ([true, false], fast, true, [ch1_rows, off]),
+        ([true, false], slow, false, [ch1_rows, off]),
+        ([true, true], fast, false, [ch1_rows, ch2_rows]),
+    ] {
+        let mut setup = h.s.acq.app.acq_setup().expect("the acquisition runs");
+        setup.tb = tb;
+        setup.depth = scope_core::acq::Depth::K4;
+        for ch in ChannelId::BOTH {
+            setup.ch[ch.index()].on = on[ch.index()];
+        }
+        assert_eq!(setup.acq().derive().regs.interleave, lanes_joined, "{on:?} {tb:?}");
+        let mut hold = app::readout_view::CounterHold::NEW;
+        pass_measure_update(&mut h.s.hw.fpga, h.s.acq, &h.s.ui.image, &mut hold, &setup, 5000);
+        assert_eq!(*hold.last(), expected, "{on:?} {tb:?}");
+    }
+    let mut setup = h.s.acq.app.acq_setup().expect("the acquisition runs");
+    (setup.tb, setup.depth) = (fast, scope_core::acq::Depth::K4);
+    let mut hold = app::readout_view::CounterHold::NEW;
+    let mut read = |setup: &scope_core::setup::Setup, ms: u32| {
+        hold.track(setup, h.s.acq.app.settings(), ms);
+        pass_measure_update(&mut h.s.hw.fpga, h.s.acq, &h.s.ui.image, &mut hold, setup, ms);
+        *hold.last()
+    };
+    (setup.ch[0].on, setup.ch[1].on) = (true, true);
+    read(&setup, 0);
+    for (n, on, expected) in [
+        (1, [false, true], [off, ch1_rows]),
+        (2, [true, false], [ch1_rows, off]),
+        (3, [true, true], [ch1_rows, ch2_rows]),
+    ] {
+        let ms = 10_000 * n;
+        (setup.ch[0].on, setup.ch[1].on) = (on[0], on[1]);
+        assert_eq!(read(&setup, ms), [off; 2], "{on:?}");
+        // V/div turned soon after does not end the hold earlier
+        setup.ch[1].range ^= 1;
+        for after_ms in [100, 1399] {
+            assert_eq!(read(&setup, ms + after_ms), [off; 2], "{on:?} +{after_ms} ms");
+        }
+        assert_eq!(read(&setup, ms + 1400), expected, "{on:?}");
+    }
 }

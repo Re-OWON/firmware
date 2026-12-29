@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Host test of prjeagle.bitgen pad handling (STOCK-CFG-OWN D5; light, no routed design, cwd any).
-Fake cells: parameters as nextpnr writes them for our pads (recorded: fpga/build/pnr/runs/s7pnr_s1/routed.json cell
-lcd_17 IOB {'PULLMODE': 'NONE', 'DRIVE': '4', 'IOTYPE': 'LVCMOS18', 'BALL': 'H16', 'MODE': 'OUT'}); USED_PADS rows in the
-format eg4_bitgen.py site_terms / generate append them; pads.json rows as fpga/verify/chip/pins_elec.py writes them.
-1. eg4_bitgen.py has none of the removed knobs / merge names (D5 list).
-2. site_terms EG_PHY_PAD: electrical keys only from the cell (PULLUP kept, no PULLMODE NONE default, no template
-   IOTYPE / DRIVE), MODE / TSMUX from the template; a pad lacking PULLMODE / IOTYPE / DRIVE (OUT) -> SystemExit naming it.
-3. apply_pads (--pads): SRMODE ASYNC term from the row; UNSET row -> no SRMODE term; ball missing, MODE / key / cell
-   SRMODE mismatch -> SystemExit naming net + ball.
-Last line BITGEN_PADS_TEST PASS|FAIL."""
+"""Host test of the pad settings prjeagle.bitgen writes; no routed design, any cwd.
+Fake cells carry the parameters nextpnr writes for our pads, pads.json rows are as fpga/verify/chip/pins_elec.py.
+1 prjeagle.bitgen has no switch that takes pad settings from a reference image. 2 site_terms: the electrical
+keys come only from the cell, MODE / TSMUX from the template; a pad without PULLMODE, IOTYPE or DRIVE (OUT)
+stops the run and is named. 3 apply_pads (--pads): SRMODE ASYNC comes from the row, an UNSET row gives no
+SRMODE term; a missing ball or a MODE, key or SRMODE that differs from the cell stops with net and ball.
+Reads the pinned prjeagle, writes nothing. Last line BITGEN_PADS_TEST PASS|FAIL (exit 0 / 1)."""
 import collections
 import os
 import re
@@ -16,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-import prjeagle_env  # noqa: E402   TF-D17: the tests run against the PINNED prjeagle.bitgen
+import prjeagle_env  # noqa: E402   the pinned prjeagle, see toolchain/prjeagle_pin.txt
 sys.path.insert(0, prjeagle_env.check())
 from prjeagle import bitgen as B  # noqa: E402
 
@@ -48,7 +45,7 @@ def check_names():
     src = open(B.__file__).read()
     hit = [n for n in FORBIDDEN if re.search(r"\b%s\b" % n, src)]
     if hit:
-        bad.append("eg4_bitgen.py still names %s" % hit)
+        bad.append("prjeagle.bitgen still names %s" % hit)
     print("D5 removed names absent: %s" % (not hit))
 
 

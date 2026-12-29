@@ -76,14 +76,14 @@ entries name the tool that is missing here.
 | `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
-| `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
+| `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; the quick synthesis and the chip flow need more than this tree (below) |
 | `restore/` | restore chip (`HDS_IMAGE=restore`): bus rows, reload trigger, LCD scan, the text on it, fixed pin levels; writes one frame of the LCD pins | `verify.sh` | local |
 | `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
 | `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py` with one `truth_<family>.py` per row family, see "Rows of truth.py", `truth_selftest.py`, `model_compare.py`) | `run.sh` | not runnable here (see below) |
 | `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |
 | `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`; expected cells in `expect.tsv`) | `run_probes.sh` | needs the quick-synthesis script |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
-| `quick.sh` | the simulations of a pull request, side by side: the short blocks with their damages, the long ones only undamaged; no verdict on a long block | `bash fpga/verify/quick.sh` | local |
+| `quick.sh` | the simulations of a pull request, side by side: the short blocks with their damages, the long ones only undamaged; no verdict on a long block; with an argument one block of its list LONG, or the `rest` | `bash fpga/verify/quick.sh [BLOCK \| rest]` | local |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
@@ -108,7 +108,10 @@ Read by `lib.sh` and the scripts it sources:
   for a free slot. The wait for a slot is not part of `TB_TIMEOUT`; unset = no limit.
 - `VVP_TIME`: when set, the CPU time and the peak memory of every simulation go to `<log>.time`,
   one `INFO cpu` line per block; needs GNU time in `TIME`.
-- `DMG_JOBS`, `DMG_ONLY`: see the comment above `damages` in `damage.sh`.
+- `HDS_VERILOG`: absolute path of a store that `fpga/hds307s/emit_store.py make` wrote. The
+  undamaged design is then copied from it; a damaged copy of the package is still emitted. Unset:
+  everything is emitted. The result is the same.
+- `DMG_JOBS`, `DMG_ONLY`, `DMG_PART`: see the comment above `damages` in `damage.sh`.
 
 ## Damages (`<blk>/damages.tsv`)
 
@@ -173,24 +176,15 @@ The check that no pad drive is above stock belongs to the image packaging step, 
 
 ## Flow scripts that need files this tree does not contain
 
-These scripts are published because their logic is the documentation of the flow, but they stop or skip a step without
-the input named here. "Build tools" are the scripts that connect the tool forks (quick start in `fpga/README.md`); none of
-them is published. A script that is not in this tree at all (it compares against stored runs of the authors'
-flow or against old revisions of the repository) is not listed.
+The scripts are published because their logic is the documentation of the flow. A script that is not in this tree at all
+(it compares against stored runs of the authors' flow or against old revisions of the repository) is not listed.
 
-| script | what it does | missing input |
-|---|---|---|
-| `chip/pnr.sh` | whole chip: emit, synthesis, legalize, pads, place and route, bitstream, decode, timing, gates | the three forks of the quick start (yosys, nextpnr, prjeagle), the nextpnr binary and chip database that go with the fork, the chip data of quick start step 5, and the build tools: the yosys wrapper, the netlist legalizer, the chip-database and routing checks, the environment script of prjeagle, the job script |
-| `chip/flow_seed.sh` | one seed of `pnr.sh`: build, then the decoded static timing | the build tools: the no-timing wrapper, the block-RAM tile check, the environment script of prjeagle, the timing-table script |
-| `chip/flow_build.sh` | synthesis, legalize, place and route, bitstream and decode of one seed | the build tools: the legalizer, the decoder and the header writer of the bitstream, the synthesis cache, the stamp and watch scripts of nextpnr, the heavy-job guard; the pin table of the chip build (ball to net) |
-| `chip/fork.sh` | reads the table of nextpnr forks `chip/forks.tsv` | the nextpnr binaries that the table names |
-| `chip/net_terms_check.py` | cell parameters and ties between synthesis and bitstream | the output of the decode step of `flow_build.sh` (decoded tiles), `synth.json` of the run, the netlist writer of the build tools |
-| `chip/ioclk_kinds.py` | clock kind of every pad register of a decode | the decoded tiles of the decode step |
-| `chip/pad_table_check.py`, `chip/pad_table_test.py` | the own pad table against the pin table | the pin table of the chip build |
-| `chip/pll_post.py` | PLL placement rules and static timing per PLL output | the decoded run of the flow; the comparisons with reference runs of the vendor tool and with the stock design are optional (`chip/pll_ref_cmp.py`): absent files are named in one line `comparison not run: <files>`, the seed can still pass; the cell-name file and the site-renaming script of the build tools |
-| `cosim/build.sh`, `cosim/libkey.sh` (and `v3stim/run.sh`, which calls them) | Verilator model of the top and its key: the default model (activity-gated, clang++, needs yosys; 15 times as fast) or, with `COSIM_PLAIN=1`, the plain model; flags only in `libkey.sh` | the C++ bridge of the co-simulation harness of the build tools, and Verilator |
-| `probes/run_probes.sh`, `block_synth.sh`, the `synth` step of `lib.sh` | quick synthesis (cell counts, logic levels) | the quick-synthesis script of the build tools and the yosys fork; without it a block run ends `synth=not-run` |
-| `trigger/verify.sh` | trigger testbench with and without the large vector file | nothing required: the comparison with the vectors that `trigger/ref_model.py` writes runs only when that file exists |
+| script | what it does | missing | without it |
+|---|---|---|---|
+| `chip/pnr.sh` and the scripts it calls per seed: `chip/flow_seed.sh`, `chip/flow_build.sh`, `chip/pad_table_check.py`, `chip/pll_post.py` | whole chip: emit, synthesis, legalize, pads, place and route, bitstream, decode, timing, gates | the chip data (`fpga/README.md`, quick start step 5). With it, first build the forks of yosys, nextpnr and prjeagle: `toolchain/ci/image_tools.sh` | stops |
+| `chip/pll_ref_cmp.py`, called by `chip/pll_post.py` | compares the PLLs of a run with reference designs | designs built with the vendor tool, and the original FPGA image | skipped, with the line `comparison not run: <files>`; the seed can still pass |
+| `cosim/build.sh`, `cosim/libkey.sh`, and `v3stim/run.sh`, which calls them | Verilator model of the top and its key (`cosim/README.md`) | the C++ harness `cosim_c.cpp` | no model: `build.sh` ends with `BUILD FAIL` |
+| `probes/run_probes.sh`, `block_synth.sh`, the `synth` step of `lib.sh` | quick synthesis (cell counts, logic levels) | the quick-synthesis script | the first two fail; a block run ends with `synth=not-run` |
 
 ## Co-simulation (`cosim/`)
 

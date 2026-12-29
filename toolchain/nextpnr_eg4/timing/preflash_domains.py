@@ -1,22 +1,11 @@
 #!/usr/bin/env python3
-"""[timing] Preflash clocks matched by DOMAIN, not by stock net name (D9 review D15). The stock-named clock args of preflash_sta.sh
-(clk_cap125_ps, clk_10m, ...) name the nets of the y0 PLL sites; an image with a PLL on another site (pll1: wires
-pll1_clkc_0..4) has the same clocks under other names, and a stock-name --clock misses them silently. The clocks are the
-PLL outputs of fpga/hds307s/clock_table.py, plus its pin clocks (clk_in, exmc_nwe: the pad's global net, like pll_post.py of the seed run).
-  preflash_domains.py clocks HDS.v MAP.tsv [--domains sta_domains.json]   print the prjeagle.sta.analyze --clock args (one per line), write MAP.tsv
-  preflash_domains.py pins MAP_A.tsv MAP_B.tsv                     preflash_clocks_test.sh: both pin rows (clk_in, exmc_nwe) in both maps, equal
-  preflash_domains.py report STA.tsv REF.tsv CLK.txt OFF STA.txt STRICT MAP.tsv   the report.txt block of one image
-  preflash_domains.py untimed STA.txt DOMAINS.json [restore]   the domains the image must have without a clock line in STA.txt (s7pkg.sh: exit 1 + names)
+"""The clocks of a decoded image by clock domain: the name of a PLL net depends on the site of its PLL.
+  preflash_domains.py clocks HDS.v MAP.tsv [--domains sta_domains.json]   print the --clock arguments of prjeagle.sta.analyze, write MAP.tsv
+  preflash_domains.py pins MAP_A.tsv MAP_B.tsv     both pin clocks (clk_in, exmc_nwe) are in both maps and equal
+  preflash_domains.py report STA.tsv REF.tsv CLK.txt OFF STA.txt STRICT MAP.tsv   print the report of one image against a reference
+  preflash_domains.py untimed STA.txt DOMAINS.json [restore]   print the domains the image must have and STA.txt has no clock line of
   preflash_domains.py --selftest
-Domain -> name: sta_domains.json of the build run (pll_post.py: domain -> decoded names at the PLACED site; written next to
-routed.json, STA_DOMAINS= for preflash_sta.sh) when given; else the same rule from the netlist alone (pll_post.py OUTS table):
-the PLL with CLKC4 enabled is pll3, the other one pll0; name = net_names.json 'pllK.clkc_N' (K = instance number), else
-pllK_clkc_N. Only names declared as wires in HDS.v are timed; a domain without such a wire is listed as missing (stderr and
-report). The report also names the clocks that drive no timed endpoint. The recorded stock rows hold five clocks (no adc125,
-lcd_out, pll0_fb): a clock without a stock row shows '-', and any failing endpoint on it counts as NEW.
-A pin clock without a net (the write strobe exmc_nwe) gets a 'WARN pin clock not timed' line in the report (the verdict stays PASS: stock and older images
-run through this tool too); s7pkg.sh, which packages only images with the strobe, turns that line into a PKG FAIL. Missing PLL domains stay a WARN
-only: a current package (ni17) legitimately has PLL outputs without a load (10m lcd_out pll0_fb)."""
+Exit 0 = done, 1 = a finding of pins or untimed, 2 = usage; report always ends with 0, its verdict is the PREFLASH line."""
 import json
 import os
 import re
@@ -25,10 +14,14 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga"))
 from hds307s import clock_table  # noqa: E402  (standard library only)
 
-# domain: (stock clock name, MHz, PLL role, clkc index) of every PLL output with a load, from the clock table of the source
-_STOCK = {pre: net for _, pre, net in clock_table.GCLKS}
+# A domain finds its net through sta_domains.json (written by fpga/verify/chip/pll_post.py for the run: domain -> decoded names),
+# without that file through the netlist: the PLL with CLKC4 enabled is pll3, the other one pll0, and the name is the one of
+# the optional name table (net_names.json, 'pllK.clkc_N', K = instance number) or pllK_clkc_N. Only names declared as wires
+# in HDS.v are timed. The report names the domains and pin clocks without a net and the clocks without an endpoint.
+# domain: (clock name in the reference report, MHz, PLL role, clkc index) of every PLL output with a load, from the clock table
+_REF_NAME = {pre: net for _, pre, net in clock_table.GCLKS}
 # the analysis frequency of the build gate (clock_table.analysis_mhz: the core clock at its sign-off period), not the nominal one
-DOMAINS = {clock_table.short_name(net): (_STOCK[net], "%.6g" % clock_table.analysis_mhz(net, mhz), pll, k)
+DOMAINS = {clock_table.short_name(net): (_REF_NAME[net], "%.6g" % clock_table.analysis_mhz(net, mhz), pll, k)
            for pll, k, net, mhz in clock_table.PLL_CLOCKS}
 # pin clocks of the clock table (clk_in 10 MHz, the write strobe exmc_nwe at its bus period), timed like the seed run (pll_post.py): the net is a pad's
 # global-buffer output; sta_domains.json names it, else it is found in HDS.v by the rule of pll_post.py (pad T7 for clk_in, ipad(<pin>) for a bus pin)
@@ -36,7 +29,7 @@ PIN_MHZ = {pin: "%.6g" % mhz for pin, mhz in clock_table.PIN_CLOCKS}
 CLK_IN_NET = "pad_iol4_t_x20y71_1_di"      # pll_post.py: pad T7 = the oscillator pin
 # the domains an image must time: the design's clock domains of clock_table.DOMAIN_CLOCK (core, lcd, ps) and the bus clock (the write strobe, a pad of
 # every image). Every other clock of the table may be without a clock line, each for its reason: 10m = pll3 feedback only, lcd_out = the lcd_pclk pad
-# output (no register endpoint), pll0_fb = pll0 feedback only (PLL outputs without a register load: ni17 has none of the three), clk_in = the oscillator
+# output (no register endpoint), pll0_fb = pll0 feedback only (PLL outputs without a register load), clk_in = the oscillator
 # pad, a clock only of an image whose global feeds more than the PLL refclks (pll_post.py)
 _PRE = {net: pre for _, pre, net in clock_table.GCLKS}
 REQUIRED = [clock_table.short_name(_PRE[net]) for net in clock_table.DOMAIN_CLOCK.values()] + [pin for pin, _ in clock_table.BUS_CLOCKS]
@@ -59,7 +52,7 @@ def plls(hds):
 
 
 def clocks(hds, dec_names, domains=None):
-    """[(domain, stock name, this-image net, MHz)], [missing domains]"""
+    """[(domain, reference name, net of this image, MHz)], [missing domains]"""
     wires = set(re.findall(r"^wire (\w+);", hds, re.M))
     p = plls(hds)
     role = {}
@@ -73,7 +66,7 @@ def clocks(hds, dec_names, domains=None):
         if len(r0) == 1:
             role["pll0"] = r0[0]
     got, missing = [], []
-    for dom, (stock, mhz, rl, n) in DOMAINS.items():
+    for dom, (ref_name, mhz, rl, n) in DOMAINS.items():
         if domains is not None:
             cand = domains.get(dom, [])
         elif rl in role:
@@ -82,7 +75,7 @@ def clocks(hds, dec_names, domains=None):
             cand = []
         cand = [c for c in cand if c and c in wires]
         if cand:
-            got.append((dom, stock, cand[0], mhz))
+            got.append((dom, ref_name, cand[0], mhz))
         else:
             missing.append(dom)
     for pin, mhz in PIN_MHZ.items():
@@ -112,7 +105,7 @@ def summaries(f):
 
 
 def report(tsv, ref, clk, off, sta, strict, mapf):
-    cmap = {r[2]: (r[0], r[1]) for r in (ln.rstrip("\n").split("\t") for ln in open(mapf)) if len(r) >= 4}   # clock net -> (domain, stock name)
+    cmap = {r[2]: (r[0], r[1]) for r in (ln.rstrip("\n").split("\t") for ln in open(mapf)) if len(r) >= 4}   # clock net -> (domain, reference name)
 
     def load(f, ren, worst=False):
         """{(clock, cell, pin): slack}, number of lines that are no row; worst = the lowest slack of a repeated key stays"""
@@ -129,9 +122,9 @@ def report(tsv, ref, clk, off, sta, strict, mapf):
             r[k] = min(v, r[k]) if worst and k in r else v
         return r, unread
     st, _ = load(ref, {})
-    b, unread = load(tsv, {n: s for n, (d, s) in cmap.items()}, True)   # this image's clock name -> its domain's stock name
+    b, unread = load(tsv, {n: s for n, (d, s) in cmap.items()}, True)   # clock name of this image -> reference name of its domain
     summ, refsumm = summaries(sta), summaries(ref.replace(".tsv", ".txt")) if ref.endswith(".tsv") else {}
-    out = ["== image @%s" % off, "  %-26s %21s %21s" % ("clock (domain)", "this: fail/worst/Fmax", "stock: fail/worst/Fmax")]
+    out = ["== image @%s" % off, "  %-26s %21s %21s" % ("clock (domain)", "this: fail/worst/Fmax", "reference: fail/worst/Fmax")]
     for c, v in summ.items():
         d, s = cmap.get(c, ("?", c))
         r = refsumm.get(s, ("-", "-", "-", "-"))
@@ -149,7 +142,7 @@ def report(tsv, ref, clk, off, sta, strict, mapf):
     st_clocks = {k[0] for k in st}
     new = sorted((s, k) for k, s in b.items() if s < 0 and st.get(k, 1) >= 0)
     for s, k in new[:30]:
-        out.append("  NEW %8.3f  %-16s %-12s %-8s stock %s" % (s, k[0], k[1], k[2], st.get(k, "(no endpoint)" if k[0] in st_clocks else "(clock not recorded)")))
+        out.append("  NEW %8.3f  %-16s %-12s %-8s reference %s" % (s, k[0], k[1], k[2], st.get(k, "(no endpoint)" if k[0] in st_clocks else "(clock not recorded)")))
     m = re.search(r"ours-only (\d+), ref-only (\d+)", open(clk).read())
     oo, ro = (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
     # an image with no endpoint rows, rows that do not parse, or no clock compare result is not a pass: nothing was judged
@@ -158,7 +151,7 @@ def report(tsv, ref, clk, off, sta, strict, mapf):
     out += ["  FAIL %s" % x for x in broken]
     fail = bool(new) or bool(broken) or ((oo != 0 or ro != 0) and strict == "1")
     if m and (oo or ro):
-        out.append("  WARN clock network differs from stock (%s): ours-only %d, ref-only %d" % (clk, oo, ro))
+        out.append("  WARN clock network differs from the reference (%s): ours-only %d, ref-only %d" % (clk, oo, ro))
     out.append("PREFLASH @%s: %s  new failing endpoints %d, clock terms ours-only %d ref-only %d" % (
         off, "FAIL" if fail else "PASS", len(new), oo, ro))
     return "\n".join(out)
@@ -180,7 +173,7 @@ def pins_check(map_a, map_b):
 
 
 def selftest_judged(d, ref, sta):
-    """RECHECK-M2 (S34): an image that was not judged is no PASS; a failing row of a repeated key is not overwritten by a later passing one"""
+    """an image that was not judged is no PASS; a failing row of a repeated key is not overwritten by a later passing one"""
     import os
 
     def w(n, t):
@@ -225,12 +218,12 @@ def selftest():
     .refclk(pad_di),
     .stdby(1'b0));
 """
-    # pin clocks as in a decoded image (s7_pnr296 s7pnr_s4 hds.v lines 100693-100696, 101736): the write strobe pad and the oscillator pad's global
+    # pin clocks as in a decoded image (hds.v of a seed run): the write strobe pad and the oscillator pad's global
     hds += ("wire pad_iol4_l_x0y11_3_di;\nwire pad_iol4_t_x20y71_1_di;\n  EG_PHY_IOL #(.X(1))\n  pad_iol4_l_x0y11_3 (\n    .di(pad_iol4_l_x0y11_3_di_pre),\n"
             "    .ipad(exmc_nwe),\n    .ts(1'b1));\n"
             "  EG_PHY_GCLK gclk_pad_iol4_t_x20y71_1_di (.clki(pad_iol4_t_x20y71_1_di_pre), .clko(pad_iol4_t_x20y71_1_di));\n"
             "  EG_PHY_FF ff0 (.clk(pad_iol4_t_x20y71_1_di), .d(a));\n")
-    nn = {"pll0.clkc_0": "pll0_fb", "pll0.clkc_1": "clk_cap125_ps", "pll3.clkc_0": "clk_10m"}   # as toolchain/data/net_names.json
+    nn = {"pll0.clkc_0": "pll0_fb", "pll0.clkc_1": "clk_cap125_ps", "pll3.clkc_0": "clk_10m"}   # the form of net_names.json
     got, miss = clocks(hds, nn)
     names = {d: n for d, _s, n, _m in got}
     assert len(names) == len(DOMAINS) + len(PIN_MHZ) and not miss, (got, miss)   # every clock of the table, PLL outputs and pins
@@ -245,7 +238,7 @@ def selftest():
     # sta_domains.json form: only listed domains
     g2, _ = clocks(hds, nn, {"cap125": ["clk_cap125_ps"], "10m": ["x", "pll1_clkc_0"], "exmc_nwe": ["pad_iol4_l_x0y11_3_di"]})
     assert {d: n for d, _s, n, _m in g2} == {"cap125": "clk_cap125_ps", "10m": "pll1_clkc_0", "exmc_nwe": "pad_iol4_l_x0y11_3_di"}, g2
-    # report: a timing report in the form of prjeagle.sta.analyze against stock rows
+    # report: a timing report in the form of prjeagle.sta.analyze against reference rows
     d = tempfile.mkdtemp()
     def w(n, t):
         with open(os.path.join(d, n), "w") as f:
@@ -262,20 +255,20 @@ def selftest():
                         "adc125\tclk_adc125\tpll1_clkc_1\t125\npll0_fb\tpll0_fb\tpll0_fb\t125\n")
     clk = w("clk.txt", "ours-only 1, ref-only 2\n")
     txt = report(tsv, ref, clk, "0x000000", sta, "0", mp)
-    assert "clk_10m<-pll1_clkc_0" in txt and "94.475" in txt, txt                   # the stock row found through the domain
-    assert "NEW   -1.000" in txt and "stock 0.5" in txt, txt                        # endpoint compared with the stock endpoint of its domain
-    assert re.search(r"clk_adc125<-pll1_clkc_1 +1 +-0.200 +121.9 +- +- +-\n", txt), txt   # a clock the stock rows do not have
+    assert "clk_10m<-pll1_clkc_0" in txt and "94.475" in txt, txt                   # the reference row found through the domain
+    assert "NEW   -1.000" in txt and "reference 0.5" in txt, txt                        # endpoint compared with the reference endpoint of its domain
+    assert re.search(r"clk_adc125<-pll1_clkc_1 +1 +-0.200 +121.9 +- +- +-\n", txt), txt   # a clock the reference rows do not have
     assert re.search(r"NEW   -0.200  clk_adc125 .*\(clock not recorded\)", txt), txt
     assert "without a timed endpoint in this image: pll0_fb\n" in txt, txt
     assert "(no clock net): lcd_out pll0ref lcd_pix\n" in txt and "PREFLASH @0x000000: FAIL" in txt, txt
-    # RECHECK-PKG-REFUSED 4: a write strobe whose net was not found is named in the report (s7pkg.sh turns the line into a FAIL);
+    # a write strobe whose net was not found is named in the report (the packaging step turns the line into a FAIL);
     # the oscillator pad is no clock of every image
     assert "WARN pin clock not timed in this image (no net found): exmc_nwe\n" in txt, txt
     mp2 = w("map2.tsv", open(mp).read() + "exmc_nwe\texmc_nwe\tpad_iol4_l_x0y11_3_di\t10.9091\n")
     txt2 = report(tsv, ref, clk, "0x000000", sta, "0", mp2)
     assert "pin clock not timed" not in txt2 and "clk_in" not in txt2, txt2
     selftest_judged(d, ref, sta)
-    # RECHECK-PKG-REFUSED 12: preflash_clocks_test.sh compares the pin rows of both maps; a pin lost in BOTH maps (equal, empty rows) fails
+    # a pin lost in BOTH maps (equal, empty rows) fails
     ra = w("map_a.tsv", "10m\tclk_10m\tp\t10\nclk_in\tclk_in\tpad_t\t10\nexmc_nwe\texmc_nwe\tpad_l\t10.9091\n")
     rb = w("map_b.tsv", open(ra).read())
     assert pins_check(ra, rb) == [], pins_check(ra, rb)

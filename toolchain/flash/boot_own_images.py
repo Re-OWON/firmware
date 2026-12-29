@@ -1,28 +1,59 @@
-"""The bootloader image and its pin (build_bootloader), the RAM loader image (build_loader), and the files the bootloader reads from the
-user drive, built for its emulator test (boot_own_emu.py): app image, REOWON.UPP and the FAT12 drive that holds them.
-Host only, no emulator here."""
+"""The release app and the bootloader with its pin (build, build_bootloader), their checks (check_images), and the files the bootloader reads from
+the user drive, built for its emulator test: app image, REOWON.UPP and the FAT12 drive that holds them. Host only."""
+import hashlib
+import json
 import os
+import re
 import struct
 import subprocess
 import sys
-import tomllib
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I drops the script dir from sys.path
-sys.path.insert(0, os.path.join(HERE, "..", "..", "installer", "common"))
-sys.path.insert(0, os.path.join(HERE, "..", "package"))
-import package as packer  # noqa: E402
-import ramloader_header  # noqa: E402
-from boot_own_unit import sha  # noqa: E402
-from flashmap import APP_BASE  # noqa: E402
+from flashmap import APP_BASE, FLASH_BASE, PAGE_BYTES, STATUS_PAGE  # noqa: E402
 
-MCU = os.path.join(HERE, "..", "..", "mcu")
-RAMLOADER = os.path.join(HERE, "..", "..", "installer", "ramloader")
+ROOT = os.path.dirname(os.path.dirname(HERE))      # hds307s/
+MCU = os.path.join(ROOT, "mcu")
+LINKER = "toolchain/flash/link_cold.py"            # the linker of every image (mcu/.cargo/config.toml names it)
 TARGET = os.path.join(MCU, "target/thumbv7em-none-eabihf")
 PIN = "own_bootloader.pin"
+FILES = ("bootloader.bin", "app.bin")
+# The app's version field = console::VERSION = the workspace version of mcu/Cargo.toml (CMD-25); `*IDN?` = `...,<APP_NAME>-<version>+<build>`.
+APP_VERSION = re.search(r'^version = "([^"]+)"', open(os.path.join(ROOT, "mcu", "Cargo.toml")).read(), re.M)[1]
+# mcu/fw/build.rs HDS_APP_BUILD = <commit>[.dirty][.nodebug][.tag]; `.up` is the one tag dumps of the unit carry, and a free tag cannot be told
+# from the string behind it
+BUILD_ID = re.compile(rb"\d+(?:\.\d+)+\+[0-9a-f]{9}(?:\.dirty)?(?:\.nodebug)?(?:\.up)?")
+
 SECTOR = 4096
 LOADER_LINK, LOADER_MAX = 0x20002000, 24 * 1024   # mcu/settings/src/loader_image.rs LINK_ADDR, MAX_LEN
+
+
+class Refused(Exception):
+    """Stopped with the flash of the unit untouched."""
+
+
+def check_vectors(image, base, reset=None):
+    sp, pc = struct.unpack_from("<II", image)
+    assert 0x20000000 < sp <= 0x20010000 and pc & 1 and base < pc < base + len(image), "vector table not at 0x%08X" % base
+    assert reset is None or pc == reset | 1, "reset vector 0x%08X" % pc
+
+
+def need(ok, why):
+    if not ok:
+        raise Refused(why)
+
+
+def padded(image):
+    return image + b"\xff" * (-len(image) % PAGE_BYTES)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
 def pin_text(variant, bootloader):
@@ -30,12 +61,17 @@ def pin_text(variant, bootloader):
     return "variant=%s\nlength=%d\nsha256=%s\n" % (variant, len(bootloader), sha(bootloader))
 
 
-def cargo(*args, cwd=MCU):
-    subprocess.run([os.path.expanduser("~/.cargo/bin/cargo"), "build", *args], cwd=cwd, check=True)
+def cargo_bin(name):
+    """Path of a rustup proxy (cargo, rustc): run in mcu/ it is the pinned toolchain, a bare name may be another one."""
+    return os.path.join(os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo"), "bin", name)
+
+
+def cargo(*args):
+    subprocess.run([cargo_bin("cargo"), "build", *args], cwd=MCU, check=True)
 
 
 def raw_binary(elf, out, name):
-    """Copies the ELF to OUT/NAME.elf, writes OUT/NAME.bin; returns the bytes of the .bin."""
+    """Copies the ELF into the directory OUT as NAME.elf and writes its raw image beside it (.bin); returns the bytes of the image."""
     path, binary = os.path.join(out, name + ".elf"), os.path.join(out, name + ".bin")
     with open(path, "wb") as copy, open(elf, "rb") as built:
         copy.write(built.read())
@@ -53,22 +89,42 @@ def build_bootloader(out):
     return image
 
 
-def loader_elf():
-    """The file `cargo build --release` writes in RAMLOADER: its target is the one of the config there, not the one of MCU."""
-    with open(os.path.join(RAMLOADER, ".cargo", "config.toml"), "rb") as config:
-        target = tomllib.load(config)["build"]["target"]
-    return os.path.join(RAMLOADER, "target", target, "release", "hds307s-ramloader")
+def check_images(images, manifest):
+    """The files are the ones of manifest.json and fit their ranges."""
+    for name in FILES:
+        entry = manifest["files"].get(name, {})
+        need(len(images[name]) == entry.get("length") and sha(images[name]) == entry.get("sha256"), "%s is not the file of manifest.json" % name)
+    need(manifest["variant"] == "R", "bootloader variant %r, only R has the USB rescue" % manifest["variant"])
+    need(images[PIN].decode(errors="replace") == pin_text(manifest["variant"], images["bootloader.bin"]), "%s is not the pin of bootloader.bin" % PIN)
+    need(0 < len(images["bootloader.bin"]) <= APP_BASE - FLASH_BASE, "bootloader of %d B does not fit" % len(images["bootloader.bin"]))
+    try:
+        check_vectors(images["bootloader.bin"], FLASH_BASE)
+        app, build_id = images["app.bin"], manifest["app_build"]
+        need(APP_BASE + len(padded(app)) <= STATUS_PAGE - PAGE_BYTES, "app.bin of %d B reaches the record page" % len(app))
+        check_vectors(app, APP_BASE)
+        ids = sorted({match.decode() for match in BUILD_ID.findall(app)})   # whole ids: `<id>.dirty` contains `<id>`
+        need(ids == [build_id], "app.bin carries build id %s, manifest.json says %s" % (" ".join(ids) or "none", build_id))
+    except AssertionError as e:
+        raise Refused(str(e)) from None
 
 
-def build_loader(out):
-    """The RAM loader into OUT: ramloader.elf and ramloader.bin with its header filled; returns the image."""
-    cargo("--release", cwd=RAMLOADER)          # its own workspace: cargo takes target and link script from the directory
-    raw = raw_binary(loader_elf(), out, "ramloader")
-    image = ramloader_header.fill(raw)
-    ramloader_header.check_loadable(image)
-    with open(os.path.join(out, "ramloader.bin"), "wb") as binary:
-        binary.write(image)
-    return image
+def build(out):
+    """The release app and the bootloader into the new directory `out`: bootloader.bin app.bin (+ the ELFs), manifest.json, the bootloader pin.
+    Returns (manifest, {file name: bytes})."""
+    assert not git("status", "--porcelain", "--", "mcu", LINKER), (
+        "uncommitted change under mcu/ or in %s (the linker of every image): the build id would name no commit" % LINKER)
+    build_id = git("rev-parse", "--short=9", "HEAD")
+    os.makedirs(out)                        # an existing directory is refused
+    cargo("--release", "-p", "hds307s-fw")
+    images = {"app.bin": raw_binary(os.path.join(TARGET, "release/hds307s-fw"), out, "app"),
+              "bootloader.bin": build_bootloader(out)}
+    manifest = {"commit": git("rev-parse", "HEAD"), "variant": "R", "app_build": APP_VERSION + "+" + build_id,
+                "files": {name: {"length": len(images[name]), "sha256": sha(images[name])} for name in FILES}}
+    images[PIN] = open(os.path.join(out, PIN), "rb").read()
+    check_images(images, manifest)
+    json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"), indent=1)
+    print("INSTALL_BUILD PASS app %s %s out=%s" % (manifest["app_build"], " ".join("%s=%dB" % (n, len(images[n])) for n in FILES), out))
+    return manifest, images
 
 
 def zlib_crc(b):

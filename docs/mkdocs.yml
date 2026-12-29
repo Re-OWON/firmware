@@ -77,7 +77,7 @@ nav:
           - FFT: developer/45-fft.md
           - XY plot: developer/38-render.md
           - Picture composition: developer/39-compose.md
-          - Screen layout: developer/28-stock-screen-layout.md
+          - Screen layout: developer/28-screen-layout.md
       - Generator:
           - Generator core: developer/29-generator-design.md
           - Settings and output: developer/42-gen.md

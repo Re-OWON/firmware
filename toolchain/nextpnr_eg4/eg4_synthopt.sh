@@ -1,4 +1,4 @@
-# The synthesis step of the EG4 flow (sourced by fpga/verify/chip/flow_build.sh and probe.sh): the pass
+# The synthesis step of the EG4 flow (sourced by fpga/verify/chip/flow_build.sh): the pass
 # `synth_anlogic -eg4` of the pinned yosys fork (yosys_fork.sh). The mapping files belong to that yosys and are installed
 # in its share/anlogic/eg4_* (sources: techlibs/anlogic of the fork); there is no copy in this tree.
 #   eg4_synth_check YOSYS            error unless YOSYS has the pass (-eg4, -nocmp2lut) and its mapping files; sets EG4_SHARE (their directory)
@@ -6,8 +6,8 @@
 #                                    caller's override of the LUT sizes (PNR_LUT, PROBE_LUT), empty = default; error if invalid
 #   eg4_synth_command TOP LUTS ABC   prints the pass command; LUTS = LUT sizes (4, 4:5 or 4:6), ABC = the abc binary
 # -nocmp2lut: a compare stays a compare until the carry chains are mapped, so every compare goes on a carry chain, also one
-# with a constant (reason and numbers: toolchain/README.md "Synthesis").
-# The defaults of the flow are defined here and nowhere else (pnr.sh, flow_build.sh and probe.sh take them from
+# with a constant.
+# The defaults of the flow are defined here and nowhere else (pnr.sh and flow_build.sh take them from
 # eg4_synth_settings):
 #   EG4_ABC9 = 1 (default) | 0 | default | flow | flow2 | flow3 | flow3mfs: the LUT mapper: 1 / default = abc9 (as the upstream
 #     pass), 0 = abc, a script name = abc9 with the yosys script abc9.script.<name>

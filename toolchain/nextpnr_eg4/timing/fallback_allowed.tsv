@@ -5,11 +5,11 @@
 # configuration-free SETUP/HOLD value of fallback_ok).
 # DSP, FIFO, EMB_32K, BRAM are hard blocks (sdf.HARD_BLOCKS): only level refused exists for them (prjeagle 7d1d4a1); an unlearned
 # configuration is counted at level refused (cap 0 by the rule above), so the gate fails until it is learned.
-# Caps below: slices = recorded images (installed 5.0.3 tables, 2026-12-23: lane2a img_0x100000 / img_0x000000 / oneslot1 img_0x100000);
+# Caps below: slices = recorded images;
 # BRAM subset and PAD = 0 once the pad learn run of TMG-LEARN is installed. Raise a cap only with the learned configuration missing.
 check	LSLICE	*	fallback_ok rule: a register captures the pin; configuration-free check of the type (recorded 5, 907, 1104)
 check	MSLICE	*	same rule (recorded 5, 41, 40)
 check	BRAM	0	hard block (HARD_BLOCKS): no configuration-free check; was recorded 2, 2 (refused now until the configuration is learned)
 generic	BRAM	0	hard block: no configuration-free arc; was recorded 2, 2
-subset	BRAM	0	hard block: every BRAM / EMB_32K / DSP configuration of ni14 and of t_s7dsp / t_bram32k* has a learned key (designs/need_cells.txt); recorded before the learning: 2, 2
-subset	PAD	0	every PAD configuration of ni14 has a learned key (designs/io.cfg, need_cells.txt); recorded before the learning: 66, 52, 52 (OUT pads with SRMODE=ASYNC on the stock key), ni14 16 (BI pads without PULLMODE)
+subset	BRAM	0	hard block: every BRAM / EMB_32K / DSP configuration of ni14 and of t_s7dsp / t_bram32k* has a learned key; recorded before the learning: 2, 2
+subset	PAD	0	every PAD configuration of ni14 has a learned key; recorded before the learning: 66, 52, 52 (OUT pads with SRMODE=ASYNC on the stock key), ni14 16 (BI pads without PULLMODE)

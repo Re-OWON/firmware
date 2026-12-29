@@ -1,6 +1,6 @@
 # Screen and menus of the original firmware
 
-What the original firmware shows, for the one version we know. Our screen: [Screen layout](../developer/28-stock-screen-layout.md).
+What the original firmware shows, for the one version we know. Our screen: [Screen layout](../developer/28-screen-layout.md).
 
 How it was found: the main screen by reading back the picture of an HDS307S with the original firmware and FPGA image (Auto,
 M:1.0ms, both channels 1.00 V DC, 250 kSa/s, trigger on channel 1, DC, rising edge), and a second picture with the generator at 4 kHz

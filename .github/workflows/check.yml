@@ -1,20 +1,209 @@
-# The checks of a pull request, and of main after each push: the MCU firmware is built and tested, the FPGA's Verilog is
-# made and its blocks are simulated. The FPGA image is not built here: that needs the yosys, nextpnr and prjeagle forks and
-# chip data of the vendor's tool, which are not in this repository.
+# Everything that checks, builds and releases the firmware. A pull request and the merge run the same jobs, in
+# the order of the real flow: a job waits for the one whose files it takes. Only `pack` waits for more: firmware-checks, sim
+# and bench are its gates. It takes the FPGA image of `image`, and the firmware and the bootloader of `firmware` to compare them
+# with the ones it builds itself: REOWON.UPP holds the bytes that were checked, or `pack` fails.
+#   tools -> scripts (source checks)
+#         -> firmware -> firmware-checks ------------------------------+
+#         -> verilog -> sim, bench ------------------------------------+-> pack -> all-checks -> publish
+#                    -> image (synthesis, place and route, bitstream) -+
+# `tools` names the container that holds every tool of the other jobs, and builds it only if a pin changed.
+# On main, `publish` then releases a version that has no tag yet:
+# a release is the merge of a pull request that raises `version` in mcu/Cargo.toml.
+# A pull request from a fork gets no key of the chip data, so it has no FPGA image and no REOWON.UPP.
+# A run by hand builds the FPGA image and REOWON.UPP with each of the given seeds and publishes nothing.
 name: Check
 on:
   push:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds of the FPGA image as a JSON list, for example [4, 7]
+        required: true
 permissions:
   contents: read
-concurrency:
-  group: check-${{ github.event.pull_request.number || github.sha }}
+concurrency:   # a new push to a pull request ends the run of the older one; a run of main is never ended
+  group: check-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
 jobs:
-  mcu:
+  # The container of the other jobs. Its tag is a checksum of the files that decide its content: if it exists, nothing is built.
+  # Only the answer "no such tag" starts a build; any other error of the registry ends the job. The other jobs get the container
+  # by its digest, so one run uses one container. It is public, so it holds no chip data; the jobs pull it without a login.
+  tools:
+    name: Tools container
     runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.store.outputs.image || steps.look.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the container of these pins
+        id: look
+        env:   # the token of a pull request from a fork may not write packages
+          TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
+        run: |
+          tag=$(bash toolchain/ci/container.sh tag)
+          found=$(bash toolchain/ci/container.sh look "$tag")
+          echo "$tag: $found"
+          read -r state image <<< "$found"
+          printf '%s\n' "tag=$tag" "state=$state" "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Refuse new tools from a fork
+        if: steps.look.outputs.state == 'missing' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error title=Tools container::This pull request changes a pin or a build script of the tools, so it needs a new container. A pull request from a fork cannot store one. A maintainer has to push the change to a branch of this repository."
+          exit 1
+      - name: Build and store the container
+        id: store
+        if: steps.look.outputs.state == 'missing'
+        env:
+          TAG: ${{ steps.look.outputs.tag }}
+          TOKEN: ${{ github.token }}
+        run: |
+          bash toolchain/ci/container.sh context "$RUNNER_TEMP/context"
+          docker build -t "$TAG" -f "$RUNNER_TEMP/context/toolchain/ci/Containerfile" "$RUNNER_TEMP/context"
+          found=$(bash toolchain/ci/container.sh look "$TAG")
+          if [ "$found" = missing ]; then   # else another run stored it during the build: that one is used
+            docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+            docker push --quiet "$TAG"
+            docker logout ghcr.io
+            found=$(bash toolchain/ci/container.sh look "$TAG")
+          fi
+          echo "$TAG: $found"
+          read -r state image <<< "$found"
+          [ "$state" != missing ]
+          printf '%s\n' "state=$state" "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Refuse a private container
+        if: (steps.store.outputs.state || steps.look.outputs.state) == 'private'
+        run: |
+          echo "::error title=Tools container::The container is stored, but it is private. Set the package firmware-tools to public in its settings, then run this again."
+          exit 1
+  firmware:
+    name: Firmware - build
+    needs: tools
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the firmware
+        run: cd mcu && cargo build --locked --release -p hds307s-fw
+      - name: Build the bootloader
+        run: cd mcu && cargo build --locked --profile boot -p hds307s-boot
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: firmware
+          path: |
+            mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
+            mcu/target/thumbv7em-none-eabihf/boot/hds307s-boot
+          if-no-files-found: error
+  firmware-checks:
+    name: Firmware - tests, size and stack
+    needs: [tools, firmware]
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: firmware
+          path: mcu/target/thumbv7em-none-eabihf   # the parent of the two paths of the artifact
+      - name: Size and stack
+        run: sh toolchain/flash/stack_frames.sh
+      - name: Tests of the crates
+        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw
+      - name: Tests of the firmware's boot and loop
+        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu -p hds307s-fw
+      - name: Tests of the screen renderer
+        run: cd mcu/host && cargo test --locked
+  # The Verilog of the FPGA design, made once from the Amaranth sources: every simulation and the image take this one.
+  verilog:
+    name: Verilog - from Amaranth
+    needs: tools
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the Verilog
+        run: cd fpga && "$AMARANTH_PY" -m hds307s.emit_store make /tmp/verilog
+      - name: Check the Verilog
+        run: bash fpga/verify/emit_check.sh chip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: verilog
+          path: /tmp/verilog
+          if-no-files-found: error
+  # The testbenches of the FPGA blocks: a job for each long block, one for all others. The names are those of quick.sh;
+  # its long block `chip` is the job `bench`.
+  sim:
+    name: Simulation - ${{ matrix.block }}
+    needs: [tools, verilog]
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [slot_manager, trigger, stats, facade, frontend, rest]
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: verilog
+          path: /tmp/verilog
+      - name: Simulate
+        env:
+          BLOCK: ${{ matrix.block }}
+          HDS_VERILOG: /tmp/verilog
+        run: bash fpga/verify/quick.sh "$BLOCK"
+  # The testbench of the whole chip with its damages, each of which has to be found; every part has its own damages.
+  bench:
+    name: Simulation - whole chip, part ${{ matrix.part }}
+    needs: [tools, verilog]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 120   # 26 damages, about 3.4 minutes each on a fast core, and the run without a damage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: verilog
+          path: /tmp/verilog
+      - name: Simulate
+        env:
+          HDS_VERILOG: /tmp/verilog
+          DMG_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: DMG_JOBS=$(nproc) bash fpga/verify/chip/verify.sh
+  scripts:
+    name: Source - guidelines and script tests
+    needs: tools
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -22,65 +211,126 @@ jobs:
           persist-credentials: false
       - name: Coding guidelines
         run: sh toolchain/check/code_gate.sh
-      - name: Install the tools
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -q -y --no-install-recommends binutils-arm-none-eabi dosfstools gawk mtools
-          cd mcu && rustup toolchain install   # the nightly that rust-toolchain.toml names
-      - name: Build the firmware
-        run: cd mcu && cargo build --locked --release -p hds307s-fw
-      - name: Size and stack
-        run: sh toolchain/flash/stack_frames.sh
-      - name: Build the bootloader
-        run: cd mcu && cargo build --locked --profile boot -p hds307s-boot
-      - name: Tests of the crates
-        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw
-      - name: Tests of the firmware's boot and loop
-        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu -p hds307s-fw
-      - name: Tests of the screen renderer
-        run: cd mcu/host && cargo test --locked
-      # The tools that pack REOWON.UPP are not in this repository, so the run keeps the ELF file.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        with:
-          name: hds307s-fw-elf
-          path: mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
-          if-no-files-found: error
-  fpga:
+      - name: Tests of the scripts
+        run: bash toolchain/ci/script_tests.sh
+  # The FPGA image from its sources. Only this job sees the key of the chip data; nothing of that data is kept or shown.
+  # Its checks (image_gates.sh) are no job of their own: they read the routed design and the chip database, both made from that data.
+  image:
+    name: FPGA image - synthesis, place and route, bitstream
+    needs: [tools, verilog]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds || '[""]') }}   # "" = the seed of image.pin
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      ICARUS: eb2f75a2a2dc3ef110a323b0e32b08f162b05eae   # main after v13.0, the revision that the authors simulate with
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Amaranth
+      - name: Fetch the chip data
+        env:
+          CHIPDB_KEY: ${{ secrets.CHIPDB_KEY }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r fpga/requirements.txt "amaranth @ git+$(pin url)@$(pin commit)"
-          echo "AMARANTH_PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
-      - name: Build Icarus Verilog
+          key=$RUNNER_TEMP/chipdb_key hosts=$RUNNER_TEMP/known_hosts
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$CHIPDB_KEY" > "$key")
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hosts"
+          git clone --quiet --depth 1 git@github.com:Re-OWON/chipdb-eg4.git "$RUNNER_TEMP/chipdb"
+          cd "$RUNNER_TEMP/chipdb" && sha256sum --quiet --check --strict SHA256SUMS
+      - name: Make the chip database of nextpnr
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -q -y --no-install-recommends autoconf bison flex g++ gperf make
-          git init -q "$RUNNER_TEMP/icarus" && cd "$RUNNER_TEMP/icarus"
-          git fetch -q --depth 1 https://github.com/steveicarus/iverilog.git "$ICARUS" && git checkout -q FETCH_HEAD
-          sh autoconf.sh && ./configure --prefix="$RUNNER_TEMP/iverilog" CFLAGS=-O2 CXXFLAGS=-O2
-          make -j"$(nproc)" && make install
-          echo "$RUNNER_TEMP/iverilog/bin" >> "$GITHUB_PATH"
-      - name: Verilog of the chip
-        run: cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit
-      - name: Check the Verilog of the chip
-        run: bash fpga/verify/emit_check.sh chip
-      - name: Simulate the blocks
-        run: bash fpga/verify/quick.sh
-  # The one check that a rule for main asks for: green only when every job above is.
+          mkdir -p toolchain/ext && ln -s /opt/tools/ext/* toolchain/ext/   # where the scripts look for yosys and nextpnr
+          PRJEAGLE_DB=$RUNNER_TEMP/chipdb/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: verilog
+          path: /tmp/verilog
+      - name: Build the image
+        env:
+          HDS_VERILOG: /tmp/verilog
+          SEED: ${{ matrix.seed }}
+        run: |
+          [ -n "$SEED" ] || unset SEED   # then image.pin gives it
+          bash toolchain/ci/fpga_image.sh "$RUNNER_TEMP/chipdb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: fpga-image${{ matrix.seed && format('-seed{0}', matrix.seed) }}
+          path: |
+            fpga/build/pnr/runs/*/fpga.bin
+            fpga/build/pnr/runs/*/stamp.txt
+          if-no-files-found: error
+  # REOWON.UPP and its manifest.json from the sources and the image.
+  pack:
+    name: Pack REOWON.UPP
+    needs: [tools, firmware-checks, sim, bench, image]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds || '[""]') }}
+    runs-on: ubuntu-26.04
+    container: ${{ needs.tools.outputs.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: fpga-image${{ matrix.seed && format('-seed{0}', matrix.seed) }}
+          path: /tmp/bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: firmware
+          path: /tmp/checked
+      - name: Build REOWON.UPP   # the artifact of the image holds the directory of the one image run
+        run: python3 -I toolchain/package/release_pack.py /tmp/release /tmp/bundle/* /tmp/checked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: release${{ matrix.seed && format('-seed{0}', matrix.seed) }}
+          path: |
+            /tmp/release/REOWON.UPP
+            /tmp/release/manifest.json
+          if-no-files-found: error
+  # The one check that a rule for main asks for: green only when every job above is. A pull request from a fork has no image.
   all-checks:
-    needs: [mcu, fpga]
+    needs: [tools, firmware, firmware-checks, verilog, sim, bench, scripts, image, pack]
     if: always()
     runs-on: ubuntu-26.04
     steps:
-      - run: test "$RESULTS" = "success success"
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          jq -e --argjson fork "$FORK" 'to_entries | map(select(
+            .value.result != "success" and ($fork and (.key == "image" or .key == "pack") and .value.result == "skipped" | not)
+            ) | .key + ": " + .value.result) | ., length == 0' <<< "$NEEDS"
+  # Only this job may write to the repository. It runs no code of the repository.
+  publish:
+    name: Release
+    needs: all-checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    concurrency: release
+    permissions:
+      contents: write
+      actions: write   # starts pages.yml: a release made with this token starts no workflow
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: release
+      - name: Release a version that has no tag yet
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=v$(jq -er .version manifest.json)
+          test "$(jq -r .commit manifest.json)" = "$GITHUB_SHA"
+          found=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[].ref | select(. == \"refs/tags/$tag\")")
+          if [ -n "$found" ]; then echo "no new version: $tag exists"; exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --latest --generate-notes REOWON.UPP manifest.json
+          gh workflow run pages.yml --ref main

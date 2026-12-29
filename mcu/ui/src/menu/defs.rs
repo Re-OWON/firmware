@@ -215,7 +215,7 @@ pub enum Field {
     /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC gain
     /// in the front end (scope_core::fe::front_end), the zero marker stays.
     Invert(ChannelId),
-    /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved):
+    /// HOR page 2 Hold: `scope_core::hold::HOLD_OPTIONS` (`UserSettings::hold`, not saved):
     /// the display hold of the span frames (fpgamap::take_run::TakeRunner::set_hold).
     Hold,
     /// HOR page 2 On fail (`UserSettings::on_fail_stop`, not saved): Count / Stop, shown in F1

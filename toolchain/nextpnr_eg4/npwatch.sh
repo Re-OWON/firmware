@@ -21,7 +21,7 @@
 #   BUILD FAILED: stage <x> exceeded <n> s (...)
 # goes to the log (stderr) and npwatch exits 124. On every exit a stage-time summary is written to LOG.stages (never
 # into LOG on success: the flows print `tail -1 pnr.log`). NPWATCH_POLL (s, default 2). The child stays in our process
-# group, so a caller that kills the group (the retired archive/tools/si/si_build.py killpg) still takes nextpnr down.
+# group, so a caller that kills the group still takes nextpnr down.
 set -u
 POLL=${NPWATCH_POLL:-2}
 

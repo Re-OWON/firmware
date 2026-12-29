@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""TF-D13-CHIPDB: refuse a td_timing.txt whose pip classes do not match the chip database of the run.
+"""Refuse a td_timing.txt whose pip classes do not match the chip database of the run.
 
 The uarch looks pip timing classes up BY INDEX (td_timing.txt `P <idx> <name> ...`, eg4.cc td_load; the chipdb numbers them in
-the order arch_gen.py / eg4_chipdb.py created them). timing/mk_uarch_timing.py writes the file from the chipdb's sidecar
+the order in which its generator in the nextpnr fork created them). prjeagle.uarch_timing writes the file from the chipdb's sidecar
 META json (pip_class_idx), so a td_timing.txt made from another META, a stale copy, or an edited file would silently time
 every pip with the wrong class. Checks (exit 1 + `TD_PIPS FAIL (...)`):
   1. the `P` lines are exactly indices 0..n-1, in index order (the pip order of the chipdb), each once;

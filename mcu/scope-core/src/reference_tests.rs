@@ -185,6 +185,28 @@ fn frequency_varies(edges: &[(bool, i64)]) -> bool {
         && a + b > 2 * 256 + 16
 }
 
+/// The shortest high (`up`) or low part between the edges (rising, time).
+fn shortest_part(edges: &[(bool, i64)], up: bool) -> Option<i64> {
+    let parts = edges.windows(2).filter(|w| w[0].0 == up && w[1].0 != up);
+    parts.map(|w| w[1].1 - w[0].1).min()
+}
+
+/// Up to 3 rising edges, all of the record, are not told from those of noise: more than two edges
+/// do not swing from 10 % to 90 %, and a part is shorter than half the mean `widths` of its kind.
+fn few_and_noisy(
+    edges: &[(bool, i64)],
+    rises: usize,
+    widths: [new_ms::Sums; 2],
+    swings: u32,
+) -> bool {
+    let short = edges.windows(2).any(|w| {
+        let (width, all) = (i128::from(w[1].1 - w[0].1), widths[usize::from(w[0].0)]);
+        i128::from(all.sum) * 100 / (width * i128::from(all.count)).max(1) > 200
+    });
+    let all = rises == edges.iter().filter(|e| e.0).count();
+    all && rises <= 3 && short && edges.len() > swings as usize + 2
+}
+
 /// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
 /// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
@@ -271,11 +293,10 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
     let noise = hyst < 16 && 4 * u64::from(rise.count) < 3 * rises.len() as u64;
-    let shortest = |up: bool| {
-        let parts = edges.windows(2).filter(|w| w[0].0 == up && w[1].0 != up);
-        parts.map(|w| w[1].1 - w[0].1).min()
-    };
+    let shortest = |up: bool| shortest_part(&edges, up);
     let uneven = noise && even * variance_n2 > sum * sum;
+    let swings = rise.count + slopes(false).count;
+    let few_noisy = hyst < 16 && few_and_noisy(&edges, rises.len(), [low, high], swings);
     let [high_kept, low_kept] =
         if uneven { drop_missed([high, low], [true, false].map(shortest)) } else { [high, low] };
     new_ms::TimingResult {
@@ -286,9 +307,9 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
         low: low_kept,
         rise,
         fall: slopes(false),
-        no_period: uneven.then_some(new_ms::NoPeriod::Uneven {
-            high_alike: alike(high, shortest(true)),
-            low_alike: alike(low, shortest(false)),
+        no_period: (uneven || few_noisy).then_some(new_ms::NoPeriod::Uneven {
+            high_alike: uneven && alike(high, shortest(true)),
+            low_alike: uneven && alike(low, shortest(false)),
         }),
     }
 }

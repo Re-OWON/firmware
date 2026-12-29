@@ -128,8 +128,7 @@ impl App {
         } else if let Next::End(found) = next {
             self.autoset = None;
             if found != Found::Nothing {
-                let s = &setup_next;
-                self.settings.set_trigger(s.trig_source, s.slope, s.sweep, s.trig_ac, s.trig_qual);
+                self.settings.follow_autoset(&setup_next);
                 *self.user = setup_next;
                 // the menu fields of the Setup follow the settings
                 scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));

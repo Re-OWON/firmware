@@ -4,8 +4,8 @@ What each check of this folder proves, one section per file. The file header is 
 its section. Names in capitals that a script reads or prints (PNR_*, HDS_*, NET_TERMS_CHECK, ...) are
 code and are written as the script has them.
 
-The build tools named below (the scripts that connect the yosys, nextpnr and prjeagle forks, and the
-chip data they read) are not part of this tree. Which script needs which of them:
+The build tools named below are the scripts in `toolchain/` that connect the yosys, nextpnr and prjeagle
+forks. What a run needs that this tree does not contain (the chip data first of all):
 `fpga/verify/README.md`, "Flow scripts that need files this tree does not contain".
 
 ### cdc_cross_check.py
@@ -84,8 +84,8 @@ usage: gclk_from_nl.py NL_DIR OUT.json
 Pad electrical gate (light; called by chip/pnr.sh per seed):
 the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
 prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball.
-Needs two of the build tools: the script that makes the decoder prjeagle importable, and the pin table pins.csv (package
-pins of the chip with the net names of the board). A tree without them can run neither the check nor its --selftest.
+Needs the clone of the prjeagle fork (toolchain/prjeagle_env.py finds it); without it neither the check nor its --selftest
+runs. The pin table is toolchain/data/pins.csv (package pins of the chip with the net names of the board).
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE

@@ -1847,7 +1847,7 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     assert_eq!((m.user.invert(ChannelId::Ch1), m.user.invert(ChannelId::Ch2)), (1, 0));
 }
 
-/// HOR page 2 F3 = Hold Normal / Average / Envelope / Persist / Mask, runtime only: each press
+/// HOR page 2 F3 = Hold Normal / Average / Persist / Envelope / Mask, runtime only: each press
 /// steps the option (a redraw; the fw reads it at every take-run start), the slot shows it, the
 /// saved values do not change.
 #[test]
@@ -1858,7 +1858,7 @@ fn hor_page2_hold_steps_the_mode() {
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 1, "HOR page 2");
     assert_eq!(m.user.hold(), 0, "Normal at power-on");
-    let names = ["Normal", "Average", "Envelope", "Persist", "Mask"];
+    let names = ["Normal", "Average", "Persist", "Envelope", "Mask"];
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F3, 0), Event::Redraw);
         assert_eq!(m.user.hold(), want);

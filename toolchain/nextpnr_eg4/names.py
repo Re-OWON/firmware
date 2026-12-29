@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Decoder net names for images with the sleep_ctl clock gates (reference RTL ../fpga/rtl/sleep_ctl.v): toolchain/data/net_names.json
-plus the overlay below, written to OUT (printed, for `--names $(names.py OUT)`). The two EG_PHY_CSB outputs (decoded
-cells csb0 / csb1, pinned by BEL attributes in sleep_ctl.v) drive every capture load, so csb0 carries the name
-the testbenches, cosims and STA expect (clk_cap125_ps); the PLL output feeding it gets *_pll. There is no DAC clock output
-any more (PLL0 clkc_2 has no load; the generator and the DAC pads run on the capture clock).
-With NLDIR the overlay is applied for the CSB cell the decode (NLDIR/cells.json) has (csb0 = capture clock); a decode
-without one keeps the shared name (pll0.clkc_1 = clk_cap125_ps).
-  names.py OUT [NLDIR]"""
+"""The clock names of the decoded image, for prjeagle.verilog --names: {output of a PLL or clock gate: net name}.
+A clock gate (EG_PHY_CSB) between the PLL and the capture loads takes the name clk_cap125_ps that the benches and the timing
+analysis use; the PLL output that feeds it is then clk_cap125_ps_pll. A decode without the gate keeps the name on the PLL.
+  names.py OUT NLDIR      writes OUT and prints its path; NLDIR = the decode (its cells.json tells whether csb0 is there)"""
 import json
 import sys
-OVERLAY = {"pll0.clkc_1": "clk_cap125_ps_pll", "csb0.clko": "clk_cap125_ps"}
-n = json.load(open("toolchain/data/net_names.json"))
-if len(sys.argv) < 3:
-    n.update(OVERLAY)     # (no NLDIR: the caller's decode always has both CSB cells)
-else:                     # per decoded CSB site: an image without the capture-clock gate keeps the shared name
-    cells = json.load(open(sys.argv[2] + "/cells.json"))
-    if cells.get("csb0", {}).get("type") == "CSB":
-        n.update(OVERLAY)
-json.dump(n, open(sys.argv[1], "w"), indent=0, sort_keys=True)
-print(sys.argv[1])
+
+CLOCKS = {"pll0.clkc_0": "pll0_fb", "pll0.clkc_1": "clk_cap125_ps", "pll0.clkc_3": "pll0_c3", "pll3.clkc_0": "clk_10m",
+          "pll3.clkc_2": "clk_lcd_out", "pll3.clkc_3": "clk_125_pll0ref", "pll3.clkc_4": "clk_lcd_pix"}
+GATED = {"pll0.clkc_1": "clk_cap125_ps_pll", "csb0.clko": "clk_cap125_ps"}
+
+out, nl = sys.argv[1:]
+with open(nl + "/cells.json") as f:
+    gate = json.load(f).get("csb0", {}).get("type") == "CSB"
+with open(out, "w") as f:
+    json.dump({**CLOCKS, **(GATED if gate else {})}, f, indent=0, sort_keys=True)
+print(out)

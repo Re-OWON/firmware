@@ -25,8 +25,10 @@ mod words;
 pub use trend::{TREND_ROW_HIGH, TREND_ROW_LOW, trend_row, trend_scaled};
 use words::{feed_lane, lane_fails, take_band, view};
 
-/// The HOR page 2 F3 options, index = `HoldMode as u8`.
-pub const HOLD_OPTIONS: [&str; 5] = ["Normal", "Average", "Envelope", "Persist", "Mask"];
+/// The HOR page 2 F3 options, index = `HoldMode as u8`. Envelope stands before Mask: each step of
+/// the key is a mode of its own, and Mask takes its band from the Envelope it replaces
+/// (`Hold::set_mode`).
+pub const HOLD_OPTIONS: [&str; 5] = ["Normal", "Average", "Persist", "Envelope", "Mask"];
 
 /// The Mask band's widening, columns each way (left and right).
 pub const MASK_COLS: usize = 2;
@@ -49,8 +51,8 @@ pub const PERSIST_GEN_MS: u32 = 2000;
 pub enum HoldMode {
     Normal = 0,
     Average = 1,
-    Envelope = 2,
-    Persist = 3,
+    Persist = 2,
+    Envelope = 3,
     Mask = 4,
 }
 
@@ -59,8 +61,8 @@ impl HoldMode {
     pub fn of(v: u8) -> HoldMode {
         match v {
             1 => HoldMode::Average,
-            2 => HoldMode::Envelope,
-            3 => HoldMode::Persist,
+            2 => HoldMode::Persist,
+            3 => HoldMode::Envelope,
             4 => HoldMode::Mask,
             _ => HoldMode::Normal,
         }

@@ -10,7 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import prjeagle_env  # noqa: E402   TF-D18-REPOINT: the pinned prjeagle.bels (REFUSES at another commit)
+import prjeagle_env  # noqa: E402   the pinned prjeagle.bels
 sys.path.insert(0, prjeagle_env.check())
 from prjeagle import bels  # noqa: E402
 

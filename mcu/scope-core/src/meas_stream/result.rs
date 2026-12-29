@@ -91,10 +91,10 @@ impl TimingResult {
 pub enum NoPeriod {
     /// Cycles are missing between them (`PairEdges::missed`).
     Missed(MissedCycles),
-    /// They are uneven, and not because the frequency varies (`LongHighs::judge_edges`). Noise adds
-    /// to both widths: the duty holds. A signal at times too small for hyst loses cycles in one
-    /// part: the other widths are alike, and when the high or the low widths alone hold such parts,
-    /// these are dropped: no width, no duty.
+    /// They are uneven, or few and with noise, and not because the frequency varies
+    /// (`LongHighs::judge_edges`). Noise adds to both widths: the duty holds. A signal at times too
+    /// small for hyst loses cycles in one part: the other widths are alike, and when the high or
+    /// the low widths alone hold such parts, these are dropped: no width, no duty.
     Uneven { high_alike: bool, low_alike: bool },
 }
 

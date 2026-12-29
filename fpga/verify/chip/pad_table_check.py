@@ -22,7 +22,7 @@ try:
 except ImportError:
     sys.exit("pad_table_check: toolchain/prjeagle_env.py is missing, the build tools are not in this tree")
 from hds307s.pins import PAD_KEYS, UNSET, pad_table  # noqa: E402
-sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES at another commit)
+sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES a clone beside the tag)
 from prjeagle.padtable import SIDE_XY, io_settings  # noqa: E402
 
 ELEC_KEYS = ("MODE",) + PAD_KEYS

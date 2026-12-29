@@ -30,6 +30,17 @@ The last range differs from scope to scope. It starts with six text fields of 20
 The calibration follows: [front end](frontend.md#calibration-record), [generator](generator.md#calibration). No check sum of the
 serial number is known.
 
+### The original bootloader
+
+| fact | found by | sure |
+|---|---|---|
+| it never writes its own pages | original bootloader | yes, for one version |
+| it brings up no USB device: when the application fails before its USB runs, only SWD reaches the MCU | original bootloader | yes, for one version |
+
+Our [RAM loader](../developer/17-dualboot-mcu.md#ram-loader) replaces only the version we know: the length and check value of its
+code are in `installer/ramloader/src/formats.rs`, the start address of its application is in `installer/ramloader/src/app_start.rs`.
+Our bootloader leaves the status page and the last range where they are.
+
 ## FPGA configuration flash, 2 MB
 
 The FPGA loads itself from it at power-on. MCU and FPGA share its four lines (PB12 to PB15 of the MCU).

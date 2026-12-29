@@ -20,10 +20,15 @@ run mboot_log_check bash $V/chip/mboot_log_check_test.sh
 run model_compare python3 -I $V/v3stim/model_compare.py --selftest
 for s in net_terms_check noreg_loads nwe_hold ioclk_kinds; do run $s python3 $V/chip/$s.py --selftest; done
 # these two compare the pads with the pin list of the build tools
-if [ -f toolchain/prjeagle_env.py ]; then
+# a clone that is named (PRJEAGLE or TOOL_FORKS, environment or toolchain/local.env) but broken fails
+prjeagle_named() {
+  [ -f toolchain/prjeagle_env.py ] && python3 -I -c 'import sys; sys.path.insert(0, "toolchain"); import local_env
+sys.exit(not (local_env.get("PRJEAGLE") or local_env.get("TOOL_FORKS")))'
+}
+if prjeagle_named; then
   run pad_table python3 $V/chip/pad_table_test.py
   run pad_table_check python3 $V/chip/pad_table_check.py --selftest
-else echo "NOT RUN pad_table, pad_table_check: the build tools are not in this tree"; fi
+else echo "NOT RUN pad_table, pad_table_check: no prjeagle here (set PRJEAGLE)"; fi
 r=FAIL; [ $ok != $n ] || r=PASS
 echo "VERDICT selftests $r $ok/$n"
 [ $r = PASS ]

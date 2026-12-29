@@ -3,9 +3,9 @@
 #   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ .out / .args)
 # flow_build.sh under timeout 3000, then the decoded STA with the clock names of the clock table
 # (sta.txt / sta.tsv); pll_post.py (pnr.sh) reruns it with the decoded PLL output names and rebuilds
-# sta_r.tsv / newfail.txt. env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE,
+# sta.tsv / newfail.txt. env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE,
 # PNR_TD_KEYS=1
-# (writes keys.tsv for toolchain/nextpnr_eg4/td_keys_cmp.py; the fork must support -o td_keys)
+# (writes keys.tsv, the timing key of each cell; the fork must support -o td_keys)
 P=fpga/build/pnr; NAME=$1; SEED=$2; shift 2
 export TIMEBIN=$(type -P time || echo toolchain/nextpnr_eg4/notime.sh)
 export NPNR_ARGS="--sdc $P/clocks.sdc --seed $SEED -o pad_clk=fpga/verify/chip/pad_clk.txt -o td_timing=$TDF --tmg-ripup ${PNR_TD_KEYS:+-o td_keys=$P/runs/$NAME/keys.tsv }$*"
@@ -16,7 +16,7 @@ echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E
 grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 [ -f $P/hdssim/hds_$NAME.v ] || exit 1
 . toolchain/timing_tables.sh || exit 1
-# sets PRJEAGLE, PYTHONPATH, PRJEAGLE_DB; refuses a clone that is not at the commit of
+# sets PRJEAGLE, PYTHONPATH, PRJEAGLE_DB; refuses a clone that is not at the tag in
 # prjeagle_pin.txt
 . toolchain/prjeagle_env.sh || exit 1
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \

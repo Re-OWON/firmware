@@ -7,29 +7,17 @@ on:
     branches:
       - main
   pull_request:
-  release:
-    types: [released]   # neither a draft nor a pre-release
-  workflow_dispatch:
+  workflow_dispatch:   # check.yml starts it after a release
 permissions:
   contents: read
 concurrency: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
 jobs:
-  # The run of a release belongs to its tag, and GitHub lets only the main branch publish: start a run there.
-  release:
-    if: github.event_name == 'release'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - run: gh workflow run pages.yml --ref main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
   build:
-    if: github.event_name != 'release'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the documentation into docs/site/
         run: |
           python3 -m venv "$RUNNER_TEMP/docs"
@@ -42,9 +30,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          release=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
+          release=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
           if [ -z "$release" ]; then echo "No release yet: the site goes out without its files."; exit 0; fi
-          gh release download --dir docs/site --pattern REOWON.UPP --pattern manifest.json
+          gh release download "$release" --dir docs/site --pattern REOWON.UPP --pattern manifest.json
           cd docs/site
           test "$(stat -c %s REOWON.UPP)" = "$(jq .file.length manifest.json)"
           echo "$(jq -r .file.sha256 manifest.json)  REOWON.UPP" | sha256sum --check --strict
@@ -55,7 +43,7 @@ jobs:
   publish:
     if: github.event_name != 'pull_request'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: github-pages
     permissions:
       pages: write

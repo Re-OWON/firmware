@@ -4,6 +4,7 @@
 use crate::Bus;
 use crate::image::Loaded;
 use crate::regs;
+use scope_core::acq::AcqRegs;
 use scope_core::channel::ChannelId;
 use scope_core::measure::{CLOCK_HZ, Extremes, StatsRaw};
 
@@ -22,8 +23,15 @@ pub fn snap_stats<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_STATS_SNAP);
 }
 
-/// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats, without the
-/// extremes (`read_extremes`).
+/// The channel whose rows hold the signal of `ch` in the acquisition `acq`; None = `ch` is off.
+/// With both ADC lanes on one channel the FPGA counts them in the CH1 rows, for CH2 too.
+pub fn rows_of(acq: &AcqRegs, ch: ChannelId) -> Option<ChannelId> {
+    let on = acq.ch_enable & 1 << ch.index() != 0;
+    on.then_some(if acq.interleave { ChannelId::Ch1 } else { ch })
+}
+
+/// Reciprocal-counter pair (events, ticks) in the rows of channel `ch` (`rows_of`) from the last
+/// snap_stats, without the extremes (`read_extremes`).
 pub fn read_stats<B: Bus>(bus: &mut B, ch: ChannelId) -> StatsRaw {
     StatsRaw {
         events: bus.read_wide(regs::EVENTS_CH[ch.index()]) as u32,
@@ -32,8 +40,8 @@ pub fn read_stats<B: Bus>(bus: &mut B, ch: ChannelId) -> StatsRaw {
     }
 }
 
-/// Extremes of the last finished level block of channel `ch` from the last snap_stats; None and no
-/// read on an `image` without the rows.
+/// Extremes of the last finished level block in the row of channel `ch` (`rows_of`) from the last
+/// snap_stats; None and no read on an `image` without the rows.
 pub fn read_extremes<B: Bus>(bus: &mut B, image: &Loaded, ch: ChannelId) -> Option<Extremes> {
     image.has_extremes().then(|| {
         // [15:8] maximum, [7:0] minimum

@@ -2,7 +2,7 @@
 
 Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
 application and the FPGA design. It contains no original firmware and no vendor files; which facts come from studying the original device is listed in
-[docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
+[docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The FPGA image also needs chip data of the EG4X20, which comes from the vendor's tool and is not published. All paths in the documents are
 relative to this directory.
 
 | directory | contents | result |
@@ -26,10 +26,10 @@ Five steps for the FPGA, in the order of the flow; the commands and the table of
 
 | step | what | from this tree today |
 |---|---|---|
-| 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | the Amaranth fork can be installed with the address of `toolchain/amaranth_pin.txt`; the yosys, nextpnr and prjeagle forks are not published |
+| 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | yes: `bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds all four forks at their pins; it needs nix |
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit` | yes |
 | 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
-| 4 | place and route: `fpga/verify/chip/pnr.sh` | no: needs the yosys, nextpnr and prjeagle forks (not published), the chip data of step 5 and the scripts that connect them |
+| 4 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` | yes, with the chip data of step 5 |
 | 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
 
 The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
@@ -45,16 +45,33 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 - FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
   the testbenches.
 
-## Pull requests
+## Pull requests and releases
 
-A pull request builds and tests the MCU firmware and the bootloader, makes the FPGA's Verilog and simulates its blocks
-(`.github/workflows/check.yml`; the FPGA image is not built). On a PC: the `run:` lines of that file, one after the other,
-from this directory; the simulations alone are `bash fpga/verify/quick.sh`.
+A release is the merge of a pull request that raises `version` in `mcu/Cargo.toml` (with `mcu/Cargo.lock`).
+`.github/workflows/check.yml` runs the same jobs on the pull request and on the merge, in the order in which the release is made:
+
+    tools -> scripts                                source checks
+          -> firmware -> firmware-checks ---------+
+          -> verilog -> sim, bench ---------------+-> pack -> all-checks -> publish (main)
+                     -> image --------------------+
+
+- `tools` names the container that holds every tool of the other jobs (`toolchain/ci/Containerfile`). It is built only if a
+  pin or a build script of the tools changed; it holds no chip data.
+  Its tag names these pins, not every byte: the Rust nightly, the packages of Ubuntu (apt) and the Python packages that the pinned
+  ones bring along (pip) are those of the day it was built, and they stay until a pin changes. A container built on a PC can differ there.
+- `firmware` builds the firmware and the bootloader; `firmware-checks` has its size, its stack and the tests.
+- `verilog` makes the Verilog from Amaranth, once. `sim` (the blocks), `bench` (the whole chip) and `image` (synthesis, place and
+  route, bitstream, timing checks) take it. Only the damaged designs of the simulations are made there.
+- `pack` builds `REOWON.UPP` and fails if its firmware or bootloader is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet.
+
+A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after
+the merge. It cannot store a new container either: if it changes a pin of the tools, `tools` fails and says so, and a maintainer
+pushes the change to a branch of this repository. GitHub does not try the file on an instrument and does not compare it with the original firmware.
+On a PC: the `run:` lines of that file, one after the other, from this directory; the simulations alone are `bash fpga/verify/quick.sh`.
 
 ## What is missing
 
-- The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
-  vendor tool, and the tools that pack a release. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
+- The chip data of the EG4X20 and the script that makes it from your copy of the vendor tool. Without the data no FPGA image can be built.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
   the master record of the calibration, the recordings of the arbitrary-waveform generator, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
   `reported.bin` is read by no test.

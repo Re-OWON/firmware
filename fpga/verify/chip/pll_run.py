@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 sys.path.insert(0, "toolchain")
 import prjeagle_env  # noqa: E402
-sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (refuses at another commit)
+sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (refuses a clone beside the tag)
 from prjeagle import netlist as NL  # noqa: E402
 from prjeagle.chipfacts import SITE_K  # noqa: E402
 

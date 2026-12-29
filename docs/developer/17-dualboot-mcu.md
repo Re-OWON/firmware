@@ -2,7 +2,8 @@
 
 How the GD32F303's internal flash is laid out with our own bootloader (`mcu/boot`), what the bootloader does,
 how the RAM loader writes a unit, and how a unit gets back when the app does not start. The app base is set in one place, the FLASH line of
-`mcu/fw/memory.x`. Which facts come from studying the original device: [PROVENANCE.md](../reverse-engineering/PROVENANCE.md).
+`mcu/fw/memory.x`. The bootloader of the original device: [Flash layouts](../reverse-engineering/flash.md#the-original-bootloader).
+Which facts come from studying it: [PROVENANCE.md](../reverse-engineering/PROVENANCE.md).
 
 ## Flash layout (own bootloader)
 
@@ -96,15 +97,6 @@ without a key, and in an erased slot A there is no frame to spoil.
 
 The same pulse from a patched original bootloader made the FPGA of a scope load slot B (docs/developer/fpga-failsafe "Evidence"); with our
 bootloader it is still to be tried ([list](#not-run-on-a-scope-yet)).
-
-## The original bootloader
-
-What the RAM loader relies on. The check value of the one known version is in `installer/ramloader/src/formats.rs`, the start address
-of its application in `installer/ramloader/src/app_start.rs`.
-
-- Its application starts above ours; the layout: [Flash layouts](../reverse-engineering/flash.md).
-- It never writes its own pages, and it brings up no USB device: a unit with it whose application fails before USB needs SWD.
-- The status page and the calibration master lie at the same addresses for both bootloaders.
 
 ## Install and way back
 
@@ -282,7 +274,7 @@ While page 0 does not start a bootloader, the loader refuses a WRITE over a vali
 
 ## Status page
 
-Words 0 to 3 of the page (CRC, update flag, gate field) belong to the original firmware. Nothing of ours writes the page: the
+The page belongs to the [original firmware](../reverse-engineering/flash.md#mcu-flash-512-kb). Nothing of ours writes it: the
 loader lists it read only, and neither the app nor the bootloader writes the internal flash. A unit that once ran an
 earlier version of our firmware may hold a log of arm and disarm words behind word 3; nobody reads it now.
 

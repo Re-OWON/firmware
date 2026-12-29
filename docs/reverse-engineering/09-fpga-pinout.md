@@ -6,9 +6,8 @@ the board. The board facts were found by studying the original device. The desig
 electrical settings are in `pins.py` (`pad_table()`, docs/43). This document is the board fact sheet behind those
 files: a pin is found here by the net name used in the design (`adc_d3`, `exmc_a19`, `out20`, ...). Statements
 marked HYPOTHESIS are not measured on the board.
-The balls and pads (T7, PT20B, ...) are written only in this document: the pin table of the chip build (`pins.txt`)
-is not published, so the ball column cannot be rebuilt from this tree; `fpga/hds307s/pins.py` carries the net names
-and directions.
+The balls and pads (T7, PT20B, ...) of every net are also in `toolchain/data/pins.csv`, the pin table the chip build
+reads; `fpga/hds307s/pins.py` carries the net names and directions.
 
 ## Summary
 
