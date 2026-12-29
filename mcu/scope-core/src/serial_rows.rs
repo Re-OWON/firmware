@@ -254,7 +254,8 @@ pub const fn source_ch2(o: DecodeOptions) -> bool {
     if o.protocol.two_lanes() { !o.lanes_swapped } else { o.input_ch2 }
 }
 
-// cold: runs per key press, SCPI message or settings load, never per pass
+// size: runs per start, key press, SCPI message or settings load, and with a serial trigger once
+// per measure period (`Acquire::follow_trig_mean`), not in every pass
 #[cfg_attr(target_os = "none", optimize(size))]
 fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
     let one_lane_ch2 = source_ch2(o);
