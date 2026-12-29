@@ -440,6 +440,7 @@ impl UserSettings {
 
     /// The choices of a loaded or recalled state that its menu values do not hold: Invert is in the
     /// stored Setup `s`, Segments are in no record (Off).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per settings load or recall
     pub fn load_setup_choices(&mut self, s: &Setup) {
         self.follow_setup(s);
         self.set_seg_choice(0);
@@ -686,6 +687,7 @@ impl UserSettings {
 
     /// The decode options of loaded or recalled `values`, before `set_values` (Mode Serial is
     /// checked against them); a record written without them keeps the ones in force.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per settings load or recall
     pub fn load_decode(&mut self, values: &[u8; SETTINGS]) {
         if let Some(d) = decode_of(values) {
             self.set_decode(d.get());

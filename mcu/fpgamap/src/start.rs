@@ -232,6 +232,8 @@ pub fn select_segment<B: Bus>(
 /// keeps the split it was recorded with: user h_pos clamps to that record's own range
 /// (`Window::pan_range_ps`; a held roll pans its end view, `display_window`). Nothing is written:
 /// the record shape stays until `resume_setup`, and the next take writes the window of the result.
+// Use: a restart after a settings change (key, menu, remote message).
+#[cfg_attr(target_os = "none", optimize(size))]
 pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
     let acq = shown.record_acq(rec.split);
     // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
