@@ -231,3 +231,35 @@ fn one_slow_signal_on_both_channels_is_shown_tall_from_a_large_range() {
         }
     }
 }
+
+/// Two slow signals that differ, 1.2 to 3.2 V and 0.2 to 2.2 V, from unlike ranges: each is fitted
+/// from its own levels. Else one is shown at the 10 V/div it started from, 0.2 divisions tall, or
+/// in part beyond the edge.
+#[test]
+fn two_slow_signals_from_unlike_ranges_are_shown_whole_and_tall() {
+    for step in 0..40 {
+        let phase = f64::from(step) / 40.0;
+        let inputs =
+            [(2.2e6, 4, 1.0), (1.2e6, 2, -1.0)].map(|(dc_uv, noise_codes, offset_codes)| Input {
+                dc_uv,
+                phase,
+                noise_codes,
+                offset_codes,
+                ..Input::sine(0.11, 2e6)
+            });
+        for from_uv in [[500_000, 10_000_000], [10_000_000, 1_000_000]] {
+            let mut user = user_at(1_000_000, Tb::Us500, [true; 2]);
+            for c in 0..2 {
+                user.ch[c].range = range_of(from_uv[c]);
+            }
+            let (n, ..) = auto_with(&user, inputs);
+            for c in 0..2 {
+                let code_uv = f64::from(vdiv_uv(n.ch[c].range)) / f64::from(PX_PER_DIV);
+                let ends =
+                    [-1e6, 1e6].map(|uv| (inputs[c].dc_uv + uv) / code_uv + f64::from(n.ch[c].pos));
+                let shown = ends.iter().all(|px| px.abs() <= 100.0) && ends[1] - ends[0] >= 25.0;
+                assert!(shown, "from {from_uv:?} phase {phase} ch{c}: {ends:?} {:?}", n.ch);
+            }
+        }
+    }
+}

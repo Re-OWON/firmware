@@ -145,9 +145,10 @@ impl Autoset {
         a.zip(b).filter(|(a, b)| !self.differ && a.meet(b)).map(|(a, b)| a.with(b))
     }
 
-    /// Adds the levels of the records `m` at Setup `s`; true = they are those of one slow signal on
-    /// both channels, which are then fitted alike.
-    pub(super) fn one_slow(&mut self, s: &Setup, m: &[Option<ChMeas>; 2]) -> bool {
+    /// Adds the levels of the records `m` at Setup `s`; true = both channels show those of a slow
+    /// signal or a rail and are fitted from them: alike if it is one signal on both, else each from
+    /// its own.
+    pub(super) fn both_slow(&mut self, s: &Setup, m: &[Option<ChMeas>; 2]) -> bool {
         let ([Some(a), Some(b)], [true, true]) = (*m, s.ch.map(|c| c.on)) else { return false };
         let limit = self.clip_limit();
         let [uv1, uv2] = s.ch.map(|c| code_uv(c.range));
@@ -162,7 +163,7 @@ impl Autoset {
         }
         self.levels_move(s, ChannelId::Ch1, &a);
         self.levels_move(s, ChannelId::Ch2, &b);
-        self.one_slow_levels().is_some()
+        ChannelId::each(|ch| self.still(ch).is_some_and(|l| l.slow())) == [true; 2]
     }
 
     /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. One signal on

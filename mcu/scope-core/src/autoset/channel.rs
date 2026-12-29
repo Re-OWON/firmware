@@ -25,19 +25,19 @@ impl Autoset {
 
     /// `fit_slow` beside a channel with a period. The pass at `TB_SLOW` comes last and measures a
     /// slow signal again, but where the counter counts the noise it can be a fast one of which the
-    /// record `cm` shows no period: that is looked at first, taller at a smaller range. `one_slow`:
-    /// beside the same slow signal; one that clips is then measured again at once.
+    /// record `cm` shows no period: that is looked at first, taller at a smaller range. `both_slow`:
+    /// beside another slow one; one that clips is then measured again at once.
     pub(super) fn fit_slow_beside(
         &mut self,
         s: &Setup,
         ch: ChannelId,
         cm: &ChMeas,
-        one_slow: bool,
+        both_slow: bool,
     ) -> (Channel, Refit) {
         self.look[ch.index()].from = None;
         self.fitted[ch.index()] = false;
         let (n, refit) = self.fit_slow(s, ch, cm);
-        if one_slow {
+        if both_slow {
             return (n, refit);
         }
         let look = n.range < s.ch[ch.index()].range && cm.noise_counts(s, ch);
@@ -52,7 +52,10 @@ impl Autoset {
             return (n, Refit::Settled);
         };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        n.range = fit_range(l.ends_uv().1.abs_diff(l.ends_uv().0), l.mid_uv().unsigned_abs());
+        // also as tall as the record, of which only the mean counts as a level when it is low
+        let vpp_uv = u64::from(cm.level.p2p) * code_uv(range).unsigned_abs();
+        let vpp_uv = vpp_uv.max(l.ends_uv().1.abs_diff(l.ends_uv().0));
+        n.range = fit_range(vpp_uv, l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;
         if cm.level.clipped_at(self.clip_limit()) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
@@ -98,6 +101,7 @@ impl Autoset {
             // The closest look: a signal that fits the flat record is next.
             if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from, range) {
                 n.range = from.saturating_sub(FLAT_FIT_RANGES).max(range + 1);
+                n.pos = self.levels[c].filter(Levels::slow).map_or(0, |l| l.centre_pos(n.range));
                 return (n, Refit::Look);
             }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
