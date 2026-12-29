@@ -31,6 +31,7 @@ frame buffer; a band whose content changed is dirty and only dirty bands are upl
 
 **BL-PATCH** - the patched original bootloader the unit had before the own bootloader (`mcu/boot`): power hold (PA1) first,
 no watchdog while a debugger is attached. Its reset stub is reused by the own bootloader (docs/17).
+Its build tool is deleted (cfc700181b); dumps from before 12-23 hold it, and `boot_own_install.py --restore` takes them.
 
 **block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
 one verification directory `fpga/verify/<blk>/` (docs/30-amaranth-fpga §2).
