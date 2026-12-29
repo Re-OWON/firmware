@@ -121,8 +121,8 @@ impl Recorded<'_> {
     }
 
     /// The codes of a sine of `mvpp` on channel `c` at Setup `s`: a record where there is one, else
-    /// computed. That has the noise of the open input's records at 10 mV/div, else `noise_sigma` and
-    /// an offset up to 0.9 codes.
+    /// computed. That has the noise of the open input's records at 10 mV/div, else
+    /// `noise_sigma` and an offset up to 0.9 codes.
     fn codes(&mut self, s: &Setup, c: usize, mvpp: u32) -> Vec<i8> {
         let (tb_ns, channel) = (s.tb.ns(), s.ch[c]);
         let recorded = [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000].contains(&tb_ns)
