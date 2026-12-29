@@ -1675,6 +1675,54 @@ mod tests {
         assert_eq!(h.s.ui.dmm_ui.link(), dmm::Link::Off);
         h.passes(LEAVE_PASSES);
         assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
+        assert!(!h.s.hw.dmm.power(), "chip off");
+    }
+
+    /// A leave in the middle of the entry plan (inside its power wait) still ends with the chip
+    /// off, and an entry right after the power went off waits for the off time.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_a_leave_inside_the_dmm_entry_switches_the_chip_off() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("KEY MODE");
+        assert!(h.s.hw.dmm.power() && h.s.hw.dmm.busy(), "entry plan in its power wait");
+        h.line("KEY MODE"); // DMM -> GEN
+        h.line("KEY MODE"); // GEN -> SCOPE
+        let mut passes = 0;
+        while h.s.hw.dmm.power() {
+            h.passes(1);
+            passes += 1;
+            assert!(passes * PASS_MS <= u32::from(dmm::LEAVE_HOLD_MS) + 100, "chip still on");
+        }
+        let off_at = h.ms;
+        h.line("KEY MODE");
+        while !h.s.hw.dmm.power() {
+            h.passes(1);
+            assert!(h.ms - off_at <= u32::from(dmm::POWER_OFF_MS) + 100, "chip still off");
+        }
+        assert!(h.ms - off_at >= u32::from(dmm::POWER_OFF_MS) - PASS_MS, "real off time");
+    }
+
+    /// Three rounds through the modes without a wait, then an entry: the chip keeps its power
+    /// throughout, no leave switches it off later, and the meter measures.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_fast_dmm_rounds_end_powered_and_measuring() {
+        let mut h = Harness::boot(drive_with(&[]));
+        for _ in 0..3 {
+            for _ in 0..3 {
+                h.line("KEY MODE"); // SCOPE -> DMM -> GEN -> SCOPE
+                assert!(h.s.hw.dmm.power(), "no power gap");
+            }
+        }
+        h.line("KEY MODE");
+        for _ in 0..2 * u32::from(dmm::LEAVE_HOLD_MS) / PASS_MS {
+            h.passes(1);
+            assert!(h.s.hw.dmm.power(), "a leave of the rounds before switched the chip off");
+        }
+        assert!(h.s.hw.dmm.is_open() && !h.s.hw.dmm.busy(), "entry plan done");
+        h.s.ui.dmm_ui.frame_in(&[0x31, 0x3e, 0x9f, 0x0c, 0x01, 0x20, 0x00, 0xaa, 0x55]);
+        assert!(matches!(h.s.ui.dmm_ui.meter(), dmm::Meter::Measuring(_)));
     }
 
     /// The `%DMM` record the harness's `DMM?` reply writes: link Starting after the Mode key, four

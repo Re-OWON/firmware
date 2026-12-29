@@ -450,7 +450,7 @@ fn plan_same_input_no_pattern() {
 }
 
 #[test]
-fn mode_plan_is_mode_key() {
+fn mode_plan_powers_on_and_leave_plan_powers_off() {
     // the mode entry = power on, 500 ms, 0xEE, pattern 0; no power-off, no 0xCC (start).
     assert_eq!(
         mode_plan().steps(),
@@ -464,6 +464,16 @@ fn mode_plan_is_mode_key() {
     );
     assert!(!mode_plan().steps().contains(&Step::Power(false)));
     assert!(!mode_plan().steps().contains(&Step::Tx(TX_START)));
+    // the leave: V input, the hold, power off, then the off time an entry waits for
+    assert_eq!(
+        leave_plan().steps(),
+        &[
+            Step::Pattern(Pattern::V),
+            Step::WaitMs(LEAVE_HOLD_MS),
+            Step::Power(false),
+            Step::WaitMs(POWER_OFF_MS),
+        ]
+    );
 }
 
 #[test]

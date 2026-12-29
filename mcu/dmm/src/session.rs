@@ -454,12 +454,12 @@ impl Session {
         if moved { Some(plan) } else { self.goal_step(r) }
     }
 
-    /// Leaving DMM mode: the same mode key plan; the chip stays powered. Drops a queued plan; the
-    /// fw reports whether the link took the plan (`leave_running`).
+    /// Leaving DMM mode: the plan that ends with the chip off. Drops a queued plan; the fw reports
+    /// whether the link took the plan (`leave_running`).
     pub fn leave(&mut self) -> Plan {
         self.link = Link::Off;
         (self.plan, self.asked) = (None, None);
-        crate::mode_plan()
+        crate::leave_plan()
     }
 
     /// The link took (true) or refused (false) the `leave` plan: while it runs, no queued plan
@@ -468,8 +468,8 @@ impl Session {
         self.leaving = running;
     }
 
-    /// The leave plan is done (the link is idle): true once = the fw closes the link (receive ring
-    /// off).
+    /// The leave plan is done (the link is idle, the chip off): true once = the fw closes the link
+    /// (receive ring off, TX low).
     pub fn close_due(&mut self, link_busy: bool) -> bool {
         let due = self.leaving && !link_busy;
         if due {
