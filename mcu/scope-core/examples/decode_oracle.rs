@@ -1,7 +1,7 @@
 //! Host run of any bus decoder on a sample record, for a comparison with another decoder.
 //! `cargo build --target x86_64-unknown-linux-gnu -p scope-core --example decode_oracle`, then
-//! `decode_oracle PROTOCOL SAMPLE_RATE BIT_RATE PARITY < codes.bin`. stdin = one signed ADC code per
-//! byte (i2c and spi: lane A and lane B in turn); BIT_RATE is 0 for a protocol without one.
+//! `decode_oracle PROTOCOL SAMPLE_RATE BIT_RATE PARITY < codes.bin`. stdin = one signed ADC code
+//! per byte (i2c and spi: lane A and lane B in turn); BIT_RATE is 0 for a protocol without one.
 //! stdout = one line per entry `start end kind value fault` (value in hex, the names of
 //! `decode::list`). The entries come in pages, as the event list reads them.
 use scope_core::decode::can::Can;
@@ -65,9 +65,8 @@ fn options(s: &Setup, rates: &[u32]) -> DecodeOptions {
 /// One decode of the whole record into `list`.
 fn decode(s: &Setup, lanes: &[Vec<u16>], th: &[Threshold], list: &mut EntryList) {
     let parts = || lanes[0].chunks(256);
-    let pairs = || -> Vec<[u16; 2]> {
-        lanes[0].iter().zip(&lanes[1]).map(|(&a, &b)| [a, b]).collect()
-    };
+    let pairs =
+        || -> Vec<[u16; 2]> { lanes[0].iter().zip(&lanes[1]).map(|(&a, &b)| [a, b]).collect() };
     let bad = "SAMPLE_RATE does not fit the decoder";
     match s.protocol {
         Protocol::Uart => {
