@@ -10,8 +10,7 @@ set -e
 . fpga/verify/cosim/libkey.sh || exit 1
 # COSIM_ENV: exported for everything below, e.g. NIX_HARDENING_ENABLE= for the nix compiler wrapper
 [ -z "${COSIM_ENV:-}" ] || export $COSIM_ENV
-# COSIM_OUT: another directory for model and library (toolchain/verilator/bench.sh builds into a
-# fresh one of its own); without it the shared one
+# COSIM_OUT: another directory for model and library (a fresh one of its own); without it the shared one
 E=${COSIM_OUT:-toolchain/ext/cosim}
 O=fpga/build/top; mkdir -p $O $E
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit top $PWD/../$O)
