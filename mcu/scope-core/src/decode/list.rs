@@ -28,9 +28,10 @@ pub enum Kind {
     /// CAN identifier (11 or 29 bits: value < 2^29) or LIN identifier (6 bits, without the parity
     /// bits).
     Id = 4,
-    /// CAN control field (DLC).
+    /// CAN control field (value < 0x20: DLC, bit 4 = remote frame), 1-Wire ROM command (value = its
+    /// byte, one of `decode::onewire::rom_command`, all above 0x20).
     Control = 5,
-    /// CAN CRC / LIN checksum. value = the received check word.
+    /// CAN CRC / LIN checksum / CRC byte of a 1-Wire ROM code. value = the received check word.
     Check = 6,
     /// LIN or DMX512 break (value 0).
     Break = 7,
@@ -135,7 +136,8 @@ pub enum Fault {
     Checksum,
     /// CAN: six equal bits in the stuffed part of the frame.
     Stuff,
-    /// CAN: the received CRC differs from the computed one (on the `Kind::Check` entry).
+    /// CAN, Modbus, 1-Wire ROM code: the received CRC differs from the computed one (on the
+    /// `Kind::Check` entry).
     Crc,
     /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant); DMX512: the break
     /// or the MAB is shorter than the standard.

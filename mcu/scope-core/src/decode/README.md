@@ -249,7 +249,16 @@ fault `NoAck`; spans the reset pulse through the presence pulse), `Data` (a byte
 pulse the record start cuts is no slot (with 400 us of it in the record it is a reset); it may
 be a reset, so the presence pulse after it is none either; nor is a first pulse near the record
 start with the recovery time of a presence pulse after it (a master that pauses 150 us after a
-first 0 loses that bit). ROM and function commands are not decoded: the bytes are shown as sent.
+first 0 loses that bit).
+
+The first byte after a reset is a `Control` entry when it is a ROM command (`rom_command`: 33h READ,
+55h MATCH, CCh SKIP, F0h SEARCH, ECh ALARM), else `Data`. After READ and MATCH come the eight bytes
+of a ROM code: seven `Data`, the last one `Check` (fault `Crc` when the CRC-8 over the eight is not
+0). A reset ends the ROM code; after an odd pulse the bytes are `Data` up to the next reset. After
+SEARCH and ALARM the bus carries 64 groups of three slots (a bit, its complement, the direction the
+master takes), not bytes: they are listed as the 24 `Data` entries of eight slots they fill, so the
+function command after them starts on an entry of its own. Function commands are not decoded: their
+bytes and all after them are `Data`.
 A record that ends inside a byte does not list it. The sample rate must be at least `MIN_RATE`
 (else `CfgError`: no list).
 

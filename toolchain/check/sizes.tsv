@@ -33,7 +33,7 @@ wide	fpga/verify/lib.sh	-	1
 wide	fpga/verify/model/verify.sh	-	1
 wide	fpga/verify/trigger/ref_model.py	-	2
 wide	toolchain/check/mcu_arch.sh	-	6
-wide	toolchain/flash/flashmap_test.py	-	6
+wide	toolchain/flash/flashmap_test.py	-	5
 wide	toolchain/flash/hot_calls.py	-	7
 wide	toolchain/flash/stack_frames.sh	-	7
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part

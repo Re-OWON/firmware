@@ -76,16 +76,21 @@ nonblocking copies `x_*`, so a simultaneous edge sees the old values.
 ## Stimulus
 
 The core clock has 125 MHz, the lcd clock 6.49 MHz (`docs/31-interfaces.md`). On every falling core
-edge the ADC inputs take one of two sources, selected by `adc_loop` (`cs_adc_src`, replay op
-`A loop`):
+edge the ADC inputs take one of three sources, selected by `cs_adc_src` (sources 0 and 1 also by the
+replay op `A loop`):
 
 - 0, the power-up value: a ramp. The counter `rca` runs while `ramp_on` is 1; channel a = its bits
   from `rampsh` on, channel b = the same plus `bofs`, or inverted when `binv` is 1.
 - 1: the generator loopback. Both channels get the top 8 bits of the DAC code as a two's complement
   value. This is a stimulus path, not a model of the board: the comment beside `lv` in `cosim_top.v`
   names what it assumes.
+- 2, only in the `CS_ONEEVAL` forms: a sine, a square or a DC level in volts per input, times a gain,
+  plus an offset and noise in ADC codes (`cs_adc_input`, `cs_adc_input_noise`). Its frequency need
+  not divide the core clock. The Rust crate `mcu/fpga-cosim` sets gain, offset and noise from the
+  relay, gain and offset DAC rows that the firmware writes; both follow a write at once. The noise
+  has a white part, new at every core clock, and a part that stays for 64 of them.
 
-`cs_adc_noise` adds noise to either source, with its standard deviation in ADC codes, a new value
+`cs_adc_noise` adds noise to source 0 or 1, with its standard deviation in ADC codes, a new value
 every `hold` core clocks and its own values for each channel. With `hold` 1 the noise is white, and
 the activity gating saves nothing in the capture path. It is off at power-up and exists only in the `CS_ONEEVAL` forms. The
 firmware needs it at its start: the scan of the capture phase waits until an input at GND flips

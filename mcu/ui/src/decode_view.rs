@@ -122,8 +122,13 @@ fn draw_row(
         }
         let mut t = Text24::new();
         decode::text::entry_text(&mut t, e, fmt).ignore_cut();
+        let room = x1 - v0 + 1 - 6;
+        if text_width(t.as_str()) > room {
+            t = Text24::new();
+            decode::text::entry_short(&mut t, e, fmt).ignore_cut();
+        }
         let w = text_width(t.as_str());
-        if x1 - v0 + 1 >= w + 6 {
+        if w <= room {
             text(
                 f,
                 t.as_str(),

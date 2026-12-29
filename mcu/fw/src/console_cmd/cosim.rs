@@ -5,10 +5,12 @@
 use super::capture_list::{SIGNAL_HZ, SIGNAL_LINE, STEPS_MS, TIME_BASE_LINE};
 use super::host_harness::{Harness, drive_with};
 use crate::clock;
-use fpga_cosim::{AdcSource, Model};
+use fpga_cosim::{AdcSource, InputBoard, InputNoise, InputRange, Model, Shape, Signal};
 use fpgamap::{Bus, regs};
 use scope_core::channel::ChannelId;
+use scope_core::fe;
 use scope_core::spans::{SPAN_COLS, Span};
+use scope_core::timebase::Tb;
 use std::vec::Vec;
 
 impl Harness {
@@ -235,6 +237,123 @@ fn cosim_a_fast_edge_is_drawn_at_the_trigger_mark() {
             high - low <= 1.25 && off.abs() <= 0.5,
             "{FAULT_SHOWN} the edge is {off:.2} columns from the trigger mark, spread {:.2}",
             high - low
+        );
+    });
+}
+
+/// Noise of an open input at 125 MSa/s in screen codes, as (sigma of the samples, sigma of the
+/// means of 16 samples) of CH1 and CH2.
+type NoiseRow = [(f64, f64); 2];
+/// Per range from 10 mV/div on, with the bandwidth limit off, on. 200 mV/div is not measured and
+/// has the noise of 100 mV/div, the ranges above 500 mV/div have that of 500 mV/div.
+const NOISE: [[NoiseRow; 2]; 6] = [
+    [[(2.54, 0.65), (1.70, 0.58)], [(0.91, 0.51), (0.60, 0.28)]],
+    [[(1.41, 0.31), (1.04, 0.30)], [(0.55, 0.28), (0.70, 0.38)]],
+    [[(0.68, 0.25), (0.68, 0.24)], [(0.08, 0.02), (0.50, 0.21)]],
+    [[(0.80, 0.38), (0.58, 0.23)], [(0.41, 0.17), (0.47, 0.15)]],
+    [[(0.80, 0.38), (0.58, 0.23)], [(0.41, 0.17), (0.47, 0.15)]],
+    [[(0.62, 0.12), (0.59, 0.14)], [(0.56, 0.10), (0.79, 0.16)]],
+];
+
+/// The board whose calibration record is `cal`: a signal of one division is `PX_PER_DIV` codes tall
+/// after the gain word of the record, and the offset DAC moves 0 V over the position range.
+fn board(cal: &fe::Cal) -> InputBoard {
+    let mut board = InputBoard::default();
+    for ch in ChannelId::BOTH {
+        let c = ch.index();
+        for range in fe::RANGE_MIN..=fe::RANGE_MAX {
+            let r = usize::from(range);
+            // ADC codes per screen code: the FPGA multiplies by the gain word / 1024
+            let adc = 1024.0 / f64::from(cal.gain[c][r]);
+            let per_step = adc * f64::from(2 * fe::POS_SPAN) / f64::from(cal.dac_span(ch, r));
+            let noise = NOISE[fe::range_slot(r).min(NOISE.len() - 1)].map(|row| {
+                let (sample, mean) = row[c];
+                // sample^2 = white^2 + slow^2, mean^2 = white^2 / 16 + slow^2
+                let white = (sample * sample - mean * mean) * 16.0 / 15.0;
+                let slow = (mean * mean - white / 16.0).max(0.0);
+                InputNoise { white: adc * white.sqrt(), slow: adc * slow.sqrt() }
+            });
+            let bits = fe::RANGE_BITS[r];
+            board.set(
+                c,
+                bits.atten,
+                bits.gain_code,
+                InputRange {
+                    codes_per_volt: adc * f64::from(fe::PX_PER_DIV) * 1e6
+                        / f64::from(fe::vdiv_uv(range)),
+                    dac_zero_code: -adc * f64::from(fe::POS_SPAN)
+                        - per_step * f64::from(cal.dac_lo[c][r]),
+                    codes_per_dac_step: per_step,
+                    noise,
+                },
+            );
+        }
+    }
+    board
+}
+
+/// 10 mVpp, the smallest signal AUTO has to find. Its period is no whole number of core clocks.
+const SMALL_SINE: Signal = Signal { shape: Shape::Sine, volts: 0.010, hz: 1000.37 };
+/// Main passes in which AUTO has to end, 28 s.
+const AUTO_PASSES_MAX: u32 = 12_000;
+const TRIGGER_POLLS: usize = 20;
+/// Main passes between two polls, 47 ms: above the length of a record at 1 ms/div.
+const POLL_PASSES: u32 = 20;
+
+/// AUTO that takes the noise on a small signal for its period, or sets a trigger level the signal
+/// does not reach, leaves the user with an unreadable or a running trace after the key.
+#[test]
+#[ignore = "needs the co-simulation library (S7TOP_LIB), one test per process"]
+fn cosim_auto_fits_a_sine_of_10_mvpp() {
+    simulated(|h| {
+        let replies = [
+            "SCPI :CH1:PROBe 1X",
+            "SCPI :CH2:PROBe 1X",
+            "SCPI :CH1:DISPlay ON",
+            "SCPI :CH2:DISPlay ON",
+            "SCPI :CH1:BANDwidth OFF",
+            "SCPI :CH2:BANDwidth OFF",
+            "SCPI :CH1:SCALe 1",
+            "SCPI :CH2:SCALe 1",
+            "SCPI :HORizontal:SCALe 1e-3",
+            "SCPI :CH1:SCALe?",
+            "SCPI :CH2:SCALe?",
+        ]
+        .map(|l| h.line(l));
+        std::println!("{replies:?}");
+        let cal = h.s.acq.acquire.master().expect("a calibration record");
+        let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
+        model.connect(board(&cal), [SMALL_SINE; 2]).unwrap_or_else(|e| panic!("{e}"));
+        h.line("SCPI :AUToseton");
+        assert!(h.s.acq.app.autoset().is_some(), "AUTO runs");
+        let (start_ms, mut left, mut shown) = (h.ms, AUTO_PASSES_MAX, None);
+        while h.s.acq.app.autoset().is_some() {
+            assert_ne!(left, 0, "AUTO ends");
+            left -= 1;
+            let now = h.s.acq.app.acq_setup().map(|s| (s.ch.map(|c| (c.range, c.pos)), s.tb));
+            if now != shown {
+                shown = now;
+                std::println!("AUTO {} ms: {now:?}", h.ms - start_ms);
+            }
+            h.passes(1);
+        }
+        let mut triggered = 0;
+        for _ in 0..TRIGGER_POLLS {
+            h.passes(POLL_PASSES);
+            triggered += usize::from(h.s.acq.acquire.engine.triggered());
+        }
+        save_picture(h);
+        let user = h.s.acq.app.user();
+        let ranges = user.ch.map(|c| c.range);
+        std::println!(
+            "AUTO took {} ms: ranges {ranges:?}, {:?}, triggered {triggered} of {TRIGGER_POLLS}",
+            h.ms - start_ms,
+            user.tb
+        );
+        assert!(
+            ranges == [fe::RANGE_MIN; 2] && user.tb == Tb::Us200 && triggered >= 18,
+            "{FAULT_SHOWN} ranges {ranges:?}, {:?}, triggered {triggered} of {TRIGGER_POLLS}",
+            user.tb
         );
     });
 }

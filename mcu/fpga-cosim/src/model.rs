@@ -1,5 +1,6 @@
 //! The running model: bus accesses, ADC source and time. The library holds one model per process
 //! and has no lock, so `Model::open` succeeds once per process and the handle stays on its thread.
+use crate::input::{FrontEndRows, InputBoard, Signal};
 use crate::library::Library;
 use regs::{Burst, Bus, Fifo, Stream};
 use std::cell::Cell;
@@ -33,6 +34,9 @@ pub enum AdcSource {
 
 pub struct Model {
     library: Library,
+    front_end: FrontEndRows,
+    /// The board and the signals at its connectors, once `connect` has set them.
+    connected: Option<(InputBoard, [Signal; 2])>,
     /// Not `Send`: the library is used from the thread that opened it.
     _thread: PhantomData<*const ()>,
 }
@@ -51,7 +55,12 @@ impl Model {
         // SAFETY: the first call into the library, once per process.
         unsafe { (library.init)() };
         OPEN.set(Some(library));
-        let mut model = Model { library, _thread: PhantomData };
+        let mut model = Model {
+            library,
+            front_end: FrontEndRows::default(),
+            connected: None,
+            _thread: PhantomData,
+        };
         model.adc_source(source);
         Ok(model)
     }
@@ -59,11 +68,47 @@ impl Model {
     pub fn adc_source(&mut self, source: AdcSource) {
         // SAFETY: the model is open and used by this thread only.
         unsafe { (self.library.adc_src)(c_int::from(source == AdcSource::GeneratorLoop)) };
+        self.connected = None;
     }
 
-    /// Noise on both ADC inputs, on top of the source: `sigma` in ADC codes, 0 = none (the power-up
-    /// value), a new value every `hold` core clocks (8 ns each). An error for a value or a form of
-    /// the model that has no such noise.
+    /// From now on the ADC inputs carry `signals` (CH1, CH2) through `board`, with the relays, the
+    /// gain and the offset DAC as the bus writes since `open` have set them and will set them.
+    pub fn connect(&mut self, board: InputBoard, signals: [Signal; 2]) -> Result<(), String> {
+        self.connected = Some((board, signals));
+        self.follow_front_end()?;
+        // SAFETY: as `adc_source`.
+        match unsafe { (self.library.adc_src)(2) } {
+            0 => Ok(()),
+            _ => Err(String::from("this model form has no source in volts")),
+        }
+    }
+
+    fn follow_front_end(&mut self) -> Result<(), String> {
+        let Some((board, signals)) = &self.connected else { return Ok(()) };
+        for (k, input) in (0..).zip(self.front_end.inputs(board, signals)?) {
+            let (s, noise) = (input.signal, input.noise);
+            // SAFETY: as `adc_source`.
+            let refused = unsafe {
+                (self.library.adc_input)(
+                    k,
+                    s.shape as c_int,
+                    s.volts,
+                    s.hz,
+                    input.codes_per_volt,
+                    input.zero_code,
+                ) != 0
+                    || (self.library.adc_input_noise)(k, noise.white, noise.slow) != 0
+            };
+            if refused {
+                return Err(format!("ADC input {k}: the model takes no {input:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Noise on both ADC inputs, on top of a source of `adc_source`: `sigma` in ADC codes, 0 = none
+    /// (the power-up value), a new value every `hold` core clocks (8 ns each). An error for a value
+    /// or a form of the model that has no such noise.
     pub fn adc_noise(&mut self, sigma: f64, hold: u16) -> Result<(), String> {
         // SAFETY: as `adc_source`.
         match unsafe { (self.library.adc_noise)(sigma, hold.into()) } {
@@ -109,6 +154,9 @@ impl Bus for Model {
     fn write_raw(&mut self, reg: u8, value: u16) {
         // SAFETY: the model is open and used by this thread only.
         unsafe { (self.library.write)(reg.into(), value.into()) }
+        if self.front_end.written(reg, value) {
+            self.follow_front_end().unwrap_or_else(|e| panic!("{e}"));
+        }
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         // SAFETY: as `write_raw`; the library masks the result to 16 bits.
