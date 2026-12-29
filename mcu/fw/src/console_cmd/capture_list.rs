@@ -157,7 +157,7 @@ fn lines(fpga: &RegFile<Answers>, waits: &[(usize, u32)], marks: &[(usize, &str)
 fn write_capture_list() {
     let path = std::env::var("CAPTURE_LIST").expect("CAPTURE_LIST=<file to write>");
     let mut h = Harness::boot_changed(drive_with(&[]), None, fpgamap::regs::MAP_REV_V3, |hw| {
-        hw.fpga.ungated().2 = Some(Capture::new())
+        hw.fpga.ungated().2 = Some(Capture::new());
     });
     h.attach();
     let replies = [SIGNAL_LINE, TIME_BASE_LINE, "SCPI :HORizontal:SCALe?"].map(|l| h.line(l));
