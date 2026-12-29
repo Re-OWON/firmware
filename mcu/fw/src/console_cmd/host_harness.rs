@@ -452,7 +452,8 @@ impl Harness {
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
-    /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
+    /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery /
+    /// AutosetQuery, device.rs
     /// `console_device` Gen / GenQuery / DmmRead, screen.rs `console_screen` NoteQuery /
     /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
@@ -464,7 +465,7 @@ impl Harness {
         match self.check.feed(b'\n') {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
+            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery)
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery | DeviceCmd::DmmRead)
             | Action::Screen(
                 ScreenCmd::NoteQuery
@@ -1232,15 +1233,87 @@ mod tests {
         assert!(words(after) >= WORDS, "{way}: the live screen after it");
     }
 
-    /// The run of the AUTO key, its first pass started (KEY and SCPI are debug commands).
+    /// AUTO on a signal taller than the screen, its second look started: another Setup than the
+    /// user's (KEY is a debug command).
     #[cfg(feature = "debug-cmds")]
     fn with_autoset() -> Harness {
         let mut h = Harness::boot(drive_with(&[]));
-        h.line("SCPI :TRIGger:SWEep NORMal"); // the passes of the autoset run with another sweep
         h.line("KEY AUTO");
         assert!(h.s.acq.app.autoset().is_some(), "an autoset runs");
+        let next = autoset_look(&mut h, scope_core::measure::Extremes { min: -120, max: 119 });
+        assert_eq!(next, Some(app::autoset::Next::Look));
         h.passes(20);
         h
+    }
+
+    /// The look of a running AUTO judged with `extremes` on both channels.
+    #[cfg(feature = "debug-cmds")]
+    fn autoset_look(
+        h: &mut Harness,
+        extremes: scope_core::measure::Extremes,
+    ) -> Option<app::autoset::Next> {
+        let stats =
+            [scope_core::measure::StatsRaw { extremes: Some(extremes), ..Default::default() }; 2];
+        let ms = h.ms;
+        let (hw, work, ..) = h.s.split();
+        work.acq.app.autoset_stats(&stats);
+        let (app, mut ports) = work.acq.app_view(&mut hw.fpga);
+        app.autoset_step(&mut ports, &mut work.ui.note, &stats, ms).map(|l| l.next)
+    }
+
+    /// What a script that polls `AUTO?` sees of a press on 1 kHz: every look in its order, the last
+    /// with the end word. A script on the wrong look judges the wrong range.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_auto_query_answers_the_looks_of_a_press_in_order() {
+        use fpgamap::regs;
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_eq!(h.line("AUTO?"), "AUTO -\r\n");
+        // 1000 Hz: 67 events in 67 ms of 125 MHz
+        let (events, ticks) = (67, 8_375_000_u32);
+        let rows = [
+            (regs::addr::EVENTS_HI_CH1, regs::addr::EVENTS_LO_CH1, events),
+            (regs::addr::EVENTS_HI_CH2, regs::addr::EVENTS_LO_CH2, events),
+            (regs::addr::TICKS_HI_CH1, regs::addr::TICKS_LO_CH1, ticks),
+            (regs::addr::TICKS_HI_CH2, regs::addr::TICKS_LO_CH2, ticks),
+        ];
+        for (hi, lo, value) in rows {
+            let answers = &mut h.s.hw.fpga.ungated().0.rows;
+            answers.answer(hi, (value >> 16) as u16);
+            answers.answer(lo, value as u16);
+        }
+        let show = |h: &mut Harness, max: i8, min: i8| {
+            for row in regs::EXTREMES_CH {
+                let word = u16::from_be_bytes([max, min].map(i8::cast_unsigned));
+                h.s.hw.fpga.ungated().0.rows.answer(row.addr(), word);
+            }
+        };
+        let press = |h: &mut Harness| {
+            // the first look clips, the second fits
+            show(h, 119, -120);
+            let before = h.line("AUTO?");
+            h.line("KEY AUTO");
+            let mut seen: std::vec::Vec<String> = std::vec::Vec::new();
+            loop {
+                let runs = h.s.acq.app.autoset().is_some();
+                let reply = h.line("AUTO?");
+                if reply != before && seen.last() != Some(&reply) {
+                    show(h, 30, -30);
+                    seen.push(reply);
+                }
+                if !runs {
+                    return seen;
+                }
+            }
+        };
+        for _ in 0..2 {
+            let seen = press(&mut h);
+            let [first, second] = &seen[..] else { panic!("two looks: {seen:?}") };
+            assert!(first.starts_with("AUTO 1 ms ") && first.contains(" next r "), "{first}");
+            assert!(first.contains(" ch1 -120/119 1000000"), "{first}");
+            assert!(second.starts_with("AUTO 2 ms ") && second.contains(" Signal r "), "{second}");
+            assert!(second.contains(" ch1 -30/30 1000000"), "{second}");
+        }
     }
 
     #[cfg(feature = "debug-cmds")]
@@ -1261,10 +1334,7 @@ mod tests {
     fn fwhost_an_autoset_pass_shows_the_page_before_a_scan() {
         let mut h = with_autoset();
         assert_page_before_scan(&mut h, "autoset pass", &|h| {
-            for _ in 0..app::autoset::AUTOSET_UPDATES {
-                h.s.acq.app.autoset_measured();
-            }
-            let ms = h.ms + 60_000;
+            let ms = h.ms + scope_core::autoset::DEADLINE_MS; // it ends without a reading
             let (hw, mut work, ..) = h.s.split();
             crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
         });

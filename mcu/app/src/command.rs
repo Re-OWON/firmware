@@ -129,6 +129,8 @@ pub struct App {
     pub(crate) acq_setup: Option<Setup>,
     pub(crate) meas_last: [Option<Update>; 2],
     pub(crate) autoset: Option<AutosetRun>,
+    /// The ms at which the last AUTO, a first press, ended without a signal or a frequency.
+    pub(crate) autoset_failed_ms: Option<u32>,
     pub(crate) centre: CentreWait,
     pub(crate) mode: Mode,
     pub(crate) dmm_request: Option<DmmRequest>,
@@ -204,6 +206,7 @@ impl App {
             acq_setup: None,
             meas_last: [None; 2],
             autoset: None,
+            autoset_failed_ms: None,
             centre: CentreWait::default(),
             mode: Mode::Osc,
             dmm_request: None,
@@ -349,15 +352,11 @@ impl App {
     pub fn meas_last(&self) -> &[Option<Update>; 2] {
         &self.meas_last
     }
-    /// The take runs measure the Math stream (Measure Source Math with Math on), except while an
-    /// autoset, a Self-cal (also a halves probe and a gain measurement of the ADC halves) or a Bode
-    /// sweep runs: their steps read the channel measures, the user's setting is used again after
-    /// them.
+    /// The take runs measure the Math stream (Measure Source Math with Math on), except while a
+    /// Self-cal (also a halves probe and a gain measurement of the ADC halves) or a Bode sweep
+    /// runs: their steps read the channel measures, the user's setting is used again after them.
     pub fn runs_measure_math(&self) -> bool {
-        self.settings.measure_math()
-            && self.autoset.is_none()
-            && !self.selfcal.active()
-            && !self.settings.bode_running()
+        self.settings.measure_math() && !self.selfcal.active() && !self.settings.bode_running()
     }
     /// The running autoset, None = none.
     pub fn autoset(&self) -> Option<&AutosetRun> {

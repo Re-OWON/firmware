@@ -43,7 +43,7 @@ pub(crate) fn pass_measure(
     }
     let setup = *setup;
     acq.meas_at = ms;
-    let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup, ms);
+    let fresh = pass_measure_update(fpga, acq, &ui.image, ui.readout.counter_hold(), &setup, ms);
     acq.acquire.engine.read_trig_means(fpga);
     if fresh {
         acq.acquire.engine.see_heights(&setup, acq.app.meas_last());
@@ -61,7 +61,6 @@ pub(crate) fn pass_measure(
     ui.readout.refresh_counter(settings, &setup, meas_last, ms);
     bode_tick(fpga, acq, ui, ms, fresh);
     if fresh {
-        acq.app.autoset_measured();
         // only updates after the settle time count (the first one after a restart = old level).
         acq.app.selfcal_measured(ms);
     }
@@ -95,12 +94,13 @@ fn bode_tick(
 }
 
 /// The measure tick's new values: `meas_last` from the newest loop take and the stats snap;
-/// true = a new take (autoset / self-cal count these). Own frame: the latest-take copy stays out of
+/// true = a new take (self-cal counts these). Own frame: the latest-take copy stays out of
 /// pass_measure's.
 #[inline(never)]
 fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
+    image: &fpgamap::image::Loaded,
     hold: &mut readout_view::CounterHold,
     setup: &scope_core::setup::Setup,
     ms: u32,
@@ -114,8 +114,20 @@ fn pass_measure_update(
         .latest_meas(Some(setup), acq.acquire.engine.record())
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
+    let stats = scope_core::channel::ChannelId::each(|ch| {
+        let raw = scope_core::measure::StatsRaw {
+            extremes: fpgamap::stats_regs::read_extremes(&mut *fpga, image, ch),
+            ..fpgamap::stats_regs::read_stats(&mut *fpga, ch)
+        };
+        hold.filter(ch, raw, ms)
+    });
+    // AUTO reads no record: its looks go on without a trigger and at any timebase
+    if !scope_core::channel::ChannelId::BOTH.iter().any(|&c| setup.ch[c.index()].on && hold.held(c))
+    {
+        acq.app.autoset_stats(hold.last());
+    }
     for ch in scope_core::channel::ChannelId::BOTH {
-        let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch), ms);
+        let stats = stats[ch.index()];
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
         // read them (the readout of Math itself: app::readout_view::readout)
         acq.app.set_meas(
@@ -126,8 +138,8 @@ fn pass_measure_update(
             }),
         );
     }
-    // autoset passes, self-cal steps and the statistics count new measurements of the measure
-    // source only (LatestMeas::seq stays put for a run that only carried its published values); a
+    // self-cal steps and the statistics count new measurements of the measure source only
+    // (LatestMeas::seq stays put for a run that only carried its published values); a
     // run started under the other source counts for nobody
     let math = acq.app.runs_measure_math();
     let Some(l) = latest else { return false };

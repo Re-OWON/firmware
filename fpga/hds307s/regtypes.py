@@ -9,7 +9,7 @@ from typing import NamedTuple
 IMAGE_ID_V3 = 0x53C4
 # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor (rows
 # added); the history of all revisions is in docs/46
-MAP_REV = 4 << 8 | 3
+MAP_REV = 4 << 8 | 4
 # map_rev of the restore image. Major 0 = the image has no rows of this table, only the
 # image ID with the reload keys, map_rev, build and fpga_ready; so no firmware takes it for its own
 RESTORE_MAP_REV = 0x0001

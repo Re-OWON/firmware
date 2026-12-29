@@ -16,11 +16,9 @@ impl CounterHold {
                 interleave,
             ));
             if self.seen[ch] != now {
-                let period = self.period_ms[ch];
                 self.seen[ch] = now;
                 self.since[ch] = ms;
-                self.hold_ms[ch] =
-                    COUNTER_HOLD_MS + if period > COUNTER_TICK_MS { 3 * period } else { 0 };
+                self.hold_ms[ch] = measure::counter_hold_ms(self.period_ms[ch]);
             } else if ms.wrapping_sub(self.since[ch]) >= self.hold_ms[ch] {
                 self.hold_ms[ch] = 0;
             }

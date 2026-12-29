@@ -1,9 +1,8 @@
 // stats tb (docs/37-stats.md): the emitted `stats` on raw streams of squares and sines with known
-// periods; after every cmd_stats_snap it reads the 8 status words (events and ticks of both
-// channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
-// or one less). The extremes have no read rows and the block no setting, so only the frequency
-// that they produce is checked. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.
-// Rows (a) to (h), the scaled time and the window rule: fpga/verify/stats/README.md. The commands
+// periods; after every cmd_stats_snap it reads the 10 status words (events, ticks and extremes
+// of both channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
+// or one less). The extremes are compared with the levels of the driven signal. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.
+// Rows (a) to (j), the scaled time and the window rule: fpga/verify/stats/README.md. The commands
 // come from fields.vh (fpga/verify/native/mk_fields_vh.py stats).
 `timescale 1ns/1ps
 `include "fields.vh"
@@ -29,13 +28,22 @@ module tb_stats;
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
   // (g) both channels at their low level; (h) the steps
   reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;
+  // (j) sine of 1 kHz (125000 clocks), codes -22..23, with noise of -8..8 codes on every sample: a
+  // record 61 codes high; CH2 a third of a period later with its own noise
+  reg noisy = 0; integer noise_seed = 1;
+  function integer noisy_sine(input integer ph);
+    integer sine, noise; begin
+      sine = $floor(22.5 * $sin(6.283185307179586 * ph / 125000) + 0.7);
+      noise = {$random(noise_seed)} % 17; noisy_sine = sine + noise - 8; end
+  endfunction
   // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi ->
   // its word n of the packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per
   // channel events lo, hi, ticks lo, hi)
   function integer row_of(input integer i);
     case (i)
       0: row_of = 0;  1: row_of = 1;  2: row_of = 4;  3: row_of = 5;  4: row_of = 2;  5: row_of = 3;  6: row_of = 6;
-      default: row_of = 7;
+      7: row_of = 7;
+      default: row_of = i;  // 8, 9 = extremes CH1, CH2 (rows 0xFA, 0xFB)
     endcase
   endfunction
   function [15:0] r(input integer i); r = status[16 * row_of(i) +: 16]; endfunction
@@ -51,7 +59,8 @@ module tb_stats;
       if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end
       tb_odd = ~tb_odd;
     end
-    if (slow) begin
+    if (noisy) begin l0 = noisy_sine(cyc % 125000); l1 = noisy_sine((cyc + 41667) % 125000); end
+    else if (slow) begin
       ph0 = cyc % slow_p; ph1 = (cyc + slow_p / 3) % slow_p;
       if (slow_sine) begin
         l0 = $rtoi(50.0 * $sin(6.283185307179586 * ph0 / slow_p)); l1 = $rtoi(30.0 * $sin(6.283185307179586 * ph1 / slow_p));
@@ -69,6 +78,11 @@ module tb_stats;
     else begin l0 = ((2 * cyc) % 1600) < 800 ? 40 : -40; l1 = ((2 * cyc + 1) % 1600) < 800 ? 40 : -40; end
   end
   task snap; begin @(posedge clk) cmd[`C_CMD_STATS_SNAP] <= 1; @(posedge clk) cmd[`C_CMD_STATS_SNAP] <= 0; repeat (3) @(posedge clk); #2; end endtask
+  // (i) extremes of channel ch = {maximum, minimum} of the last finished block
+  task chk_ext(input integer ch, input integer hi, input integer lo);
+    if (r(8 + ch) === {hi[7:0], lo[7:0]}) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD (i) extremes ch%0d got %h exp max %0d min %0d", ch + 1, r(8 + ch), hi, lo); end
+  endtask
   task two_windows; begin repeat (2 * 8388608 + 16) @(posedge clk); #2; end endtask
   task chk_freq(input integer ch, input integer p);
     integer k, t, kmax; begin k = {r(2 * ch + 1), r(2 * ch)}; t = {r(5 + 2 * ch), r(4 + 2 * ch)};
@@ -153,16 +167,40 @@ module tb_stats;
       end
     end
   endtask
+  // (j) 8 snapshots, one per counter window (2^19 clocks = 4.19 periods): right = 3 or 4 events and
+  // the frequency within 1 %
+  integer n_right [0:1];
+  task noise_row;
+    begin
+      noisy = 1; tb_step = 16; n_right[0] = 0; n_right[1] = 0;
+      repeat (20 * 262144) @(posedge clk);
+      for (j = 0; j < 8; j = j + 1) begin
+        repeat (524288 - 5) @(posedge clk); snap;
+        for (c = 0; c < 2; c = c + 1) begin
+          ev = {r(2 * c + 1), r(2 * c)}; ti = {r(5 + 2 * c), r(4 + 2 * c)};
+          if (ev >= 3 && ev <= 4 && ti > ev * 123750 && ti < ev * 126250) n_right[c] = n_right[c] + 1;
+          $display("INFO (j) noise ch%0d: events %0d ticks %0d", c + 1, ev, ti);
+        end
+      end
+      for (c = 0; c < 2; c = c + 1) begin
+        if (n_right[c] == 8) ok = ok + 1;
+        else begin bad = bad + 1; $display("BAD (j) noise ch%0d: %0d of 8 readings within 1 %% of 1 kHz", c + 1, n_right[c]); end
+        chk_ext(c, 31, -30);
+      end
+      noisy = 0;
+    end
+  endtask
   integer i, n_a = 0, n_b = 0; reg [`STATUS_W-1:0] held;
   initial begin
     // boot: 10 ticks (the first edge levels after a reset may take 8 ticks, then one whole counter
     // window)
     repeat (10 * 4194304 + 16) @(posedge clk); #2;
     // (a) no strobe yet: every row reads 0 (the counters run)
-    for (i = 0; i < 8; i = i + 1) chk(i, 0);
+    for (i = 0; i < 10; i = i + 1) chk(i, 0);
     // (b) phase 1 DUAL: the first strobe shows both periods
     snap;
     chk_freq(0, 1000); chk_freq(1, 1250);
+    chk_ext(0, 50, -50); chk_ext(1, 30, -30);
     held = status;
     single = 1;
     two_windows;                                    // the window across the switch is not checked
@@ -206,13 +244,17 @@ module tb_stats;
     slow_sine = 0; single = 1;
     repeat (34 * 4096) @(posedge clk); snap;
     check(kind_of(1) == 0, "(g) SINGLE", 50, 1, kind_of(1));
+    chk_ext(1, 0, 0);                               // no samples: 0 / 0
     single = 0;
     for (i = 0; i < 2; i = i + 1) begin                        // (h) 100 Hz, then 5 Hz
       set_period(i ? 50 : 1000);
       repeat (80 * 4096) @(posedge clk);
       step_row(i ? 50 : 1000, 12, 10, 0, 0); step_row(i ? 50 : 1000, 50, 30, 0, 0);
-      step_row(i ? 50 : 1000, 50, 30, 70, -70); step_row(i ? 50 : 1000, 50, 30, 0, 0);
+      step_row(i ? 50 : 1000, 50, 30, 70, -70);
+      chk_ext(0, 120, 20); chk_ext(1, -40, -100);
+      step_row(i ? 50 : 1000, 50, 30, 0, 0);
     end
+    noise_row;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

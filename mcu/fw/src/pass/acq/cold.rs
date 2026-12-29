@@ -45,11 +45,11 @@ pub(super) fn tasks_reboot(hw: &Hw, disk: &mut usb_disk::Disk<'static>, files: &
     crate::usb::reboot(&hw.gpiob, &mut kick);
 }
 
-/// The arm of a start that waits for the analog side, when it is due. Self-cal and autoset judge
-/// their records after a wait of their own: their starts arm in the same pass.
+/// The arm of a start that waits for the analog side, when it is due. Self-cal judges its
+/// records after a wait of its own: its starts arm in the same pass.
 #[inline(never)]
 pub(super) fn tasks_arm(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus) {
-    let own_wait = acq.app.selfcal().active() || acq.app.autoset().is_some();
+    let own_wait = acq.app.selfcal().active();
     let acquire::Acquire { engine, fw } = &mut acq.acquire;
     engine.arm_settled(fpga, &*fw, own_wait);
 }
@@ -96,9 +96,14 @@ pub(super) fn tasks_steps(
     let stepped = {
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
         let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        app.autoset_step(&mut ports, &mut ui.note, ms)
+        app.autoset_step(&mut ports, &mut ui.note, ui.readout.counter_hold().last(), ms)
     };
-    if stepped {
+    #[cfg(feature = "debug-cmds")]
+    if let Some(look) = stepped {
+        let last = ui.autoset_pass;
+        ui.autoset_pass = Some(crate::pass::state::AutosetPass::after(last, look, ms));
+    }
+    if stepped.is_some() {
         ui.redraw.request();
     }
 }

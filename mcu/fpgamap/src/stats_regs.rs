@@ -1,15 +1,16 @@
-//! The FPGA reciprocal-counter stats rows (the register map 0xF0-0xF9, the stats notes) behind the
-//! `Bus`: snap, read the events / ticks pair of a channel. Split from `measure` so that module
-//! (pure measurement math) names no bus.
+//! The FPGA stats rows (the register map 0xF0-0xFB, the stats notes) behind the `Bus`: snap, read
+//! the events / ticks pair of a channel and the extremes of its level block. Split from `measure`
+//! so that module (pure measurement math) names no bus.
 use crate::Bus;
+use crate::image::Loaded;
 use crate::regs;
 use scope_core::channel::ChannelId;
-use scope_core::measure::{CLOCK_HZ, StatsRaw};
+use scope_core::measure::{CLOCK_HZ, Extremes, StatsRaw};
 
-// Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
-// counter pair (events, ticks), each a generated `ReadWide<2>` (regs::EVENTS_CH / TICKS_CH, low row
-// first, masked to its generated width). The record extremes come from the take (SignalLevels::min
-// / max).
+// Interface v3 stats rows of one channel (the register map): the counter pair (events, ticks) in
+// 0xF2-0xF5 CH1, 0xF6-0xF9 CH2, each a generated `ReadWide<2>` (regs::EVENTS_CH / TICKS_CH, low row
+// first, masked to its generated width); the extremes of the level block in 0xFA CH1, 0xFB CH2. The
+// extremes of the record come from the take (SignalLevels::min / max).
 
 // counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register
 // table must fit u64
@@ -21,12 +22,24 @@ pub fn snap_stats<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_STATS_SNAP);
 }
 
-/// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats.
+/// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats, without the
+/// extremes (`read_extremes`).
 pub fn read_stats<B: Bus>(bus: &mut B, ch: ChannelId) -> StatsRaw {
     StatsRaw {
         events: bus.read_wide(regs::EVENTS_CH[ch.index()]) as u32,
         ticks: bus.read_wide(regs::TICKS_CH[ch.index()]) as u32,
+        extremes: None,
     }
+}
+
+/// Extremes of the last finished level block of channel `ch` from the last snap_stats; None and no
+/// read on an `image` without the rows.
+pub fn read_extremes<B: Bus>(bus: &mut B, image: &Loaded, ch: ChannelId) -> Option<Extremes> {
+    image.has_extremes().then(|| {
+        // [15:8] maximum, [7:0] minimum
+        let [max, min] = bus.read_row(regs::EXTREMES_CH[ch.index()]).to_be_bytes();
+        Extremes { min: min.cast_signed(), max: max.cast_signed() }
+    })
 }
 
 #[cfg(test)]
@@ -72,5 +85,24 @@ mod tests {
         ]));
         let s = read_stats(&mut b, ChannelId::Ch1);
         assert_eq!((s.events, s.ticks), (7, 9));
+    }
+
+    /// Each channel has its own signed pair; an image of map 4.3 has none (its 0 would be a signal
+    /// of no height).
+    #[test]
+    fn extremes_are_signed_and_none_on_an_image_without_the_rows() {
+        let read = |map_rev, ch| {
+            let v3 = Some((map_rev, 0));
+            let image = Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT));
+            assert!(image.is_match());
+            let mut b = RegFile::with(Answers::new(&[
+                (regs::addr::EXTREMES_CH1, 0x64F6),
+                (regs::addr::EXTREMES_CH2, 0xFF80),
+            ]));
+            read_extremes(&mut b, &image, ch)
+        };
+        assert_eq!(read(0x0404, ChannelId::Ch1), Some(Extremes { min: -10, max: 100 }));
+        assert_eq!(read(0x0404, ChannelId::Ch2), Some(Extremes { min: -128, max: -1 }));
+        assert_eq!(read(0x0403, ChannelId::Ch1), None);
     }
 }

@@ -211,6 +211,8 @@ pub(crate) fn init_ui(
                 lock_watch: fpgamap::lock::LockWatch::new(),
                 lock_polled_ms: 0,
                 note: ui::note::Note::new(),
+                #[cfg(feature = "debug-cmds")]
+                autoset_pass: None,
             }
         );
         ui

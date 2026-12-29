@@ -1,0 +1,14 @@
+--- mcu/fw/src/pass/measure.rs
++++ mcu/fw/src/pass/measure.rs
+@@ -122,10 +122,7 @@
+         hold.filter(ch, raw, ms)
+     });
+     // AUTO reads no record: its looks go on without a trigger and at any timebase
+-    if !scope_core::channel::ChannelId::BOTH.iter().any(|&c| setup.ch[c.index()].on && hold.held(c))
+-    {
+-        acq.app.autoset_stats(hold.last());
+-    }
++    acq.app.autoset_stats(hold.last());
+     for ch in scope_core::channel::ChannelId::BOTH {
+         let stats = stats[ch.index()];
+         // the channels' values with a Math source too: the trigger centre, SCPI and the counter

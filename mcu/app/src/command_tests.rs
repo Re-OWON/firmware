@@ -369,11 +369,7 @@ pub(crate) fn assert_same(k: &Unit, s: &Unit, what: &str) {
         (s.app.mode, s.app.dmm_request, s.engine.stopped),
         "{what}: mode / run state"
     );
-    assert_eq!(
-        k.app.autoset.as_ref().map(|a| a.due_ms),
-        s.app.autoset.as_ref().map(|a| a.due_ms),
-        "{what}: autoset"
-    );
+    assert_eq!(k.app.autoset.is_some(), s.app.autoset.is_some(), "{what}: autoset");
 }
 
 #[test]
@@ -928,31 +924,6 @@ fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     assert_eq!(app.take_start_note(), Some(ui::note::Message::CalibrationBad));
 }
 
-#[test]
-fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measured() {
-    let mut u = with_autoset();
-    let due = u.app.autoset().unwrap().due_ms;
-    // updates missing: no pass
-    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
-    for _ in 0..crate::autoset::AUTOSET_UPDATES {
-        u.app.autoset_measured();
-    }
-    // settle time not over: no pass
-    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due.wrapping_sub(1)));
-    assert!(u.engine.bus.writes().is_empty());
-    // no measure result (Unit::boot measures nothing): the run ends with a restart of the unchanged
-    // user Setup
-    let user = *u.app.user();
-    assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
-    assert_eq!(
-        (u.app.autoset().is_none(), *u.app.user(), *u.app.acq_setup()),
-        (true, user, Some(user))
-    );
-    assert!(!u.engine.bus.writes().is_empty());
-    // no run: nothing
-    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
-}
-
 /// A record saved with the unchanged layout (setup, menu [u8; M], measures) loads into the user's
 /// choices (`UserSettings`, App-owned) and into the Setup's menu-derived fields: values through
 /// `load_values` (clamped), measures, and the Setup through `put_choices` + `clamp_ranges`.
@@ -1208,8 +1179,8 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
     // the wait: 2 x AVG_UPDATES update periods of the step's record (the constants of the give-up)
     let record = u.app.acq_setup().expect("started").acq().record_ms();
-    let wait = ((record.max(scope_core::autoset::AUTO_TIMEOUT_MS)
-        + scope_core::autoset::SETTLE_UPDATE_MS)
+    let wait = ((record.max(scope_core::selfcal::AUTO_TIMEOUT_MS)
+        + scope_core::selfcal::SETTLE_UPDATE_MS)
         * 2
         * u64::from(scope_core::selfcal::AVG_UPDATES)) as u32;
     assert_eq!(u.app.selfcal_step(&mut u.engine, due + 5000), None, "still inside the wait");

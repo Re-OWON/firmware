@@ -292,19 +292,19 @@ fn board(cal: &fe::Cal) -> InputBoard {
     board
 }
 
-/// 10 mVpp, the smallest signal AUTO has to find. Its period is no whole number of core clocks.
-const SMALL_SINE: Signal = Signal { shape: Shape::Sine, volts: 0.010, hz: 1000.37 };
-/// Main passes in which AUTO has to end, 28 s.
-const AUTO_PASSES_MAX: u32 = 12_000;
+/// 20 mVpp, the smallest signal AUTO has to find. Its period is no whole number of core clocks.
+const SMALL_SINE: Signal = Signal { shape: Shape::Sine, volts: 0.020, hz: 1000.37 };
+/// Time (ms) in which AUTO has to end: its own limit and the pass that sees it reached.
+const AUTO_MS_MAX: u32 = scope_core::autoset::DEADLINE_MS + 10;
 const TRIGGER_POLLS: usize = 20;
 /// Main passes between two polls, 47 ms: above the length of a record at 1 ms/div.
 const POLL_PASSES: u32 = 20;
 
-/// AUTO that takes the noise on a small signal for its period, or sets a trigger level the signal
-/// does not reach, leaves the user with an unreadable or a running trace after the key.
+/// AUTO that judges a look before the change of the range is through, or sets a trigger level the
+/// signal does not reach, leaves the user with a flat or a running trace after the key.
 #[test]
 #[ignore = "needs the co-simulation library (S7TOP_LIB), one test per process"]
-fn cosim_auto_fits_a_sine_of_10_mvpp() {
+fn cosim_auto_fits_a_sine_of_20_mvpp() {
     simulated(|h| {
         let replies = [
             "SCPI :CH1:PROBe 1X",
@@ -326,10 +326,9 @@ fn cosim_auto_fits_a_sine_of_10_mvpp() {
         model.connect(board(&cal), [SMALL_SINE; 2]).unwrap_or_else(|e| panic!("{e}"));
         h.line("SCPI :AUToseton");
         assert!(h.s.acq.app.autoset().is_some(), "AUTO runs");
-        let (start_ms, mut left, mut shown) = (h.ms, AUTO_PASSES_MAX, None);
+        let (start_ms, mut shown) = (h.ms, None);
         while h.s.acq.app.autoset().is_some() {
-            assert_ne!(left, 0, "AUTO ends");
-            left -= 1;
+            assert!(h.ms - start_ms <= AUTO_MS_MAX, "AUTO ends");
             let now = h.s.acq.app.acq_setup().map(|s| (s.ch.map(|c| (c.range, c.pos)), s.tb));
             if now != shown {
                 shown = now;

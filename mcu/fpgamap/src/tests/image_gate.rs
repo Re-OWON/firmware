@@ -7,8 +7,8 @@ const FACTORY_ID: u16 = 0x5307;
 
 /// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3
 /// with the owner map) AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3 or
-/// an older one down to 4.1: 4.2 is the map without the display word, 4.1 the one without the level
-/// qualifier too;
+/// an older one down to 4.1: 4.3 is the map without the extremes rows, 4.2 the one without the
+/// display word too, 4.1 the one without the level qualifier too;
 /// every other image (the map before it 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1,
 /// the factory image `FACTORY_ID`, its bit 13/14-swapped read, bus idle/float values) or another
 /// map revision is refused (image::Loaded::state Mismatch).
@@ -16,7 +16,7 @@ const FACTORY_ID: u16 = 0x5307;
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!((id, rev), (0x53C4, 0x0403));
+    assert_eq!((id, rev), (0x53C4, 0x0404));
     let kind_of = |id: u16, rev: u16, kind: u16| {
         RegFile::with((
             Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]),
@@ -26,6 +26,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
+    assert_eq!(state(id, 0x0403), image::ImageState::Match, "the map without the extremes rows");
     assert_eq!(state(id, 0x0402), image::ImageState::Match, "the map without the display word");
     assert_eq!(state(id, 0x0401), image::ImageState::Match, "the map without the level qualifier");
     for kind in [0, 4, 0xFFFF] {

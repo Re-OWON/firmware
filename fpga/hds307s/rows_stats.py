@@ -1,4 +1,4 @@
-# Register rows: statistics window 0xF0-0xFF.
+# Register rows: statistics window 0xF0-0xFB.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, status, command
 
@@ -32,4 +32,12 @@ ROWS = [
     Row(0xF9, "ticks_hi_ch2", "R",
         sinks=(status("stats", "ticks_ch2"),),
         doc=Follows(0xF6)),
+    Row(0xFA, "extremes_ch1", "R",
+        sinks=(status("stats", "extremes_ch1"),),
+        doc=("signal extremes of the last finished level block of 268 ms (docs/37): [15:8] "
+             "maximum, [7:0] minimum, signed codes; a block without a sample reads 0. Rows read "
+             "the last snapshot, 0 before the first strobe")),
+    Row(0xFB, "extremes_ch2", "R",
+        sinks=(status("stats", "extremes_ch2"),),
+        doc=Follows(0xFA)),
 ]

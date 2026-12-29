@@ -252,6 +252,7 @@ grammar! {
         SETUP2: exact(b"SETUP2?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::Overlay)),
         SETUP3: exact(b"SETUP3?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::Held)),
         SETUP_ALL: exact(b"SETUP ALL?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::All)),
+        AUTO: exact(b"AUTO?") => Action::Keys(KeyCmd::AutosetQuery),
         SLOT: exact(b"SLOT?") => Action::Keys(KeyCmd::SlotQuery),
         SLOT_CLR: ordinal(b"SLOT CLR ", 8, b"ERR SLOT CLR 1..8") =>
             Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
