@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Re:OWON: new firmware for the OWON HDS307S</title>
+<meta name="description" content="New firmware for the OWON HDS307S handheld: oscilloscope, multimeter and generator, written from scratch.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.svg">
+<style>
+/* The colours are those of the scope's own screen. */
+:root { --ch1: #ffe600; --ch2: #6ac6f6; --trig: #ff7d20; --bus: #d66bd6; --run: #31d25a; --stop: #ff6b61;
+  --bar: #101418; --grid: #4a4c4a; --text: #f2f4f5; --soft: #b4b6bd; }
+* { box-sizing: border-box; }
+html { color-scheme: dark; background: #000; }
+body { margin: 0; color: var(--text); font: 1.0625rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wide { max-width: 74rem; margin: 0 auto; padding: 0 1.25rem; }
+h1, h2, h3, p, figure, dl, dd { margin: 0; }
+h1 { font-size: clamp(2.3rem, 1.5rem + 3.2vw, 3.9rem); line-height: 1.04; letter-spacing: -.03em; font-weight: 700; }
+h2 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.1rem); line-height: 1.15; letter-spacing: -.02em; }
+h3 { font-size: 1.35rem; line-height: 1.2; letter-spacing: -.01em; }
+a:focus-visible { outline: 3px solid var(--ch2); outline-offset: 4px; }
+
+/* Top line: the status bar of the scope. */
+.status { background: var(--bar); border-bottom: 1px solid var(--grid); }
+.status .wide { display: flex; align-items: center; gap: .9rem; min-height: 3.25rem; }
+.name { font-weight: 700; font-size: 1.15rem; }
+.name b { color: var(--ch1); }
+.state { margin-left: auto; padding: .1rem .6rem; border: 1px solid var(--trig); border-radius: 3px; color: var(--trig); font-size: .875rem; }
+
+/* Opening: words beside the screen. */
+.opening .wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2.75rem; padding-bottom: 3rem; }
+.lead { margin: 1.25rem 0 1.75rem; font-size: 1.2rem; color: var(--soft); max-width: 30rem; }
+.button { display: inline-block; padding: .8rem 1.4rem; border-radius: 4px; border: 2px solid var(--ch1); background: var(--ch1);
+  color: #000; font-weight: 700; text-decoration: none; }
+a.button:hover { background: #fff; border-color: #fff; }
+.button.soon { background: #000; color: var(--ch1); border-style: dashed; }
+.under { margin-top: .8rem; font-size: .9375rem; color: var(--soft); max-width: 26rem; }
+figure { width: 338px; max-width: 100%; justify-self: center; }
+figure img { display: block; width: 100%; height: auto; border: 9px solid #23282e; border-radius: 10px; image-rendering: pixelated; }
+figcaption { margin-top: .6rem; font-size: .9375rem; color: var(--soft); }
+
+/* Three instruments: the lower bar of the scope. */
+.fields { background: var(--bar); }
+.fields ul { list-style: none; margin: 0 auto; display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
+.fields li { padding: .7rem .5rem; border-top: 4px solid; font-weight: 600; }
+
+/* Features: one line each, like the traces of a screen. */
+.features { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+.features ul { list-style: none; margin: 1.5rem 0 0; padding: 0; }
+.features li { display: grid; grid-template-columns: 5rem 1fr; gap: .35rem 1.25rem; align-items: center; padding: 1.35rem 0;
+  border-top: 1px dotted #6a6d70; }
+.features li p { grid-column: 2; color: var(--soft); max-width: 36rem; text-wrap: balance; }
+.features svg { width: 5rem; height: 2.5rem; fill: none; stroke: currentColor; stroke-width: 2; }
+.c1 { color: var(--ch1); } .c2 { color: var(--ch2); } .cb { color: var(--bus); } .ct { color: var(--trig); } .cr { color: var(--run); }
+
+/* Comparison: old value, new value. */
+.compare { background: var(--bar); border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.compare .wide { padding-top: 3.25rem; padding-bottom: 3.25rem; }
+table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; text-align: left; }
+th, td { padding: .8rem .75rem .8rem 0; border-top: 1px solid #33383d; vertical-align: baseline; }
+thead th { border: 0; padding-top: 0; font-size: .9375rem; font-weight: 400; color: var(--soft); }
+tbody th { font-weight: 400; color: var(--soft); }
+td.old { color: var(--soft); }
+td.new { color: var(--ch1); font-weight: 700; font-size: 1.15rem; }
+.compare p { margin-top: 1rem; font-size: .9375rem; color: var(--soft); }
+
+.risk { padding-top: 3.25rem; padding-bottom: 3.25rem; }
+.risk div { border-left: 4px solid var(--stop); padding-left: 1.25rem; max-width: 46rem; }
+.risk p { margin-top: .7rem; }
+footer { border-top: 1px solid var(--grid); color: var(--soft); font-size: .9375rem; }
+footer .wide { padding-top: 1.25rem; padding-bottom: 2rem; }
+
+/* The screen has 320 x 240 dots: it is shown at one or two times that size; only a window
+   under 378 px makes it smaller. */
+@media (min-width: 46rem) {
+  figure { width: 658px; }
+  .features li { grid-template-columns: 6.5rem 19rem 1fr; gap: 1.5rem; }
+  .features li p { grid-column: 3; }
+  .features svg { width: 6.5rem; height: 3.25rem; }
+}
+@media (min-width: 70rem) {
+  .opening .wide { grid-template-columns: 1fr 658px; align-items: center; padding-top: 4rem; padding-bottom: 4rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  a.button { transition: background-color .15s, border-color .15s; }
+}
+</style>
+</head>
+<body>
+<header class="status">
+  <div class="wide"><span class="name">Re<b>:</b>OWON</span><span class="state">Early work</span></div>
+</header>
+<main>
+<section class="opening">
+  <div class="wide">
+    <div>
+      <h1>Your handheld scope, rethought.</h1>
+      <p class="lead">Re:OWON is new firmware for the OWON HDS307S, written from scratch.</p>
+      <!-- INSTALLER LINK: when installer/ is online, replace the next line by
+      <a class="button" href="installer/">Open the installer</a> -->
+      <span class="button soon">Installer: coming soon</span>
+      <p class="under">Runs in the browser, in Chrome or Edge, over the USB cable.</p>
+    </div>
+    <figure>
+      <img src="scope.png" width="320" height="240" alt="Screen of the scope: a yellow 1-Wire signal, and under it the decoded bytes CC and 44 and the resets in purple frames">
+      <figcaption>A real screen: 1-Wire data, read by the scope itself.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<div class="fields">
+  <ul class="wide">
+    <li class="c1">Scope</li>
+    <li class="c2">Multimeter</li>
+    <li class="ct">Generator</li>
+  </ul>
+</div>
+
+<section class="features wide">
+  <h2>What it can do</h2>
+  <ul>
+    <li class="cb">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20h8M10 20l4-9h22l4 9-4 9H14zM40 20l4-9h22l4 9-4 9H44zM70 20h8"/></svg>
+      <h3>Reads the bus</h3>
+      <p>UART, I2C, SPI, CAN, LIN or 1-Wire: the bytes stand right under the trace.</p>
+    </li>
+    <li class="ct">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 34h8V6h14v28h12V18h6v16h12V6h14v28h10"/></svg>
+      <h3>Catches the odd one</h3>
+      <p>Trigger on a pulse that is too short, too low or missing, or on one byte on a bus.</p>
+    </li>
+    <li class="c1">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20q4-24 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0 8 0"/><path d="M28 3h-4v34h4M52 3h4v34h-4"/></svg>
+      <h3>Remembers more</h3>
+      <p>Up to 64K points in one record. Save them as a CSV file for your PC.</p>
+    </li>
+    <li class="c2">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 34h12l3-30 3 30h15l3-19 3 19h13l3-11 3 11h18"/></svg>
+      <h3>Sees frequencies</h3>
+      <p>The FFT names the strongest peaks, and a Bode plot shows how your circuit answers the generator.</p>
+    </li>
+    <li class="cr">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 32h12V8h20v24h20V8h20v24h4"/></svg>
+      <h3>One key, clear picture</h3>
+      <p>AUTO finds range, timebase and trigger, for narrow pulses and slow waves too.</p>
+    </li>
+    <li class="c1">
+      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20q19-22 38 0t38 0"/><path stroke-dasharray="3 3" d="M2 13q19-22 38 0t38 0M2 27q19-22 38 0t38 0"/></svg>
+      <h3>Stands guard</h3>
+      <p>Set a mask around a good signal, and the scope can stop at the first bad one.</p>
+    </li>
+  </ul>
+</section>
+
+<section class="compare">
+  <div class="wide">
+    <h2>Same scope, more in it</h2>
+    <table>
+      <thead><tr><th scope="col"><span hidden>Function</span></th><th scope="col">Original</th><th scope="col">Re:OWON</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Longest record</th><td class="old">8K points</td><td class="new">64K points</td></tr>
+        <tr><th scope="row">Trigger</th><td class="old">edge</td><td class="new">edge and 6 more</td></tr>
+        <tr><th scope="row">Bus decoding</th><td class="old">not listed</td><td class="new">on the screen</td></tr>
+        <tr><th scope="row">FFT</th><td class="old">not listed</td><td class="new">built in</td></tr>
+      </tbody>
+    </table>
+    <p>Original: as listed in the OWON manual. 64K points with one channel on, 32K with two.</p>
+  </div>
+</section>
+
+<section class="risk wide">
+  <div>
+    <h2>Before you install</h2>
+    <p><strong>This is early work. It runs on one scope so far, and an install can leave a scope that does not start.</strong></p>
+    <p>The installer starts only from the original firmware V8.8.2. It keeps a backup, so you can go back.</p>
+  </div>
+</section>
+</main>
+<footer><p class="wide">An independent project, not connected to OWON.</p></footer>
+</body>
+</html>
