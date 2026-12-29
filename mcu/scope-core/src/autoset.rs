@@ -331,11 +331,7 @@ impl Autoset {
                 let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
                 hidden.or(slow[ch.index()].then_some(TB_SLOW))
             });
-            // The period of a flat record can be that of the noise on a part of a slow signal.
-            let noise = |cm: ChMeas| cm.level.flat() && cm.period_ps.is_some();
-            let doubtful = both_slow && m[src].is_some_and(noise);
-            let longer = if periodic[src] { Some(ch) } else { doubtful.then_some(n.trig_source) };
-            if self.last_look(ch, own_tb, longer, &mut n) {
+            if self.last_look(ch, own_tb, periodic[src].then_some(ch), &mut n) {
                 return Step::Again(n);
             }
         }

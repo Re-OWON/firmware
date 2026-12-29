@@ -70,8 +70,10 @@ impl Autoset {
         if cm.hidden && floor.is_some() && !(clipped && cm.period_ps.is_some_and(above)) {
             (cm.period_ps, cm.hidden) = (cm.record_ps, false);
         }
-        // The looks showed a flat record at GND to be noise: so is the period it shows.
-        let at_rest = cm.level.flat() && cm.at_gnd() && self.look[c].taken == MAX_LOOKS;
+        // The looks showed a flat record at GND to be noise: so is the period it shows, and that of
+        // any flat record up to `SLOW_LOOK_RANGE`, where the counter counts the noise.
+        let at_rest = cm.level.flat()
+            && (range <= SLOW_LOOK_RANGE || cm.at_gnd() && self.look[c].taken == MAX_LOOKS);
         let kept = |p: u64| above(p) || !too_fast && fit_tb(p) >= s.tb;
         cm.period_ps = cm.period_ps.filter(|&p| kept(p) && (cm.hidden || !at_rest));
         // The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower

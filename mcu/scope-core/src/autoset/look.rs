@@ -55,7 +55,7 @@ impl Seen {
 pub(super) const FLAT_FIT_RANGES: u8 = 4;
 
 /// The range of the look at the search end (50 mV/div): 32 mVpp are `COUNTED_CODES` there,
-/// 400 mVpp around GND do not clip, and the counter does not count the noise.
+/// 400 mVpp around GND do not clip. Up to here the counter counts the noise of a flat record.
 pub(super) const SLOW_LOOK_RANGE: u8 = SMALL_LOOK_RANGE + 1;
 
 impl Look {
