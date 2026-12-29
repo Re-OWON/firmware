@@ -2,8 +2,8 @@
 
 use super::look::{FLAT_FIT_RANGES, Look, MAX_LOOKS};
 use super::{
-    Autoset, ChMeas, Levels, Refit, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, centre_pos, code_uv,
-    fit_range, fits,
+    Autoset, COUNTED_CODES, ChMeas, Levels, Refit, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, centre_pos,
+    code_uv, fit_range, fits,
 };
 use crate::channel::ChannelId;
 use crate::fe::{Channel, RANGE_MAX, RANGE_MIN, vdiv_uv};
@@ -54,10 +54,7 @@ impl Autoset {
             return (n, Refit::Settled);
         };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        // also as tall as the record, of which only the mean counts as a level when it is low
-        let vpp_uv = u64::from(cm.level.p2p) * code_uv(range).unsigned_abs();
-        let vpp_uv = vpp_uv.max(l.ends_uv().1.abs_diff(l.ends_uv().0));
-        n.range = fit_range(vpp_uv, l.mid_uv().unsigned_abs());
+        n.range = fit_range(l.vpp_uv(cm, range), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;
         if cm.level.clipped_at(self.clip_limit()) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
@@ -65,6 +62,38 @@ impl Autoset {
         }
         n.pos = l.centre_pos(n.range);
         (n, refit)
+    }
+
+    /// `fit` of channel `ch`, whose levels move, unless its record `cm` at Setup `s` is a part of a
+    /// slow signal: it has no period. While the search goes on, that one takes no smaller range, as
+    /// the next part would clip there. Where the search ends, a part as tall as the counter needs
+    /// (`end_tb`) gets the range and position for all levels the signal showed: centred alone, it
+    /// can put another part off the screen.
+    pub(super) fn fit_part(
+        &mut self,
+        s: &Setup,
+        ch: ChannelId,
+        cm: &ChMeas,
+        fit: (Channel, Refit),
+    ) -> (Channel, Refit) {
+        let old = s.ch[ch.index()];
+        if cm.period_ps.is_some() {
+            return fit;
+        }
+        if s.tb < TB_NO_EDGE_MAX {
+            let smaller = fit.1 == Refit::Range && fit.0.range < old.range;
+            return if smaller { (old, Refit::Settled) } else { fit };
+        }
+        let tall = i32::from(cm.level.p2p) >= COUNTED_CODES;
+        let Some(l) = self.still(ch).filter(|_| tall && !cm.level.clipped_at(self.clip_limit()))
+        else {
+            return fit;
+        };
+        let mut n = old;
+        let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
+        n.range = self.fit_from(ch, range, false, l.vpp_uv(cm, range), l.mid_uv().unsigned_abs());
+        n.pos = l.centre_pos(n.range);
+        (n, if n.range == range { Refit::Settled } else { Refit::Range })
     }
 
     /// `n`, channel `ch` clipped at the closest look as `cm`, at the range for a signal that fits

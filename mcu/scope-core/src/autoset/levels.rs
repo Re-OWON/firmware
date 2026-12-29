@@ -125,6 +125,13 @@ impl Levels {
         lo.midpoint(hi)
     }
 
+    /// Their height in uV, at least that of their last record `cm`, measured at `range`: when it is
+    /// low, only its mean counts as a level.
+    pub(super) fn vpp_uv(&self, cm: &ChMeas, range: u8) -> u64 {
+        let (lo, hi) = self.ends_uv();
+        hi.abs_diff(lo).max(u64::from(cm.level.p2p) * code_uv(range).unsigned_abs())
+    }
+
     /// Position (px of the GND marker) that puts their middle at the screen centre at `range`,
     /// clamped to the position span.
     pub(super) fn centre_pos(&self, range: u8) -> i32 {

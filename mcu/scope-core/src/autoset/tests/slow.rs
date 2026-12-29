@@ -296,11 +296,11 @@ fn a_slow_signal_alone_of_a_few_codes_is_looked_at_closer_at_the_search_end() {
     }
 }
 
-/// Sines of 0.5 to 1 Hz alone, of which the last record of the search, 1.6 s, often shows no whole
+/// Sines alone, of which the last record of the search, 1.6 s, often shows no whole
 /// period. Else AUTO ends at 1 ms/div, where they are a flat line, or, when the ranges of the parts
 /// went up and down until `MAX_PASSES`, cut off at the edge of the screen.
-fn slow_signal_alone_is_shown_whole(vpp_uv: f64) {
-    for hz in [0.5, 0.7, 1.0] {
+fn slow_signal_alone_is_shown_whole(hz: &[f64], vpp_uv: f64) {
+    for &hz in hz {
         for step in 0..40 {
             let phase = f64::from(step) / 40.0;
             let slow = Input { phase, noise_codes: 2, ..Input::sine(hz, vpp_uv) };
@@ -316,12 +316,19 @@ fn slow_signal_alone_is_shown_whole(vpp_uv: f64) {
 
 #[test]
 fn a_slow_signal_alone_ends_at_a_timebase_that_shows_it() {
-    slow_signal_alone_is_shown_whole(100e3);
+    slow_signal_alone_is_shown_whole(&[0.5, 0.7, 1.0], 100e3);
 }
 
 #[test]
 fn a_part_of_a_slow_signal_does_not_choose_its_range() {
-    slow_signal_alone_is_shown_whole(2e6);
+    slow_signal_alone_is_shown_whole(&[0.5, 0.7, 1.0], 2e6);
+}
+
+/// The last record shows half a period: one end of the signal and a part of the way to the other.
+/// With that part in the middle, a quarter of the signal is off the screen.
+#[test]
+fn a_part_of_a_slow_signal_does_not_choose_its_position() {
+    slow_signal_alone_is_shown_whole(&[0.32], 400e3);
 }
 
 /// AUTO's next Setup after passes on CH1 alone at 50 mV/div and 100 ms/div, all with a sine of 60

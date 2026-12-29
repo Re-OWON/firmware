@@ -9,7 +9,7 @@
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
-use crate::fe::{Channel, POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use crate::fe::{POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 use crate::timebase::Tb;
 use core::num::{NonZeroI8, NonZeroU8};
@@ -246,10 +246,8 @@ impl Autoset {
             {
                 refit[c] = Refit::Look;
             } else {
-                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, Seen::one_look(&seen, ch));
-                if moves && refit[c] == Refit::Range && shows_part(s.tb, &cm, s.ch[c], n.ch[c]) {
-                    (n.ch[c], refit[c]) = (s.ch[c], Refit::Settled);
-                }
+                let fit = self.fit_channel(s, ch, &cm, Seen::one_look(&seen, ch));
+                (n.ch[c], refit[c]) = if moves { self.fit_part(s, ch, &cm, fit) } else { fit };
             }
         }
         // Trigger source: a channel with edges first, before all one with a period that is not that
@@ -345,13 +343,6 @@ fn source_of_no_signal(s: &Setup) -> ChannelId {
     let user = s.trig_source;
     let other = user.other();
     if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
-}
-
-/// Whether the record `cm` of a channel whose levels move, at `tb`, is a part of a slow signal:
-/// it has no period, the search goes on, and its range `new` is smaller than `old`. The next part
-/// would clip there.
-fn shows_part(tb: Tb, cm: &ChMeas, old: Channel, new: Channel) -> bool {
-    new.range < old.range && tb < TB_NO_EDGE_MAX && cm.period_ps.is_none()
 }
 
 /// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
