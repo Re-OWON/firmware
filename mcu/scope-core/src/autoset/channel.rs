@@ -10,6 +10,11 @@ use crate::fe::{Channel, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 use core::num::NonZeroU8;
 
+/// The range after a closest look, begun at `from`, that clipped: a signal flat at `from` fits it.
+fn after_clipped_look(from: u8) -> u8 {
+    from.saturating_sub(FLAT_FIT_RANGES).max(SMALL_LOOK_RANGE + 1)
+}
+
 impl Autoset {
     /// Adds the levels of `cm`, channel `ch` at Setup `s`; true = they move from record to record.
     pub(super) fn levels_move(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
@@ -108,7 +113,7 @@ impl Autoset {
         cm: &ChMeas,
         from: u8,
     ) -> (Channel, Refit) {
-        n.range = from.saturating_sub(FLAT_FIT_RANGES).max(SMALL_LOOK_RANGE + 1);
+        n.range = after_clipped_look(from);
         n.pos = self.levels[ch.index()].map_or(0, |l| l.centre_pos(n.range));
         (n, if cm.period_ps.is_some() { Refit::Range } else { Refit::Look })
     }
@@ -206,7 +211,9 @@ impl Autoset {
             _ if noise && look < range && self.look[c].taken < MAX_LOOKS && self.passes_left() => {
                 let taken = (self.look[c].taken + 1).min(MAX_LOOKS);
                 self.look[c] = Look { taken, from: Look::back_to(from.unwrap_or(range)) };
-                if beside_signal && taken == 1 && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
+                // not again after one that clipped: the range that fits this record tells
+                let clipped = from.is_some_and(|from| range == after_clipped_look(from));
+                if beside_signal && !clipped && !cm.off_gnd() && look > SMALL_LOOK_RANGE {
                     (n.range, n.pos) = (SMALL_LOOK_RANGE, 0);
                     self.fitted[c] = false;
                     return (n, Refit::Look);
