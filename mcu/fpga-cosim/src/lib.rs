@@ -5,8 +5,12 @@
 #![cfg_attr(target_os = "none", no_std)]
 
 #[cfg(not(target_os = "none"))]
+mod input;
+#[cfg(not(target_os = "none"))]
 mod library;
 #[cfg(not(target_os = "none"))]
 mod model;
+#[cfg(not(target_os = "none"))]
+pub use input::{InputBoard, InputNoise, InputRange, Shape, Signal};
 #[cfg(not(target_os = "none"))]
 pub use model::{AdcSource, LIBRARY_ENV, Model, advance_ns, now_ns};
