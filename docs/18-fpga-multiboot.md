@@ -8,7 +8,7 @@ How the EG4 multiboot works and how the scope's SPI1 configuration flash holds t
   (docs/43 "Restore image", `fpga/hds307s/restore.py`);
 - 0x0D0000: the jump record, which leads the FPGA to slot B when slot A does not load at power-on.
 
-The RAM loader writes all three: slot B, the record, then slot A (docs/17, docs/INSTALL.md). The firmware writes none of them and
+The RAM loader writes all three: slot B, the record, then slot A (docs/17, installer/INSTALL.md). The firmware writes none of them and
 never falls back to slot B by itself; console `RELOAD B` (key 0xD00B) loads slot B on request. The firmware side is
 `mcu/fpgamap/src/image.rs` (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is
 `fpga/hds307s/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot').
@@ -29,7 +29,7 @@ Unit results are marked where they exist.
 | Address granularity | high 8 address bits -> **64 KiB** steps; STATIC (fuse) or DYNAMIC (fabric) source | C |
 | What happens at power-on? | Always loads from SPI1 offset 0 (multiboot address is not sticky) | C (TD manual) / L (hardware) |
 | Where the product image lives | offset 0, must end below 0x0C0000 (our image: its trigger holds the address of the last key, key A = address 0 = offset 0, key B = 0x10 = slot B; the STATIC address of the fuse is not used) | C |
-| Fallback if slot A fails to load at power-on | TD's "Dual Boot" jump record at 0x0D0000 redirects the failed load to slot B (DS300 2.9.9; seen on the unit: a power-on with a glitched slot A loaded slot B through the record, docs/fpga-failsafe "Evidence"). The RAM loader writes the record once, by itself, after slot B holds a checked image: it programs the constant `JUMP_RECORD` when the 22 bytes are erased or hold a part of the record, and reads it back. A record that stands there stays; other bytes stay too and are reported as foreign (`ramloader/src/engine/jump_record.rs`). The block is never erased and no host command writes it. Without the record: unknown | C (format, unit) / not run: the record written by our loader |
+| Fallback if slot A fails to load at power-on | TD's "Dual Boot" jump record at 0x0D0000 redirects the failed load to slot B (DS300 2.9.9; seen on the unit: a power-on with a glitched slot A loaded slot B through the record, docs/fpga-failsafe "Evidence"). The RAM loader writes the record once, by itself, after slot B holds a checked image: it programs the constant `JUMP_RECORD` when the 22 bytes are erased or hold a part of the record, and reads it back. A record that stands there stays; other bytes stay too and are reported as foreign (`installer/ramloader/src/engine/jump_record.rs`). The block is never erased and no host command writes it. Without the record: unknown | C (format, unit) / not run: the record written by our loader |
 | What if the target itself cannot be loaded? | **Target with a failed CRC** (preamble, then a frame with a wrong CRC): fallback. From slot A the FPGA goes through the record to slot B; when slot B fails too, it reads offset 0 again (docs/fpga-failsafe "Evidence"). **Erased target** (no preamble): no fallback seen, the FPGA keeps the flash bus busy. Watched for 60 s after a RELOAD of an erased slot B with an erased record: no image, chip select low in about 73 % of the samples, the clock running. The bus shows why: the FPGA reads the same address for 40.8 ms, leaves the bus free for 16.0 ms and tries again, without end. **Way back without a power-off** (done once, on the scope): in one free gap a program in the RAM of the MCU wrote a 14-byte jump to slot A (preamble, `C9 00 00 06`, `03 00 00 00`, CRC-16 `AF8E`) at 0x100008, the start of the erased slot; the next try followed it and loaded slot A. An erased slot A at power-on: not tried | C (unit) |
 | Slot policy | **A (offset 0) = the product image, B (0x100000) = the restore image.** An install sends B first (with the unfreeze flag), then A, each checked by CRC; the loader does not write a slot that equals the image. The release builder takes only the one restore image whose checksum is pinned, so an update with the same restore image writes A only. Power-on loads offset 0. With Save held at power-on our bootloader pulses PB14 inside A's read (docs/17 "Save held at power-on"): A's CRC fails and the FPGA loads B through the record. There is no early window: the FPGA is already reading A at the MCU's first instruction. A RELOAD does not follow the record; the factory image cannot reload at runtime | C (unit, with the patched original bootloader) / not run: behind our bootloader |
 | Does a RELOAD follow the 0x0D0000 jump record? | No: an MBOOT reload goes to the running image's own address (unit: our STATIC-0 image with a valid golden in B and the record present reloaded offset 0); the record is for a failed load at power-on (DS300 2.9.9) | C (unit) |
@@ -37,7 +37,7 @@ Unit results are marked where they exist.
 | Original image running, our image at offset 0? | Only a power-on loads it; the loader ends such an install with OFF, and the user presses the power key | C (unit: after an install that ended with a restart the original image still ran) |
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
-| How the image gets into SPI1 | the RAM loader (`ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program (page 0 with the preamble directly after the erase of block 0), read-back CRC, then the bytes 0x180..0x1FF of the first frame last; the app has no code that writes SPI1 | C |
+| How the image gets into SPI1 | the RAM loader (`installer/ramloader/README.md`, "Write engine"): CHECK of the whole image, 64 KiB erase, 256 B page program (page 0 with the preamble directly after the erase of block 0), read-back CRC, then the bytes 0x180..0x1FF of the first frame last; the app has no code that writes SPI1 | C |
 | Trigger | the image's register 0xBE: MCU writes the key of the slot (**0xD007** = 0xB007 at the FPGA pads, slot A) twice, then 0 -> `rebootn` low for the wait between the second key and the 0 | C (unit) |
 | MCU prerequisites | float PB12-15 before triggering; wait for reg 0x49 to leave 1 and return; re-handshake after the reload | C |
 
@@ -63,20 +63,20 @@ the TD command line only:
 0x100000  slot B, the restore image (to 0x200000 = chip end)
 ```
 
-The record format is TD's `merge_dualboot_bit` output (C); its bytes are `JUMP_RECORD` in `ramloader/src/fpga_image.rs`. The SPI1 image
+The record format is TD's `merge_dualboot_bit` output (C); its bytes are `JUMP_RECORD` in `installer/ramloader/src/fpga_image.rs`. The SPI1 image
 checker (`check`) lists the bitstreams and any jump record in an SPI1 dump. Whether the record is also used when an **MBOOT** reload
 fails is unknown (G).
 
 Way back from a broken slot A: the FPGA runs slot B, the app keeps its console, and the RAM loader, started from there, writes slot A
 again. Without a valid app the loader starts from the bootloader's port (docs/17). The loader needs no configured FPGA, but it refuses
-the write (`BusBusy`) while the SPI1 bus is not quiet (`ramloader/src/bus_quiet.rs`), and an FPGA that finds no preamble keeps
+the write (`BusBusy`) while the SPI1 bus is not quiet (`installer/ramloader/src/bus_quiet.rs`), and an FPGA that finds no preamble keeps
 the bus busy. The MCU cannot end that: it has no PROGRAMN / INIT / DONE pin. What is left then is FPGA JTAG at CO6, if present (JTAG
 interrupts a running configuration, DS300 2.9.8), or a flash clip. Two rules keep a unit out of that state:
 - the loader programs the preamble of a slot directly after the erase of its block 0 and the bytes 0x180..0x1FF last, so a cut
   write leaves a target with a failed CRC and not an erased one (the short rest: window W2 in docs/17);
 - the app does not reload a slot that is erased or not whole ("Switch sequence" below).
 
-Erase and program guards (`ramloader/src/fpga_image.rs` `erase_ok` / `program_ok` / `is_jump_record`): erase = any 64 KiB block but the
+Erase and program guards (`installer/ramloader/src/fpga_image.rs` `erase_ok` / `program_ok` / `is_jump_record`): erase = any 64 KiB block but the
 jump record's (0x0D0000), program = one page inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000), or the whole jump record at its
 place. For a host the gap between the slots is read only (the loader's area table), and every WRITE has the battery floor. A block that already equals
 the new image is not written (flash write cycles); the app's `S1CRC? <addr> <len>` reads the CRC-32 of a range.
