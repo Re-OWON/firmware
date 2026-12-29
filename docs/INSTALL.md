@@ -17,10 +17,11 @@ You can do this with one of two programs. Both do the same:
 
 For a developer: [17-dualboot-mcu.md](17-dualboot-mcu.md), section "RAM loader".
 
-**State.** Neither of the two has been used with a scope yet; they are tested on a PC, against the loader's own code and a model of
-it. No write by the loader has been made on a scope either. Reading has: with an older program of the authors, two runs read all three
-chips of a scope with the original firmware, and every checksum was right. Everything below about writing and about power cuts
-describes the programs and their tests, not an experience.
+**State, December 2026.** The tool has done all three jobs on the one scope of the authors: the first install over the original firmware
+(twice), the way back to it (once) and updates (three times). Every checksum was right, and the scope started each time. A backup took about
+75 seconds, a first install or the way back a little over three minutes more. The page has not been used with a scope: it is tested
+on a PC, against the loader's own code. No write has been cut on a scope, so everything below about cuts describes the programs
+and their tests, not an experience. The whole list: [17-dualboot-mcu.md](17-dualboot-mcu.md#not-run-on-a-scope-yet).
 
 ## Words
 
@@ -197,9 +198,9 @@ The five differences from the original firmware:
    the same pause; the exact times of the edges may differ, inside the limits of the data sheet.
 
 **Tested on a real display of type 1 only**: the authors have one scope, and it is of this type. The settings of type 1 were tried on it by
-hand, with the original FPGA image; that Re:OWON sends them by itself at the start has not run on a scope yet. The other kinds get what
-the table says, but nobody has seen the result. We found nothing that can break a display. The worst we expect is a wrong tint, flicker or no
-picture; then take [the way back](#the-way-back-to-the-original-firmware) with your first backup.
+hand, with the original FPGA image; since December 2026 Re:OWON sends all 46 by itself at the start of this scope. Nobody has judged the
+picture with them by eye yet. The other kinds get what the table says, but nobody has seen the result. We found nothing that can break
+a display. The worst we expect is a wrong tint, flicker or no picture; then take [the way back](#the-way-back-to-the-original-firmware) with your first backup.
 
 If your scope has another kind than type 1, please tell us, also when all is well:
 
@@ -213,13 +214,14 @@ The bootloader opens a serial port for the loader when
 
 - there is no valid firmware (a write was cut), or
 - the firmware hung at three starts in a row (about 20 s each), or
-- you hold the System key while you switch the scope on (not tried on a scope yet).
+- you hold the System key while you switch the scope on.
 
 The screen is dark, or the last picture stays on it, frozen. The light of the Run/Stop key changes between red and green about once a
 second (an older bootloader leaves it dark). On the PC a serial port with the USB id 5345:1237 appears; this is the rescue mode. While the loader runs, the light
 stays red. Do the three steps of "Install and update" again, from step 1: the page and the tool know the rescue mode and start the
-loader over this port, with the same buttons and the same commands. The power key switches the scope off. There is no access to
-single files on the drive in this state; the backup still reads the whole drive as one image.
+loader over this port, with the same buttons and the same commands. On the authors' scope the System key has opened this
+port; the loader has not been started over it there yet. The power key switches the scope off. There is no access to single files on the
+drive in this state; the backup still reads the whole drive as one image.
 
 ## RESTORE MODE
 
@@ -238,13 +240,15 @@ port, the drive on the PC and the start of the loader work.
 3. At the end the scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows RESTORE MODE, switch the
    scope off and on.
 
-Not tried on a scope yet: the restore image itself, the way to it through the jump record that our loader writes, and Save at power-on with
-our bootloader. Save works only on a scope that has the restore image and the jump record; without them the result is not known.
+The authors' scope has loaded the restore image on a command, and the serial port and the drive worked behind it; nobody looked at the
+screen. Not tried on a scope yet: the way to it through the jump record that our loader writes, and Save at power-on with our bootloader.
+Save works only on a scope that has the restore image and the jump record; without them the result is not known.
 
 ## The way back to the original firmware
 
 The page and the tool can write the original firmware back from **this scope's own first backup**; no file from OWON is needed.
-This part is tested on a PC only.
+The tool has done it once on the authors' scope, in December 2026, and the original firmware started afterwards. The page has done it on
+a PC only.
 
 1. Copy what you want to keep from the scope's drive to the PC: the original firmware may format the drive.
 2. Start the loader and take a new backup into another folder: steps 1 and 2 of "Install and update". Do not press "Install".

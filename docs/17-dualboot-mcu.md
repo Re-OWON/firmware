@@ -33,8 +33,8 @@ It starts the app or opens a serial port. It has no code that erases or programs
 The port (`mcu/boot/src/rescue.rs`, `load.rs`): the bootloader forgets the restart count and clears the watchdog reset flag, so the
 start after it tries the app again. It detaches the D+ pull-up (PB1) for 0.1 s, then shows a USB serial device 5345:1237,
 product "HDS307S rescue", serial number "RESCUE". The screen stays dark. The light of the Run/Stop key (PB9)
-changes between red and green about once a second and stays red from the start of the RAM loader on; this light is on the unit from
-the next bootloader install, before that it is dark in this mode. On the way to the app the bootloader does not touch the light. The power key switches the unit off.
+changes between red and green about once a second and stays red from the start of the RAM loader on; an older
+bootloader leaves it dark. On the way to the app the bootloader does not touch the light. The power key switches the unit off.
 
 ### Start of the RAM loader from the port
 
@@ -72,8 +72,9 @@ magic of the app record is a unit with our layout, any other layout is read only
 - FPGA image damaged: neither the bootloader's port nor the loader needs the FPGA; the open points are in window W2 below.
 - Proven on the unit, with an earlier version of our bootloader: the start of the app, the restart by the watchdog (the app hangs, the
   watchdog resets it 20 s later, `UP?` reads `reset fwdgt`), and the rescue at the third such start.
-- Not proven on the unit: the serial port of the present bootloader, and the System key at power-on. Host tests and the
-  emulator of the authors' toolchain (not published) cover both.
+- Seen on the unit in December 2026: System held at power-on opens the port. The PC found 5345:1237 "HDS307S rescue", the screen stayed
+  dark, the power key switched the unit off, and the next start without the key ran the app. No loader was sent over the port:
+  that part has host tests and the emulator of the authors' toolchain (not published) only.
 
 ### Save held at power-on
 
@@ -93,8 +94,8 @@ install writes both (docs/18). The stub checks neither. Without the record the r
 spoils a frame that the FPGA is reading, so it is for a slot A that loads but does not work: a slot A with a wrong CRC goes to slot B
 without a key, and in an erased slot A there is no frame to spoil.
 
-Not run on a scope behind our bootloader. The same pulse from a patched original bootloader made the FPGA load slot B
-(docs/fpga-failsafe "Evidence").
+The same pulse from a patched original bootloader made the FPGA of a scope load slot B (docs/fpga-failsafe "Evidence"); with our
+bootloader it is still to be tried ([list](#not-run-on-a-scope-yet)).
 
 ## The original bootloader
 
@@ -145,9 +146,8 @@ with a wrong CRC, which is the state that sends the FPGA to slot B.
 an erased slot B on a scope: the FPGA stayed without an image and kept the SPI1 bus busy for the whole 60 s it was watched. For slot A
 that means no picture, and a loader that starts from the app or the bootloader's port and then refuses the write
 with `BusBusy`, because it writes only on a bus that was quiet for 50 ms (`ramloader/src/bus_quiet.rs`). The page and the tool then tell
-the user to switch off, switch on with Save held and start the install again. Whether that helps an erased slot A is unknown: the
-start of an erased slot A at power-on has not been tried, with or without Save. What is left when the bus stays busy is a flash clip or
-FPGA JTAG.
+the user to switch off, switch on with Save held and start the install again. Whether that helps an erased slot A is unknown
+([list](#not-run-on-a-scope-yet)). What is left when the bus stays busy is a flash clip or FPGA JTAG.
 
 ## RAM loader
 
@@ -157,30 +157,40 @@ code: the app and the bootloader write neither the internal flash nor the FPGA f
 `ramloader/`; frame, commands, error replies and size are in `ramloader/README.md`.
 
 Host side: one JavaScript implementation of the protocol (`toolchain/flash/rl_wire.js`, `rl_session.js`), used by a web page (Web
-Serial, `toolchain/flash/ramloader.html`) and by a command line tool, `toolchain/flash/reowon.mjs`. Neither has run on a scope yet.
+Serial, `toolchain/flash/ramloader.html`) and by a command line tool, `toolchain/flash/reowon.mjs`. The tool did every backup, install
+and way back named under "Status"; the page has not been used with a scope.
 
 An SWD probe is a development tool (app flash, dump, restore of the bootloader), not a path for users.
 
-Status:
-- Done: two read-only runs on a scope with the original firmware V8.8.2. All ten areas were read, 11,534,384 B; the CRC-32 of
-  the bytes read equals the one the loader computes in every area, the internal flash equals a read over SWD, and both runs
-  gave the same ten CRC-32s.
-- Not yet run on a scope: every write (APP, FPGA, the jump record, DRIVE, BOOT with COMMIT, the way back), the restore image, the backup proof, and the start from
-  our app and from our bootloader. The code and its host tests are in the tree.
+Status, all in December 2026 on the one scope of the authors. After every write the loader read the area back and confirmed its CRC-32:
+- Reading, started from the original firmware V8.8.2 and from our app: all ten areas, 11,534,384 B. The
+  CRC-32 of the bytes read equals the one the loader computes in every area, and the internal flash equals a read over SWD.
+- First install over V8.8.2, twice: BOOT with COMMIT, APP, FPGA_A, a little over 3 minutes. The release files used then
+  had no restore image. The first one ended with a restart, and the FPGA kept the original image until the next power-on; so an install
+  that began on the original firmware now ends by switching the unit off. The second one ended that way, and the power key started
+  our app with our FPGA image.
+- Way back, once: a new backup, then the original FPGA image, app and bootloader from the first backup, a little over
+  3 minutes. After off and on the original firmware ran.
+- Update from our app, three times: APP and FPGA_A, the last two times also FPGA_B with the restore image and the
+  jump record. The bootloader was equal and was not written. The unit restarted by itself, and the app loaded the new image of slot A
+  without a power-off. With both FPGA images unchanged an update took 48 s, after 75 s for the backup.
+- Restore image: `RELOAD B` on the console loaded it from slot B; the console, USBTMC and the drive answered,
+  and `RELOAD A` brought the scope image back. Nobody looked at the screen.
+- The rest is in the list at the end of this page, [Not run on a scope yet](#not-run-on-a-scope-yet).
 - One release file, `REOWON.UPP`, holds the loader, the bootloader, the app, the image of FPGA slot A and the restore image of slot B.
   `reowon.mjs start FILE` starts its loader, `reowon.mjs install FILE --backup DIR` writes the other four, for the first install and for every update.
 - The way back is sent by `reowon.mjs restore ORIGINAL_DIR --backup DIR` or by the page, out of the first backup of the unit.
 
 ### Starting the loader
 
-- From our app (not yet run on a scope), over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`:
+- From our app, over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`, `RAMLOADX`:
   `mcu/console/README.md`). The host sends the image line by line into the staging buffer; the take owns that buffer from its first line to the reset: the scope shows its last frame and serves only the console (`RAMLOADX`, 5 s without a line or a refused `RAMLOADGO` restart the scope).
   `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no task runs (drive transfer, data log, file save, Self-cal), writes a pending settings change,
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
 - From the original firmware V8.8.2, over its USB serial port: `toolchain/ramlaunch/` (a Web Serial page and a Node.js
-  driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md). Both read-only runs started here.
-- From our bootloader (not yet run on a scope): its serial port 5345:1237 takes the same rows as the app console ("What the
+  driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md).
+- From our bootloader: its serial port 5345:1237 takes the same rows as the app console ("What the
   bootloader does").
 
 ### Image header
@@ -197,7 +207,7 @@ CRC word by a host step; our app checks it with its own copy, `mcu/settings/src/
 | 0x0C | 4 | entry offset from the link address: odd (Thumb), at least 32, inside the image |
 | 0x10 | 4 | image length in bytes, header included; at most 24,576 and equal to the bytes at hand |
 | 0x14 | 2 | loader version, 1 |
-| 0x16 | 10 | reserved, 0 |
+| 0x16 | 6 | reserved, 0 |
 | 0x1C | 4 | CRC-32 (zlib) over the whole image with this word read as 0 |
 
 A starter refuses, each with its own reason: no header of this format, another link address, a length over 24,576 or not the
@@ -252,8 +262,8 @@ and page 0 is written last. An equal image writes no page.
 
 ### What a failure leaves
 
-The loader writes only after a CHECK and a proof; each failure below is read from the code; no write has run on a scope yet, and
-none of the failures has been provoked on one.
+The loader writes only after a CHECK and a proof. The writes have run on a scope ("Status" above); none of the failures below has been
+provoked on one, the table is read from the code and its host tests.
 The `unfinished` set lives in the loader's RAM: it is gone when the loader restarts, and the bytes in the flash then say what
 is left (the app record, the bytes 0x180..0x1FF of slot A: erased = not whole).
 
@@ -261,7 +271,7 @@ is left (the app record, the bytes 0x180..0x1FF of slot A: erased = not whole).
 |---|---|---|---|---|---|
 | bad or missing data | a wrong CRC-32 is `CrcMismatch`, a lost frame is sent again by the host (same sequence number, answered once); nothing is written | a piece of other data than the CHECK saw is caught before its unit is erased; a piece out of order is refused and changes nothing | same | same | the image is only in RAM: a wrong CRC-32 is `CrcMismatch`, a file that is not our bootloader `NotReady`; nothing is written |
 | USB link lost, host gone | nothing to lose; the loader waits, a backup folder has no manifest until its last file | the loader waits; 30 minutes without a valid request switch the unit off; after a reconnect HELLO names the unfinished area, the host sends the proof and CHECK again and WRITE skips the units already equal | same | same, units already written are skipped | before COMMIT nothing is written; after its reply the loader writes without the host, and HELLO names BOOT as unfinished only if a page failed; while BOOT is unfinished the 30 minutes do not switch the unit off |
-| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader opens its serial port; start the loader there, CHECK and WRITE again | slot A has no valid image: its first frame fails its CRC, and the FPGA goes on to slot B by the jump record without a key (not run on a scope with a cut write); or it has no preamble, window W2 of "Install and way back" | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | the old bootloader, a page 0 that starts the app, or the new bootloader; two spans of page 0 have no start, window W1 (below) |
+| power cut | nothing written; a backup folder without manifest is no backup | the app record was erased first, so the app is not valid: the bootloader opens its serial port; start the loader there, CHECK and WRITE again | slot A has no valid image: its first frame fails its CRC, and the FPGA goes on to slot B by the jump record without a key; or it has no preamble, window W2 of "Install and way back" | the file system may be damaged; no mark on the unit says so, only the host's manifest knows what the drive held | the old bootloader, a page 0 that starts the app, or the new bootloader; two spans of page 0 have no start, window W1 (below) |
 | flash fault | the CRC differs: reported | 5 tries per erase and per program, then `FlashFault` with the address; no record is written | same; the bytes 0x180..0x1FF are programmed only after all others | same | 5 tries per page; then BOOT is unfinished, the image stays in RAM and the same COMMIT can be sent again |
 | watchdog | the loader kicks it in every wait | a hang resets the unit within about 19 s: the same as a power cut | same | same | same |
 
@@ -275,3 +285,17 @@ While page 0 does not start a bootloader, the loader refuses a WRITE over a vali
 Words 0 to 3 of the page (CRC, update flag, gate field) belong to the original firmware. Nothing of ours writes the page: the
 loader lists it read only, and neither the app nor the bootloader writes the internal flash. A unit that once ran an
 earlier version of our firmware may hold a log of arm and disarm words behind word 3; nobody reads it now.
+
+## Not run on a scope yet
+
+Built, with host tests or emulator runs, but never done on a scope:
+
+- the USB cable pulled, or the power cut, during a write;
+- the FPGA going to slot B by itself, through the jump record that the loader wrote, after a cut write of slot A;
+- the start of an erased slot A at power-on, with or without Save, and the refusal `BusBusy`;
+- Save held at power-on with our bootloader;
+- the start of the loader from our bootloader's port, and the light of the Run/Stop key in that mode;
+- the port at the third watchdog start in a row, with the present bootloader (an earlier version did it);
+- the page `ramloader.html` with a scope, in any browser;
+- a write of DRIVE;
+- a first install that also writes the restore image.
