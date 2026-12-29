@@ -36,8 +36,8 @@ host, and then jumps into it:
 1. Confirm `*IDN?`.
 2. Arm the download handler and place a first, small stub in a guaranteed window of RAM.
 3. Start that stub; it switches the copy path to cover the whole working region of RAM (the "stream").
-4. Stream the image: the loader itself, a starter behind it, a trampoline in the window, and a carried copy of the
-   original firmware's own region, in order.
+4. Stream the image: a trampoline in the window, the loader, the starter right behind it, and zeros over the variables
+   of the original firmware that lie behind them.
 5. Jump. The trampoline runs the starter, which copies the loader to its link address and enters it.
 
 From there the scope runs our loader, which brings up its own USB serial port; the host then speaks the loader protocol
@@ -52,22 +52,21 @@ this launch.
 
 | step | packet | bytes | then |
 |---|---|---|---|
-| 1 | `*IDN?` | `2a49444e3f` | expect `OWON,…,V8.8.2` |
-| 2 | ARM | `:DOWNload:TXT #49999` + `0x61` x 44 (64 B) | wait 200 ms |
-| 3 | — | — | wait 500 ms |
-| 4 | filler, 39 times | `0x5a` x 64 | back to back |
-| 5 | window | the entry stub in a 64-byte window packet | wait 3 ms |
-| 6 | command | `:DOWNload:TXT ON` (16 B) | — |
-| 7 | start | the start packet (60 B) | wait 300 ms |
-| 8 | stream | the image, split into 64-byte packets | back to back |
-| 9 | start | the start packet again (60 B) | the jump |
+| 1 | `*IDN?` | `2a49444e3f` | expect `OWON,…,V8.8.2`, wait 200 ms |
+| 2 | ARM | `:DOWNload:TXT #49999` + `0x61` x 44 (64 B) | wait 500 ms |
+| 3 | filler, 39 times | `0x5a` x 64 | back to back |
+| 4 | window | the entry stub in a 64-byte window packet | wait 3 ms |
+| 5 | command | `:DOWNload:TXT ON` (16 B) | — |
+| 6 | start | the start packet (60 B) | wait 300 ms |
+| 7 | stream | the image, split into 64-byte packets | back to back |
+| 8 | start | the start packet again (60 B) | the jump |
 
 The fixed ARM and start packets, as they ship:
 
     ARM   = 3a444f574e6c6f61643a545854202334393939396161…616161   (64 B, ":DOWNload:TXT #49999" + 0x61*44)
     START = 3a444f574e6c6f61643a5458546161…616161111111 11e424ef0ec19f010851515151525252521906010861233141   (60 B)
 
-The last `start` (step 9) is the one that transfers control; its own transfer failing is normal, because the program it
+The last `start` (step 8) is the one that transfers control; its own transfer failing is normal, because the program it
 starts takes the USB port away.
 
 ## The image that is streamed
@@ -81,27 +80,31 @@ and what lies in it (`nowinStream`):
 | `0x20002BD2` | `NOWIN_BASE` | start of the stream |
 | `0x200035D2` | `NOWIN_WIN` | the window image, holding the trampoline |
 | `0x200053D2` | `RES` | the loader image, then the starter right behind it |
-| `0x2000C1D2` | `PRES_LO` | a carried copy of the original firmware's own region |
-| `0x2000E848` | `PRES_HI` | end of that region; its last byte is the raw-mode flag, cleared to 0 |
+| `0x2000C1D2` | `PRES_LO` | zeros over a region the original firmware uses |
+| `0x2000E848` | `PRES_HI` | end of that region, the last byte of the stream: the raw-mode flag, 0 |
 
-Derived sizes: the carried region is `PRES_HI − PRES_LO = 0x2676` (9846) bytes; the whole stream is
+Everything between these parts is filled with `0x5a`. Nothing of the original firmware is sent.
+
+Derived sizes: the region of zeros is `PRES_HI − PRES_LO = 0x2676` (9846) bytes; the whole stream is
 `PRES_HI − NOWIN_BASE + 1 = 0xBC77` (48247) bytes; the loader plus its starter must fit in
 `PRES_LO − RES = 0x6E00` (28160) bytes, which the loader image header is checked against.
 
 ## The entry stub and the trampoline
 
-Two short pieces of machine code carry the handover. We do not have their original source; the bytes below ship in
-`installer/common/stock_v8_8_2.js`.
+Two short pieces of machine code carry the handover; the bytes below ship in `installer/common/stock_v8_8_2.js`.
 
-**Entry stub** (`PATCH2`, 32 B). It is placed in the guaranteed window by the window packet (step 5) and run by the
-command and first start (steps 6 and 7). It reconfigures the download handler's copy path so the stream of step 8 is
+The window packet (`windowPacket`) is 64 bytes: 20 bytes `0x5a`, `ffff`, the code padded with `0xff` to 36 bytes, the
+address `0x200035D5` of that code (Thumb bit set), 2 bytes `0x5a`.
+
+**Entry stub** (`PATCH2`, 32 B). It is placed in the guaranteed window by the window packet (step 4) and run by the
+command and first start (steps 5 and 6). It reconfigures the download handler's copy path so the stream of step 7 is
 copied across the whole working region of RAM instead of the single small window. Bytes:
 
     05490020 c8800138 088040f2 5067c2f2 0007024b 184700bf 4ae80020 41020308
 
 **Trampoline** (20 B). It sits in the window image inside the stream. Its template is
 `002002490860024b184700bf3c050020 d3530020`; the host overwrites the last word with the address of the starter,
-`(RES + loader length) | 1` (Thumb bit set). The second start (step 9) jumps into the window; the trampoline branches to
+`(RES + loader length) | 1` (Thumb bit set). The second start (step 8) jumps into the window; the trampoline branches to
 the starter.
 
 ## The starter
