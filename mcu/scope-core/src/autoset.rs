@@ -24,9 +24,9 @@ const ALONE_DIV: i32 = 5;
 /// above the screen centre, CH1; below it, CH2).
 const BOTH_DIV: i32 = 3;
 const BOTH_AT_DIV: i32 = 2;
-/// A look of this height (codes, for `ALONE_DIV`; in proportion for `BOTH_DIV`) keeps its range.
-/// Every height `fit_range` chooses is inside (ranges step by 2.5 at most), so a fit never flips.
-const STAY_CODES: core::ops::RangeInclusive<i32> = 40..=162;
+/// A look up to this height (codes, for `ALONE_DIV`; in proportion for `BOTH_DIV`) needs no larger
+/// range: above the height a range is fitted to, so noise does not send a fitted one back up.
+const STAY_CODES: i32 = 162;
 /// Ranges in a factor 10 of V/div: the step of a look that clips or shows nothing.
 const DECADE: u8 = 3;
 /// AUTO ends within this time of the key (ms): no look starts that would end later.
@@ -135,8 +135,10 @@ impl Autoset {
     /// floor at GND: a decade down; at the smallest range left an AC channel gets its look with
     /// DC, and else there is nothing. The second press goes all the way in one step. Below the
     /// floor off GND, a DC voltage: the smallest range that has its line on screen. Else
-    /// `fit_range` of the height, unless it is within `STAY_CODES`. The position puts the middle
-    /// at `place`; a new range or coupling needs a look, a new position none.
+    /// `fit_range` of the height; up to `STAY_CODES` a larger range is not taken. So a look keeps
+    /// its range only when no smaller one left fits, and a range left as too small is not tried again.
+    /// The position puts the middle at `place`; a new range or coupling needs a look, a new
+    /// position none.
     fn look(&mut self, s: &Setup, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
         let vdiv = i64::from(vdiv_uv(now.range));
@@ -165,11 +167,10 @@ impl Autoset {
         } else {
             // a line has no height to hold
             let height = if height < floor { 0 } else { height };
-            let stays = STAY_CODES.contains(&(height * ALONE_DIV / place.div))
-                && (place.px - mid).abs() <= POS_SPAN;
-            if !stays {
-                fit.ch.range = fit_range(*least, uv(height), uv(mid), place);
-            }
+            let shown =
+                height * ALONE_DIV / place.div <= STAY_CODES && (place.px - mid).abs() <= POS_SPAN;
+            let fitted = fit_range(*least, uv(height), uv(mid), place);
+            fit.ch.range = if shown { fitted.min(now.range) } else { fitted };
             if fit.ch.range > now.range {
                 *least = now.range + 1;
             }

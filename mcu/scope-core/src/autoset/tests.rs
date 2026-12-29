@@ -33,19 +33,32 @@ struct Signal {
     mid_mv: i64,
     milli_hz: u64,
     duty: Option<i64>,
+    /// Height (codes) of the noise at 10, 20 and 50 mV/div; None = the tallest.
+    noise: Option<[i32; 3]>,
 }
 
 const fn sine(pp_mv: i64, mid_mv: i64, hz: u64) -> Signal {
-    Signal { pp_mv, mid_mv, milli_hz: hz * 1000, duty: None }
+    Signal { pp_mv, mid_mv, milli_hz: hz * 1000, duty: None, noise: None }
+}
+
+/// `sig` on an input with this noise (codes) at 10, 20 and 50 mV/div.
+const fn noisy(sig: Signal, noise: [i32; 3]) -> Signal {
+    Signal { noise: Some(noise), ..sig }
 }
 
 /// From 0 V to `high_mv`.
 const fn pulse(high_mv: i64, hz: u64, duty: i64) -> Signal {
-    Signal { pp_mv: high_mv, mid_mv: high_mv / 2, milli_hz: hz * 1000, duty: Some(duty) }
+    Signal {
+        pp_mv: high_mv,
+        mid_mv: high_mv / 2,
+        milli_hz: hz * 1000,
+        duty: Some(duty),
+        noise: None,
+    }
 }
 
 const fn dc(mv: i64) -> Signal {
-    Signal { pp_mv: 0, mid_mv: mv, milli_hz: 0, duty: None }
+    Signal { pp_mv: 0, mid_mv: mv, milli_hz: 0, duty: None, noise: None }
 }
 
 const OPEN: Signal = dc(0);
@@ -94,7 +107,9 @@ impl Signal {
         let block_end = |ms: i64| ms.div_euclid(BLOCK_MS) * BLOCK_MS;
         let (high, low) = self.extremes_uv(block_end(from_ms) - BLOCK_MS, block_end(to_ms));
         // the floor of a range is the height of its noise + 4
-        let noise = i32::from(FLOOR_CODES[range_slot(usize::from(ch.range))]) - 4;
+        let slot = range_slot(usize::from(ch.range));
+        let tallest = i32::from(FLOOR_CODES[slot]) - 4;
+        let noise = self.noise.and_then(|n| n.get(slot).copied()).unwrap_or(tallest);
         let code = |uv: i64| ch.pos + px_at(self.mid_uv(ch.coupling) + uv, ch.range);
         let max = (code(high) + noise / 2).clamp(-120, 119);
         let min = (code(low) - noise / 2).clamp(-120, 119);
@@ -186,7 +201,7 @@ const fn two(name: &'static str, sig: [Signal; 2], ranges: [[u8; 3]; 2], end: En
 const CH2_1KHZ: End = End::Signal(ChannelId::Ch2, Tb::Us200);
 
 #[rustfmt::skip]
-const TABLE: [Row; 27] = [
+const TABLE: [Row; 29] = [
     // logic, clock, PWM, serial data
     one("5 V 20 MHz clock, 10X", pulse(500, 20_000_000, 50), [MV200; 3], on(Tb::Ns10)),
     one("5 V PWM 1 kHz 5 %", pulse(5000, 1000, 5), [V2; 3], on(Tb::Us200)),
@@ -204,7 +219,7 @@ const TABLE: [Row; 27] = [
     ac(one("12 V rail, AC", dc(12_000), [V5; 3], End::NoFrequency)),
     // mains
     one("60 Vpp 50 Hz, 10X", sine(6000, 0, 50), [V1, V1, V2], on(Tb::Ms5)),
-    one("20 V rectified 100 Hz, 10X", sine(2000, 1000, 100), [V1; 3], on(Tb::Ms2)),
+    one("20 V rectified 100 Hz, 10X", sine(2000, 1000, 100), [MV500; 3], on(Tb::Ms2)),
     // ripple on a rail
     one("5 V rail, 100 mVpp ripple", sine(100, 5000, 100_000), [V2; 3], End::NoFrequency),
     ac(one("50 mVpp ripple 100 kHz, AC", sine(50, 5000, 100_000), [MV10, MV20, MV20], on(Tb::Us2))),
@@ -213,7 +228,7 @@ const TABLE: [Row; 27] = [
     one("14 V injector 7 Hz 10 %, 10X", pulse(1400, 7, 10), [MV500; 3], on(Tb::Ms50)),
     one("5 V hall sensor 5 Hz", pulse(5000, 5, 50), [V2; 3], on(Tb::Ms50)),
     // audio
-    one("20 Vpp 20 Hz", sine(20_000, 0, 20), [V10; 3], on(Tb::Ms10)),
+    one("20 Vpp 20 Hz", sine(20_000, 0, 20), [V5; 3], on(Tb::Ms10)),
     one("50 mVpp 1 kHz", sine(50, 0, 1000), [MV10, MV20, MV20], on(Tb::Us200)),
     // the lower limits
     one("20 mVpp 1 kHz", sine(20, 0, 1000), [MV10; 3], on(Tb::Us200)),
@@ -221,11 +236,17 @@ const TABLE: [Row; 27] = [
     one("3.3 V 2 Hz", pulse(3300, 2, 50), [V1; 3], on(Tb::Ms100)),
     // two channels
     two("200 mVpp and 4 Vpp 1 kHz", [sine(200, 0, 1000), sine(4000, 0, 1000)],
-        [[MV100, MV200, MV200], [V2; 3]], on(Tb::Us200)),
+        [[MV100; 3], [V2; 3]], on(Tb::Us200)),
     two("5 V rail and 3.3 V 1 kHz", [dc(5000), pulse(3300, 1000, 50)],
         [[V2, V2, V1], [V2; 3]], CH2_1KHZ),
     two("open input and 3.3 V 1 kHz", [OPEN, pulse(3300, 1000, 50)],
         [STARTS, [V2; 3]], CH2_1KHZ),
+    // the noise at 50 mV/div makes it look too tall for 10 mV/div
+    two("20 mVpp twice", [noisy(sine(20, 0, 1000), [16, 8, 6]); 2],
+        [[MV10; 3]; 2], on(Tb::Us200)),
+    // 20 mV/div shows it small enough for 10 mV/div, where it is too tall
+    two("28 mVpp twice", [noisy(sine(28, 0, 1000), [28, 2, 6]); 2],
+        [[MV20; 3]; 2], on(Tb::Us200)),
 ];
 
 /// The user's Setup of `row`, with a trigger, a timebase and a position AUTO has to replace.
