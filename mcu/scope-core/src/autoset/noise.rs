@@ -35,6 +35,14 @@ impl Autoset {
             hidden: false,
             ..cm
         };
+        // The counter has a period of any fast signal: one it had none of, here or in the passes
+        // that showed its levels move, is slow.
+        if cm.shows_slow(s) {
+            self.slow[c] |= !cm.hidden || self.still(ch).is_some_and(|l| l.move_apart());
+            if self.slow[c] {
+                return ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
+            }
+        }
         if !cm.noise_counts(s, ch) {
             let low = i32::from(cm.level.p2p) < COUNTED_CODES;
             let rests = low && s.tb == TB_NO_EDGE_MAX && self.look[c].from.is_some();

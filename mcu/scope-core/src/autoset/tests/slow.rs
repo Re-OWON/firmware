@@ -323,3 +323,53 @@ fn a_slow_signal_alone_ends_at_a_timebase_that_shows_it() {
 fn a_part_of_a_slow_signal_does_not_choose_its_range() {
     slow_signal_alone_is_shown_whole(2e6);
 }
+
+/// AUTO's next Setup after passes on CH1 alone at 50 mV/div and 100 ms/div, all with a sine of 60
+/// codes; of each pass the period of the counter and that of the record.
+fn after_roll_passes(periods: &[(Option<u64>, Option<u64>)]) -> Setup {
+    let mut a = Autoset::new();
+    let mut s = Autoset::begin(&user_at(50_000, TB_DEFAULT, [true, false]));
+    s.tb = TB_NO_EDGE_MAX;
+    let mut next = s;
+    for &(counter, record_ps) in periods {
+        let level = LevelSample { mean_milli_code: 0, p2p: 60, top: 30, base: -30 };
+        let period_ps = counter.or(record_ps);
+        let cm = ChMeas { level, min: -30, period_ps, record_ps, hidden: counter.is_some() };
+        next = match a.step(&s, [Some(cm), None]) {
+            Step::Again(n) | Step::Done(n) => n,
+        };
+    }
+    next
+}
+
+/// A period the counter gets from the noise at the crest of a slow signal (200 us).
+const NOISE_PS: u64 = 200_000_000;
+
+/// 0.7 Hz: AUTO went on at the period of the noise and ended on a flat line.
+#[test]
+fn noise_counted_on_a_slow_signal_that_a_record_showed_sets_no_timebase() {
+    let period_ps = Some(1_430_000_000_000);
+    for before in [None, period_ps] {
+        for now in [None, period_ps] {
+            let n = after_roll_passes(&[(None, before), (Some(NOISE_PS), now)]);
+            assert!(n.tb > TB_NO_EDGE_MAX, "{before:?} {now:?}: {:?}", n.tb);
+        }
+    }
+}
+
+/// The counter's period is looked at once; without that period there, the signal is slow.
+#[test]
+fn noise_counted_on_the_first_slow_record_is_looked_at_only_once() {
+    let first = after_roll_passes(&[(Some(NOISE_PS), None)]);
+    assert_eq!(first.tb, fit_tb(NOISE_PS));
+    let again = after_roll_passes(&[(Some(NOISE_PS), None), (Some(NOISE_PS), None)]);
+    assert!(again.tb > TB_NO_EDGE_MAX, "{:?}", again.tb);
+}
+
+/// 10 kHz sampled at 100 ms/div can look like a slow signal; judged as one it gets a wrong range.
+#[test]
+fn a_fast_signal_that_a_slow_record_aliases_is_judged_at_its_period() {
+    let period_ps = 100_000_000;
+    let n = after_roll_passes(&[(Some(period_ps), Some(5_000_000_000_000))]);
+    assert_eq!(n.tb, fit_tb(period_ps));
+}

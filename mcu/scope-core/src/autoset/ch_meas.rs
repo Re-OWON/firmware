@@ -46,6 +46,18 @@ impl ChMeas {
         range <= SMALL_LOOK_RANGE && apart < edge_hyst(range, s.bw_limit[c])
     }
 
+    /// The record at Setup `s` is one of a slow signal: longer than a level block of the counter,
+    /// tall, and without a period or with one longer than a block. The counter can count the noise
+    /// on it at any range (`hidden`): its thresholds fit only the part of the signal in one block,
+    /// at a crest hardly more than the noise, which the height here does not tell. A fast signal
+    /// sampled about once in one or more of its periods looks the same.
+    pub(super) fn shows_slow(&self, s: &Setup) -> bool {
+        let record_ps = u64::from(s.depth.samples()) * s.acq().derive().sample_ps();
+        let tall = i32::from(self.level.p2p) >= COUNTED_CODES;
+        let slow = self.record_ps.is_none_or(|own| own > LEVEL_BLOCK_PS);
+        tall && slow && record_ps > LEVEL_BLOCK_PS
+    }
+
     /// The channel is on and has a period that the counter did not get from the noise.
     pub(super) fn real(&self, s: &Setup, ch: ChannelId) -> bool {
         s.ch[ch.index()].on && self.periodic() && !(self.hidden && self.noise_counts(s, ch))
@@ -106,6 +118,10 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
         hidden,
     }
 }
+
+/// The counter sets its thresholds from the extremes of blocks this long: 8 ticks of 2^22 clocks
+/// at 125 MHz (`LEVEL_TICKS`, `fpga/hds307s/stats.py`).
+const LEVEL_BLOCK_PS: u64 = (8 << 22) * 8000;
 
 /// Period in ps = this / frequency in mHz.
 const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;

@@ -133,6 +133,8 @@ pub struct Autoset {
     /// Per channel: up to `SMALL_LOOK_RANGE` the counter counts the noise, as a record that would
     /// show its period did not, or was too low for a signal.
     counts_noise: [bool; 2],
+    /// Per channel: its signal is too slow for the counter, which counts at most the noise on it.
+    slow: [bool; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
     /// Per channel: the smallest range left for its signal (`fit_from`).
@@ -232,7 +234,10 @@ impl Autoset {
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
-            if periodic[c] {
+            if cm.hidden && cm.shows_slow(s) {
+                // kept until a pass at the timebase of the counter's period shows that period
+                self.levels_move(s, ch, &cm);
+            } else if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             }
             let moves = !periodic[c] && self.levels_move(s, ch, &cm);
