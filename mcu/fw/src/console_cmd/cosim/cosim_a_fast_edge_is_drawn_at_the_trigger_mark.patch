@@ -1,0 +1,15 @@
+--- a/mcu/scope-core/src/trig_align/cold.rs
++++ b/mcu/scope-core/src/trig_align/cold.rs
+@@ -16,10 +16,10 @@
+     let y = |o: i32| drawn_point(x, e.falling, m, ratio, o);
+     // the column of output o draws the outputs o - 1 and o: drawn(j) = y(j - 1), its mid point 2 x
+     // = drawn(o) + drawn(o + 1)
+-    let drawn = |j: i32| y(j - 1);
++    let drawn = |j: i32| y(j);
+     // the column whose span reaches the first output at or above the level (output ratio = sample
+     // m is) from the one before it: the fit's reference column
+-    let k = (1..r).find(|&k| y(k).is_some_and(|code| code >= l)).unwrap_or(r) + 1;
++    let k = (1..r).find(|&k| y(k).is_some_and(|code| code >= l)).unwrap_or(r);
+     let (lo, hi) = x.iter().fold((i8::MAX, i8::MIN), |(lo, hi), &c| (lo.min(sg(c)), hi.max(sg(c))));
+     let band =
+         ((i32::from(hi) - i32::from(lo)) / 4).min((i32::from(hi) - l).min(l - i32::from(lo)) / 2);
