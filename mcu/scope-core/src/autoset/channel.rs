@@ -25,8 +25,8 @@ impl Autoset {
 
     /// `fit_slow` beside a channel with a period. The pass at `TB_SLOW` comes last and measures a
     /// slow signal again, but where the counter counts the noise it can be a fast one of which the
-    /// record `cm` shows no period: that is looked at first, taller at a smaller range. `both_slow`:
-    /// beside another slow one; one that clips is then measured again at once.
+    /// record `cm` shows no period: that is looked at first, taller at a smaller range.
+    /// `both_slow`: beside another slow one; one that clips is then measured again at once.
     pub(super) fn fit_slow_beside(
         &mut self,
         s: &Setup,
@@ -101,7 +101,7 @@ impl Autoset {
             // The closest look: a signal that fits the flat record is next.
             if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from, range) {
                 n.range = from.saturating_sub(FLAT_FIT_RANGES).max(range + 1);
-                n.pos = self.levels[c].filter(Levels::slow).map_or(0, |l| l.centre_pos(n.range));
+                n.pos = self.levels[c].map_or(0, |l| l.centre_pos(n.range));
                 return (n, Refit::Look);
             }
             // The flat record held a part of a slow signal: its height is still unknown. Back at
