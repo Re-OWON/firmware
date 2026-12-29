@@ -3,10 +3,9 @@
 //!
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
 //! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its mean at
-//! the screen centre. The trigger goes to the channel with edges, else the tallest, at its mean
-//! (`Levels::trig_level_px`). The timebase shows `MIN_PERIODS` periods of it (none: slower,
-//! `TB_DEFAULT` at the end). Last: a channel hidden there, or too slow to count (`Levels`); then
-//! two signals are put `apart`.
+//! the screen centre. The trigger goes to the channel with edges, else the tallest. The timebase
+//! shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Last: a channel
+//! hidden there, or too slow to count (`Levels`); two signals `apart`; `Levels::trig_level_px`.
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
