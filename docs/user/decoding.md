@@ -6,7 +6,7 @@ signal of the generator, from the start state of [a first signal](first-signal.m
 ## Read the test signal
 
 1. Press Mode twice for the generator screen, then F1 (Wave) until it reads Arb.
-2. Go to the row Type with F4 and press Down until it reads UART. From the first entry these are three presses.
+2. Go to the row Type with F4 and press Down until it reads UART.
 3. Leave the row Frequency as it is: Type has set it for 9600 baud.
 4. Leave the amplitude at 1 V, and Load at High Z (row Load, F2). The output is on. Press Mode for the oscilloscope.
 5. Press Auto, then HOR, and set 1 ms per division with Up and Down.
@@ -41,9 +41,10 @@ rate.
 ## Find one frame in a long record
 
 1. Press Run/Stop: the record stands still.
-2. Set Measure > Decode > List (page 2) to On, and close the menu with Return.
+2. Set Measure > Decode > List (F2 on page 2) to On, and close the menu with Return.
 3. Up and Down choose a row, Left and Right a page. An entry with an error is red.
-4. Press Left and Right together: the trace moves to the chosen frame.
+4. Press Left and Right together: the chosen frame moves to the centre of the screen, behind the list. Set List to Off
+   to see it.
 
 ![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of the message before](img/decode-list.png)
 
@@ -52,9 +53,7 @@ Return, with no menu open, goes to the next entry with an error. Measure > Decod
 
 ## Stop at one value
 
-The trigger can wait for a byte or an address, so that the scope shows only the frame you look for.
-
-Example: the byte A7 of the test signal.
+The trigger can wait for a byte or an address. Example: the byte A7 of the test signal.
 
 1. Choose UART in the Decode menu as above, and press Return until no menu is open.
 2. Press Trigger, F3 (Type) until it reads Normal. Press F4 twice for page 3, then F1 (Mode) until it reads Serial.

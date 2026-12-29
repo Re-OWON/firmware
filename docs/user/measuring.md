@@ -6,7 +6,8 @@ until it reads Square. Then press Mode for the oscilloscope, and Auto.
 ## Choose the values
 
 1. Press Measure, F1 (Auto), F3 (Type). The list of all values opens.
-2. Go to Freq with Up or Down and press F3: it is marked. Do the same with Pk-pk, Rise and Duty.
+2. Freq and Pk-pk are still marked from the first signal. Go to Rise with Up or Down and press F3: it is marked. Then
+   Duty.
 
 ![After F3 on Duty: a filled box marks a chosen value, and the list stands on the next entry](img/measure-list.png)
 
@@ -23,19 +24,19 @@ per division.
 ## See how much a value varies
 
 1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
-2. Let the scope run. Each value now has its count (n), its average, its minimum and its maximum.
+2. Let the scope run. Each value now has its count (n), average, minimum and maximum.
 
-This shows a pulse that is too long only once in a while, which you would miss in the plain reading.
+This shows a pulse that is too long only once in a while.
 The count starts again when you change the volts or the time per division.
 
 ## Measure between two points
 
-Cursors measure what no value in the list does, for example the time from one edge to a later one.
+Cursors measure what the list does not have, for example the time from one edge to a later one.
 
 1. Press Measure, F2 (Cursor), then F1 (Type) until it reads Time. Two upright lines appear, A and B.
 2. Press F2 (A) and move line A to a rising edge with Left and Right.
 3. Press F3 (B) and move line B to the next rising edge.
-4. Read the box at the top left: ΔT is the time between the lines, 1/ΔT the frequency that belongs to it.
+4. Read the values below the Trig box: ΔT is the time between the lines, 1/ΔT its frequency.
 
 ![A and B one period apart: ΔT 1 ms, 1/ΔT 1 kHz](img/measure-cursors.png)
 
@@ -43,24 +44,25 @@ For a voltage choose CH1 V or CH2 V; Up and Down then move the lines. F4 (AB) mo
 
 ## Add, subtract or multiply the channels
 
-1. Set the generator to Sine and connect GEN Out to both inputs with a T-piece. Switch channel 2 on, Probe 1X.
+You need a BNC T-piece and a second cable.
+
+1. Set the generator to Sine and connect GEN Out to both inputs. Switch channel 2 on, Probe 1X. With no menu open, F1
+   and F2 choose a channel, Up and Down move it apart from the other.
 2. Press CH1/CH2, F4 for page 2, then F2 (Math) until it reads A+B.
 
 ![Two equal sines, and their sum A+B twice as high](img/measure-math.png)
 
 For the values of the sum set Measure > Auto > Source to Math.
 
-A-B shows the voltage between two points of a circuit when neither of them is ground: one probe on each point, both
-ground clips on the ground of the circuit.
+A-B shows the voltage between two points when neither is ground: one probe on each point, both ground clips on the
+ground of the circuit.
 
 ## Measure the power of a load
 
-You need a voltage probe and a current probe.
-
-1. Put the voltage probe on channel 1 and the current probe on channel 2, and set Probe for each. For a current probe
-   it is the value printed on it, for example 100mV/A.
+1. Put a voltage probe on channel 1 and a current probe on channel 2, and set Probe for each. For a current probe it is
+   the value printed on it, for example 100mV/A.
 2. Set CH1/CH2 > Math (page 2) to AxB, and Measure > Auto > Source to Math.
-3. Check Mean, VA and PF in Measure > Auto > Type.
+3. Mark Mean, VA and PF in Measure > Auto > Type.
 
 Mean is the real power in watts, VA the apparent power, and PF the power factor, the first divided by the second. If
 Mean is negative, the current probe points the wrong way. VA and PF read `-` when a trace runs off the screen.
