@@ -1,8 +1,8 @@
 //! The closer look at a flat channel, and what a pass tells of a channel for that at the other one.
 
-use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT};
+use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT, TB_NO_EDGE_MAX, fit_range};
 use crate::channel::ChannelId;
-use crate::fe::{Channel, RANGE_MAX};
+use crate::fe::{Channel, PX_PER_DIV, RANGE_MAX, vdiv_uv};
 use crate::setup::Setup;
 
 /// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal or a level
@@ -44,6 +44,10 @@ impl Seen {
 /// A signal of `FLAT_CODES` at one range is at most 8 divisions tall this many ranges below: the
 /// look after a clipped one at `SMALL_LOOK_RANGE`.
 pub(super) const FLAT_FIT_RANGES: u8 = 4;
+
+/// The range of the look at the search end (50 mV/div): 32 mVpp are `COUNTED_CODES` there,
+/// 400 mVpp around GND do not clip, and the counter does not count the noise.
+const SLOW_LOOK_RANGE: u8 = SMALL_LOOK_RANGE + 1;
 
 impl Look {
     /// No look follows the running one, or the one that has just told signal from noise.
@@ -108,6 +112,30 @@ impl Autoset {
             self.next_waits_longer();
         }
         again
+    }
+
+    /// `n`, the Setup after `s` with the measures `m`, where it goes to the search end
+    /// `TB_NO_EDGE_MAX`: a flat channel without a period is looked at closer there, at
+    /// `SLOW_LOOK_RANGE` or the range that holds its level around GND. The records before are too
+    /// short for a slow signal, and at the range before the looks a low one is a flat line at any
+    /// timebase. The search takes this pass anyway: an input at rest costs no more time.
+    pub(super) fn slow_look(&mut self, s: &Setup, m: &[Option<ChMeas>; 2], mut n: Setup) -> Setup {
+        if n.tb != TB_NO_EDGE_MAX || s.tb >= TB_NO_EDGE_MAX {
+            return n;
+        }
+        for ((cm, look), ch) in m.iter().zip(&mut self.look).zip(&mut n.ch) {
+            let flat = cm.is_some_and(|cm| cm.period_ps.is_none() && cm.level.flat());
+            // the position is the level in whole codes: it can be up to one more
+            let codes = ch.pos.unsigned_abs() + 1;
+            let mean_uv = u64::from(codes * vdiv_uv(ch.range) / PX_PER_DIV as u32);
+            let range = fit_range(2 * mean_uv, mean_uv).max(SLOW_LOOK_RANGE);
+            if flat && ch.on && range < ch.range && look.from.is_none() {
+                look.from = Some(ch.range);
+                look.end_looks();
+                (ch.range, ch.pos) = (range, 0);
+            }
+        }
+        n
     }
 
     /// While no source shows its period (`seen`): true = the look at channel `ch`, measured as `cm`

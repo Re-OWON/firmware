@@ -292,7 +292,7 @@ impl Autoset {
         }
         if again {
             if self.passes_left() {
-                return Step::Again(n);
+                return Step::Again(self.slow_look(s, &m, n));
             }
             // no pass left: a search stands at a timebase that shows nothing
             if m[src].is_some_and(|cm| cm.period_ps.is_none()) {

@@ -281,3 +281,17 @@ fn a_slow_signal_alone_that_clips_the_last_look_is_fitted() {
         }
     }
 }
+
+/// 100 mVpp alone at 0.7 or 1.4 Hz are 2.5 codes at 1 V/div. The records before the end of the
+/// search show only a level; without a closer look there AUTO ends with a flat line at 1 V/div.
+#[test]
+fn a_slow_signal_alone_of_a_few_codes_is_looked_at_closer_at_the_search_end() {
+    for hz in [0.7, 1.4] {
+        for step in 0..20 {
+            let phase = f64::from(step) / 20.0;
+            let slow = Input { phase, noise_codes: 2, ..Input::sine(hz, 100e3) };
+            let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true, false]), [slow; 2]);
+            assert_eq!(vdiv_uv(n.ch[0].range), 20_000, "{hz} Hz, phase {phase}: {n:?}");
+        }
+    }
+}

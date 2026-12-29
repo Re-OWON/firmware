@@ -1,6 +1,9 @@
 //! The noise of an input that the FPGA counter counts, told from a signal.
 
-use super::{Autoset, ChMeas, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE, TB_DEFAULT, TB_FAST};
+use super::{
+    Autoset, COUNTED_CODES, ChMeas, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE, TB_DEFAULT,
+    TB_FAST, TB_NO_EDGE_MAX,
+};
 use crate::acq::{TRIG_HYST, edge_hyst};
 use crate::channel::ChannelId;
 use crate::fe::RANGE_MIN;
@@ -22,10 +25,20 @@ impl Autoset {
     /// it. A counter period that the record does not show (too long for it, or perhaps an alias)
     /// is looked at first: noise only makes the counter's shorter, so a record with a shorter one
     /// yet shows the noise on a part of a slower signal.
+    /// The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower one
+    /// is the hum of an open input, which the range it goes back to does not show.
     pub(super) fn or_noise(&mut self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
         let c = ch.index();
+        let at_rest = ChMeas {
+            level: LevelSample { p2p: 0, ..cm.level },
+            period_ps: None,
+            hidden: false,
+            ..cm
+        };
         if !cm.noise_counts(s, ch) {
-            return cm;
+            let low = i32::from(cm.level.p2p) < COUNTED_CODES;
+            let rests = low && s.tb == TB_NO_EDGE_MAX && self.look[c].from.is_some();
+            return if rests { at_rest } else { cm };
         }
         let tall = i16::from(cm.level.p2p) >= least_codes(s.ch[c].range, s.bw_limit[c]);
         let own = ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
@@ -48,7 +61,7 @@ impl Autoset {
         if tall {
             return own;
         }
-        ChMeas { level: LevelSample { p2p: 0, ..cm.level }, period_ps: None, ..own }
+        at_rest
     }
 
     /// The measure `cm` of the source `ch` at Setup `s`: up to `SMALL_LOOK_RANGE` without a period
