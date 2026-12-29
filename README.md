@@ -15,6 +15,7 @@ relative to this directory.
 
 To put the firmware on a scope, and to go back to the original one: [docs/INSTALL.md](docs/INSTALL.md).
 
+Licence: GPL-3.0-or-later, the text is in [LICENSE](LICENSE).
 The crates, fonts and tools of other projects that this tree uses: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).
 
 ## Quick start
