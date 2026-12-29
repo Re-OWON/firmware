@@ -437,17 +437,13 @@ def check_coding():
     return msgs
 
 
-def publish_list():
-    """(included paths, excluded globs) of toolchain/publish/paths.txt; both empty in the published tree."""
-    paths = os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt')
-    lines = [l.split('  #')[0].strip() for l in open(paths, encoding='utf-8')] if os.path.exists(paths) else []
-    return [l for l in lines if l and l[0] not in '#!'], [l[1:].strip() for l in lines if l.startswith('!')]
-
-
 def style_files():
     """Rust and assembly of RUST_TOPS, Python below fpga/, and the exported tool scripts (toolchain/ entries of paths.txt)."""
     rs = [f for f in rel_files(RUST_TOPS, ('.rs', '.S')) if not f.startswith('mcu/host/target/')]
-    keep_, drop = publish_list()
+    paths = os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt')
+    lines = [l.split('  #')[0].strip() for l in open(paths, encoding='utf-8')] if os.path.exists(paths) else []
+    keep_ = [l for l in lines if l.startswith('toolchain/')]
+    drop = [l[1:].strip() for l in lines if l.startswith('!')]
     tools = [f for f in rel_files(['toolchain'], ('.py', '.sh')) if any(f == k or f.startswith(k.rstrip('/') + '/') for k in keep_)
              and not any(fnmatch.fnmatch(f, d.replace('**', '*')) for d in drop)]
     return rs + rel_files(['fpga'], ('.py',)) + tools
