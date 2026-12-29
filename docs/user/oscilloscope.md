@@ -4,7 +4,7 @@
 
 10 mV to 10 V per division at the input.
 
-CH1/CH2 opens channel 1; press it again for the other channel.
+CH1/CH2 opens the menu of the channel you used last; press it again for the other one.
 
 - **Coupling:** DC, AC or Ground.
 - **Probe:** 1X, 10X, or a current probe with 1 mV, 10 mV, 100 mV or 1 V per ampere. Set it to the value of your probe. With a current probe

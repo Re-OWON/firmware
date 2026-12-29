@@ -1,10 +1,13 @@
 # Multimeter
 
+The black lead goes into COM. For current the red lead goes into the socket A or mA; choose the same one with F3 before you connect the
+circuit. For everything else it goes into the fourth socket, never into A or mA.
+
 | key | does |
 |---|---|
 | F1 | voltage, DC or AC |
 | F2 | current, DC or AC |
-| F3 | high or low input (voltage and current) |
+| F3 | voltage: V or mV; current: the A or the mA socket |
 | F4 | resistance, continuity, diode, capacitance |
 | Measure | next range |
 | Auto | automatic range |

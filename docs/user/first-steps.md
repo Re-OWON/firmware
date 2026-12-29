@@ -1,5 +1,8 @@
 # First steps
 
+This firmware replaces the original one of the OWON HDS307S and runs on no other model. It has been installed on one scope so far. Its menus
+are in English. More in [known limits](limits.md).
+
 To install the firmware, update it or go back to the original one, follow the
 [installation page](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md). A release file that you copy to the drive of
 the scope is not installed.
@@ -22,6 +25,8 @@ you leave its screen.
 The keys CH1/CH2, HOR, Measure, Trigger, Save and System open a menu. F1 to F4 act on the four fields at the bottom. A field with a choice
 goes to its next value at each press. "Page 1/2" on F4 opens the next page. Return goes back.
 
+With no menu open, F1 to F4 choose the box above them (channel 1, channel 2, time, trigger) for the arrow keys. A second press opens its menu.
+
 "Default", "Factory", "Self-cal", "Unsafe drive" and "Restore" ask first: press the same key again.
 
 An open menu closes by itself; System > Display > Menu time sets after how long (5 to 60 s).
@@ -33,9 +38,12 @@ The arrow keys act on what you opened last.
 | open | Up / Down | Left / Right | both together |
 |---|---|---|---|
 | a channel | vertical position | volts per division | Up + Down: position to the centre |
-| HOR | time per division | trigger position | Left + Right: position to the centre |
+| HOR | time per division | trigger position | |
 | Trigger | trigger level | trigger position | Up + Down: level to the middle of the signal |
 | Measure > Cursor | the chosen line | the chosen line | Up + Down: line to the centre |
+| Measure > FFT | reference level | start frequency | Up + Down: level to its default; Left + Right: start at 0 Hz |
+
+Left + Right together put the trigger position to the centre, except in the FFT.
 
 Held keys repeat; for position and level the steps then become larger.
 

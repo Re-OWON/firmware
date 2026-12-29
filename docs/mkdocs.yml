@@ -60,6 +60,7 @@ nav:
       - Generator: user/generator.md
       - Multimeter: user/multimeter.md
       - Saving, USB and remote control: user/saving.md
+      - Known limits: user/limits.md
   - Developer information:
       - Overview:
           - FPGA design: developer/30-amaranth-fpga.md

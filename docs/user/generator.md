@@ -13,10 +13,11 @@
 | Square | 6 MHz |
 | Pulse, Arb | 5 MHz |
 | Ramp | 1 MHz |
+| DC | a steady level, set with the offset |
 
 The lowest frequency is 0.1 Hz, the smallest amplitude 10 mV peak to peak.
 
-**Load:** set it to the resistance that you connect (1 Ω to 10 kΩ), or to High Z. All voltages on this screen are at that load; with a wrong value they are
+**Load:** set it to the resistance that you connect (1 Ω to 10 kΩ), or to High Z (F2 on this row). All voltages on this screen are at that load; with a wrong value they are
 wrong.
 
 **Mod** and **Noise** add a modulation or noise to the shape.

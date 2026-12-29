@@ -2,10 +2,10 @@
 
 ## Save menu
 
-- **Setting:** eight places, S1 to S8. "Save" stores the settings, "Call" brings them back. Math, Hold, Segments and Trend are not stored.
+- **Setting:** eight places, S1 to S8. "Save" stores the settings, "Call" brings them back. Not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segments and the decode list.
 - **Reference:** four stored traces, R1 to R4, to compare with the live trace.
 - **File:** "Wave csv" (the record of one channel), "Image bmp" (the screen) or "Log csv" (the measurements every 1, 10 or 60 s), with a number from 1 to 8.
-  Saving under a used number replaces the file.
+  Wave and Image replace a file with the same number. A log does not: the scope says that the file exists; choose a free number.
 
 On the generator screen, Save has a screenshot. On the multimeter screen, Save is the log. The scope does not save when the battery is low.
 
@@ -26,12 +26,4 @@ The scope takes SCPI commands over USB (USBTMC, USB ID 5345:1235). The command s
 | `:CH1:SCALe 1` | channel 1 to 1 V per division |
 | `:HORizontal:SCALe?` | asks for the time per division |
 | `:FUNCtion:FREQuency 1000` | generator to 1 kHz |
-| `:SYST:ERR?` | reads the last error |
-
-## Known limits
-
-- The firmware is only for the HDS307S. It has been installed on one scope so far.
-- The menus are in English only.
-- The FFT always uses 16K points and does not run while the trace rolls; stop to see it.
-- SPI is decoded without chip select.
-- The drive has been tested with Linux only, not with Windows or macOS.
+| `:SYST:ERR?` | reads the oldest error not read yet, and removes it |

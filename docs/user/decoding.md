@@ -16,7 +16,7 @@ Measure, page 2, Decode. The scope reads a bus from the trace and writes the val
 Page 2 of the menu:
 
 - **Format:** Hex, ASCII or Dec.
-- **List:** the decoded frames of a stopped record as a table. Up and Down choose a row, Left and Right a page, both together move the screen to
+- **List:** the decoded frames of a stopped record as a table. Up and Down choose a row, Left and Right a page, Left + Right together move the screen to
   that frame. Return, with no menu open, goes to the next frame with an error.
 - **Export:** writes the list to `DECODE.CSV`.
 
