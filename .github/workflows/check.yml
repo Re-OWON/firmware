@@ -131,12 +131,16 @@ jobs:
       - name: Tests of the screen renderer
         run: cd mcu/host && cargo test --locked
   # The Verilog of the FPGA design, made once from the Amaranth sources: every simulation and the image take this one.
+  # It also says how many jobs `bench` has: 8 that share the damages of the whole chip, or 1 without damages if its checks
+  # are those of the run that fpga/verify/chip/damages_passed.txt names.
   verilog:
     name: Verilog - from Amaranth
     needs: tools
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
     timeout-minutes: 30
+    outputs:
+      parts: ${{ steps.damages.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -145,6 +149,17 @@ jobs:
         run: cd fpga && "$AMARANTH_PY" -m hds307s.emit_store make /tmp/verilog
       - name: Check the Verilog
         run: bash fpga/verify/emit_check.sh chip
+      - name: Decide whether the damages of the whole chip run
+        id: damages
+        run: |
+          line=$(bash fpga/verify/chip/verify.sh --checks)
+          echo "$line"
+          case $line in
+            "CHECKS "????????????" same "?*) parts='[1]' ;;
+            "CHECKS "????????????" changed") parts='[1, 2, 3, 4, 5, 6, 7, 8]' ;;
+            *) echo "::error title=Damages::verify.sh --checks says neither same nor changed"; exit 1 ;;
+          esac
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: verilog
@@ -161,7 +176,7 @@ jobs:
         block: [slot_manager, trigger, stats, facade, frontend, rest]
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -175,17 +190,18 @@ jobs:
           BLOCK: ${{ matrix.block }}
           HDS_VERILOG: /tmp/verilog
         run: bash fpga/verify/quick.sh "$BLOCK"
-  # The testbench of the whole chip with its damages, each of which has to be found; every part has its own damages.
+  # The testbench of the whole chip. If its checks changed, its damages run too: each has to be found, every part has its own.
+  # Else it is one job, and verify.sh runs no damage and says so in its last line.
   bench:
-    name: Simulation - whole chip, part ${{ matrix.part }}
+    name: Simulation - whole chip, ${{ strategy.job-total > 1 && format('damages part {0} of {1}', matrix.part, strategy.job-total) || 'without damages' }}
     needs: [tools, verilog]
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: ${{ fromJSON(needs.verilog.outputs.parts) }}
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
-    timeout-minutes: 120   # 26 damages, about 3.4 minutes each on a fast core, and the run without a damage
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
