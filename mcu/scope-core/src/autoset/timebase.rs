@@ -80,11 +80,13 @@ pub(super) fn last_tb(cm: &ChMeas, next: Tb, end_tb: Tb) -> Tb {
     }
 }
 
-/// Where AUTO ends when the last record of the source, at `tb`, shows no period. `moves`: all its
-/// levels are as far apart as the counter needs (`Levels::move_apart`), so it is a part of a slow
-/// signal, which can be lower than that itself; noise and a constant level stay together.
-pub(super) fn end_tb(tb: Tb, moves: bool) -> Tb {
-    if moves && tb > TB_DEFAULT { TB_PART } else { TB_DEFAULT }
+/// Where AUTO ends when the last record of the source, at `tb`, shows no period. `moved`: that
+/// record, if all levels are as far apart as the counter needs (`Levels::move_apart`). It is a part
+/// of a slow signal, which can be lower than that itself, unless it is flat: the levels are then
+/// those of a fast signal that the records before showed in part.
+pub(super) fn end_tb(tb: Tb, moved: Option<ChMeas>) -> Tb {
+    let part = moved.is_some_and(|cm| !cm.level.flat());
+    if part && tb > TB_DEFAULT { TB_PART } else { TB_DEFAULT }
 }
 
 /// The timebase of the search after `tb`, beyond `TB_NO_EDGE_MAX` when it is over: 3 steps slower,

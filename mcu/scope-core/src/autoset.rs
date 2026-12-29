@@ -304,7 +304,7 @@ impl Autoset {
         }
         self.set_trigger(s, &m, periodic, &mut n);
         let src = n.trig_source.index();
-        let end_tb = end_tb(s.tb, moves[src]);
+        let end_tb = end_tb(s.tb, m[src].filter(|_| moves[src]));
         // Timebase from the source's period once its range is final (a re-ranged pass repeats).
         let mut again = refit != [Refit::Settled; 2];
         if !refit.iter().any(|r| r.keeps_tb(s.tb)) {
