@@ -329,3 +329,15 @@ fn two_equal_signals_trigger_on_ch1() {
     }
     assert_eq!(source([200; 2], [70, 115], 0), ChannelId::Ch2);
 }
+
+/// 400 mVpp too slow for a record of the search, the same on both channels: 2 divisions at
+/// 200 mV/div. With the room for a taller signal counted as height it is under 1, at 500 mV/div.
+#[test]
+fn one_slow_signal_on_both_channels_is_a_division_or_taller() {
+    for phase in [0.0, 0.25, 0.5, 0.75] {
+        let sine = Input { phase, noise_codes: 2, noise_at_min: 19, ..Input::sine(0.7, 400e3) };
+        let (n, _, _) = auto_with(&user_at(1_000_000, Tb::Ms1, [true; 2]), [sine; 2]);
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [200_000; 2], "phase {phase}");
+        assert!(shown_apart(&n, [(-200e3, 200e3); 2]), "phase {phase}: {:?}", n.ch);
+    }
+}
