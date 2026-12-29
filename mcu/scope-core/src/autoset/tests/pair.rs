@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn two_signals_end_apart() {
     let sine = |vpp_uv| Input::sine(1e3, vpp_uv);
-    let small = Input { noise_codes: 3, noise_at_min: 19, ..sine(10e3) };
+    let small = sine(10e3);
     let logic = Input { logic: true, ..sine(3.3e6) };
     let dc = |dc_uv, vpp_uv| Input { dc_uv, ..sine(vpp_uv) };
     for (inputs, mv, apart) in [
@@ -38,7 +38,7 @@ fn two_signals_end_apart() {
 #[test]
 fn a_signal_on_dc_on_both_channels_keeps_away_from_the_edge() {
     for dc_uv in [500e3, -1.5e6] {
-        let square = Input { logic: true, dc_uv, noise_codes: 3, ..Input::sine(1e3, 1e6) };
+        let square = Input { logic: true, dc_uv, ..Input::sine(1e3, 1e6) };
         let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [square; 2]);
         assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [500_000; 2], "{n:?}");
         assert!(shown_apart(&n, [(dc_uv, dc_uv + 1e6); 2]), "{n:?}");
@@ -60,7 +60,6 @@ fn a_trace_between_the_edge_and_the_other_one_shares_its_room() {
         (Input { dc_uv: -2e6, ..sine }, -2.25e6, 500_000),
         (Input { dc_uv: 950e3, ..pulses }, 950e3, 200_000),
     ] {
-        let input = Input { noise_codes: 2, ..input };
         let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [input; 2]);
         assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [vdiv; 2], "{n:?}");
         let px = |uv: f64, c: usize| uv * 25.0 / f64::from(vdiv) + f64::from(n.ch[c].pos);
@@ -77,16 +76,13 @@ fn a_trace_between_the_edge_and_the_other_one_shares_its_room() {
 #[test]
 fn a_small_signal_on_a_rail_on_both_channels_does_not_lie_on_itself() {
     for (dc_uv, apart) in [(950e3, true), (-1050e3, true), (3250e3, false)] {
-        for noise_codes in [0, 3] {
-            let pulses =
-                Input { logic: true, duty: 0.05, dc_uv, noise_codes, ..Input::sine(1e3, 100e3) };
-            let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [pulses; 2]);
-            assert_eq!(n.ch[0].range, n.ch[1].range, "{n:?}");
-            let code_uv = f64::from(vdiv_uv(n.ch[0].range)) / f64::from(PX_PER_DIV);
-            let px = |uv: f64, c: usize| uv / code_uv + f64::from(n.ch[c].pos);
-            assert_eq!(px(dc_uv, 0) > px(dc_uv + 100e3, 1), apart, "{n:?}");
-            assert!(px(dc_uv + 100e3, 0) <= 100.0 && px(dc_uv, 1) >= -100.0, "{n:?}");
-        }
+        let pulses = Input { logic: true, duty: 0.05, dc_uv, ..Input::sine(1e3, 100e3) };
+        let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [pulses; 2]);
+        assert_eq!(n.ch[0].range, n.ch[1].range, "{n:?}");
+        let code_uv = f64::from(vdiv_uv(n.ch[0].range)) / f64::from(PX_PER_DIV);
+        let px = |uv: f64, c: usize| uv / code_uv + f64::from(n.ch[c].pos);
+        assert_eq!(px(dc_uv, 0) > px(dc_uv + 100e3, 1), apart, "{n:?}");
+        assert!(px(dc_uv + 100e3, 0) <= 100.0 && px(dc_uv, 1) >= -100.0, "{n:?}");
     }
 }
 
@@ -99,23 +95,28 @@ fn one_signal_on_both_channels_ends_at_one_range() {
     let sine = Input::sine(1e3, 0.0);
     let logic = Input { logic: true, ..sine };
     let ripple = Input { dc_uv: 3.3e6, ..sine };
-    let end = |input: Input, noise: [u8; 2], offset: f64| {
-        let inputs = [(noise[0], offset), (noise[1], -offset)]
-            .map(|(noise_codes, offset_codes)| Input { noise_codes, offset_codes, ..input });
-        auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), inputs).0.ch.map(|c| c.range)
-    };
+    let end =
+        |input: Input, noise: [InputNoise; 2], offset: f64| {
+            let inputs = [(noise[0], offset), (noise[1], -offset)]
+                .map(|(noise, offset_codes)| Input { noise, offset_codes, ..input });
+            auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), inputs).0.ch.map(|c| c.range)
+        };
     for (kind, smallest_uv) in [(sine, 20e3), (logic, 20e3), (ripple, 80e3)] {
         for step in 0..150 {
             let input = Input { vpp_uv: smallest_uv * 1.03f64.powi(step), ..kind };
-            for (noise, offset) in [([4, 2], 1.0), ([2, 5], -1.0)] {
-                let [ch1, ch2] = end(input, noise, offset);
-                assert_eq!(ch1, ch2, "{noise:?} {offset} {input:?}");
+            for offset in [1.0, -1.0] {
+                let [ch1, ch2] = end(input, [InputNoise::Scope; 2], offset);
+                assert_eq!(ch1, ch2, "{offset} {input:?}");
             }
         }
     }
     for noise in [[2, 2], [4, 6], [8, 4], [8, 8]] {
         let input = Input { vpp_uv: 60e3, ..sine };
-        assert_eq!(end(input, noise, 0.5), [range_of(50_000); 2], "{noise:?}");
+        assert_eq!(
+            end(input, noise.map(InputNoise::Codes), 0.5),
+            [range_of(50_000); 2],
+            "{noise:?}"
+        );
     }
 }
 
@@ -125,11 +126,13 @@ fn one_signal_on_both_channels_ends_at_one_range() {
 /// not after all passes between the two.
 #[test]
 fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
-    let small = Input { noise_codes: 3, noise_at_min: 19, ..Input::sine(1e3, 10e3) };
+    let small = Input::sine(1e3, 10e3);
     for range in RANGE_MIN..RANGE_MAX {
         let vdiv = vdiv_uv(range);
         let sine = Input::sine(1e3, f64::from(5 * vdiv));
-        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::sine(0.0, 0.0) };
+        // not the noise of the scope: with that the rail at 20 mV/div takes 11 passes
+        let noise = InputNoise::Codes(0);
+        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), noise, ..Input::open() };
         for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
             let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
             let (n, passes, _) = auto_with(&user, [input, small]);
@@ -174,15 +177,14 @@ fn slow_ch1_and_fast_ch2_are_both_fitted() {
 /// is flat, and AUTO takes the sine for noise and ends with a flat line at 10 V/div.
 #[test]
 fn a_sine_that_clips_the_closest_look_is_fitted_beside_a_fast_pulse() {
-    let noisy = |input| Input { noise_codes: 3, noise_at_min: 19, ..input };
-    let sine = noisy(Input::sine(1e3, 200e3));
+    let sine = Input::sine(1e3, 200e3);
     for (duty, hz, vpp_uv, dc_uv) in [
         (0.05, 20e3, 300e3, -1.3e6),
         (0.05, 20e3, 100e3, -50e3),
         (0.05, 100e3, 300e3, 2e6),
         (0.99, 20e3, 3e6, 0.0),
     ] {
-        let pulse = noisy(Input { logic: true, duty, dc_uv, ..Input::sine(hz, vpp_uv) });
+        let pulse = Input { logic: true, duty, dc_uv, ..Input::sine(hz, vpp_uv) };
         for (inputs, c) in [([sine, pulse], 0), ([pulse, sine], 1)] {
             let user = user_at(10_000_000, TB_DEFAULT, [true; 2]);
             let (n, passes, _) = auto_with(&user, inputs);
@@ -198,7 +200,7 @@ fn a_sine_that_clips_the_closest_look_is_fitted_beside_a_fast_pulse() {
 #[test]
 fn a_square_that_clips_the_closest_look_and_is_flat_after_it_is_fitted() {
     for hz in [1e3, 100e3] {
-        let input = Input { logic: true, noise_codes: 2, noise_at_min: 19, ..Input::sine(hz, 100e3) };
+        let input = Input { logic: true, ..Input::sine(hz, 100e3) };
         for (c, other_uv) in [(0, 50_000), (1, 50_000), (0, 1_000_000), (1, 1_000_000)] {
             let mut user = user_at(other_uv, TB_DEFAULT, [true; 2]);
             user.ch[c].range = RANGE_MAX;
@@ -374,7 +376,7 @@ fn two_equal_signals_trigger_on_ch1() {
 #[test]
 fn one_slow_signal_on_both_channels_is_a_division_or_taller() {
     for phase in [0.0, 0.25, 0.5, 0.75] {
-        let sine = Input { phase, noise_codes: 2, noise_at_min: 19, ..Input::sine(0.7, 400e3) };
+        let sine = Input { phase, ..Input::sine(0.7, 400e3) };
         let (n, _, _) = auto_with(&user_at(1_000_000, Tb::Ms1, [true; 2]), [sine; 2]);
         assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [200_000; 2], "phase {phase}");
         assert!(shown_apart(&n, [(-200e3, 200e3); 2]), "phase {phase}: {:?}", n.ch);

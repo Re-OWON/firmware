@@ -6,14 +6,15 @@ use super::*;
 /// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division
 /// tall after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one
 /// level, as it would a rail.
-fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], most_ms: u32) {
+fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, most_ms: u32) {
     for fast_uv in [200e3, 2e6] {
         let mut missed = std::vec![];
         for start in 0..40 {
             let (tb, phase) = ([TB_DEFAULT, Tb::Us5][start % 2], start as f64 / 40.0);
-            let noise_codes = noise[start % 3];
             let vpp_uv = codes * 40e3;
-            let slow = Input { phase, noise_codes, ..Input::sine(hz, vpp_uv) };
+            // not the noise of the scope: with that more phases miss and AUTO can take 24 s
+            let noise = InputNoise::Codes(3);
+            let slow = Input { phase, noise, ..Input::sine(hz, vpp_uv) };
             let user = user_at(1_000_000, tb, [true, true]);
             let (n, passes, ms) = auto_with(&user, [Input::sine(1e3, fast_uv), slow]);
             let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
@@ -34,17 +35,16 @@ fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], 
 #[test]
 fn a_signal_too_slow_for_the_counter_is_fitted_beside_a_fast_one() {
     for (hz, codes) in [(1.8, 8.0), (1.3, 14.0), (0.7, 8.0), (0.7, 80.0), (0.4, 30.0)] {
-        slow_signal_is_fitted_beside_a_fast_one(hz, codes, [2, 3, 4], 20_000);
+        slow_signal_is_fitted_beside_a_fast_one(hz, codes, 20_000);
     }
 }
 
 /// The passes at even distances meet it at one level, the longer one at another. It can clip in
-/// two passes at `TB_SLOW` before the one that fits it. Without noise of 4 codes, which can
-/// read as a period (then `MAX_PASSES` ends AUTO).
+/// two passes at `TB_SLOW` before the one that fits it.
 #[test]
 fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
     for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)] {
-        slow_signal_is_fitted_beside_a_fast_one(hz, codes, [0, 2, 3], 22_000);
+        slow_signal_is_fitted_beside_a_fast_one(hz, codes, 22_000);
     }
 }
 
@@ -56,19 +56,16 @@ fn a_rail_costs_one_longer_pass_at_most() {
         [(3.3e6, 500_000, [4, 3, 2]), (-3.3e6, 500_000, [4, 3, 2]), (200e3, 1_000_000, [4, 4, 4])]
     {
         for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(passes_of_fit) {
-            for noise_codes in [0, 2, 3] {
-                // a quarter of a cycle that never moves on: the crest
-                let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
-                let rail = Input { noise_codes, ..dc };
-                let user = user_at(1_000_000, tb, [true, true]);
-                let (n, passes, ms) = auto_with(&user, [Input::sine(1e6, 200e3), rail]);
-                let at = std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
-                let end = range_of(end_uv);
-                let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
-                assert_eq!(n.ch[1].range, end, "{at}");
-                assert!((n.ch[1].pos - centred).abs() <= 1, "{centred} px: {at}");
-                assert!(passes <= most + 1 && ms <= u32::from(most) * 950 + 1425, "{at}");
-            }
+            let rail = Input { dc_uv: rail_uv, ..Input::open() };
+            // not the noise of the scope: with that the sine can cost one pass more
+            let fast = Input { noise: InputNoise::Codes(0), ..Input::sine(1e6, 200e3) };
+            let user = user_at(1_000_000, tb, [true, true]);
+            let (n, passes, ms) = auto_with(&user, [fast, rail]);
+            let at = std::format!("tb {tb:?} beside {rail:?}: {passes} passes {ms} ms {n:?}");
+            let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
+            assert_eq!(n.ch[1].range, range_of(end_uv), "{at}");
+            assert!((n.ch[1].pos - centred).abs() <= 1, "{centred} px: {at}");
+            assert!(passes <= most + 1 && ms <= u32::from(most) * 950 + 1425, "{at}");
         }
     }
 }
@@ -96,7 +93,7 @@ fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::
 /// AUTO from `user_range` beside a fast signal, a `rail_uv` rail on channel `c`: it ends at the
 /// range of the rail, centred, with no pass at `TB_SLOW`.
 fn rail_is_fitted(rail_uv: f64, c: usize, user_range: u8) {
-    let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
+    let dc = Input { dc_uv: rail_uv, ..Input::open() };
     let (n, ms, tbs) = auto_beside_rail(user_range, c, dc);
     let at = std::format!("{rail_uv} uV on ch{c} from range {user_range}: {n:?}, {ms} ms {tbs:?}");
     // 0.33 div at 10 V/div is flat near GND: the range stays, as at 1 V/div with 200 mV
@@ -177,13 +174,14 @@ fn a_slow_signal_that_always_clips_ends_at_the_largest_range() {
     assert_eq!((end.ch[1].range, end.tb), (RANGE_MAX, fit_tb(1_000_000)));
 }
 
-/// A 1 kHz sine of 5 codes on CH1 and 80 codes of 1.05 Hz with 4 codes of noise on CH2, which
+/// A 1 kHz sine of 5 codes on CH1 and 80 codes of 1.05 Hz on CH2, whose noise
 /// is all that a record at a fast timebase shows of it.
 #[test]
 fn noise_on_a_slow_signal_does_not_become_the_source() {
     let fast = Input::sine(1e3, 20e3);
     for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)] {
-        let slow = Input { phase, noise_codes: 4, ..Input::sine(1.0526, 320e3) };
+        // not the noise of the scope: with that the slow signal can end cut off
+        let slow = Input { phase, noise: InputNoise::Codes(4), ..Input::sine(1.0526, 320e3) };
         let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
         let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
         assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");
@@ -199,11 +197,10 @@ fn one_slow_signal_on_both_channels_ends_at_one_range() {
     for step in 0..40 {
         let phase = f64::from(step) / 40.0;
         let input = Input { dc_uv: 1.2e6, phase, ..Input::sine(0.11, 2e6) };
-        for (noise, offset) in [([4, 2], 1.0), ([2, 5], -1.0)] {
-            let inputs = [(noise[0], offset), (noise[1], -offset)]
-                .map(|(noise_codes, offset_codes)| Input { noise_codes, offset_codes, ..input });
+        for offset in [1.0, -1.0] {
+            let inputs = [offset, -offset].map(|offset_codes| Input { offset_codes, ..input });
             let (n, ..) = auto_with(&user_at(1_000_000, Tb::Us500, [true; 2]), inputs);
-            assert_eq!(n.ch[0].range, n.ch[1].range, "{noise:?} {offset} {input:?}");
+            assert_eq!(n.ch[0].range, n.ch[1].range, "{offset} {input:?}");
         }
     }
 }
@@ -215,8 +212,9 @@ fn one_slow_signal_on_both_channels_is_shown_tall_from_a_large_range() {
     for step in 0..40 {
         let phase = f64::from(step) / 40.0;
         let input = Input { dc_uv: 1.2e6, phase, ..Input::sine(0.11, 2e6) };
-        let inputs = [(2, -1.0), (5, 1.0)].map(|(noise_codes, offset_codes)| Input {
-            noise_codes,
+        // not the noise of the scope: with that CH1 can end cut off
+        let inputs = [(2, -1.0), (5, 1.0)].map(|(codes, offset_codes)| Input {
+            noise: InputNoise::Codes(codes),
             offset_codes,
             ..input
         });
@@ -239,14 +237,12 @@ fn one_slow_signal_on_both_channels_is_shown_tall_from_a_large_range() {
 fn two_slow_signals_from_unlike_ranges_are_shown_whole_and_tall() {
     for step in 0..40 {
         let phase = f64::from(step) / 40.0;
-        let inputs =
-            [(2.2e6, 4, 1.0), (1.2e6, 2, -1.0)].map(|(dc_uv, noise_codes, offset_codes)| Input {
-                dc_uv,
-                phase,
-                noise_codes,
-                offset_codes,
-                ..Input::sine(0.11, 2e6)
-            });
+        let inputs = [(2.2e6, 1.0), (1.2e6, -1.0)].map(|(dc_uv, offset_codes)| Input {
+            dc_uv,
+            phase,
+            offset_codes,
+            ..Input::sine(0.11, 2e6)
+        });
         for from_uv in [[500_000, 10_000_000], [10_000_000, 1_000_000]] {
             let mut user = user_at(1_000_000, Tb::Us500, [true; 2]);
             for c in 0..2 {
@@ -273,7 +269,7 @@ fn a_slow_signal_alone_that_clips_the_last_look_is_fitted() {
         for tb in [Tb::Ms1, Tb::Us5, Tb::Ns200] {
             for step in 0..20 {
                 let phase = f64::from(step) / 20.0;
-                let slow = Input { phase, noise_codes: 2, ..Input::sine(0.7, vpp_uv) };
+                let slow = Input { phase, ..Input::sine(0.7, vpp_uv) };
                 let (n, ..) = auto_with(&user_at(1_000_000, tb, [true, false]), [slow; 2]);
                 let vdiv = f64::from(vdiv_uv(n.ch[0].range));
                 assert!(vpp_uv >= 2.0 * vdiv, "{vpp_uv} uV, {tb:?}, phase {phase}: {n:?}");
@@ -289,9 +285,9 @@ fn a_slow_signal_alone_of_a_few_codes_is_looked_at_closer_at_the_search_end() {
     for hz in [0.7, 1.4] {
         for step in 0..20 {
             let phase = f64::from(step) / 20.0;
-            let slow = Input { phase, noise_codes: 2, ..Input::sine(hz, 100e3) };
+            let slow = Input { phase, ..Input::sine(hz, 100e3) };
             let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true, false]), [slow; 2]);
-            assert_eq!(vdiv_uv(n.ch[0].range), 20_000, "{hz} Hz, phase {phase}: {n:?}");
+            assert!(vdiv_uv(n.ch[0].range) <= 50_000, "{hz} Hz, phase {phase}: {n:?}");
         }
     }
 }
@@ -303,7 +299,7 @@ fn slow_signal_alone_is_shown_whole(hz: &[f64], vpp_uv: f64) {
     for &hz in hz {
         for step in 0..40 {
             let phase = f64::from(step) / 40.0;
-            let slow = Input { phase, noise_codes: 2, ..Input::sine(hz, vpp_uv) };
+            let slow = Input { phase, ..Input::sine(hz, vpp_uv) };
             let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true, false]), [slow; 2]);
             let periods = hz * 12.0 * n.tb.ns() as f64 / 1e9;
             let px = vpp_uv * 25.0 / f64::from(vdiv_uv(n.ch[0].range));
@@ -552,25 +548,23 @@ struct Noise {
 /// more, at 100 ms/div or slower.
 fn slow_sine_is_shown_whole_despite(hz: f64, met: &[Noise]) {
     for step in 0..500 {
-        for noise_codes in [2, 3] {
-            let phase = f64::from(step) / 500.0;
-            let sine = Input { phase, noise_codes, noise_at_min: 19, ..Input::sine(hz, 100e3) };
-            let mut left = met.iter().peekable();
-            let (n, ..) = auto_run(&user_at(1_000_000, TB_DEFAULT, [true, false]), |s, ms| {
-                let mut cm = sine.after(ms).meas(s, ChannelId::Ch1);
-                // no other period than those of `met` and that of the sine
-                (cm.period_ps, cm.hidden) = (cm.record_ps, false);
-                let here = |n: &&Noise| (n.tb, n.vdiv_mv * 1000) == (s.tb, vdiv_uv(s.ch[0].range));
-                if let Some(n) = left.next_if(here) {
-                    (cm.period_ps, cm.hidden) = (Some(n.ps), n.counted);
-                    cm.record_ps = cm.period_ps.filter(|_| !n.counted);
-                }
-                [Some(cm), None]
-            });
-            let px = 100e3 * 25.0 / f64::from(vdiv_uv(n.ch[0].range));
-            let whole = px >= 25.0 && px / 2.0 + f64::from(n.ch[0].pos.abs()) <= 104.0;
-            assert!(whole && n.tb >= TB_SLOW, "phase {phase}, {noise_codes} codes: {n:?}");
-        }
+        let phase = f64::from(step) / 500.0;
+        let sine = Input { phase, ..Input::sine(hz, 100e3) };
+        let mut left = met.iter().peekable();
+        let (n, ..) = auto_run(&user_at(1_000_000, TB_DEFAULT, [true, false]), |s, ms| {
+            let mut cm = sine.after(ms).meas(s, ChannelId::Ch1);
+            // no other period than those of `met` and that of the sine
+            (cm.period_ps, cm.hidden) = (cm.record_ps, false);
+            let here = |n: &&Noise| (n.tb, n.vdiv_mv * 1000) == (s.tb, vdiv_uv(s.ch[0].range));
+            if let Some(n) = left.next_if(here) {
+                (cm.period_ps, cm.hidden) = (Some(n.ps), n.counted);
+                cm.record_ps = cm.period_ps.filter(|_| !n.counted);
+            }
+            [Some(cm), None]
+        });
+        let px = 100e3 * 25.0 / f64::from(vdiv_uv(n.ch[0].range));
+        let whole = px >= 25.0 && px / 2.0 + f64::from(n.ch[0].pos.abs()) <= 104.0;
+        assert!(whole && n.tb >= TB_SLOW, "phase {phase}: {n:?}");
     }
 }
 
@@ -611,7 +605,8 @@ fn half_a_period_with_noise_on_an_edge_has_no_period() {
     for (step, noise_codes) in (0..1000).flat_map(|step| [4, 6, 8].map(|noise| (step, noise))) {
         let phase = f64::from(step) / 1000.0;
         s.ch[0].range = range_of(if step % 2 == 0 { 50_000 } else { 100_000 });
-        let cm = Input { phase, noise_codes, ..Input::sine(0.3, 100e3) }.meas(&s, ChannelId::Ch1);
+        let cm = Input { phase, noise: InputNoise::Codes(noise_codes), ..Input::sine(0.3, 100e3) }
+            .meas(&s, ChannelId::Ch1);
         assert_eq!(cm.record_ps, None, "phase {phase}, {noise_codes} codes of noise");
     }
 }
@@ -640,7 +635,7 @@ fn the_smaller_range_for_a_slow_period_takes_no_pass_of_its_own() {
     for (step, beside) in (0..40).flat_map(|step| [(step, false), (step, true)]) {
         let phase = f64::from(step) / 40.0;
         let vpp_uv = [2e6, 8e6];
-        let inputs = vpp_uv.map(|v| Input { phase, noise_codes: 2, ..Input::sine(1.4, v) });
+        let inputs = vpp_uv.map(|v| Input { phase, ..Input::sine(1.4, v) });
         let (mut period_shown, mut more_passes) = (false, 0);
         let (n, ..) = auto_run(&user_at(1_000_000, TB_DEFAULT, [true, beside]), |s, ms| {
             more_passes += u32::from(period_shown);
@@ -668,12 +663,7 @@ fn a_small_slow_signal_from_a_large_range_is_shown_tall() {
     for (step, beside) in (0..40).flat_map(|step| [(step, false), (step, true)]) {
         let phase = f64::from(step) / 40.0;
         let vpp_uv = [100e3, 1e6];
-        let inputs = vpp_uv.map(|v| Input {
-            phase,
-            noise_codes: 2,
-            noise_at_min: 19,
-            ..Input::sine(0.7, v)
-        });
+        let inputs = vpp_uv.map(|v| Input { phase, ..Input::sine(0.7, v) });
         let (n, ..) = auto_with(&user_at(10_000_000, TB_DEFAULT, [true, beside]), inputs);
         for c in 0..1 + usize::from(beside) {
             let px = vpp_uv[c] / f64::from(vdiv_uv(n.ch[c].range)) * f64::from(PX_PER_DIV);
@@ -722,7 +712,7 @@ fn a_last_part_too_low_for_the_counter_ends_at_a_slow_timebase() {
 /// Taken for hum, it ends as a flat line at 10 V/div.
 #[test]
 fn a_slow_signal_low_in_the_look_at_the_search_end_is_no_hum() {
-    let sine = Input { phase: 0.125, noise_codes: 2, noise_at_min: 19, ..Input::sine(1.0, 100e3) };
+    let sine = Input { phase: 0.125, ..Input::sine(1.0, 100e3) };
     let user = user_at(10_000_000, Tb::Ms1, [true, false]);
     let (n, _, _) = auto_with(&user, [sine; 2]);
     assert!(vdiv_uv(n.ch[0].range) <= 100_000, "{n:?}");

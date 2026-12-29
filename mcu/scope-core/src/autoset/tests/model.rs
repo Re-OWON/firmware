@@ -52,6 +52,37 @@ pub(super) fn sine_meas(s: &Setup, ch: ChannelId, f_hz: f64, vpp_uv: f64) -> ChM
     Input::sine(f_hz, vpp_uv).meas(s, ch)
 }
 
+/// Sigma in codes of the noise of the scope at `range`: the amplifier's at the small ranges, that
+/// of the ADC at the others.
+pub(super) fn noise_sigma(range: u8) -> f64 {
+    const FROM_10_MV_DIV: [f64; 5] = [3.35, 1.7, 0.665, 0.38, 0.37];
+    FROM_10_MV_DIV[usize::from(range.saturating_sub(RANGE_MIN)).min(FROM_10_MV_DIV.len() - 1)]
+}
+
+/// The next number of a xorshift generator.
+pub(super) fn next(random: &mut u32) -> u32 {
+    *random ^= *random << 13;
+    *random ^= *random >> 17;
+    *random ^= *random << 5;
+    *random
+}
+
+/// Gaussian noise of sigma 1, cut off at 4.9: the sum of 8 even ones.
+pub(super) fn gauss(random: &mut u32) -> f64 {
+    let sum: u32 =
+        [next(random), next(random)].iter().flat_map(|n| n.to_le_bytes()).map(u32::from).sum();
+    (f64::from(sum) / 255.0 - 4.0) * 1.5f64.sqrt()
+}
+
+/// The noise on an input.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum InputNoise {
+    /// That of the scope, `noise_sigma` at each range.
+    Scope,
+    /// Codes peak to peak, the same at every range.
+    Codes(u8),
+}
+
 /// What a channel's BNC carries.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Input {
@@ -61,10 +92,7 @@ pub(super) struct Input {
     pub(super) logic: bool,
     /// Part of the period a pulse is high.
     pub(super) duty: f64,
-    /// Peak-to-peak noise in codes, the same at every range.
-    pub(super) noise_codes: u8,
-    /// More of it at `RANGE_MIN`, half of that at the next range: the amplifier's noise.
-    pub(super) noise_at_min: u8,
+    pub(super) noise: InputNoise,
     /// Offset error in codes, above GND at every second range and below it at the others.
     pub(super) offset_codes: f64,
     /// Cycles before the first pass.
@@ -75,14 +103,14 @@ pub(super) struct Input {
 
 impl Input {
     pub(super) fn sine(hz: f64, vpp_uv: f64) -> Input {
-        let (noise_codes, offset_codes, dc_uv) = (0, 0.0, 0.0);
+        let (noise, offset_codes, dc_uv) = (InputNoise::Scope, 0.0, 0.0);
         let (logic, duty, phase) = (false, 0.5, 0.05);
-        let noise_at_min = 0;
-        Input { hz, vpp_uv, logic, duty, noise_codes, noise_at_min, offset_codes, phase, dc_uv }
+        Input { hz, vpp_uv, logic, duty, noise, offset_codes, phase, dc_uv }
     }
 
-    pub(super) fn noise(noise_codes: u8) -> Input {
-        Input { noise_codes, ..Input::sine(0.0, 0.0) }
+    /// No signal.
+    pub(super) fn open() -> Input {
+        Input::sine(0.0, 0.0)
     }
 
     /// The input `ms` later.
@@ -104,19 +132,14 @@ impl Input {
         let side = if c.range % 2 == 0 { 1.0 } else { -1.0 };
         let gnd = side * self.offset_codes + f64::from(c.pos) + self.dc_uv / code_uv;
         let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
-        let more = match c.range {
-            RANGE_MIN => self.noise_at_min,
-            SMALL_LOOK_RANGE => self.noise_at_min / 2,
-            _ => 0,
-        };
-        let noise_codes = self.noise_codes + more;
-        let mut random = 0x2F6E_2B1Du32;
-        let mut noise = || {
-            random ^= random << 13;
-            random ^= random >> 17;
-            random ^= random << 5;
-            let n = u32::from(noise_codes);
-            f64::from(random % (n + 1)) - f64::from(n / 2)
+        // other noise in every record
+        let place = s.tb.ns() as u32 ^ (u32::from(c.range) << 8) ^ (ch.index() as u32 + 1);
+        let mut random = (0x2F6E_2B1D ^ place ^ (self.phase.to_bits() >> 20) as u32).max(1);
+        let mut noise = || match self.noise {
+            InputNoise::Scope => noise_sigma(c.range) * gauss(&mut random),
+            InputNoise::Codes(n) => {
+                f64::from(next(&mut random) % (u32::from(n) + 1)) - f64::from(n / 2)
+            }
         };
         let low = (core::f64::consts::PI * self.duty).cos();
         let mut code = |n: u32| {
@@ -134,7 +157,11 @@ impl Input {
             t.add(&crate::meas_stream::kept_codes(&pops));
             t.finish()
         });
-        let noise = f64::from(noise_codes);
+        // peak to peak in a record
+        let noise = match self.noise {
+            InputNoise::Scope => 6.8 * noise_sigma(c.range),
+            InputNoise::Codes(n) => f64::from(n),
+        };
         let beyond = (noise / ((2.0 * amp + noise) / 4.0) - 1.0).max(0.0);
         let (swing, hz) =
             if amp == 0.0 { (noise, 20e6) } else { (2.0 * amp, self.hz + 45e3 * beyond.powi(4)) };
