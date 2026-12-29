@@ -1,7 +1,7 @@
 //! The end of AUTO with a signal on both channels: CH1 above CH2, both complete on the screen and
 //! at least 1 division between them.
 
-use super::{Autoset, ChMeas, Levels, MEAN_CODES, Step, code_uv};
+use super::{Autoset, COUNTED_CODES, ChMeas, Levels, MEAN_CODES, Step, code_uv};
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
@@ -22,6 +22,9 @@ const SAME_PX: i64 = 10;
 const BOTH_PX: i64 = 70;
 /// The peak-to-peak noise of an input, which its levels include.
 const INPUT_NOISE_UV: i64 = 5_000;
+/// The room beside a level, to the edge and to that of the other channel: a signal below
+/// `COUNTED_CODES` shows only its mean, and all of it can lie on one side of that.
+const LEVEL_PX: i64 = COUNTED_CODES as i64 + MARGIN_PX;
 
 /// The lowest and the highest level of a signal in uV from GND, as placed.
 #[derive(Clone, Copy)]
@@ -37,17 +40,24 @@ struct Placed {
 }
 
 impl Trace {
-    /// That of channel `ch`, CH2 upside down: the lower trace is placed as the upper one. A signal
-    /// without a period in its records can be taller than they showed (as at `TB_SLOW`): it has
-    /// room for a quarter of the height they showed at each end. If they showed it on one side of
-    /// GND only, that can be a small part: towards the edge of the screen it then has as much room
-    /// as centred at `range`, the one that fits the part.
-    fn of(ch: ChannelId, levels: Levels, range: u8) -> Trace {
+    /// The `levels` of channel `ch`, CH2 upside down: the lower trace is placed as the upper one.
+    fn shown(ch: ChannelId, levels: Levels) -> Trace {
         let (lo, hi) = levels.ends_uv();
         let (lo_uv, hi_uv) = if ch == ChannelId::Ch2 { (-hi, -lo) } else { (lo, hi) };
+        Trace { lo_uv, hi_uv }
+    }
+
+    /// `shown` with the room that the signal needs. One without a period in its records can be
+    /// taller than they showed (as at `TB_SLOW`): it has room for a quarter of the height they
+    /// showed at each end. If they showed it on one side of GND only, that can be a small part:
+    /// towards the edge of the screen it then has as much room as centred at `range`, the one that
+    /// fits the part.
+    fn of(ch: ChannelId, levels: Levels, range: u8) -> Trace {
+        let shown = Trace::shown(ch, levels);
         if levels.signal {
-            return Trace { lo_uv, hi_uv };
+            return shown;
         }
+        let Trace { lo_uv, hi_uv } = shown;
         let room_uv = (hi_uv - lo_uv) / 4;
         let part = lo_uv > 0 || hi_uv < 0;
         let reach_uv = if part { EDGE_PX * code_uv(range) } else { 0 };
@@ -90,17 +100,22 @@ fn same_signal(levels: [Levels; 2], ranges: [u8; 2]) -> bool {
     apart_uv <= SAME_PX * code_uv(ranges[0].min(ranges[1]))
 }
 
-/// The positions of the `upper` and the `lower` trace (upside down) at `ranges`: half of the free
-/// height or, if that is more, `GAP_PX` between them and the rest at the edges. Where the position
-/// span does not allow that, both are at the edges. None: not `GAP_PX` apart there either.
-fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
+/// The positions of CH1 and CH2 (`Trace`s, CH2 upside down) at `ranges`, each `edge_px` from its
+/// edge or as near to that as the position span allows. None: less than `gap_px` apart there, or
+/// one is beyond its edge.
+fn at_edges(t: &[Trace; 2], ranges: [u8; 2], edge_px: i64, gap_px: i64) -> Option<[i32; 2]> {
+    let up = t[0].below_edge(ranges[0], edge_px)?;
+    let low = t[1].below_edge(ranges[1], edge_px)?;
+    (up.lowest + low.lowest >= gap_px).then_some([up.pos as i32, -low.pos as i32])
+}
+
+/// `at_edges`, `GAP_PX` or more apart and as far from the edges as that allows, at most half of the
+/// free height.
+fn positions(t: &[Trace; 2], ranges: [u8; 2]) -> Option<[i32; 2]> {
     let height = |(lo, hi)| hi - lo;
-    let free = 2 * EDGE_PX - height(upper.px(ranges[0])) - height(lower.px(ranges[1]));
-    [(free / 4).min((free - GAP_PX) / 2), MARGIN_PX].into_iter().find_map(|edge_px| {
-        let up = upper.below_edge(ranges[0], edge_px)?;
-        let low = lower.below_edge(ranges[1], edge_px)?;
-        (up.lowest + low.lowest >= GAP_PX).then_some([up.pos as i32, -low.pos as i32])
-    })
+    let free = 2 * EDGE_PX - height(t[0].px(ranges[0])) - height(t[1].px(ranges[1]));
+    let even = (free / 4).min((free - GAP_PX) / 2);
+    (MARGIN_PX..=even).rev().find_map(|edge_px| at_edges(t, ranges, edge_px, GAP_PX))
 }
 
 /// Ranges and positions that show CH1 and CH2, signals of these `levels`, apart, from `ranges`, the
@@ -117,7 +132,7 @@ fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [
             ranges = [ranges[0].max(ranges[1]); 2];
         }
         let tall = same && ranges[0] < RANGE_MAX && traces.iter().all(|t| t.tall(ranges[0]));
-        if let Some(pos) = positions(traces[0], traces[1], ranges).filter(|_| !tall) {
+        if let Some(pos) = positions(&traces, ranges).filter(|_| !tall) {
             return Some((ranges, pos));
         }
         let up = [0, 1].map(|c| ranges[c] < RANGE_MAX && (same || !traces[c].fits_half(ranges[c])));
@@ -129,12 +144,22 @@ fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [
 }
 
 /// The range of one signal on both channels that are not put `apart`, as one of them shows nothing
-/// but a level (a small ripple on a rail): the larger of `ranges`. None: not one signal, or a
-/// channel shows no more than an open input does.
-fn one_range(levels: [Option<Levels>; 2], ranges: [u8; 2]) -> Option<u8> {
+/// but a level (a small ripple on a rail): the larger of `ranges`; and the positions: CH1 at the
+/// upper edge and CH2 at the lower one, or `pos` where the position span does not let them that far
+/// apart. None: not one signal, or a channel shows no more than an open input does.
+fn one_range(
+    levels: [Option<Levels>; 2],
+    ranges: [u8; 2],
+    pos: [i32; 2],
+) -> Option<([u8; 2], [i32; 2])> {
     let levels = [levels[0]?, levels[1]?];
     let on = levels.iter().all(|l| l.signal || l.move_apart() || l.off_gnd());
-    (on && same_signal(levels, ranges)).then_some(ranges[0].max(ranges[1]))
+    if !(on && same_signal(levels, ranges)) {
+        return None;
+    }
+    let ranges = [ranges[0].max(ranges[1]); 2];
+    let traces = ChannelId::each(|ch| Trace::shown(ch, levels[ch.index()]));
+    Some((ranges, at_edges(&traces, ranges, LEVEL_PX, LEVEL_PX).unwrap_or(pos)))
 }
 
 impl Autoset {
@@ -174,8 +199,7 @@ impl Autoset {
         let levels = self.one_slow_levels().map_or(self.levels, |l| [Some(l); 2]);
         let signals = levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
         let (ranges, pos) = (n.ch.map(|c| c.range), n.ch.map(|c| c.pos));
-        let end = apart(signals, ranges)
-            .or_else(|| one_range(self.levels, ranges).map(|range| ([range; 2], pos)));
+        let end = apart(signals, ranges).or_else(|| one_range(self.levels, ranges, pos));
         let src = n.trig_source.index();
         let mean_uv = i64::from(n.trig_level_px) * code_uv(n.ch[src].range);
         if let Some((ranges, pos)) = end {
