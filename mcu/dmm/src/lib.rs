@@ -39,7 +39,7 @@ pub const KICK_WAIT_MS: u16 = 500;
 pub const POWER_MS: u16 = 500;
 /// The chip stays powered this long after a leave (`leave_plan`), as in the original firmware: an
 /// entry within it finds the chip running. A chip just switched on shows wrong values for some
-/// seconds (docs/29-dmm.md).
+/// seconds.
 pub const LEAVE_HOLD_MS: u32 = 300_000;
 /// The hold as the longest waits a plan step takes.
 const HOLD_STEP_MS: u16 = 60_000;
