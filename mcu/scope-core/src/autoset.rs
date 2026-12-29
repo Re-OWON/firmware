@@ -288,7 +288,9 @@ impl Autoset {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
             if periodic[c] {
-                self.levels[c] = self.levels[c].filter(|l| l.signal);
+                // one that clips can be a part of the signal that moved, with a period of the noise
+                let part = cm.level.clipped_at(self.clip_limit());
+                self.levels[c] = self.levels[c].filter(|l| l.signal || part && l.move_apart());
             }
             moves[c] = !periodic[c] && self.levels_move(s, ch, &cm);
             slow[c] = moves[c] && periodic[ch.other().index()];

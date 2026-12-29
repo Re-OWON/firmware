@@ -462,6 +462,31 @@ fn a_second_period_of_noise_is_judged_by_the_tallest_record_of_all() {
     assert!(n.tb >= TB_SLOW, "{n:?}");
 }
 
+/// A signal of 800 mVpp around GND, so slow that a record is flat at one level and the next one at
+/// the other, then one of a low or a clipped part of it with a period of the noise. AUTO keeps the
+/// levels it saw. Else range and position fit that part, and the trace leaves the screen.
+#[test]
+fn a_period_of_noise_in_a_part_of_a_slow_signal_keeps_the_levels_seen() {
+    let flat = [[396_000, 400_000], [-400_000, -396_000]];
+    for part in [[300_000, 340_000], [-100_000, 9_000_000]] {
+        let mut a = Autoset::new();
+        let mut s = Autoset::begin(&user_at(200_000, TB_DEFAULT, [true, false]));
+        for (uv, noise_ps) in [(flat[0], None), (flat[1], None), (part, Some(NOISE_PS))] {
+            let code_uv = code_uv(s.ch[0].range);
+            let pos = i64::from(s.ch[0].pos);
+            let [base, top] = uv.map(|uv| (uv / code_uv + pos).clamp(-119, 119) as i8);
+            let mean_milli_code = ((uv[0] + uv[1]) * 500 / code_uv) as i32;
+            let level = LevelSample { mean_milli_code, p2p: top.abs_diff(base), top, base };
+            let hidden = noise_ps.is_some();
+            let cm = ChMeas { level, min: base, period_ps: noise_ps, record_ps: None, hidden };
+            let Step::Again(n) = a.step(&s, [Some(cm), None]) else { panic!("ends at {s:?}") };
+            s = n;
+        }
+        let (lo_uv, hi_uv) = a.still(ChannelId::Ch1).expect("the levels seen").ends_uv();
+        assert!(lo_uv < -390_000 && hi_uv > 390_000, "{part:?}: {lo_uv} to {hi_uv}");
+    }
+}
+
 /// A slope at 10 ms/div with its noise counted, then a record at 1 ms/div that shows a period of
 /// 5 ms, under half as tall as the slope. Else AUTO ends there, on a part of the signal.
 #[test]
