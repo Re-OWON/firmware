@@ -35,7 +35,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/docs"
           "$RUNNER_TEMP/docs/bin/pip" install --quiet -r requirements-docs.txt
           "$RUNNER_TEMP/docs/bin/python" scripts/check-docs-menu.py
-          "$RUNNER_TEMP/docs/bin/zensical" build --clean
+          PYTHONPATH=scripts "$RUNNER_TEMP/docs/bin/zensical" build --clean
       - name: Put the newest release into the site and compare it with its manifest
         if: github.event_name != 'pull_request'
         env:

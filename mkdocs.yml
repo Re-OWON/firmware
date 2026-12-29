@@ -1,6 +1,6 @@
 # The documentation of docs/ as web pages: https://re-owon.github.io/firmware/ (.github/workflows/pages.yml publishes it).
 #   python3 -m venv ENV && ENV/bin/pip install -r requirements-docs.txt
-#   ENV/bin/python scripts/check-docs-menu.py && ENV/bin/zensical build --clean      writes site/
+#   ENV/bin/python scripts/check-docs-menu.py && PYTHONPATH=scripts ENV/bin/zensical build --clean      writes site/
 # "strict" ends the build at a link or an anchor that leads nowhere; check-docs-menu.py at a document outside "nav".
 site_name: "Re:OWON firmware"
 site_url: https://re-owon.github.io/firmware/
@@ -35,6 +35,7 @@ extra_css:
 plugins:
   - search
 markdown_extensions:
+  - github_blocks   # scripts/github_blocks.py, found through PYTHONPATH
   - tables
   - fenced_code
   - sane_lists
