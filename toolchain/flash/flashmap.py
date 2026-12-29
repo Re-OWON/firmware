@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The GD32F303 flash map in one place. APP_BASE, APP_MAX come from the FLASH line of mcu/fw/memory.x and HOT_END (the end of the
 zero-wait flash) from its `_fast_flash_end` statement; STATUS_PAGE = the end of the app region = APP_BASE + APP_MAX + RECORD_BYTES.
-Other copies: STATUS_PAGE of installer/ramloader/src/layout.rs is a literal; handover.rs takes the app base from the linker symbol __vector_table.
-flashmap_test.py holds the Rust copy equal and fails on any other spelling of the app base under mcu/ and toolchain/.
+handover.rs takes the app base from the linker symbol __vector_table. flashmap_test.py holds the Rust copies of the calibration pages equal
+and fails on any other spelling of the app base under mcu/ and toolchain/; the RAM loader and its page test their copies on their side.
 Import: `import flashmap` (toolchain/flash on sys.path). Shell: `eval "$(python3 flashmap.py --sh)"` defines the decimal
 variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; `python3 flashmap.py NAME` prints one as 0x%08x."""
 import os
@@ -73,6 +73,13 @@ def swd_writable(lo, hi, installer=False):
 def is_original_bootloader(flash):
     """`flash` (bytes from FLASH_BASE on) starts with the known original bootloader. The bytes behind its code are not judged."""
     return len(flash) >= ORIGINAL_CODE_BYTES and zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC
+
+
+def rust_const(path, name):
+    """The value of `const NAME: u32` in the Rust file `path`: a hex literal, or the name of another such constant of the file."""
+    m = re.search(rf'^(?:pub )?const {name}: u32 = (?:(0x[0-9A-Fa-f_]+)|([A-Z_]+));', open(path).read(), re.M)
+    assert m, f'{path}: no `const {name}: u32 = 0x..;` and no name of another constant there'
+    return int(m.group(1).replace('_', ''), 16) if m.group(1) else rust_const(path, m.group(2))
 
 
 def rust_lit(v):

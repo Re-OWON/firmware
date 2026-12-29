@@ -8,7 +8,7 @@
 # [--no-elf]   (-a lists every violation; --no-elf leaves out check 6, the quick gate uses it)
 #   2 `gd32f3|cortex_m` (a manifest: `cortex-m`, not in a comment) only inside mcu/fw and
 #     mcu/drivers (other crates' src and Cargo.toml; the root Cargo.toml only names versions);
-#     the RAM loader (installer/ramloader/ beside mcu/) is scanned too
+#     the RAM loader (installer/ramloader/, where the tree has it) is scanned too
 #   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also
 #     [target.<cfg>.dev-dependencies]) / the optional `span-port-model` feature; also refused: a
 #     dependency line that enables `span-port-model` outside [dev-dependencies], a [features] line
@@ -36,7 +36,8 @@ fail=0
 # decimal HOT_END ..
 eval "$(python3 -I "$ROOT/toolchain/flash/flashmap.py" --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }
 HOT_HEX=$(printf '0x%08x' "$HOT_END")
-SRC() { find "$MCU" "$ROOT/installer/ramloader" -path "$MCU/target" -prune -o -path '*/target' -prune -o -name '*.rs' -print | sort; }
+TREES=("$MCU"); [ ! -d "$ROOT/installer/ramloader" ] || TREES+=("$ROOT/installer/ramloader")
+SRC() { find "${TREES[@]}" -path "$MCU/target" -prune -o -path '*/target' -prune -o -name '*.rs' -print | sort; }
 report() {   # report <n> <name> <violations-file>
   local n=$(grep -c . "$3")
   if [ "$n" -eq 0 ]; then echo "CHECK $1 $2: PASS (0)"; else echo "CHECK $1 $2: FAIL ($n)"; head -n "$LIST" "$3" | sed 's/^/    /'; fail=1; fi
@@ -50,7 +51,7 @@ trap 'rm -rf -- "$T"' EXIT
 #    binary of the RAM loader (its library half stays checked: protocol, handler, header, areas,
 #    runtime)
 : > $V
-{ SRC | grep -vE "^$MCU/(fw|drivers)/"; find "$MCU" "$ROOT/installer/ramloader" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^($MCU/(Cargo.toml|boot/(Cargo.toml|src/(chip|rescue|run|start)\.rs))|$ROOT/installer/ramloader/(Cargo.toml|build.rs|src/(adc|chip|clock|fmc|gpio|main|run|run/usb_registers|spi|start)\.rs))$" | sort | xargs grep -nE 'gd32f3|cortex_m|^[^#/]*cortex-m' 2>/dev/null | sed "s|^$ROOT/||" > $V
+{ SRC | grep -vE "^$MCU/(fw|drivers)/"; find "${TREES[@]}" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^($MCU/(Cargo.toml|boot/(Cargo.toml|src/(chip|rescue|run|start)\.rs))|$ROOT/installer/ramloader/(Cargo.toml|build.rs|src/(adc|chip|clock|fmc|gpio|main|run|run/usb_registers|spi|start)\.rs))$" | sort | xargs grep -nE 'gd32f3|cortex_m|^[^#/]*cortex-m' 2>/dev/null | sed "s|^$ROOT/||" > $V
 report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mcu/boot" $V
 
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
