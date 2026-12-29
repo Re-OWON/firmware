@@ -28,6 +28,7 @@ pub(crate) use fit::fit_range;
 pub use fit::fits;
 use levels::{COUNTED_CODES, Levels, MEAN_CODES, NOISY_CODES, code_uv};
 use look::{Look, Seen, UNEVEN_MS};
+use noise::Tallest;
 pub use settle::*;
 pub use timebase::*;
 
@@ -119,34 +120,21 @@ impl Refit {
     }
 }
 
-/// What the passes showed of the periods the counter gives of a channel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Counted {
-    /// Nothing: they can be those of a signal.
-    #[default]
-    Signal,
-    /// Up to `SMALL_LOOK_RANGE` they are those of the noise, as a record that would show one did
-    /// not, or was too low for a signal.
-    Noise,
-    /// The last one can be that of the noise on a slow signal (`ChMeas::can_be_slow`): the pass at
-    /// its timebase tells. `Autoset::levels` has the height of the record until then.
-    Unproven,
-    /// The signal is too slow for the counter: they are those of the noise on it at any range.
-    NoiseOnSlow,
-}
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Autoset {
     pass: u8,
-    /// Where the search for a period goes on after passes at a faster timebase (the look at
-    /// `TB_FAST`, the period of the noise or of a low record); None = from that of the pass.
+    /// The timebase the search goes back to from a faster one, that of a period or of the look at
+    /// `TB_FAST`, unless that shows a signal; None = no such pass is running.
     resume_tb: Option<Tb>,
     /// The look at `TB_FAST` is taken. It comes once: after the first slower record without a
     /// period, whatever pass that is.
     fast_look: bool,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
-    counted: [Counted; 2],
+    /// Per channel: the slowest timebase that proved too fast for its signal (`or_noise`).
+    floor_tb: [Option<Tb>; 2],
+    /// Per channel: the tallest record of this AUTO.
+    tallest: [Tallest; 2],
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
     /// Per channel: the smallest range left for its signal (`fit_from`).
@@ -246,7 +234,7 @@ impl Autoset {
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
-            if periodic[c] && self.counted[c] != Counted::Unproven {
+            if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             }
             let moves = !periodic[c] && self.levels_move(s, ch, &cm);
@@ -299,7 +287,6 @@ impl Autoset {
         let mut again = refit != [Refit::Settled; 2];
         if !refit.iter().any(|r| r.keeps_tb(s.tb)) {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
-                let cm = self.noise_waits(s, n.trig_source, cm);
                 let (tb, moves) = self.next_tb(s.tb, &cm);
                 // a look at the end of the search stays at its timebase
                 if moves || !again {
@@ -313,7 +300,7 @@ impl Autoset {
                 return Step::Again(self.slow_look(s, &m, n));
             }
             if let Some(cm) = m[src] {
-                n.tb = self.last_tb(n.trig_source, &cm, n.tb, end_tb);
+                n.tb = last_tb(&cm, n.tb, end_tb);
             }
         } else if self.passes_left() {
             let ch = n.trig_source.other();

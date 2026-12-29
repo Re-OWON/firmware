@@ -32,13 +32,6 @@ impl ChMeas {
         self.period_ps.filter(|_| self.hidden).map(fit_tb).filter(|&own| own != tb)
     }
 
-    /// `hidden`, though the record at Setup `s` samples the counter's period twice or more: its own
-    /// period is then no alias.
-    pub(super) fn sampled(&self, s: &Setup) -> bool {
-        let step_ps = PS_PER_KILOSECOND / s.acq().derive().rate_milli_sps().max(1);
-        self.hidden && self.period_ps.is_some_and(|counter| counter >= 2 * step_ps)
-    }
-
     /// The thresholds of the counter, a quarter of the height apart, are closer than the noise is
     /// tall, up to `SMALL_LOOK_RANGE`: it can count the noise on the slopes of a signal, too.
     pub(super) fn noise_counts(&self, s: &Setup, ch: ChannelId) -> bool {
@@ -46,17 +39,6 @@ impl ChMeas {
         let apart = i16::from(self.level.p2p) / 4;
         let range = s.ch[c].range;
         range <= SMALL_LOOK_RANGE && apart < edge_hyst(range, s.bw_limit[c])
-    }
-
-    /// The record at Setup `s` can be a part of a slow signal: taller than noise, and without a
-    /// period or with one longer than a level block of the counter. The counter can count the noise
-    /// on it at any range (`hidden`): its thresholds fit only the part of the signal in one block,
-    /// at a crest hardly more than the noise, which the height here does not tell. A fast signal
-    /// sampled about once in one or more of its periods looks the same.
-    pub(super) fn can_be_slow(&self, s: &Setup, ch: ChannelId) -> bool {
-        i32::from(self.level.p2p) >= COUNTED_CODES
-            && self.record_ps.is_none_or(|own| own > LEVEL_BLOCK_PS)
-            && !self.noise_counts(s, ch)
     }
 
     /// The channel is on and has a period that the counter did not get from the noise.

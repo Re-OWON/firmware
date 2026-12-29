@@ -1,7 +1,6 @@
 //! The timebase of a pass: that of the period found, else the next one of the search.
 
-use super::{Autoset, COUNTED_CODES, ChMeas, Counted};
-use crate::channel::ChannelId;
+use super::{Autoset, COUNTED_CODES, ChMeas};
 use crate::timebase::Tb;
 
 /// At least this many periods across the 12 screen divisions.
@@ -34,23 +33,16 @@ impl Autoset {
     /// still searching: a changed one measures again. false = the search is over (`end_tb`).
     #[inline(always)]
     pub(super) fn next_tb(&mut self, tb: Tb, cm: &ChMeas) -> (Tb, bool) {
-        // A period of a low record that no record of the search holds is one of missed cycles.
-        let held = |p: &u64| cm.periodic() || fit_tb(*p) <= TB_NO_EDGE_MAX.slower(1);
         let low = i32::from(cm.level.p2p) < COUNTED_CODES;
-        match cm.period_ps.filter(held) {
+        match cm.period_ps {
             Some(p) => {
                 let own = fit_tb(p);
-                // A low record misses cycles of its signal, the more the slower it is sampled: its
-                // period counts at the timebase that shows it. If that shows none, it was noise.
-                self.resume_tb = (own < tb && !cm.periodic()).then(|| search_after(tb));
+                self.resume_tb = if own < tb { self.resume_tb.max(Some(tb)) } else { None };
                 (own, true)
             }
             // Before a slower record: a low one can hide a fast signal, and an earlier one can have
             // shown a false period.
-            None if !self.fast_look
-                && low
-                && (TB_UNDERSAMPLED..TB_NO_EDGE_MAX).contains(&tb) =>
-            {
+            None if !self.fast_look && low && (TB_UNDERSAMPLED..TB_NO_EDGE_MAX).contains(&tb) => {
                 self.fast_look = true;
                 let slower = search_after(tb);
                 self.resume_tb = Some(match tb {
@@ -75,16 +67,16 @@ impl Autoset {
             }
         }
     }
+}
 
-    /// The timebase after the last pass allowed, which measured the source `ch` as `cm` and asked
-    /// for one more at `next`. A search stands at a timebase that shows nothing (`end_tb`), a pass
-    /// for the range alone at the one before the period was judged.
-    pub(super) fn last_tb(&self, ch: ChannelId, cm: &ChMeas, next: Tb, end_tb: Tb) -> Tb {
-        match cm.period_ps.filter(|_| self.counted[ch.index()] != Counted::Unproven) {
-            Some(p) if cm.periodic() => fit_tb(p),
-            Some(_) => next,
-            None => end_tb,
-        }
+/// The timebase after the last pass allowed, which measured the source as `cm` and asked for one
+/// more at `next`. A search stands at a timebase that shows nothing (`end_tb`), a pass for the
+/// range alone at the one before the period was judged.
+pub(super) fn last_tb(cm: &ChMeas, next: Tb, end_tb: Tb) -> Tb {
+    match cm.period_ps {
+        Some(p) if cm.periodic() => fit_tb(p),
+        Some(_) => next,
+        None => end_tb,
     }
 }
 
