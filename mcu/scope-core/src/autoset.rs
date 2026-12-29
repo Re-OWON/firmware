@@ -346,7 +346,7 @@ fn source_of_no_signal(s: &Setup) -> ChannelId {
     if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
 }
 
-/// Whether the record `cm` of a channel whose levels move, taken at `tb`, is a part of a slow signal:
+/// Whether the record `cm` of a channel whose levels move, at `tb`, is a part of a slow signal:
 /// it has no period, the search goes on, and its range `new` is smaller than `old`. The next part
 /// would clip there.
 fn shows_part(tb: Tb, cm: &ChMeas, old: Channel, new: Channel) -> bool {
