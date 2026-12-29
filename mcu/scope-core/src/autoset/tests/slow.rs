@@ -364,3 +364,19 @@ fn a_fast_signal_that_a_slow_record_aliases_is_judged_at_its_period() {
     let n = after_roll_passes(&[(Some(period_ps), Some(5_000_000_000_000))]);
     assert_eq!(n.tb, fit_tb(period_ps));
 }
+
+/// 0.3 Hz: passes at the timebases of its period, 500 ms/div and up, took 100 s.
+#[test]
+fn a_period_longer_than_the_search_ends_it() {
+    let (mut a, mut s) = (Autoset::new(), user_at(50_000, TB_SLOW, [true, false]));
+    let level = LevelSample { mean_milli_code: 0, p2p: 120, top: 60, base: -60 };
+    let period_ps = Some(3_333_000_000_000);
+    let cm = ChMeas { level, min: -60, period_ps, record_ps: period_ps, hidden: false };
+    loop {
+        match a.step(&s, [Some(cm), None]) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => break assert!(n.tb > TB_SLOW, "{n:?}"),
+        }
+        assert!(s.tb <= TB_SLOW, "a pass at {:?}", s.tb);
+    }
+}
