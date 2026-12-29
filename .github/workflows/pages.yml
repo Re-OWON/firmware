@@ -1,0 +1,36 @@
+# The site of this repository on GitHub Pages: the documentation, and beside it REOWON.UPP and manifest.json of the
+# newest release, which the installer page loads. Every step writes into site/; without a release the two files are not there.
+name: Pages
+on:
+  push:
+    branches: [main]
+  release:
+    types: [released]   # neither a draft nor a pre-release
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      # DOCUMENTATION: its steps go here, before the release, because a site builder may empty site/ first.
+      - name: Put the newest release into the site and compare it with its manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p site
+          release=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
+          if [ -z "$release" ]; then echo "No release yet: the site goes out without its files."; exit 0; fi
+          gh release download --dir site --pattern REOWON.UPP --pattern manifest.json
+          cd site
+          test "$(stat -c %s REOWON.UPP)" = "$(jq .file.length manifest.json)"
+          echo "$(jq -r .file.sha256 manifest.json)  REOWON.UPP" | sha256sum --check --strict
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1
