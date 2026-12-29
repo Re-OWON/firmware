@@ -150,18 +150,60 @@ How the files reach the PC: [saving and the PC](saving.md).
 
 | page | field | options |
 |---|---|---|
-| 1 | Display > Brightness | 10% to 100% |
-| 1 | Display > Backlight | 30s, 60s, 120s, Unlimited: the time until the light goes off |
-| 1 | Display > Menu time | 5s, 10s, 20s, 30s, 60s |
-| 1 | Display > Auto dim (page 2) | Off, 15s, 30s, 60s: a darker light on battery |
-| 1 | Display > Turned on (page 2) | the time since the scope was switched on |
-| 1 | System > Shutdown | 10min, 30min, 60min, Unlimited: the scope switches itself off |
-| 1 | System > About | the versions |
-| 1 | System > Unsafe drive | see [saving and the PC](saving.md) |
+| 1 | Display | the table below |
+| 1 | System | the table below |
 | 1 | Default setting | the settings of the first start |
 | 2 | Factory | the settings of the first start, and S1 to S8 are erased |
 | 2 | Self-cal | sets the zero lines; disconnect both inputs first. Any key cancels it and keeps the old calibration |
 | 2 | Restore | only shown when TABLE.BIN on the drive is changed or missing: writes it again |
+
+| System > Display, page | field | options |
+|---|---|---|
+| 1 | Brightness | 10% to 100% |
+| 1 | Backlight | 30s, 60s, 120s, Unlimited: the time until the light goes off |
+| 1 | Menu time | 5s, 10s, 20s, 30s, 60s |
+| 2 | Auto dim | Off, 15s, 30s, 60s: a darker light on battery |
+| 2 | Turned on | the time since the scope was switched on |
+
+| System > System | options |
+|---|---|
+| Shutdown | 10min, 30min, 60min, Unlimited: the scope switches itself off |
+| About | the versions |
+| Unsafe drive | see [saving and the PC](saving.md#when-the-pc-must-repair-the-drive) |
+
+## The generator screen
+
+F1 chooses the shape, F3 and F4 the row, the arrow keys change it. F2 swaps the row to its second value.
+
+| row | F2 | shown for |
+|---|---|---|
+| Frequency | Period | all but DC |
+| Amplitude | High level | all but DC |
+| Offset | Low level (not for DC) | all |
+| Symmetry | | Ramp |
+| Pulse width | Duty cycle | Pulse |
+| Rise time | Fall time | Pulse |
+| Type | the next one | Arb |
+| Load, in ohms | High Z | all |
+| Mod: Off, Sweep, AM, FM, Burst | | all but DC |
+| Stop, Spacing (Lin, Log) | Stop: Time | Mod Sweep |
+| Depth | Rate | Mod AM |
+| Deviation | Rate | Mod FM |
+| Cycles | Period | Mod Burst |
+| Noise | | all but DC |
+
+## The multimeter screen
+
+| key | does |
+|---|---|
+| F1, F2 | voltage, current; again: AC or DC |
+| F3 | V or mV, A or mA |
+| F4 | resistance, continuity, diode, capacitance |
+| Auto, Measure | automatic range, the next range |
+| Trigger | later readings are the difference to this one; not with AC |
+| Run/Stop | holds the reading |
+| Return, Down | shows minimum, maximum and average, starts them again |
+| Save | starts and stops the log |
 
 ## Remote control
 

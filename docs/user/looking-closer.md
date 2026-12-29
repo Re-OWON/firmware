@@ -4,7 +4,7 @@ Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 
 ## A pulse is missing: Peak
 
-At a slow time base the scope keeps only some of its samples, and a short pulse can fall between them.
+At a slow time base the scope keeps only some samples, and a short pulse can fall between them.
 
 1. Press Mode twice for the generator screen, then F1 until the shape is Pulse. Set the frequency to 1.1 kHz with the arrow keys.
    Go to the row Pulse width with F4, press F2 (Duty) and set 1 %. The output is on.
@@ -16,8 +16,8 @@ At a slow time base the scope keeps only some of its samples, and a short pulse 
 
 ![Peak: every pulse has its full height](img/peak-on.png)
 
-Peak keeps the smallest and the largest value of each interval. Use it to look for glitches. Noise looks thicker with it, so go back
-to Sample afterwards.
+Peak keeps the smallest and the largest value of each interval. Noise looks thicker with it, so go back to Sample
+afterwards.
 
 ## The line is thick: HiRes
 
@@ -45,21 +45,21 @@ If it shows "ETS?", the signal does not repeat well enough, and you see the ordi
 
 ## A detail far from the trigger: a long record
 
-A record holds more than the screen shows. Capture once, then look around in it.
+A record holds more than the screen shows.
 
-1. Set the generator to Sine, 50 kHz, and the scope to 2 ms per division: the sine is a solid band. Press HOR, then F2
-   (Length) for 32K. 64K needs one channel off, and neither Peak nor Math.
+1. Set the generator to Sine, 50 kHz. Press HOR, F1 (Acquisition) for Sample and F2 (Length) for 32K, and set 2 ms per
+   division: the sine is a solid band. 64K needs one channel off, and neither Peak nor Math.
 2. Press Run/Stop. The box at the top left reads Stop.
 3. Press Up or Down to change the time per division, Left or Right to move through the record.
    At 10 μs per division you see single periods.
 
 ## Several events, long pauses: Segments
 
-Segments divide the memory into 2 to 16 captures, each with its own trigger. The pauses between them take no memory.
+Segments divide the memory into 2 to 16 captures, each with its own trigger. The pauses take no memory.
 
-1. On the generator choose Arb and Type UART, as in [reading a bus](decoding.md), and set 1 ms per division. Press HOR,
-   then F2 (Length) for 4K. Longer records allow fewer segments.
-2. Press F4 twice for page 3, then F1 (Segments) for the number.
+1. On the generator choose Arb and Type UART, as in [reading a bus](decoding.md). Press HOR, F1 for Sample and F2 for 4K,
+   and set 1 ms per division. Longer records allow fewer segments.
+2. Press F4 twice for page 3, then F1 (Segments) until it reads 4.
 3. Press Run/Stop to stop. F2 (Segment) steps through the captures. "2/4" at the top right is the
    second of four, and the time after it counts from the first.
 
@@ -67,17 +67,17 @@ Segments divide the memory into 2 to 16 captures, each with its own trigger. The
 
 HOR > Hold (page 2) keeps something of the earlier traces.
 
-- **Persist** lets old traces stay for a few seconds. A rare odd trace is still there when you look.
+- **Persist** lets old traces stay for a few seconds, so you can still see a rare odd one.
 - **Envelope** keeps every place the trace has been. Leave it on to see how far a signal wanders.
 - **Mask** compares each new trace with a band around the Envelope, and counts.
 
 To test against a mask:
 
-1. Get a steady picture of the good signal.
+1. Set Segments to Off, the generator to Sine, 1 kHz and 1 V, the scope to Sample, then press Auto.
 2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Envelope. Wait until it no longer grows.
 3. Press F3 once more for Mask. The Envelope, a little wider, is now the band.
-4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (page 2) > Stop stops at the first bad trace.
+4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (F1 on page 2) > Stop stops at the first bad trace.
 
-![Mask at the top right: how many traces left the band / how many were tested](img/looking-mask.png)
+![Mask, at the top: how many traces left the band / how many were tested](img/looking-mask.png)
 
 Next: [measuring](measuring.md).

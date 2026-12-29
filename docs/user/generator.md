@@ -27,11 +27,11 @@ The highest frequency depends on the shape:
 | Pulse, Arb | 5 MHz |
 | Ramp | 1 MHz |
 
-DC is a steady level; you set it with Offset.
+DC is a steady level, set with Offset.
 
 ## Why the voltage is not the one you set
 
-The output has 50 Ω inside. The voltages on the screen are true for the resistance in the row Load, and only for that.
+The output has 50 Ω inside. The voltages on the screen are true only for the resistance in the row Load.
 
 | Load reads | connected | you get |
 |---|---|---|
@@ -45,10 +45,10 @@ For any other load set its resistance in ohms, from 1 Ω to 10 kΩ.
 
 Example: a sine whose height goes up and down (AM).
 
-1. Choose Sine and 10 kHz.
-2. Go to the row Mod with F4 and choose AM with Up.
-3. In the new row Depth set how much the height changes: 80 %.
-4. Press F2 on this row. It now reads Rate, how often the height changes: set 200 Hz.
-5. Look at it on the oscilloscope with 1 ms per division and HOR > Acquisition at Peak.
+1. Choose Sine, 10 kHz, and swap back to Amplitude 1 V and Offset 0 V with F2.
+2. Go to the row Mod with F4 and press Up until it reads AM.
+3. Press F4 for the new row Depth, how much the height changes: set 80 %.
+4. Press F2 (Swap to Rate), how often it changes: set 200 Hz.
+5. On the oscilloscope set 1 ms per division, and HOR > Acquisition (F1) to Peak.
 
 ![1 ms per division, Peak: the height of the sine rises and falls once in 5 ms, which is 200 Hz](img/gen-am.png)

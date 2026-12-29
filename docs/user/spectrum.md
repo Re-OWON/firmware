@@ -37,7 +37,7 @@ First check without a circuit. You need a BNC T-piece and a second cable.
 2. Switch both channels on and set volts per division so that both sines fit the screen.
 3. Press Measure, F4 for page 2, F2 (Bode). Press F1 (Start) for 100Hz, F2 (Stop) for 100kHz and F3 (Points) for 50.
 4. Press F4 for page 2 and F1 (Go). This switches the generator output on and closes the menu.
-   In the menu the field Go reads Stop until the sweep is done.
+   The field Go reads Stop until the sweep is done.
 
 ![The red line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
 

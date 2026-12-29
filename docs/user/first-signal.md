@@ -15,8 +15,8 @@ Press Mode once: back on the oscilloscope.
 
 The scope starts with a 10X probe on both channels. A plain cable is 1X.
 
-Press CH1/CH2, then F3 (Probe) five times until it reads 1X. With a 10X probe leave it, and set the switch on the
-probe to 10X too.
+Press CH1/CH2, then F3 (Probe). While the options show, F3 or Up and Down step through them:
+choose 1X. With a 10X probe leave it, and set the probe to 10X too.
 
 Channel 2 has no signal: press CH1/CH2 again for its menu and F1 (Switch) for Off.
 
@@ -25,14 +25,13 @@ Channel 2 has no signal: press CH1/CH2 again for its menu and F1 (Switch) for Of
 Press Auto. The scope sets volts per division, time per division and the trigger. The sine stands still, and the box
 at the top left reads Trig.
 
-"No signal - AUTO again searches longer" means that the scope found nothing: check the cable and that
-the generator output is on, then press Auto again.
+"No signal - AUTO again searches longer": check the cable and that the generator output is on, then press Auto again.
 
 ## 4. Read the values
 
 1. Press Measure, F1 (Auto), F3 (Type). A list opens.
-2. Go to Freq with Up or Down and press F3: Freq is marked, and the list goes to the next entry by itself.
-3. Press Down until Pk-pk, then F3. Up to 6 values fit.
+2. Go to Freq with Up or Down and press F3: Freq is marked, and the list goes to the next entry.
+3. Press Down until Pk-pk, then F3.
 4. Press Return.
 
 ![Trig, 500 mV and 200 μs per division: Freq reads about 1 kHz, Pk-pk 2 V and not 1 V](img/first-sine.png)
@@ -64,6 +63,6 @@ With no menu open, F1 to F4 choose one of the boxes at the bottom. The arrow key
 Move the trigger level above the top of the sine: the picture no longer stands still. Up and Down
 together put the level back to the middle of the signal.
 
-Run/Stop freezes the picture; the box at the top left reads Stop.
+Run/Stop freezes the picture; the box at the top left reads Stop. Press it again to run.
 
 Next: [a steady picture](trigger.md).

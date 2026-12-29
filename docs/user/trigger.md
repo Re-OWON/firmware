@@ -11,7 +11,7 @@ Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 
 ![Auto, level 1.00 V: T is above the sine, and the trace starts anywhere](img/trigger-off.png)
 
-No edge crosses the level any more. The scope draws all the same, but each picture starts at another place.
+No edge crosses the level any more, and each picture starts at another place.
 
 3. Press Up and Down together. The level goes to the middle of the signal and the sine stands still.
 
@@ -53,10 +53,12 @@ If Ready stays, the level is outside the signal or the wrong channel is the Sour
 
 ## Bursts and data
 
-A data packet has many edges, and the scope may start at any of them. Holdoff is the time after a trigger in which the next one is ignored.
+A data packet has many edges, and the scope may start at any of them. After a trigger, Holdoff ignores the next ones
+for a time.
 
 1. Press Trigger, then F4 three times for page 4.
-2. Press F1 (Holdoff) until the time is longer than one packet and shorter than the distance between two starts.
+2. Press F1 (Holdoff) until the time is longer than one packet and shorter than the distance between two starts: 5ms for
+   the [UART test signal](decoding.md#read-the-test-signal).
 
 ## Trigger on something other than an edge
 
@@ -67,12 +69,12 @@ Example: pulses of 100 μs are good, and one that is too long is the fault.
 1. On the generator screen choose Pulse with F1 (Wave), 1 kHz, and set the row Pulse width to 100 μs. Go back to the
    oscilloscope and press Auto.
 2. Press Trigger, F3 (Type) until it reads Normal, then F4 twice for page 3.
-3. Press F1 (Mode) for Pulse. Set Cond to Longer and Time to 200μs. The box at the top left reads Ready: no pulse is too long.
+3. Press F1 (Mode) for Pulse, F2 (Cond) for Longer and F3 (Time) for 200μs. The box at the top left reads Ready: no pulse is too long.
 4. On the generator screen set the Pulse width to 300 μs, the fault. Back on the oscilloscope the box reads Trig.
 
 ![Trig: a pulse of 300 μs, longer than 200 μs; the trigger point is at its end](img/trigger-pulse.png)
 
-The other modes, with Type at Normal. Slope is on page 2, Band on page 4.
+Set Type to Normal for these. The field Slope is on page 2, Band on page 4.
 
 | mode | fault it catches | try it with the generator |
 |---|---|---|

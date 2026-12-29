@@ -1,17 +1,17 @@
 # Reading a bus
 
-The scope reads the bytes of a serial bus from the trace and writes them below it. Try it first with the test
-signal of the generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
+The scope reads the bytes of a serial bus and writes them below the trace. Try it with the test signal of the
+generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 
 ## Read the test signal
 
 1. Press Mode twice for the generator screen, then F1 (Wave) until it reads Arb.
 2. Go to the row Type with F4 and press Down until it reads UART.
 3. Leave the row Frequency as it is: Type has set it for 9600 baud.
-4. Leave the amplitude at 1 V, and Load at High Z (row Load, F2). The output is on. Press Mode for the oscilloscope.
+4. Leave Amplitude at 1 V and Load at High Z. The output is on. Press Mode for the oscilloscope.
 5. Press Auto, then HOR, and set 1 ms per division with Up and Down.
 6. Press Measure, F4 for page 2, F1 (Decode). Press F1 (Decode) until it reads UART.
-7. Press F3 (Setup) and set Baud to 9600, Bits to 8 and Parity to None.
+7. Press F3 (Setup), then F1 (Baud) for 9600, F2 (Bits) for 8 and F3 (Parity) for None.
 
 ![Trig, 500 mV and 1 ms per division: the bytes 55 A7 3C E1 below the trace](img/decode-uart.png)
 
@@ -46,7 +46,7 @@ rate.
 4. Press Left and Right together: the chosen frame moves to the centre of the screen, behind the list. Set List to Off
    to see it.
 
-![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of the message before](img/decode-list.png)
+![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of a message. The scope cannot tell, so it is not red](img/decode-list.png)
 
 Return, with no menu open, goes to the next entry with an error. Measure > Decode > Export (page 2) writes the list to
 `DECODE.CSV`.
@@ -57,7 +57,7 @@ The trigger can wait for a byte or an address. Example: the byte A7 of the test 
 
 1. Choose UART in the Decode menu as above, and press Return until no menu is open.
 2. Press Trigger, F3 (Type) until it reads Normal. Press F4 twice for page 3, then F1 (Mode) until it reads Serial.
-3. Press F4 twice for page 5, then F1 (Serial). Press F4 for the next page and set Digit 1 to A and Digit 0 to 7.
+3. Press F4 twice for page 5, then F1 (Serial). Press F4 for the next page, F1 (Digit 1) for A and F2 (Digit 0) for 7.
 4. The box at the top left reads Trig, and the trigger point is at the end of A7. With a byte that never comes, such as
    A8, it stays at Ready.
 

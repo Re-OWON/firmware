@@ -1,18 +1,19 @@
 # Multimeter
 
-You measure voltage, current, resistance and capacitance with the two test leads. The black lead always goes into COM.
+You measure voltage, current, resistance and capacitance with the two test leads.
 
 The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket A. The mA range ends at 200 mA.
 
 ## Measure a voltage
 
-1. Put the red lead into the voltage socket: the one that is not COM, A or mA. A and mA are almost a short circuit.
+1. Put the black lead into COM, where it stays, and the red lead into the voltage socket: the one that is
+   not COM, A or mA. A and mA are almost a short circuit.
 2. Press Mode until the multimeter screen shows.
 3. Press F1 for DC, again for AC. For a small voltage choose mV with F3.
 
 ![DC V, no leads connected. "Auto 2V": the scope chose the range up to 2 V itself](img/dmm.png)
 
-4. Touch the two points. With DC a minus sign means that the leads are the other way round.
+4. Touch the two points. With DC a minus sign means that the leads are swapped.
 
 "OL" means that the value is beyond the range. Press Auto for the automatic range.
 

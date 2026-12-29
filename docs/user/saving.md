@@ -1,18 +1,19 @@
 # Saving and the PC
 
-![The Save menu](img/save-menu.png)
-
 ## Save a picture or a record
 
 1. Press Save, F3 (File).
+
+![The Save menu: F1 Setting, F2 Reference, F3 File](img/save-menu.png)
+
 2. Press F1 (Type): Image bmp is the screen, Wave csv the record of one channel as numbers.
 3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
 4. Press F4 (Save). The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
 
-Wave csv and Image bmp replace a file with the same number, so choose a new number for each one you want to keep.
+Wave csv and Image bmp replace a file with the same number.
 The scope does not save while its battery is low.
 
-On the generator screen, Save has only the screenshot.
+On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 
 ## Write the measurements over hours
 
@@ -48,9 +49,9 @@ These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segm
 
 While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
 
-1. Press System > System > Unsafe drive, and the same key again to confirm. The scope saves nothing from now on.
+1. Press System, F2 (System), F3 (Unsafe drive), and F3 again to confirm. The scope saves nothing from now on.
 2. Check or format the drive on the PC, and eject it.
-3. Press Unsafe drive twice again: the scope restarts.
-4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (page 2).
+3. Press F3 twice again: the scope restarts.
+4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (F3 on page 2).
 
 To control the scope from a PC, see [remote control](reference.md#remote-control).
