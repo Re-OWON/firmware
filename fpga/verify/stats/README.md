@@ -37,3 +37,7 @@ Rows, in the order of the bench (each failed check prints one `BAD` line):
   `docs/37-stats.md`, settling); the last reading is exact.
 - (i) extremes: after the first strobe {50, -50} and {30, -30}; CH2 in SINGLE 0 / 0; after each
   offset step of (h) {120, 20} and {-40, -100}.
+- (j) noise on a small signal: a 1 kHz sine with noise of 16 codes peak to peak on every sample, 61
+  codes high in all (extremes 31 and -30), on both channels. Not scaled: the period (125000 clocks)
+  and the noise; the timebase steps by 16, so a window is 2^19 clocks = 4.19 periods. After 20 ticks
+  8 snapshots, one per window: 3 or 4 events each and the frequency within 1 %.

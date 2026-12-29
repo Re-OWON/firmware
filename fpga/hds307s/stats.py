@@ -27,8 +27,8 @@ SPAN_BITS = SPAN_TICKS.bit_length() - 1
 assert LEVEL_TICKS & (LEVEL_TICKS - 1) == 0 and SPAN_TICKS & (SPAN_TICKS - 1) == 0, "tick counts are powers of two"
 assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a level block and a window (2 ticks)"
 # HYPOTHESIS: no signal the MCU must count swings less than 16 codes; a capture of the smallest
-# such signal would prove it. Input noise is below it: an open input shows 2 to 6 codes peak to
-# peak at every range (measured on the unit)
+# such signal would prove it. The noise of an open input can reach this at the smallest ranges and
+# then gives events
 MIN_P2P = 16                                  # smaller swings give no events
 
 
@@ -124,7 +124,9 @@ class ChannelStats(wiring.Component):
         thr_hi, thr_lo = Signal(signed(9), name="thr_hi"), Signal(signed(9), name="thr_lo")
         edges_ok = Signal()
         mid = sum_q >> 1
-        hyst = p2p[3:8]
+        # a quarter of the swing: both thresholds are crossed only by a swing of more than half of
+        # p2p, so noise up to that height gives no second event on one edge
+        hyst = p2p[2:8]
         m.d.sync += [thr_hi.eq(mid + hyst),
                      thr_lo.eq(mid - hyst),
                      edges_ok.eq(p2p >= MIN_P2P)]
