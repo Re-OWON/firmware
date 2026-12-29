@@ -204,7 +204,7 @@ class Session {
     if (payload.length !== 11) throw new Failure(NO_VERSION);
     const v = view(payload);
     this.reported = {phase: v.getUint8(0), area: AREA_NAMES[v.getUint8(1)] || null, nextOffset: v.getUint32(2, true), batteryMv: v.getUint16(6, true),
-      unfinished: v.getUint16(8, true)};
+      unfinished: v.getUint16(8, true), jumpRecord: v.getUint8(10)};
     return this.reported;
   }
 
