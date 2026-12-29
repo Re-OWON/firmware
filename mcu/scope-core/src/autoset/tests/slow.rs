@@ -657,3 +657,13 @@ fn a_small_slow_signal_from_a_large_range_is_shown_tall() {
         }
     }
 }
+
+/// 100 mVpp from 10 V/div: the look at the search end is at 200 mV/div, where it is 14 codes tall.
+/// Taken for hum, it ends as a flat line at 10 V/div.
+#[test]
+fn a_slow_signal_low_in_the_look_at_the_search_end_is_no_hum() {
+    let sine = Input { phase: 0.125, noise_codes: 2, noise_at_min: 19, ..Input::sine(1.0, 100e3) };
+    let user = user_at(10_000_000, Tb::Ms1, [true, false]);
+    let (n, _, _) = auto_with(&user, [sine; 2]);
+    assert!(vdiv_uv(n.ch[0].range) <= 100_000, "{n:?}");
+}
