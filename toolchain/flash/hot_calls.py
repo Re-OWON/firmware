@@ -5,7 +5,8 @@ Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--writ
          --memx: the allow-list block of memory.x equals the walk (memx_list), --write writes the block
        hot_calls.py --same-hot BASE NEW [--list]   (exit 1 = a hot function differs; --list: the indirect call sites, what the pointer edges added)
        hot_calls.py --selftest | --names
-Reads the ELF (nm, objdump) and mcu/; writes only with --write. Exit 0 = pass, 1 = FAIL, 2 = usage. The walk: walk_plain; the main pass: hot_pass.py."""
+Reads the ELF (nm, objdump), its link record (link_sites.py) and mcu/; writes only with --write.
+Exit 0 = pass, 1 = FAIL, 2 = usage. The walk: walk_plain; the main pass: hot_pass.py."""
 import os
 import re
 import subprocess
@@ -15,6 +16,7 @@ import tempfile
 # -I drops the script dir from sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flashmap import HOT_END as SLOW  # noqa: E402
+from link_sites import linked_of  # noqa: E402
 # The fw per-pass screen helpers called from pass_draw: draw_screen (-> overlay inputs) and
 # sweep_track (-> Sweep::track), and pass_draw itself (it sits in the memory.x hot line with every
 # pass_*): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!) and Dma::run
@@ -226,17 +228,23 @@ class Elf:
     is a literal-pool word of the body or an address built by a `movw` / `movt` pair (a function
     pointer or a vtable loaded there); vectors: the exception and interrupt handlers of the vector
     table (entered by hardware, called by no function). `texts` (the self-test) = (nm, objdump -d,
-    {section: objdump -s}) texts instead of the tools' output for `elf`."""
+    {section: objdump -s}) texts instead of the tools' output for `elf`. `linked`: address -> did
+    the linker fill in the word or instruction there (link_sites.py); a number that equals the
+    address of a function is no pointer. Without a link record every such number counts as one."""
 
-    def __init__(self, elf, texts=None):
+    def __init__(self, elf, texts=None, linked=None):
         self.starts, self.sizes, self.objects, self.cut = {}, {}, {}, {}
         if texts is None:
+            linked = linked_of(elf)
+            if linked is None:
+                print('NOTE no link record of %s: a number that equals the address of a function counts as a pointer' % elf)
             run = lambda *c: subprocess.run(c, capture_output=True, text=True, check=True).stdout
             nm = run('arm-none-eabi-nm', '-S', elf)
             dis = run('arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf)
             dumps = {s: self.section_dump(elf, s) for s in ('.vector_table', '.rodata_fast')}
         else:
             nm, dis, dumps = texts
+        self.linked = linked or (lambda a: True)
         for line in nm.splitlines():
             p = line.split()
             if len(p) in (3, 4) and p[-2] in 'tT' and not p[-1].startswith('.L') and not p[-1].startswith('$'):
@@ -272,14 +280,15 @@ class Elf:
                     self.outlined_at.setdefault(cur, []).append((len(self.mnem[cur]) - 1, t))
             self.indirect[cur] += bool(INDIRECT_RE.search(line))
             w = POOL_RE.search(line)
-            if w:
+            if w and self.linked(at):
                 self.pool.setdefault(cur, set()).add(int(w.group(1), 16))
             h = MOVHALF_RE.search(line)
             if h and h.group(1) == 'w':
                 low.setdefault(h.group(2), set()).add(int(h.group(3)))
             elif h:   # the movt completes the movw of its register; other registers may sit between
                 halves = low.pop(h.group(2), ())
-                self.pool.setdefault(cur, set()).update(int(h.group(3)) << 16 | v for v in halves)
+                if self.linked(at):
+                    self.pool.setdefault(cur, set()).update(int(h.group(3)) << 16 | v for v in halves)
         for a, sites in self.outlined_at.items():
             for i, t in sites:
                 self.mnem[a][i] += '[%s]' % ' '.join(self.mnem[t])
@@ -329,13 +338,12 @@ class Elf:
         size, name = self.objects.get(w, (0, ''))
         while a in self.words and not (a >= w + size if size else self.next_vtable(w, a)):
             v = self.words[a]
-            if v & 1 and (v & ~1) in self.starts:
+            if self.is_fn(a):
                 out.add(v & ~1)
             elif v > 64 and not (shaped and a in (w + 4, w + 8)):
                 break
             a += 4
-        left = sum(1 for x in range(a + 4, w + size, 4) if self.words.get(x, 0) & 1
-                   and (self.words[x] & ~1) in self.starts)
+        left = sum(self.is_fn(x) for x in range(a + 4, w + size, 4))
         if left and a < w + size:
             self.cut[w] = (name, left)
         elif not size and a in self.words and a not in self.pointed and self.next_vtable(w, a):
@@ -357,7 +365,7 @@ class Elf:
 
     def is_fn(self, a):
         v = self.words.get(a, 0)
-        return bool(v & 1) and (v & ~1) in self.starts
+        return bool(v & 1) and (v & ~1) in self.starts and self.linked(a)
 
     def vtable_header(self, a):
         """Do the words at `a` read as the start of a vtable: drop fn or 0, a size that is a
@@ -550,6 +558,9 @@ VT_PAIR = ['movw\tr1, #29420\t@ 0x72ec', 'movw\tr2, #7\t@ 0x7', 'movt\tr1, #2048
            'ldr\tr3, [r1, #12]', 'blx\tr3']
 VT_POOL = ['ldr\tr1, [pc, #8]\t@ (8000110 <main+0x10>)', 'ldr\tr3, [r1, #12]', 'blx\tr3', 'bx\tlr',
            '.word\t0x080072ec']
+# the pins 5, 6, 7, 8 of mcu/fw/src/dmm_link.rs as one word, which can equal a function address
+NUMBER_POOL = ['ldr\tr1, [pc, #0]\t@ (8000104 <main+0x4>)', '.word\t0x08070605']
+NUMBER_PAIR = ['movw\tr1, #1541\t@ 0x605', 'movt\tr1, #2055\t@ 0x807', 'bx\tlr']
 CALL_LEAF = ['bl\tLEAF <leaf>', 'bx\tlr']
 
 
@@ -602,6 +613,9 @@ def same_hot_elf_selftest():
     two = lambda drop: hot_set(Elf(None, craft(VT_PAIR, table=[0, 8, 4, leaf, leaf, drop, 4, 4,
                                                                method | 1, 0])))[0]
     pairs = [leaf, 3, leaf, 4, leaf, 4, method | 1, 5]   # function and number pairs, no vtable
+    at = 0x8000104   # the word of NUMBER_POOL, the movt of NUMBER_PAIR
+    slow_leaf = lambda numbers, body=NUMBER_POOL: 0x8070604 in walk_plain(
+        Elf(None, craft(body, leaf_at=0x8070604), lambda a: a not in numbers), [0x8000100])[0]
     records = lambda number, align: [leaf, number, align, leaf] * 2 + [leaf, 5, align, method | 1, 0]
     rec_elf = lambda number, align: Elf(None, craft(VT_PAIR, table=records(number, align)))
     sized = ['080072ec 00000010 t .Lanon.8b2a95868273fccfb8ef613141667948.316']
@@ -629,6 +643,12 @@ def same_hot_elf_selftest():
              ('vtable by .word', method in hot(VT_POOL), True),
              ('movt of a register with no movw of its own', method in hot(no_movw), False),
              ('movw alone', method in hot(movw_only), False),
+             ('a number in the pool without a relocation that equals the address of a function',
+              slow_leaf([at]), False),
+             ('the same number built by movw / movt', slow_leaf([at], NUMBER_PAIR), False),
+             ('the same word with a relocation: a function pointer', slow_leaf([]), True),
+             ('a number in a table equals the address of a method: not followed',
+              method in hot_set(Elf(None, craft(VT_PAIR), lambda a: a != 0x80072f8))[0], False),
              ('leaf moved from fast flash over HOT_END: one ZONE line',
               len(zone) == 1 and zone[0].startswith('  ZONE ') and ' leaf:' in zone[0], True),
              ('leaf at the same place: no line', diff_hot(keys(0x8000300), keys(0x8000300)), []),
