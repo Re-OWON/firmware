@@ -17,6 +17,12 @@ const LEVEL_NOISE_CODES: usize = 1;
 /// sigma below 0.7 codes, so its extremes stay inside; samples farther out are narrow pulses, not
 /// noise.
 pub(crate) const LEVEL_SPAN_CODES: usize = 8;
+/// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
+/// sine of 4 codes holds a quarter, a code 2 sigma off the middle of noise 1 / 13 at most.
+const REST: u32 = 8;
+/// Least hysteresis of an edge, each side of the middle, in half codes; so also the least distance
+/// in codes of two levels that both reach their threshold.
+const MIN_HYST: i16 = 4;
 
 #[derive(Clone, Debug)]
 pub struct LevelHistogram {
@@ -164,6 +170,27 @@ impl LevelHistogram {
         debug_assert!(self.n <= Self::MAX_N);
     }
 
+    /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
+    /// part of its height: it moves the middle, and with the hysteresis of `Thresholds::of` the
+    /// signal then misses a threshold. So the outer codes that together hold less than `need`, the
+    /// noise share, are no level. A pulse that holds more keeps its top, also spread over two codes.
+    fn low_levels(&self, lo: usize, hi: usize, need: u32) -> (usize, usize) {
+        let end = |extreme: usize, inward: isize| {
+            let (mut code, mut held) = (extreme, u32::from(self.hist[extreme]));
+            while held < need {
+                code = code.wrapping_add_signed(inward); // ends in lo..=hi: they hold n >= need
+                held += u32::from(self.hist[code]);
+            }
+            code
+        };
+        let (top, base) = (end(hi, -1), end(lo, 1));
+        // Levels closer than both thresholds would leave only the noise to cross them. Noise thins
+        // out to both sides; a signal rests at one of its levels at least.
+        let apart = top - base >= MIN_HYST as usize;
+        let rests = u32::from(self.hist[top].max(self.hist[base])) >= self.n / REST;
+        if apart && rests { (top, base) } else { (hi, lo) }
+    }
+
     pub fn finish(&self) -> Option<SignalLevels> {
         let at = |i: usize| (i as u8 ^ 0x80) as i8;
         let lo = self.hist.iter().position(|&h| h != 0)?;
@@ -174,7 +201,7 @@ impl LevelHistogram {
         // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
         // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
         // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
-        // its edge / overshoot codes); else the extreme (ramp, sine without plateau; `end` below)
+        // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or `low_levels`
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
             let mut total = 0u32;
             let (r0, r1) = (*range.start(), *range.end());
@@ -213,19 +240,7 @@ impl LevelHistogram {
         let (top, base) = if low && near + u32::from(need) > self.n {
             (g, g)
         } else {
-            // In a low record one noise code is a large part of the height: it moves `mid`, and
-            // with the hysteresis of `Thresholds::of` the signal then misses a threshold. So the
-            // outer codes that together hold less than the noise share are no level. A pulse that
-            // holds more keeps its top, also spread over two codes.
-            let end = |extreme: usize, inward: isize| {
-                let (mut code, mut held) = (extreme, u32::from(self.hist[extreme]));
-                while low && held < u32::from(need) {
-                    code = code.wrapping_add_signed(inward); // ends in lo..=hi: they hold n >= need
-                    held += u32::from(self.hist[code]);
-                }
-                code
-            };
-            let (high, deep) = (end(hi, -1), end(lo, 1));
+            let (high, deep) = if low { self.low_levels(lo, hi, need.into()) } else { (hi, lo) };
             (
                 if hi > mid { mode(mid + 1..=hi, true, high) } else { high },
                 mode(lo..=mid, false, deep),
@@ -290,8 +305,8 @@ impl Thresholds {
             mid: (t + b) / 2,
             hi90: t - cut,
             amp,
-            hyst: (amp / 20).max(4),
-            fit: (amp / 8).max((amp / 20).max(4)),
+            hyst: (amp / 20).max(MIN_HYST),
+            fit: (amp / 8).max((amp / 20).max(MIN_HYST)),
         })
     }
 

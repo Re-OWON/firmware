@@ -2249,6 +2249,20 @@ mod tests {
         check_period(&t.expect("a sine has edges"), 50.0);
     }
 
+    /// The noise of an input at rest is no signal between its common codes: else the screen shows a
+    /// frequency with nothing connected.
+    #[test]
+    fn noise_of_a_few_codes_has_no_period() {
+        let mut r = Lcg(9);
+        let timed = (0..50)
+            .filter(|_| {
+                let noise: Vec<i8> = (0..4000).map(|_| (0.5 + 1.2 * r.g()).round() as i8).collect();
+                measure(&noise).1.is_some_and(|t| t.periods().is_some())
+            })
+            .count();
+        assert!(timed <= 5, "{timed} of 50 records with a period");
+    }
+
     /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels
     /// are the rail and the pulse top, and the pulses are timed.
     #[test]
