@@ -7,7 +7,7 @@
 //! shows `MIN_PERIODS` periods of it (none: slower, `end_tb` at the end). Last: a channel
 //! hidden there, or too slow to count (`Levels`); two signals `apart`; `Levels::trig_level_px`.
 
-use crate::acq::{Slope, Sweep, TrigQual};
+use crate::acq::{ROLL_FROM_TB, Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
@@ -172,6 +172,21 @@ impl Autoset {
         self.pass < MAX_PASSES
     }
 
+    /// `fit_channel`; a record at a roll timebase that shows the period and both ends of the signal
+    /// sets a smaller range without a pass that only confirms it: that one takes seconds.
+    fn fit_sure(
+        &mut self,
+        s: &Setup,
+        ch: ChannelId,
+        cm: &ChMeas,
+        beside_signal: bool,
+    ) -> (Channel, Refit) {
+        let (n, refit) = self.fit_channel(s, ch, cm, beside_signal);
+        let whole = cm.periodic() && !cm.hidden && !cm.level.clipped_at(self.clip_limit());
+        let sure = whole && s.tb >= ROLL_FROM_TB && n.range < s.ch[ch.index()].range;
+        (n, if sure { Refit::Settled } else { refit })
+    }
+
     /// The next pass waits `UNEVEN_MS` longer.
     fn next_waits_longer(&mut self) {
         self.uneven_after = NonZeroU8::new(self.pass);
@@ -246,7 +261,7 @@ impl Autoset {
             {
                 refit[c] = Refit::Look;
             } else {
-                (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, Seen::one_look(&seen, ch));
+                (n.ch[c], refit[c]) = self.fit_sure(s, ch, &cm, Seen::one_look(&seen, ch));
                 if moves && refit[c] == Refit::Range && shows_part(s.tb, &cm, s.ch[c], n.ch[c]) {
                     (n.ch[c], refit[c]) = (s.ch[c], Refit::Settled);
                 }
