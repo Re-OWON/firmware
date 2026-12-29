@@ -154,3 +154,5 @@ events_lo_ch2	R	16	0	-	stats.events_ch2:0:0:26	-	0xf6
 events_hi_ch2	R	16	0	-	stats.events_ch2:1:0:26	-	0xf7
 ticks_lo_ch2	R	16	0	-	stats.ticks_ch2:0:0:27	-	0xf8
 ticks_hi_ch2	R	16	0	-	stats.ticks_ch2:1:0:27	-	0xf9
+extremes_ch1	R	16	0	-	stats.extremes_ch1:0:0:16	-	0xfa
+extremes_ch2	R	16	0	-	stats.extremes_ch2:0:0:16	-	0xfb

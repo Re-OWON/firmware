@@ -1,14 +1,14 @@
 # 37 - Streaming stats
 
 Specifies the streaming stats: per channel a reciprocal frequency counter on own Schmitt edges, on the full-rate `raw`
-stream (the frequency does not depend on the time base). The signal extremes of a level block are used inside the block
-to place the Schmitt thresholds; no row reads them.
+stream (the frequency does not depend on the time base). The signal extremes of a level block place the Schmitt
+thresholds and are read rows.
 
 - **Code:** `fpga/hds307s/stats.py` (components `Stats` and `ChannelStats`), clock domain `core`.
 - **Verification:** `fpga/verify/stats/verify.sh`.
 - **Rows** (docs/46 §4, names there, addresses there): `cmd_stats_snap`, `events_lo_ch1`, `events_hi_ch1`, `ticks_lo_ch1`,
-  `ticks_hi_ch1`, `events_lo_ch2`, `events_hi_ch2`, `ticks_lo_ch2`, `ticks_hi_ch2` (low word first). The fields of the
-  struct `StatsStatus` are `events_ch1`, `ticks_ch1`, `events_ch2`, `ticks_ch2`; the row table takes width from it.
+  `ticks_hi_ch1`, `events_lo_ch2`, `events_hi_ch2`, `ticks_lo_ch2`, `ticks_hi_ch2` (low word first), `extremes_ch1`, `extremes_ch2`. The fields of the
+  struct `StatsStatus` are `events_ch1`, `ticks_ch1`, `events_ch2`, `ticks_ch2`, `extremes_ch1`, `extremes_ch2`; the row table takes width from it.
 - **Ports:** `raw` (`RawStream` from the front end), `timebase` (26 bits: the low bits of the shared core timebase counted
   in `top.py`), `cmd` (`Commands`; the block uses `cmd_stats_snap`), `status` (`StatsStatus`). The block has no settings.
 - **Firmware use:** the firmware strobes `cmd_stats_snap`, then reads the events and ticks pair of a channel
@@ -21,10 +21,10 @@ to place the Schmitt thresholds; no row reads them.
 | samples | `raw` every clock: DUAL lane 0 = CH1, lane 1 = CH2; SINGLE lane 0, lane 1 = CH1 samples n, n+1 (CH2 has none) | - |
 | tick | one clock pulse when the low 22 bits of `timebase` were 0 in the previous clock: every 2^22 clocks = 33.6 ms (125 MHz core clock); `TICK_BITS` | - |
 | tick numbering | the 4 `timebase` bits above the tick bits count the ticks of a hold span (`SPAN_TICKS` = 16); window, level block and hold span are the low bits of this count, shared by both channels, so their ends coincide | - |
-| extremes | per channel running signed 8-bit max / min over a level block of 8 ticks (2^25 clocks = 268 ms, `LEVEL_TICKS`), restarted at the end of the block; the clock's samples are reduced first and registered, the block runs one clock later as a whole. The finished pair is held until the next block ends; a block without a sample holds 0 / 0. Internal only | - |
+| extremes | per channel running signed 8-bit max / min over a level block of 8 ticks (2^25 clocks = 268 ms, `LEVEL_TICKS`), restarted at the end of the block; the clock's samples are reduced first and registered, the block runs one clock later as a whole. The finished pair is held until the next block ends; a block without a sample holds 0 / 0. A row is {max [15:8], min [7:0]}, signed codes | `extremes_ch1`, `extremes_ch2` |
 | edge level | per channel from the pair of the previous block, held for the next block: mid = (max + min) >> 1, hysteresis = (max - min) >> 3 (p2p / 8), thresholds mid +- hysteresis; p2p < 16 (`MIN_P2P`) -> no events (16 is a chosen limit) | - |
 | event | Schmitt state set at x > mid + hyst, cleared at x < mid - hyst; event = each set (rising edge). SINGLE: both lanes in order (at most 1 event per clock: a rise in the first lane leaves the state high for the second). Without valid levels the state waits high | - |
-| snapshot | `cmd_stats_snap`: the strobe is registered once, then every read row of both channels is copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window | `cmd_stats_snap`; every read row |
+| snapshot | `cmd_stats_snap`: the strobe is registered once, then every read row of both channels is copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window, and both extremes to one level block | `cmd_stats_snap`; every read row |
 | counter | per channel: window = 2 ticks (2^23 clocks = 67 ms). The first event starts it; ticks +1 per clock (stops at 2^26); each later event: events + 1, last ticks = ticks. Window end with at least one counted event: latch {events, last ticks} into the read-back pair and restart. No event after the first: the window extends until one comes or ticks stop (low frequencies; then 0 / 0). An event after the ticks stop is not counted. A window without an event keeps the read-back pair. events is 26 bit (`EVENT_BITS`), ticks 27 bit (`TICKS_BITS`) | `events_lo_ch1`, `events_hi_ch1`, `ticks_lo_ch1`, `ticks_hi_ch1`, `events_lo_ch2`, `events_hi_ch2`, `ticks_lo_ch2`, `ticks_hi_ch2` |
 | hold span | 16 ticks (537 ms, `SPAN_TICKS`), shared by both channels, one flag per channel ('event in this span'). A span without any event sets the channel's pair to 0 / 0 and restarts its counter | - |
 | formula | events counts the events after the first, ticks the clocks from the first to the last counted event: f = events x 125 MHz / ticks | - |
@@ -80,22 +80,22 @@ the firmware. The price of the window is the flip-flops and the longer settling 
 'Settling').
 
 ## 3. Not in the block
-Frequency from trigger-window crossings or from a channel's trigger mode bit, an alternating CH1 / CH2 cycle, and any
-read row for the signal extremes.
+Frequency from trigger-window crossings or from a channel's trigger mode bit, and an alternating CH1 / CH2 cycle.
 
 ## 4. Verification: `fpga/verify/stats/verify.sh`
 Testbench on the emitted `stats` (full-size tick and window, ~140M clocks): DUAL squares CH1 P=1000 / CH2 P=1250 clocks,
 then SINGLE (CH1 period 1600 samples, CH2 none: it holds its last pair); expected ticks = events x P, events = floor(2^23 / P) or one
-less, each read after a cmd_stats_snap (8 rows: events and ticks of both channels). Snapshot rows: (a) every row reads 0 before the first
+less, each read after a cmd_stats_snap (10 rows: events, ticks and extremes of both channels). Snapshot rows: (a) every row reads 0 before the first
 strobe; (b) after a strobe the events / ticks expectations hold; (c) no strobe over two windows (> one
 counter window) while the period changes: every row bit-identical; (d) the next strobe shows the new values; (e) CH1 /
 CH2 periods swapped at every window end, 12 strobes over 4 windows: CH1 and CH2 events + ticks of one strobe belong to
 one window (ticks = events x P for both, both sets seen); (f) slow signals: squares of 2, 3, 5, 10, 12, 20 Hz and a 5 Hz sine
 on both channels, 48 snapshots each;
 (g) signal gone (0 / 0 within 34 ticks, and it stays) and back (first reading exact) at 2, 5 and 12 Hz, CH2 in SINGLE 0 / 0;
-(h) amplitude and offset steps at 100 Hz and 5 Hz, limits as in 'Settling'. Rows (f) to (h) run on a scaled tick (timebase steps by 1024, all periods divided by 1024;
+(h) amplitude and offset steps at 100 Hz and 5 Hz, limits as in 'Settling'; (i) extremes: the levels of the DUAL squares, of the offset
+steps of (h), and 0 / 0 for CH2 in SINGLE. Rows (f) to (h) run on a scaled tick (timebase steps by 1024, all periods divided by 1024;
 the 2^26 stop of `ticks` is not scaled and not reached). Every reading of rows (f) must be exact, none
 0 / 0. Damages that must FAIL: CH1 ticks count 2 per clock; snapshot
 follows live (snapshot enable forced 1: row (c)); edge levels from one tick (level block of 1 tick: rows (f)); Schmitt
 state not held high without levels (a false first event: the first strobe after the boot); a window without an event copies 0 / 0 (rows (f)); no blank after a
-silent hold span (row (g)); edge levels without the block mid-point (thresholds stay around 0: row (h) offset step); the window ending on another timebase bit than 2 ticks (rows of the first phase); the hold span ending one tick early, never at a window end (row (g)).
+silent hold span (row (g)); edge levels without the block mid-point (thresholds stay around 0: row (h) offset step); the window ending on another timebase bit than 2 ticks (rows of the first phase); the hold span ending one tick early, never at a window end (row (g)); maximum and minimum swapped in the extremes rows (row (i)).
