@@ -4,7 +4,7 @@
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
 use crate::timers::reached;
-use scope_core::channel::ChannelId;
+use scope_core::{channel::ChannelId, measure::Update};
 use ui::note::Note;
 
 /// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
@@ -40,9 +40,9 @@ impl App {
     }
 
     /// One autoset pass once the running setup has settled (`due_ms` passed, `AUTOSET_UPDATES`
-    /// fresh measure updates): the latest measure results into the model, restart with its next
-    /// Setup; the final one becomes the user Setup and its trigger choices go into the settings
-    /// (`UserSettings::set_trigger`), from which the Setup's menu fields are derived again
+    /// fresh measure updates, no `counter_unsure`): the latest results into the model, restart with
+    /// its next Setup; the final one becomes the user Setup and its trigger choices go into the
+    /// settings (`UserSettings::set_trigger`), from which the Setup's menu fields are derived again
     /// (`put_choices`). Nothing measured (no channel on) = back to the user Setup. A refused start
     /// ends the run with its reason on the note line and leaves the user Setup and the settings as
     /// they were.
@@ -52,7 +52,8 @@ impl App {
             self.autoset = None;
             return false;
         };
-        if !reached(ms, r.due_ms) || r.updates < AUTOSET_UPDATES {
+        let unsure = || self.meas_last.iter().flatten().any(Update::counter_unsure);
+        if !reached(ms, r.due_ms) || r.updates < AUTOSET_UPDATES || unsure() {
             return false;
         }
         let meas_last = &self.meas_last;

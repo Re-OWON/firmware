@@ -482,7 +482,7 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         hold.track(s, user, ms);
         let ml = [0, 1].map(|c| {
             update(10, 3).map(|u| Update {
-                stats: hold.filter(scope_core::channel::ChannelId::BOTH[c], raw),
+                stats: hold.filter(scope_core::channel::ChannelId::BOTH[c], raw, ms),
                 ..u
             })
         });
@@ -532,12 +532,38 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         assert_eq!(tick(&s, &user, raw, t).1, [Some(1_000_000); 2], "CH2 on {on}: value back");
         t += 10_000;
     }
-    // 5 Hz: a wrong pair can stay up to 3 periods longer
+    // 5 Hz: a wrong pair can stay up to 3 periods longer, one of switching until COUNTER_CLEAR_MS
     assert_eq!(tick(&s, &user, slow, t).1, [Some(5000); 2]);
     s.ch[0].range += 1;
     assert_eq!(tick(&s, &user, slow, t + 100).0, None);
-    assert_eq!(tick(&s, &user, slow, t + 1399), (None, [None, Some(5000)]));
-    assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
+    assert_eq!(tick(&s, &user, slow, t + 1499), (None, [None, Some(5000)]));
+    assert_eq!(tick(&s, &user, slow, t + 1500), (Some(5000), [Some(5000); 2]));
+}
+
+/// 1 Hz, 100 mVpp from 50 mV/div to 1 V/div: the 5 events of the switching stay in the counter for up
+/// to 40 of its ticks. The screen showed 2.18 kHz, and AUTO ended at its 100 us/div.
+#[test]
+fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
+    let switching = measure::StatsRaw { events: 5, ticks: 286_861 };
+    let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
+    hold.track(&s, &user, 0);
+    s.ch[0].range += 1;
+    let mut read = |raw, ms| {
+        hold.track(&s, &user, ms);
+        update(3, 0).map(|u| Update { stats: hold.filter(ChannelId::Ch1, raw, ms), ..u }).unwrap()
+    };
+    let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.counter_unsure());
+    assert_eq!(shows(read(switching, 10_000)), (None, false));
+    for ms in [10_700, 10_950, 11_399] {
+        assert_eq!(shows(read(switching, ms)), (None, true), "{ms}");
+        assert_eq!(shows(read(measure::StatsRaw::default(), ms)), (None, false), "{ms}: cleared");
+        // a steady 150 Hz has its value, and AUTO its pass, after 700 ms
+        let steady = measure::StatsRaw { events: 9, ticks: 7_500_000 };
+        assert_eq!(shows(read(steady, ms)), (Some(150_000), false), "{ms}");
+    }
+    // 10 Hz: the counter tells it from the switching only by the time
+    let slow = measure::StatsRaw { events: 1, ticks: 12_500_000 };
+    assert_eq!(shows(read(slow, 11_400)), (Some(10_000), false));
 }
 
 /// Source Math, AxB: a probe going from V to A changes unit and scale of the values, so the shown

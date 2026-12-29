@@ -405,6 +405,20 @@ fn an_autoset_pass_is_due_after_the_time_the_model_asks_for() {
     assert_eq!(longer, 1);
 }
 
+/// A pass whose counter still shows the events of its range change is not read: its period would be
+/// the timebase AUTO ends at.
+#[test]
+fn an_autoset_pass_waits_for_a_sure_counter() {
+    let mut u = Unit::boot();
+    let due = autoset_due(&mut u);
+    u.app.meas_last = record_of(0, 3);
+    u.app.meas_last[0].as_mut().unwrap().stats.ticks = 286_861;
+    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
+    assert!(u.app.autoset().is_some());
+    u.app.meas_last = record_of(0, 3);
+    assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due + 450));
+}
+
 /// The record the Trigger Center wait waits for arrives, the start with the new level is refused.
 #[test]
 fn a_start_refused_in_the_trigger_centre_wait_names_the_reason() {

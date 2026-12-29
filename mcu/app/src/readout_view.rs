@@ -20,8 +20,10 @@ pub const MEAS_SHOW_MS: u32 = 500;
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
-/// ticks later (671 ms).
+/// ticks later (671 ms), if the new signal gives events.
 pub const COUNTER_HOLD_MS: u32 = 700;
+/// Without events that pair stays until 16 whole ticks have none: up to 40 ticks (1343 ms).
+pub const COUNTER_CLEAR_MS: u32 = 1400;
 /// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong
 /// pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
@@ -60,10 +62,15 @@ impl CounterHold {
         self.hold_ms[ch.index()] != 0
     }
 
-    /// The reading of channel `ch` as the firmware may use it: 0 / 0 (no value) during a hold.
-    pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw) -> StatsRaw {
+    /// The usable reading of channel `ch`: none (0 / 0) during a hold, `Update::counter_unsure` up to
+    /// `COUNTER_CLEAR_MS` unless its events span the window (2^23 clocks) as a steady signal's do.
+    pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
         if self.held(ch) {
             return StatsRaw::default();
+        }
+        let steady = raw.events >= 8 && raw.ticks >= 3 << 21;
+        if !steady && ms.wrapping_sub(self.since[ch.index()]) < COUNTER_CLEAR_MS {
+            return StatsRaw { events: 0, ..raw };
         }
         self.period_ms[ch.index()] =
             raw.ticks.checked_div(raw.events).unwrap_or(0) / (measure::CLOCK_HZ / 1000);
@@ -292,8 +299,8 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the source's stats
-/// events / ticks) is refreshed. `hold`: a held source channel shows no value at once, and its
-/// first value right after the hold.
+/// events / ticks) is refreshed. `hold`: a held source channel, or an unsure reading, shows
+/// no value at once, and the first value right after it.
 #[inline(never)]
 fn counter(
     shown: &mut CounterShown,
@@ -304,7 +311,8 @@ fn counter(
     ms: u32,
 ) {
     let ch = setup.trig_source;
-    if s.counter_on() && hold.held(ch) {
+    let unsure = meas_last[ch.index()].is_some_and(|u| u.counter_unsure());
+    if s.counter_on() && (hold.held(ch) || unsure) {
         *shown = CounterShown { at_ms: ms.wrapping_sub(MEAS_SHOW_MS), ch, milli_hz: None };
     } else if s.counter_on() && ms.wrapping_sub(shown.at_ms) >= MEAS_SHOW_MS {
         let milli_hz = meas_last[ch.index()]
