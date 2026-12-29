@@ -438,9 +438,9 @@ fn noise_counted_on_a_slow_signal_sets_no_timebase() {
 }
 
 /// A slope at 10 ms/div with its noise counted, then the crest there with a period of noise in
-/// every record. The record at 1 ms/div, where that leads to, is over half as tall as the crest, but not
-/// as the slope, the tallest record. Else AUTO goes to and fro between the two until `MAX_PASSES`
-/// and ends on a part of the signal.
+/// every record. The record at 1 ms/div, where that leads to, is over half as tall as the crest,
+/// but not as the slope, the tallest record. Else AUTO goes to and fro between the two until
+/// `MAX_PASSES` and ends on a part of the signal.
 #[test]
 fn a_second_period_of_noise_is_judged_by_the_tallest_record_of_all() {
     let noise_ps = Some(5_000_000_000);
@@ -489,8 +489,8 @@ struct Noise {
 }
 
 /// AUTO from 1 V/div and 1 ms/div on a sine of 100 mVpp and `hz` alone, from any phase, whose
-/// passes meet the periods `met` in this order: it ends whole on the screen, 1 division tall or more, at
-/// 100 ms/div or slower.
+/// passes meet the periods `met` in this order: it ends whole on the screen, 1 division tall or
+/// more, at 100 ms/div or slower.
 fn slow_sine_is_shown_whole_despite(hz: f64, met: &[Noise]) {
     for step in 0..500 {
         for noise_codes in [2, 3] {
