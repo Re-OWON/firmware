@@ -292,8 +292,8 @@ fn flat_record_at_a_fast_timebase_searches_slower() {
     };
     assert_eq!(n.tb, Tb::Us50);
     let mean_mc = -200_000 / vdiv_uv(n.ch[0].range) as i32 * 25_000;
-    // once a look for a fast signal, then on from there
-    for tb in [TB_FAST, Tb::Us500] {
+    // once the looks for a faster signal, then on from there
+    for tb in [TB_FAST, TB_MIDDLE, Tb::Us500] {
         let Step::Again(next) = a.step(&n, [Some(sine(0, mean_mc, None)), None]) else { panic!() };
         assert_eq!(next.tb, tb);
         n = next;

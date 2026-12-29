@@ -10,6 +10,9 @@ pub const MIN_PERIODS: u64 = 2;
 pub const TB_NO_EDGE_MAX: Tb = Tb::Ms100;
 /// The fastest look of the search (2 us/div): full sample rate, record 32 us or longer.
 pub const TB_FAST: Tb = Tb::Us2;
+/// The look between `TB_FAST` and a search that goes on far slower (100 us/div): a period too long
+/// for the record of `TB_FAST` has only a few samples there, and a low record then misses cycles.
+pub const TB_MIDDLE: Tb = Tb::Us100;
 /// From this timebase on (10 us/div) the record can be sampled at 25 MSa/s or less: a tone at a
 /// multiple of the rate looks flat.
 pub const TB_UNDERSAMPLED: Tb = Tb::Us10;
@@ -27,6 +30,7 @@ impl Autoset {
     pub(super) fn next_tb(&mut self, tb: Tb, cm: &ChMeas) -> (Tb, bool) {
         // A period of a low record that no record of the search holds is one of missed cycles.
         let held = |p: &u64| cm.periodic() || fit_tb(*p) <= TB_NO_EDGE_MAX.slower(1);
+        let low = i32::from(cm.level.p2p) < COUNTED_CODES;
         match cm.period_ps.filter(held) {
             Some(p) => {
                 let own = fit_tb(p);
@@ -38,7 +42,7 @@ impl Autoset {
             // Before a slower record: a low one can hide a fast signal, and an earlier one can have
             // shown a false period.
             None if !self.fast_look
-                && i32::from(cm.level.p2p) < COUNTED_CODES
+                && low
                 && (TB_UNDERSAMPLED..TB_NO_EDGE_MAX).contains(&tb) =>
             {
                 self.fast_look = true;
@@ -53,7 +57,11 @@ impl Autoset {
             // shows one level), so flat and edge-less records both search slower.
             None => {
                 self.fast_look |= tb <= TB_FAST;
-                let resume = self.resume_tb.take().filter(|resume| *resume > tb);
+                let resume = self.resume_tb.filter(|resume| *resume > tb);
+                if low && tb == TB_FAST && resume > Some(TB_MIDDLE) {
+                    return (TB_MIDDLE, true);
+                }
+                self.resume_tb = None;
                 match resume.unwrap_or(search_after(tb)) {
                     next if next <= TB_NO_EDGE_MAX => (next, true),
                     _ => (TB_DEFAULT, false),
