@@ -591,6 +591,22 @@ fn half_a_period_with_noise_on_an_edge_has_no_period() {
     }
 }
 
+/// 1 Hz of 100 mVpp on 2.5 V, 5 codes tall at 500 mV/div: the record at 100 ms/div keeps its period
+/// at a third of the phases or more, a quarter with the rule for taller ones. Else AUTO ends at
+/// 1 ms/div, with a flat line.
+#[test]
+fn a_low_record_keeps_a_period_with_two_full_edges() {
+    let mut s = user_at(500_000, TB_SLOW, [true, false]);
+    s.ch[0].pos = -125;
+    let shown = |step: &u32| {
+        let phase = f64::from(*step) / 100.0;
+        let input = Input { phase, dc_uv: 2.5e6, ..Input::sine(1.0, 100e3) };
+        input.meas(&s, ChannelId::Ch1).record_ps.is_some()
+    };
+    let kept = (0..100).filter(shown).count();
+    assert!(kept >= 33, "{kept} of 100 phases");
+}
+
 /// 2 Vpp at 1.4 Hz from 1 V/div: the record at 100 ms/div that shows its period also sets its
 /// smaller V/div. Else AUTO takes 5 s more to confirm that. Beside 8 Vpp, which clips there and
 /// needs more passes, both still end whole and 1 division tall or more.

@@ -84,12 +84,14 @@ const PERIOD_EDGES: u32 = 3;
 /// an edge rises from 10 % to 90 % between them. The noise on a part of one slope, which is as tall
 /// as the screen at a small range, makes several edges around the middle, none of them that tall;
 /// on a flatter part top and base are a few codes apart, and the noise alone swings between them.
-/// At a roll timebase a record with fewer than `PERIOD_EDGES` has no period.
+/// At a roll timebase a record with fewer than `PERIOD_EDGES` has no period. A lower one than
+/// `COUNTED_CODES` keeps it: without a period AUTO would end at `TB_DEFAULT` (`end_tb`).
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
     let l = &u.levels;
     // Noise on the one rise or fall of a part of a slow signal makes a second rising edge.
     let part = |t: TimingResult| t.rise.count + t.fall.count < PERIOD_EDGES;
-    let part = s.tb >= ROLL_FROM_TB && u.timing.is_some_and(part);
+    let tall = i32::from(l.pkpk()) >= COUNTED_CODES;
+    let part = s.tb >= ROLL_FROM_TB && tall && u.timing.is_some_and(part);
     let record = u.period_ps(s.acq().derive().rate_milli_sps()).filter(|_| !part);
     let counter =
         crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
