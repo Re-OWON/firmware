@@ -8,6 +8,8 @@ use console::{Action, Line, ScreenCmd};
 // Feature `debug-cmds` (console/Cargo.toml splits the debug commands from the rescue commands that
 // every build keeps): the domains below the rescue handlers exist only in a build with it; device,
 // probe and flash drop their debug arms without it.
+#[cfg(test)]
+mod capture_list;
 #[cfg(feature = "debug-cmds")]
 mod console_scpi;
 #[cfg_attr(

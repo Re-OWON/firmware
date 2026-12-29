@@ -9,7 +9,9 @@ import argparse
 import hashlib
 import os
 import pickle
+import resource
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cosim"))
 import cosim_new  # noqa: E402
@@ -186,6 +188,10 @@ def main():
                               lanes=split_words(words, fmt.name())))
             print("take %d: READY after %.1f us, take_len %d start %d ref %d triggered %d, popped %d words" %
                   (len(takes) - 1, t_ready / 1e3, take_len, start, ref & 0x7FFF, ref >> 15, len(words)), flush=True)
+        elif o[0] == "M":
+            use = resource.getrusage(resource.RUSAGE_SELF)
+            print("mark %s: sim_ns %.0f wall_s %.3f user_s %.3f rss_kb %d" %
+                  (o[1], f.now(), time.monotonic(), use.ru_utime, use.ru_maxrss), flush=True)
         else:
             raise SystemExit("unknown op %r" % (o,))
     with open(out, "wb") as fh:
