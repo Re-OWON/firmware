@@ -30,7 +30,12 @@ const FEED_PASSES_MAX: u32 = 1000;
 /// (map rows checked) and the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49
 /// reads 0 for `LOAD_READS` reads, then the fresh image answers, with 0x4A = 0. The register file
 /// keeps the values written before; `loads` counts the reloads.
-pub(crate) struct HostFpga(pub(crate) RegFile<Answers>, pub(crate) Load);
+/// With a `Capture` its take rows answer from a running capture.
+pub(crate) struct HostFpga(
+    pub(crate) RegFile<Answers>,
+    pub(crate) Load,
+    pub(crate) Option<super::capture_list::Capture>,
+);
 
 #[derive(Default)]
 pub(crate) struct Load {
@@ -52,10 +57,22 @@ impl fpgamap::Bus for HostFpga {
             }
             self.1.key = value == RELOAD_KEY || value == RELOAD_KEY_B;
         }
+        if let Some(capture) = &mut self.2 {
+            capture.pass_time(&self.0);
+        }
         self.0.write_raw(reg, value);
+        if let Some(capture) = &mut self.2 {
+            capture.write(reg, value, &self.0);
+        }
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         use fpgamap::regs::{FPGA_READY, PLL_LOCK_LOST};
+        if let Some(capture) = &mut self.2 {
+            capture.pass_time(&self.0);
+            if let Some(v) = capture.read(reg, &self.0) {
+                self.0.rows.answer(reg, v);
+            }
+        }
         let value = self.0.read_raw(reg);
         if reg == FPGA_READY.addr() && self.1.reads_left > 0 {
             self.1.reads_left -= 1;
@@ -110,6 +127,7 @@ fn fpga_of(map_rev: u16) -> crate::Fpga {
             (fpgamap::regs::addr::SHOT_FIFO, GLASS_COLOR),
         ])),
         Load::default(),
+        None,
     ))
 }
 
@@ -313,9 +331,14 @@ impl Harness {
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power`
     /// reads it).
     fn pass(&mut self) {
-        // a pass with long waits takes longer than PASS_MS: the clock never goes back
+        self.pass_after(PASS_MS);
+    }
+
+    /// `pass`, `step_ms` of fw time after the last one.
+    pub(crate) fn pass_after(&mut self, step_ms: u32) {
+        // a pass with long waits takes longer than its step: the clock never goes back
         let waited = clock::host::cycles().wrapping_sub(self.ms.wrapping_mul(clock::CYCLES_PER_MS));
-        self.ms += PASS_MS.max(waited.div_ceil(clock::CYCLES_PER_MS));
+        self.ms += step_ms.max(waited.div_ceil(clock::CYCLES_PER_MS));
         clock::host::set_ms(self.ms);
         crate::main_pass(&mut self.s);
         while let Handshake::Data(packet) = usb::host::receive(CDC_ENDPOINT) {
@@ -1793,7 +1816,7 @@ mod tests {
         ];
         let mut h = Harness::boot_changed(drive_with(&[]), None, RESTORE_MAP_REV, |hw| {
             let image = RegFile::with(Answers::new(&rows));
-            hw.fpga = crate::Fpga::new(HostFpga(image, Load::default()));
+            hw.fpga = crate::Fpga::new(HostFpga(image, Load::default(), None));
         });
         h.attach();
         h.passes(PASSES_PER_LINE);

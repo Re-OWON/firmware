@@ -241,6 +241,7 @@ Registers are written and read raw, by address; a take follows `docs/47-record-c
 | `L n` | capture the 20 LCD pins at n rising pixel clocks, n <= 200000 (the capture buffer): {de, vsync, hsync, rgb[15:0]}, sync active high, pixel clock period 2 x 77.042 ns |
 | `S n gap_ns` | n DAC samples: n times run gap_ns, then read the DAC register of the top in pin order (`truth_gen.py` puts the bits back in order) |
 | `A loop`, `A ramp` | the ADC source from here on: loop = both ADC inputs play the DAC ((code >> 6) - 128, two's complement), so that a serial frame from the generator table reaches the trigger; ramp = the ramp of the co-simulation, which is also the source at power-up |
+| `M name` | print the simulated time, the clock, the user CPU time and the peak memory of the replay (for speed measurements) |
 
 The pickle holds the list text and its sha, the sha of the replayed top (`top_sha`), the library stamp (`lib`), the streams
 and registers of every take, the `R` reads, the `N` words (`pops`), the LCD captures and the `S` blocks (`samples`: gap_ns, raw

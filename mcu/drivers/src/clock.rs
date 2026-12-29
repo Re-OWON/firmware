@@ -236,6 +236,10 @@ pub mod host {
             v
         })
     }
+    /// The counter without the step of a read.
+    pub fn peek() -> u32 {
+        CYCLES.with(Cell::get)
+    }
     pub fn set_ms(ms: u32) {
         CYCLES.with(|c| c.set(ms.wrapping_mul(super::CYCLES_PER_MS)));
     }
