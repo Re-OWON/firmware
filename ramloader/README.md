@@ -21,8 +21,8 @@ Build: `cargo build --release` in `ramloader/`. Host tests, same directory: `car
 x86_64-unknown-linux-gnu`; the test run of `mcu/` does not include them.
 
 State: two read-only runs (HELLO, STATUS, READ, CRC) on a scope with the original firmware passed: all
-ten areas, 11,534,384 B, every CRC-32 of the bytes read equal to the loader's. No write by the loader has run on a scope
-yet; PROOF, CHECK, WRITE, BOOT and COMMIT have run in the host tests only.
+ten areas, 11,534,384 B, every CRC-32 of the bytes read equal to the loader's. First installs, the way back to the original firmware and
+updates from our app have run on it too. What has not run is listed at the end of `docs/17-dualboot-mcu.md`.
 
 The host asks, the loader answers, one request at a time. The port is a plain serial port: a system
 service may send AT text to it, bytes arrive in any split, the browser may reopen the port in the middle

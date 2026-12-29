@@ -13,7 +13,8 @@ never falls back to slot B by itself; console `RELOAD B` (key 0xD00B) loads slot
 `mcu/fpgamap/src/image.rs` (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is
 `fpga/hds307s/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot').
 
-**Not run on a scope yet:** the restore image, the record written by our loader, and the Save key behind our bootloader. The unit
+**On a scope:** our loader has written the restore image and the record, and the app has loaded the restore image (`RELOAD B`).
+**Not run on a scope yet:** the FPGA going to slot B by itself through that record, and the Save key behind our bootloader. The unit
 results for the record and the Save key below are from an earlier image of ours in the slots, a record from an earlier write and a
 patched original bootloader (docs/fpga-failsafe "Evidence").
 

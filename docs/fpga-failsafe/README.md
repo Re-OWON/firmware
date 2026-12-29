@@ -15,7 +15,7 @@ that our loader did not write.
 | 0x100000 slot B | the restore image, written first (its reload address is B, not 0) |
 
 Our bootloader glitches A when Save is held at power-on, so the FPGA rejects A (CRC) and loads B through the record. Without
-Save, A loads. Not run on a scope yet: the restore image, the record written by our loader, the glitch by our bootloader.
+Save, A loads. Not run on a scope yet: the glitch by our bootloader, and the FPGA going to B through the record our loader wrote.
 
 ## How the glitch works (proven on the dev unit)
 - At power-on the FPGA is already reading A when the MCU's first instruction runs (no early window): A is one
