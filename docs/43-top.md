@@ -79,13 +79,13 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   slow a net and the router offers no global buffer for a set / reset pin.
 - Which core registers have a reset. The reset is the default. A register of a block may be `reset_less` only in one of two
   classes:
-  - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It then keeps
-    its power-up value, also on an irregular clock edge during the release.
-  - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
-  In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and clocks.py
-  clock with `core` have no reset, because the domain itself has none. They hold because their inputs come from registers
-  that are held: the toggle that carries the phase command to the phase stepper (`pulse_to` in clocks.py) sees no command,
-  and the switch of the DAC clock pad (pads.py) waits for the release.
+    - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It then keeps
+      its power-up value, also on an irregular clock edge during the release.
+    - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
+    In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and clocks.py
+    clock with `core` have no reset, because the domain itself has none. They hold because their inputs come from registers
+    that are held: the toggle that carries the phase command to the phase stepper (`pulse_to` in clocks.py) sees no command,
+    and the switch of the DAC clock pad (pads.py) waits for the release.
 - Ready and lock lost: `fpga_ready` = 1 needs the released core and both locks. After the release, `ref` sets the sticky flag
   behind `pll_lock_lost` when a lock is low; locks are sampled every 100 ns, so a shorter low pulse can be missed. A loss resets
   nothing: the firmware would not know that its settings are gone. The firmware waits for `fpga_ready` = 1 before it writes any

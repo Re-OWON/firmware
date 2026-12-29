@@ -1,4 +1,4 @@
-"""Markdown extension of the documentation pages (mkdocs.yml): a list or a table may follow a line of text directly.
+"""Markdown extension of the documentation pages (mkdocs.yml): a list or a table may follow a line of text directly, a list also a table.
 
 GitHub reads it so. Python-Markdown wants an empty line between them and otherwise joins the list to the paragraph, without
 a warning. This puts the empty line in while a page is built; the documents stay as they are.
@@ -22,7 +22,8 @@ class GithubBlocks(Preprocessor):
                 fenced, text = not fenced, False
             elif not fenced:
                 table = line.startswith("|") and "|" in after and TABLE_RULE.match(after)
-                if text and (table or FIRST_ITEM.match(line)):
+                after_table = bool(out) and out[-1].startswith("|") and ITEM.match(line)
+                if after_table or text and (table or FIRST_ITEM.match(line)):
                     out.append("")
                 if table or not line.strip() or line.startswith(("#", "|", ">", " ", "\t")) or ITEM.match(line):
                     text = False
