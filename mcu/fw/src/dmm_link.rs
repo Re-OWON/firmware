@@ -172,7 +172,7 @@ impl DmmLink {
     }
 
     /// Switch lines as outputs (pattern 0 levels first), USART1 + DMA receive on, PA2 TX / PA3 RX.
-    /// DMM power stays as is (the start plan cycles it).
+    /// DMM power stays as is (the start plan switches it on).
     pub fn open(
         &mut self,
         rcu: &Rcu,
@@ -215,14 +215,10 @@ impl DmmLink {
         self.open = true;
     }
 
-    /// Link closed after the stop plan: the receive ring (DMA ch5) off, no more events. The DMM
-    /// power, the USART with the TX pin (idle high) and the switch lines (pattern 0) stay as the
-    /// stop plan left them: the leave (`dmm::mode_plan`) keeps the chip powered outside DMM mode.
-    /// HYPOTHESIS: power off here hangs the next start; a run that sends no 0xCC start proves it.
-    /// Power off = TX floating, switch lines still driven; hangs = frames with count 0 and no AC/DC
-    /// bit. The run that showed it also sent the 0xCC start, which alone gives that state
-    /// (`dmm::mode_plan`).
-    pub fn close(&mut self) {
+    /// Link closed after the leave plan (`dmm::leave_plan`: chip off): the receive ring (DMA ch5)
+    /// off, no more events. TX goes low: its idle high level would feed the unpowered chip through
+    /// the input. The switch lines keep pattern V, the input path the leads may stay on.
+    pub fn close(&mut self, port_a: &mut PortA) {
         if !self.open {
             return;
         }
@@ -230,6 +226,9 @@ impl DmmLink {
         self.step = 0;
         self.start_wait = None;
         self.receive.stop();
+        // PIN_TX is a general pin (the assert at its definition): both calls take it
+        let _ = port_a.set_level(PIN_TX, false);
+        let _ = port_a.configure(PIN_TX, PinMode::OutputPushPull2MHz);
         self.open = false;
     }
 
@@ -240,14 +239,18 @@ impl DmmLink {
     }
 
     /// Starts `p` (false = a plan is still running; the caller drops or retries the request). A
-    /// plan with TX_MODE arms the START_TIMEOUT_MS frame wait.
+    /// plan with TX_MODE arms the START_TIMEOUT_MS frame wait. With the chip just switched off the
+    /// plan waits for the rest of the off time (`due` after the last step of the leave plan).
     pub fn run(&mut self, p: Plan, ms: u32) -> bool {
         if !self.open || self.busy() {
             return false;
         }
         self.plan = p;
         self.step = 0;
-        self.due = ms;
+        let off_rest = self.due.wrapping_sub(ms);
+        if self.power || off_rest > u32::from(dmm::POWER_OFF_MS) {
+            self.due = ms;
+        }
         self.start_wait = None;
         true
     }
@@ -264,6 +267,7 @@ impl DmmLink {
         match restart {
             Some(p) if self.open => {
                 self.power = false;
+                self.due = ms;
                 self.abort();
                 self.write_aux(fpga);
                 self.skip_frames(ms);

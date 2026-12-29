@@ -40,7 +40,7 @@ fn start_and_fail() {
     assert_eq!(d.frame(&DCV), None);
     assert_eq!(d.link(), Link::Running);
     assert!(matches!(key(&mut d, Key::Auto), DmmEvent::Run(_)));
-    assert_eq!(d.leave(), dmm::mode_plan());
+    assert_eq!(d.leave(), dmm::leave_plan());
     assert_eq!(d.link(), Link::Off);
 }
 

@@ -1,11 +1,11 @@
 //! Multimeter (DMM) chip model of the HDS307S app; host-testable, `no_std`. `Reader` + `decode`
 //! turn rx frames into `Reading`; `Func` / `Unit` / `Input` / `range_name` give what the screen
-//! shows; `mode_plan` / `plan_to` build tx byte and switch pattern step lists; `lines` gives the
-//! pin levels. The driver (fw/src/dmm_link.rs) owns USART1 (9600 8N1), the pins and the timing;
-//! `Session` is in `session`. The chip is powered by FPGA aux register bit 0; switch patterns 0-7
-//! (six MCU pins + aux bit 1) select the input path; single tx bytes are the chip's keys. Frames
-//! are "f " + payload + "\r\n"; a pattern change resets the chip to the first function of the new
-//! input group.
+//! shows; `mode_plan` / `leave_plan` / `plan_to` build tx byte and switch pattern step lists;
+//! `lines` gives the pin levels. The driver (fw/src/dmm_link.rs) owns USART1 (9600 8N1), the pins
+//! and the timing; `Session` is in `session`. The chip is powered by FPGA aux register bit 0;
+//! switch patterns 0-7 (six MCU pins + aux bit 1) select the input path; single tx bytes are the
+//! chip's keys. Frames are "f " + payload + "\r\n"; a pattern change resets the chip to the first
+//! function of the new input group.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
@@ -26,7 +26,7 @@ pub const BAUD: u32 = 9600;
 /// frame, 0xBB = ok, 0xEE = failed. HYPOTHESIS: a chip calibration / self-test mode; the chip's
 /// command list proves it. Our app does not send it, so `Reader` drops every byte outside a frame.
 pub const TX_START: u8 = 0xCC;
-/// tx: the byte the DMM mode entry / leave sends after the power wait (`mode_plan`).
+/// tx: the byte the DMM mode entry sends after the power wait (`mode_plan`).
 /// HYPOTHESIS: the chip's "normal measuring" command; the chip's command list proves it.
 pub const TX_MODE: u8 = 0xEE;
 /// Gap between two actions of a plan (50 ms).
@@ -37,6 +37,15 @@ pub const AUTO_WAIT_MS: u16 = 600;
 pub const KICK_WAIT_MS: u16 = 500;
 /// Wait after the DMM power is switched on, before the mode byte (`mode_plan`; 500 ms).
 pub const POWER_MS: u16 = 500;
+/// The chip stays powered this long after a leave (`leave_plan`), as in the original firmware: an
+/// entry within it finds the chip running. A chip just switched on shows wrong values for some
+/// seconds (docs/29-dmm.md).
+pub const LEAVE_HOLD_MS: u32 = 300_000;
+/// The hold as the longest waits a plan step takes.
+const HOLD_STEP_MS: u16 = 60_000;
+/// Shortest time the DMM power stays off before an entry switches it on again (500 ms): a shorter
+/// gap may leave the chip half reset.
+pub const POWER_OFF_MS: u16 = 500;
 /// DMM refresh: one frame consumed every 100 ms.
 pub const POLL_MS: u16 = 100;
 
@@ -605,17 +614,29 @@ impl Plan {
     }
 }
 
-/// DMM mode key plan: pending-start flag 0, DMM power on, 500 ms, TX_MODE, pattern 0 (DCV). It runs
-/// on every DMM mode change: the DMM key, the SCPI mode select and boot with DMM mode restored
-/// (after the chip power off / on). So entry and leave send the same bytes and no 0xCC start: with
-/// a 0xCC entry the chip stays in the zero-frame state, power cycle + pattern 0 without it measures
-/// DCV. The chip stays powered after the leave; powering it off outside DMM mode is not modelled.
+/// DMM entry plan: DMM power on, 500 ms, TX_MODE, pattern 0 (DCV). It runs on every entry: the DMM
+/// key, the SCPI mode select, boot with DMM mode restored and an FPGA reload in DMM mode. No 0xCC
+/// start: with a 0xCC entry the chip stays in the zero-frame state, power cycle + pattern 0 without
+/// it measures DCV.
 pub fn mode_plan() -> Plan {
     let mut p = Plan::new();
     p.push(Step::Power(true));
     p.push(Step::WaitMs(POWER_MS));
     p.push(Step::Tx(TX_MODE));
     p.act(Step::Pattern(Pattern::V));
+    p
+}
+
+/// DMM leave plan: the V input at once (the high-impedance path, whatever the leads are on), the
+/// chip off after LEAVE_HOLD_MS. The wait at the end is the off time an entry keeps to.
+pub fn leave_plan() -> Plan {
+    let mut p = Plan::new();
+    p.push(Step::Pattern(Pattern::V));
+    for _ in 0..LEAVE_HOLD_MS / u32::from(HOLD_STEP_MS) {
+        p.push(Step::WaitMs(HOLD_STEP_MS));
+    }
+    p.push(Step::Power(false));
+    p.push(Step::WaitMs(POWER_OFF_MS));
     p
 }
 

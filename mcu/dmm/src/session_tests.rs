@@ -82,12 +82,12 @@ fn enter_resets_and_starts() {
     assert_eq!(d.link, Link::Running);
 }
 
-/// `leave` stops the link and returns the mode plan; the last reading stays.
+/// `leave` stops the link and returns the leave plan; the last reading stays.
 #[test]
 fn leave_stops_the_link() {
     let mut d = running();
     let _ = d.frame(&DCV);
-    assert_eq!(d.leave(), crate::mode_plan());
+    assert_eq!(d.leave(), crate::leave_plan());
     assert_eq!(d.link, Link::Off);
     assert_eq!(d.last.unwrap().count, 1234);
 }
@@ -239,7 +239,7 @@ fn enter_drops_a_queued_plan_and_a_running_leave() {
 fn leave_holds_queued_plans_until_the_leave_plan_is_done() {
     let mut d = running();
     d.queue(crate::auto_plan());
-    assert_eq!(d.leave(), crate::mode_plan());
+    assert_eq!(d.leave(), crate::leave_plan());
     assert_eq!(d.link, Link::Off);
     assert_eq!(d.queued(), None, "leave drops the queued plan");
     d.leave_running(true);
