@@ -3,6 +3,7 @@
   <defs>
     <marker id="a" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="#b4b6bd"/></marker>
     <marker id="y" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#ffe600"/></marker>
+    <marker id="g" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#7ddc8a"/></marker>
     <marker id="b" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#6ac6f6"/></marker>
   </defs>
   <style>
@@ -13,36 +14,37 @@
     .left { text-anchor: start }
     rect { fill: #171c21; stroke: #6b6e72; stroke-width: 1.2 }
     .group { fill: none; stroke-dasharray: 4 4 }
+    .adc { stroke: #b4b6bd; stroke-width: 1.4 }
     .core { fill: #232a31; stroke: #f2f4f5; stroke-width: 1.6 }
-    .in { stroke: #ffe600 }
-    .out { stroke: #6ac6f6 }
+    .ch1 { stroke: #ffe600 }
+    .ch2 { stroke: #6ac6f6 }
+    .gen { stroke: #7ddc8a }
     path.w { fill: none; stroke: #b4b6bd; stroke-width: 1.4 }
-    path.in { fill: none; stroke-width: 2 }
-    path.out { fill: none; stroke-width: 2 }
+    path.ch1, path.ch2, path.gen { fill: none; stroke-width: 2 }
   </style>
   <rect width="760" height="522" rx="8" style="fill:#101418;stroke:none"/>
 
   <!-- the measured signal: a front end for each channel, one ADC -->
-  <rect class="in" x="10" y="10" width="110" height="52" rx="5"/><text class="n" x="65" y="41">Input CH1</text>
-  <rect class="in" x="130" y="10" width="110" height="52" rx="5"/><text class="n" x="185" y="41">Input CH2</text>
+  <rect class="ch1" x="10" y="10" width="110" height="52" rx="5"/><text class="n" x="65" y="41">Input CH1</text>
+  <rect class="ch2" x="130" y="10" width="110" height="52" rx="5"/><text class="n" x="185" y="41">Input CH2</text>
   <rect class="group" x="4" y="94" width="242" height="64" rx="8"/>
-  <rect class="in" x="10" y="100" width="110" height="52" rx="5"/><text class="n" x="65" y="122">Front end 1</text><text x="65" y="141">relay, amplifier</text>
-  <rect class="in" x="130" y="100" width="110" height="52" rx="5"/><text class="n" x="185" y="122">Front end 2</text><text x="185" y="141">relay, amplifier</text>
-  <rect class="in" x="10" y="190" width="230" height="52" rx="5"/><text class="n" x="125" y="212">ADC</text><text x="125" y="231">one chip, two halves of 8 bit</text>
-  <path class="in" marker-end="url(#y)" d="M65 62V100"/>
-  <path class="in" marker-end="url(#y)" d="M185 62V100"/>
-  <path class="in" marker-end="url(#y)" d="M65 152V190"/>
-  <path class="in" marker-end="url(#y)" d="M185 152V190"/>
-  <path class="in" marker-end="url(#y)" d="M240 216H330"/><text class="l" x="284" y="208">16 lines</text>
+  <rect class="ch1" x="10" y="100" width="110" height="52" rx="5"/><text class="n" x="65" y="122">Front end 1</text><text x="65" y="141">relay, amplifier</text>
+  <rect class="ch2" x="130" y="100" width="110" height="52" rx="5"/><text class="n" x="185" y="122">Front end 2</text><text x="185" y="141">relay, amplifier</text>
+  <rect class="adc" x="10" y="190" width="230" height="52" rx="5"/><text class="n" x="125" y="212">ADC</text><text x="125" y="231">one chip, two halves of 8 bit</text>
+  <path class="ch1" marker-end="url(#y)" d="M65 62V100"/>
+  <path class="ch2" marker-end="url(#b)" d="M185 62V100"/>
+  <path class="ch1" marker-end="url(#y)" d="M65 152V190"/>
+  <path class="ch2" marker-end="url(#b)" d="M185 152V190"/>
+  <path class="ch1" marker-end="url(#y)" d="M240 208H330"/><path class="ch2" marker-end="url(#b)" d="M240 226H330"/><text class="l" x="284" y="200">2 x 8 lines</text>
   <path class="w" marker-end="url(#a)" d="M330 126H246"/><text class="l" x="289" y="118">range, offset</text>
 
   <!-- the signal of the generator -->
-  <rect class="out" x="580" y="100" width="170" height="52" rx="5"/><text class="n" x="665" y="122">DAC</text><text x="665" y="141">14 bit</text>
-  <rect class="out" x="580" y="190" width="170" height="52" rx="5"/><text class="n" x="665" y="212">Output stage</text><text x="665" y="231">with a relay</text>
-  <rect class="out" x="580" y="280" width="170" height="52" rx="5"/><text class="n" x="665" y="311">Generator output</text>
-  <path class="out" marker-end="url(#b)" d="M500 126H580"/><text class="l" x="538" y="118">14 lines</text>
-  <path class="out" marker-end="url(#b)" d="M665 152V190"/>
-  <path class="out" marker-end="url(#b)" d="M665 242V280"/>
+  <rect class="gen" x="580" y="100" width="170" height="52" rx="5"/><text class="n" x="665" y="122">DAC</text><text x="665" y="141">14 bit</text>
+  <rect class="gen" x="580" y="190" width="170" height="52" rx="5"/><text class="n" x="665" y="212">Output stage</text><text x="665" y="231">with a relay</text>
+  <rect class="gen" x="580" y="280" width="170" height="52" rx="5"/><text class="n" x="665" y="311">Generator output</text>
+  <path class="gen" marker-end="url(#g)" d="M500 126H580"/><text class="l" x="538" y="118">14 lines</text>
+  <path class="gen" marker-end="url(#g)" d="M665 152V190"/>
+  <path class="gen" marker-end="url(#g)" d="M665 242V280"/>
   <path class="w" marker-end="url(#a)" d="M500 216H580"/><text class="l" x="539" y="208">level, offset</text>
 
   <rect x="580" y="10" width="170" height="52" rx="5"/><text class="n" x="665" y="32">Display</text><text x="665" y="51">320 x 240</text>
