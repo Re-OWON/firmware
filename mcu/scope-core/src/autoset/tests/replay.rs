@@ -373,9 +373,10 @@ fn pulses() {
     });
 }
 
-/// AUTO on two slow sines, 100 mVpp, 300 mVpp and 1 Vpp each beside each and alone, from 4 V/div at
-/// 40 phases. One line per cell: the runs that end with a trace under 1 division, one cut off or the
-/// same signal at two V/div, the mean passes and ms; with `PATHS` each such run (all with `PATHS=all`).
+/// AUTO on two slow sines, 100 mVpp, 300 mVpp and 1 Vpp each beside each and alone, from 4 V/div
+/// at 40 phases. One line per cell: the runs that end with a trace under 1 division, one cut off
+/// or the same signal at two V/div, the mean passes and ms. With `PATHS=1` the passes of each such
+/// run follow, with `PATHS=all` those of every run.
 #[test]
 #[ignore = "prints 11520 runs to compare, judges nothing"]
 fn slow_pairs() {
