@@ -1,0 +1,867 @@
+--- a/vvp/vthread.cc
++++ b/vvp/vthread.cc
+@@ -46,6 +46,7 @@
+ # include  <iostream>
+ # include  <sstream>
+ # include  <cstdio>
++# include  "fast_cast.h"
+ 
+ using namespace std;
+ 
+@@ -508,7 +509,7 @@
+  */
+ template <class VVP_QUEUE> static vvp_queue*get_queue_object(vthread_t thr, vvp_net_t*net)
+ {
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       vvp_queue*queue = obj->get_object().peek<vvp_queue>();
+@@ -533,7 +534,7 @@
+ 					      vvp_queue_vec4*& qsrc,
+ 					      vvp_darray*& dsrc)
+ {
+-      vvp_fun_signal_object* obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object* obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+       vvp_object_t top = obj->get_object();
+       qsrc = top.peek<vvp_queue_vec4>();
+@@ -542,7 +543,7 @@
+ 	    return;
+       }
+       vvp_darray* dany = top.peek<vvp_darray>();
+-      if (dany && dynamic_cast<vvp_queue*>(dany) == 0) {
++      if (dany && fast_cast<vvp_queue*>(dany) == 0) {
+ 	    dsrc = dany;
+ 	    return;
+       }
+@@ -563,7 +564,7 @@
+ 					      vvp_queue_real*& qsrc,
+ 					      vvp_darray*& dsrc)
+ {
+-      vvp_fun_signal_object* obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object* obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+       vvp_object_t top = obj->get_object();
+       qsrc = top.peek<vvp_queue_real>();
+@@ -572,7 +573,7 @@
+ 	    return;
+       }
+       vvp_darray* dany = top.peek<vvp_darray>();
+-      if (dany && dynamic_cast<vvp_queue*>(dany) == 0) {
++      if (dany && fast_cast<vvp_queue*>(dany) == 0) {
+ 	    dsrc = dany;
+ 	    return;
+       }
+@@ -606,7 +607,7 @@
+ 	    return;
+       }
+       vvp_darray* dany = src_obj.peek<vvp_darray>();
+-      if (dany && dynamic_cast<vvp_queue*>(dany) == 0) {
++      if (dany && fast_cast<vvp_queue*>(dany) == 0) {
+ 	    dsrc = dany;
+ 	    return;
+       }
+@@ -639,7 +640,7 @@
+ 	    return;
+       }
+       vvp_darray* dany = src_obj.peek<vvp_darray>();
+-      if (dany && dynamic_cast<vvp_queue*>(dany) == 0) {
++      if (dany && fast_cast<vvp_queue*>(dany) == 0) {
+ 	    dsrc = dany;
+ 	    return;
+       }
+@@ -1513,7 +1514,7 @@
+       if (thr->flags[4] == BIT4_1)
+ 	    return true;
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (cp->net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (cp->net->fil);
+       assert(sig);
+ 
+       if (!resize_rval_vec(val, off, sig->value_size()))
+@@ -1539,7 +1540,7 @@
+       if (thr->flags[4] == BIT4_1)
+ 	    return true;
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (cp->net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (cp->net->fil);
+       assert(sig);
+ 
+       if (!resize_rval_vec(val, off, sig->value_size()))
+@@ -1565,7 +1566,7 @@
+ 
+       vvp_vector4_t value = thr->pop_vec4();
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (cp->net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (cp->net->fil);
+       assert(sig);
+ 
+       schedule_assign_vector(ptr, 0, sig->value_size(), value, del);
+@@ -1581,7 +1582,7 @@
+       vvp_net_ptr_t ptr (cp->net, 0);
+       vvp_vector4_t value = thr->pop_vec4();
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (cp->net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (cp->net->fil);
+       assert(sig);
+ 
+       if (thr->ecount == 0) {
+@@ -1749,7 +1750,7 @@
+ 				      vpiScopeFunction*scope_func)
+ {
+       if (scope_func->func_ret_val) {
+-	    const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(scope_func->func_ret_val->fil);
++	    const vvp_signal_value*sig = fast_cast<vvp_signal_value*>(scope_func->func_ret_val->fil);
+ 	    assert(sig);
+ 	    thr->push_real(sig->real_value());
+       } else {
+@@ -1771,7 +1772,7 @@
+ {
+       vthread_t child = vthread_new(cp->cptr2, cp->scope);
+ 
+-      vpiScopeFunction*scope_func = dynamic_cast<vpiScopeFunction*>(cp->scope);
++      vpiScopeFunction*scope_func = fast_cast<vpiScopeFunction*>(cp->scope);
+       assert(scope_func);
+ 
+       do_init_func_real_ret_val(thr, child, scope_func);
+@@ -1787,7 +1788,7 @@
+ 				        vpiScopeFunction*scope_func)
+ {
+       if (scope_func->func_ret_val) {
+-            vvp_fun_signal_string*fun = dynamic_cast<vvp_fun_signal_string*>(scope_func->func_ret_val->fun);
++            vvp_fun_signal_string*fun = fast_cast<vvp_fun_signal_string*>(scope_func->func_ret_val->fun);
+             assert(fun);
+             const string&val = fun->get_string();
+             thr->push_str(val);
+@@ -1810,7 +1811,7 @@
+ {
+       vthread_t child = vthread_new(cp->cptr2, cp->scope);
+ 
+-      vpiScopeFunction*scope_func = dynamic_cast<vpiScopeFunction*>(cp->scope);
++      vpiScopeFunction*scope_func = fast_cast<vpiScopeFunction*>(cp->scope);
+       assert(scope_func);
+ 
+       do_init_func_string_ret_val(thr, child, scope_func);
+@@ -1828,7 +1829,7 @@
+       thr->push_vec4(vvp_vector4_t(scope_func->get_func_width(), scope_func->get_func_init_val()));
+       if (scope_func->func_ret_val) {
+ 	      // We have a static function return value, so load the old value.
+-	    const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(scope_func->func_ret_val->fil);
++	    const vvp_signal_value*sig = fast_cast<vvp_signal_value*>(scope_func->func_ret_val->fil);
+ 	    assert(sig);
+ 	    sig->vec4_value(thr->peek_vec4());
+       }
+@@ -1848,7 +1849,7 @@
+ {
+       vthread_t child = vthread_new(cp->cptr2, cp->scope);
+ 
+-      vpiScopeFunction*scope_func = dynamic_cast<vpiScopeFunction*>(cp->scope);
++      vpiScopeFunction*scope_func = fast_cast<vpiScopeFunction*>(cp->scope);
+       assert(scope_func);
+ 
+       do_init_func_vec4_ret_val(thr, child, scope_func);
+@@ -1879,7 +1880,7 @@
+       vvp_net_t*src = cp->net2;
+ 
+       vvp_fun_signal_base*sig
+-	    = dynamic_cast<vvp_fun_signal_base*>(dst->fun);
++	    = fast_cast<vvp_fun_signal_base*>(dst->fun);
+       assert(sig);
+ 
+ 	/* Any previous continuous assign should have been removed already. */
+@@ -1904,7 +1905,7 @@
+ static void cassign_unlink(vvp_net_t*dst)
+ {
+       vvp_fun_signal_base*sig
+-	    = dynamic_cast<vvp_fun_signal_base*>(dst->fun);
++	    = fast_cast<vvp_fun_signal_base*>(dst->fun);
+       assert(sig);
+ 
+       if (sig->cassign_link == 0)
+@@ -1959,7 +1960,7 @@
+ 	/* Remove any previous continuous assign to this net. */
+       cassign_unlink(net);
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (net->fil);
+       assert(sig);
+ 
+       if (base < 0 && (wid <= (unsigned)-base))
+@@ -2009,7 +2010,7 @@
+  */
+ bool of_CAST_CLASS(vthread_t thr, vvp_code_t cp)
+ {
+-      const class_type*defn = dynamic_cast<const class_type*>(cp->handle);
++      const class_type*defn = fast_cast<const class_type*>(cp->handle);
+       assert(defn);
+ 
+       vvp_object_t&obj = thr->peek_object();
+@@ -2779,9 +2780,9 @@
+       unsigned base  = cp->bit_idx[0];
+       unsigned width = cp->bit_idx[1];
+ 
+-      vvp_signal_value*fil = dynamic_cast<vvp_signal_value*> (net->fil);
++      vvp_signal_value*fil = fast_cast<vvp_signal_value*> (net->fil);
+       assert(fil);
+-      vvp_fun_signal_vec*sig = dynamic_cast<vvp_fun_signal_vec*>(net->fun);
++      vvp_fun_signal_vec*sig = fast_cast<vvp_fun_signal_vec*>(net->fun);
+       assert(sig);
+ 
+       if (base >= fil->value_size()) return true;
+@@ -2816,7 +2817,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_real*sig = dynamic_cast<vvp_fun_signal_real*>(net->fun);
++      vvp_fun_signal_real*sig = fast_cast<vvp_fun_signal_real*>(net->fun);
+       assert(sig);
+ 
+ 	// This is the net that is forcing me...
+@@ -2889,7 +2890,7 @@
+       }
+       size_t idx = idx_val;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       vvp_queue*queue = obj->get_object().peek<vvp_queue>();
+@@ -2933,7 +2934,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3121,7 +3122,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3169,7 +3170,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3217,7 +3218,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3265,7 +3266,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3313,7 +3314,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+ 
+       vvp_object_t stor = obj->get_object();
+@@ -3364,7 +3365,7 @@
+ {
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       if (obj->get_object().test_nil()) return true;
+@@ -4245,7 +4246,7 @@
+ 	// vvp_net_t::force_vec4 propagates all the bits of the
+ 	// forced vector value, regardless of the mask. This
+ 	// ensures the unforced bits retain their current value.
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*>(net->fil);
+       assert(sig);
+       sig->vec4_value(tmp);
+ 
+@@ -4428,7 +4429,7 @@
+       unsigned index = cp->bit_idx[0];
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*>(net->fil);
+       if (sig == 0) {
+ 	    assert(net->fil);
+ 	    cerr << thr->get_fileline()
+@@ -4459,7 +4460,7 @@
+       unsigned index = cp->bit_idx[0];
+       vvp_net_t*net = cp->net;
+ 
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*>(net->fil);
+       if (sig == 0) {
+ 	    assert(net->fil);
+ 	    cerr << thr->get_fileline()
+@@ -4797,7 +4798,7 @@
+       vvp_net_t*net = cp->net;
+       assert(net);
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       vvp_darray*darray = obj->get_object().peek<vvp_darray>();
+@@ -4897,7 +4898,7 @@
+ bool of_LOAD_OBJ(vthread_t thr, vvp_code_t cp)
+ {
+       vvp_net_t*net = cp->net;
+-      vvp_fun_signal_object*fun = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*fun = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(fun);
+ 
+       vvp_object_t val = fun->get_object();
+@@ -4953,7 +4954,7 @@
+       vvp_net_t*net = cp->net;
+ 
+ 
+-      vvp_fun_signal_string*fun = dynamic_cast<vvp_fun_signal_string*> (net->fun);
++      vvp_fun_signal_string*fun = fast_cast<vvp_fun_signal_string*> (net->fun);
+       assert(fun);
+ 
+       const string&val = fun->get_string();
+@@ -4994,7 +4995,7 @@
+ 
+ 	// For the %load to work, the functor must actually be a
+ 	// signal functor. Only signals save their vector value.
+-      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (net->fil);
++      vvp_signal_value*sig = fast_cast<vvp_signal_value*> (net->fil);
+       if (sig == 0) {
+ 	    cerr << thr->get_fileline()
+ 	         << "%load/v error: Net arg not a signal? "
+@@ -5533,7 +5534,7 @@
+  */
+ bool of_NEW_COBJ(vthread_t thr, vvp_code_t cp)
+ {
+-      const class_type*defn = dynamic_cast<const class_type*> (cp->handle);
++      const class_type*defn = fast_cast<const class_type*> (cp->handle);
+       assert(defn);
+ 
+       vvp_object_t tmp (new vvp_cobject(defn));
+@@ -6017,7 +6018,7 @@
+ 	/* Get the existing value of the string. If we find that the
+ 	   index is too big for the string, then give up. */
+       vvp_net_t*net = cp->net;
+-      vvp_fun_signal_string*fun = dynamic_cast<vvp_fun_signal_string*> (net->fun);
++      vvp_fun_signal_string*fun = fast_cast<vvp_fun_signal_string*> (net->fun);
+       assert(fun);
+ 
+       string tmp = fun->get_string();
+@@ -6367,7 +6368,7 @@
+  */
+ bool of_REF_BIND(vthread_t thr, vvp_code_t cp)
+ {
+-      automatic_signal_base*sig = dynamic_cast<automatic_signal_base*> (cp->net->fil);
++      automatic_signal_base*sig = fast_cast<automatic_signal_base*> (cp->net->fil);
+       assert(sig);
+ 
+       vvp_object_t ref;
+@@ -6385,7 +6386,7 @@
+  */
+ bool of_REF_GET(vthread_t thr, vvp_code_t cp)
+ {
+-      automatic_signal_base*sig = dynamic_cast<automatic_signal_base*> (cp->net->fil);
++      automatic_signal_base*sig = fast_cast<automatic_signal_base*> (cp->net->fil);
+       assert(sig);
+ 
+       thr->push_object(sig->bound_ref());
+@@ -6915,7 +6916,7 @@
+       vvp_net_t*net = cp->net;
+       assert(net);
+ 
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       store_dar_word(thr, obj->get_object().peek<vvp_darray>(), value);
+@@ -7518,10 +7519,10 @@
+ static int queue_darray_elem_kind(vvp_darray* da)
+ {
+       if (!da) return 0;
+-      if (dynamic_cast<vvp_queue_real*>(da) ||
+-	  dynamic_cast<vvp_darray_real*>(da)) return 1;
+-      if (dynamic_cast<vvp_queue_string*>(da) ||
+-	  dynamic_cast<vvp_darray_string*>(da)) return 2;
++      if (fast_cast<vvp_queue_real*>(da) ||
++	  fast_cast<vvp_darray_real*>(da)) return 1;
++      if (fast_cast<vvp_queue_string*>(da) ||
++	  fast_cast<vvp_darray_string*>(da)) return 2;
+       return 0;
+ }
+ 
+@@ -7638,11 +7639,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_real* dst;
+-      vvp_queue_real* q = dynamic_cast<vvp_queue_real*>(dsrc);
++      vvp_queue_real* q = fast_cast<vvp_queue_real*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_unique_real_src(q);
+       } else {
+-	    vvp_darray_real* a = dynamic_cast<vvp_darray_real*>(dsrc);
++	    vvp_darray_real* a = fast_cast<vvp_darray_real*>(dsrc);
+ 	    dst = a ? queue_run_unique_real_src(a) : new vvp_queue_real();
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7656,11 +7657,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_string* dst;
+-      vvp_queue_string* q = dynamic_cast<vvp_queue_string*>(dsrc);
++      vvp_queue_string* q = fast_cast<vvp_queue_string*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_unique_string_src(q);
+       } else {
+-	    vvp_darray_string* a = dynamic_cast<vvp_darray_string*>(dsrc);
++	    vvp_darray_string* a = fast_cast<vvp_darray_string*>(dsrc);
+ 	    dst = a ? queue_run_unique_string_src(a) : new vvp_queue_string();
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7674,11 +7675,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_real* dst;
+-      vvp_queue_real* q = dynamic_cast<vvp_queue_real*>(dsrc);
++      vvp_queue_real* q = fast_cast<vvp_queue_real*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_min_max_real_src(q, false);
+       } else {
+-	    vvp_darray_real* a = dynamic_cast<vvp_darray_real*>(dsrc);
++	    vvp_darray_real* a = fast_cast<vvp_darray_real*>(dsrc);
+ 	    dst = a ? queue_run_min_max_real_src(a, false) : new vvp_queue_real();
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7692,11 +7693,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_string* dst;
+-      vvp_queue_string* q = dynamic_cast<vvp_queue_string*>(dsrc);
++      vvp_queue_string* q = fast_cast<vvp_queue_string*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_min_max_string_src(q, false);
+       } else {
+-	    vvp_darray_string* a = dynamic_cast<vvp_darray_string*>(dsrc);
++	    vvp_darray_string* a = fast_cast<vvp_darray_string*>(dsrc);
+ 	    dst = a ? queue_run_min_max_string_src(a, false)
+ 		    : new vvp_queue_string();
+       }
+@@ -7711,11 +7712,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_real* dst;
+-      vvp_queue_real* q = dynamic_cast<vvp_queue_real*>(dsrc);
++      vvp_queue_real* q = fast_cast<vvp_queue_real*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_min_max_real_src(q, true);
+       } else {
+-	    vvp_darray_real* a = dynamic_cast<vvp_darray_real*>(dsrc);
++	    vvp_darray_real* a = fast_cast<vvp_darray_real*>(dsrc);
+ 	    dst = a ? queue_run_min_max_real_src(a, true) : new vvp_queue_real();
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7729,11 +7730,11 @@
+       thr->pop_object(src_obj);
+       vvp_darray* dsrc = src_obj.peek<vvp_darray>();
+       vvp_queue_string* dst;
+-      vvp_queue_string* q = dynamic_cast<vvp_queue_string*>(dsrc);
++      vvp_queue_string* q = fast_cast<vvp_queue_string*>(dsrc);
+       if (q) {
+ 	    dst = queue_run_min_max_string_src(q, true);
+       } else {
+-	    vvp_darray_string* a = dynamic_cast<vvp_darray_string*>(dsrc);
++	    vvp_darray_string* a = fast_cast<vvp_darray_string*>(dsrc);
+ 	    dst = a ? queue_run_min_max_string_src(a, true)
+ 		    : new vvp_queue_string();
+       }
+@@ -7755,7 +7756,7 @@
+       else if (dsrc) dst = queue_run_find_matches_src(dsrc, wid, cmp, false);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_run_find_matches_src(src, wid, cmp, false);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7798,7 +7799,7 @@
+       else if (dsrc) dst = queue_run_find_matches_src(dsrc, wid, cmp, true);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_run_find_matches_src(src, wid, cmp, true);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7841,7 +7842,7 @@
+       else if (dsrc) dst = queue_find_first_last_to_queue_src(dsrc, wid, cmp, true, false);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_find_first_last_to_queue_src(src, wid, cmp, true, false);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7885,7 +7886,7 @@
+       else if (dsrc) dst = queue_find_first_last_to_queue_src(dsrc, wid, cmp, true, true);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_find_first_last_to_queue_src(src, wid, cmp, true, true);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7929,7 +7930,7 @@
+       else if (dsrc) dst = queue_find_first_last_to_queue_src(dsrc, wid, cmp, false, false);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_find_first_last_to_queue_src(src, wid, cmp, false, false);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -7973,7 +7974,7 @@
+       else if (dsrc) dst = queue_find_first_last_to_queue_src(dsrc, wid, cmp, false, true);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_find_first_last_to_queue_src(src, wid, cmp, false, true);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -8016,7 +8017,7 @@
+       else if (dsrc) dst = queue_run_min_max_src(dsrc, wid, want_max, is_signed);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_run_min_max_src(src, wid, want_max, is_signed);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -8203,7 +8204,7 @@
+       queue_key_first_indices(keys, key_wid, queue_darray_elem_kind(keys), idx);
+ 
+       vvp_fun_signal_object* os =
+-	    dynamic_cast<vvp_fun_signal_object*>(cp->net->fun);
++	    fast_cast<vvp_fun_signal_object*>(cp->net->fun);
+       assert(os);
+       vvp_object_t top = os->get_object();
+       vvp_darray* src = top.peek<vvp_darray>();
+@@ -8251,7 +8252,7 @@
+       else if (dsrc) dst = queue_run_unique_src(dsrc, wid, false);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_run_unique_src(src, wid, false);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -8290,7 +8291,7 @@
+       else if (dsrc) dst = queue_run_unique_src(dsrc, wid, true);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    dst = queue_run_unique_src(src, wid, true);
+       }
+       thr->push_object(vvp_object_t(dst));
+@@ -8351,7 +8352,7 @@
+ {
+       vvp_net_t* net = cp->net;
+       vvp_fun_signal_object* obj =
+-	    dynamic_cast<vvp_fun_signal_object*>(net->fun);
++	    fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+       vvp_object_t top = obj->get_object();
+       const vvp_darray* src = top.peek<vvp_darray>();
+@@ -8395,15 +8396,15 @@
+       unsigned ix_reg = cp->bit_idx[1];
+       int64_t adr = thr->words[ix_reg].w_int;
+       vvp_net_t* net = cp->net;
+-      vvp_fun_signal_object* obj = dynamic_cast<vvp_fun_signal_object*>(net->fun);
++      vvp_fun_signal_object* obj = fast_cast<vvp_fun_signal_object*>(net->fun);
+       assert(obj);
+       vvp_object_t top = obj->get_object();
+       if (vvp_darray* da = top.peek<vvp_darray>()) {
+-	    if (dynamic_cast<vvp_queue_real*>(da) || dynamic_cast<vvp_darray_real*>(da)) {
++	    if (fast_cast<vvp_queue_real*>(da) || fast_cast<vvp_darray_real*>(da)) {
+ 		  queue_word_real(thr, da, adr);
+ 		  return true;
+ 	    }
+-	    if (dynamic_cast<vvp_queue_string*>(da) || dynamic_cast<vvp_darray_string*>(da)) {
++	    if (fast_cast<vvp_queue_string*>(da) || fast_cast<vvp_darray_string*>(da)) {
+ 		  queue_word_string(thr, da, adr);
+ 		  return true;
+ 	    }
+@@ -8434,7 +8435,7 @@
+ 	    dsrc->get_word((unsigned)adr, out);
+       } else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_vec4>(thr, net);
+-	    vvp_queue_vec4* src = dynamic_cast<vvp_queue_vec4*>(src_q);
++	    vvp_queue_vec4* src = fast_cast<vvp_queue_vec4*>(src_q);
+ 	    if (!src || (size_t)adr >= src->get_size()) {
+ 		  thr->push_vec4(out);
+ 		  return true;
+@@ -8473,12 +8474,12 @@
+       vvp_object_t qobj;
+       cobj->get_object(pid, qobj, 0);
+       if (vvp_darray* da = qobj.peek<vvp_darray>()) {
+-	    if (dynamic_cast<vvp_queue_real*>(da) || dynamic_cast<vvp_darray_real*>(da)) {
++	    if (fast_cast<vvp_queue_real*>(da) || fast_cast<vvp_darray_real*>(da)) {
+ 		  queue_word_real(thr, da, adr);
+ 		  if (popped_top) thr->push_object(saved_top);
+ 		  return true;
+ 	    }
+-	    if (dynamic_cast<vvp_queue_string*>(da) || dynamic_cast<vvp_darray_string*>(da)) {
++	    if (fast_cast<vvp_queue_string*>(da) || fast_cast<vvp_darray_string*>(da)) {
+ 		  queue_word_string(thr, da, adr);
+ 		  if (popped_top) thr->push_object(saved_top);
+ 		  return true;
+@@ -8995,7 +8996,7 @@
+ bool of_STORE_VEC4(vthread_t thr, vvp_code_t cp)
+ {
+       vvp_net_ptr_t ptr(cp->net, 0);
+-      const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (cp->net->fil);
++      const vvp_signal_value*sig = fast_cast<vvp_signal_value*> (cp->net->fil);
+       unsigned off_index = cp->bit_idx[0];
+       unsigned int wid = cp->bit_idx[1];
+ 
+@@ -9194,7 +9195,7 @@
+       vvp_net_t*net = cp->net;
+ 
+       assert(net);
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+ 
+       if (obj->get_object().test_nil())
+@@ -9309,7 +9310,7 @@
+       else if (dsrc) sum = uparr_product_words_src_real(dsrc);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_real>(thr, net);
+-	    vvp_queue_real* src = dynamic_cast<vvp_queue_real*>(src_q);
++	    vvp_queue_real* src = fast_cast<vvp_queue_real*>(src_q);
+ 	    sum = uparr_product_words_src_real(src);
+       }
+       thr->push_real(sum);
+@@ -9368,7 +9369,7 @@
+       else if (dsrc) sum = uparr_sum_words_src_real(dsrc);
+       else {
+ 	    vvp_queue* src_q = get_queue_object<vvp_queue_real>(thr, net);
+-	    vvp_queue_real* src = dynamic_cast<vvp_queue_real*>(src_q);
++	    vvp_queue_real* src = fast_cast<vvp_queue_real*>(src_q);
+ 	    sum = uparr_sum_words_src_real(src);
+       }
+       thr->push_real(sum);
+@@ -9600,22 +9601,22 @@
+       const std::vector<vpiHandle>&items = vif->scope_->intern;
+       for (unsigned idx = 0 ; !member.handle && idx < items.size() ; idx += 1) {
+ 	    vpiHandle item = items[idx];
+-	    if (const __vpiSignal*sig = dynamic_cast<__vpiSignal*>(item)) {
++	    if (const __vpiSignal*sig = fast_cast<__vpiSignal*>(item)) {
+ 		  if (strcmp(sig->id.name, cp->text) != 0)
+ 			continue;
+ 		  member.kind = vif_member_s::VEC4;
+ 		  member.net = sig->node;
+-	    } else if (const __vpiRealVar*rsig = dynamic_cast<__vpiRealVar*>(item)) {
++	    } else if (const __vpiRealVar*rsig = fast_cast<__vpiRealVar*>(item)) {
+ 		  if (strcmp(rsig->id.name, cp->text) != 0)
+ 			continue;
+ 		  member.kind = vif_member_s::REAL;
+ 		  member.net = rsig->net;
+-	    } else if (const __vpiStringVar*ssig = dynamic_cast<__vpiStringVar*>(item)) {
++	    } else if (const __vpiStringVar*ssig = fast_cast<__vpiStringVar*>(item)) {
+ 		  if (strcmp(ssig->get_name(), cp->text) != 0)
+ 			continue;
+ 		  member.kind = vif_member_s::STRING;
+ 		  member.net = ssig->get_net();
+-	    } else if (const __vpiNamedEvent*ev = dynamic_cast<__vpiNamedEvent*>(item)) {
++	    } else if (const __vpiNamedEvent*ev = fast_cast<__vpiNamedEvent*>(item)) {
+ 		  if (strcmp(ev->get_name(), cp->text) != 0)
+ 			continue;
+ 		  member.kind = vif_member_s::EVENT;
+@@ -9650,7 +9651,7 @@
+ {
+       static std::map<__vpiScope*,vvp_object_t> handles;
+ 
+-      __vpiScope*scope = dynamic_cast<__vpiScope*> (cp->handle);
++      __vpiScope*scope = fast_cast<__vpiScope*> (cp->handle);
+       assert(scope);
+ 
+ 	/* There is one handle object for each interface instance, so
+@@ -9676,7 +9677,7 @@
+ 
+       switch (member.kind) {
+ 	  case vif_member_s::VEC4: {
+-		const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (member.net->fil);
++		const vvp_signal_value*sig = fast_cast<vvp_signal_value*> (member.net->fil);
+ 		assert(sig);
+ 		vvp_vector4_t val;
+ 		sig->vec4_value(val);
+@@ -9691,7 +9692,7 @@
+ 		break;
+ 	  }
+ 	  case vif_member_s::STRING: {
+-		const vvp_fun_signal_string*fun = dynamic_cast<vvp_fun_signal_string*> (member.net->fun);
++		const vvp_fun_signal_string*fun = fast_cast<vvp_fun_signal_string*> (member.net->fun);
+ 		assert(fun);
+ 		thr->push_str(fun->get_string());
+ 		break;
+@@ -9722,7 +9723,7 @@
+ 		int64_t off;
+ 		bool off_ok = vif_pop_offset(thr, off);
+ 		vvp_vector4_t val = thr->pop_vec4();
+-		const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (member.net->fil);
++		const vvp_signal_value*sig = fast_cast<vvp_signal_value*> (member.net->fil);
+ 		assert(sig);
+ 		unsigned sig_wid = sig->value_size();
+ 		if (!off_ok || !resize_rval_vec(val, off, sig_wid))
+@@ -9775,7 +9776,7 @@
+ 		int64_t off;
+ 		bool off_ok = vif_pop_offset(thr, off);
+ 		vvp_vector4_t val = thr->pop_vec4();
+-		const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (member.net->fil);
++		const vvp_signal_value*sig = fast_cast<vvp_signal_value*> (member.net->fil);
+ 		assert(sig);
+ 		unsigned sig_wid = sig->value_size();
+ 		if (!off_ok || !resize_rval_vec(val, off, sig_wid))
+@@ -9856,11 +9857,11 @@
+ 		  vpi_get_value(member.handle, &val);
+ 		  event->fun->recv_real(vvp_net_ptr_t(event, 0), val.value.real, 0);
+ 	    } else if (member.kind == vif_member_s::STRING) {
+-		  const vvp_fun_signal_string*fun = dynamic_cast<vvp_fun_signal_string*> (member.net->fun);
++		  const vvp_fun_signal_string*fun = fast_cast<vvp_fun_signal_string*> (member.net->fun);
+ 		  assert(fun);
+ 		  event->fun->recv_string(vvp_net_ptr_t(event, 0), fun->get_string(), 0);
+ 	    } else {
+-		  const vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (member.net->fil);
++		  const vvp_signal_value*sig = fast_cast<vvp_signal_value*> (member.net->fil);
+ 		  assert(sig);
+ 		  vvp_vector4_t val;
+ 		  sig->vec4_value(val);
+@@ -9910,7 +9911,7 @@
+       assert(! thr->waiting_for_event);
+       thr->waiting_for_event = 1;
+ 
+-      waitable_hooks_s*ep = dynamic_cast<waitable_hooks_s*> (event->fun);
++      waitable_hooks_s*ep = fast_cast<waitable_hooks_s*> (event->fun);
+       assert(ep);
+       thr->wait_next = ep->add_waiting_thread(thr);
+ 
+@@ -10086,7 +10087,7 @@
+       __vpiScope*child_scope = cp->ufunc_core_ptr->func_scope();
+       assert(child_scope);
+ 
+-      vpiScopeFunction*scope_func = dynamic_cast<vpiScopeFunction*>(child_scope);
++      vpiScopeFunction*scope_func = fast_cast<vpiScopeFunction*>(child_scope);
+       assert(scope_func);
+ 
+       vthread_t child = vthread_new(cp->cptr, child_scope);
+@@ -10105,7 +10106,7 @@
+       __vpiScope*child_scope = cp->ufunc_core_ptr->func_scope();
+       assert(child_scope);
+ 
+-      vpiScopeFunction*scope_func = dynamic_cast<vpiScopeFunction*>(child_scope);
++      vpiScopeFunction*scope_func = fast_cast<vpiScopeFunction*>(child_scope);
+       assert(scope_func);
+ 
+       vthread_t child = vthread_new(cp->cptr, child_scope);
+@@ -10149,7 +10150,7 @@
+  */
+ static vvp_assoc* assoc_of(vvp_net_t*net)
+ {
+-      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
++      vvp_fun_signal_object*obj = fast_cast<vvp_fun_signal_object*> (net->fun);
+       assert(obj);
+       return obj->get_object().peek<vvp_assoc>();
+ }
+--- a/vvp/fast_cast.h
++++ b/vvp/fast_cast.h
+@@ -0,0 +1,65 @@
++#ifndef FAST_CAST_H
++#define FAST_CAST_H
++// fast_cast<To>(p): the same result as dynamic_cast<To>(p), with a cache.
++//
++// dynamic_cast takes its answer from the vtable the object carries: the pointer adjustment (or the failure) is a function of
++// (To, static type of p, vtable pointer found at p) and of nothing else. The cache is keyed by that vtable pointer, one table per
++// (To, From) pair, 16 entries, direct mapped. A miss runs the real dynamic_cast and stores its answer (offset or "no"). So the cached
++// answer is the dynamic_cast answer for every case dynamic_cast handles: a subclass of To, a cross cast between sibling bases,
++// an ambiguous base (null), an upcast. A null p returns null before the vtable is read (dynamic_cast does the same).
++// A non-polymorphic From or a reference cast does not compile with dynamic_cast either, so none can reach this template.
++//
++// FAST_CAST_CHECK: every call also runs the real dynamic_cast, aborts on a difference, and prints per (To, From) pair
++// "FAST_CAST_STAT calls misses To From" on stderr at exit.
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#ifdef FAST_CAST_CHECK
++# include <cstdio>
++# include <cstdlib>
++# include <typeinfo>
++#endif
++
++template <class To, class From> static inline To fast_cast_cached(From*p, unsigned long*misses)
++{
++      struct ent { const void*vt; ptrdiff_t off; bool ok; };
++      static ent cache[16];
++      if (p == 0) return 0;
++      const void*vt;
++      std::memcpy(&vt, static_cast<const void*>(p), sizeof vt);   // the vptr sits at offset 0 of every polymorphic class subobject
++      ent&e = cache[(reinterpret_cast<uintptr_t>(vt) >> 4) & 15];
++      if (e.vt != vt) {
++	    To t = dynamic_cast<To>(p);
++	    e.ok = t != 0;
++	    e.off = t ? reinterpret_cast<const char*>(t) - reinterpret_cast<const char*>(p) : 0;
++	    e.vt = vt;
++	    if (misses) *misses += 1;
++	    return t;
++      }
++      if (!e.ok) return 0;
++      return reinterpret_cast<To>(const_cast<char*>(reinterpret_cast<const char*>(p)) + e.off);
++}
++
++#ifdef FAST_CAST_CHECK
++template <class To, class From> static inline To fast_cast(From*p)
++{
++      struct stat_s { unsigned long calls, misses;
++	    ~stat_s() { fprintf(stderr, "FAST_CAST_STAT %lu %lu %s %s\n", calls, misses, typeid(To).name(), typeid(From).name()); } };
++      static stat_s st;
++      st.calls += 1;
++      To c = fast_cast_cached<To>(p, &st.misses);
++      To d = dynamic_cast<To>(p);
++      if (c != d) {
++	    fprintf(stderr, "FAST_CAST_DIFF %s -> %s: cached %p, dynamic_cast %p\n", typeid(From).name(), typeid(To).name(),
++		    static_cast<const void*>(c), static_cast<const void*>(d));
++	    abort();
++      }
++      return d;
++}
++#else
++template <class To, class From> static inline To fast_cast(From*p)
++{
++      return fast_cast_cached<To>(p, 0);
++}
++#endif
++#endif
