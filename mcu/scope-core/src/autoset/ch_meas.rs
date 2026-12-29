@@ -1,11 +1,8 @@
 //! What one pass measured on a channel, and what the record and the FPGA counter say of its period.
 
-use super::{
-    COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb, mean_px,
-};
+use super::{COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb};
 use crate::acq::edge_hyst;
 use crate::channel::ChannelId;
-use crate::fe::{RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 use crate::timebase::Tb;
 
@@ -64,32 +61,6 @@ impl ChMeas {
     /// of `n`: it is a low one, that can miss cycles of its signal.
     pub(super) fn unsure(&self, s: &Setup, n: &Setup, c: usize) -> bool {
         !self.periodic() && n.ch[c].range != s.ch[c].range
-    }
-
-    /// Trigger level (px from the GND marker) for the source `ch`, measured as this at Setup `s`,
-    /// at its new range in `n`: the mean. A signal at `RANGE_MIN` can be too low, or its mean too
-    /// near to one end, for the hysteresis below the level: there the nearest level to the mean
-    /// that has both thresholds of a rising edge inside the signal.
-    pub(super) fn trig_level_px(&self, s: &Setup, n: &Setup, ch: ChannelId) -> i32 {
-        let c = ch.index();
-        let [old, new] = [s, n].map(|s| s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX));
-        let mean =
-            mean_px(self.level.mean_milli_code, u64::from(vdiv_uv(old)), u64::from(vdiv_uv(new)))
-                as i32;
-        if old != RANGE_MIN
-            || new != RANGE_MIN
-            || self.hidden_until(s.tb).is_some()
-            || self.level.flat()
-        {
-            return mean;
-        }
-        let hyst = i32::from(edge_hyst(RANGE_MIN, s.bw_limit[c]));
-        let [top, base] = [self.level.top, self.level.base].map(|l| i32::from(l) - s.ch[c].pos);
-        // The noise, at most as tall as the hysteresis, is part of the levels: half of it at each
-        // end.
-        let (lowest, highest) = (base + hyst + hyst / 2, top - hyst / 2);
-        let middle = lowest.midpoint(highest);
-        mean.clamp(middle.min(lowest), middle.max(highest))
     }
 
     /// The mean is below twice `FLAT_CODES`: what an open or a grounded input shows (noise and the

@@ -3,8 +3,8 @@
 //!
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
 //! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its mean at
-//! the screen centre. The trigger goes to the channel with edges, else the tallest, at its mean.
-//! The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Last: a
+//! the screen centre. The trigger goes to the channel with edges, else the tallest, at its
+//! mean (`Levels::trig_level_px`). The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Last: a
 //! channel hidden there, or too slow to count (`Levels`); then two signals are put `apart`.
 
 use crate::acq::{Slope, Sweep, TrigQual};
@@ -269,11 +269,11 @@ impl Autoset {
         };
         n.trig_source = src;
         // from the new GND marker: the mean is at -pos (centred)
-        n.trig_level_px = match m[src.index()] {
-            Some(cm) if s.ch[src.index()].on => cm.trig_level_px(s, &n, src),
-            _ => 0,
-        };
         let src = src.index();
+        n.trig_level_px = m[src].filter(|_| s.ch[src].on).map_or(0, |cm| {
+            let new_vdiv = u64::from(vdiv_uv(n.ch[src].range));
+            mean_px(cm.level.mean_milli_code, old_vdiv(src), new_vdiv) as i32
+        });
         n.slope = Slope::Rising;
         n.sweep = Sweep::Auto;
         n.trig_ac = false;
@@ -358,6 +358,7 @@ mod tests {
 
     mod model;
     mod pair;
+    mod pulse;
     mod replay;
     mod single;
     mod slow;

@@ -123,15 +123,6 @@ fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
     }
 }
 
-/// Whether the edge trigger of `s` fires on a signal `vpp_uv` tall around GND; the rounding of
-/// the level may take a code, less than the noise adds.
-fn triggers(s: &Setup, vpp_uv: f64) -> bool {
-    let c = s.ch[s.trig_source.index()];
-    let [hi, lo] = s.trig().levels_within(s.trig_source, 127, 0).map(i32::from);
-    let amp = vpp_uv / 2.0 * f64::from(PX_PER_DIV) / f64::from(vdiv_uv(c.range)) + 1.0;
-    f64::from(hi - c.pos) < amp && f64::from(lo - c.pos) > -amp
-}
-
 /// The noise both inputs have, at 10 mV/div 22 and 15 codes (with the bandwidth limit 6), is
 /// counted too: AUTO ends with the period of the sine, both channels at 10 mV/div, 35 mVpp
 /// for two traces at 20 mV/div, and a trigger
@@ -151,7 +142,10 @@ fn a_small_signal_shown_at_10_mv_div_triggers() {
                 let end = (n.ch.map(|c| c.range), n.tb);
                 let range = RANGE_MIN + u8::from(vpp_uv == 35e3);
                 assert_eq!(end, ([range; 2], fit_tb(1_000_000_000)), "{passes} {at}");
-                assert!(triggers(&n, vpp_uv) && passes < MAX_PASSES, "{passes} {at}");
+                assert!(
+                    triggers(&n, (-vpp_uv / 2.0, vpp_uv / 2.0)) && passes < MAX_PASSES,
+                    "{passes} {at}"
+                );
                 let larger = Input { vpp_uv: 1e6, ..sine };
                 let (n, passes, _) = auto_with(&user, [inputs[0], larger]);
                 let end = (n.ch[0].range, n.tb);

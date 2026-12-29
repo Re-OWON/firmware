@@ -2,6 +2,7 @@
 //! at least 1 division between them.
 
 use super::{Autoset, ChMeas, Levels, MEAN_CODES, Step, code_uv};
+use crate::acq::edge_hyst;
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
@@ -167,21 +168,27 @@ impl Autoset {
     }
 
     /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. One signal on
-    /// both channels has one range, also where they are not put apart. Where that takes a larger
-    /// range, the trigger level stays at the same voltage.
+    /// both channels has one range, also where they are not put apart. The trigger level stays at
+    /// the same voltage where that takes a larger range, if an edge of the source still passes it
+    /// there (`Levels::trig_level_px`).
     pub(super) fn done(&self, mut n: Setup) -> Step {
         let levels = self.one_slow_levels().map_or(self.levels, |l| [Some(l); 2]);
         let signals = levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
         let (ranges, pos) = (n.ch.map(|c| c.range), n.ch.map(|c| c.pos));
         let end = apart(signals, ranges)
             .or_else(|| one_range(self.levels, ranges).map(|range| ([range; 2], pos)));
+        let src = n.trig_source.index();
+        let mean_uv = i64::from(n.trig_level_px) * code_uv(n.ch[src].range);
         if let Some((ranges, pos)) = end {
-            let src = n.trig_source.index();
-            let level_uv = i64::from(n.trig_level_px) * code_uv(n.ch[src].range);
-            n.trig_level_px = (level_uv / code_uv(ranges[src])) as i32;
             for c in 0..2 {
                 (n.ch[c].range, n.ch[c].pos) = (ranges[c], pos[c]);
             }
+        }
+        let range = n.ch[src].range;
+        n.trig_level_px = (mean_uv / code_uv(range)) as i32;
+        if let Some(l) = signals[src] {
+            let hyst = edge_hyst(range, n.bw_limit[src]);
+            n.trig_level_px = l.trig_level_px(n.trig_level_px, range, hyst);
         }
         Step::Done(n)
     }

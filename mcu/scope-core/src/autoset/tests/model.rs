@@ -202,6 +202,21 @@ pub(super) fn shown_apart(n: &Setup, uv: [(f64, f64); 2]) -> bool {
     ch1[1] <= 100.0 && ch1[0] - ch2[1] >= 25.0 && ch2[0] >= -100.0 && on_source
 }
 
+/// How far (codes) both thresholds of the edge trigger of `s` lie inside a signal between the
+/// levels `uv` (lowest, highest): the nearer one. Negative: no edge of it passes both.
+pub(super) fn trigger_margin(s: &Setup, uv: (f64, f64)) -> f64 {
+    let c = s.ch[s.trig_source.index()];
+    let code = |v: f64| v * f64::from(PX_PER_DIV) / f64::from(vdiv_uv(c.range)) + f64::from(c.pos);
+    let [hi, lo] = s.trig().levels_within(s.trig_source, 127, 0).map(f64::from);
+    (code(uv.1) - hi).min(lo - code(uv.0))
+}
+
+/// Whether the edge trigger of `s` fires on a signal between the levels `uv` (lowest, highest); the
+/// rounding of the level may take a code, less than the noise adds.
+pub(super) fn triggers(s: &Setup, uv: (f64, f64)) -> bool {
+    trigger_margin(s, uv) > -1.0
+}
+
 /// The user's setup with the channels of `on` at `uv` V/div and timebase `tb`.
 pub(super) fn user_at(uv: u32, tb: Tb, on: [bool; 2]) -> Setup {
     let mut user = Setup { tb, ..Setup::default() };

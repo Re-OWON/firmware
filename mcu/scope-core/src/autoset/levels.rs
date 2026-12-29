@@ -131,6 +131,20 @@ impl Levels {
         (-self.mid_uv() / code_uv(range)).clamp(-span, span) as i32
     }
 
+    /// Level (px from GND) at `range` for a rising edge, which passes the level and before it the
+    /// one `hyst` codes below: `mean_px`, the mean of the signal, where that is a quarter of the
+    /// height from both ends, which an overshoot moves outwards, and both levels are half of
+    /// `hyst` inside, as the noise in the ends is at most as tall as `hyst`. Else the middle of the
+    /// levels that are: the mean of a narrow pulse is near one of its ends. A signal too low for
+    /// any has the two levels around its middle.
+    pub(super) fn trig_level_px(&self, mean_px: i32, range: u8, hyst: i16) -> i32 {
+        let (lo, hi) = self.ends_uv();
+        let [lo, hi] = [lo, hi].map(|uv| (uv / code_uv(range)) as i32);
+        let (quarter, hyst) = ((hi - lo) / 4, i32::from(hyst));
+        let (lowest, highest) = (lo + quarter.max(hyst + hyst / 2), hi - quarter.max(hyst / 2));
+        if (lowest..=highest).contains(&mean_px) { mean_px } else { lowest.midpoint(highest) }
+    }
+
     /// A level `FLAT_CODES` or more beyond zero, which no open or grounded input has. A slow signal
     /// around GND is `COUNTED_CODES` or more away from it half a period later, so its levels move.
     pub(super) fn off_gnd(&self) -> bool {
