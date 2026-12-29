@@ -631,10 +631,7 @@ mod tests {
     #[test]
     fn settle_covers_auto_timeout() {
         let sc = SelfCal { point: Point::Hi, ..SelfCal::new() };
-        assert_eq!(
-            sc.settle_ms(),
-            (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32
-        );
+        assert_eq!(sc.settle_ms(), (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32);
         assert!(sc.settle_ms() > 537 + 8, "past 2^26 + 2^20 clocks at 125 MHz");
         // The level stays off the trace at both ends.
         assert_eq!(SelfCal::new().setup().trig_level_px, TRIG_AWAY_PX);
@@ -722,9 +719,7 @@ mod tests {
     /// 1), on no other step.
     #[test]
     fn relay_switch_waits_for_the_analog_settle() {
-        let fresh = |_: &SelfCal| {
-            (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32
-        };
+        let fresh = |_: &SelfCal| (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32;
         let waits = |sc: &SelfCal| sc.settle_ms() == RELAY_SETTLE_MS + fresh(sc);
         let relay_ranges: Vec<u8> = (RANGE_MIN..=RANGE_MAX)
             .filter(|&r| {

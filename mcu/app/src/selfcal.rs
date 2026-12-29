@@ -5,7 +5,6 @@
 //! `Ports::set_correction`), the stored correction (settings file) and the notes.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
-use scope_core::selfcal::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::gen::Gen;
@@ -13,6 +12,7 @@ use scope_core::gen::Gen;
 use scope_core::gen_settings::Kind;
 #[cfg(feature = "debug-cmds")]
 use scope_core::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
+use scope_core::selfcal::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 use scope_core::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
 use ui::selfcal_note::SelfCalNote;
 
