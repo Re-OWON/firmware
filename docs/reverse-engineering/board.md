@@ -45,7 +45,7 @@ Paths of the code are below `mcu/`. Pins of the power supply: [Power, battery an
 |---|---|---|---|
 | crystal of 12 MHz, MCU at 120 MHz | original firmware; USB works only with the 48 MHz made from it | yes | `drivers/src/clock.rs` |
 | memory bus to the FPGA: 16 data lines, 8 address lines, on ports D and E | original firmware and FPGA image; in use | yes | `fw/src/fpga_bus.rs` |
-| data lines 13 and 14 are swapped between MCU and FPGA | seen on an HDS307S | yes | [FPGA pins](09-fpga-pinout.md) |
+| data lines 13 and 14 are swapped between MCU and FPGA | seen on an HDS307S: the image id 0xDE01 is read as 0xBE01 | yes | [FPGA pins](09-fpga-pinout.md) |
 | 18 keys in a matrix; the power key has a pin of its own | original firmware; in use | yes | `fw/src/keypad.rs`, `app/src/keyscan.rs` |
 | PB1 switches the pull-up of the USB line D+ | original firmware; in use | yes | `fw/src/usb.rs` |
 | buzzer, backlight and relays hang on the FPGA, not on the MCU | original firmware and FPGA image | yes | [FPGA pins](09-fpga-pinout.md) |

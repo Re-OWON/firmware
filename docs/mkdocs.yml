@@ -87,7 +87,7 @@ nav:
       - Flash and start-up:
           - MCU flash and bootloader: developer/17-dualboot-mcu.md
           - FPGA configuration flash: developer/18-fpga-multiboot.md
-          - FPGA failsafe (history): developer/fpga-failsafe/README.md
+          - FPGA failsafe: developer/fpga-failsafe/README.md
   - Reverse engineering:
       - Board and chips: reverse-engineering/board.md
       - FPGA pins and clocks: reverse-engineering/09-fpga-pinout.md
@@ -96,6 +96,7 @@ nav:
       - Multimeter chip: reverse-engineering/multimeter.md
       - Power, battery and charger: reverse-engineering/power.md
       - Flash layouts: reverse-engineering/flash.md
+      - Screen and menus: reverse-engineering/screen.md
       - USB and SCPI: reverse-engineering/usb-scpi.md
       - Where the facts come from: reverse-engineering/PROVENANCE.md
   - Glossary: GLOSSARY.md

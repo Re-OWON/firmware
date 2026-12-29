@@ -39,7 +39,8 @@ They stand on the pages of this section, each with how it was found and how sure
 | generator | [Generator output](generator.md) |
 | multimeter | [Multimeter chip](multimeter.md) |
 | power key, battery, charger | [Power, battery and charger](power.md) |
-| what lies where in the flash chips | [Flash layouts](flash.md) |
+| what lies where in the flash chips; the original FPGA image and bootloader | [Flash layouts](flash.md) |
+| screen layout and menus of the original firmware | [Screen and menus](screen.md) |
 | USB and commands | [USB and SCPI](usb-scpi.md) |
 
 Paths on this page are below `mcu/` unless they start with `fpga/`, `docs/` or `installer/`.

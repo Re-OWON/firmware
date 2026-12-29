@@ -40,6 +40,25 @@ The FPGA loads itself from it at power-on. MCU and FPGA share its four lines (PB
 | the MCU can read and write the flash while the FPGA leaves the lines free | original firmware; in use | yes |
 | the MCU has no line to the FPGA pins PROGRAMN, INIT and DONE | original firmware | yes |
 
+### The original FPGA image
+
+| fact | found by | sure |
+|---|---|---|
+| it cannot load itself or another image again while it runs: it has no multiboot block (tiles x0y69 and x0y70 are empty), and no register the MCU reaches starts one. Only a power-on, a changed address 0 or the FPGA's JTAG loads another image | configuration data | yes |
+| it gives up the four flash lines as configuration pins: `persist_bit` is 0 (cfg1 = 0x69010500). They are plain inputs without a load, so signals of the MCU on PB12 to PB15 do nothing | configuration data | yes |
+| no bus access reaches its configuration block: bit 0 (`mult_boot_en`) and bit 2 (`usr_gsrn_en`) of cfg2 = 0xD4B04BB0 are 0 | configuration data | yes |
+| its configuration tile (x0y68) sets only `DONE_PERSISTN` and `INIT_PERSISTN` | configuration data | yes |
+
+### Update by the original bootloader
+
+| fact | found by | sure |
+|---|---|---|
+| it does not make the FPGA load the new image: the original application runs on the old one until the next power-on | original bootloader | yes |
+| an update file with an FPGA part erases the whole configuration flash, also what lies behind the first image | original bootloader | yes |
+| routines: write to the configuration flash 0x0800548C; jump to the application, without a reset, 0x08000D78; wait for FPGA register 0x49, 0x080075A8 | original bootloader | yes |
+
+What this means for our images: [FPGA configuration flash](../developer/18-fpga-multiboot.md).
+
 ## User drive, 8 MB
 
 The disk a PC sees over USB. Pins PA4 to PA7 of the MCU.

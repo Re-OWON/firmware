@@ -3,7 +3,9 @@
 Replacement firmware for the OWON HDS307S, a handheld oscilloscope, multimeter and generator.
 
 - **Install it, or go back to the original firmware:** [Installation](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).
-- **User guide:** how to use the scope with this firmware. Start with the [first steps](user/first-steps.md).
+- **User guide:** how to use the scope with this firmware: [first steps](user/first-steps.md), [oscilloscope](user/oscilloscope.md),
+  [measuring, Math and FFT](user/measuring.md), [decoding](user/decoding.md), [generator](user/generator.md),
+  [multimeter](user/multimeter.md), [saving, USB and remote control](user/saving.md), and the [known limits](user/limits.md).
 - **Developer information:** how the firmware works. Start with the [FPGA design](developer/30-amaranth-fpga.md), the
   [interfaces between its blocks](developer/31-interfaces.md) and the [register map](developer/46-register-map.md); for the
   program on the microcontroller (MCU) with [mcu/README.md](https://github.com/Re-OWON/firmware/blob/HEAD/mcu/README.md) and
