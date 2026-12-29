@@ -1,6 +1,6 @@
 //! The noise of an input that the FPGA counter counts, told from a signal.
 
-use super::look::MAX_LOOKS;
+use super::look::{MAX_LOOKS, SLOW_LOOK_RANGE};
 use super::{
     Autoset, COUNTED_CODES, ChMeas, MIN_PERIODS, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, code_uv, fit_tb,
 };
@@ -75,9 +75,11 @@ impl Autoset {
         let kept = |p: u64| above(p) || !too_fast && fit_tb(p) >= s.tb;
         cm.period_ps = cm.period_ps.filter(|&p| kept(p) && (cm.hidden || !at_rest));
         // The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower
-        // one is the hum of an open input, which the range it goes back to does not show.
+        // one is the hum of an open input, which the range it goes back to does not show. Above
+        // `SLOW_LOOK_RANGE` hum that low is flat.
         let hum = i32::from(cm.level.p2p) < COUNTED_CODES
             && s.tb == TB_NO_EDGE_MAX
+            && range <= SLOW_LOOK_RANGE
             && self.look[c].from.is_some();
         if low && !cm.hidden || hum {
             cm.level.p2p = 0;
