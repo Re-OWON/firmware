@@ -1,43 +1,69 @@
-# Measuring, Math and FFT
+# Measuring
 
-## Automatic measurements
+You read voltages and times of a signal, watch how much they vary, and measure the power of a load.
+Connect GEN Out to channel 1 with a BNC cable, as in [A first signal](first-signal.md).
 
-Measure > Auto:
+For these steps use a square wave: on the generator screen press F1 (Wave) until it reads Square. Set Load to High Z
+and switch the output on with Run/Stop. Then press Mode for the oscilloscope, and Auto.
 
-- **Type:** choose up to 6 values from the list: frequency, period, amplitude, minimum, maximum, peak-to-peak, mean, RMS, rise and fall time, pulse
-  widths, duty, gain, phase, delay, VA and power factor.
-- **Source:** CH1, CH2 or Math.
-- **Show:** Off, On, Stats (with statistics) or All.
-- **Trend:** draws the first chosen value over time.
+## Choose the values
 
-A value that the record does not give reads `-`: a frequency needs whole periods on the screen.
+1. Press Measure, F1 (Auto), F3 (Type). The list of all values opens and starts at Freq.
+2. Press F3: Freq is checked. Go to Pk-pk, Rise and Duty with Down and press F3 on each.
+3. Press Return. The values stand at the lower left of the screen.
 
-## Cursors
+![The Type list with Freq, Pk-pk, Rise and Duty checked](img/measure-list.png)
 
-Measure > Cursor. Choose "CH1 V", "CH2 V" or "Time", then line A, line B or both (AB), and move it with the arrow keys. The scope shows both values
-and the difference.
+![The square wave with its four values](img/measure-values.png)
 
-## Math
+Up to 6 values fit. F3 on a checked value takes it away, "Clear all" at the end of the list takes all.
+For channel 2 press F2 (Source).
 
-CH1/CH2, page 2, Math: A+B, A-B, AxB, or a low-pass of channel 1 (LPF1) or channel 2 (LPF2). Page 3 sets the corner of the low-pass as a fraction of the sample rate.
+If a value reads `-`, the record does not contain it. Freq, Period and Duty need whole periods: choose a longer time
+per division.
 
-For the power of a load, use a voltage probe on one channel, a current probe on the other and AxB. "Mean" of Math is then the real power.
+## See how much a value varies
 
-## FFT
+1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
+2. Let the scope run. Each value now has its count (n), its average, its minimum and its maximum.
 
-Measure > FFT draws the spectrum of CH1, CH2, both or Math.
+This shows a pulse that is too long only once in a while, which you would miss in the plain reading.
+The count starts again when you change the volts or the time per division.
 
-- **Window:** Hann, Rect or Flat top. **Mode:** Normal, Average or Max hold.
-- **Zoom:** x1 to x8. **Unit:** dB, Linear or dBV.
-- **Peaks:** a table of the highest peaks. **Export** writes `FFT.CSV`.
+## Measure between two points
 
-Math, FFT and Trend share one trace: switching one on can switch another off. FFT of Math works.
+Cursors measure what no value in the list does, for example the time from one edge to a later one.
 
-## Bode: frequency response
+1. Press Measure, F2 (Cursor), then F1 (Type) until it reads Time. Two upright lines appear, A and B.
+2. Press F2 (A) and move line A to the first edge with Left and Right.
+3. Press F3 (B) and move line B to the second edge.
+4. Read ΔT, the time between the lines, and 1/ΔT, the frequency that belongs to it.
 
-The generator sweeps a frequency range and the scope draws the gain from channel 1 to channel 2.
+![Two time cursors on the square wave](img/measure-cursors.png)
 
-1. Connect the generator output and channel 1 to the input of your circuit, channel 2 to its output.
-2. Set the amplitude on the generator screen and switch both channels on. Go switches the generator output on.
-3. Measure, page 2, Bode: choose start (from 10 Hz), stop (up to 25 MHz) and 50 to 300 points.
-4. Page 2: Go. "Export" writes `BODE.CSV`.
+For a voltage choose CH1 V or CH2 V; Up and Down then move the lines. F4 (AB) moves both lines together.
+
+## Add, subtract or multiply the channels
+
+A-B shows the voltage between two points of a circuit when neither of them is ground: one probe on each point, both
+ground clips on the ground of the circuit.
+
+1. Connect both inputs.
+2. Press CH1/CH2, F4 for page 2, then F2 (Math) until it reads A-B.
+3. For the values of the difference set Measure > Auto > Source to Math.
+
+![Two equal sines and their sum A+B](img/measure-math.png)
+
+The picture shows A+B with the generator on both inputs: the sum is twice as high.
+
+## Measure the power of a load
+
+You need a voltage probe and a current probe.
+
+1. Put the voltage probe on channel 1 and the current probe on channel 2, and set Probe for each. For a current probe
+   it is the value printed on it, for example 100mV/A.
+2. Set CH1/CH2 > Math (page 2) to AxB, and Measure > Auto > Source to Math.
+3. Check Mean, VA and PF in Measure > Auto > Type.
+
+Mean is the real power in watts, VA the apparent power, and PF the power factor, the first divided by the second. If
+Mean is negative, the current probe points the wrong way. VA and PF read `-` when a trace runs off the screen.

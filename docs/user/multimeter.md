@@ -1,19 +1,42 @@
 # Multimeter
 
-The black lead goes into COM. For current the red lead goes into the socket A or mA; choose the same one with F3 before you connect the
-circuit. For everything else it goes into the fourth socket, never into A or mA.
+You measure voltage, current, resistance and capacitance with the two test leads. The black lead always goes into COM.
 
-| key | does |
+![The multimeter screen](img/dmm.png)
+
+## Measure a voltage
+
+1. Put the red lead into the fourth socket, not into A or mA. Those two are almost a short circuit.
+2. Press Mode until the multimeter screen shows.
+3. Press F1 for DC, again for AC. For a small voltage choose mV with F3.
+4. Touch the two points. With DC a minus sign means that the leads are the other way round.
+
+"OL" means that the value is beyond the range. Press Auto for the automatic range.
+
+## Measure a current
+
+1. Switch the circuit off and open it at one place.
+2. Press F2 for DC, again for AC.
+3. Put the red lead into A or mA and choose the same socket with F3. If you do not know the current, start with A.
+4. Connect the leads to the two open ends, so that the current flows through the scope. Switch the circuit on.
+5. Afterwards put the red lead back into the fourth socket. In A or mA it would short the next voltage you measure.
+
+## Test a part
+
+1. Switch the circuit off. The red lead is in the fourth socket.
+2. Press F4 until the screen shows resistance, continuity, diode or capacitance.
+3. Touch both ends of the part. In a circuit other parts change the value: lift one end of the part if you can.
+
+To take the leads out of a small resistance, hold them together and press Trigger. Later readings are shown as the difference
+to this one.
+
+## Watch a reading
+
+| key | use it to |
 |---|---|
-| F1 | voltage, DC or AC |
-| F2 | current, DC or AC |
-| F3 | voltage: V or mV; current: the A or the mA socket |
-| F4 | resistance, continuity, diode, capacitance |
-| Measure | next range |
-| Auto | automatic range |
-| Trigger | relative: later readings are shown as the difference to the present one |
-| Run/Stop | holds the reading |
-| Return | minimum, maximum and average on or off; Down starts them again |
-| Save | starts and stops a log on the drive |
+| Run/Stop | hold the reading, when you cannot look at the screen while you measure |
+| Return | show minimum, maximum and average, and hide them; Down starts them again |
+| Measure | choose the next range yourself, when Auto goes to and fro between two |
+| Save | write the readings to a log on the drive; press it again to stop |
 
-"OL" means that the value is beyond the range.
+How the log reaches your PC: [Saving and the PC](saving.md).

@@ -1,29 +1,59 @@
-# Saving, USB and remote control
+# Saving and the PC
 
-## Save menu
+You keep a picture, a record or your settings, and copy the files to a PC with a USB cable. Nothing needs to be
+connected to the inputs.
 
-- **Setting:** eight places, S1 to S8. "Save" stores the settings, "Call" brings them back. Not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segments and the decode list.
-- **Reference:** four stored traces, R1 to R4, to compare with the live trace.
-- **File:** "Wave csv" (the record of one channel), "Image bmp" (the screen) or "Log csv" (the measurements every 1, 10 or 60 s), with a number from 1 to 8.
-  Wave and Image replace a file with the same number. A log does not: the scope says that the file exists; choose a free number.
+![The Save menu](img/save-menu.png)
 
-On the generator screen, Save has a screenshot. On the multimeter screen, Save is the log. The scope does not save when the battery is low.
+## Save a picture or a record
 
-## The drive on the PC
+1. Press Save, F3 (File).
+2. Press F1 (Type): Image bmp is the screen, Wave csv the record of one channel as numbers.
+3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
+4. Press F4 (Save).
 
-Over USB the scope is a drive with the saved files. Eject it on the PC before you pull the cable.
+Wave csv and Image bmp replace a file with the same number, so choose a new number for each one you want to keep.
+The scope does not save while its battery is low.
 
-While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values. For a check or a format of the drive use
-System > System > Unsafe drive. The scope then saves nothing until it restarts; press "Unsafe drive" twice again to restart it.
-If `TABLE.BIN` is missing or changed after that, System, page 2, has "Restore".
+On the generator screen, Save has only the screenshot.
 
-## Remote control
+## Write the measurements over hours
 
-The scope takes SCPI commands over USB (USBTMC, USB ID 5345:1235). The command set follows that of the original firmware, with additions. Some examples:
+1. Choose the values in Measure > Auto > Type.
+2. Press Save, F3 (File), F1 (Type) until it reads Log csv. The scope writes the values every 1, 10 or 60 s.
+3. Choose a free number. A log never replaces a file; the scope says that the file exists.
 
-| command | does |
-|---|---|
-| `:CH1:SCALe 1` | channel 1 to 1 V per division |
-| `:HORizontal:SCALe?` | asks for the time per division |
-| `:FUNCtion:FREQuency 1000` | generator to 1 kHz |
-| `:SYST:ERR?` | reads the oldest error not read yet, and removes it |
+The scope switches itself off after some time. For a long log set System > System > Shutdown to Unlimited.
+
+## Copy the files to the PC
+
+1. Connect the USB cable. The scope appears as a drive with the saved files.
+2. Copy the files.
+3. Eject the drive on the PC, then pull the cable.
+
+The drive has been tested with Linux only, not with Windows or macOS.
+
+## Keep your settings
+
+1. Press Save, F1 (Setting), and choose a place from S1 to S8 with F1 (Target).
+2. F2 (Save) stores the settings, F3 (Call) brings them back.
+
+These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segments and the decode list.
+
+## Compare with an earlier trace
+
+1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target).
+2. Press F4 (Save), then F3 (Display) for On. The stored trace stays on the screen beside the live one.
+
+This shows at once what a change in your circuit does.
+
+## When the PC must repair the drive
+
+While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
+
+1. Press System > System > Unsafe drive, and the same key again to confirm. The scope saves nothing from now on.
+2. Check or format the drive on the PC, and eject it.
+3. Press Unsafe drive twice again: the scope restarts.
+4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (page 2).
+
+To control the scope from a PC, see the commands in [Keys and menus](reference.md).
