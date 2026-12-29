@@ -28,8 +28,9 @@ No schematic of the HDS307S is public. The column "found by" says how a fact was
 
 ![The parts around the FPGA and the MCU, and the lines between them](img/board.svg)
 
-Yellow is the way of the measured signal, blue the way of the generator signal. The FPGA also drives the buzzer, the backlight and
-the power switch of the multimeter.
+Yellow is the way of the measured signal, blue the way of the generator signal. Each channel has a front end of its own. With one
+channel on, both halves of the ADC sample it in turn. The FPGA also drives the buzzer, the backlight and the power switch of the
+multimeter.
 
 ## MCU pins and clocks
 
