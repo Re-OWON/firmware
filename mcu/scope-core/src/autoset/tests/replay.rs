@@ -109,10 +109,7 @@ struct Recorded<'a> {
 
 impl Recorded<'_> {
     fn below(&mut self, n: usize) -> usize {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random as usize % n
+        next(&mut self.random) as usize % n
     }
 
     /// The codes of one of the records of `mvpp` at `tb_ns` on channel `c`.
@@ -124,8 +121,8 @@ impl Recorded<'_> {
     }
 
     /// The codes of a sine of `mvpp` on channel `c` at Setup `s`: a record where there is one, else
-    /// computed. Above 20 mV/div each has an offset up to 0.9 codes and noise of 0.35 to 0.5 codes
-    /// (sigma); below, the noise of the open input's records.
+    /// computed. That has the noise of the open input's records at 10 mV/div, else `noise_sigma` and an
+    /// offset up to 0.9 codes.
     fn codes(&mut self, s: &Setup, c: usize, mvpp: u32) -> Vec<i8> {
         let (tb_ns, channel) = (s.tb.ns(), s.ch[c]);
         let recorded = [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000].contains(&tb_ns)
@@ -138,19 +135,14 @@ impl Recorded<'_> {
         let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
         let phase = self.below(1000) as f64 / 1000.0;
         let open = self.pick(0, if tb_ns < 100_000 { 50_000 } else { 1_000_000 }, c).to_vec();
-        let large = channel.range > SMALL_LOOK_RANGE;
-        let sigma = if large { 0.35 + self.below(151) as f64 / 1000.0 } else { 0.5 };
-        let offset = if large { (self.below(1801) as f64 - 900.0) / 1000.0 } else { 0.0 };
+        let offset = (self.below(1801) as f64 - 900.0) / 1000.0;
         // the mean of the records in uV, of the open input in codes
         let dc_uv = if mvpp == 0 { 0.6 * 400.0 } else { 8.5 * 400.0 };
         let open_mean = [0.6, 1.7][c];
         let code = |k: usize| {
-            let input = f64::from(open[k % open.len()]) - open_mean;
-            let gauss = (0..12).map(|_| self.below(10_000) as f64 / 10_000.0).sum::<f64>() - 6.0;
             let noise = match channel.range {
-                RANGE_MIN => input,
-                _ if large => sigma * gauss + offset,
-                range => input * 10_000.0 / f64::from(vdiv_uv(range)) + sigma * gauss,
+                RANGE_MIN => f64::from(open[k % open.len()]) - open_mean,
+                range => noise_sigma(range) * gauss(&mut self.random) + offset,
             };
             let sine = (core::f64::consts::TAU * (step * k as f64 + phase)).sin();
             let uv = f64::from(mvpp) * 500.0 * sine + dc_uv;
@@ -270,28 +262,27 @@ fn grid() {
 #[ignore = "prints 3888 runs to compare, judges nothing"]
 fn model() {
     let sine = Input::sine;
-    let noisy = |noise_codes, input| Input { noise_codes, noise_at_min: 19, ..input };
     let inputs = [
-        Input { offset_codes: 2.0, ..noisy(3, sine(0.0, 0.0)) },
-        noisy(3, sine(1e3, 10e3)),
+        Input { offset_codes: 2.0, ..Input::open() },
+        sine(1e3, 10e3),
         sine(1e3, 250e3),
         sine(50.0, 2e6),
-        noisy(4, sine(1.05, 3.2e6)),
-        noisy(2, sine(0.7, 400e3)),
-        Input { dc_uv: 5e6, ..noisy(2, sine(0.0, 0.0)) },
+        sine(1.05, 3.2e6),
+        sine(0.7, 400e3),
+        Input { dc_uv: 5e6, ..Input::open() },
         Input { dc_uv: -300e3, ..sine(0.3, 200e3) },
-        Input { dc_uv: 3.3e6, ..noisy(3, sine(1e3, 60e3)) },
+        Input { dc_uv: 3.3e6, ..sine(1e3, 60e3) },
         Input { logic: true, duty: 0.02, ..sine(200.0, 5e6) },
         Input { logic: true, ..sine(1e6, 3.3e6) },
         sine(4e6, 60e6),
     ];
     let partners = [
         None,
-        Some(noisy(3, sine(0.0, 0.0))),
-        Some(noisy(2, sine(1e6, 200e3))),
+        Some(Input::open()),
+        Some(sine(1e6, 200e3)),
         Some(sine(1e3, 2e6)),
-        Some(noisy(3, sine(2.5, 1e6))),
-        Some(Input { dc_uv: -1.2e6, ..sine(0.0, 0.0) }),
+        Some(sine(2.5, 1e6)),
+        Some(Input { dc_uv: -1.2e6, ..Input::open() }),
     ];
     let mut runs = Vec::new();
     for input in inputs {
@@ -341,9 +332,8 @@ fn pulses() {
     }
     print_cells(runs.len(), |i| {
         let (duty, hz, vpp_uv, dc_uv, beside, from_uv) = runs[i];
-        let noisy = |input| Input { noise_codes: 3, noise_at_min: 19, ..input };
-        let pulse = noisy(Input { logic: true, duty, dc_uv, ..Input::sine(hz, vpp_uv) });
-        let sine = noisy(Input::sine(1e3, 200e3));
+        let pulse = Input { logic: true, duty, dc_uv, ..Input::sine(hz, vpp_uv) };
+        let sine = Input::sine(1e3, 200e3);
         let inputs = if beside == "sine" { [sine, pulse] } else { [pulse; 2] };
         let user = user_at(from_uv, Tb::Ms1, [true, beside != "alone"]);
         let mut trace = new_trace();
@@ -396,12 +386,7 @@ fn slow_pairs() {
         let (mut bad, mut passes, mut all_ms, mut text) = ([0; 3], 0, 0, String::new());
         for step in 0..40 {
             let phase = f64::from(step) / 40.0;
-            let inputs = pair.map(|v| Input {
-                phase,
-                noise_codes: 2,
-                noise_at_min: 19,
-                ..Input::sine(hz, v)
-            });
+            let inputs = pair.map(|v| Input { phase, ..Input::sine(hz, v) });
             let mut path = String::new();
             let user = user_at(from_uv, Tb::Ms1, on);
             let (n, p, ms) = auto_traced(&user, None, &mut None, |s, ms| {
