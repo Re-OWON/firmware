@@ -21,10 +21,10 @@
 #              functions are not judged (t0, f2_limit_hz)
 #   coding     every path named in CODING.md exists (an INFO line while the file is missing)
 #   style      comment classes (N1, N2, N3, N5 of the page) of mcu/, installer/ramloader/, fpga/
-#              and the exported tool scripts. Rust and assembly: no hit; Python, docstrings too: no original
-#              device, past, item id, commit hash; both: no module header over 8 lines. The other
-#              classes and files, and all in the published tree: no file above its count at the
-#              branch point (GATE_BASE, default master)
+#              and the exported tool scripts. Rust and assembly: no hit; Python, docstrings too: no
+#              original device, past, item id, commit hash; both: no module header over 8 lines. The
+#              other classes and files, and all in the published tree: no file above its count at
+#              the branch point (GATE_BASE, default master)
 #   structure  fpga/verify/structure_check: no `*` between signals, no long `elaborate`,
 #              a README row per module, ClockDomain / Instance / synchroniser /
 #              register address only where allowed
