@@ -26,6 +26,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
+    assert_eq!(state(id, 0x0403), image::ImageState::Match, "the map without the extremes rows");
     assert_eq!(state(id, 0x0402), image::ImageState::Match, "the map without the display word");
     assert_eq!(state(id, 0x0401), image::ImageState::Match, "the map without the level qualifier");
     for kind in [0, 4, 0xFFFF] {

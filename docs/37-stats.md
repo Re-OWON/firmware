@@ -13,7 +13,8 @@ thresholds and are read rows.
   in `top.py`), `cmd` (`Commands`; the block uses `cmd_stats_snap`), `status` (`StatsStatus`). The block has no settings.
 - **Firmware use:** the firmware strobes `cmd_stats_snap`, then reads the events and ticks pair of a channel
   (`mcu/fpgamap/src/stats_regs.rs`) and computes f = events x 125 MHz / ticks (`counter_milli_hz` in
-  `mcu/scope-core/src/measure.rs`).
+  `mcu/scope-core/src/measure.rs`). On an image of `map_rev` 4.4 or later it reads the extremes row of the channel too
+  (`read_extremes`, the field `extremes` of `StatsRaw`; an older image gives `None`).
 
 ## 1. Contract
 | Item | Rule | Rows |
@@ -54,7 +55,9 @@ derived, not tested):
 - The firmware (`CounterHold` in `mcu/app/src/readout_view.rs`) covers this after its own changes (V/div, offset, coupling,
   invert, on / off, 20 MHz bandwidth limit, probe) and after a change of the row `interleave` (the second ADC lane changes
   its input): the channel has no counter value for `COUNTER_HOLD_MS` = 700 ms, plus 3 periods when the last reading had a
-  period above one tick. A change of the signal itself is not known to the firmware and can show a wrong value for the times above.
+  period above one tick. The extremes are not passed on in this time either: the level block of the change mixes both
+  ranges, and the first block after it is finished 268 to 537 ms after the change. A change of the signal itself is not
+  known to the firmware and can show a wrong value for the times above.
 
 Every row the MCU reads is the snapshot of the last `cmd_stats_snap` (power-up 0): the firmware writes the strobe, then reads.
 

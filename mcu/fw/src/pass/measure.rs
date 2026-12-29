@@ -43,7 +43,7 @@ pub(crate) fn pass_measure(
     }
     let setup = *setup;
     acq.meas_at = ms;
-    let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup, ms);
+    let fresh = pass_measure_update(fpga, acq, &ui.image, ui.readout.counter_hold(), &setup, ms);
     acq.acquire.engine.read_trig_means(fpga);
     if fresh {
         acq.acquire.engine.see_heights(&setup, acq.app.meas_last());
@@ -101,6 +101,7 @@ fn bode_tick(
 fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
+    image: &fpgamap::image::Loaded,
     hold: &mut readout_view::CounterHold,
     setup: &scope_core::setup::Setup,
     ms: u32,
@@ -115,7 +116,11 @@ fn pass_measure_update(
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     for ch in scope_core::channel::ChannelId::BOTH {
-        let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch), ms);
+        let raw = scope_core::measure::StatsRaw {
+            extremes: fpgamap::stats_regs::read_extremes(&mut *fpga, image, ch),
+            ..fpgamap::stats_regs::read_stats(&mut *fpga, ch)
+        };
+        let stats = hold.filter(ch, raw, ms);
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
         // read them (the readout of Math itself: app::readout_view::readout)
         acq.app.set_meas(

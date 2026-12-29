@@ -18,13 +18,24 @@ pub use cold::{Power, pair_value};
 /// rate_milli_sps).
 const PS_MILLI_SPS: u64 = 1_000_000_000_000_000;
 
-/// One channel's FPGA counter of the last snap_stats.
+/// Lowest and highest sample of a channel in one finished level block of the FPGA (268 ms at the
+/// full sample rate, whatever the timebase), as signed codes. A block without a sample (CH2 while
+/// CH1 has both ADC lanes) has 0 and 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Extremes {
+    pub min: i8,
+    pub max: i8,
+}
+
+/// One channel's FPGA counter and level block of the last snap_stats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StatsRaw {
     /// Rising events in the counter window after the first and clocks from the first to the last
     /// (widths: the register table).
     pub events: u32,
     pub ticks: u32,
+    /// None = the FPGA image has no row for them, or a change of the front end is too recent.
+    pub extremes: Option<Extremes>,
 }
 
 /// The FPGA core clock (8 ns): the stats counter ticks (f = events x 1e9 / (ticks x 8 ns)), the
@@ -472,7 +483,8 @@ fn value_scaled(
 /// (codes, screen-centre relative), g = the GND marker (position, codes): m lies in [(rm - g)
 /// code - margin, (rm - g + 1) code + margin] when the record has a period (or PEAK pairs that tell
 /// of missed cycles, `Update::longest_period_ps`) and rm is of the same signal
-/// (`Update::run_mean_is_of_the_record`). '-' = no value.
+/// (`Update::run_mean_is_of_the_record`), bx = min / max of the FPGA's level block (codes,
+/// `Extremes`). '-' = no value.
 // Use: console MEAS? only.
 pub fn report<W: core::fmt::Write>(
     w: &mut W,
@@ -518,7 +530,11 @@ pub fn report<W: core::fmt::Write>(
         Some(rm) => write!(w, " rm={}", i32::from(rm))?,
         None => write!(w, " rm=-")?,
     }
-    write!(w, " g={}", setup.ch[ch.index()].pos)
+    write!(w, " g={}", setup.ch[ch.index()].pos)?;
+    match u.stats.extremes {
+        Some(x) => write!(w, " bx={}/{}", i32::from(x.min), i32::from(x.max)),
+        None => w.write_str(" bx=-"),
+    }
 }
 
 /// A value as one i64 for the statistics: uV at the BNC, ps, mHz, nano-units of a product, nVA.
@@ -769,7 +785,7 @@ mod tests {
 
     #[test]
     fn counter_frequency_from_events_and_ticks() {
-        let s = |events, ticks| StatsRaw { events, ticks };
+        let s = |events, ticks| StatsRaw { events, ticks, extremes: None };
         assert_eq!(counter_milli_hz(&s(0, 0)), None, "no event at all");
         assert_eq!(counter_milli_hz(&s(5, 0)), None);
         assert_eq!(counter_milli_hz(&s(0, 1000)), None);
@@ -985,7 +1001,11 @@ mod tests {
             levels: l,
             timing: Some(t),
             run_mean: Some(-128),
-            stats: StatsRaw { events: 0x3FF_FFFF, ticks: 0x7FF_FFFF },
+            stats: StatsRaw {
+                events: 0x3FF_FFFF,
+                ticks: 0x7FF_FFFF,
+                extremes: Some(Extremes { min: -128, max: -128 }),
+            },
         };
         let mut worst = 0;
         for tb in Tb::ALL {
@@ -1026,7 +1046,7 @@ mod tests {
         };
         let mut b = Buf(std::string::String::new());
         report(&mut b, ChannelId::Ch1, &flat, &crate::setup::Setup::default(), Probe::X1).unwrap();
-        assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
+        assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0 bx=-");
         // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
         let mut s = crate::setup::Setup::default();
         s.ch[0].pos = -crate::fe::PX_PER_DIV;

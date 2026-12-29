@@ -925,7 +925,8 @@ fn the_hysteresis_follows_the_records() {
     };
     // counts per 1 s: a period longer (10 Hz) or shorter (10 kHz) than the record of 10 ms
     let seen = |hz| {
-        let stats = StatsRaw { events: hz, ticks: if hz == 0 { 0 } else { 125_000_000 } };
+        let stats =
+            StatsRaw { events: hz, ticks: if hz == 0 { 0 } else { 125_000_000 }, extremes: None };
         [Update::of(Some(levels), None, None, stats); 2]
     };
     for (hz, words) in [(0, [2, -3]), (10_000, [2, -3]), (10, [0, -12])] {
@@ -1026,7 +1027,7 @@ fn seen_record(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
         sq: 0,
         tone: None,
     };
-    [Update::of(Some(levels), None, None, StatsRaw { events: 0, ticks: 0 }); 2]
+    [Update::of(Some(levels), None, None, StatsRaw { events: 0, ticks: 0, extremes: None }); 2]
 }
 
 fn set_means(bus: &mut Fpga, means: [i16; 2]) {

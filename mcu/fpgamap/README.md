@@ -34,7 +34,7 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 - `spans`: span upload (`FrameUpload`) to the compositor and the display math lanes
 - `spi1bus`: the SPI1 bus gate (quiet bus) before any configuration flash write
 - `start`: start / stop / pan / resume of the recorder, held-record rules
-- `stats_regs`: the FPGA reciprocal-counter statistics rows behind the `Bus`
+- `stats_regs`: the FPGA statistics rows (reciprocal counter, extremes of the level block) behind the `Bus`
 - `take`: the take plan's bus writes and the read of the written part of a record
 - `take_run`: the take-run step machine, generic over `Bus + Burst` (see "The take run")
 - `window`: window and render writes, screen take

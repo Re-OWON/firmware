@@ -21,7 +21,7 @@ fn levels(n: u32) -> SignalLevels {
     }
 }
 fn update(n: u32, events: u32) -> Option<Update> {
-    Update::of(Some(levels(n)), None, Some(2), StatsRaw { events, ticks: 125_000 })
+    Update::of(Some(levels(n)), None, Some(2), StatsRaw { events, ticks: 125_000, extremes: None })
 }
 fn setup(ch1: bool, ch2: bool) -> Setup {
     let mut s = Setup::default();
@@ -472,8 +472,8 @@ fn lanes(s: &Setup, ch2: bool) -> bool {
 /// update the USB replies read; the other channel keeps its value.
 #[test]
 fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
-    let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000 }; // 1 kHz
-    let slow = measure::StatsRaw { events: 1, ticks: 25_000_000 }; // 5 Hz
+    let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000, extremes: None }; // 1 kHz
+    let slow = measure::StatsRaw { events: 1, ticks: 25_000_000, extremes: None }; // 5 Hz
     let (mut s, mut user) = (setup(true, true), UserSettings::new());
     user.set(Setting::Counter, 1);
     let (mut hold, mut shown, mut t) = (CounterHold::NEW, CounterShown::NEW, 10_000);
@@ -544,7 +544,8 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
 /// up to 40 of its ticks. Taken as a signal they are 2.18 kHz, and AUTO ends at 100 us/div.
 #[test]
 fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
-    let switching = measure::StatsRaw { events: 5, ticks: 286_861 };
+    let extremes = Some(measure::Extremes { min: -3, max: 4 });
+    let switching = measure::StatsRaw { events: 5, ticks: 286_861, extremes };
     let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
     hold.track(&s, &user, 0);
     s.ch[0].range += 1;
@@ -554,15 +555,17 @@ fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
     };
     let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.counter_unsure());
     assert_eq!(shows(read(switching, 10_000)), (None, false));
+    // the extremes of a level block of the old range are none of the new one
+    assert_eq!([10_699, 10_700].map(|ms| read(switching, ms).stats.extremes), [None, extremes]);
     for ms in [10_700, 10_950, 11_399] {
         assert_eq!(shows(read(switching, ms)), (None, true), "{ms}");
         assert_eq!(shows(read(measure::StatsRaw::default(), ms)), (None, false), "{ms}: cleared");
         // a steady 150 Hz has its value, and AUTO its pass, after 700 ms
-        let steady = measure::StatsRaw { events: 9, ticks: 7_500_000 };
+        let steady = measure::StatsRaw { events: 9, ticks: 7_500_000, extremes: None };
         assert_eq!(shows(read(steady, ms)), (Some(150_000), false), "{ms}");
     }
     // 10 Hz: the counter tells it from the switching only by the time
-    let slow = measure::StatsRaw { events: 1, ticks: 12_500_000 };
+    let slow = measure::StatsRaw { events: 1, ticks: 12_500_000, extremes: None };
     assert_eq!(shows(read(slow, 11_400)), (Some(10_000), false));
 }
 

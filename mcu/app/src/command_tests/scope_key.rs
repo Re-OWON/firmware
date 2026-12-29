@@ -384,7 +384,7 @@ fn an_autoset_pass_is_due_after_the_time_the_model_asks_for() {
         let [mut flat, _] = record_of(60, 60);
         // 1 MHz in the counter's window of 2^23 clocks
         fast.as_mut().unwrap().stats =
-            scope_core::measure::StatsRaw { events: 67_109, ticks: 1 << 23 };
+            scope_core::measure::StatsRaw { events: 67_109, ticks: 1 << 23, extremes: None };
         flat.as_mut().unwrap().levels.sum = 60 * 1000;
         u.app.meas_last = [fast, flat];
         let m = ChannelId::each(|c| {

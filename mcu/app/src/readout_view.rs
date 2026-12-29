@@ -62,8 +62,10 @@ impl CounterHold {
         self.hold_ms[ch.index()] != 0
     }
 
-    /// The usable reading of channel `ch`: 0 / 0 (none) in a hold, `Update::counter_unsure` until
-    /// `COUNTER_CLEAR_MS` unless its events span the window (2^23 clocks) as steady ones do.
+    /// The usable reading of channel `ch`: 0 / 0 (none) and no extremes in a hold: the block they
+    /// are of can have begun before the change. After it the extremes as read, the counter as
+    /// `Update::counter_unsure` until `COUNTER_CLEAR_MS` unless its events span the window (2^23
+    /// clocks) as steady ones do.
     pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw, ms: u32) -> StatsRaw {
         if self.held(ch) {
             return StatsRaw::default();
