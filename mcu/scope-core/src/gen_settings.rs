@@ -328,6 +328,7 @@ impl GenSettings {
     /// (so the offset has its full range, peak - 5 mV; the amplitude / High / Low sets are refused
     /// while DC) and the modulation goes Off with its noise. Leaving DC gives back the amplitude
     /// held before it (centred on the current offset, clamped by the limits).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per shape select or load
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
         let held =

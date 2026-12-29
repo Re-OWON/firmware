@@ -205,7 +205,7 @@ pub(super) fn spec(f: Field) -> Option<Spec> {
 }
 
 pub(super) fn pow10(e: i32) -> i64 {
-    10i64.pow(e.max(0) as u32)
+    scope_core::num::pow10(e.max(0) as u32) as i64
 }
 /// Exponent (in the unit) of the leading digit of `a` stored in 10^`base` units (`base` for 0).
 fn lead_e(a: u64, base: i32) -> i32 {
@@ -268,9 +268,9 @@ pub(super) fn format(buf: &mut QuantityBuf, v: i64, s: &Spec, cur: i32, lo_e: i3
     if lowest < p {
         // Integer part and fraction of `q` (10^lowest units), split at the prefix digit.
         let frac_n = (p - lowest) as u32;
-        let _ = write_dec(t, q / 10u64.pow(frac_n), (top - p + 1) as usize);
+        let _ = write_dec(t, q / scope_core::num::pow10(frac_n), (top - p + 1) as usize);
         let _ = t.write_char('.');
-        let _ = write_dec(t, q % 10u64.pow(frac_n), frac_n as usize);
+        let _ = write_dec(t, q % scope_core::num::pow10(frac_n), frac_n as usize);
     } else {
         // `q` padded to the leading digit, then zeros down to the prefix digit.
         let _ = write_dec(t, q, (top - lowest + 1) as usize);

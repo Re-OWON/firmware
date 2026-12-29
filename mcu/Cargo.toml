@@ -107,6 +107,8 @@ panic = "abort"
 opt-level = "s"
 [profile.release.package.fpgamap]      # the work per sample
 opt-level = "s"
+[profile.release.package.settings]     # smaller at "s"
+opt-level = "s"
 [profile.release.package.usbtmc]       # smaller at "s"
 opt-level = "s"
 [profile.release.package."*"]          # external crates: text drawing and the USB poll of every pass
@@ -117,6 +119,8 @@ opt-level = "s"
 [profile.boot]
 inherits = "release"
 [profile.boot.package.scope-core]
+opt-level = "z"
+[profile.boot.package.settings]
 opt-level = "z"
 [profile.boot.package."*"]
 opt-level = "z"

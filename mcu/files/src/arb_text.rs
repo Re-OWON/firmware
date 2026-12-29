@@ -3,6 +3,7 @@
 //! exponent); `scaling` and `code` map the `Dec` values of a file to the sample codes 0..=FULL.
 //! The line rules are in the `arb` module doc.
 use scope_core::gen::FULL;
+use scope_core::num::pow10;
 
 /// Mantissa digits kept.
 pub(crate) const DIGITS: u8 = 9;
@@ -65,11 +66,11 @@ impl Dec {
         // file in range. The number of values (more than 8192 too) is `Count`'s, not the scale's.
         debug_assert!(sh <= FIXED_DIGITS - i32::from(DIGITS));
         let mag = if sh >= 0 {
-            i64::from(self.m) * 10i64.pow(sh.min(5) as u32)
+            i64::from(self.m) * pow10(sh.min(5) as u32) as i64
         } else if sh < -9 {
             0
         } else {
-            i64::from(self.m / 10u32.pow((-sh) as u32))
+            i64::from(self.m / pow10((-sh) as u32) as u32)
         };
         if self.neg { -mag } else { mag }
     }

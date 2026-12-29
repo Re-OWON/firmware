@@ -116,7 +116,7 @@ pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
     let f = frac
         .iter()
         .try_fold(0u64, |v, &d| d.is_ascii_digit().then(|| v * 10 + u64::from(d - b'0')))?;
-    Some(u64::from(dec(int)?) * 1_000_000 + f * 10u64.pow(6 - frac.len() as u32))
+    Some(u64::from(dec(int)?) * 1_000_000 + f * scope_core::num::pow10(6 - frac.len() as u32))
 }
 
 /// `GEN MOD <mode>` arguments. Integers only like `GEN`: AM depth in 0.1 %, modulating rates in 0.1

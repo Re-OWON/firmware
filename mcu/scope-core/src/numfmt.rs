@@ -3,6 +3,8 @@
 //! and no `core::fmt`: it only does the integer maths; each crate keeps its own writer, prefix
 //! table and zero text.
 
+use crate::num::pow10;
+
 /// How `si_split` cuts a number.
 #[derive(Clone, Copy)]
 pub struct Cut {
@@ -60,16 +62,14 @@ fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
     // q = a x 10^shift cut to an integer: the last kept digit is the unit digit of q
     let shift = base_exp - 3 * group + keep as i32 - int_digits as i32;
     let q = if shift >= 0 {
-        10u64.checked_pow(shift as u32).map_or(u64::MAX, |p| a.saturating_mul(p))
+        a.saturating_mul(pow10(shift as u32))
     } else {
-        match 10u64.checked_pow(shift.unsigned_abs()) {
-            Some(p) => a / p + u64::from(c.round && a % p >= p - p / 2),
-            None => 0,
-        }
+        let p = pow10(shift.unsigned_abs());
+        a / p + u64::from(c.round && a % p >= p - p / 2)
     };
-    let carry = c.round && 10u64.checked_pow(keep).is_some_and(|top| q >= top);
+    let carry = c.round && q >= pow10(keep);
     // integer digits past `keep` (full_int None): zeros
-    let q = q.saturating_mul(10u64.saturating_pow(int_digits.saturating_sub(keep)));
+    let q = q.saturating_mul(pow10(int_digits.saturating_sub(keep)));
     (Si { neg: false, q, decimals, group }, carry)
 }
 

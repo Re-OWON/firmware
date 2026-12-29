@@ -38,6 +38,13 @@ pub fn div_round(n: i64, d: i64) -> i64 {
     if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) }
 }
 
+/// 10^`e`; `u64::MAX` from 10^20 on. One out-of-line copy for every power of ten with an exponent
+/// known only at run time: the loop of the inlined `pow` costs 50 to 200 B at each call.
+#[inline(never)]
+pub fn pow10(e: u32) -> u64 {
+    (0..e.min(20)).fold(1, |p: u64, _| p.saturating_mul(10))
+}
+
 /// Out-of-line copies for code that runs only on an event (the module name places them in the slow
 /// flash).
 pub mod cold {

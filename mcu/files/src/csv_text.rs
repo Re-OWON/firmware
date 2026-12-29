@@ -8,6 +8,7 @@
 
 use core::fmt::{self, Write};
 use scope_core::channel::ChannelId;
+use scope_core::num::pow10;
 use scope_core::text::rounded;
 
 /// Header labels in file order (CSV layout kept compatible with the original firmware).
@@ -97,7 +98,7 @@ fn scaled(
 ) -> fmt::Result {
     let v = v.min(i64::MAX as u64);
     let fits = |scale: u32| {
-        let div = 10u64.pow(scale - 2);
+        let div = pow10(scale - 2);
         (v + div / 2) / div < 100_000
     };
     let &(scale, unit) = smaller.iter().find(|&&(scale, _)| fits(scale)).unwrap_or(largest);
@@ -110,7 +111,7 @@ impl Csv<'_> {
     /// (max 6).
     pub fn decimals(&self) -> u32 {
         let mut d = 2;
-        while d < 6 && self.uv_per_code < 10u64.pow(6 - d) {
+        while d < 6 && self.uv_per_code < pow10(6 - d) {
             d += 1;
         }
         d
