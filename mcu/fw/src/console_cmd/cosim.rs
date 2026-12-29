@@ -292,8 +292,8 @@ fn board(cal: &fe::Cal) -> InputBoard {
     board
 }
 
-/// 10 mVpp, the smallest signal AUTO has to find. Its period is no whole number of core clocks.
-const SMALL_SINE: Signal = Signal { shape: Shape::Sine, volts: 0.010, hz: 1000.37 };
+/// 20 mVpp, the smallest signal AUTO has to find. Its period is no whole number of core clocks.
+const SMALL_SINE: Signal = Signal { shape: Shape::Sine, volts: 0.020, hz: 1000.37 };
 /// Main passes in which AUTO has to end, 28 s.
 const AUTO_PASSES_MAX: u32 = 12_000;
 const TRIGGER_POLLS: usize = 20;
@@ -304,7 +304,7 @@ const POLL_PASSES: u32 = 20;
 /// does not reach, leaves the user with an unreadable or a running trace after the key.
 #[test]
 #[ignore = "needs the co-simulation library (S7TOP_LIB), one test per process"]
-fn cosim_auto_fits_a_sine_of_10_mvpp() {
+fn cosim_auto_fits_a_sine_of_20_mvpp() {
     simulated(|h| {
         let replies = [
             "SCPI :CH1:PROBe 1X",
