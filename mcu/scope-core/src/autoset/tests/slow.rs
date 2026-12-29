@@ -209,7 +209,7 @@ fn one_slow_signal_on_both_channels_ends_at_one_range() {
 }
 
 /// The same signal from 5 and 10 V/div, where one code is 0.2 or 0.4 V: the end is one V/div with
-/// the signal whole on the screen and 1 division tall or more, not the user's V/div or a larger one.
+/// the signal whole on the screen and 1 division tall or more.
 #[test]
 fn one_slow_signal_on_both_channels_is_shown_tall_from_a_large_range() {
     for step in 0..40 {

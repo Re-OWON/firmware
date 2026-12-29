@@ -229,20 +229,13 @@ impl Autoset {
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
-            if one_slow {
-                self.look[c].from = None;
-                (n.ch[c], refit[c]) = self.fit_slow(s, ch, &cm);
-                continue;
-            }
             if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             } else {
                 slow[c] = self.levels_move(s, ch, &cm) && periodic[ch.other().index()];
             }
-            if slow[c] {
-                self.look[c].from = None;
-                self.fitted[c] = false;
-                (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm);
+            if one_slow || slow[c] {
+                (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm, one_slow);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
                 || self.look_waits(s, ch, &cm, &seen)
             {
