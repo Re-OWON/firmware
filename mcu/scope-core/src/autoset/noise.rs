@@ -2,7 +2,8 @@
 
 use super::look::{MAX_LOOKS, SLOW_LOOK_RANGE};
 use super::{
-    Autoset, COUNTED_CODES, ChMeas, MIN_PERIODS, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, code_uv, fit_tb,
+    Autoset, COUNTED_CODES, ChMeas, Levels, MIN_PERIODS, SMALL_LOOK_RANGE, TB_NO_EDGE_MAX, code_uv,
+    fit_tb,
 };
 use crate::acq::{TRIG_HYST, edge_hyst};
 use crate::channel::ChannelId;
@@ -44,12 +45,16 @@ impl Autoset {
             && i16::from(cm.level.p2p) < least_codes(range, s.bw_limit[c]);
         let record = Tallest { codes: cm.level.p2p, range };
         let clipped = cm.level.clipped_at(self.clip_limit());
-        // Less than half of the tallest record is a part of the signal: the period of the signal is
-        // longer than one that fits this timebase. Not so when the record clips, and one of a
-        // coarse range is up to a code taller than it reads.
-        let part = !clipped && 2 * (record.uv() + code_uv(range)) < self.tallest[c].uv();
+        // Less than half of the levels that moved, or at the trigger source of the tallest record,
+        // is a part of the signal: the period of the signal is longer than one that fits this
+        // timebase. Not so when the record clips, and one of a coarse range is up to a code taller
+        // than it reads.
+        let tallest_uv = if s.trig_source == ch { self.tallest[c].uv() } else { 0 };
+        let still = self.levels[c].as_ref().filter(|l| !l.signal);
+        let seen_uv = still.map_or(0, Levels::moved_uv).max(tallest_uv);
+        let part = !clipped && 2 * (record.uv() + code_uv(range)) < seen_uv;
         // A period that led to this faster timebase is noise when the record there shows no signal.
-        let too_fast = s.trig_source == ch && (part || low && self.resume_tb.is_some());
+        let too_fast = part || s.trig_source == ch && low && self.resume_tb.is_some();
         if too_fast {
             self.floor_tb[c] = self.floor_tb[c].max(Some(s.tb));
         }

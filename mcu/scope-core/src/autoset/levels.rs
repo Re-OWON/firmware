@@ -197,11 +197,17 @@ impl Levels {
         !(above(self, other) || above(other, self))
     }
 
-    /// The levels are further apart than the offsets of their ranges explain.
-    pub(super) fn move_apart(&self) -> bool {
+    /// How far apart the levels are in uV; 0 when the offsets of their ranges explain it.
+    pub(super) fn moved_uv(&self) -> i64 {
         let off_uv = offset_uv(self.lo_range) + offset_uv(self.hi_range);
         let (lo, hi) = self.ends_uv();
-        hi - lo - off_uv >= MOVE_CODES * code_uv(self.lo_range.min(self.hi_range))
+        let move_uv = MOVE_CODES * code_uv(self.lo_range.min(self.hi_range));
+        if hi - lo - off_uv >= move_uv { hi - lo } else { 0 }
+    }
+
+    /// The levels are further apart than the offsets of their ranges explain.
+    pub(super) fn move_apart(&self) -> bool {
+        self.moved_uv() != 0
     }
 }
 
