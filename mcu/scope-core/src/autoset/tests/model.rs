@@ -224,7 +224,7 @@ pub(super) fn fires_in_record(s: &Setup, inputs: [Input; 2]) -> bool {
     let cm = inputs[src.index()].meas(s, src);
     let range = s.ch[src.index()].range;
     let seen = crate::acq::RecordHeight { range, codes: cm.level.p2p, clipped: false };
-    let height = crate::acq::Height::after(None, seen);
+    let height = crate::acq::Height::after(None, seen, false);
     let [hi, lo] = s.trig_at([height; 2]).levels_within(src, 127, 0);
     let min = i16::from(cm.min);
     min <= lo && hi <= min + i16::from(cm.level.p2p)

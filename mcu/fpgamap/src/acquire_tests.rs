@@ -963,6 +963,56 @@ fn a_trace_clipped_at_one_end_gives_no_finer_hysteresis_at_a_larger_vdiv() {
     }
 }
 
+/// In Normal sweep a low signal after a tall one gives no record but the forced one: its height
+/// counts at once, so that the signal triggers again. A record that no Force asked for lowers
+/// nothing alone, nor does one after a start, a stop and resume, or a Force of a stopped scope.
+#[test]
+fn a_forced_low_record_sets_the_hysteresis_at_once() {
+    let s = Setup { sweep: scope_core::acq::Sweep::Normal, ..Setup::default() };
+    type Press = fn(&mut Acquire, &mut Fpga, &Setup);
+    let cases: [(&str, Press, [i16; 2]); 5] = [
+        ("no Force", |_, _, _| {}, [0, -12]),
+        ("Force", |a, bus, _| a.force(bus), [2, -3]),
+        (
+            "Force, then a start",
+            |a, bus, s| {
+                a.force(bus);
+                assert!(matches!(a.start(bus, &port(), s), Outcome::Started));
+            },
+            [0, -12],
+        ),
+        (
+            "Force, then stop and resume",
+            |a, bus, s| {
+                a.force(bus);
+                assert!(a.run_stop(bus, s));
+                assert!(!a.run_stop(bus, s));
+            },
+            [0, -12],
+        ),
+        (
+            "Force while stopped, then resume",
+            |a, bus, s| {
+                assert!(a.run_stop(bus, s));
+                a.force(bus);
+                assert!(!a.run_stop(bus, s));
+            },
+            [0, -12],
+        ),
+    ];
+    for (name, press, words) in cases {
+        let (mut a, mut bus, _, before) = start_with_means(&s, [0; 2]);
+        for _ in 0..4 {
+            a.see_heights(&s, &seen_record(-50, 50));
+            a.follow_trig(&mut bus, &s);
+        }
+        press(&mut a, &mut bus, &s);
+        a.see_heights(&s, &seen_record(-3, 3));
+        a.follow_trig(&mut bus, &s);
+        assert_eq!(threshold_words(bus.take(), before)[0], words, "{name}");
+    }
+}
+
 /// The measured values of a record from code `min` to code `max` on both channels, without a count.
 fn seen_record(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
     use scope_core::measure::{StatsRaw, Update};

@@ -514,7 +514,7 @@ mod tests {
             s.ch[0].range = range;
             s.trig_qual.kind = kind;
             let seen = acq::RecordHeight { range: seen_at, codes, clipped: false };
-            let trig = s.trig_at([acq::Height::after(None, seen); 2]);
+            let trig = s.trig_at([acq::Height::after(None, seen, false); 2]);
             assert_eq!(trig.levels_within(Ch2, 127, 0), s.trig().levels_within(Ch2, 127, 0));
             trig.levels_within(Ch1, 127, 0)
         };
@@ -539,7 +539,7 @@ mod tests {
             let mut s = Setup::default();
             s.ch[0].range = to;
             let seen = acq::RecordHeight { range, codes, clipped };
-            let trig = s.trig_at([acq::Height::after(None, seen), None]);
+            let trig = s.trig_at([acq::Height::after(None, seen, false), None]);
             (trig.hyst[0].codes, trig.hyst[0].past)
         };
         let hyst = |seen_at, codes, range| hyst_of(seen_at, codes, false, range);
@@ -564,7 +564,7 @@ mod tests {
     fn the_height_does_not_swing() {
         let after = |start: u8, records: &[u8]| {
             let see = |h, &codes: &u8| {
-                acq::Height::after(h, acq::RecordHeight { range: 9, codes, clipped: false })
+                acq::Height::after(h, acq::RecordHeight { range: 9, codes, clipped: false }, false)
             };
             records.iter().fold(see(None, &start), see).unwrap().at(9).unwrap()
         };

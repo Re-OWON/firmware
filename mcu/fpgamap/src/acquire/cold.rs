@@ -121,10 +121,12 @@ impl Acquire {
     }
 
     /// A new record of the started `setup` with its measured values: the hysteresis follows its
-    /// height with the next `follow_trig`. Without records (Normal, no trigger) it stays.
+    /// height with the next `follow_trig`, at once after a Trigger Force. Without records (Normal,
+    /// no trigger) it stays.
     #[inline(never)]
     pub fn see_heights(&mut self, setup: &Setup, meas: &[Option<Update>; 2]) {
         let Some(top) = self.last_fe.as_ref().map(Fe::top_code) else { return };
+        let forced = core::mem::take(&mut self.forced);
         let rate = setup.acq().derive().rate_milli_sps();
         for (c, u) in meas.iter().enumerate() {
             if !setup.ch[c].on {
@@ -132,7 +134,7 @@ impl Acquire {
             } else if let Some((u, codes)) = u.as_ref().and_then(|u| Some((u, u.height(rate)?))) {
                 let clipped = i16::from(u.levels.max).max(-i16::from(u.levels.min)) >= top;
                 let seen = RecordHeight { range: setup.ch[c].range, codes, clipped };
-                self.heights[c] = Height::after(self.heights[c], seen);
+                self.heights[c] = Height::after(self.heights[c], seen, forced);
             }
         }
     }
@@ -183,6 +185,7 @@ impl Acquire {
     /// record now.
     pub fn force<B: Bus>(&mut self, bus: &mut B) {
         if self.run == RunState::Running {
+            self.forced = true;
             if let Some(held) = self.settling.as_mut().and_then(|s| s.held.take()) {
                 held.write(bus);
             }

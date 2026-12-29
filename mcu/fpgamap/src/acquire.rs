@@ -98,6 +98,9 @@ pub struct Acquire {
     placed_means: [i16; 2],
     /// The height that the records of each channel show (`see_heights`); it stays over a start.
     heights: [Option<Height>; 2],
+    /// Trigger Force asked for the next record of this generation: a lower height in it counts at
+    /// once (`see_heights`).
+    forced: bool,
     /// The hysteresis of the source channel the FPGA thresholds were placed with.
     placed_hyst: Hyst,
     triggered: bool,
@@ -141,6 +144,7 @@ impl Acquire {
             trig_mean: [0; 2],
             placed_means: [0; 2],
             heights: [None; 2],
+            forced: false,
             placed_hyst: Hyst { codes: 0, past: 0 },
             triggered: false,
             record_gen: 0,
@@ -156,10 +160,11 @@ impl Acquire {
         }
     }
 
-    /// A new record generation; it ends the segment pick.
+    /// A new record generation; it ends the segment pick and the wait for a forced record.
     fn bump_gen(&mut self) {
         self.record_gen = self.record_gen.wrapping_add(1);
         self.seg_pick = None;
+        self.forced = false;
     }
 
     /// The gain row (signed 12 bit, `Fe::gain` as `fe::write_fe` writes it) of each ADC group of

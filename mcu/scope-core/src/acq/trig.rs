@@ -81,8 +81,9 @@ impl Height {
 
     /// `last` after a record that shows a signal as tall as `seen`. It stays within
     /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff, and over records
-    /// too low for any hysteresis (no signal in them).
-    pub fn after(last: Option<Self>, seen: RecordHeight) -> Option<Self> {
+    /// too low for any hysteresis (no signal in them). A lower record that the user `forced` counts
+    /// at once: without a trigger no other one follows it.
+    pub fn after(last: Option<Self>, seen: RecordHeight, forced: bool) -> Option<Self> {
         if i16::from(seen.codes) < least_hyst(seen.range) {
             return last;
         }
@@ -93,7 +94,7 @@ impl Height {
             new
         } else if by >= -MEAN_DEAD_BAND {
             Height { seen: RecordHeight { codes: kept.seen.codes, ..seen }, lower: 0 }
-        } else if kept.lower + 1 < Self::LOWER_RECORDS {
+        } else if !forced && kept.lower + 1 < Self::LOWER_RECORDS {
             Height { lower: kept.lower + 1, ..kept }
         } else {
             new
