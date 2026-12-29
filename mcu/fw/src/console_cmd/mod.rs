@@ -12,6 +12,8 @@ use console::{Action, Line, ScreenCmd};
 mod capture_list;
 #[cfg(feature = "debug-cmds")]
 mod console_scpi;
+#[cfg(all(test, feature = "cosim"))]
+mod cosim;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(

@@ -30,12 +30,22 @@ const FEED_PASSES_MAX: u32 = 1000;
 /// (map rows checked) and the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49
 /// reads 0 for `LOAD_READS` reads, then the fresh image answers, with 0x4A = 0. The register file
 /// keeps the values written before; `loads` counts the reloads.
-/// With a `Capture` its take rows answer from a running capture.
+/// With a `Capture` its take rows answer from a running capture. With a co-simulation model
+/// (feature `cosim`) the design answers every row but those of the pad layer, which it has not.
 pub(crate) struct HostFpga(
     pub(crate) RegFile<Answers>,
     pub(crate) Load,
     pub(crate) Option<super::capture_list::Capture>,
+    #[cfg(feature = "cosim")] pub(crate) Option<fpga_cosim::Model>,
 );
+
+/// The rows the chip's pad layer answers, outside the simulated design (`docs/43-top.md`).
+#[cfg(feature = "cosim")]
+const PAD_ROWS: [u8; 3] = [
+    fpgamap::regs::FPGA_READY.addr(),
+    fpgamap::regs::PLL_LOCK_LOST.addr(),
+    fpgamap::regs::IMAGE_ID.addr(),
+];
 
 #[derive(Default)]
 pub(crate) struct Load {
@@ -48,6 +58,10 @@ const LOAD_READS: u32 = 5;
 
 impl fpgamap::Bus for HostFpga {
     fn write_raw(&mut self, reg: u8, value: u16) {
+        #[cfg(feature = "cosim")]
+        if let Some(model) = self.3.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
+            return model.write_raw(reg, value);
+        }
         use fpgamap::regs::{FPGA_READY, IMAGE_ID, RELOAD_KEY, RELOAD_KEY_B};
         if reg == IMAGE_ID.addr() {
             if value == 0 && self.1.key {
@@ -66,6 +80,10 @@ impl fpgamap::Bus for HostFpga {
         }
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
+        #[cfg(feature = "cosim")]
+        if let Some(model) = self.3.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
+            return model.read_raw(reg);
+        }
         use fpgamap::regs::{FPGA_READY, PLL_LOCK_LOST};
         if let Some(capture) = &mut self.2 {
             capture.pass_time(&self.0);
@@ -127,6 +145,8 @@ fn fpga_of(map_rev: u16) -> crate::Fpga {
             (fpgamap::regs::addr::SHOT_FIFO, GLASS_COLOR),
         ])),
         Load::default(),
+        None,
+        #[cfg(feature = "cosim")]
         None,
     ))
 }
@@ -242,6 +262,9 @@ pub(crate) struct Harness {
     /// the routing check's own line editor (`routed`): parses each line once more, never runs it
     check: console::Console,
     pub(crate) ms: u32,
+    /// passes run by `simulated_pass`
+    #[cfg(feature = "cosim")]
+    pub(crate) simulated_passes: usize,
     /// what the PC has read from the CDC port since the last `line`
     heard: Vec<u8>,
 }
@@ -310,7 +333,14 @@ impl Harness {
             bufs.take_run = mem;
         }
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
-        Harness { s, check: console::Console::new(), ms: 0, heard: Vec::new() }
+        Harness {
+            s,
+            check: console::Console::new(),
+            ms: 0,
+            #[cfg(feature = "cosim")]
+            simulated_passes: 0,
+            heard: Vec::new(),
+        }
     }
 
     /// The PC resets the bus and configures the device (main.rs attaches the pull-up after `boot`).
@@ -331,15 +361,29 @@ impl Harness {
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power`
     /// reads it).
     fn pass(&mut self) {
+        #[cfg(feature = "cosim")]
+        if self.s.hw.fpga.ungated().3.is_some() {
+            return self.simulated_pass();
+        }
         self.pass_after(PASS_MS);
     }
 
     /// `pass`, `step_ms` of fw time after the last one.
     pub(crate) fn pass_after(&mut self, step_ms: u32) {
-        // a pass with long waits takes longer than its step: the clock never goes back
+        self.next_ms(step_ms);
+        self.main_pass();
+    }
+
+    /// The fw time `step_ms` after the last pass; a pass with long waits takes longer than its
+    /// step: the clock never goes back.
+    pub(crate) fn next_ms(&mut self, step_ms: u32) {
         let waited = clock::host::cycles().wrapping_sub(self.ms.wrapping_mul(clock::CYCLES_PER_MS));
         self.ms += step_ms.max(waited.div_ceil(clock::CYCLES_PER_MS));
         clock::host::set_ms(self.ms);
+    }
+
+    /// One main.rs `main_pass`, and what the PC reads after it.
+    pub(crate) fn main_pass(&mut self) {
         crate::main_pass(&mut self.s);
         while let Handshake::Data(packet) = usb::host::receive(CDC_ENDPOINT) {
             self.heard.extend(packet);
@@ -1816,7 +1860,13 @@ mod tests {
         ];
         let mut h = Harness::boot_changed(drive_with(&[]), None, RESTORE_MAP_REV, |hw| {
             let image = RegFile::with(Answers::new(&rows));
-            hw.fpga = crate::Fpga::new(HostFpga(image, Load::default(), None));
+            hw.fpga = crate::Fpga::new(HostFpga(
+                image,
+                Load::default(),
+                None,
+                #[cfg(feature = "cosim")]
+                None,
+            ));
         });
         h.attach();
         h.passes(PASSES_PER_LINE);

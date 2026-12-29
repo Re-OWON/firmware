@@ -222,6 +222,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpga-cosim"
+version = "0.1.0"
+dependencies = [
+ "regs",
+]
+
+[[package]]
 name = "fpga-model"
 version = "0.1.0"
 dependencies = [
@@ -292,6 +299,7 @@ dependencies = [
  "drivers",
  "fat",
  "files",
+ "fpga-cosim",
  "fpga-model",
  "fpgamap",
  "gd32f3",
