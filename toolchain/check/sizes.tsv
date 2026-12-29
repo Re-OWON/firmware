@@ -19,6 +19,7 @@ fnlines	fpga/verify/trigger/ref_model.py	ser_directed_long	111
 fnlines	fpga/verify/trigger/ref_model.py	ser_random	117
 fnlines	fpga/verify/trigger/ref_model.py	ser_scan	101
 fnlines	fpga/verify/v3stim/replay.py	main	119
+fnlines	toolchain/nextpnr_eg4/eg4_legalize.py	main	234
 filelines	fpga/verify/model/selftest.py	-	1261
 filelines	fpga/verify/trigger/ref_model.py	-	1730
 wide	fpga/verify/all.sh	-	1
@@ -36,6 +37,19 @@ wide	toolchain/check/mcu_arch.sh	-	6
 wide	toolchain/flash/flashmap_test.py	-	5
 wide	toolchain/flash/hot_calls.py	-	7
 wide	toolchain/flash/stack_frames.sh	-	7
+wide	toolchain/nextpnr_eg4/build_npnr.sh	-	1
+wide	toolchain/nextpnr_eg4/build_yosys.sh	-	1
+wide	toolchain/nextpnr_eg4/chk_npnr.sh	-	2
+wide	toolchain/nextpnr_eg4/eg4_legalize.py	-	1
+wide	toolchain/nextpnr_eg4/eg4_stamp.py	-	1
+wide	toolchain/nextpnr_eg4/eg4_synthopt.sh	-	1
+wide	toolchain/nextpnr_eg4/fork_build.sh	-	4
+wide	toolchain/nextpnr_eg4/npwatch.sh	-	4
+wide	toolchain/nextpnr_eg4/timing/p14m2_hold.sh	-	1
+wide	toolchain/nextpnr_eg4/timing/preflash_domains.py	-	2
+wide	toolchain/nextpnr_eg4/timing/sta_fallback.py	-	1
+wide	toolchain/package/bitgen_golden.sh	-	1
+wide	toolchain/prjeagle_env.py	-	2
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/testdata/garbage.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/usbd/tests/model/mod.rs	allow	-	shared test helper: each test uses its part
