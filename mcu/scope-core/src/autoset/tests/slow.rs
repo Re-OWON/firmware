@@ -658,16 +658,16 @@ fn a_small_slow_signal_from_a_large_range_is_shown_tall() {
     }
 }
 
-/// AUTO's end on CH1 alone from `vdiv`, 1 ms/div: each pass shows the next one of the levels
-/// `flat` (mV, and the period its noise shows), from 100 ms/div on the `part` (mV) of a slow signal
-/// that AUTO sees no period of.
-fn end_on_levels(vdiv: u32, flat: &[(i32, Option<u64>)], part: [i32; 2]) -> Setup {
+/// AUTO's end on CH1 alone from `vdiv`, 1 ms/div: each pass shows the next one of the parts `fast`
+/// (mV, and the period its noise shows), from 100 ms/div on the `part` (mV) of a slow signal that
+/// AUTO sees no period of.
+fn end_on_levels(vdiv: u32, fast: &[([i32; 2], Option<u64>)], part: [i32; 2]) -> Setup {
     let mut a = Autoset::new();
     let mut s = Autoset::begin(&user_at(vdiv, TB_DEFAULT, [true, false]));
-    let mut flat = flat.iter().cycle();
+    let mut fast = fast.iter().cycle();
     loop {
-        let (ends, period_ps) = match flat.next() {
-            Some(&(mv, period_ps)) if s.tb < TB_SLOW => ([mv; 2], period_ps),
+        let (ends, period_ps) = match fast.next() {
+            Some(&fast) if s.tb < TB_SLOW => fast,
             _ => (part, None),
         };
         let ch = s.ch[0];
@@ -688,7 +688,7 @@ fn end_on_levels(vdiv: u32, flat: &[(i32, Option<u64>)], part: [i32; 2]) -> Setu
 /// the levels of all are 19 apart. Else AUTO ends at 1 ms/div, with a flat line.
 #[test]
 fn a_last_part_too_low_for_the_counter_ends_at_a_slow_timebase() {
-    let flat = [2316, 2680, 2297, 2693, 2297].map(|mv| (mv, None));
+    let flat = [2316, 2680, 2297, 2693, 2297].map(|mv| ([mv; 2], None));
     let n = end_on_levels(1_000_000, &flat, [2400, 2700]);
     assert!(n.tb >= TB_SLOW, "{n:?}");
 }
@@ -707,7 +707,20 @@ fn a_slow_signal_low_in_the_look_at_the_search_end_is_no_hum() {
 /// period of noise that fits its timebase. Else AUTO ends there, with a flat line.
 #[test]
 fn a_period_of_a_flat_record_where_the_counter_counts_noise_ends_no_search() {
-    let flat = [(300, None), (310, None), (290, None), (300, Some(450_000_000))];
+    let flat =
+        [([300; 2], None), ([310; 2], None), ([290; 2], None), ([300; 2], Some(450_000_000))];
     let n = end_on_levels(100_000, &flat, [250, 350]);
     assert!(n.tb >= TB_SLOW, "{n:?}");
+}
+
+/// 0.7 Hz of 100 mVpp from 1 V/div: a part at 10 ms/div and 20 mV/div, with a period of its noise,
+/// leads to 10 mV/div. The next one clips there, and the search end is at 1 V/div again. Without a
+/// look the signal is 3 codes tall there, and AUTO ends at 1 ms/div, with a flat line.
+#[test]
+fn a_slow_signal_that_clips_the_look_before_the_search_end_is_shown() {
+    let mut parts =
+        [[0, 80], [-22, -14], [-4, 4], [-16, -5], [6, 42], [-30, 0]].map(|mv| (mv, None));
+    parts[4].1 = Some(3_400_000_000);
+    let n = end_on_levels(1_000_000, &parts, [-30, 70]);
+    assert!(n.tb >= TB_SLOW && vdiv_uv(n.ch[0].range) <= 50_000, "{n:?}");
 }

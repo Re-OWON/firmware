@@ -1,6 +1,8 @@
 //! The closer look at a flat channel, and what a pass tells of a channel for that at the other one.
 
-use super::{Autoset, ChMeas, SMALL_LOOK_RANGE, TB_DEFAULT, TB_NO_EDGE_MAX, fit_range};
+use super::{
+    Autoset, ChMeas, FLAT_CODES, SMALL_LOOK_RANGE, TB_DEFAULT, TB_NO_EDGE_MAX, code_uv, fit_range,
+};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, PX_PER_DIV, RANGE_MAX, vdiv_uv};
 use crate::setup::Setup;
@@ -127,14 +129,17 @@ impl Autoset {
     /// `TB_NO_EDGE_MAX`: a flat channel without a period is looked at closer there, at
     /// `SLOW_LOOK_RANGE` or the range that holds its level around GND. The records before are too
     /// short for a slow signal, and at the range before the looks a low one is a flat line at any
-    /// timebase. The search takes this pass anyway: an input at rest costs no more time.
+    /// timebase. The search takes this pass anyway: an input at rest costs no more time. A channel
+    /// that goes back to a larger range is flat if its record would be flat there.
     pub(super) fn slow_look(&mut self, s: &Setup, m: &[Option<ChMeas>; 2], mut n: Setup) -> Setup {
         if n.tb != TB_NO_EDGE_MAX || s.tb >= TB_NO_EDGE_MAX {
             return n;
         }
         let parts = m.iter().zip(&mut self.look).zip(&self.levels);
-        for (((cm, look), levels), ch) in parts.zip(&mut n.ch) {
-            let flat = cm.is_some_and(|cm| cm.period_ps.is_none() && cm.level.flat());
+        for (((cm, look), levels), (ch, old)) in parts.zip(n.ch.iter_mut().zip(&s.ch)) {
+            let flat_uv = i64::from(FLAT_CODES) * code_uv(ch.range.max(old.range));
+            let height_uv = |cm: &ChMeas| i64::from(cm.level.p2p) * code_uv(old.range);
+            let flat = cm.is_some_and(|cm| cm.period_ps.is_none() && height_uv(&cm) < flat_uv);
             // the position is the level in whole codes: it can be up to one more
             let codes = ch.pos.unsigned_abs() + 1;
             let mean_uv = u64::from(codes * vdiv_uv(ch.range) / PX_PER_DIV as u32);
