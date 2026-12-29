@@ -25,14 +25,21 @@ impl Autoset {
 
     /// `fit_slow` beside a channel with a period. The pass at `TB_SLOW` comes last and measures a
     /// slow signal again, but where the counter counts the noise it can be a fast one of which the
-    /// record `cm` shows no period: that is looked at first, taller at a smaller range.
+    /// record `cm` shows no period: that is looked at first, taller at a smaller range. `one_slow`:
+    /// beside the same slow signal; one that clips is then measured again at once.
     pub(super) fn fit_slow_beside(
-        &self,
+        &mut self,
         s: &Setup,
         ch: ChannelId,
         cm: &ChMeas,
+        one_slow: bool,
     ) -> (Channel, Refit) {
-        let (n, _) = self.fit_slow(s, ch, cm);
+        self.look[ch.index()].from = None;
+        self.fitted[ch.index()] = false;
+        let (n, refit) = self.fit_slow(s, ch, cm);
+        if one_slow {
+            return (n, refit);
+        }
         let look = n.range < s.ch[ch.index()].range && cm.noise_counts(s, ch);
         (n, if look { Refit::Look } else { Refit::Settled })
     }
@@ -41,7 +48,9 @@ impl Autoset {
     /// `s` the last of them; to be measured again only when that one clips.
     pub(super) fn fit_slow(&self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
         let mut n = s.ch[ch.index()];
-        let Some(l) = self.levels[ch.index()] else { return (n, Refit::Settled) };
+        let Some(l) = self.one_slow_levels().or(self.levels[ch.index()]) else {
+            return (n, Refit::Settled);
+        };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
         n.range = fit_range(l.ends_uv().1.abs_diff(l.ends_uv().0), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;

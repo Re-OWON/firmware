@@ -1,7 +1,7 @@
 //! The end of AUTO with a signal on both channels: CH1 above CH2, both complete on the screen and
 //! at least 1 division between them.
 
-use super::{Autoset, Levels, MEAN_CODES, Step, code_uv};
+use super::{Autoset, ChMeas, Levels, MEAN_CODES, Step, code_uv};
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
@@ -81,10 +81,12 @@ impl Trace {
     }
 }
 
-/// The `upper` and the `lower` trace (upside down) show one signal: both ends within `SAME_PX` of
-/// the smaller of `ranges`.
-fn same_signal(upper: Trace, lower: Trace, ranges: [u8; 2]) -> bool {
-    let apart_uv = (upper.lo_uv + lower.hi_uv).abs().max((upper.hi_uv + lower.lo_uv).abs());
+/// The levels of CH1 and CH2 are those of one signal: both ends within `SAME_PX` of the smaller of
+/// `ranges`. The levels as the records showed them: the room of a `Trace` lies towards another edge
+/// of the screen on each channel.
+fn same_signal(levels: [Levels; 2], ranges: [u8; 2]) -> bool {
+    let [(lo1, hi1), (lo2, hi2)] = levels.map(|l| l.ends_uv());
+    let apart_uv = lo1.abs_diff(lo2).max(hi1.abs_diff(hi2)) as i64;
     apart_uv <= SAME_PX * code_uv(ranges[0].min(ranges[1]))
 }
 
@@ -107,15 +109,13 @@ fn positions(upper: Trace, lower: Trace, ranges: [u8; 2]) -> Option<[i32; 2]> {
 /// both are `tall`. None: a channel without a signal, or a DC part moves CH1 so far below GND, or
 /// CH2 above it, that at `RANGE_MAX` the position span does not bring it into its half.
 fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [i32; 2])> {
-    let traces = [
-        Trace::of(ChannelId::Ch1, levels[0]?, ranges[0]),
-        Trace::of(ChannelId::Ch2, levels[1]?, ranges[1]),
-    ];
-    let same = same_signal(traces[0], traces[1], ranges);
-    if same {
-        ranges = [ranges[0].max(ranges[1]); 2];
-    }
+    let levels = [levels[0]?, levels[1]?];
+    let traces = ChannelId::each(|ch| Trace::of(ch, levels[ch.index()], ranges[ch.index()]));
     loop {
+        let same = same_signal(levels, ranges);
+        if same {
+            ranges = [ranges[0].max(ranges[1]); 2];
+        }
         let tall = same && ranges[0] < RANGE_MAX && traces.iter().all(|t| t.tall(ranges[0]));
         if let Some(pos) = positions(traces[0], traces[1], ranges).filter(|_| !tall) {
             return Some((ranges, pos));
@@ -128,12 +128,53 @@ fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [
     }
 }
 
+/// The range of one signal on both channels that are not put `apart`, as one of them shows nothing
+/// but a level (a small ripple on a rail): the larger of `ranges`. None: not one signal, or a
+/// channel shows no more than an open input does.
+fn one_range(levels: [Option<Levels>; 2], ranges: [u8; 2]) -> Option<u8> {
+    let levels = [levels[0]?, levels[1]?];
+    let on = levels.iter().all(|l| l.signal || l.move_apart() || l.off_gnd());
+    (on && same_signal(levels, ranges)).then_some(ranges[0].max(ranges[1]))
+}
+
 impl Autoset {
-    /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. Where that
-    /// takes a larger range, the trigger level stays at the same voltage.
+    /// The levels of one slow signal on both channels: those of all its records on either one.
+    /// None: a channel has a period or shows no more than an open input does, or the two differ.
+    pub(super) fn one_slow_levels(&self) -> Option<Levels> {
+        let [a, b] = ChannelId::each(|ch| self.still(ch).filter(Levels::slow));
+        a.zip(b).filter(|(a, b)| !self.differ && a.meet(b)).map(|(a, b)| a.with(b))
+    }
+
+    /// Adds the levels of the records `m` at Setup `s`; true = they are those of one slow signal on
+    /// both channels, which are then fitted alike.
+    pub(super) fn one_slow(&mut self, s: &Setup, m: &[Option<ChMeas>; 2]) -> bool {
+        let ([Some(a), Some(b)], [true, true]) = (*m, s.ch.map(|c| c.on)) else { return false };
+        let limit = self.clip_limit();
+        let [uv1, uv2] = s.ch.map(|c| code_uv(c.range));
+        let mean = |cm: &ChMeas, uv: i64| i64::from(cm.level.mean_milli_code) * uv / 1000;
+        let above_uv = mean(&a, uv1) - mean(&b, uv2);
+        // a level that clips is only a bound: the signal is further out
+        let (high, low) = if above_uv > 0 { (a, b) } else { (b, a) };
+        let bound = high.level.base <= -limit || low.level.top >= limit;
+        self.differ |= !bound && above_uv.abs() > SAME_PX * (uv1 + uv2) / 2;
+        if a.periodic() || b.periodic() || self.levels.iter().flatten().any(|l| l.signal) {
+            return false;
+        }
+        self.levels_move(s, ChannelId::Ch1, &a);
+        self.levels_move(s, ChannelId::Ch2, &b);
+        self.one_slow_levels().is_some()
+    }
+
+    /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. One signal on
+    /// both channels has one range, also where they are not put apart. Where that takes a larger
+    /// range, the trigger level stays at the same voltage.
     pub(super) fn done(&self, mut n: Setup) -> Step {
-        let signals = self.levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
-        if let Some((ranges, pos)) = apart(signals, n.ch.map(|c| c.range)) {
+        let levels = self.one_slow_levels().map_or(self.levels, |l| [Some(l); 2]);
+        let signals = levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
+        let (ranges, pos) = (n.ch.map(|c| c.range), n.ch.map(|c| c.pos));
+        let end = apart(signals, ranges)
+            .or_else(|| one_range(self.levels, ranges).map(|range| ([range; 2], pos)));
+        if let Some((ranges, pos)) = end {
             let src = n.trig_source.index();
             let level_uv = i64::from(n.trig_level_px) * code_uv(n.ch[src].range);
             n.trig_level_px = (level_uv / code_uv(ranges[src])) as i32;

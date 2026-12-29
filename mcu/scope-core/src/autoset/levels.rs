@@ -1,7 +1,7 @@
 //! The levels a channel shows from pass to pass: how a signal too slow for the FPGA counter is told
 //! from a rail.
 
-use super::{ChMeas, FLAT_CODES};
+use super::{ChMeas, FLAT_CODES, SMALL_LOOK_RANGE};
 use crate::fe::{POS_SPAN, PX_PER_DIV, vdiv_uv};
 use core::num::NonZeroU8;
 
@@ -136,6 +136,25 @@ impl Levels {
     pub(super) fn off_gnd(&self) -> bool {
         let centi_code = 100 * i16::from(FLAT_CODES);
         self.lo_centi_code <= -centi_code || self.hi_centi_code >= centi_code
+    }
+
+    /// The levels of a slow signal or a rail, not of an open input: they move, or all are on one
+    /// side of GND, one of them `FLAT_CODES` or more. Up to `SMALL_LOOK_RANGE` noise does that too.
+    pub(super) fn slow(&self) -> bool {
+        let codes = [self.lo_centi_code, self.hi_centi_code].map(|c| i32::from(c) / 100);
+        let (lo_uv, hi_uv) = self.ends_uv();
+        let one_side = lo_uv > 0 || hi_uv < 0;
+        let off_gnd = one_side && codes.iter().any(|c| c.abs() >= i32::from(FLAT_CODES));
+        self.lo_range.max(self.hi_range) > SMALL_LOOK_RANGE && (off_gnd || self.move_apart())
+    }
+
+    /// The two can be parts of one signal: neither is all above the other by more than the offsets.
+    pub(super) fn meet(&self, other: &Levels) -> bool {
+        let above = |a: &Levels, b: &Levels| {
+            let off_uv = offset_uv(a.lo_range) + offset_uv(b.hi_range);
+            a.ends_uv().0 - b.ends_uv().1 > off_uv
+        };
+        !(above(self, other) || above(other, self))
     }
 
     /// The levels are further apart than the offsets of their ranges explain.
