@@ -8,7 +8,7 @@ use scope_core::acq::{Sweep, TrigQual};
 use scope_core::autoset::{Autoset, Found, Seen, Step};
 use scope_core::measure::{Update, counter_milli_hz};
 use scope_core::{channel::ChannelId, selfcal::fresh_ms};
-use ui::note::Note;
+use ui::note::{Message, Note};
 
 /// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
 pub struct AutosetRun {
@@ -83,11 +83,12 @@ impl App {
             self.show_start_note(note, ms);
             return true;
         }
-        let (next, done) = match r.model.step(&setup, seen, ms.wrapping_sub(r.begun_ms)) {
-            Step::Again(n) => (n, false),
-            Step::Done(_, Found::Nothing) => (*self.user, true),
-            Step::Done(n, _) => (n, true),
+        let (next, found) = match r.model.step(&setup, seen, ms.wrapping_sub(r.begun_ms)) {
+            Step::Again(n) => (n, None),
+            Step::Done(_, Found::Nothing) => (*self.user, Some(Found::Nothing)),
+            Step::Done(n, found) => (n, Some(found)),
         };
+        let done = found.is_some();
         r.due_ms = ms.wrapping_add(fresh_ms(&next));
         r.updates = 0;
         self.restart(ports, next);
@@ -106,6 +107,14 @@ impl App {
                 next.trig_qual,
             );
             *self.user = next;
+            let message = match found {
+                Some(Found::Nothing) => Some(Message::AutoNoSignal),
+                Some(Found::NoFrequency) => Some(Message::AutoNoFrequency),
+                Some(Found::Signal) | None => None,
+            };
+            if let Some(message) = message {
+                note.show(ms, message);
+            }
             scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
         }
         true

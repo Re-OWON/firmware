@@ -117,7 +117,7 @@ fn tone_ink(tone: Tone) -> Code {
 }
 
 /// The GEN limit, scope-key and no-signal put sites of the table.
-fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
+fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] {
     [
         (
             "Max 2.500Vpp at 50\u{3a9}",
@@ -146,6 +146,18 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
         ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
         ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
         ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+        (
+            "No signal - AUTO again searches longer",
+            Message::AutoNoSignal,
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "No frequency - AUTO again searches longer",
+            Message::AutoNoFrequency,
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
         (
             "Qualifier: FPGA image has none",
             Message::Qualifier(QualifierRefused::Image),
@@ -232,12 +244,14 @@ fn variant_of(m: &Message) -> usize {
         Message::Bode(_) => 25,
         Message::Qualifier(_) => 26,
         Message::DriveUnprotected => 27,
+        Message::AutoNoSignal => 28,
+        Message::AutoNoFrequency => 29,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=27 {
+    for v in 0..=29 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"
