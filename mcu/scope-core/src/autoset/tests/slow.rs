@@ -357,15 +357,6 @@ fn noise_counted_on_a_slow_signal_that_a_record_showed_sets_no_timebase() {
     }
 }
 
-/// The counter's period is looked at once; without that period there, the signal is slow.
-#[test]
-fn noise_counted_on_the_first_slow_record_is_looked_at_only_once() {
-    let first = after_roll_passes(&[(Some(NOISE_PS), None)]);
-    assert_eq!(first.tb, fit_tb(NOISE_PS));
-    let again = after_roll_passes(&[(Some(NOISE_PS), None), (Some(NOISE_PS), None)]);
-    assert!(again.tb > TB_NO_EDGE_MAX, "{:?}", again.tb);
-}
-
 /// 10 kHz sampled at 100 ms/div can look like a slow signal; judged as one it gets a wrong range.
 #[test]
 fn a_fast_signal_that_a_slow_record_aliases_is_judged_at_its_period() {

@@ -1,8 +1,8 @@
 //! The noise of an input that the FPGA counter counts, told from a signal.
 
 use super::{
-    Autoset, COUNTED_CODES, ChMeas, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE, TB_DEFAULT,
-    TB_FAST, TB_NO_EDGE_MAX,
+    Autoset, COUNTED_CODES, ChMeas, Counted, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE,
+    TB_DEFAULT, TB_FAST, TB_NO_EDGE_MAX,
 };
 use crate::acq::{TRIG_HYST, edge_hyst};
 use crate::channel::ChannelId;
@@ -37,9 +37,11 @@ impl Autoset {
         };
         // The counter has a period of any fast signal: one it had none of, here or in the passes
         // that showed its levels move, is slow.
-        if cm.shows_slow(s) {
-            self.slow[c] |= !cm.hidden || self.still(ch).is_some_and(|l| l.move_apart());
-            if self.slow[c] {
+        if cm.shows_slow(s, ch) {
+            if !cm.hidden || self.still(ch).is_some_and(|l| l.move_apart()) {
+                self.counted[c] = Counted::NoiseOnSlow;
+            }
+            if self.counted[c] == Counted::NoiseOnSlow {
                 return ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
             }
         }
@@ -58,11 +60,12 @@ impl Autoset {
         let record_ps = u64::from(s.depth.samples()) * s.acq().derive().sample_ps();
         let held = cm.period_ps.is_some_and(|counted| MIN_PERIODS * counted <= record_ps);
         let shown = cm.hidden_until(s.tb).is_none() || held && (s.tb <= TB_FAST || sampled);
-        if !(shown || self.counts_noise[c]) {
+        let noise = self.counted[c] != Counted::Signal;
+        if !(shown || noise) {
             return cm;
         }
-        if cm.period_ps.is_some() && !self.counts_noise[c] {
-            self.counts_noise[c] = true;
+        if cm.period_ps.is_some() && !noise {
+            self.counted[c] = Counted::Noise;
             // the noise chose the timebases up to here
             self.resume_tb = Some(TB_DEFAULT);
         }
