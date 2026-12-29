@@ -37,7 +37,7 @@ the generator output is on, then press Auto again.
 3. Press Down until Pk-pk, then F3. Up to 6 values fit.
 4. Press Return.
 
-Freq reads 1.000 kHz. Pk-pk reads 2 V, not 1 V. See the next step.
+Freq reads about 1 kHz. Pk-pk reads 2 V, not 1 V. See the next step.
 
 ## 5. Why 2 V
 

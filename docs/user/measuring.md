@@ -12,7 +12,7 @@ and switch the output on with Run/Stop. Then press Mode for the oscilloscope, an
 2. Press F3: Freq is checked. Go to Pk-pk, Rise and Duty with Down and press F3 on each.
 3. Press Return. The values stand at the lower left of the screen.
 
-![The Type list with Freq, Pk-pk, Rise and Duty checked](img/measure-list.png)
+![The Type list: a filled box marks a chosen value](img/measure-list.png)
 
 ![The square wave with its four values](img/measure-values.png)
 

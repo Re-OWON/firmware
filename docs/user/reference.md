@@ -78,7 +78,7 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 | 2 | Hor | Center: trigger position to the centre |
 | 2 | On fail | Count, Stop (in the place of Hor while Hold is Mask) |
 | 2 | Counter | Off, On (frequency counter) |
-| 2 | Hold | Normal, Average, Envelope, Persist, Mask |
+| 2 | Hold | Normal, Average, Persist, Envelope, Mask |
 | 3 | Segments | Off, 2, 4, 8, 16 |
 | 3 | Segment | the next capture, when stopped |
 | 3 | Low-pass | Off, 45MHz, 20MHz, 10MHz, 5MHz; with both channels on Off, 22MHz, 10MHz, 5MHz, 2.5MHz |
