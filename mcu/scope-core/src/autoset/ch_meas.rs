@@ -48,14 +48,13 @@ impl ChMeas {
         range <= SMALL_LOOK_RANGE && apart < edge_hyst(range, s.bw_limit[c])
     }
 
-    /// The record at Setup `s` is one of a slow signal: longer than a level block of the counter,
-    /// taller than noise, and without a period or with one longer than a block. The counter can
-    /// count the noise on it at any range (`hidden`): its thresholds fit only the part of the
-    /// signal in one block, at a crest hardly more than the noise, which the height here does not
-    /// tell. A fast signal sampled about once in one or more of its periods looks the same.
-    pub(super) fn shows_slow(&self, s: &Setup, ch: ChannelId) -> bool {
-        s.tb >= ROLL_FROM_TB
-            && i32::from(self.level.p2p) >= COUNTED_CODES
+    /// The record at Setup `s` can be a part of a slow signal: taller than noise, and without a
+    /// period or with one longer than a level block of the counter. The counter can count the noise
+    /// on it at any range (`hidden`): its thresholds fit only the part of the signal in one block,
+    /// at a crest hardly more than the noise, which the height here does not tell. A fast signal
+    /// sampled about once in one or more of its periods looks the same.
+    pub(super) fn can_be_slow(&self, s: &Setup, ch: ChannelId) -> bool {
+        i32::from(self.level.p2p) >= COUNTED_CODES
             && self.record_ps.is_none_or(|own| own > LEVEL_BLOCK_PS)
             && !self.noise_counts(s, ch)
     }

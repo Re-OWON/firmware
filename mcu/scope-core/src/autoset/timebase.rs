@@ -1,6 +1,7 @@
 //! The timebase of a pass: that of the period found, else the next one of the search.
 
-use super::{Autoset, COUNTED_CODES, ChMeas};
+use super::{Autoset, COUNTED_CODES, ChMeas, Counted};
+use crate::channel::ChannelId;
 use crate::timebase::Tb;
 
 /// At least this many periods across the 12 screen divisions.
@@ -72,6 +73,17 @@ impl Autoset {
                     _ => (TB_DEFAULT, false),
                 }
             }
+        }
+    }
+
+    /// The timebase after the last pass allowed, which measured the source `ch` as `cm` and asked
+    /// for one more at `next`. A search stands at a timebase that shows nothing (`end_tb`), a pass
+    /// for the range alone at the one before the period was judged.
+    pub(super) fn last_tb(&self, ch: ChannelId, cm: &ChMeas, next: Tb, end_tb: Tb) -> Tb {
+        match cm.period_ps.filter(|_| self.counted[ch.index()] != Counted::Unproven) {
+            Some(p) if cm.periodic() => fit_tb(p),
+            Some(_) => next,
+            None => end_tb,
         }
     }
 }

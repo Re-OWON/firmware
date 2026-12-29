@@ -2,11 +2,11 @@
 
 use super::{
     Autoset, COUNTED_CODES, ChMeas, Counted, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE,
-    TB_DEFAULT, TB_FAST, TB_NO_EDGE_MAX,
+    TB_DEFAULT, TB_FAST, TB_NO_EDGE_MAX, TB_SLOW, code_uv,
 };
-use crate::acq::{TRIG_HYST, edge_hyst};
+use crate::acq::{ROLL_FROM_TB, TRIG_HYST, edge_hyst};
 use crate::channel::ChannelId;
-use crate::fe::RANGE_MIN;
+use crate::fe::{RANGE_MAX, RANGE_MIN};
 use crate::setup::Setup;
 
 /// Peak-to-peak (codes) from where on a record at `range`, up to `SMALL_LOOK_RANGE`, shows a
@@ -35,14 +35,35 @@ impl Autoset {
             hidden: false,
             ..cm
         };
-        // The counter has a period of any fast signal: one it had none of, here or in the passes
-        // that showed its levels move, is slow.
-        if cm.shows_slow(s, ch) {
-            if !cm.hidden || self.still(ch).is_some_and(|l| l.move_apart()) {
+        if cm.can_be_slow(s, ch) {
+            // The counter has a period of any fast signal: one it had none of, here or in the
+            // passes that showed its levels move, is slow. The record must be longer than a level
+            // block of the counter.
+            let moved = || self.still(ch).is_some_and(|l| l.move_apart());
+            if s.tb >= ROLL_FROM_TB && (!cm.hidden || moved()) {
                 self.counted[c] = Counted::NoiseOnSlow;
             }
             if self.counted[c] == Counted::NoiseOnSlow {
                 return ChMeas { period_ps: cm.record_ps, hidden: false, ..cm };
+            }
+            // too long for this record not to show the counter's period, unless that is an alias
+            if cm.hidden_until(s.tb).is_some_and(|own| own < s.tb) {
+                self.counted[c] = Counted::Unproven;
+                self.levels_move(s, ch, &cm);
+                return cm;
+            }
+        }
+        if self.counted[c] == Counted::Unproven && s.trig_source == ch {
+            // This pass has the timebase of that period. A signal that has it is as tall here, one
+            // too slow for the counter shows a small part of its height.
+            self.counted[c] = Counted::Signal;
+            let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
+            let height_uv = self.still(ch).map_or(0, |l| l.ends_uv().1 - l.ends_uv().0);
+            if 2 * i64::from(cm.level.p2p) * code_uv(range) < height_uv {
+                self.counted[c] = Counted::NoiseOnSlow;
+                self.fast_look = true;
+                self.resume_tb = Some(TB_SLOW);
+                return ChMeas { period_ps: None, hidden: false, ..cm };
             }
         }
         if !cm.noise_counts(s, ch) {
@@ -60,7 +81,7 @@ impl Autoset {
         let record_ps = u64::from(s.depth.samples()) * s.acq().derive().sample_ps();
         let held = cm.period_ps.is_some_and(|counted| MIN_PERIODS * counted <= record_ps);
         let shown = cm.hidden_until(s.tb).is_none() || held && (s.tb <= TB_FAST || sampled);
-        let noise = self.counted[c] != Counted::Signal;
+        let noise = matches!(self.counted[c], Counted::Noise | Counted::NoiseOnSlow);
         if !(shown || noise) {
             return cm;
         }

@@ -380,3 +380,66 @@ fn a_period_longer_than_the_search_ends_it() {
         assert!(s.tb <= TB_SLOW, "a pass at {:?}", s.tb);
     }
 }
+
+/// AUTO's Setup after a pass on CH1 alone at `vdiv` and `tb`, where the counter gave `counted_ps`
+/// and the record of `codes` none, and one at the Setup that led to, with a record of
+/// `codes_there`.
+fn after_period_checked(tb: Tb, vdiv: u32, counted_ps: u64, codes: [u8; 2]) -> Setup {
+    let mut a = Autoset::new();
+    let mut s = Autoset::begin(&user_at(vdiv, TB_DEFAULT, [true, false]));
+    s.tb = tb;
+    for (pass, p2p) in codes.into_iter().enumerate() {
+        let half = (p2p / 2) as i8;
+        let level = LevelSample { mean_milli_code: 0, p2p, top: half, base: -half };
+        let counted = Some(counted_ps);
+        let record_ps = counted.filter(|_| pass == 1 && p2p >= NOISY_CODES);
+        let hidden = record_ps.is_none();
+        let cm = ChMeas { level, min: -half, period_ps: counted, record_ps, hidden };
+        let next = a.step(&s, [Some(cm), None]);
+        let (Step::Again(n) | Step::Done(n)) = next;
+        if pass == 0 {
+            assert_eq!(n.tb, fit_tb(counted_ps), "the pass that tells");
+        }
+        s = n;
+    }
+    s
+}
+
+/// 0.7 Hz and 1 Hz, 100 mVpp: AUTO met them first at 100 ms/div with their noise counted, and began
+/// the search again from the timebase of the noise, or ended there.
+#[test]
+fn noise_counted_in_the_first_slow_record_leads_back_to_it() {
+    let n = after_period_checked(TB_NO_EDGE_MAX, 50_000, NOISE_PS, [53, 5]);
+    assert_eq!(n.tb, TB_SLOW);
+}
+
+/// 1 Hz, 100 mVpp: the same on a part of a slope at 10 mV/div, where the noise alone is 20 codes.
+#[test]
+fn noise_counted_on_a_slope_leads_to_the_slow_record() {
+    let n = after_period_checked(Tb::Ms10, 10_000, NOISE_PS, [121, 20]);
+    assert_eq!(n.tb, TB_SLOW);
+}
+
+/// 10 kHz, sampled once per period by the slow record, is as tall at its own timebase.
+#[test]
+fn a_fast_signal_as_tall_at_its_timebase_keeps_it() {
+    let period_ps = 100_000_000;
+    let n = after_period_checked(TB_NO_EDGE_MAX, 50_000, period_ps, [53, 53]);
+    assert_eq!(n.tb, fit_tb(period_ps));
+}
+
+/// 1 Hz, 100 mVpp: the last pass clipped, and AUTO ended at 100 ms/div with 1.2 periods shown.
+#[test]
+fn a_last_pass_that_clips_still_sets_the_timebase_of_the_period() {
+    let period_ps = Some(1_000_000_000_000);
+    let mut a = Autoset::new();
+    let mut s = Autoset::begin(&user_at(20_000, TB_DEFAULT, [true, false]));
+    s.tb = TB_NO_EDGE_MAX;
+    let level = LevelSample { mean_milli_code: 0, p2p: 239, top: 119, base: -120 };
+    let cm = ChMeas { level, min: -120, period_ps, record_ps: period_ps, hidden: false };
+    let ends = (1..=MAX_PASSES).find_map(|_| match a.step(&s, [Some(cm), None]) {
+        Step::Done(n) => Some(n.tb),
+        Step::Again(_) => None,
+    });
+    assert_eq!(ends, period_ps.map(fit_tb));
+}

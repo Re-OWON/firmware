@@ -128,6 +128,9 @@ enum Counted {
     /// Up to `SMALL_LOOK_RANGE` they are those of the noise, as a record that would show one did
     /// not, or was too low for a signal.
     Noise,
+    /// The last one can be that of the noise on a slow signal (`ChMeas::can_be_slow`): the pass at
+    /// its timebase tells. `Autoset::levels` has the height of the record until then.
+    Unproven,
     /// The signal is too slow for the counter: they are those of the noise on it at any range.
     NoiseOnSlow,
 }
@@ -243,7 +246,7 @@ impl Autoset {
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
-            if periodic[c] {
+            if periodic[c] && self.counted[c] != Counted::Unproven {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             }
             let moves = !periodic[c] && self.levels_move(s, ch, &cm);
@@ -309,9 +312,8 @@ impl Autoset {
             if self.passes_left() {
                 return Step::Again(self.slow_look(s, &m, n));
             }
-            // no pass left: a search stands at a timebase that shows nothing
-            if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
-                n.tb = end_tb;
+            if let Some(cm) = m[src] {
+                n.tb = self.last_tb(n.trig_source, &cm, n.tb, end_tb);
             }
         } else if self.passes_left() {
             let ch = n.trig_source.other();
