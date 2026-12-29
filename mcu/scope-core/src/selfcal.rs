@@ -10,7 +10,7 @@
 use crate::acq::Sweep;
 use crate::channel::ChannelId;
 use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN};
-use crate::num::div_round;
+use crate::num::cold::div_round;
 use crate::setup::Setup;
 
 mod correction;

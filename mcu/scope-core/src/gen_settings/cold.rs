@@ -213,6 +213,23 @@ impl GenSettings {
         true
     }
 
+    /// The values a frequency change clamps (`set` Freq).
+    pub fn freq_dependent(&self) -> FreqDependent {
+        FreqDependent {
+            f_uhz: self.f_uhz,
+            period_ns: self.period_ns,
+            hi_mv: self.hi_mv,
+            lo_mv: self.lo_mv,
+            rise_ns: self.rise_ns,
+            fall_ns: self.fall_ns,
+            count: self.modulation.count(),
+            burst_us: self.modulation.burst_period_us(),
+            dev_hz: self.modulation.dev_hz(),
+            dc_ampl: if self.kind == Kind::Dc { self.pre_dc_ampl } else { 0 },
+            edge_set: None,
+        }
+    }
+
     /// The user turned the settings with the values `point` into these while a sweep steps the
     /// frequency: a value the edit set goes into `kept`, what the end of the sweep gives back
     /// (`give_back`). A value that only follows the edit (a new Duty cuts the edges, an edge the

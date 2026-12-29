@@ -4,7 +4,7 @@
 use crate::acq::Sweep;
 use crate::channel::ChannelId;
 use crate::fe::{Channel, Coupling, HalfMatch};
-use crate::num::div_round;
+use crate::num::cold::div_round;
 use crate::setup::Setup;
 use crate::timebase::Tb;
 
