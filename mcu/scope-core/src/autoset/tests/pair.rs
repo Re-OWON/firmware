@@ -170,7 +170,7 @@ fn a_hidden_channel_that_never_settles_ends_at_the_sources_timebase() {
         s.ch[1].on = true;
         let end = loop {
             let m = if clips && a.hidden_fit.is_some() {
-                ChMeas { level: clipped, hidden: false, ..slow(10_000_000_000) }
+                ChMeas { level: clipped, min: 99, hidden: false, ..slow(10_000_000_000) }
             } else if a.pass % 2 == 0 || clips {
                 slow(10_000_000_000)
             } else {

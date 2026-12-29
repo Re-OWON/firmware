@@ -128,14 +128,15 @@ impl Autoset {
         }
         let one_code_uv = code_uv(range).unsigned_abs();
         // The range also keeps the offset on screen (else small AC on a large DC oscillates).
-        let mean_uv = i64::from(cm.level.mean_milli_code).unsigned_abs() * one_code_uv / 1000;
+        let centre = centre_milli_code(cm, s.ch[c].pos);
+        let centre_uv = i64::from(centre).unsigned_abs() * one_code_uv / 1000;
         let vpp_uv = u64::from(cm.level.p2p) * one_code_uv;
-        let fit = self.fit_from(ch, range, clipped, vpp_uv, mean_uv);
+        let fit = self.fit_from(ch, range, clipped, vpp_uv, centre_uv);
         // A flat channel with an offset zooms in to the offset's range (a small ripple on a rail
         // shows up there and is fitted next pass); one at GND keeps its range or is looked at.
-        let noise = cm.level.flat() && cm.at_gnd() && fits(0, mean_uv, range);
+        let noise = cm.level.flat() && cm.at_gnd() && fits(0, centre_uv, range);
         // a record of 0 codes can hide a signal of up to 1 code
-        let look = fit_range(vpp_uv.max(one_code_uv), mean_uv);
+        let look = fit_range(vpp_uv.max(one_code_uv), centre_uv);
         let from = self.look[c].from.take();
         // above that range a flat look leaves a sine of 10 mVpp possible
         let closer = from.is_some() && noise && range > SMALL_LOOK_RANGE;
@@ -166,8 +167,19 @@ impl Autoset {
             }
         };
         let vdiv = |range| u64::from(vdiv_uv(range));
-        n.pos = centre_pos(cm.level.mean_milli_code, vdiv(range), vdiv(n.range));
+        n.pos = centre_pos(centre, vdiv(range), vdiv(n.range));
         self.fitted[c] = cm.period_ps.is_some() && n.range == range;
         (n, refit)
     }
+}
+
+/// What a channel measured as `cm` with the GND marker at `pos` is sized and centred around, in
+/// milli-codes from the marker: the middle of its lowest and highest point. The mean of a narrow
+/// pulse is near one of them, and the other one would be off the screen. A flat record has a level
+/// and noise: its mean, which is finer than a code.
+fn centre_milli_code(cm: &ChMeas, pos: i32) -> i32 {
+    if cm.level.flat() {
+        return cm.level.mean_milli_code;
+    }
+    (2 * (i32::from(cm.min) - pos) + i32::from(cm.level.p2p)) * 500
 }

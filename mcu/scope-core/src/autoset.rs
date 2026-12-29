@@ -2,8 +2,8 @@
 //! a Setup, waits for settled measures, calls `Autoset::step` and repeats until `Step::Done`.
 //!
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
-//! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its mean at
-//! the screen centre. The trigger goes to the channel with edges, else the tallest, at its mean.
+//! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its middle
+//! at the screen centre. The trigger goes to the channel with edges, else the tallest, at its mean.
 //! The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Last: a
 //! channel hidden there, or too slow to count (`Levels`); then two signals are put `apart`.
 
@@ -341,10 +341,10 @@ fn mean_px(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i64 {
     i64::from(mean_milli_code) * vdiv_old as i64 / vdiv_new as i64 / 1000
 }
 
-/// Position (px of the GND marker) that puts a mean of `mean_milli_code` (measured at `vdiv_old`)
+/// Position (px of the GND marker) that puts a level of `milli_code` (measured at `vdiv_old`)
 /// at screen centre at `vdiv_new`, clamped to the position span.
-pub fn centre_pos(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
-    let px = mean_px(mean_milli_code, vdiv_old, vdiv_new);
+pub fn centre_pos(milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
+    let px = mean_px(milli_code, vdiv_old, vdiv_new);
     (-px).clamp(-i64::from(POS_SPAN), i64::from(POS_SPAN)) as i32
 }
 
@@ -358,6 +358,7 @@ mod tests {
 
     mod model;
     mod pair;
+    mod pulse_dc;
     mod replay;
     mod single;
     mod slow;
