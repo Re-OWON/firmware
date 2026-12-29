@@ -93,9 +93,9 @@ fn num<W: Write>(w: &mut W, v: u32, f: Format, min: u32) -> core::fmt::Result {
 }
 
 /// One entry as the bus row's box text: Start "S", Stop "P", Address "50W" / "50R" (7-bit address +
-/// R/W), Id / Check = the value, Control "C4" (DLC, "R" = remote frame), Break "BRK", Sync "SYN",
-/// Ack "ACK" / "NAK", Error "ERR", Data = the word in `f` (`byte_text`). Format Ascii shows the
-/// numbers as hex.
+/// R/W), Id / Check = the value, Control "C4" (DLC, "R" = remote frame) or the name of a 1-Wire ROM
+/// command ("READ"), Break "BRK", Sync "SYN", Ack "ACK" / "NAK", Error "ERR", Data = the word in
+/// `f` (`byte_text`). Format Ascii shows the numbers as hex.
 #[inline(never)]
 pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
     match e.kind {
@@ -105,6 +105,8 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
             w.write_char(if e.value & 1 == 1 { 'R' } else { 'W' })
         }
         Kind::Id | Kind::Check => num(w, e.value, f, 1),
+        // the CAN field has 5 bits, every ROM command is above them
+        Kind::Control if e.value > 0x1F => entry_text_cold(w, e, f),
         Kind::Control => {
             w.write_str(e.kind.words().tag)?;
             write_dec(w, u64::from(e.value & 15), 0)?;
