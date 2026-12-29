@@ -48,10 +48,11 @@ Example: a sine whose height goes up and down (AM).
 
 1. Choose Sine and 10 kHz.
 2. Go to the row Mod with F4 and choose AM with Up.
-3. In the new row Depth set how much the height changes. F2 on this row shows Rate, how often it changes.
-4. Look at it on the oscilloscope with 1 ms per division and HOR > Acquisition at Peak.
+3. In the new row Depth set how much the height changes: 80 %.
+4. Press F2 on this row. It now reads Rate, how often the height changes: set 200 Hz.
+5. Look at it on the oscilloscope with 1 ms per division and HOR > Acquisition at Peak.
 
-![A 10 kHz sine with AM](img/gen-am.png)
+![A 10 kHz sine with AM of 80 % and 200 Hz](img/gen-am.png)
 
 Use Sweep to run through a range of frequencies, FM to move the frequency around its value, and Burst for a few periods with
 a pause after them. Noise adds noise to the signal, to test how a circuit copes with it.
