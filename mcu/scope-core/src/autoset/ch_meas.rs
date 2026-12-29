@@ -60,6 +60,12 @@ impl ChMeas {
         self.period_ps.is_some() && (self.hidden || i32::from(self.level.p2p) >= COUNTED_CODES)
     }
 
+    /// The period of this record, of channel `c` at Setup `s`, is to be measured again at the range
+    /// of `n`: it is a low one, that can miss cycles of its signal.
+    pub(super) fn unsure(&self, s: &Setup, n: &Setup, c: usize) -> bool {
+        !self.periodic() && n.ch[c].range != s.ch[c].range
+    }
+
     /// Trigger level (px from the GND marker) for the source `ch`, measured as this at Setup `s`,
     /// at its new range in `n`: the mean. A signal at `RANGE_MIN` can be too low, or its mean too
     /// near to one end, for the hysteresis below the level: there the nearest level to the mean

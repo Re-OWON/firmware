@@ -285,3 +285,27 @@ fn a_small_signal_without_a_period_in_one_record_is_not_a_slow_one() {
     };
     assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [10_000, 50_000]);
 }
+
+/// A ripple of 4 to 10 codes on a rail, on both channels: a record at a slow timebase misses cycles
+/// of it. Else AUTO ends at the timebase of its period once and at 1 ms/div the next time, where it
+/// is a flat band.
+#[test]
+fn a_ripple_on_a_rail_ends_at_the_timebase_of_its_period() {
+    for (hz, tb) in [(1e3, Tb::Us200), (100e3, Tb::Us2)] {
+        for vpp_uv in [80e3, 120e3, 200e3] {
+            for step in 0..20 {
+                let part = f64::from(step) / 20.0;
+                let ripple = |offset_codes| Input {
+                    dc_uv: 2.4e6,
+                    noise_codes: 2,
+                    offset_codes,
+                    phase: part,
+                    ..Input::sine(hz, vpp_uv)
+                };
+                let inputs = [ripple(part - 0.5), ripple(0.3)];
+                let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true; 2]), inputs);
+                assert_eq!(n.tb, tb, "{hz} Hz, {vpp_uv} uV, offset and phase {part}");
+            }
+        }
+    }
+}

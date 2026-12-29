@@ -123,7 +123,7 @@ impl Refit {
 pub struct Autoset {
     pass: u8,
     /// Where the search for a period goes on after passes at a faster timebase (the look at
-    /// `TB_FAST`, the period of the noise); None = from the timebase of the pass.
+    /// `TB_FAST`, the period of the noise or of a low record); None = from that of the pass.
     resume_tb: Option<Tb>,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
@@ -285,7 +285,7 @@ impl Autoset {
                 let (tb, moves) = self.next_tb(s.tb, &self.noise_waits(s, n.trig_source, cm));
                 // a look at the end of the search stays at its timebase
                 if moves || !again {
-                    again |= moves && tb != s.tb;
+                    again |= moves && (tb != s.tb || cm.unsure(s, &n, src));
                     n.tb = tb;
                 }
             }

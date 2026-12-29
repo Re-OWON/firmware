@@ -247,8 +247,9 @@ fn no_edges_searches_slower_then_default() {
 #[test]
 fn no_edge_search_ends_on_tb_no_edge_max_from_every_start() {
     for (start, want) in [
-        (Tb::Us200, [Some(Tb::Ms2), Some(Tb::Ms20), Some(Tb::Ms100)]),
-        (Tb::Us500, [Some(Tb::Ms5), Some(Tb::Ms50), Some(Tb::Ms100)]),
+        (Tb::Us200, [Some(Tb::Ms2), Some(Tb::Ms100), None]),
+        (Tb::Us500, [Some(Tb::Ms5), Some(Tb::Ms100), None]),
+        (Tb::Us50, [Some(Tb::Us500), Some(Tb::Ms5), Some(Tb::Ms100)]),
         (Tb::Ms1, [Some(Tb::Ms10), Some(Tb::Ms100), None]),
     ] {
         let mut a = Autoset::new();

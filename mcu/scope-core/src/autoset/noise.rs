@@ -1,6 +1,6 @@
 //! The noise of an input that the FPGA counter counts, told from a signal.
 
-use super::{Autoset, ChMeas, LevelSample, MIN_PERIODS, TB_DEFAULT, TB_FAST};
+use super::{Autoset, ChMeas, LevelSample, MIN_PERIODS, SMALL_LOOK_RANGE, TB_DEFAULT, TB_FAST};
 use crate::acq::{TRIG_HYST, edge_hyst};
 use crate::channel::ChannelId;
 use crate::fe::RANGE_MIN;
@@ -51,10 +51,11 @@ impl Autoset {
         ChMeas { level: LevelSample { p2p: 0, ..cm.level }, period_ps: None, ..own }
     }
 
-    /// The measure `cm` of the source `ch` at Setup `s`: without a period that may be that of the
-    /// noise while a slower timebase is still to be looked at.
+    /// The measure `cm` of the source `ch` at Setup `s`: up to `SMALL_LOOK_RANGE` without a period
+    /// that may be that of the noise while a slower timebase is still to be looked at.
     pub(super) fn noise_waits(&self, s: &Setup, ch: ChannelId, cm: ChMeas) -> ChMeas {
-        let waits = !cm.real(s, ch) && self.resume_tb.is_some_and(|resume| resume > s.tb);
+        let small = s.ch[ch.index()].range <= SMALL_LOOK_RANGE;
+        let waits = small && !cm.real(s, ch) && self.resume_tb.is_some_and(|resume| resume > s.tb);
         ChMeas { period_ps: cm.period_ps.filter(|_| !waits), ..cm }
     }
 }

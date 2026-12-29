@@ -1,6 +1,6 @@
 //! The timebase of a pass: that of the period found, else the next one of the search.
 
-use super::{Autoset, ChMeas};
+use super::{Autoset, COUNTED_CODES, ChMeas};
 use crate::timebase::Tb;
 
 /// At least this many periods across the 12 screen divisions.
@@ -25,27 +25,44 @@ impl Autoset {
     /// still searching: a changed one measures again.
     #[inline(always)]
     pub(super) fn next_tb(&mut self, tb: Tb, cm: &ChMeas) -> (Tb, bool) {
-        match cm.period_ps {
+        // A period of a low record that no record of the search holds is one of missed cycles.
+        let held = |p: &u64| cm.periodic() || fit_tb(*p) <= TB_NO_EDGE_MAX.slower(1);
+        match cm.period_ps.filter(held) {
             Some(p) => {
-                self.resume_tb = None; // a period ends the flat look's way back
-                (fit_tb(p), true)
+                let own = fit_tb(p);
+                // A low record misses cycles of its signal, the more the slower it is sampled: its
+                // period counts at the timebase that shows it. If that shows none, it was noise.
+                self.resume_tb = (own < tb && !cm.periodic()).then(|| search_after(tb));
+                (own, true)
             }
-            None if self.pass == 1
-                && cm.level.flat()
+            None if (self.pass == 1 || self.pass == 2 && !cm.level.flat())
+                && i32::from(cm.level.p2p) < COUNTED_CODES
                 && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
             {
-                self.resume_tb = Some(tb.slower(3));
+                self.resume_tb = Some(tb.slower(3).min(TB_DEFAULT.slower(1)));
                 (TB_FAST, true)
             }
             // A flat record is no evidence of DC below the search end (a 200 Hz square at 10 us/div
             // shows one level), so flat and edge-less records both search slower.
-            // Steps of 3, the last one clamped: TB_NO_EDGE_MAX is looked at from every start.
-            None if tb < TB_NO_EDGE_MAX => {
+            None => {
                 let resume = self.resume_tb.take().filter(|resume| *resume > tb);
-                (resume.unwrap_or(tb.slower(3)).min(TB_NO_EDGE_MAX), true)
+                match resume.unwrap_or(search_after(tb)) {
+                    next if next <= TB_NO_EDGE_MAX => (next, true),
+                    _ => (TB_DEFAULT, false),
+                }
             }
-            None => (TB_DEFAULT, false),
         }
+    }
+}
+
+/// The timebase of the search after `tb`, beyond `TB_NO_EDGE_MAX` when it is over: 3 steps slower,
+/// but `TB_NO_EDGE_MAX` at once from a record of 32 ms on (2 ms/div). One there has 40 samples or
+/// more in the longest period that this record is too short for.
+fn search_after(tb: Tb) -> Tb {
+    match tb {
+        _ if tb >= TB_NO_EDGE_MAX => tb.slower(1),
+        _ if tb >= Tb::Ms2 => TB_NO_EDGE_MAX,
+        _ => tb.slower(3),
     }
 }
 
