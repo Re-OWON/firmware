@@ -120,7 +120,7 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
 }
 
 /// The counter sets its thresholds from the extremes of blocks this long: 8 ticks of 2^22 clocks
-/// at 125 MHz (`LEVEL_TICKS`, `fpga/hds307s/stats.py`).
+/// at 125 MHz (`LEVEL_TICKS` of the FPGA stats block).
 const LEVEL_BLOCK_PS: u64 = (8 << 22) * 8000;
 const _: () = assert!(
     crate::window::DIVS as u64 * ROLL_FROM_TB.ns() * 1000 > LEVEL_BLOCK_PS,
