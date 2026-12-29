@@ -9,7 +9,7 @@ from amaranth.lib import data
 from hds307s.iface import READERS, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts, TakeKind
 from record_model import HOST, PEAK, SINGLE_SWEEP, STORE_BYTES
 
-# The model gets these three one clock later than the design (docs/47-record-contract.md, "Parts and
+# The model gets these three one clock later than the design (docs/developer/47-record-contract.md, "Parts and
 # their ports"). A line shows the design's clock, so they come from the model's next clock, and a
 # line is written one clock late
 COMMANDS = ("run", "stop_req", "restart")

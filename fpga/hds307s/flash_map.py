@@ -1,4 +1,4 @@
-# SPI1 configuration flash map (docs/18-fpga-multiboot.md, flash layout) and the reload slots: the
+# SPI1 configuration flash map (docs/developer/18-fpga-multiboot.md, flash layout) and the reload slots: the
 # one source. mcu/regs/gen_regs.py emits it as regs::SPI1_SIZE, SLOT_A_END, RECORD_BASE, BLOCK,
 # PAGE and the slot B constants (regs::RELOAD_KEY_B, regs::RELOAD_SLOT_B); multiboot.py builds the
 # reload trigger from RELOAD_SLOTS; no other RTL reads these. Standard library only. The asserts
@@ -14,7 +14,7 @@ PAGE = 0x100                    # program unit (command 0x02; a program never cr
 # reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). A key selects its slot; the key of the
 # selected slot starts the rebootn low pulse, the next 0xBE write (0) ends it, so key, key, 0
 # reloads from either slot. DYNAMIC address source: the FPGA loads from SPI1 offset {address,
-# 16'h0000} (docs/18-fpga-multiboot.md): slot A = offset 0 (the power-on image), slot B = 0x100000.
+# 16'h0000} (docs/developer/18-fpga-multiboot.md): slot A = offset 0 (the power-on image), slot B = 0x100000.
 RELOAD_SLOTS = {"A": (RELOAD_KEY, 0x00), "B": (RELOAD_KEY_B, 0x10)}
 
 

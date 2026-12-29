@@ -1,11 +1,11 @@
 # stats/ - bench of the streaming statistics block
 
-`tb_stats.v` drives the emitted `stats` block (spec: `docs/37-stats.md`) with square and sine
+`tb_stats.v` drives the emitted `stats` block (spec: `docs/developer/37-stats.md`) with square and sine
 streams of known period on both channels and reads the 10 status words (events, ticks and
-extremes of both channels, rows 0xF2 to 0xFB of `docs/46-register-map.md`) after `cmd_stats_snap`. The edge levels
+extremes of both channels, rows 0xF2 to 0xFB of `docs/developer/46-register-map.md`) after `cmd_stats_snap`. The edge levels
 come from the block's own extremes of the previous 8-tick block.
 
-Rule of the window (`docs/37-stats.md`, window): events after the first one in a window of 2^23
+Rule of the window (`docs/developer/37-stats.md`, window): events after the first one in a window of 2^23
 clocks, ticks from the first to the last event, so ticks = k * P exactly, k = floor(2^23 / P) or
 one less (P = period in clocks).
 
@@ -34,7 +34,7 @@ Rows, in the order of the bench (each failed check prints one `BAD` line):
   Then SINGLE: CH2 (no samples) reads 0 / 0 after 34 ticks (row `(g) SINGLE`).
 - (h) amplitude step and offset step, each there and back, at 100 Hz and 5 Hz: no wrong reading
   later than 16 + 4 ticks after the step (a period of more than one tick: 16 + 4 ticks + 3 P,
-  `docs/37-stats.md`, settling); the last reading is exact.
+  `docs/developer/37-stats.md`, settling); the last reading is exact.
 - (i) extremes: after the first strobe {50, -50} and {30, -30}; CH2 in SINGLE 0 / 0; after each
   offset step of (h) {120, 20} and {-40, -100}.
 - (j) noise on a small signal: a 1 kHz sine with noise of 16 codes peak to peak on every sample, 61

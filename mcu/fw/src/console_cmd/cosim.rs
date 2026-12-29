@@ -135,8 +135,8 @@ fn cosim_sine_of_the_generator_is_triggered_and_measured() {
         let (lo, hi) = record.samples(&setup.acq());
         std::println!("record {elements} elements, samples {lo}..{hi}; setup {pre} + 1 + {post}");
         assert!(record.triggered, "the record has a trigger");
-        // `docs/47-record-contract.md`: the last element is the trigger + POST, the first one is at
-        // least PRE before it
+        // `docs/developer/47-record-contract.md`: the last element is the trigger + POST, the first
+        // one is at least PRE before it
         assert_eq!(hi, (pre + 1 + post) as i32, "the end of the record");
         assert!(lo <= 0, "{} elements are missing before the trigger", lo);
         for ch in ChannelId::BOTH {

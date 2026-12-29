@@ -1,4 +1,4 @@
-// Slot manager and segment table (docs/47-record-contract.md), the race rows: the two blocks with a
+// Slot manager and segment table (docs/developer/47-record-contract.md), the race rows: the two blocks with a
 // small writer in front, for the orders of take, finish and restart that the vectors of the record
 // model hardly reach. The expected values come from the rules of that document, not from the model.
 // The port values of each clock against the model: verify.sh, runs main and table. Rows: "take,
@@ -78,7 +78,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   task finish_record; begin clear; end_record = 1; tick; end_record = 0; repeat (8) tick; end endtask
 
   // Row "take, finish, restart": `finish` is due in clock F; want rises in F + take_at, the restart
-  // comes in F + restart_at, each from -4 to 4. Rules (docs/47-record-contract.md, "Slot manager"):
+  // comes in F + restart_at, each from -4 to 4. Rules (docs/developer/47-record-contract.md, "Slot manager"):
   // a restart up to the clock before F suppresses the finish; a waiting reader gets the record with
   // the finish; a later one gets it while its `fresh` is set, which a restart clears for the next
   // clock; a request that is not answered waits for the next record
@@ -95,7 +95,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
       end
       due = restart_at >= 0;
       // the first CHOOSE that answers a request which has missed the finish.
-      // docs/47-record-contract.md, "Slot manager": every clock that is not an APPLY is a CHOOSE,
+      // docs/developer/47-record-contract.md, "Slot manager": every clock that is not an APPLY is a CHOOSE,
       // and it knows the answer to NEXT from the clock before, but not from the clock of a START.
       // The same document, "Both readers wait for a record": the FINISH is applied in F, so `fresh`
       // is 1 from F + 1 and F + 2 can answer. With two rings F + 1 takes the START of the next
@@ -117,7 +117,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   endtask
 
   // Row "overwritten newest": XY keeps the older ring, so the next record goes over the newest one,
-  // which the host has not had. Rule (docs/47-record-contract.md, "Slot manager", START): `fresh`
+  // which the host has not had. Rule (docs/developer/47-record-contract.md, "Slot manager", START): `fresh`
   // is cleared, so the host waits for the next record and never gets the older ring, also if it
   // asks `ask_at` clocks after the `finish` before that START, which is 2 clocks after the `finish`
   task overwritten_newest(input integer ask_at);

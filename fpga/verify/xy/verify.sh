@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # XY plane writer with the sample store: take port and settings copy against the XY reader of the
-# record model, each plane against the dot formula (docs/47-record-contract.md, "XY reader"; bench
+# record model, each plane against the dot formula (docs/developer/47-record-contract.md, "XY reader"; bench
 # data: ../model/readers.py). Damages, quick synthesis. Damages that must be caught: damages.tsv.
 # Checks per undamaged run: checks.tsv. Exit 0 only when the last line is `VERDICT xy PASS ...`
 # (format: fpga/verify/README.md). Run from the

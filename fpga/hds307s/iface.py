@@ -1,4 +1,4 @@
-# Shared interfaces of the FPGA blocks (spec: docs/31-interfaces.md).
+# Shared interfaces of the FPGA blocks (spec: docs/developer/31-interfaces.md).
 # Contents: the clock domain names, the stream / port signatures between blocks (sample streams,
 # trigger, record slots, sample store, recorder parts, write streams, read window, pad groups) and
 # the packed register rows PeakRow and FeRow. No register table here: a block's settings and status
@@ -83,7 +83,7 @@ def ring_geometry(n, ring, bits):
     return mask, base
 
 
-# clocks from an accepted request to rvalid (docs/47-record-contract.md, "Store read port": address
+# clocks from an accepted request to rvalid (docs/developer/47-record-contract.md, "Store read port": address
 # register, RAM, RAM output register, row mux register)
 STORE_READ_LAT = 4
 StoreWrite = wiring.Signature({
@@ -93,7 +93,7 @@ StoreWrite = wiring.Signature({
     "data": Out(data.ArrayLayout(8, 4)),
     "wide": Out(1),                 # 0: 2 bytes (DUAL/SINGLE), 1: 4 bytes (PEAK)
 })
-# one port per reader (docs/47-record-contract.md, "Store read port"). The turn goes round the
+# one port per reader (docs/developer/47-record-contract.md, "Store read port"). The turn goes round the
 # readers whether they ask or not
 StoreRead = wiring.Signature({
     "valid": Out(1),                # level; may fall without having been accepted
@@ -103,13 +103,13 @@ StoreRead = wiring.Signature({
     "rdata": In(data.ArrayLayout(8, 4)),   # in the clock of rvalid only
 })
 
-# ---- recorder parts and take port (docs/47-record-contract.md) ----------------------------------
+# ---- recorder parts and take port (docs/developer/47-record-contract.md) ----------------------------------
 # connections: "Parts and their ports" there, clock by clock: "Timing"
 # The recorder is three blocks: the slot manager decides (which ring, who owns it), the record
 # writer writes one record into one ring, the segment table keeps what is known about each finished
 # ring. The store is split into 2^n rings, n = 0 .. SEG_LOG2_MAX. Commands reach the writer and the
 # manager's state one clock later; only the choice of a START or FINISH looks at the inputs run,
-# stop_req and restart themselves (docs/47-record-contract.md, "Parts and their ports"). Every
+# stop_req and restart themselves (docs/developer/47-record-contract.md, "Parts and their ports"). Every
 # output is a register or logic behind registers of its own block, with one exception:
 # TableAccess.rd_extent, a table read in the clock of its address.
 RING_BITS = SEG_LOG2_MAX            # ring number 0 .. 15
@@ -271,7 +271,7 @@ RecordCapturePorts = wiring.Signature({
 # Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a
 # write must be finished (or able to take the next one) this many clocks later. The firmware's
 # writes take 16 HCLK = 133 ns = 16 clocks, the fastest of the facade bench (data setup 6 HCLK)
-# 12 HCLK = 100 ns = 12 clocks (docs/41-facade.md, "Bus timing"; asserted by fpga/verify/facade).
+# 12 HCLK = 100 ns = 12 clocks (docs/developer/41-facade.md, "Bus timing"; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
 # Clocks from the pad register to the corrected sample of the front end (FrontEnd.sample_path). The
 # rows of that path (offset, clamp, gain, GND) apply at their write and are not in the settle count
@@ -371,8 +371,8 @@ Exmc = wiring.Signature({                                             # pins -> 
     "d_out": In(16), "d_oe": In(1),
 })
 Lcd = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1)})
-# front-end control (docs/40-fectl.md): bit 0 = CH1, bit 1 = CH2 in every 2-bit field.
-# HYPOTHESIS: the balls drive the relays of these channels (docs/09-fpga-pinout.md); one signal
+# front-end control (docs/developer/40-fectl.md): bit 0 = CH1, bit 1 = CH2 in every 2-bit field.
+# HYPOTHESIS: the balls drive the relays of these channels (docs/reverse-engineering/09-fpga-pinout.md); one signal
 # on both inputs with a different V/div and bandwidth limit per channel, each record following
 # its own setting, would prove it. Coupling is measured: AC on CH1 centres the CH1 trace
 Board = wiring.Signature({

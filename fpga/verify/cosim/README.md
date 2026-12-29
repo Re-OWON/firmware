@@ -75,7 +75,7 @@ nonblocking copies `x_*`, so a simultaneous edge sees the old values.
 
 ## Stimulus
 
-The core clock has 125 MHz, the lcd clock 6.49 MHz (`docs/31-interfaces.md`). On every falling core
+The core clock has 125 MHz, the lcd clock 6.49 MHz (`docs/developer/31-interfaces.md`). On every falling core
 edge the ADC inputs take one of three sources, selected by `cs_adc_src` (sources 0 and 1 also by the
 replay op `A loop`):
 

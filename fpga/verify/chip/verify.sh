@@ -84,7 +84,7 @@ bash $V/flow_build_test.sh || PINS=FAIL
 python3 -I $V/cross_bound_test.py || PINS=FAIL
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops
-# (docs/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis
+# (docs/developer/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis
 # tools: synth=not-run, all counts 0)
 budget() {
   mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v

@@ -268,7 +268,7 @@ pub fn lists() -> Vec<UiList> {
 /// ui_xy: the screen, `start()` with the XY view on (DUAL, one record longer than a ramp period),
 /// the empty span frame shown in XY, two display frames, a capture. '# ramp bofs 64': CH2 = CH1 +
 /// 64 codes, so exchanged axes show. The expected frame file holds the screen without the dots;
-/// the replay script adds them (docs/38-render.md) from the list's own rows.
+/// the replay script adds them (docs/developer/38-render.md) from the list's own rows.
 fn xy() -> UiList {
     use crate::start::start;
     use scope_core::setup::Setup;

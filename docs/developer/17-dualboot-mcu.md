@@ -2,7 +2,7 @@
 
 How the GD32F303's internal flash is laid out with our own bootloader (`mcu/boot`), what the bootloader does,
 how the RAM loader writes a unit, and how a unit gets back when the app does not start. The app base is set in one place, the FLASH line of
-`mcu/fw/memory.x`. Which facts come from studying the original device: [PROVENANCE.md](PROVENANCE.md).
+`mcu/fw/memory.x`. Which facts come from studying the original device: [PROVENANCE.md](../reverse-engineering/PROVENANCE.md).
 
 ## Flash layout (own bootloader)
 
@@ -94,7 +94,7 @@ install writes both (docs/18). The stub checks neither. Without the record the r
 spoils a frame that the FPGA is reading, so it is for a slot A that loads but does not work: a slot A with a wrong CRC goes to slot B
 without a key, and in an erased slot A there is no frame to spoil.
 
-The same pulse from a patched original bootloader made the FPGA of a scope load slot B (docs/fpga-failsafe "Evidence"); with our
+The same pulse from a patched original bootloader made the FPGA of a scope load slot B (docs/developer/fpga-failsafe "Evidence"); with our
 bootloader it is still to be tried ([list](#not-run-on-a-scope-yet)).
 
 ## The original bootloader
@@ -102,7 +102,7 @@ bootloader it is still to be tried ([list](#not-run-on-a-scope-yet)).
 What the RAM loader relies on. The check value of the one known version is in `installer/ramloader/src/formats.rs`, the start address
 of its application in `installer/ramloader/src/app_start.rs`.
 
-- Its application starts above ours, at 0x0800C800. The pages between its code (0x8004 bytes) and that address are erased.
+- Its application starts above ours; the layout: [Flash layouts](../reverse-engineering/flash.md).
 - It never writes its own pages, and it brings up no USB device: a unit with it whose application fails before USB needs SWD.
 - The status page and the calibration master lie at the same addresses for both bootloaders.
 

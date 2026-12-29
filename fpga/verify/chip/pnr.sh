@@ -175,7 +175,7 @@ DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"y
 # 0x06)
 DEV="$DEV image=$HDS_IMAGE build=$HDS_BUILD"
 echo "PNR $DEV"
-# unit-test images (HDS_IMAGE=unit, docs/44-unittest.md) check the TDC cells on synth.json before
+# unit-test images (HDS_IMAGE=unit, docs/developer/44-unittest.md) check the TDC cells on synth.json before
 # placement (flow_build.sh)
 touch $O/pnr_start
 # emitted-RTL sums of this job's own tree (tool versions on the first line) = the package's
@@ -245,7 +245,7 @@ for S in $SEEDS; do
   PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
   echo "$PT" > $R/pad_table.txt   # records s7pkg.sh copies (pkg_records.sh)
   echo "$PT" | grep -q '^PAD_TABLE_CHECK PASS' || { echo "PNR FAILED (pad electrical terms != own pad table: pad_table_check.py)"; rc=1; }
-  # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41-facade.md Bus timing)
+  # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/developer/41-facade.md Bus timing)
   grep '^BUS_IO' $O/s7pnr_s$S.run
   { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
   # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its term in the decode

@@ -1,4 +1,4 @@
-# Host read-out (docs/47-record-contract.md): takes a record for the MCU, places the window in it
+# Host read-out (docs/developer/47-record-contract.md): takes a record for the MCU, places the window in it
 # and keeps the FIFO filled. The states and the window position are here; fetch, zip and FIFO are
 # prefetch.py. A command (take, release, re-window, arm, run / hold) acts in every state and wins
 # over everything else in its clock. The MCU interpolates; the read-out does not. Clock domain:

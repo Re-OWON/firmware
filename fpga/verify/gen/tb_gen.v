@@ -1,8 +1,8 @@
-// Bench of the signal generator (docs/42-gen.md): drives the emitted `gen` block (gen.py with its
+// Bench of the signal generator (docs/developer/42-gen.md): drives the emitted `gen` block (gen.py with its
 // waveform core gen_core.py) through its settings record, commands and write stream (offsets in
 // fields.vh, written by fpga/verify/native/mk_fields_vh.py) and compares the DAC codes with a model
 // or a formula written here; the ramp and burst rows also read some registers inside the block. The
-// cases: docs/42-gen.md, "Verification". A failed check prints one BAD line. +QUICK (most damage
+// cases: docs/developer/42-gen.md, "Verification". A failed check prints one BAD line. +QUICK (most damage
 // runs) leaves out the bursts of 1024 samples per cycle and of N = 65535, and the ramp tables of
 // the firmware (mcu/testdata/gen_ramp.txt).
 `timescale 1ns/1ps
@@ -240,7 +240,7 @@ module tb_gen;
     end
   endtask
 
-  // ---- model of the ramp (docs/42-gen.md, "Ramp") and of the wave behind it -----------------
+  // ---- model of the ramp (docs/developer/42-gen.md, "Ramp") and of the wave behind it -----------------
   // The rows and the slope table go in, one complete add per tick, and the code of every clock
   // comes out. Plain playback only, offset 0, no noise, table `pat` / `jflag`
   reg [15:0] rm_word [0:511]; integer rm_wi;
@@ -677,7 +677,7 @@ module tb_gen;
     check("noise level 0 after noise: manual burst of 3 cycles exact, then point 0", berr, 0);
     `F_GEN_MODE = 4'h0; settle;
 
-    // ---- ramp (docs/42-gen.md, "Ramp"), on the table of the burst rows -----------------------
+    // ---- ramp (docs/developer/42-gen.md, "Ramp"), on the table of the burst rows -----------------------
     // The model follows the phase from an apply with the restart bit on; the later applies are
     // without it: the phase runs on
     `F_GEN_BURST_COUNT = 1; ramp_random(128); ramp_load(128);

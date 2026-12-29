@@ -34,7 +34,7 @@ python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_
 case $rc in 0|3) ;; *) echo "STA FAIL (prjeagle.sta.analyze rc=$rc: $O/sta.txt)"; tail -3 $O/sta.txt; exit 1 ;; esac
 grep -E "^clk_" $O/sta.txt | head -10
 # MCU bus pads: the clock analysis above has no pad path. Worst path from a pad to a register and
-# from a register or pad to a data pad, judged against the bus budget (docs/41-facade.md)
+# from a register or pad to a data pad, judged against the bus budget (docs/developer/41-facade.md)
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
   || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
 awk -v image="$RESTORE" -f fpga/verify/chip/bus_io.awk $O/bus_io.txt

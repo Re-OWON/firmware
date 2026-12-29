@@ -1,5 +1,5 @@
 # Rows of the trigger reference model for the level qualifier of the edge type
-# (docs/33-trigger.md, "Level qualifier"): both source channels, both
+# (docs/developer/33-trigger.md, "Level qualifier"): both source channels, both
 # slopes, both wanted levels, the level steady and changing next to the edge.
 # The expected events are written down, not computed.
 # One source edge per case, at QUAL_EDGE of its QUAL_CASE beats: the levels of the other channel

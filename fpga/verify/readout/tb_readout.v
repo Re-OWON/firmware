@@ -1,5 +1,5 @@
 // Read-out block (take port, window placement, `ready`, FIFO words) with the real store, against
-// the host reader of the record model (docs/47-record-contract.md, host read-out). The steps come
+// the host reader of the record model (docs/developer/47-record-contract.md, host read-out). The steps come
 // from bench.txt (made by fpga/verify/model/readers.py); their format and the rules checked in
 // every clock: fpga/verify/readout/README.md.
 `timescale 1ns/1ps

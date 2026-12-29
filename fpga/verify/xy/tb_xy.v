@@ -1,5 +1,5 @@
 // XY block (take port, plane writes) with the real store, against the XY reader of the record model
-// and the dot formula of docs/47-record-contract.md. The steps come from bench.txt (made by
+// and the dot formula of docs/developer/47-record-contract.md. The steps come from bench.txt (made by
 // fpga/verify/model/readers.py); their format: fpga/verify/xy/README.md. Before each draw all bits
 // of the hidden plane are unknown: each must be written. In every clock: no plane write and no
 // store read while `want` is 0 or before the grant; xy_addr is below `XY_PLANE.

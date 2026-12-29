@@ -13,7 +13,7 @@ scanned): the HDS300 user manual is the reference for the menu tree and the bar 
 
 ## Who draws what
 
-- FPGA (under the colour key, docs/39-compose.md): graticule frame cols 10/311 x rows 19/220 (0x4A69),
+- FPGA (under the colour key, docs/developer/39-compose.md): graticule frame cols 10/311 x rows 19/220 (0x4A69),
   ticks and grid dots (0x9CD3), traces, XY, REF.
 - MCU overlay (4 bpp frame, `mcu/ui`): everything else below.
 

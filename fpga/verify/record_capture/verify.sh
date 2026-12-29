@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Record capture = slot manager, record writer and segment table connected: every output in every
-# clock against the record model (docs/47-record-contract.md; bench: ../model/replay.py,
+# clock against the record model (docs/developer/47-record-contract.md; bench: ../model/replay.py,
 # tb_replay.v). Only the outer ports are driven and compared; the port rules watch the signals
 # between manager and writer. Damages, quick synthesis. Damages that must be caught: damages.tsv.
 # Checks per undamaged run: checks.tsv. Exit 0 only when the last line is

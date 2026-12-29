@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signal generator (docs/42-gen.md): arithmetic check (arith_check.py), testbench tb_gen.v, damages,
+# Signal generator (docs/developer/42-gen.md): arithmetic check (arith_check.py), testbench tb_gen.v, damages,
 # quick synthesis. Variants: main = the full testbench; quick = without the long burst rows
 # (+QUICK). Last line `VERDICT gen PASS|FAIL ...` and exit status: fpga/verify/README.md.
 # Run from the directory that holds fpga/ and toolchain/:

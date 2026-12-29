@@ -1,5 +1,5 @@
 # Slot manager: decides which ring of the sample store is written next and which ring a reader gets
-# (contract: docs/47-record-contract.md: state, ports, take port). Clock domain: core. One
+# (contract: docs/developer/47-record-contract.md: state, ports, take port). Clock domain: core. One
 # operation at a time, two clocks each (CHOOSE, then APPLY; the table above class SlotManager).
 # Verification: fpga/verify/slot_manager/.
 from amaranth.hdl import *
@@ -9,7 +9,7 @@ from .iface import READERS, RING_BITS, RecordMode, SlotManagerPorts, TakeKind
 
 
 class State:
-    """the state of the manager (docs/47-record-contract.md) and the operands that CHOOSE registers
+    """the state of the manager (docs/developer/47-record-contract.md) and the operands that CHOOSE registers
     for APPLY"""
 
     def __init__(self):

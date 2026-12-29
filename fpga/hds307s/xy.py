@@ -1,5 +1,5 @@
-# XY block (contract: docs/47-record-contract.md, "XY reader"; rows: window 0xD0; y model:
-# docs/38-render.md, "Contract"): one dot per element of a DUAL record into a 200 x 100 bit XY plane
+# XY block (contract: docs/developer/47-record-contract.md, "XY reader"; rows: window 0xD0; y model:
+# docs/developer/38-render.md, "Contract"): one dot per element of a DUAL record into a 200 x 100 bit XY plane
 # of compose. A frame toggle asks for a record; at the grant it clears the hidden plane, draws the
 # whole record there and gives the ring back. The next toggle shows it.
 #   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1,

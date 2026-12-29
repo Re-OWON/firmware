@@ -1,7 +1,7 @@
 # facade/ - bench of the host register interface
 
 The facade is the block between the bus of the microcontroller (EXMC) and the settings, commands
-and status words of all other blocks (spec: `docs/41-facade.md`). Two benches in Amaranth
+and status words of all other blocks (spec: `docs/developer/41-facade.md`). Two benches in Amaranth
 simulation drive only its ports; `verify.sh` runs both.
 
 | File | What it does |
@@ -50,5 +50,5 @@ The strobe phase against the core clock is swept in steps of 1 ns over all 8 ns;
 - One element that becomes valid inside a read, at offsets 0 to 40 ns after NOE falls: the read
   either returns it and pops it, or counts as an underrun and keeps it. These checks have their own
   result line, `RESULT f1`.
-- The limits of `docs/41-facade.md`, "Bus timing": distance of two writes, gap between two reads,
+- The limits of `docs/developer/41-facade.md`, "Bus timing": distance of two writes, gap between two reads,
   late read address, one stray sample on NOE, on NWE and on the address.

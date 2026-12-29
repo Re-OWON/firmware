@@ -98,6 +98,6 @@ firmware is our own (`mcu/ui/src/face.rs`, the tables of `face_tables.rs` are ge
 
 ## Documentation pages
 
-Zensical, MIT, https://github.com/zensical/zensical, makes web pages of `docs/`; `requirements-docs.txt` names it and the packages
+Zensical, MIT, https://github.com/zensical/zensical, makes web pages of `docs/`; `docs/requirements-docs.txt` names it and the packages
 it needs, each at one version. Nothing of it is in the firmware. Its templates, style sheets and scripts go into the pages;
 their licence texts are in `site_theme/licenses.txt`, which is published with the pages.

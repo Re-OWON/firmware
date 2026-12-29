@@ -39,7 +39,8 @@ pub(crate) struct HostFpga(
     #[cfg(feature = "cosim")] pub(crate) Option<fpga_cosim::Model>,
 );
 
-/// The rows the chip's pad layer answers, outside the simulated design (`docs/43-top.md`).
+/// The rows the chip's pad layer answers, outside the simulated design
+/// (`docs/developer/43-top.md`).
 #[cfg(feature = "cosim")]
 const PAD_ROWS: [u8; 3] = [
     fpgamap::regs::FPGA_READY.addr(),

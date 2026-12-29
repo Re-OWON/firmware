@@ -1,4 +1,4 @@
-// Front end and trigger connected by raw (emit_tb.py; docs/47-record-contract.md). At every trigger
+// Front end and trigger connected by raw (emit_tb.py; docs/developer/47-record-contract.md). At every trigger
 // event the distance of trig.idx to the idx of the newest rec element must lie in [-LATENCY,
 // TRIG_AHEAD]; after one step on the input, trig.idx (and trig.lane in SINGLE) must name the first
 // rec element that holds the new value. The formula of the distance:

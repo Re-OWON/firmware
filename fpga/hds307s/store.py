@@ -1,4 +1,4 @@
-# Sample store (spec docs/47-record-contract.md, interface docs/31-interfaces.md): 16 BRAM32K
+# Sample store (spec docs/developer/47-record-contract.md, interface docs/developer/31-interfaces.md): 16 BRAM32K
 # (4 rows x 4 columns of 4096 x 8), byte address b: column = b[1:0], row = b[15:14], RAM address =
 # b[13:2]. One write port (recorder, registered twice before the RAMs), one read port per reader
 # (iface.READERS), time-multiplexed (reader n served when the turn counter is n). Clock domain:

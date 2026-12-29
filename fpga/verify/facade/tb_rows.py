@@ -199,7 +199,7 @@ class Model:
 
     def restarts(self, addr):
         """a write to this address gives trigger_restart one pulse: a W row of the trigger window
-        (docs/41-facade.md, "Contract", trigger restart)"""
+        (docs/developer/41-facade.md, "Contract", trigger restart)"""
         row = self.at.get(addr)
         return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
 

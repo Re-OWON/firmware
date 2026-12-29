@@ -46,7 +46,7 @@ def centre_rows(report, name, d, ref=None):
     """TRIGPOS and CENTRE of one centre_* list; ref = the centre_dual_zip pickle (lane floors).
     TRIGPOS: centre_* lists (tests.rs: falling trigger on the default ramp, Normal sweep; MONO, no
     TRIG): take 1 = PASS window of raw samples across the trigger; the trigger sample is sample
-    -win_offset of the window (row 0x50 as the take copied it, docs/47-record-contract.md, "Window
+    -win_offset of the window (row 0x50 as the take copied it, docs/developer/47-record-contract.md, "Window
     and FIFO"; every format). Per lane the single step below -half span at index w: w + 1 =
     -win_offset exactly: tolerance 0 for DUAL, SINGLE (W 22 0001) and PEAK (W 23 0001), so a take
     shifted by one sample fails; only the CENTRE column below keeps its wider tolerance. PEAK
@@ -125,12 +125,12 @@ def seg_rows(report, name, d):
     Segments): CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the next
     or the unread finished segment); SEGCOUNT the SEG_COUNT read after the sequence wait =
     2^ring_log2 = the header '# seg segments N', row sequence 1; SEGPOS every hold take of a segment
-    (sels header; the take gets ring seg_sel, docs/46-register-map.md row 0x53) has its ramp wrap at
+    (sels header; the take gets ring seg_sel, docs/developer/46-register-map.md row 0x53) has its ramp wrap at
     sample -win_offset exactly (tolerance 0, DUAL, SINGLE and PEAK), i.e. a written, triggered
     record at the segment's ring position (an unwritten segment = flat, no wrap); weak point: the
     ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong
     but written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo,
-    0x55 mid, 0x56 hi [7:0]), copied at the write of SEG_SEL k (docs/47-record-contract.md, "When a
+    0x55 mid, 0x56 hi [7:0]), copied at the write of SEG_SEL k (docs/developer/47-record-contract.md, "When a
     row takes effect"; the list writes 0x53 before each three reads): k = 0 reads 0; else a whole
     number m of ramp periods (every segment triggers on a ramp wrap, the falling level crossing)
     within 2 sample intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the first
@@ -187,7 +187,7 @@ def seg_rows(report, name, d):
         words = [r["value"] for r in after if r["reg"] == 0x5E]
         o, n, single = h["rw_off"], h["rw_len"], tk[-1]["fmt"] == "SINGLE"
         pops = [s8(w >> 8 * b) for w in words for b in (0, 1)] if single else None
-        # docs/47-record-contract.md, "Window and FIFO"
+        # docs/developer/47-record-contract.md, "Window and FIFO"
         pops = [pops] if single else [[s8(w) for w in words], [s8(w >> 8) for w in words]]
         want = [v[o:o + (2 * n if single else n)] for v in tk[-1]["lanes"]]
         moved = s16(rewindow_offset(d["list"]) - rows[-1][0x50])
@@ -214,7 +214,7 @@ def lane_row(report, load):
     ramp sh 0, s1 '# ramp bofs 1' = the merged a, b stream of s0 one sample earlier, so the wrap
     edge falls on pair sample 0 (group a) in s0 and on pair sample 1 (group b) in s1, trigger.py
     stage 1): both lists write the same registers, 2 PASS takes across the trigger each. Trigger
-    sample = 2 x take_ref + lane (docs/47-record-contract.md, "Window and FIFO"), so the first
+    sample = 2 x take_ref + lane (docs/developer/47-record-contract.md, "Window and FIFO"), so the first
     sample after the wrap drop (step below -half span) is sample -win_offset of the window in all 4
     (2 lists x 2 takes; all 4 equal but off by one = FAIL), whatever its pair position. A read-out
     that places the window from the trigger element only (no lane) reads the s1 edge one index

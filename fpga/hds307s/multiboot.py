@@ -24,7 +24,7 @@ class MultibootTrigger(Elaboratable):
     at its end, so a transient during a write has no effect.
 
     The vendor text does not say when the configuration controller (EG_LOGIC_MBOOT, DYNAMIC
-    address) samples dynamic_addr (docs/18-fpga-multiboot.md Summary: a low pulse on rebootn
+    address) samples dynamic_addr (docs/developer/18-fpga-multiboot.md Summary: a low pulse on rebootn
     reloads from {address, 16'h0000}). With the sequence key, key, 0 the address is stable from
     one write before the falling edge until after the rising edge, so every sample point reads
     the right slot. Measured on the unit: an address written at run time is the one the reload

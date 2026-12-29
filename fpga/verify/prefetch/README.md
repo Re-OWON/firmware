@@ -1,7 +1,7 @@
 # prefetch/ - bench of the window reader of the host read-out
 
 `tb_prefetch.v` runs the prefetch block (window position to FIFO words) with the real store and compares it with the host reader
-of the record model (`docs/47-record-contract.md`, host read-out). `../model/readers.py` writes the steps (`bench.txt`); numbers
+of the record model (`docs/developer/47-record-contract.md`, host read-out). `../model/readers.py` writes the steps (`bench.txt`); numbers
 are hexadecimal:
 
     window LOW N RING FMT FIRST ZIP_M1   `run` is 0 for LOW clocks, then 1 with this window. The

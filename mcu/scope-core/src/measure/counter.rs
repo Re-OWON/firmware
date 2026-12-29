@@ -1,5 +1,5 @@
 //! When a reading of the FPGA frequency counter counts after a change of the front end (the FPGA
-//! rules: docs/37-stats.md).
+//! rules: docs/developer/37-stats.md).
 use super::StatsRaw;
 
 impl StatsRaw {

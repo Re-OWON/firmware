@@ -1,4 +1,4 @@
-// Port rules of the record writer and its manager (docs/47-record-contract.md), as a checker with
+// Port rules of the record writer and its manager (docs/developer/47-record-contract.md), as a checker with
 // the ports of WriterControl and RecordProgress. It only watches. `errors` counts every clock in
 // which a rule is broken (one count per rule and clock); the name of each rule and the time of its
 // first break are printed once. The rules and how a bench uses the checker:
@@ -60,7 +60,7 @@ module port_rules (
     end
 endmodule
 
-// Rule of one reader of the record capture (docs/47-record-contract.md, "Slot manager", START): no
+// Rule of one reader of the record capture (docs/developer/47-record-contract.md, "Slot manager", START): no
 // `we` into a ring that a reader owns, unless the reader has it as LIVE of the record that is being
 // written. One instance
 // per reader, next to the three blocks connected.

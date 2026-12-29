@@ -17,7 +17,7 @@ class Unit:
 def take_unit(clocks, fmt, zip_m1):
     """the Unit of a take of format fmt at `clocks` core clocks per sample interval, or a reason
     string (no model). A take is a row of units, each read from its beats (core clocks counted from
-    the first beat of unit 0; docs/32-frontend.md, docs/47-record-contract.md):
+    the first beat of unit 0; docs/developer/32-frontend.md, docs/developer/47-record-contract.md):
       raw       one sample per interval of reload + 1 clocks (packed SINGLE: the samples of group a
                 at consecutive intervals, two per element, so one per interval as well)
       PEAK      (min, max) over every clock of an interval, the minimum first

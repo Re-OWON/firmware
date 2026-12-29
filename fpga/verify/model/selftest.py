@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md. The rows, their
+"""Self-test of record_model.py: one row per rule of docs/developer/47-record-contract.md. The rows, their
 faults and when a run is bad: `fpga/verify/model/README.md`, "Rows to have in the self-test".
 
     python3 selftest.py [-v]                       all rows; -v: also the check that finds a fault

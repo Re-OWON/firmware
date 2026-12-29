@@ -1,4 +1,4 @@
-# Clock-domain crossing helpers shared by the blocks (docs/31-interfaces.md, "Settings, commands,
+# Clock-domain crossing helpers shared by the blocks (docs/developer/31-interfaces.md, "Settings, commands,
 # write streams"): toggle hand-over of a 16-bit word (handover_words), one-clock event to another
 # domain (pulse_to), a level to another domain (cross_flag), a register chain in a domain (delayed).
 # Every synchroniser of the design is made here.
@@ -53,7 +53,7 @@ def pulse_to(m, name, event, domain, i_domain="sync"):
 
 
 def handover_words(m, word, domain, start):
-    """toggle hand-over (docs/31-interfaces.md, "Settings, commands, write streams") of one core
+    """toggle hand-over (docs/developer/31-interfaces.md, "Settings, commands, write streams") of one core
     word of up to 16 bits to `domain`. start: a core pulse; the sender then sends the word once per
     pulse and rests until the next one, so the copy changes only during a pass (compose.py: once per
     frame in vertical blank). A pulse during a pass, its last clock included, gives one more pass

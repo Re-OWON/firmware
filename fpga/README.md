@@ -15,8 +15,8 @@ register address, 16-bit data). Every command below runs from the directory that
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`); `gen_restore_text.py`: writes `restore_text.py`, the text bitmap of the restore chip, from the device font |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`; facts taken from the
-original device: [docs/PROVENANCE.md](../docs/PROVENANCE.md)). The design rules and block list are
-in `docs/30-amaranth-fpga`, the shared interfaces in `docs/31`, the host register map in `docs/46`
+original device: [docs/reverse-engineering/PROVENANCE.md](../docs/reverse-engineering/PROVENANCE.md)). The design rules and block list are
+in `docs/developer/30-amaranth-fpga`, the shared interfaces in `docs/31`, the host register map in `docs/46`
 (`docs/NN` = `docs/NN-*.md`).
 
 ## Quick start
@@ -115,7 +115,7 @@ counts.
 | `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/verify/stats/` |
 | `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |
-| `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/29-generator-design | `fpga/verify/gen/` |
+| `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/developer/29-generator-design | `fpga/verify/gen/` |
 | `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |

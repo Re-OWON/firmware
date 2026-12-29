@@ -109,7 +109,7 @@ the gate lists; a signal crosses only through a primitive of `cdc.py`.
 A6 A block has `fpga/verify/<block>/verify.sh` with a testbench and at least one injected fault
 that must fail. A change of behaviour adds its scenario row in the same commit; a change of a
 shared interface or of the register map reruns every block on it. Every change of the register
-map changes `map_rev`, except a new row that no firmware code reads (`docs/46-register-map.md`).
+map changes `map_rev`, except a new row that no firmware code reads (`docs/developer/46-register-map.md`).
 
 ## Tools (Python, shell)
 
@@ -148,7 +148,7 @@ N5 `[gate]` Facts learned from the original device are stated as board or chip f
 their unit. No address, symbol, version or dump of the original firmware and no comparison
 with it, in code or comments; nothing is justified by "the original does it", only by the data
 sheet, a measurement or a test. "The original firmware" is said only for a format a host sees;
-`docs/PROVENANCE.md` alone says where such facts came from.
+`docs/reverse-engineering/` alone says where such facts came from.
 
 ## When a rule does not fit
 

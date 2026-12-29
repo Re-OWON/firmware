@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore chip on its pins (docs/43-top.md, "Restore image"): bus rows, reload trigger, LCD scan,
+# Restore chip on its pins (docs/developer/43-top.md, "Restore image"): bus rows, reload trigger, LCD scan,
 # fixed pin levels. Damages that must be caught: damages.tsv; checks per undamaged run: checks.tsv.
 # Writes one frame of the LCD pins to fpga/build/verify_restore/frame.txt (README.md). Exit 0 only
 # when the last line is `VERDICT restore PASS ...` (format: fpga/verify/README.md). Run from the

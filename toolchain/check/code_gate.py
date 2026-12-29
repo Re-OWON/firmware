@@ -737,7 +737,7 @@ def check_rescue_set():
 
 
 def check_regdoc():
-    """The generated tables of docs/46-register-map.md are the ones regmap_v3.py writes."""
+    """The generated tables of docs/developer/46-register-map.md are the ones regmap_v3.py writes."""
     r = subprocess.run([sys.executable, '-I', '-B', 'fpga/hds307s/regmap_v3.py'], capture_output=True, text=True, cwd=ROOT)
     current = r.returncode == 0 and 'DOCS docs/46 tables current' in r.stdout
     return [] if current else [f'regmap_v3.py, exit {r.returncode} (--write-docs rewrites the tables): {(r.stdout + r.stderr)[-600:]}']

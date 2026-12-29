@@ -66,7 +66,7 @@ module tb_replay;
       if (got == 2) got = 2 + $fscanf(file, "%h %h %h", in, want, undefined);
       if (got == 5) begin
         #1;
-        // docs/47-record-contract.md, "Parts and their ports": an output is a register or logic
+        // docs/developer/47-record-contract.md, "Parts and their ports": an output is a register or logic
         // behind registers (`FOLLOW_MASK leaves out the table read)
         if ((out & `FOLLOW_MASK) === (before & `FOLLOW_MASK)) ok = ok + 1;
         else begin

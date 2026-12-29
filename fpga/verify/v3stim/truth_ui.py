@@ -38,7 +38,7 @@ def span_rows(report, name, d):
     [8:0]} + span_data, cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of
     this list are the ui_* lists, UIFRAME):
       SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2
-                  (span_ptr = lane 7): [4] = 1 (docs/46-register-map.md row 0x68: an absent lane
+                  (span_ptr = lane 7): [4] = 1 (docs/developer/46-register-map.md row 0x68: an absent lane
                   sets event [4])."""
     ev = reads_of(d, 0x0F)
     report.row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
@@ -97,12 +97,12 @@ def read_expected(exp_dir, name, n):
     return [w[y * UI_W:(y + 1) * UI_W] for y in range(UI_H)]
 
 
-XY_COLOUR = 0xA3DF                        # docs/39-compose.md, "Contract", layers: the XY dot
+XY_COLOUR = 0xA3DF                        # docs/developer/39-compose.md, "Contract", layers: the XY dot
 XY_COL, XY_ROW, XY_SIZE = 61, 19, 200     # its box: screen columns 61..260, rows 19..218
 
 
 def overlay_codes(text):
-    """the 320 x 240 overlay codes the list wrote (docs/39-compose.md, "Contract", overlay: 0x03 =
+    """the 320 x 240 overlay codes the list wrote (docs/developer/39-compose.md, "Contract", overlay: 0x03 =
     word address, each 0x01 word = 4 pixels, pixel 4 w + k = nibble k, then the address + 1, 19199
     -> 0); a pixel never written = None"""
     px, ptr = [None] * (UI_W * UI_H), 0
@@ -118,9 +118,9 @@ def overlay_codes(text):
 
 def xy_dots(text, stim):
     """XYDOTS: the screen pixels (x, y) that show an XY dot, or a reason string when the list draws
-    none. docs/38-render.md, "Contract": per element (CH1, CH2) y = ((s + off) * scale >> 10) + pos
+    none. docs/developer/38-render.md, "Contract": per element (CH1, CH2) y = ((s + off) * scale >> 10) + pos
     per channel, a dot only when both lie in -100..99, plane column 100 + y1, row 99 - y2, plane bit
-    column / 2 = 2 screen columns; docs/39-compose.md, "Contract": box at column 61, row 19, visible
+    column / 2 = 2 screen columns; docs/developer/39-compose.md, "Contract": box at column 61, row 19, visible
     where the overlay code is 0. Samples: the sawtooth on both groups, b = a + bofs codes
     (cosim_top.v), through fe_code; the record holds a whole ramp period and at least one element
     per ramp code, so every one of the 256 code pairs is drawn."""

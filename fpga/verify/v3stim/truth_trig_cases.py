@@ -8,7 +8,7 @@ from truth_trig import tq_window
 
 def tq_rows_cases(bench):
     """TQPOS / TQHOLD of the trigger-type lists: lane value = the cosim ramp pad code ((clock >> sh)
-    % 256) - 128 with the last wrap tq_window clocks before the trigger sample (docs/33-trigger.md,
+    % 256) - 128 with the last wrap tq_window clocks before the trigger sample (docs/developer/33-trigger.md,
     "Types and holdoff"); SINGLE (trig_runt): one lane of a, b (b = -1 - a) per clock, 2 samples per
     clock, the window starting on sample a or b; SEG_TIME gaps = k ramp periods > the holdoff H
     (0x3B / 0x3C), at most H + one period (tests.rs tq holdoff model)"""
@@ -26,7 +26,7 @@ def tq_rows_cases(bench):
         """judge_time = the time row (0x39) of the list the pickle is judged with (the lanes keep
         the recorded 250); gaps = the three SEG_TIME gaps in clocks (segments 0 -> 1 -> 2 -> 3);
         offs = per take (run, then the hold takes of segments 3 0 1 2) the trigger's samples after
-        the wrap; the timeout lists put it T + 1 after the wrap (docs/33-trigger.md, "Types and
+        the wrap; the timeout lists put it T + 1 after the wrap (docs/developer/33-trigger.md, "Types and
         holdoff", Timeout: T + 1 beats after the restart beat; tq_window gives T)"""
         text = lst(name)
         w = list_regs(text)
@@ -75,7 +75,7 @@ def tq_rows_cases(bench):
     out.append(bench.damaged("TQHOLD", "trig_pulse SEG_COUNT 3", case("trig_pulse", good_cnt=3)))
     # the timeout is exact. Recorded trig_timeout.pkl: positions 251 / 677 / 251 / 677 / 251 (run,
     # then segments 3 0 1 2), SEG_TIME gaps 25002 = H + 2, 26198, 25002 (H = 25000, period 2048,
-    # stay ends at 679); rule docs/33-trigger.md:31 and :68-71
+    # stay ends at 679); rule docs/developer/33-trigger.md:31 and :68-71
     rec_offs = [251, 677, 251, 677, 251]
     rec_gaps = [25002, 26198, 25002]
     r = case("trig_timeout", offs=rec_offs, gaps=rec_gaps)
@@ -91,7 +91,7 @@ def tq_rows_cases(bench):
 
 
 def acq_rows_cases(bench):
-    """HIRES / LOWPASS: a clock-by-clock front end (docs/32-frontend.md, "Inside" written as a
+    """HIRES / LOWPASS: a clock-by-clock front end (docs/developer/32-frontend.md, "Inside" written as a
     stream, not acq_model): pad code = clock mod 256 - 128 through fe_code, two running boxcars, the
     mean of the last 2^k clocks at each element end; the trigger = the first clock after `warm` at
     which the raw stream crosses the level in the slope direction; the record is cut around that

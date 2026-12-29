@@ -47,7 +47,7 @@ BOARD_PINS = {
 # EXMC strobe-path rows (regmap_v3.STROBE_PATH, answered here, not by the facade): 0xBE image ID
 # read + multiboot write (docs/18), 0x49 fpga_ready, 0x4A pll_lock_lost; values in MCU bit order
 _STROBE = {name: (a, value, key) for a, (name, value, key) in regmap_v3.STROBE_PATH.items()}
-# interface v3 (docs/46-register-map.md, "Base ABI"): bits 13 and 14 of the image ID differ, so a
+# interface v3 (docs/developer/46-register-map.md, "Base ABI"): bits 13 and 14 of the image ID differ, so a
 # missing pad swap shows in the read; the multiboot key (0xB007 at the pads) goes through the same
 # bit 13/14 swap
 REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]

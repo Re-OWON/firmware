@@ -1,4 +1,4 @@
-# docs/46-register-map.md tables (Base ABI, Windows, image_kind, Block windows) rendered from
+# docs/developer/46-register-map.md tables (Base ABI, Windows, image_kind, Block windows) rendered from
 # regmap_v3 (the Row doc column + WINDOWS + IMAGE_KINDS): `python3 -I fpga/hds307s/regmap_v3.py
 # --write-docs` rewrites them, the plain run (and the code gate, check `regdoc`) fails when
 # docs/46 is stale. The prose around the tables is hand-written. Row.doc: a note = one table row
@@ -31,7 +31,7 @@ DOC_IMAGES = [
     ("debug", "`HDS_IMAGE=debug`", "unit test page 1 0x91-0x9F"),
     ("unit", "`HDS_IMAGE=unit`", "unit test rows 0x90-0x9F, TDC (docs/44)"),
 ]
-DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "46-register-map.md")
+DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "developer", "46-register-map.md")
 
 
 def _table_rows(rm, base):

@@ -1,7 +1,7 @@
 # readout/ - bench of the host read-out
 
 `tb_readout.v` runs the read-out block (take port, window placement, `ready`, FIFO words) with the real store and compares it
-with the host reader of the record model (`docs/47-record-contract.md`, host read-out). `../model/readers.py` writes the steps
+with the host reader of the record model (`docs/developer/47-record-contract.md`, host read-out). `../model/readers.py` writes the steps
 (`bench.txt`); numbers are hexadecimal:
 
     clock CMD SETTINGS DONE RECORD WANT KIND EMPTY HELD

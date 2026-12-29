@@ -1,4 +1,4 @@
-// stats tb (docs/37-stats.md): the emitted `stats` on raw streams of squares and sines with known
+// stats tb (docs/developer/37-stats.md): the emitted `stats` on raw streams of squares and sines with known
 // periods; after every cmd_stats_snap it reads the 10 status words (events, ticks and extremes
 // of both channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
 // or one less). The extremes are compared with the levels of the driven signal. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.

@@ -17,7 +17,7 @@ pub const LATENCY: u32 = 6;
 /// start no time.
 pub const SETTLE: u32 = 2;
 
-/// What the two samples of a beat are (docs/32-frontend.md, Contract).
+/// What the two samples of a beat are (docs/developer/32-frontend.md, Contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BeatFormat {
     /// Both slots = the source lane.

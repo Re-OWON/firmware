@@ -1,4 +1,4 @@
-# Trigger reference model (docs/33-trigger.md): a sample-level model of the trigger types 0-6, the
+# Trigger reference model (docs/developer/33-trigger.md): a sample-level model of the trigger types 0-6, the
 # holdoff and the rule of one event per arm, and the vectors for it. How it works and what a match
 # with the design shows: fpga/verify/trigger/README.md.
 #   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]   (cwd = the tree root)
@@ -258,7 +258,7 @@ class Model:
 
 
 class SerModel:
-    """the type 6 engine (fpga/hds307s/trigser.py, docs/33-trigger.md §2.2) at counter level: per
+    """the type 6 engine (fpga/hds307s/trigser.py, docs/developer/33-trigger.md §2.2) at counter level: per
     beat b it takes that beat's inputs and the rows of clock entry b + SER_LAG; chg = a write stops
     the engine: no frame, no hit. step() returns the hit of beat b."""
 
@@ -714,7 +714,7 @@ def gen_vectors(plan, rnd):
 # 14-clock idle lead; hi 20 / lo -20, idle -+60, mid 0, active +-60 (falling slope: mirrored). arm
 # is high from 4 clocks before the scenario's first sample change to 1 clock after the nominal event
 # clock (beat + EV), low in between (re-arm >= 5 clocks). The expected beats are hand-derived from
-# docs/33-trigger.md §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
+# docs/developer/33-trigger.md §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
 # ending and the starting sample, both slots of a clock count as that clock) and listed in
 # BOUND_EXPECT.
 BOUND_LEAD = 14
@@ -822,7 +822,7 @@ def bound_long(plan):
     bound_vec(plan, label, 1, 0, 131073, 0, 0, [(e, 0, 0) for e in (131073, 131074)])
 
 
-# label -> beats of the real events (vector-relative), derived by hand from docs/33-trigger.md §2.1,
+# label -> beats of the real events (vector-relative), derived by hand from docs/developer/33-trigger.md §2.1,
 # see above
 BOUND_EXPECT = {
     'bnd_long_pulse_gt_T131073': [262188],
@@ -1368,7 +1368,7 @@ def ser_rows():
 
 
 def ser_scan(s, clocks):
-    """the frames of a serial row, read off the line by docs/33-trigger.md section 2.2 in beat
+    """the frames of a serial row, read off the line by docs/developer/33-trigger.md section 2.2 in beat
     numbers: [(beat of the last sample, match)] of every frame that gets all its samples inside the
     row. It shares only the SPI pause rule (SpiPause) with SerModel, so a wrong pause rule does not
     show in the comparison of the two"""

@@ -21,10 +21,10 @@ from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, H
                           Store, XyReader, capacity, full_single_window, ring_samples, window_words)
 
 FMT = {DUAL: FMT_DUAL, SINGLE: FMT_SINGLE, PEAK: FMT_PEAK}      # record model -> design
-# docs/47-record-contract.md, "Values that the implementation may choose": at least one store word
+# docs/developer/47-record-contract.md, "Values that the implementation may choose": at least one store word
 # per 8 clocks
 WORD_CLOCKS = 8
-# docs/47-record-contract.md, "XY reader": about 5 clocks per element, 2 elements per word
+# docs/developer/47-record-contract.md, "XY reader": about 5 clocks per element, 2 elements per word
 XY_WORD_CLOCKS = 16
 # `words`: pop is 1 in every clock, also while there is no word
 GREEDY = 0xFFFF

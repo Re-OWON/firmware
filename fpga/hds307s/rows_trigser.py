@@ -8,7 +8,7 @@ ROWS = [
         sinks=(setting("trigger", "ser_pattern"),),
         doc=("serial trigger (type 6) pattern, 64 bits, low word first: sample i of a frame of N "
              "lands at bit N - 1 - i "
-             "(docs/33-trigger.md, section Serial pattern trigger). Live, not staged: each word "
+             "(docs/developer/33-trigger.md, section Serial pattern trigger). Live, not staged: each word "
              "reaches the trigger with its own write, "
              "so a frame that ends between two "
              "words compares with a mix; write all four words before trig_type selects type 6")),
@@ -50,6 +50,6 @@ ROWS = [
              "byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the "
              "latest two bytes at each byte "
              "end); trig_time >= 16 for every async frame (plain, CAN, UART pair), not used by I2C "
-             "and SPI; a write drops a running frame (docs/33-trigger.md, section Serial pattern "
+             "and SPI; a write drops a running frame (docs/developer/33-trigger.md, section Serial pattern "
              "trigger)")),
 ]

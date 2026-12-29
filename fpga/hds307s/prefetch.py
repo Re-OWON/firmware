@@ -1,5 +1,5 @@
 # Prefetch of the host read-out: from a window position in a taken record to a FIFO of 1024 words
-# of 16 bits (docs/47-record-contract.md, prefetch). Every store word is fetched once: both
+# of 16 bits (docs/developer/47-record-contract.md, prefetch). Every store word is fetched once: both
 # channels of an element travel together through the zip stage into the same FIFO word. WordFetch
 # (reader.py) -> WindowSamples -> HeadFifo. `run` = 0 empties everything and stands at `first`;
 # nothing asked for before that gets into the FIFO after it. There is no hold line between the

@@ -1,5 +1,5 @@
 # Memory mapping probes: do the RAM shapes of the design map onto EG4 block RAMs without extra
-# logic (docs/31-interfaces.md)? Usage (cwd = fpga/): python -m verify.probes.mem_probes OUTDIR
+# logic (docs/developer/31-interfaces.md)? Usage (cwd = fpga/): python -m verify.probes.mem_probes OUTDIR
 # (Python with Amaranth). Writes one Verilog file per probe into OUTDIR; the run script of this
 # folder synthesizes them and compares the block RAM cells with expect.tsv.
 #   p_span:    1024 x 16, write core / read lcd (span RAM)
@@ -26,7 +26,7 @@ class DualClockRam(Elaboratable):
         rd = ram.read_port(domain=self.rd_domain, transparent_for=())
         m.d.comb += [wr.en.eq(self.wr_en), wr.addr.eq(self.wr_addr), wr.data.eq(self.wr_data),
                      rd.addr.eq(self.rd_addr)]
-        # registered output (docs/31-interfaces.md: a RAM output feeds a register)
+        # registered output (docs/developer/31-interfaces.md: a RAM output feeds a register)
         m.d[self.rd_domain] += self.rd_data.eq(rd.data)
         return m
 

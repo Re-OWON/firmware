@@ -1,6 +1,6 @@
 //! The run of the AUTO key: it applies the Setups of `scope_core::autoset`, waits until the FPGA
-//! stats block (docs/37-stats.md) shows the signal at the new front end, and leaves the last Setup
-//! as the user's. Records are not read, so any trigger and timebase of the user will do.
+//! stats block (docs/developer/37-stats.md) shows the signal at the new front end, and leaves the
+//! last Setup as the user's. Records are not read, so any trigger and timebase of the user will do.
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
 use scope_core::autoset::{Autoset, DEADLINE_MS, Found, Seen, Step};

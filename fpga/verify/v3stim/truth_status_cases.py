@@ -39,7 +39,7 @@ def none_rows_cases(bench):
     out.append(bench.damaged("TRIGMEAN", "clean ramp, front end ignored", case("row_trig_mean", [0xFF80, 0xFF80, 0x04])))
     out.append(bench.damaged("TRIGMEAN", "ch1 / ch2 swapped", case("row_trig_mean", [0xFF8A, 0xFF89, 0x04])))
     # STATUS before / after the force: 0x04 = trig_wait inside the power-up timeout, 0x06 = +
-    # done_any (docs/46-register-map.md, "status (0x0E), events (0x0F)")
+    # done_any (docs/developer/46-register-map.md, "status (0x0E), events (0x0F)")
     out.append(bench.good("CMDFORCE", "0x04 -> 0x06, one take", case("row_cmd_force", [0x04, 0x06])))
     out.append(bench.damaged("CMDFORCE", "force without effect", case("row_cmd_force", [0x04, 0x04])))
     out.append(bench.damaged("CMDFORCE", "trig_wait 0 at power-up", case("row_cmd_force", [0x00, 0x02])))
@@ -47,7 +47,7 @@ def none_rows_cases(bench):
     out.append(bench.good("REFPTR", "overrun after span_ptr lane 6 column 300", case("row_ref_ptr", [0x00, 0x10])))
     out.append(bench.damaged("REFPTR", "overrun of a REF lane not wired", case("row_ref_ptr", [0x00, 0x00])))
     # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3 (low word first,
-    # docs/46-register-map.md rows 0xF2..0xF9)
+    # docs/developer/46-register-map.md rows 0xF2..0xF9)
     stv = [16, 0, 0, 0x80, 15, 0, 3, 0x78]
     out.append(bench.good("STATS", "events 16 / 15, ticks x period + 3", case("row_stats", stv)))
     out.append(bench.damaged("STATS", "high word first", case("row_stats", [0, 16, 0x80, 0, 0, 15, 0x78, 3])))

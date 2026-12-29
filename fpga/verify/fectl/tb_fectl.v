@@ -1,4 +1,4 @@
-// fectl (front-end control + board outputs) bench (docs/40-fectl.md): the emitted `fectl`; static
+// fectl (front-end control + board outputs) bench (docs/developer/40-fectl.md): the emitted `fectl`; static
 // relay/gain pins, offset-DAC PWM duty over one period, backlight PWM duty (0 / 300 / >= 1000),
 // buzzer tone, out18 aux gate (1204 of 2315 core clocks), out35 toggle period (5208 ticks), ADC
 // input switch. The tb drives the block's settings record; field offsets from fields.vh

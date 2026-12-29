@@ -1,7 +1,7 @@
 //! AUTO on the signals it promises (`TABLE`), each from 10 mV/div, 1 V/div and 10 V/div: what the
-//! stats block shows of a signal (docs/37-stats.md) drives `Autoset` to its end, with the wait of a
-//! pass that the app takes (`counter_wait_ms`, `Autoset::envelope_ms`). Volts are those at the BNC:
-//! a tenth of the ones at the tip of a 10X probe.
+//! stats block shows of a signal (docs/developer/37-stats.md) drives `Autoset` to its end, with the
+//! wait of a pass that the app takes (`counter_wait_ms`, `Autoset::envelope_ms`). Volts are those
+//! at the BNC: a tenth of the ones at the tip of a 10X probe.
 extern crate std;
 use super::*;
 use crate::measure::{COUNTER_HOLD_MS, RUN_MEAN_PS};

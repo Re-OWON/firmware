@@ -4,7 +4,7 @@ The application firmware of the HDS307S's GigaDevice GD32F303 (Cortex-M4F, 512 K
 scratch in Rust (`no_std`). It runs as the app behind our own bootloader (`mcu/boot`) and drives the FPGA of `fpga/`
 over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
 USBTMC and a CDC console, mass storage), saved settings. Which board facts and formats come from studying the original
-device: [docs/PROVENANCE.md](../docs/PROVENANCE.md).
+device: [docs/reverse-engineering/PROVENANCE.md](../docs/reverse-engineering/PROVENANCE.md).
 
 All paths below are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); commands run from there unless they say `cd mcu`.
 
@@ -63,7 +63,7 @@ Directories that are no members of this workspace:
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
--> `ui` overlay -> FPGA compositor -> LCD (docs/34-take-plan).
+-> `ui` overlay -> FPGA compositor -> LCD (docs/developer/34-take-plan).
 
 Console word `SHADOW` = a take run (historic word, stays on the wire).
 

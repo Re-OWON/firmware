@@ -34,7 +34,7 @@ class Facade(wiring.Component):
     def __init__(self, kind="product", build=0, block_order=()):
         """the host register map (interface v3, docs/46, rows of regmap_v3): one register per W row
         that feeds a settings field, and the settings views over them; kind / build = the image kind
-        (docs/46-register-map.md, "image_kind (0x05)", read at 0x05) and commit word (0x06);
+        (docs/developer/46-register-map.md, "image_kind (0x05)", read at 0x05) and commit word (0x06);
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of
         the per-block ports (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
@@ -93,7 +93,7 @@ class Facade(wiring.Component):
         rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)
 
         # ---- write capture: address and data are taken in the clock after the filtered start of
-        # NWE, 32-40 ns after NWE low (docs/41-facade.md, "Bus timing"), on the edge that raises
+        # NWE, 32-40 ns after NWE low (docs/developer/41-facade.md, "Bus timing"), on the edge that raises
         # `wr`. There is no strobe-end event, so a write does not depend on the NWE width. waddr /
         # wdata stay until the next write's sample, >= WRITE_GAP_MIN clocks later
         sample_at = Signal()
@@ -169,7 +169,7 @@ class Facade(wiring.Component):
                 m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a in rows)))
 
         # a write to any settings row of the trigger window restarts the trigger's qualifier
-        # (docs/33-trigger.md, "New inside")
+        # (docs/developer/33-trigger.md, "New inside")
         restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")
         m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())
 

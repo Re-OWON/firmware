@@ -70,7 +70,7 @@ def ser_rows_cases(bench):
 
 
 def bus_rows_cases(bench):
-    """SERBUS: the lanes = the list's own generator table (gen_list) through the docs/42-gen.md
+    """SERBUS: the lanes = the list's own generator table (gen_list) through the docs/developer/42-gen.md
     output stage, the loop back (code >> 6) - 128 (replay.py 'A loop') and fe_code, one sample per
     interval; the trigger instant is placed by hand from the cell numbers of the table (tests.rs
     table(): the cell of the last sample of a message)"""

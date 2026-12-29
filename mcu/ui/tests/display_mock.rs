@@ -1,9 +1,9 @@
 //! Host tests of the screen upload and the screen read-back (`fpgamap::glass`) on a mock of the
-//! FPGA registers (docs/46-register-map.md): 0x03 = address of the next overlay word, 0x01 = that
-//! word, then address + 1 (19199 -> 0); 0x60 = 1 captures 1,920 shown pixels from the pixel address
-//! in 0x61 / 0x62 into the FIFO 0x63, `fill_us` later. 0x64 (ready) reads 1 before the first
-//! strobe, 0 from a strobe until the FIFO is full, then 1. A strobe before that is ignored, the
-//! empty FIFO reads 0x0000. Time advances only through `MockTime`.
+//! FPGA registers (docs/developer/46-register-map.md): 0x03 = address of the next overlay word,
+//! 0x01 = that word, then address + 1 (19199 -> 0); 0x60 = 1 captures 1,920 shown pixels from the
+//! pixel address in 0x61 / 0x62 into the FIFO 0x63, `fill_us` later. 0x64 (ready) reads 1 before
+//! the first strobe, 0 from a strobe until the FIFO is full, then 1. A strobe before that is
+//! ignored, the empty FIFO reads 0x0000. Time advances only through `MockTime`.
 extern crate std;
 mod display_mock_support;
 #[expect(dead_code, reason = "this test needs the made-up record, not the instrument's")]

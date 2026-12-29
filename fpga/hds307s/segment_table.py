@@ -1,5 +1,5 @@
 # Segment table: what is known about each finished ring of the sample store, one entry per ring
-# (contract: docs/47-record-contract.md). Clock domain: core. Two LUT RAMs of 16 entries, because
+# (contract: docs/developer/47-record-contract.md). Clock domain: core. Two LUT RAMs of 16 entries, because
 # their reads must not take a clock (rd_extent) or feed a register directly (seg_time). There is no
 # valid bit here: the slot manager reads only finished rings, and seg_time is 0 for a ring that
 # seg_count does not include. Verification: fpga/verify/slot_manager/.

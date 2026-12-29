@@ -1,4 +1,4 @@
-// Testbench of the restore chip on its pins (docs/43-top.md, "Restore image"), with the models of
+// Testbench of the restore chip on its pins (docs/developer/43-top.md, "Restore image"), with the models of
 // the hard blocks in toolchain/sim. Board side: a 10 MHz oscillator and the MCU bus; the board
 // swaps data bits 13 and 14 on the way to the pads. restore.vh: names and numbers from the sources
 // (mk_restore_vh.py). +frame=FILE writes one frame of the LCD pins (README.md).
@@ -74,7 +74,7 @@ module tb;
 
   // ---- LCD pins, sampled at the falling edge of the pixel clock. `at` = the position that the pins
   // show, in pixel clocks from the start of the frame; known from the first rise of vsync on, which
-  // comes one clock before hsync. The pad order is that of docs/43-top.md, "Pin table"
+  // comes one clock before hsync. The pad order is that of docs/developer/43-top.md, "Pin table"
   localparam integer FRAME = `H_TOTAL * `V_TOTAL, V_RISE = `V_SYNC_FIRST * `H_TOTAL + `H_SYNC_FIRST - 1;
   localparam integer V_FALL = (`V_SYNC_LAST + 1) * `H_TOTAL + `H_SYNC_FIRST - 1;
   wire [15:0] rgb = {lcd[9], lcd[5], lcd[10], lcd[6], lcd[1], lcd[2], lcd[19], lcd[0],

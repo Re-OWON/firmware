@@ -3,7 +3,7 @@
 // fpga/verify/cosim/build.sh. Its ports are the ones that the C harness of the model (cosim_c.cpp,
 // one of the build tools, not in this tree) drives: MCU bus, ADC stimulus, LCD pins. The bus bits
 // are the MCU's data bits: the swap of the data bits 13 and 14 sits in the chip wrapper
-// (docs/43-top.md), which is not part of the model. ADC source, clocks and the switches
+// (docs/developer/43-top.md), which is not part of the model. ADC source, clocks and the switches
 // CS_EXTCLK / CS_ONEEVAL: fpga/verify/cosim/README.md.
 module cosim_top (
 `ifdef CS_EXTCLK
@@ -63,7 +63,7 @@ module cosim_top (
     $display("WR %0t %h %h %0d", $time, d.store_wr__addr, d.store_wr__data, d.store_wr__wide); wrlog_n = wrlog_n + 1;
   end
 `endif
-// Diagnosis of the host read-out (docs/47-record-contract.md), the first RDLOG accepted store
+// Diagnosis of the host read-out (docs/developer/47-record-contract.md), the first RDLOG accepted store
 // requests
 `ifdef RDLOG
   // RA = accepted request (byte address), RD = its data (lanes 3..0), PU = word into the FIFO, PO =

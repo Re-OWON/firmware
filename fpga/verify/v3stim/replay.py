@@ -16,15 +16,15 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cosim"))
 import cosim_new  # noqa: E402
 
-# take path: ready = (register, mask) = STATUS 0x0E bit take_ready 0x10 (docs/46-register-map.md)
+# take path: ready = (register, mask) = STATUS 0x0E bit take_ready 0x10 (docs/developer/46-register-map.md)
 ADDR = dict(take=0x58, release=0x59, ready=(0x0E, 0x10), fifo=0x5E, take_len=0x5A, take_start=0x5C, take_ref=0x5D,
             zip_m1=0x51, events=0x0F)
-# events 0x0F bit 3: a FIFO read that got no valid word; write 1 clears it (docs/46-register-map.md,
+# events 0x0F bit 3: a FIFO read that got no valid word; write 1 clears it (docs/developer/46-register-map.md,
 # "status (0x0E), events (0x0F)")
 EV_UNDERRUN = 0x08
 
 
-# interleave, peak: a write waits for the next record start (docs/46-register-map.md, "Bus and write
+# interleave, peak: a write waits for the next record start (docs/developer/46-register-map.md, "Bus and write
 # rules", APPLY rows)
 APPLY_ROWS = (0x22, 0x23)
 
@@ -53,7 +53,7 @@ class Format:
 
 
 def split_words(words, fmt):
-    """FIFO words -> signed sample codes per channel, oldest first (docs/47-record-contract.md,
+    """FIFO words -> signed sample codes per channel, oldest first (docs/developer/47-record-contract.md,
     "Window and FIFO": low byte = first item). DUAL, PEAK: [CH1, CH2], one sample of each per word;
     SINGLE: [CH1], two samples per word. With zip on the samples of a channel are maximum, minimum,
     maximum, .. in every format"""

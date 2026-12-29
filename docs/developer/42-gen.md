@@ -1,6 +1,6 @@
 # 42 - Generator outer contract
 
-Specifies the generator block around the core of docs/29-generator-design: settings and their apply command,
+Specifies the generator block around the core of docs/developer/29-generator-design: settings and their apply command,
 table upload events, phase restart, the burst gate, output stage (gain, offset, on /
 mid code), band PWMs and the output relay pin. Sweep, AM and FM are a slope table that the MCU
 writes and the generator plays (Ramp, §5).
@@ -21,7 +21,7 @@ writes and the generator plays (Ramp, §5).
 ## 1. Contract
 | Item | Behaviour | Rows |
 |---|---|---|
-| waveform | the core of docs/29-generator-design: 40-bit phase step, table of 1024 points + jump info | `gen_phase_*`, `gen_data`, `gen_jump` |
+| waveform | the core of docs/developer/29-generator-design: 40-bit phase step, table of 1024 points + jump info | `gen_phase_*`, `gen_data`, `gen_jump` |
 | upload | `cmd_gen_restart` sets the point address to 0; each `gen_data` write stores the point (14 bit) with the pending `gen_jump` info at that address, then the address + 1; `gen_jump` applies to the next `gen_data` write only | `cmd_gen_restart`, `gen_data`, `gen_jump` |
 | output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset + noise, 0..16383): gain 16 bit unsigned, 65536 = 1.0 (largest row value 65535 = 0.99998), offset in signed DAC codes, saturating; `gen_on` 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit, no MCU reader) | `gen_on`, `gen_gain`, `gen_offset` |
 | apply | `cmd_gen_apply`: every row of the waveform (`gen_on`, phase step, `gen_mode`, `gen_gain`, `gen_offset`, burst count and period) is loaded in one clock; without the command a written row has no effect, §2. Gain and offset (with the noise) reach the code in the same clock, 3 register stages after the loaded registers (no code with the one new and the other old). The wave reaches the DAC register `GEN_ON_DELAY` = 12 clocks after the load (1 clock to the first table address, 8 through the table pipeline, 3 for the gain multiplier and its result register). `gen_on` 0 gives the mid code at once; `gen_on` 1 gives the mid code until `GEN_ON_DELAY` clocks after the load, so the first code of the wave already has every setting of the same apply | `cmd_gen_apply` |
@@ -74,12 +74,12 @@ writes and the generator plays (Ramp, §5).
 - **An apply returns the gate to idle** (stop): a new frequency or amplitude in Burst mode interrupts a running burst and
   the period counter restarts; a new offset does not (no apply, §2).
 - No external trigger (no pin), no gated mode.
-- Timing (docs/29-generator-design.md, section Burst gate and phase step): the carry-out feeds one LUT level into the `zero` register and the burst counter's clock enable;
+- Timing (docs/developer/29-generator-design.md, section Burst gate and phase step): the carry-out feeds one LUT level into the `zero` register and the burst counter's clock enable;
   there is no reset mux behind the adder.
 
 ## Ramp (gen_mode bit 5)
 
-`Ramp` in `fpga/hds307s/gen_core.py` moves the phase step and the gain by a slope table, without the MCU. Rows: `docs/46-register-map.md`,
+`Ramp` in `fpga/hds307s/gen_core.py` moves the phase step and the gain by a slope table, without the MCU. Rows: `docs/developer/46-register-map.md`,
 0x87 bit 5, 0xAA to 0xAC, 0xAE.
 
 - Table: up to 128 segments of 4 words (`gen_slope`), address 0 after `cmd_gen_restart`. The words are step slope [15:0], [31:16],
@@ -156,6 +156,6 @@ like all generator settings, not part of the saved record).
   itself is expected to be at most one carrier sample step (not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
   over the record.
-- **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/29-generator-design.md, section Burst gate and phase step);
+- **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/developer/29-generator-design.md, section Burst gate and phase step);
   the seed / slack result is main's chip run, not recorded here. If it ever misses, the fallback is clearing one clock
   late (one extra sample at the burst end), documented then.

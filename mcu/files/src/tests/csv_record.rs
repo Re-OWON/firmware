@@ -208,9 +208,9 @@ enum Trigger {
 
 /// A 64K one-channel record that a stop cut, saved from an even or an odd sample of its ring. The
 /// FIFO pairs the samples from the first one of the window on, not by element
-/// (`docs/47-record-contract.md`, Window and FIFO), so row k is the k-th sample of the written
-/// part. A trigger may be either sample of its element, so one end sample is left out: the last for
-/// the first sample, the first for the second one.
+/// (`docs/developer/47-record-contract.md`, Window and FIFO), so row k is the k-th sample of the
+/// written part. A trigger may be either sample of its element, so one end sample is left out: the
+/// last for the first sample, the first for the second one.
 #[test]
 fn a_cut_one_channel_record_save_holds_its_samples_from_an_even_or_an_odd_start() {
     const N: usize = 65_536;

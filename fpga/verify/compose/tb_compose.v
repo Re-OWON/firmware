@@ -1,4 +1,4 @@
-// Testbench of the block compose (docs/39-compose.md), the compositor: it uploads palette, overlay,
+// Testbench of the block compose (docs/developer/39-compose.md), the compositor: it uploads palette, overlay,
 // reference traces, progress bar and the live spans over the write stream as the MCU does, then
 // compares every visible pixel of whole LCD frames and the 1920 words of a screenshot with the
 // picture model below. Each failed check prints a line `BAD ...`; the last line is `RESULT ok=<n>
@@ -30,7 +30,7 @@ module tb_compose;
   // row 111 col 100: crosses the progress bar rows (not in the shot)
   localparam SHOT_START = 35620;
 
-  // ---- picture model (docs/39-compose.md) ----
+  // ---- picture model (docs/developer/39-compose.md) ----
   function [3:0] code_at(input integer c, input integer r);
     code_at = (((c / 40) + (r / 30)) % 3 == 0) ? (c + r) % 16 : 0;
   endfunction
@@ -98,7 +98,7 @@ module tb_compose;
               && w[7:0] <= refrow && refrow <= w[15:8]) model = 16'hB9F7;
         end
         if (model == 0) begin
-          // the graticule (docs/39-compose.md): frame at columns 10 / 311 and rows 19 / 220, ticks
+          // the graticule (docs/developer/39-compose.md): frame at columns 10 / 311 and rows 19 / 220, ticks
           // 2 pixels deep, axis ticks 3 pixels wide, dots on the division lines
           xt = c >= 15 && c <= 305 && (c - 10) % 5 == 0; yt = r >= 24 && r <= 214 && (r - 19) % 5 == 0;
           if (((c == 10 || c == 311) && r >= 19 && r <= 220) || ((r == 19 || r == 220) && c >= 10 && c <= 311)
@@ -269,7 +269,7 @@ module tb_compose;
     end
     hs_d = hs;
     if (vs && !vs_d) begin
-      // frame length: 264 lines of 375 clocks (docs/39-compose.md)
+      // frame length: 264 lines of 375 clocks (docs/developer/39-compose.md)
       if (vlast != 0) begin if (hcount - vlast == 375 * 264) ok = ok + 1;
         else begin bad = bad + 1; $display("BAD vsync period %0d", hcount - vlast); end end
       vlast = hcount;

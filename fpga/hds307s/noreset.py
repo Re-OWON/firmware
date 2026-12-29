@@ -1,4 +1,4 @@
-# Registers of the core blocks without a reset (rule: docs/43-top.md, "Which core registers have a
+# Registers of the core blocks without a reset (rule: docs/developer/43-top.md, "Which core registers have a
 # reset"): each reset_less register is named here in its class, next to its declaration. The marks
 # do not change the design. The chip testbench is built from them (verify/chip/mk_held_vh.py): a
 # register without a reset and without a mark stops that generator.

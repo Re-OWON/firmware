@@ -21,7 +21,7 @@ copy and reach the blocks only at a record-start bus write (arm, run 0 -> 1, sto
 **arm** - the record-start command (v3 0x10 cmd_arm); also the recorder -> trigger level that enables one trigger event
 (docs/31 §2, docs/47 section 4).
 
-**AWG** - arbitrary waveform generator: the scope's signal generator output (FPGA docs/42, docs/29-generator-design;
+**AWG** - arbitrary waveform generator: the scope's signal generator output (FPGA docs/42, docs/developer/29-generator-design;
 MCU `fpgamap/src/gen.rs`).
 
 **band renderer / dirty band** - the MCU draws the overlay in horizontal bands (16, later 8 rows) instead of a full
@@ -34,7 +34,7 @@ no watchdog while a debugger is attached. Its reset stub is reused by the own bo
 Its build tool is deleted (cfc700181b); dumps from before 12-23 hold it, and `boot_own_install.py --restore` takes them.
 
 **block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
-one verification directory `fpga/verify/<blk>/` (docs/30-amaranth-fpga §2).
+one verification directory `fpga/verify/<blk>/` (docs/developer/30-amaranth-fpga §2).
 
 **BRAM9K / MULT18** - EG4 primitives: a 9 Kbit block RAM and an 18 x 18 multiplier; with the FIFOs the block RAMs
 fill the 64 EMB (embedded memory block) sites.
@@ -161,7 +161,7 @@ docs/43).
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, the block's `<Block>Settings` struct; docs/31 §6).
 
 **OPEN-1** - this chip reads an unconnected primitive input as 1, so every used input is driven explicitly
-(headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/30-amaranth-fpga §4).
+(headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/developer/30-amaranth-fpga §4).
 
 **overlay** - the MCU-drawn 320 x 240 x 4 bit picture (text, menus, grid, traces computed by the MCU) uploaded to the FPGA
 and shown through the palette (docs/39, `mcu/ui`).
@@ -224,7 +224,7 @@ top, built by `fpga/verify/cosim/build.sh` from the emitted chip top.
 of one A/B arm.
 
 **shadow** - MCU code that computes what an FPGA block computes, compared result by result before the block is removed
-(docs/34-take-plan).
+(docs/developer/34-take-plan).
 
 **simplify items** - the interface simplifications of the architecture review, tagged K/A/D/G/X (e.g. K8, A5) in
 `fpga/hds307s/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).
@@ -250,7 +250,7 @@ the layout of the original firmware. The own bootloader's app
 record is not here but in the last 16 B of the app region (docs/17).
 
 **stock** - the original OWON firmware and its FPGA bitstream, which are not part of this tree. The facts taken from them
-are listed in [PROVENANCE.md](PROVENANCE.md).
+are listed in [PROVENANCE.md](reverse-engineering/PROVENANCE.md).
 
 **stock simulation** - black-box simulation of the decoded stock bitstream, used as evidence of stock behaviour (Src
 column of the block docs).

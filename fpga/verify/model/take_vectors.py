@@ -1,6 +1,6 @@
 """Vectors of the host's take port for the firmware's host tests: record_model.py run through bus
 writes. mcu/fpga-model/src/take.rs replays the file, so one executable form of
-docs/47-record-contract.md judges the design and the register model that the firmware is tested on.
+docs/developer/47-record-contract.md judges the design and the register model that the firmware is tested on.
 The facade is added here: the APPLY rows wait for an apply event (regmap_v3). The line format is in
 the docstring of `main`. Exit code 2: wrong arguments. From the tree root:
 
@@ -355,7 +355,7 @@ def deep_stop(b):
 
 
 def deep_finished(b):
-    """docs/47-record-contract.md, "Record", record information: a deep record that finishes holds
+    """docs/developer/47-record-contract.md, "Record", record information: a deep record that finishes holds
     its trigger element"""
     b.start(ring_log2=0, pre=20, post=30)
     b.feed(70)
@@ -364,7 +364,7 @@ def deep_finished(b):
 
 
 def deep_cut_after_trigger(b):
-    """docs/47-record-contract.md, "Record", record information: stopped after the trigger element,
+    """docs/developer/47-record-contract.md, "Record", record information: stopped after the trigger element,
     before all post elements"""
     b.start(ring_log2=0, pre=20, post=200)
     b.feed(40)                                          # the trigger element and part of the post

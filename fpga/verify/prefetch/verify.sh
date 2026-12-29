@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prefetch of the host read-out (window position -> FIFO words) with the sample store: every FIFO
-# word against the host reader of the record model (docs/47-record-contract.md, "Window and FIFO";
+# word against the host reader of the record model (docs/developer/47-record-contract.md, "Window and FIFO";
 # bench data: ../model/readers.py). Damages, quick synthesis. Damages that must be caught:
 # damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT prefetch PASS ...` (format: fpga/verify/README.md). Run from

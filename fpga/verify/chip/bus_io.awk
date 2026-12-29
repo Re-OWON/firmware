@@ -1,5 +1,5 @@
 # Judges the MCU bus pad paths of a routed design: input = prjeagle.sta.analyze --io '^exmc_'
-# (flow_seed.sh), slowest path per pad in ns, clock arrival included. Budget: docs/41-facade.md,
+# (flow_seed.sh), slowest path per pad in ns, clock arrival included. Budget: docs/developer/41-facade.md,
 # Bus timing; the data sheet side of it: chip/README.md. Last line BUS_IO PASS|FAIL.
 #   address  pad -> register, path + setup: the address is stable 25 ns before NOE falls and is
 #            sampled 8 ns or more after it; 8 ns of the 33 ns stay for the skew between the MCU pins

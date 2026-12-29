@@ -1,7 +1,7 @@
 //! The AUTO key: range, position, trigger and timebase from looks at the block extremes and the
-//! frequency counter of the FPGA stats block (docs/37-stats.md); no record is judged. The app
-//! applies a Setup, waits for the counter and calls `Autoset::step` with what each channel that is
-//! on shows, until `Step::Done`. A look changes the channels only: range and position, and the
+//! frequency counter of the FPGA stats block (docs/developer/37-stats.md); no record is judged. The
+//! app applies a Setup, waits for the counter and calls `Autoset::step` with what each channel that
+//! is on shows, until `Step::Done`. A look changes the channels only: range and position, and the
 //! coupling of an AC channel that shows nothing (one look with DC; it stays DC with a find).
 //! The second press (`long`) is the same with looks over `ENVELOPE_MS`, for signals too slow
 //! for one level block; it has the time of two looks, so a look that shows nothing goes to the

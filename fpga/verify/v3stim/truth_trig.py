@@ -6,14 +6,14 @@ from truth_text import list_regs, span
 
 
 def tq_window(w, sh, binv):
-    """docs/33-trigger.md, "Types and holdoff" (types, zones, thresholds): (first, last) clock after
+    """docs/developer/33-trigger.md, "Types and holdoff" (types, zones, thresholds): (first, last) clock after
     the ramp wrap (ADC code -128) where the type's event lies on a rising sawtooth of 2^sh clocks
     per ADC code (first clock at code x = (x + 128) << sh), or a reason string when the rows do not
     fire on this stimulus. The zones compare the `raw` stream = the front-end output code (fe_code:
-    offset + clamp + gain, docs/32-frontend.md, "Inside"), not the ADC code: a gain < 1 (cosim lists
+    offset + clamp + gain, docs/developer/32-frontend.md, "Inside"), not the ADC code: a gain < 1 (cosim lists
     0x2C 0x3C3 = 0.94) moves a threshold crossing to a later ADC code (hi 12 -> ADC code 13:
     round(13 x 963 / 1024) = 12, round(12 x 963 / 1024) = 11). Rows (fpgamap acq.rs TrigRegs write,
-    docs/46-register-map.md window 0x30-0x3F): CH1 hi 0x35, lo 0x36, slope 0x32 (1 = falling), time
+    docs/developer/46-register-map.md window 0x30-0x3F): CH1 hi 0x35, lo 0x36, slope 0x32 (1 = falling), time
     0x39/0x3A, type word 0x3F ([2:0] type, [3] shorter). binv: SINGLE stream (a, b) of pad codes (x,
     -1 - x) (cosim ADC b = ~ramp). The ramp codes of tests.rs v3stim_scenarios tq_window are ADC
     codes at gain 1 (cross-checked there against fpga_model::trigger, no front end); this rule adds
@@ -77,9 +77,9 @@ def tq_window(w, sh, binv):
 def tq_rows(report, name, d):
     """trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp
     sh N', trig_runt SINGLE '# ramp binv 1'; take 0 = run take, takes 1.. = hold takes of segments 3
-    0 1 2, each a PASS window over the whole record). TQPOS (docs/33-trigger.md, "Types and
+    0 1 2, each a PASS window over the whole record). TQPOS (docs/developer/33-trigger.md, "Types and
     holdoff"): in every take the trigger sample (window sample -win_offset,
-    docs/47-record-contract.md, "Window and FIFO") lies tq_window clocks after the last ramp wrap
+    docs/developer/47-record-contract.md, "Window and FIFO") lies tq_window clocks after the last ramp wrap
     before it (wrap = drop > half the span; lane 0 in DUAL; in SINGLE at reload 0 the samples of
     group a, every second one: the window may start on either sample of an element, so group a = the
     half that rises, b = ~ramp falls), in samples (samples_per_clock), within 3 samples (sampling
@@ -87,7 +87,7 @@ def tq_rows(report, name, d):
     exact (timeout_pos_ok): every hold take (segments 3 0 1 2) lies T + 1 clocks after the wrap (T =
     time row 0x39/0x3A), or, when its SEG_TIME minus the previous segment's is exactly H + 2, at the
     previous take's position + H + 2 clocks modulo the ramp period and no later than the idle stay's
-    end; the run take lies at the position of one hold take. TQHOLD (docs/33-trigger.md, "Contract",
+    end; the run take lies at the position of one hold take. TQHOLD (docs/developer/33-trigger.md, "Contract",
     holdoff row, and "Types and holdoff"): SEG_COUNT = 4; SEG_TIME (0x54/0x55/0x56[7:0], segment 0 =
     0) of consecutive segments k-1, k differ by at least H + 2 (the holdoff H = 0x3B/0x3C; a real
     event fires H + 2 clocks after the last one or later; no tolerance below) and at most H + one
@@ -149,7 +149,7 @@ def tq_rows(report, name, d):
 def timeout_pos_ok(offs, ts, sels, at_t, stay_end, held, period):
     """TQPOS of the timeout list: offs = trigger samples after the wrap of the run take, then the
     hold takes of segments `sels`; ts = their SEG_TIME clocks; at_t = T + 1, stay_end = the idle
-    stay's last sample, held = H + 2, period = the ramp period, all in samples (docs/33-trigger.md,
+    stay's last sample, held = H + 2, period = the ramp period, all in samples (docs/developer/33-trigger.md,
     "Types and holdoff")."""
     if len(offs) != len(sels) + 1 or None in offs:
         return False
@@ -173,7 +173,7 @@ def boxcar(f, length):
 def acq_model(w, g, k_hires, k_lp):
     """(plain, stored) of pad group g: the 256 values per ramp phase u (pad code u - 128 at that
     clock, sh 0) of the `raw` stream that the trigger sees and of the stored lane of an element
-    whose last beat is u. docs/32-frontend.md, "Inside": low-pass k != 0: L = 2^k, u = (4 S1 + 2 L)
+    whose last beat is u. docs/developer/32-frontend.md, "Inside": low-pass k != 0: L = 2^k, u = (4 S1 + 2 L)
     >> k with S1 = the sum of the last L samples, out = (the sum of the last L u) >> (k + 2); Hi-res
     k: (the sum of the last 2^k samples + 2^(k-1)) >> k"""
     raw = [fe_code(w, g, u - 128) for u in range(256)]
@@ -190,7 +190,7 @@ def acq_rows(report, name, d):
     at clock phi + i x I (I = reload + 1). In every take exactly one phase phi of 0..255 makes all
     samples of a lane equal acq_model, the same phi in both lanes. The trigger element (window
     sample -win_offset) is the one whose interval holds the trigger event of the source channel's
-    raw stream (docs/32-frontend.md, "Inside", raw idx = the element being formed): (its last beat -
+    raw stream (docs/developer/32-frontend.md, "Inside", raw idx = the element being formed): (its last beat -
     event) mod 256 < I."""
     tag = "HIRES" if name == "acq_hires" else "LOWPASS"
     text, tk = d["list"], d["takes"]

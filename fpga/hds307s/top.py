@@ -1,5 +1,5 @@
 # Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data
-# flow: docs/30-amaranth-fpga, Components). Clock domains core / lcd are inputs (clocks.py drives
+# flow: docs/developer/30-amaranth-fpga, Components). Clock domains core / lcd are inputs (clocks.py drives
 # them; DOMAINS in iface.py). The chip top with clocks, pads and the reload trigger is chip.py
 # (docs/43). Host registers: the facade over regmap_v3 (docs/46). Image variants: one ImageSpec
 # (kind, build) per image, built only by the CLI entry emit.py (environment HDS_IMAGE / HDS_BUILD)
@@ -128,7 +128,7 @@ class Top(wiring.Component):
         # Connections. Amaranth gives a block input that is left out here a constant 0 without a
         # message; emit.py finds it in the emitted text (port_check.py) and refuses to write the
         # file.
-        # Sample streams and record parts: docs/31-interfaces.md, mechanisms A and B.
+        # Sample streams and record parts: docs/developer/31-interfaces.md, mechanisms A and B.
         connect(m, wiring.flipped(self.adc), b.frontend.adc)
         connect(m, b.frontend.rec, b.recorder.rec)
         connect(m, b.frontend.raw, b.trigger.raw)

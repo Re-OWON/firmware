@@ -1,4 +1,4 @@
-# Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43-top.md,
+# Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/developer/43-top.md,
 # "Contract"). Names follow docs/09; the balls are only in docs/09 (the pin table of the chip build
 # is not published). Used by chip.py (one port per entry) and pads.py. (name, direction): 'i' input,
 # 'o' output, 'io' bidirectional (EXMC data bus). cfg_cclk, cfg_csi_b, cfg_cso_b and cfg_din are

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record writer: every output in every clock against the record model (docs/47-record-contract.md;
+# Record writer: every output in every clock against the record model (docs/developer/47-record-contract.md;
 # bench: ../model/replay.py, tb_replay.v), the port rules, damages, quick synthesis. Damages that
 # must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line
 # is `VERDICT record_writer PASS ...` (format: fpga/verify/README.md). Run from the

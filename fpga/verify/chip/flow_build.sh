@@ -73,7 +73,7 @@ fi
 # per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row
 # incl. SRMODE into pads.json for prjeagle.bitgen --pads
 python3 fpga/verify/chip/pins_elec.py $W/pins.txt $W/pads.json --from-csv toolchain/data/pins.csv || exit 1
-# unit-test images (docs/44-unittest.md) check the TDC cells before placement
+# unit-test images (docs/developer/44-unittest.md) check the TDC cells before placement
 [ "${HDS_IMAGE:-}" != unit ] || python3 fpga/verify/chip/tdc_cells.py $W/synth.json || exit 1
 # router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by
 # default; the fork (nextpnr router2.cc Router2Cfg) defaults to 0 = never. The flow keeps 300 for

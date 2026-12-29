@@ -2,7 +2,7 @@
 
 `fpga/verify/compose/verify.sh` runs the testbench `tb_compose.v` on the emitted block, then on
 one copy per row of `damages.tsv` (each must fail), then a quick synthesis. The block is described
-in `docs/39-compose.md`. The testbench holds its own model of the picture and compares each pixel
+in `docs/developer/39-compose.md`. The testbench holds its own model of the picture and compares each pixel
 of a frame with it, so a `BAD lcd` line means that the wrong layer, color or position was drawn.
 
 The rows of the span upload (`span_ptr` 0x68, `span_data` 0x69, `cmd_span_swap` 0x6A):

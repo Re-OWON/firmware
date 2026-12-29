@@ -1,4 +1,4 @@
-# Row type of the host register table (docs/46-register-map.md) and the constants of the image
+# Row type of the host register table (docs/developer/46-register-map.md) and the constants of the image
 # the row files need. The table itself is assembled by regmap_v3.py from one row file per owner
 # window (rows_<owner>.py); this leaf module imports nothing, so the row files and regmap_v3.py
 # can both import it. Standard library only: the MCU build reads the table. The columns of a Row
@@ -14,7 +14,7 @@ MAP_REV = 4 << 8 | 4
 # image ID with the reload keys, map_rev, build and fpga_ready; so no firmware takes it for its own
 RESTORE_MAP_REV = 0x0001
 # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
-# bit 13/14 swap; docs/18-fpga-multiboot.md); the MCU reads it as regs::RELOAD_KEY
+# bit 13/14 swap; docs/developer/18-fpga-multiboot.md); the MCU reads it as regs::RELOAD_KEY
 RELOAD_KEY = 0xD007
 # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads);
 # the MCU reads it as regs::RELOAD_KEY_B
@@ -76,7 +76,7 @@ class Follows(int):
 #           low words wait in the facade, the write of the highest word changes the whole value in
 #           one clock
 #           "row": the written value waits in the facade and reaches the block at the next record
-#           start, in the clock of cmd.record_start (APPLY row, docs/46-register-map.md, row 0x10);
+#           start, in the clock of cmd.record_start (APPLY row, docs/developer/46-register-map.md, row 0x10);
 #           "any" / "rise" / "fall": the write (any / its rising / falling edge) is a record-start
 #           event
 #   sinks = where the row goes, one constructor per role. `field` is a field of the block's struct
@@ -99,7 +99,7 @@ class Follows(int):
 #   doc = docs/46 table text: a note (a table row), Follows(addr) (a table row of the head row at
 #         addr) or See(where)
 #   packed = the struct (<Name>Row) that names the sub-fields of a packed W row, from bit 0 up
-#   base = answered by every image, never moved (docs/46-register-map.md, Base ABI)
+#   base = answered by every image, never moved (docs/developer/46-register-map.md, Base ABI)
 #   strobe = (read value, write key or None): the row is answered by the pad layer pads.py on the
 #            strobe path (no core clock, no facade term); its sink is own_read("pads")
 # Set by regmap_v3.py when the table is assembled, never in a row file:

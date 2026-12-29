@@ -1,4 +1,4 @@
-"""Markdown extension of the documentation pages (mkdocs.yml): lists and tables are read as GitHub reads them.
+"""Markdown extension of the documentation pages (docs/mkdocs.yml): lists and tables are read as GitHub reads them.
 
 GitHub lets a list or a table follow a line of text directly, a list also a table, and what belongs to a list item starts
 below the text of the item. Python-Markdown wants an empty line before them and steps of four columns, and otherwise joins or

@@ -1,7 +1,7 @@
 # Record writer: puts the elements of one record into one ring of the sample store and keeps the
 # account of what the ring holds. The slot manager starts, drops and finishes the records; the
 # writer alone finds the end of a record: the trigger event plus `post` elements, a stop, or a
-# change of the element format. Contract: docs/47-record-contract.md. Latency: one register.
+# change of the element format. Contract: docs/developer/47-record-contract.md. Latency: one register.
 # What the inputs say in one clock shows at all outputs in the next, all together. No delay line: an
 # element is written when it arrives, at position idx mod ring size. The event comes up to
 # TRIG_LATENCY elements late, so the trigger is armed only when the ring holds that many elements

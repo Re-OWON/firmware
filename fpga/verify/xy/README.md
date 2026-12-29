@@ -1,7 +1,7 @@
 # xy/ - bench of the XY plane writer
 
 `tb_xy.v` runs the xy block (take port, plane writes) with the real store and compares it with the XY reader of the record model
-and the dot formula of `docs/47-record-contract.md`. `../model/readers.py` writes the steps (`bench.txt`); numbers are
+and the dot formula of `docs/developer/47-record-contract.md`. `../model/readers.py` writes the steps (`bench.txt`); numbers are
 hexadecimal:
 
     clock TOGGLE SETTINGS DONE RECORD WANT KIND XY FRONT

@@ -1,4 +1,4 @@
-# Trigger (spec docs/33-trigger.md): finds the trigger event of the selected type in the raw
+# Trigger (spec docs/developer/33-trigger.md): finds the trigger event of the selected type in the raw
 # sample stream and reports it to the recorder, one event per rise of `arm`, with the element index
 # of the beat that holds it (docs/31 section 2). Also here: the running means, the auto trigger, the
 # holdoff. The stages and the settling of the settings: at the class Trigger. Clock domain: core.
@@ -93,7 +93,7 @@ class TrigTypeRow(data.Struct):
     qual_low: 1
 
 
-# level qualifier of the edge type (docs/33-trigger.md, "Level qualifier"): `on`, and `low` = the
+# level qualifier of the edge type (docs/developer/33-trigger.md, "Level qualifier"): `on`, and `low` = the
 # level the other channel must have (0 = high, 1 = low)
 class LevelQualifier(data.Struct):
     on: 1

@@ -1,10 +1,10 @@
-# Generator core (design docs/29-generator-design, block spec docs/42), used by gen.py (the bus
+# Generator core (design docs/developer/29-generator-design, block spec docs/42), used by gen.py (the bus
 # side). Points counts the uploaded table points (cmd_gen_restart, gen_data / gen_jump words); Ramp
 # makes the phase step and gain, fixed or by the slope table; Timebase is the one phase accumulator
 # that gives the table index, with the burst gate; Source reads the table (1024 points + jump info,
 # 2 BRAM9K) and interpolates in one MULT18; Noise makes pseudo-random numbers that gen.py adds to
 # the wave. The generator plays the uploaded table only (the MCU uploads every shape,
-# docs/46-register-map.md, "Block windows", and the jump rule is mcu/fpgamap gen::point); before the
+# docs/developer/46-register-map.md, "Block windows", and the jump rule is mcu/fpgamap gen::point); before the
 # first full upload the output is the mid code (gen.py). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import wiring
@@ -58,7 +58,7 @@ class Points(wiring.Component):
 
 
 class Ramp(wiring.Component):
-    """Phase step and gain of the generator (docs/42-gen.md, "Ramp"). The phase never restarts here.
+    """Phase step and gain of the generator (docs/developer/42-gen.md, "Ramp"). The phase never restarts here.
     `on` 0: both hold the values of the last apply. `on` 1: they move at every tick, both in one
     clock, by the slopes of the running segment; the tick after the last segment gives the applied
     values again and the table starts over.

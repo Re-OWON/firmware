@@ -20,7 +20,7 @@ the firmware's host test replays; where the stored copy is in the tree, a differ
   rules (zones per sample, start of the timer, runt depth, window band). Random vectors show that the two agree, not that the
   rules are right.
 - Type 6: `SerModel` works at counter level, with the dividers and flags of `fpga/hds307s/trigser.py`. What it does with a random
-  vector is compared with `ser_scan`, which reads the frames off the line by the rules of `docs/33-trigger.md`: beat numbers, no
+  vector is compared with `ser_scan`, which reads the frames off the line by the rules of `docs/developer/33-trigger.md`: beat numbers, no
   counters. The two share the SPI pause rule (`spi_pause.py`), so a wrong pause rule does not show in the random rows: only the
   rows with written expectations and the `spi` run show it.
 - That the rules are the wanted ones is shown by the rows with written expectations, and for type 6 also by the vectors of the

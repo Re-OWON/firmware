@@ -38,7 +38,7 @@ TABLE = {"access.rd_ring": "table.rd_ring", "access.rd_extent": "table.rd_extent
 COLUMNS = {"record_writer": WRITER_CONTROL | TRACE, "record_capture": WRITER_CONTROL | TRACE, "slot_manager": {},
            "segment_table": TABLE}
 # outputs that follow an input of the same clock: only the read of the segment table
-# (docs/47-record-contract.md, "Parts and their ports", the rule for all ports)
+# (docs/developer/47-record-contract.md, "Parts and their ports", the rule for all ports)
 FOLLOWS_INPUT = {"segment_table": ("access.rd_extent",)}
 # these stand still from one start to the next, also while they are undefined: one random value per
 # row, not per clock
@@ -50,7 +50,7 @@ def bench(**settings):
 
 
 # The rows that this file adds to those of the self-test. "Section" with a title in quotes means
-# docs/47-record-contract.md: the rule that the row drives.
+# docs/developer/47-record-contract.md: the rule that the row drives.
 
 def full_ring():
     """Section "Record": the recorder arms also when the ring is full; then `start` is the next

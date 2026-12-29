@@ -1,6 +1,6 @@
 # Record model
 
-`record_model.py` is the executable form of `docs/47-record-contract.md`: plain Python, one call per clock. `selftest.py` runs it
+`record_model.py` is the executable form of `docs/developer/47-record-contract.md`: plain Python, one call per clock. `selftest.py` runs it
 (`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 92, is in `checks.tsv`:
 42 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
 

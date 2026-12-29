@@ -32,7 +32,7 @@ fn tq_window(r: &TrigRegs, sh: u32, binv: bool) -> Option<(u32, u32)> {
         // window, falling: the inside set = the first sample in [lo + 4, hi - 4] on the rising ramp
         (5, true, false) => (hi - lo >= 8).then_some((c(lo + 4), c(lo + 4))),
         _ => panic!(
-            "no trigger rule (docs/33-trigger.md) derived for type {kind} falling {falling} \
+            "no trigger rule (docs/developer/33-trigger.md) derived for type {kind} falling {falling} \
                  binv {binv}"
         ),
     }
@@ -87,7 +87,7 @@ fn tq(inst: &Instrument, name: &'static str, s: Setup, sh: u32, binv: bool) -> L
     assert_eq!(segments, 4, "{name}");
     let period = 256u32 << sh; // ramp period in clocks
     let (w0, w1) = tq_window(&r, sh, binv)
-        .unwrap_or_else(|| panic!("{name}: does not fire by docs/33-trigger.md §2.1"));
+        .unwrap_or_else(|| panic!("{name}: does not fire by docs/developer/33-trigger.md §2.1"));
     // the fpga trigger model on the same rows and stimulus agrees (holdoff 0: one event per period;
     // then the holdoff)
     let run = |h: u32, n: u32| model_events(name, &r, h, n, sh, binv);

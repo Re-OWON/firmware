@@ -2,17 +2,17 @@
 
 Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
 application and the FPGA design. It contains no original firmware and no vendor files; which facts come from studying the original device is listed in
-[docs/PROVENANCE.md](docs/PROVENANCE.md). The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
+[docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
 relative to this directory.
 
 | directory | contents | result |
 |---|---|---|
 | `fpga/` | the FPGA design in Amaranth (`fpga/hds307s/`, one module per block) with its testbenches (`fpga/verify/`) | Verilog of the chip; start with `fpga/README.md` |
 | `mcu/` | the MCU application, a Rust workspace (`no_std`, GD32F303) and the host-side screen renderer `mcu/host` | `cd mcu && cargo build --release -p hds307s-fw`; see `mcu/README.md` |
-| `docs/` | specifications of the blocks, register map, flash layout, glossary | |
+| `docs/` | developer information, what is known of the scope, glossary, licences | |
 | `toolchain/` | the few tools that the builds above call | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits; `check-docs-menu.py`, and `github_blocks.py`, used when the documentation pages are built | |
-| `mkdocs.yml`, `site_theme/` | settings and look of the documentation pages | `docs/` as web pages: https://re-owon.github.io/firmware/ |
+| `docs/mkdocs.yml`, `site_theme/` | settings and look of the documentation pages | `docs/` as web pages: https://re-owon.github.io/firmware/ |
 
 To put the firmware on a scope, and to go back to the original one: [INSTALL.md](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).
 

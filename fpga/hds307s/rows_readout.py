@@ -9,7 +9,7 @@ ROWS = [
              "modulo the ring. "
              "Trigger sample = take_ref (DUAL), 2 x take_ref + lane (SINGLE), 2 x take_ref (PEAK). "
              "The rows win_offset, zip_m1 and "
-             "win_words are copied at a take and at a re-window (docs/47-record-contract.md, "
+             "win_words are copied at a take and at a re-window (docs/developer/47-record-contract.md, "
              "section Window and FIFO)")),
     Row(0x51, "zip_m1", "W",
         sinks=(setting("readout", "zip_m1"),),

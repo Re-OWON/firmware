@@ -3,9 +3,9 @@ GENNOISE)."""
 from truth_text import span
 
 # GEN_PIN_OF_BIT: the DAC pin that carries code bit k (PIN_OF_BIT of the generator block),
-# docs/46-register-map.md rows 0x8D cmd_gen_restart (the next word is point 0, whatever its data)
+# docs/developer/46-register-map.md rows 0x8D cmd_gen_restart (the next word is point 0, whatever its data)
 # and 0x8E gen_data (address wraps at 1024), 0xA8 cmd_gen_apply (no waveform row acts without it),
-# docs/42-gen.md, "Burst gate": the 40-bit phase; DAC clock = core clock, 125 MHz
+# docs/developer/42-gen.md, "Burst gate": the 40-bit phase; DAC clock = core clock, 125 MHz
 GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
 GEN_POINTS, GEN_PHASE_BITS, DAC_NS = 1024, 40, 8
 
@@ -20,14 +20,14 @@ def gen_raw(code):
 
 
 def gen_stage(wave, gain, offset):
-    """docs/42-gen.md, "Contract", output stage: clamp(((wave - 8192) x gain) >> 16 + 8192 + offset,
+    """docs/developer/42-gen.md, "Contract", output stage: clamp(((wave - 8192) x gain) >> 16 + 8192 + offset,
     0..16383)"""
     return min(16383, max(0, (((wave - 8192) * gain) >> 16) + 8192 + offset))
 
 
 def gen_list(text):
     """the list's table (W 8d = point address 0, W 8e = point at the address, then + 1 mod 1024) and
-    per 'S n gap' op: n, gap, the rows as of the last apply command (W a8, docs/46-register-map.md
+    per 'S n gap' op: n, gap, the rows as of the last apply command (W a8, docs/developer/46-register-map.md
     row 0xA8: a row written after it has no effect yet) and the burst commands (W a9) since the
     previous S op"""
     pts, addr, w, applied, blocks, bursts = [None] * GEN_POINTS, 0, {}, {}, [], 0
@@ -67,7 +67,7 @@ def gen_block(pts, b, raw):
     """one S block -> dict: runs [(level index | None, first sample, samples)], level count m, cycle
     P (ns), dwell (ns) per level, settings; expected codes = the table levels through gen_stage with
     the applied rows. None = not judgeable: also with noise on (gen_mode [4:2],
-    docs/46-register-map.md row 0x87), which moves every code, or with the ramp on (gen_mode [5]:
+    docs/developer/46-register-map.md row 0x87), which moves every code, or with the ramp on (gen_mode [5]:
     the step and the gain move at every tick)"""
     lv = gen_levels(pts)
     r = b["rows"]
@@ -91,12 +91,12 @@ def gen_block(pts, b, raw):
             runs.append([j, i, 1])
     return dict(runs=runs, m=len(lv), p_ns=p_ns, dwell=[k * p_ns / GEN_POINTS for _, k in lv], gap=b["gap"],
                 mode=r.get(0x87, 0) & 3, bursts=b["bursts"], count=r.get(0x8A, 0),
-                # docs/46-register-map.md row 0x8B: the row = period - 1
+                # docs/developer/46-register-map.md row 0x8B: the row = period - 1
                 period=(r.get(0x8B, 0) | r.get(0x8C, 0) << 16) + 1)
 
 
 def gen_bursts(g, start_idle=False):
-    """docs/42-gen.md, "Burst gate", on one block: idle = a point-0 run longer than one
+    """docs/developer/42-gen.md, "Burst gate", on one block: idle = a point-0 run longer than one
     played point-0 dwell (the gate holds phase 0); a burst = the runs between two idle runs; its
     start = its first non-point-0 sample - the point-0 dwell (a burst starts at phase 0, the idle
     level and its own first point-0 dwell are one run), its end = the next idle run's first sample.
@@ -124,7 +124,7 @@ def gen_bursts(g, start_idle=False):
 def gen_rows(report, name, d):
     """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs
     level(i), File slot, 976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
-      GENTABLE  every sample is a table level through the output stage of docs/42-gen.md, "Contract"
+      GENTABLE  every sample is a table level through the output stage of docs/developer/42-gen.md, "Contract"
                 (gain 0x88,
                 offset 0x8F, levels = the uploaded points, distinct point 0), consecutive levels
                 follow the table order (level j -> j + 1, the last -> point 0), every level seen,
@@ -133,9 +133,9 @@ def gen_rows(report, name, d):
                 x P apart over the whole block within one sample gap (total period, 2 % off fails);
                 sample count = the S op's n.
     row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period - 1 0x8B/0x8C DAC clocks, gen_mode 0x87
-    [1:0] = 1, then the apply command 0xA8, docs/42-gen.md, "Settings: rows and one apply command";
+    [1:0] = 1, then the apply command 0xA8, docs/developer/42-gen.md, "Settings: rows and one apply command";
     'D 2', 'S 2600 8'):
-      GENBURST  docs/42-gen.md, "Burst gate": the block starts idle (gate on: no plain playback
+      GENBURST  docs/developer/42-gen.md, "Burst gate": the block starts idle (gate on: no plain playback
                 left), >= 2
                 complete bursts, each exactly N full cycles in table order from point 0 back to the
                 idle point-0 level, N x P long within 2 DAC clocks + one gap; successive starts one
@@ -214,19 +214,19 @@ def gen_rows(report, name, d):
 
 
 NOISE_LAGS = 8                              # correlation distances judged (1 to 8 DAC clocks)
-# docs/46-register-map.md row 0x87: level k = +-510 x 2^(k-7) codes, sigma 148 x 2^(k-7)
+# docs/developer/46-register-map.md row 0x87: level k = +-510 x 2^(k-7) codes, sigma 148 x 2^(k-7)
 NOISE_PEAK, NOISE_SIGMA = 510, 148
 
 
 def noise_rows(report, name, d):
     """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k,
     plain playback, one DAC sample per clock): code = the table level through gen_stage + noise
-    (docs/42-gen.md, "Contract"). The nearest level of every sample: the levels follow the table
+    (docs/developer/42-gen.md, "Contract"). The nearest level of every sample: the levels follow the table
     order, all of them occur, every inner run lasts its dwell within one sample. Residual to that
-    level (docs/46-register-map.md row 0x87): |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within
-    10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock (docs/46-register-map.md row
+    level (docs/developer/46-register-map.md row 0x87): |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within
+    10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock (docs/developer/46-register-map.md row
     0x87 'each new 32-bit word of one 65-bit LFSR', one word per core clock: gen_core.py Noise
-    docstring; core clock = DAC clock: docs/42-gen.md Clock domain), and with it |correlation at
+    docstring; core clock = DAC clock: docs/developer/42-gen.md Clock domain), and with it |correlation at
     every distance of 1 to 8 samples| <= 4 / sqrt n (a word held 2 clocks = 0.5 at 1, noise
     repeating every 4 clocks +a +a -a -a = -1 at 2)."""
     pts, blocks = gen_list(d["list"])

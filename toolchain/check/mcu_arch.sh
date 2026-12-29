@@ -62,7 +62,7 @@ report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mc
 #     (all files, the inline #[cfg(test)] modules too; `use regs`, `regs::<ROOT_CONST>`) must be one
 #     of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::` or `regs::TRIG_LATENCY`: a
 #     number of the trigger block (no address, no access) that the smallest `post` is computed from;
-#     docs/47-record-contract.md, "Record", wants it from the generated register map, not typed a
+#     docs/developer/47-record-contract.md, "Record", wants it from the generated register map, not typed a
 #     second time in scope-core
 : > $V
 for tf in "$MCU"/*/Cargo.toml; do

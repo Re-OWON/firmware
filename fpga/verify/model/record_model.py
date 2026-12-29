@@ -1,7 +1,7 @@
-"""Executable model of the record and read-out contract (docs/47-record-contract.md). Plain Python;
+"""Executable model of the record and read-out contract (docs/developer/47-record-contract.md). Plain Python;
 one call of `Model.step()` is one core clock. `fpga/verify/model/README.md`, "Use and limits of the
 model", says what it takes from the design and what it does not show. A comment that names a section
-means docs/47-record-contract.md. A rule whose absence is a skipped condition has a switch in
+means docs/developer/47-record-contract.md. A rule whose absence is a skipped condition has a switch in
 `Rules`: selftest.py switches it off to show that its rows can fail. Next to each stored byte the
 model keeps a tag (idx, lane) that names the sample; tags are not part of the contract. """
 import os

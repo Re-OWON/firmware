@@ -36,7 +36,7 @@ def roll_snapshot(d, k, r):
 def roll_row(report, d):
     """ROLL: roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest
     element is stale): every take is a LIVE snapshot of the endless record
-    (docs/47-record-contract.md, "Record" and "Host commands"): READY < 1 ms (it waits for no
+    (docs/developer/47-record-contract.md, "Record" and "Host commands"): READY < 1 ms (it waits for no
     finish), take_triggered 0, take_ref = the position after the newest element = take_start +
     take_len modulo the ring; takes 0 -> 1: take_len grows; the STATUS read right after stop()'s
     writes stop_req 1, run 0 (<= 16 clocks = 128 ns after the last) has STOPPED [0]; the two held
@@ -76,7 +76,7 @@ def roll_row(report, d):
 
 def deep_rows(report, name, d):
     """DEEP: deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0,
-    docs/47-record-contract.md, "Store layout") in DUAL, 32768 samples per channel, and in SINGLE,
+    docs/developer/47-record-contract.md, "Store layout") in DUAL, 32768 samples per channel, and in SINGLE,
     65536 samples of CH1 (reload 24: one sample per interval). Take 0 = display window over the
     record, take 1 = 2048 raw samples in its middle: every pair and every sample equals the ramp
     model at one phase per take, the same in both lanes (take_phases); in take 0 consecutive wraps
@@ -102,7 +102,7 @@ def deep_trigger(d, k, phases):
     """(ok, text) of the trigger phase of take k of the deep pickle d at its fitting phases: the
     trigger sample t (trigger_index) starts at S = phase + t x I clocks (I = reload + 1); the event
     E = ramp code << sh of trigger_phases on the group a table (CH1; packed SINGLE records group a
-    only): every fitting phase gives (S - E) mod 256 << sh in 0..I-1 (docs/47-record-contract.md,
+    only): every fitting phase gives (S - E) mod 256 << sh in 0..I-1 (docs/developer/47-record-contract.md,
     "Window and FIFO"), both takes, DUAL and packed SINGLE, no tolerance beyond that."""
     r, w, sh = take_rows(d["list"])[k], list_regs(d["list"]), d["stim"]["sh"]
     a = [fe_code(w, "a", u - 128) for u in range(256)]

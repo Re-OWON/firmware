@@ -2,7 +2,7 @@
 
 The interfaces every FPGA block uses: sample streams, the trigger hand-over, the recorder parts and the take port, the
 sample store ports, the zip stage, settings / commands / write streams from the facade, the read path, the resource budget and
-register ownership. Mechanisms A-D are introduced in docs/30-amaranth-fpga §1.
+register ownership. Mechanisms A-D are introduced in docs/developer/30-amaranth-fpga §1.
 
 - **Code:** `fpga/hds307s/iface.py` (each interface is a `lib.wiring.Signature`, records are `lib.data.StructLayout`;
   constants such as `IDX_BITS`, `STORE_READ_LAT`, `SEG_LOG2_MAX`, `WRITE_GAP_MIN`, `READERS`), wired in

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host read-out with the sample store: take port, window placement, `ready`, held record and every
-# FIFO word against the host reader of the record model (docs/47-record-contract.md, "Host
+# FIFO word against the host reader of the record model (docs/developer/47-record-contract.md, "Host
 # read-out"; bench data: ../model/readers.py). Damages, quick synthesis. Damages that must be
 # caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT readout PASS ...` (format: fpga/verify/README.md). Run from

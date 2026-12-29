@@ -67,7 +67,7 @@ PARK_ADDR = A["map_rev"]           # an R row: no write path
 # Rev 2.9, figures 21-7 and 21-9)
 WRITE_SHAPES = {
     # shorter than any write of the firmware: address setup 5, data phase 6, idle 1 HCLK. NWE low is
-    # just above the shortest pulse the facade allows, 40 ns (docs/41-facade.md, "Bus timing")
+    # just above the shortest pulse the facade allows, 40 ns (docs/developer/41-facade.md, "Bus timing")
     "dset6": (41.667, 41.667, 8.333, 8.333),
     # write of the firmware (fpga_bus.rs SNWTCFG0_WRITE): address setup 5, data phase 10, idle 1
     # HCLK
@@ -88,7 +88,7 @@ READ_SHAPES = {
     # the facade gets no address setup
     "mode1": (0.0, 125.0, 16.667),
 }
-# the limits of the facade (docs/41-facade.md, "Bus timing"), swept over every phase in tb_limits
+# the limits of the facade (docs/developer/41-facade.md, "Bus timing"), swept over every phase in tb_limits
 READ_SHAPE_MIN_GAP = (0.0, 100.0, 16.0)        # NOE high 16 ns between two reads
 ADDR_LATE_NS = 7                               # read address valid this long after the NOE fall
 BURST_SPACING_NS = 192             # FIFO burst, one read every 192 ns (start to start)
@@ -361,7 +361,7 @@ async def strobe_samples(ctx, strobe, levels, at=()):
 
 
 async def tb_limits(ctx):
-    """the limits of docs/41-facade.md ("Bus timing")"""
+    """the limits of docs/developer/41-facade.md ("Bus timing")"""
     fm, fifo_row, stream_row = record_fifo_model, A["record_fifo"], A["span_data"]
     # distance of the write events of back-to-back writes
     for shape in WRITE_SHAPES:

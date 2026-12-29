@@ -1,5 +1,5 @@
 #!/bin/bash
-# Record model (docs/47-record-contract.md): its self-test, and a check that
+# Record model (docs/developer/47-record-contract.md): its self-test, and a check that
 # mcu/testdata/take_vectors.txt is what take_vectors.py writes. cwd = the tree root:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/model/verify.sh
 # Rows and faults: `fpga/verify/model/README.md`, "Rows to have in the self-test"; checks.tsv pins

@@ -1,7 +1,7 @@
 """Python bridge to the co-simulation model of this design's top (libcosim_s7top*.so, built in
 fpga/verify/cosim, used by the register replay of fpga/verify/v3stim). On the board the data bits
 13 and 14 of the bus are swapped between MCU and FPGA; the chip wrapper undoes that
-(docs/43-top.md), and the model is the top without that wrapper. So RawFpga passes the MCU's values
+(docs/developer/43-top.md), and the model is the top without that wrapper. So RawFpga passes the MCU's values
 to the bus unchanged, while its base class Fpga (the ctypes bridge of the build tools, which are not
 in this tree) swaps the two bits."""
 import ctypes

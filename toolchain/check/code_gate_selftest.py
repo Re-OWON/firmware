@@ -12,7 +12,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
 KEPT_LINES = 'toolchain/publish/style_reasons.txt'
-REGISTER_DOC = 'docs/46-register-map.md'
+REGISTER_DOC = 'docs/developer/46-register-map.md'
 # exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
 CRASHED = 70
 # outcome() of a run that passes with findings on form only

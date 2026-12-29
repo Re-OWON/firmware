@@ -1,0 +1,102 @@
+# The documentation of docs/ as web pages: https://re-owon.github.io/firmware/ (.github/workflows/pages.yml publishes it).
+#   python3 -m venv ENV && ENV/bin/pip install -r docs/requirements-docs.txt
+#   ENV/bin/python scripts/check-docs-menu.py && PYTHONPATH=scripts ENV/bin/zensical build --clean -f docs/mkdocs.yml      writes docs/site/
+# "strict" ends the build at a link or an anchor that leads nowhere; check-docs-menu.py at a document outside "nav".
+site_name: "Re:OWON firmware"
+site_url: https://re-owon.github.io/firmware/
+site_description: How the replacement firmware for the OWON HDS307S works.
+copyright: >-
+  <a href="https://github.com/Re-OWON/firmware/blob/HEAD/LICENSE">GPL-3.0-or-later</a> ·
+  <a href="/firmware/licenses.txt">Licences of the page builder</a>
+docs_dir: .
+site_dir: site
+strict: true
+exclude_docs: |
+  /README.md
+  /mkdocs.yml
+  /requirements-docs.txt
+  /site/
+# No repo_url: with it every page asks api.github.com for the stars of the repository.
+theme:
+  name: material
+  language: en
+  custom_dir: ../site_theme
+  logo: icon.svg
+  favicon: icon.svg
+  font: false
+  palette:
+    scheme: slate
+    primary: custom
+    accent: custom
+  features:
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+extra_css:
+  - site.css
+plugins:
+  - search
+markdown_extensions:
+  - github_blocks   # scripts/github_blocks.py, found through PYTHONPATH
+  - tables
+  - fenced_code
+  - sane_lists
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.highlight
+  - pymdownx.superfences
+validation:
+  nav:
+    omitted_files: warn
+nav:
+  - Start: index.md
+  - User guide:
+      - First steps: user/first-steps.md
+      - Oscilloscope: user/oscilloscope.md
+      - Measuring, Math and FFT: user/measuring.md
+      - Decoding: user/decoding.md
+      - Generator: user/generator.md
+      - Multimeter: user/multimeter.md
+      - Saving, USB and remote control: user/saving.md
+  - Developer information:
+      - Overview:
+          - FPGA design: developer/30-amaranth-fpga.md
+          - Interfaces between the blocks: developer/31-interfaces.md
+          - Register map: developer/46-register-map.md
+      - Capture and display:
+          - Sample front end: developer/32-frontend.md
+          - Trigger: developer/33-trigger.md
+          - Record and read-out: developer/47-record-contract.md
+          - Reading a record on the MCU: developer/34-take-plan.md
+          - Measurement statistics: developer/37-stats.md
+          - FFT: developer/45-fft.md
+          - XY plot: developer/38-render.md
+          - Picture composition: developer/39-compose.md
+          - Screen layout: developer/28-stock-screen-layout.md
+      - Generator:
+          - Generator core: developer/29-generator-design.md
+          - Settings and output: developer/42-gen.md
+      - Chip:
+          - Host interface: developer/41-facade.md
+          - Relays, buzzer and display bus: developer/40-fectl.md
+          - Chip top: developer/43-top.md
+          - Test image: developer/44-unittest.md
+      - Flash and start-up:
+          - MCU flash and bootloader: developer/17-dualboot-mcu.md
+          - FPGA configuration flash: developer/18-fpga-multiboot.md
+          - FPGA failsafe (history): developer/fpga-failsafe/README.md
+  - Reverse engineering:
+      - Board and chips: reverse-engineering/board.md
+      - FPGA pins and clocks: reverse-engineering/09-fpga-pinout.md
+      - Oscilloscope front end: reverse-engineering/frontend.md
+      - Generator output: reverse-engineering/generator.md
+      - Multimeter chip: reverse-engineering/multimeter.md
+      - Power, battery and charger: reverse-engineering/power.md
+      - Flash layouts: reverse-engineering/flash.md
+      - USB and SCPI: reverse-engineering/usb-scpi.md
+      - Where the facts come from: reverse-engineering/PROVENANCE.md
+  - Glossary: GLOSSARY.md
+  - Licences: THIRD-PARTY.md
+  - Source on GitHub: https://github.com/Re-OWON/firmware

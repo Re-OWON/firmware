@@ -1,4 +1,4 @@
-# Register rows: the base rows (docs/46-register-map.md, base ABI) and the status / events rows
+# Register rows: the base rows (docs/developer/46-register-map.md, base ABI) and the status / events rows
 # of the facade window 0x00-0x0F, plus the strobe-path rows 0x49 / 0x4A / 0xBE and the backlight
 # row 0xAD. Every image answers the base rows. Assembled with the other row files by
 # regmap_v3.py (the one table; Row notes: regtypes.py).
@@ -62,7 +62,7 @@ ROWS = [
              "lock; bit 2 = 0: PLL0 does not lock; none of "
              "these: no core clock, or the locks are not steady; the first one that fits counts. "
              "Bit 3 = 1 (was ready) and bit 1 or 2 = 0: that PLL has no lock; with bit 0 = 0 the "
-             "reference clock has stopped (table: docs/43-top.md, section New inside). "
+             "reference clock has stopped (table: docs/developer/43-top.md, section New inside). "
              "Answered on the strobe path; an image without this row reads 0, an image without "
              "bits 1 to 4 reads 0 there also while fpga_ready reads 1")),
     Row(0xAD, "backlight", "W",

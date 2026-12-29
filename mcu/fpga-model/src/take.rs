@@ -63,8 +63,8 @@ pub struct Record {
     pub triggered: bool,
     /// SINGLE: which of the two samples crossed the level; 0 without a trigger.
     pub lane: u8,
-    /// The ring's bytes, an element at `idx mod capacity` (docs/47-record-contract.md, Store
-    /// layout). Bytes no element wrote hold `Record::FILL`.
+    /// The ring's bytes, an element at `idx mod capacity` (docs/developer/47-record-contract.md,
+    /// Store layout). Bytes no element wrote hold `Record::FILL`.
     pub bytes: Vec<u8>,
 }
 
@@ -76,12 +76,14 @@ impl Record {
     pub fn capacity(fmt: Fmt, n: u8) -> usize {
         (65536usize >> n) / fmt.elem_bytes()
     }
-    /// Samples per channel in one ring of layout `n` (docs/47-record-contract.md, Store layout).
+    /// Samples per channel in one ring of layout `n` (docs/developer/47-record-contract.md, Store
+    /// layout).
     pub fn ring_samples(fmt: Fmt, n: u8) -> usize {
         Self::capacity(fmt, n) * fmt.per_elem()
     }
     /// Byte of sample `s` (per channel, from ring position 0, taken modulo the ring) of channel
-    /// `ch` (docs/47-record-contract.md, Store read port: DUAL `2 s + ch`; SINGLE `s`; PEAK
+    /// `ch` (docs/developer/47-record-contract.md, Store read port: DUAL `2 s + ch`; SINGLE `s`;
+    /// PEAK
     /// `4 (s >> 1) + 2 ch + (s & 1)`).
     fn byte_of(fmt: Fmt, n: u8, s: usize, ch: usize) -> usize {
         let s = s % Self::ring_samples(fmt, n);
@@ -153,8 +155,8 @@ pub enum Request {
     Live,
 }
 
-/// The window rows as a take or re-window copied them (docs/47-record-contract.md, When a row takes
-/// effect): win_offset (two's complement), win_words, zip_m1.
+/// The window rows as a take or re-window copied them (docs/developer/47-record-contract.md, When a
+/// row takes effect): win_offset (two's complement), win_words, zip_m1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub offset: i16,
@@ -378,8 +380,8 @@ impl Take {
         }
     }
 
-    /// Place the window on the granted record (docs/47-record-contract.md, Window and FIFO): first
-    /// sample = trigger sample + win_offset, modulo the ring.
+    /// Place the window on the granted record (docs/developer/47-record-contract.md, Window and
+    /// FIFO): first sample = trigger sample + win_offset, modulo the ring.
     fn place(&mut self) {
         let r = self.granted.as_ref().expect("a granted record");
         let ring = Record::ring_samples(r.fmt, r.n);
@@ -417,8 +419,8 @@ impl Take {
         }
     }
 
-    /// Word `k` of the window stream (docs/47-record-contract.md, Window and FIFO): low byte first
-    /// item.
+    /// Word `k` of the window stream (docs/developer/47-record-contract.md, Window and FIFO): low
+    /// byte first item.
     fn word(&self, k: usize) -> u16 {
         let r = self.granted.as_ref().expect("a granted record");
         let ring = Record::ring_samples(r.fmt, r.n);

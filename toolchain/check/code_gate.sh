@@ -32,7 +32,7 @@
 #   manual     manual_cover: every label of mcu/ui/src is in work/manual/v3-additions.md
 #              (or an INTERNAL entry of the tool)
 # Options:
-#   --full          the default run, then regdoc (the tables of docs/46-register-map.md are the
+#   --full          the default run, then regdoc (the tables of docs/developer/46-register-map.md are the
 #                   ones the register map generator writes), fmt (`cargo fmt --check`), clippy (any
 #                   warning fails but the ones on doc-comment layout): workspace host target with
 #                   tests, thumb target of fw and boot, mcu/host and ramloader; and rescue-set

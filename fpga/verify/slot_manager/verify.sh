@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Slot manager and segment table (docs/47-record-contract.md), three runs: main = slot_manager.v
+# Slot manager and segment table (docs/developer/47-record-contract.md), three runs: main = slot_manager.v
 # alone and table = segment_table.v alone, every output in every clock against the record model
 # (../model/replay.py, tb_replay.v); race = tb_slot_manager.v, both blocks with a small writer in
 # front. Then damages (damages.tsv) and quick synthesis. Checks per undamaged run: checks.tsv. Exit

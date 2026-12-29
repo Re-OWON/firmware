@@ -2,7 +2,7 @@
 # counter (rows `events_*` / `ticks_*`, 0xF2-0xF9) on own Schmitt edges whose level comes from the
 # extremes of the previous 8-tick block (rows `extremes_*`, 0xFA / 0xFB). Clock domain: core.
 # Ports: raw (RawStream) from the front end, timebase from top.py; no settings;
-# cmd.cmd_stats_snap (register 0xF0) latches the read rows 0xF2-0xFB (docs/46-register-map.md):
+# cmd.cmd_stats_snap (register 0xF0) latches the read rows 0xF2-0xFB (docs/developer/46-register-map.md):
 # rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock;
 # reads have no side effect). Verification: fpga/verify/stats/.
 from amaranth.hdl import *

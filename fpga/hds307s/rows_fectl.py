@@ -16,7 +16,7 @@ ROWS = [
              "[2] attenuator relay, [3] bandwidth limit, [6:4] gain code; packed because the "
              "firmware always writes a channel's front end at once and all fields apply "
              "immediately (docs/40). HYPOTHESIS: each row reaches the relays of its own channel "
-             "(docs/09-fpga-pinout.md, section Control outputs); a change of one row that moves "
+             "(docs/reverse-engineering/09-fpga-pinout.md, section Control outputs); a change of one row that moves "
              "the signal of that channel alone would prove it")),
     Row(0xA2, "fe_ch2", "W",
         packed="FeRow", sinks=(setting("frontend", "fe_ch2"), setting("fectl", "fe_ch2")),
@@ -29,7 +29,7 @@ ROWS = [
         doc=Follows(0xA3)),
     Row(0xA5, "dmm_aux", "W",
         packed="DmmAuxRow", sinks=(setting("fectl", "dmm_aux"),),
-        doc=("[0] DMM power, [1] DMM pattern line (docs/40-fectl.md, section Contract)")),
+        doc=("[0] DMM power, [1] DMM pattern line (docs/developer/40-fectl.md, section Contract)")),
     Row(0xA6, "buzzer", "W",
         sinks=(setting("fectl", "buzzer"),),
         doc=("[0] 2 kHz tone")),
@@ -37,5 +37,5 @@ ROWS = [
         sinks=(stream("fectl"),),
         doc=("one frame on the serial bus of the display controller: [14:8] address, [7:0] value; "
              "55 us per frame. Nothing is sent for a word with [15] = 1 or an address 0x60 to "
-             "0x7F, or while a frame runs (docs/40-fectl.md)")),
+             "0x7F, or while a frame runs (docs/developer/40-fectl.md)")),
 ]

@@ -1,6 +1,6 @@
-// frontend block tb (docs/32-frontend.md, "Verification"; run by frontend/verify.sh): emitted
+// frontend block tb (docs/developer/32-frontend.md, "Verification"; run by frontend/verify.sh): emitted
 // frontend.v against a behavioural model of the arithmetic, the ADC input stage and the rec/raw
-// stream rules (docs/31-interfaces.md, "Sample streams"). One line per failure ("BAD ..."), counts
+// stream rules (docs/developer/31-interfaces.md, "Sample streams"). One line per failure ("BAD ..."), counts
 // at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
@@ -8,7 +8,7 @@
 // package, no typed copy)
 `include "frontend_n.vh"
 module tb_frontend;
-  localparam LAT = 7;                // pad sample -> raw lane (docs/32-frontend.md, "Inside")
+  localparam LAT = 7;                // pad sample -> raw lane (docs/developer/32-frontend.md, "Inside")
   reg clk = 0, rst = 0, restart = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
@@ -47,7 +47,7 @@ module tb_frontend;
   // rp = {second, packed}
   reg [7:0] ra [0:HM], rb [0:HM]; reg [16:0] ri [0:HM]; reg [1:0] rp [0:HM];
   integer last_valid = -1, interval = 1, last_idx = -1;
-  // packed SINGLE (docs/32-frontend.md): interleave, no PEAK, reload != 0 -> element = group a at
+  // packed SINGLE (docs/developer/32-frontend.md): interleave, no PEAK, reload != 0 -> element = group a at
   // two consecutive interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals;
   // n_packed counts checked packed elements
   integer span, n_packed = 0; reg packed;
@@ -55,7 +55,7 @@ module tb_frontend;
   localparam REC_D = `FE_REC_D;
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
-  // hi-res (docs/32-frontend.md, "Inside"): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored
+  // hi-res (docs/developer/32-frontend.md, "Inside"): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored
   // sample = (sum of the last min(2^k, interval) raw samples of its interval + 2^(k-1)) >> k.
   // wr_cyc = clock of the last set_hires write: an element is checked only when the element before
   // it left >= 8 clocks after the write (that element's end applied the new settings, 2 stage
@@ -72,7 +72,7 @@ module tb_frontend;
       wmean = sum[7:0];
     end
   endfunction
-  // acquisition low-pass (docs/32-frontend.md): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) =
+  // acquisition low-pass (docs/developer/32-frontend.md): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) =
   // two cascaded 2^k-sample boxcars over the corrected samples, rounded, LP_LAT clocks after the
   // unfiltered raw beat. SINGLE: the sequence a0 b0 a1 b1 .. (lane 0 = even samples); DUAL: per
   // lane. ua/ub = the unfiltered raw (model) per clock.
@@ -182,7 +182,7 @@ module tb_frontend;
   task set_acq(input integer div, input integer spc, input integer mode);
     begin
       @(negedge clk); #1; `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = mode; lpk = 0;
-      // interface v3 (docs/46-register-map.md, "Block windows"): 0x20/0x21 = interval - 1 for every
+      // interface v3 (docs/developer/46-register-map.md, "Block windows"): 0x20/0x21 = interval - 1 for every
       // mode (the MCU doubles dual PEAK)
       interval = div + 1;
       skip = 3 * 16 + LAT + 4; last_valid = -1;

@@ -102,7 +102,7 @@ class FrontEnd(wiring.Component):
         offset = st[r_off]                           # signed 8
         # the MCU precomputes in the pad domain over_thr = min(hi, 127) - ofs and under_thr =
         # max(lo, -128) - ofs (signed 10) and clamp_vals = {clip8(hi), clip8(lo)} (see
-        # docs/46-register-map.md); for every pad / ofs / hi / lo this gives the same result as
+        # docs/developer/46-register-map.md); for every pad / ofs / hi / lo this gives the same result as
         # clamping to [lo, hi] and then to -128..127 (checked exhaustively)
         over_thr, under_thr = st[r_over], st[r_under]   # signed 10
         over_val, under_val = st[r_vals][8:16].as_signed(), st[r_vals][0:8].as_signed()
@@ -173,7 +173,7 @@ class FrontEnd(wiring.Component):
         """the acquisition settings behind their two register stages, as the applied copy takes them
         at an element end: (reload, reload is 0, single, peak, hires k, its 2^k - 1)"""
         st = self.settings
-        # 0x20/0x21 SAMPLE_RELOAD = interval - 1 itself (docs/46-register-map.md); the MCU builds it
+        # 0x20/0x21 SAMPLE_RELOAD = interval - 1 itself (docs/developer/46-register-map.md); the MCU builds it
         # (mcu/scope-core/src/acq.rs sample_reload: 2 x div - 1 in dual PEAK, else max(div, 1) - 1),
         # so no PEAK doubling and no div - 1 carry here. One (min, max) pair per interval in PEAK.
         # shadow snapshot, registered each clock (one snapshot: reload, single, peak stay together)

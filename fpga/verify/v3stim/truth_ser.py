@@ -7,8 +7,8 @@ from truth_text import list_regs
 
 # ser_rows (tests.rs v3stim_scenarios ser_*): headers '# ser uart period T frame F
 # want b1 [b2]', '# ser stim m1 m2 ..' (table messages, bytes joined by '+'). Lane 0 = CH1 (DUAL),
-# samples_per_clock; the trigger sample = window sample -win_offset (docs/47-record-contract.md,
-# "Window and FIFO"). Hit point (docs/33-trigger.md, "Serial pattern trigger", mode 0): samples
+# samples_per_clock; the trigger sample = window sample -win_offset (docs/developer/47-record-contract.md,
+# "Window and FIFO"). Hit point (docs/developer/33-trigger.md, "Serial pattern trigger", mode 0): samples
 # at (T >> 1) + i x T clocks after the start edge (UART pair framing: the grid restarts at each
 # byte's start edge), the hit at the last sample of the last byte (i = F - 1)
 # + a few clocks of pipeline; tolerance T / 4 clocks (table point quantization + pipeline + sample
@@ -56,7 +56,7 @@ def ser_rows(report, name, d):
     """SERHIT / SERMISS of one ser_uart* list (tests.rs: UART 8N1 115200 frames in a generator
     table, replay.py 'A loop' = DAC looped to both ADC inputs; Normal, CH1, serial type; ser_uart =
     fw start() one-byte rows, ser_uart2 = two-byte rows with the UART pair framing): SERHIT the take
-    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33-trigger.md, "Serial
+    completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/developer/33-trigger.md, "Serial
     pattern trigger", async grid, restarted at the last segment's start edge) after the start
     edge of a frame (message) decoded from the take as the header's want bytes (ser_uart2: the two
     bytes any gap apart), within T / 4; SERMISS (table without the want message): STATUS done_any 0
@@ -115,7 +115,7 @@ def bus_headers(text):
 
 
 def can_frames(data, n, bit, active):
-    """docs/33-trigger.md, "Serial pattern trigger", mode 0 with CAN framing on the states of one
+    """docs/developer/33-trigger.md, "Serial pattern trigger", mode 0 with CAN framing on the states of one
     line: a start edge (to the state `active`) after 6 idle cells (seen at their centres = 5.5 bits
     unchanged), samples in the cell middles, the grid restarts at every start edge, the bit after 5
     equal ones is a stuff bit, a 6th equal one drops the frame. bit = samples per bit. [(instant of
@@ -205,7 +205,7 @@ def bus_message(bus, bits, active):
 
 
 def bus_rows(report, name, d):
-    """SERBUS (docs/33-trigger.md, "Serial pattern trigger", docs/46-register-map.md rows
+    """SERBUS (docs/developer/33-trigger.md, "Serial pattern trigger", docs/developer/46-register-map.md rows
     0x40..0x48): the lanes of the one take become hysteresis states with the list's level rows (data
     = the channel of trig_source, clock of I2C / SPI = the other one with its own rows) and are
     decoded into frames of N samples. PASS = every frame is a message of the table and all of them
@@ -233,7 +233,7 @@ def bus_rows(report, name, d):
         fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
         tol = t / 4 * spc
     else:
-        falling = cfg >> 8 & 1 if mode == 2 else 0      # docs/46-register-map.md 0x48 [8]: SPI edge
+        falling = cfg >> 8 & 1 if mode == 2 else 0      # docs/developer/46-register-map.md 0x48 [8]: SPI edge
         fr = clocked_frames(data, clock, n, mode, falling, SPI_REST_CLOCKS * spc)
         tol = 2
     pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))

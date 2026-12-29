@@ -7,8 +7,8 @@ from truth_text import list_regs
 
 def ramp_take(text, k, clock, splice=None):
     """the samples take k of the list `text` must hold when its first beat falls on ramp clock
-    `clock` (sh 11), made clock by clock from docs/32-frontend.md, "Contract" and
-    docs/47-record-contract.md, "Window and FIFO"; splice = (sample, clocks): the samples before
+    `clock` (sh 11), made clock by clock from docs/developer/32-frontend.md, "Contract" and
+    docs/developer/47-record-contract.md, "Window and FIFO"; splice = (sample, clocks): the samples before
     that window sample were taken so many clocks later"""
     r, w = take_rows(text)[k], list_regs(text)
     fmt, every, group = "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL", (r[0x20] | r[0x21] << 16) + 1, r[0x51] + 1

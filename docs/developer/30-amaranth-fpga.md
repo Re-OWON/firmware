@@ -48,7 +48,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | compositor: overlay + trace spans + REF + palette -> LCD, screenshot read port | `compose.py` | 6.49 | docs/39 | `compose/` |
 | front-end control + board outputs: relays / gain, offset PWMs, backlight, buzzer, DMM aux | `fectl.py` | 125 | docs/40 | `fectl/` |
 | host facade: EXMC decode, settings, commands, write streams, read mux | `facade.py`, `regmap_v3.py` | bus / 125 | docs/41, docs/46 | `facade/`, `v3stim/` |
-| generator: outer contract + core | `gen.py`, `gen_core.py` | 125 | docs/42, docs/29-generator-design | `gen/` |
+| generator: outer contract + core | `gen.py`, `gen_core.py` | 125 | docs/42, docs/developer/29-generator-design | `gen/` |
 | top and chip: pads, PLLs, global clocks, multiboot, DDR IO | `top.py`, `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | all | docs/43, docs/09 | `chip/` |
 | unit test bank (test and unit images) | `testbank.py` | - | docs/44 | `probes/` |
 | EG4 primitive helpers | `eg4.py` | - | - | - |
@@ -62,7 +62,7 @@ Budget (BRAM9K / BRAM32K / MULT18) and register ownership: docs/31 §8 / §9.
 
 ## 3. Block document template
 
-Every block document (docs/31 .. docs/47, after the docs/29-generator-design pattern) has:
+Every block document (docs/31 .. docs/47, after the docs/developer/29-generator-design pattern) has:
 1. **Contract:** the registers the block serves (by row name; addresses are in docs/46), write order, read side effects
    and the observable behaviour, as a table; per value its semantics (signed / unsigned, unit, range). Latency that the
    firmware compensates with constants is exact at the boundary.

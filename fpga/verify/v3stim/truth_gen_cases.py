@@ -6,10 +6,10 @@ from truth_gen import DAC_NS, gen_list, gen_raw, gen_stage
 
 
 def gen_rows_cases(bench):
-    """GEN* rows: synthetic DAC streams of the checked-in lists from the docs/42-gen.md model: plain
+    """GEN* rows: synthetic DAC streams of the checked-in lists from the docs/developer/42-gen.md model: plain
     playback = table point (phase >> 30) of the staircase (clean jumps: a segment plays its lower
     point, gen_core.py weight 0 at jump position 7) through gen_stage; burst gate = phase held at 0
-    outside [start, start + N x P) (docs/42-gen.md, "Burst gate")"""
+    outside [start, start + N x P) (docs/developer/42-gen.md, "Burst gate")"""
     def case(name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None, step_fix=None):
         text = lst(name)
         text = text_fix(text) if text_fix else text
@@ -84,7 +84,7 @@ def gen_rows_cases(bench):
 
 def noise_rows_cases(bench):
     """GENNOISE: the list's staircase (one level per 16 DAC clocks) + noise words from Python's
-    generator: 4 random bytes summed, - 510, >> (7 - level) (docs/46-register-map.md row 0x87)"""
+    generator: 4 random bytes summed, - 510, >> (7 - level) (docs/developer/46-register-map.md row 0x87)"""
     def case(level=6, hold=1, level_fix=None, cut=0, repeat4=False):
         text = lst("row_gen_noise")
         pts, bl = gen_list(text)
