@@ -346,9 +346,9 @@ fn source_of_no_signal(s: &Setup) -> ChannelId {
     if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
 }
 
-/// The levels of the channel `old` move and its record `cm` at `tb` asks for `new`: true = a smaller
-/// range, before the end of the search and without a period. It is a part of a slow signal then,
-/// and the next part clips at the range of this one.
+/// Whether the record `cm` of a channel whose levels move, taken at `tb`, is a part of a slow signal:
+/// it has no period, the search goes on, and its range `new` is smaller than `old`. The next part
+/// would clip there.
 fn shows_part(tb: Tb, cm: &ChMeas, old: Channel, new: Channel) -> bool {
     new.range < old.range && tb < TB_NO_EDGE_MAX && cm.period_ps.is_none()
 }
