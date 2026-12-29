@@ -134,8 +134,8 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 
 `HDS_IMAGE=restore` emits a second, small chip with the same module name and pins. It has no
 oscilloscope core, no PLL0 and no register facade, and shows its picture without any bus access.
-Its place is FPGA flash slot B: the FPGA loads it when slot A is broken (docs/18). Simulated only; it
-has not run on a scope yet.
+Its place is FPGA flash slot B: the FPGA loads it when slot A is broken (docs/18). On a scope it has
+run by the console command `RELOAD B`; the FPGA going to it by itself has not been tried yet.
 
 - Clocks: PLL3 with the parameters of the product image; its 125 MHz output has no load. `lcd`
   leaves its reset 2048 reference clocks after the lock. `clock_table.py` has its own clock list
