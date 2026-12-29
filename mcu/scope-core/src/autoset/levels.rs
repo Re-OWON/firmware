@@ -120,6 +120,14 @@ impl Levels {
         }
     }
 
+    /// What no level is further from GND than, in uV: one code of its range is added, as a level
+    /// is in whole codes.
+    pub(super) fn beyond_uv(&self) -> u64 {
+        let (lo, hi) = self.ends_uv();
+        let far = |uv: i64, range| uv.unsigned_abs() + code_uv(range).unsigned_abs();
+        far(lo, self.lo_range).max(far(hi, self.hi_range))
+    }
+
     pub(super) fn mid_uv(&self) -> i64 {
         let (lo, hi) = self.ends_uv();
         lo.midpoint(hi)
