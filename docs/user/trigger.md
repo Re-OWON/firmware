@@ -67,7 +67,7 @@ Example: pulses of 100 μs are good, and one that is too long is the fault.
 1. On the generator screen choose Pulse with F1 (Wave), 1 kHz, and set the row Pulse width to 100 μs. Go back to the
    oscilloscope and press Auto.
 2. Press Trigger, F3 (Type) until it reads Normal, then F4 twice for page 3.
-3. Press F1 (Mode) for Pulse. Set Cond to Longer and Time to 200us. The box at the top left reads Ready: no pulse is too long.
+3. Press F1 (Mode) for Pulse. Set Cond to Longer and Time to 200μs. The box at the top left reads Ready: no pulse is too long.
 4. On the generator screen set the Pulse width to 300 μs, the fault. Back on the oscilloscope the box reads Trig.
 
 ![Trig: a pulse of 300 μs, longer than 200 μs; the trigger point is at its end](img/trigger-pulse.png)
@@ -78,7 +78,7 @@ The other modes, with Type at Normal. Slope is on page 2, Band on page 4.
 |---|---|---|
 | Timeout | a line that goes silent | Arb, Type UART; Slope Falling, Time 2ms: the pause after each message |
 | Runt | a pulse that is not high enough | Square 10 kHz, Mod AM, Depth 80 %; Band 0.5div, level near the top |
-| Slope | an edge that is too slow | Ramp 1 kHz; Cond Longer, Time 10us. A Square does not trigger |
+| Slope | an edge that is too slow | Ramp 1 kHz; Cond Longer, Time 10μs. A Square does not trigger |
 | Window | a voltage that leaves its limits | Sine 1 kHz; Band 1div triggers, Band 4div does not |
 | Serial | one value on a bus | [Reading a bus](decoding.md#stop-at-one-value) |
 
