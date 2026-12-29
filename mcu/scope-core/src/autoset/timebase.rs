@@ -22,6 +22,10 @@ pub const TB_UNDERSAMPLED: Tb = Tb::Us10;
 pub const TB_SLOW: Tb = Tb::Ms100;
 /// Timebase when no period is found (1 ms/div).
 pub const TB_DEFAULT: Tb = Tb::Ms1;
+/// Timebase when the search ends on a part of a slow signal (500 ms/div): `MIN_PERIODS` periods of
+/// 0.33 Hz, and at most 8 of one too long for a record at `TB_NO_EDGE_MAX`. It is not measured
+/// there: that pass takes 25 s.
+pub(super) const TB_PART: Tb = Tb::Ms500;
 
 impl Autoset {
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
@@ -64,11 +68,17 @@ impl Autoset {
                 self.resume_tb = None;
                 match resume.unwrap_or(search_after(tb)) {
                     next if next <= TB_NO_EDGE_MAX => (next, true),
-                    _ => (TB_DEFAULT, false),
+                    _ => (end_tb(cm), false),
                 }
             }
         }
     }
+}
+
+/// Where AUTO ends when the last record `cm` of the source shows no period. One as tall as the
+/// counter needs is a part of a slow signal; noise and a constant level are lower.
+pub(super) fn end_tb(cm: &ChMeas) -> Tb {
+    if i32::from(cm.level.p2p) >= COUNTED_CODES { TB_PART } else { TB_DEFAULT }
 }
 
 /// The timebase of the search after `tb`, beyond `TB_NO_EDGE_MAX` when it is over: 3 steps slower,

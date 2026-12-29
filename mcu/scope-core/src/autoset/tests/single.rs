@@ -226,7 +226,7 @@ fn clipped_steps_up_and_offset_is_centred() {
 }
 
 #[test]
-fn no_edges_searches_slower_then_default() {
+fn a_tall_record_without_edges_searches_slower_then_ends_at_that_of_a_slow_signal() {
     let mut a = Autoset::new();
     let mut s = Setup::default();
     s.ch[1].on = false;
@@ -239,7 +239,7 @@ fn no_edges_searches_slower_then_default() {
     let Step::Done(f) = a.step(&n, [Some(slow), None]) else {
         panic!("search ends at TB_NO_EDGE_MAX")
     };
-    assert_eq!(f.tb, TB_DEFAULT);
+    assert_eq!(f.tb, TB_PART);
 }
 
 /// The search looks at TB_NO_EDGE_MAX last from every start (a 1 Hz sine is found only there).
@@ -268,7 +268,7 @@ fn no_edge_search_ends_on_tb_no_edge_max_from_every_start() {
                 Step::Done(f) => {
                     assert_eq!(
                         (*w, f.tb),
-                        (None, TB_DEFAULT),
+                        (None, TB_PART),
                         "start {start:?}: ends after {seen:?}"
                     );
                     break;
@@ -408,9 +408,10 @@ fn a_tone_above_the_sample_rate_is_found() {
 }
 
 /// Five clipped passes from the smallest range and the fit leave the search no passes to reach
-/// its end: the timebase is then the one of no period, not where the search stood.
+/// its end: the timebase is then the one for a tall record without a period, not where the search
+/// stood.
 #[test]
-fn passes_used_up_without_a_period_end_at_the_default_timebase() {
+fn passes_used_up_on_a_tall_record_without_a_period_end_at_that_of_a_slow_signal() {
     let mut a = Autoset::new();
     let mut s = Setup::default();
     s.ch[1].on = false;
@@ -422,7 +423,7 @@ fn passes_used_up_without_a_period_end_at_the_default_timebase() {
             Step::Done(n) => break n,
         }
     };
-    assert_eq!((a.pass, end.tb), (MAX_PASSES, TB_DEFAULT));
+    assert_eq!((a.pass, end.tb), (MAX_PASSES, TB_PART));
 }
 
 #[test]

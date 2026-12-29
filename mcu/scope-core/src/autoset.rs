@@ -4,7 +4,7 @@
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
 //! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its middle at
 //! the screen centre. The trigger goes to the channel with edges, else the tallest. The timebase
-//! shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). Last: a channel
+//! shows `MIN_PERIODS` periods of it (none: slower, `end_tb` at the end). Last: a channel
 //! hidden there, or too slow to count (`Levels`); two signals `apart`; `Levels::trig_level_px`.
 
 use crate::acq::{Slope, Sweep, TrigQual};
@@ -298,8 +298,8 @@ impl Autoset {
                 return Step::Again(self.slow_look(s, &m, n));
             }
             // no pass left: a search stands at a timebase that shows nothing
-            if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
-                n.tb = TB_DEFAULT;
+            if let Some(cm) = m[src].filter(|cm| cm.period_ps.is_none()) {
+                n.tb = end_tb(&cm);
             }
         } else if self.passes_left() {
             let ch = n.trig_source.other();

@@ -295,3 +295,31 @@ fn a_slow_signal_alone_of_a_few_codes_is_looked_at_closer_at_the_search_end() {
         }
     }
 }
+
+/// Sines of 0.5 to 1 Hz alone, of which the last record of the search, 1.6 s, often shows no whole
+/// period. Else AUTO ends at 1 ms/div, where they are a flat line, or, when the ranges of the parts
+/// went up and down until `MAX_PASSES`, cut off at the edge of the screen.
+fn slow_signal_alone_is_shown_whole(vpp_uv: f64) {
+    for hz in [0.5, 0.7, 1.0] {
+        for step in 0..40 {
+            let phase = f64::from(step) / 40.0;
+            let slow = Input { phase, noise_codes: 2, ..Input::sine(hz, vpp_uv) };
+            let (n, ..) = auto_with(&user_at(1_000_000, Tb::Ms1, [true, false]), [slow; 2]);
+            let periods = hz * 12.0 * n.tb.ns() as f64 / 1e9;
+            let px = vpp_uv * 25.0 / f64::from(vdiv_uv(n.ch[0].range));
+            let whole = px >= 25.0 && px / 2.0 + f64::from(n.ch[0].pos.abs()) <= 104.0;
+            let at = std::format!("{vpp_uv} uV {hz} Hz phase {phase}: {n:?}");
+            assert!((1.5..=12.0).contains(&periods) && whole, "{periods} periods, {px} px, {at}");
+        }
+    }
+}
+
+#[test]
+fn a_slow_signal_alone_ends_at_a_timebase_that_shows_it() {
+    slow_signal_alone_is_shown_whole(100e3);
+}
+
+#[test]
+fn a_part_of_a_slow_signal_does_not_choose_its_range() {
+    slow_signal_alone_is_shown_whole(2e6);
+}
