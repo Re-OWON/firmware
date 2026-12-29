@@ -285,7 +285,8 @@ fn a_small_signal_without_a_period_in_one_record_is_not_a_slow_one() {
 /// is a flat band.
 #[test]
 fn a_ripple_on_a_rail_ends_at_the_timebase_of_its_period() {
-    for (hz, tb) in [(1e3, Tb::Us200), (100e3, Tb::Us2)] {
+    let ripples = [(1e3, Tb::Us200), (10e3, Tb::Us20), (30e3, Tb::Us10), (100e3, Tb::Us2)];
+    for (hz, tb) in ripples {
         for vpp_uv in [80e3, 120e3, 200e3] {
             for step in 0..20 {
                 let part = f64::from(step) / 20.0;
