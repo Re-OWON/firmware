@@ -91,6 +91,19 @@ firmware is our own (`mcu/ui/src/face.rs`, the tables of `face_tables.rs` are ge
   to upstream is `toolchain/amaranth-fork.patch`). Amaranth is a tool of the build: nothing of it is in the FPGA image except
   what the converted Verilog expresses.
 - The simulation models of the FPGA primitives (`toolchain/sim/eg4_prims.v`, `eg4_logic_sim.v`) are our own work.
+- `toolchain/nextpnr_eg4/eg4_cells_bb.v`, the list of the FPGA primitives and their pins, is the list of the
+  Anlogic part (`eagle_bb`) of [Yosys](https://github.com/YosysHQ/yosys) 0.67 with two pins added. Its licence (ISC):
+
+  > Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>
+  >
+  > Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
+  > granted, provided that the above copyright notice and this permission notice appear in all copies.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING
+  > ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+  > DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+  > WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE
+  > USE OR PERFORMANCE OF THIS SOFTWARE.
 - No FPGA vendor file, IP core or netlist is part of this tree.
 - Other Python in the export uses the standard library only (except the menu check of the documentation pages, below), and the
   Verilog simulator and the synthesis tools of

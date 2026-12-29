@@ -12,6 +12,9 @@ BASE=$O/full
 VVP_ARGS=   # vvp plusargs of run_tb
 export PYTHONDONTWRITEBYTECODE=1
 . fpga/verify/ivl.sh
+# HDS_VERILOG: the Verilog of the undamaged design was made before (hds307s/emit_store.py); one of
+# other sources or with a changed byte voids the run
+[ -z "${HDS_VERILOG:-}" ] || python3 -I fpga/hds307s/emit_store.py check "$HDS_VERILOG" || { echo "void run: HDS_VERILOG" >&2; exit 2; }
 
 # tools_check: the INFO line of the tools in use, once per script run. iverilog (compiler) and vvp
 # (runtime) have to be of one installation: a compiled .vvp file of one version does not run on the

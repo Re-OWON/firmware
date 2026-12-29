@@ -1,20 +1,12 @@
 #!/usr/bin/env python3
-"""Host test of eg4_bitgen.py EMB32K clock handling (EG4-EMB32K-CLKINV-ENC, source V3469 = TD ground truth gf emb32k_probe2;
-supersedes the EG4-EMB32K-ESCLKINV refusal of CLKAMUX / CLKBMUX INV; light, no routed design, cwd any).
-CLKAMUX / CLKBMUX = INV of EMB32K0 / EMB32K1 is encoded: the db's emb_32k entries MC1_CLK_1 / MC1_CLK_0 set the PIB bit
-at emb y+2 (z0) / y+6 (z1). The db's emb_32k F_ESCLKINV_EMB0 / EMB1 are malformed (prjeagle.unpack --selftest lone '(' block),
-so any ESCLK term stays refused (TD never sets it, probe2).
-Fake cell: an EG_PHY_BRAM32K as eg4_brams_map.v of the yosys fork writes it (CSAMUX / WEAMUX / DATA_WIDTH / SRMODE / READBACK / RSTxMUX /
-OCExMUX parameters, no CLKxMUX), site format of meta["sites"] (eg4_bitgen.py site_terms: token, prim, td_tile, td_type).
-1. a normal EG_PHY_BRAM32K cell: site_terms passes; its terms hold no clock inversion.
-2. cell CLKAMUX / CLKBMUX INV on z0 / z1: site_terms gives PROPERTY(EMB32Kn.CLK?MUX,INV) and no refusal; ESCLK on the cell is refused.
-3. term lists: ESCLK terms (EMB0 / EMB1 / EMB32K0 / EMB32K1) refused; CLKxMUX INV and the db's own normal terms pass.
-4. encode (prjeagle.pack.encode of the probe2 base tile list, needs the TD db and fpga/build/emb32k_probe2 of the main checkout, else
-   skipped): default = no PIB clock bit; INV on A / B of z0 / z1 and A+B = exactly the bits of the probe2 diff.txt
-   (f272 b3282 / b3280 z0 @ PIB x8y11, b3066 / b3064 z1 @ x8y15) = encode of the TD-built variant's decoded.json.
-5. own-flow output (decoded.json of the gate's own build: argv[1] or env EG4_EMB32K_DECODED; none = skipped): every emb_32k
-   tile passes the ESCLK check.
-Last line BITGEN_EMB32K_TEST PASS|FAIL."""
+"""Host test of the clock settings prjeagle.bitgen writes for a 32 Kbit block RAM (EMB32K); any cwd.
+    bitgen_emb32k_test.py [DECODED_JSON]     (or env EG4_EMB32K_DECODED; none: case 5 is skipped)
+1 a normal cell has no clock inversion. 2 CLKAMUX / CLKBMUX INV gives its one term, ESCLK is refused: the
+chip database has no usable bits for it. 3 the same on term lists. 4 the encoded bits equal those of vendor
+tool builds in fpga/build/emb32k_probe2 (not published; absent: skipped). 5 every emb_32k tile of
+DECODED_JSON, the decoded.json of an own build, passes the ESCLK check.
+Reads the pinned prjeagle and its chip database, writes nothing. Last line BITGEN_EMB32K_TEST PASS|FAIL
+(exit 0 / 1)."""
 import collections
 import json
 import os
@@ -24,20 +16,20 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-import prjeagle_env  # noqa: E402   TF-D17: the tests run against the PINNED prjeagle.bitgen
+import prjeagle_env  # noqa: E402   the pinned prjeagle, see toolchain/prjeagle_pin.txt
 sys.path.insert(0, prjeagle_env.check())
 from prjeagle import bitgen as B  # noqa: E402
 
 bad = []
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))  # hds307s/
-# own-flow bitgen output of case 4: argv[1] or env EG4_EMB32K_DECODED (the gate passes its own build's decoded.json);
-# none given = case 4 skipped, a given path that is absent = FAIL
+# decoded tiles for case 5: argv[1] or env EG4_EMB32K_DECODED (the image check passes those of its own build);
+# none given = case 5 skipped, a given path that is absent = FAIL
 DECODED = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("EG4_EMB32K_DECODED")) or None
 
 
 def main_checkout():
-    """hds307s/ of the main checkout: a worktree has no untracked toolchain/ext (host layout only). No git (gf job tree,
-    s7pkg gate: toolchain/ext is in place there) = this tree."""
+    """hds307s/ of the main checkout: a worktree has no untracked toolchain/ext (host layout only). No git
+    (an exported tree: toolchain/ext is in place there) = this tree."""
     try:
         common = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                          text=True, cwd=ROOT, stderr=subprocess.DEVNULL).strip()
@@ -69,9 +61,9 @@ def load_db_dir():
     cwd = os.getcwd()
     os.chdir(ROOT)                                       # the prjeagle db is built / found relative to hds307s/
     try:
-        B.DB_DIR = prjeagle_env.db_dir()                 # TF-D17: the prjeagle chip db (importer from the TD install)
+        B.DB_DIR = prjeagle_env.db_dir()                 # the chip database of the pinned prjeagle
     except SystemExit:
-        B.DB_DIR = os.path.join(main_checkout(), "toolchain/ext/prjeagle_db", prjeagle_env.pin()[:12], "eagle_20")
+        B.DB_DIR = os.path.join(main_checkout(), "toolchain/ext/prjeagle_db", prjeagle_env.pin(), "eagle_20")
     finally:
         os.chdir(cwd)
     if not os.path.isabs(B.DB_DIR):
@@ -88,8 +80,8 @@ def run_cell(c, tok="EMB32K0"):
     return B.site_terms(c, site, collections.Counter())
 
 
-PROBE = "fpga/build/emb32k_probe2"   # untracked (gf output): the main checkout's
-# TD ground truth, probe2 diff.txt "IN + f<frame> b<file bit> ... emb_x8y9(emb_32k) MC1_CLK_n {PROPERTY(EMB32Kz.CLKxMUX,INV)} phys=x8y<Y>"
+PROBE = "fpga/build/emb32k_probe2"   # builds of the vendor tool, untracked: the main checkout's
+# the bits the vendor tool sets, from the lines of diff.txt there: "IN + f<frame> b<file bit> ... emb_x8y9(emb_32k) MC1_CLK_n {PROPERTY(EMB32Kz.CLKxMUX,INV)} phys=x8y<Y>"
 PROBE_BITS = {  # (z, port) -> (frame, file bit, PIB y)
     (0, "A"): (272, 3282, 11), (0, "B"): (272, 3280, 11), (1, "A"): (272, 3066, 15), (1, "B"): (272, 3064, 15)}
 

@@ -591,7 +591,8 @@ def selftest_in(cg, top):
     copy_tree(tree, cg)
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     clean = run(tree)
-    results = [('clean copy: every check runs and passes', clean.returncode == 0 and clean.stdout.count('CHECK ') == len(cg.CHECKS)),
+    checks = [line for line in clean.stdout.splitlines() if line.startswith('CHECK ')]
+    results = [('clean copy: every check runs and passes', clean.returncode == 0 and len(checks) == len(cg.CHECKS)),
                ('unknown argument', run(tree, '--bogus').returncode == 2)]
     for check, text, rel in PROBES:
         if check == 'manual' and cg.manual_missing():

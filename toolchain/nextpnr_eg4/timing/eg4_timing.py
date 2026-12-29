@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""EG4X20 delay model recovered from TD 5.0.3's TimingLib (../docs/25-eg4-timing-model.md).
+"""EG4X20 delay model recovered from TD 5.0.3's TimingLib.
 
 Importable API (wire names are the routing-tile wire names of our chip database / bit db, lower case:
 `f3`, `q5`, `fx2`, `local4`, `a0..mi7`, `ce1`, `sr0`, `clk0`, `clk_s2`, `gclk7`, `n2beg3`, `w6end1`, ...):
 
-    lib = load()                                    # eg4_timinglib.json made by toolchain/chipdata.sh
+    lib = load()                                    # eg4_timinglib.json of the chip data
     k = wire_kind("w2end4")                         # -> "x2"
     c = pip_class("w2end4", "s1beg1", md=True)      # -> "x2_x1_md" (None: no delay / not a routing hop)
     md = is_md_tile(16, 42, "w2end4")               # pip in tile x16: does the source span cross a macro column?
@@ -30,6 +30,7 @@ Validated exact (0 ps) against TD's SDF on every modelled sink of full HDS desig
 import json
 import os
 import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MACRO_COLS = (8, 16, 24, 32)           # all-pib columns with EMB/DSP (tilegrid.json); md boundary = c | c+1
@@ -51,19 +52,22 @@ for _p in ("inck_", "gclkiol_", "gclkior_", "gclkiot_", "gclkiob_", "gckiol_", "
     CLOCK_KIND[_p] = "padclk"
 
 
-def chipdata_path(name, script="chipdata.sh"):
-    """File `name` made by toolchain/<script>; SystemExit naming that script if it is missing."""
+def chipdata_path(name):
+    """File `name` of the chip data (CHIPDATA_DIR); SystemExit if it is missing."""
     d = os.environ.get("CHIPDATA_DIR") or os.path.join(HERE, "..", "..", "ext", "chipdata", "5.0.3")
     p = os.path.abspath(os.path.join(d, name))
     if not os.path.isfile(p):
-        raise SystemExit("%s is missing: run  sh toolchain/%s TD_DIR  in hds307s/ (docs/developer/48-tool-data.md)" % (p, script))
+        raise SystemExit("%s is missing: CHIPDATA_DIR must name the directory of the chip data" % p)
     return p
 
 
 def timing_table_paths():
-    """(eg4_iopath.json, eg4_checks.json): the cell delay and check tables made by toolchain/timingdata.sh from your own TD.
-    The one place that gives their paths: Python readers call it, shell readers source toolchain/timing_tables.sh."""
-    return (chipdata_path("eg4_iopath.json", "timingdata.sh"), chipdata_path("eg4_checks.json", "timingdata.sh"))
+    """(eg4_iopath.json, eg4_checks.json): the cell delay and check tables of the pinned prjeagle; SystemExit if the clone is
+    not at the pin. The one place that gives their paths: Python readers call it, shell readers source toolchain/timing_tables.sh."""
+    sys.path.insert(0, os.path.join(HERE, "..", ".."))
+    import prjeagle_env
+    tables = os.path.join(os.path.abspath(prjeagle_env.check()), "prjeagle", "data", "eg4x20")
+    return (os.path.join(tables, "eg4_iopath.json"), os.path.join(tables, "eg4_checks.json"))
 
 
 def load(path=None):
@@ -232,12 +236,12 @@ _LIB = None
 
 
 def load_delays(path=None):
-    """eg4_delays.json made by toolchain/chipdata.sh (prjeagle.delaymodel, no fit to a routed design)."""
+    """eg4_delays.json of the chip data (prjeagle.delaymodel, no fit to a routed design)."""
     return json.load(open(path or chipdata_path("eg4_delays.json")))
 
 
 def chipdb_pip_class(src, dst, x=None, y=None):
-    """Pip timing-class name for the chip database. src/dst: routing-tile wire names as in eg4_chipdb.py
+    """Pip timing-class name for the chip database. src/dst: routing-tile wire names of the chip database
     (clock-tile wires without the '<td tile>.' prefix). x, y: the routing tile of the pip -- needed for the
     `_md` split (None: never md). Returns a key of chipdb_pip_classes()."""
     s, d = src.lower(), dst.lower()
@@ -286,7 +290,6 @@ def md_column_key(x):
 
 
 if __name__ == "__main__":
-    import sys
     if sys.argv[1:] != ["--tables"]:
         raise SystemExit("usage: eg4_timing.py --tables   (prints the paths of eg4_iopath.json and eg4_checks.json)")
     print(*timing_table_paths())

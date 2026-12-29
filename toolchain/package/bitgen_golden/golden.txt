@@ -1,8 +1,7 @@
-# BITGEN-GOLDEN (V3613): inputs of the FPGA image flashed at V3407 (pkg ni5, 12-16 19:00), run s7pnr_s2 of job s7_pnr_nibc21 (gf).
-# toolchain/package/bitgen_golden.sh re-runs the CURRENT eg4_bitgen.py on them (format: "key sha256"; sha-pinned inputs).
+# Inputs and results of toolchain/package/bitgen_golden.sh, each row: key sha256. The inputs are one build of our own design;
+# the script runs the pinned prjeagle.bitgen on them and compares the two images.
 routed_json a115ffb015324323a8dc0a1825237337fe80cd5ac40d954cb9b71a0cee9ac71d   # routed.json.xz decompressed (nextpnr --write of the run)
 pads_json aa2ede661f20f835898d6cd6fecda8e41b45096cd7eec7b04acc1591489a9ef7
-params_own_json 2be7ed27b724c278fd0d4fc5c2733fa999d0ef2bef48608ac81b4b92b2609c07   # the run's header as of the ni5 build (cfg1 69010500, no persist bit)
-meta_json 502dcc2ad0d47e8ba9ed08c092ab433a3af30b37d5e949df654b5a56c0c054b0   # toolchain/ext/nextpnr-eg4/snap/db-f92h2/eg4x20_meta.json (fork fd34o)
-raw_fpga_bin 0c230e1c08c4bf6aa0860fbfdce1950d89f804944ce3e25ba1fd45814358cad4   # run fpga.bin = bitgen on the stored params_own.json (V3557: not the shipped image)
-shipped_fpga_bin e9fc8e26569d761ef51ca127bff036bfa5ae8fe7b83d036998b757fa398fbfe1   # bitgen on the header of the CURRENT hds307s_header.py (cfg1 69011500, usercode ReOW, cfg_ca 0); the image pkg ni5 shipped had the old usercode and cfg_ca: 4afe1075
+params_own_json 2be7ed27b724c278fd0d4fc5c2733fa999d0ef2bef48608ac81b4b92b2609c07   # the header settings of that build, without the persist bit (cfg1 69010500)
+raw_fpga_bin 0c230e1c08c4bf6aa0860fbfdce1950d89f804944ce3e25ba1fd45814358cad4   # the image with params_own.json
+shipped_fpga_bin e9fc8e26569d761ef51ca127bff036bfa5ae8fe7b83d036998b757fa398fbfe1   # the image with the header of toolchain/bitstream/hds307s_header.py (cfg1 69011500, persist bit set)

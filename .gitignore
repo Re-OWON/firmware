@@ -10,6 +10,8 @@ toolchain/local.env
 # never in this repository: stock, vendor and device data (scripts/check-no-vendor.sh)
 *.bba
 *.bin
+!/toolchain/flash/loader_image.bin
+!/toolchain/flash/restore_image.bin
 *.BIN
 *.[uU][pP][pP]
 *.[hH][eE][xX]

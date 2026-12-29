@@ -46,6 +46,12 @@ const EVEN_VARIANCE: u64 = 15;
 /// with 30 and 33 a sine of 100 steps as small as its noise shows a wrong period.
 const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
+/// The one or two times between up to this many rising edges are even without being periods: noise
+/// on the falls of a slow signal makes rises half a period before and after its only one.
+const FEW_RISES: u32 = 3;
+/// Above this `stretch` one part is short beside the others of its kind (chosen; equal ones: 100).
+const SHORT_PART_STRETCH: i32 = 200;
+
 /// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
 /// at the edges, and a part that holds missed cycles raises the mean. A larger ratio lets widths
 /// with missed cycles in them pass. Chosen, not derived: of 20 / 19, 17 / 16, 24 / 23 and 32 / 31
@@ -124,9 +130,9 @@ impl LongHighs {
     /// than that period holds missed edges; the widths stay those of all parts.
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
-    /// those between all edges: `NoPeriod::Uneven`, and drops the widths that alone hold missed
-    /// cycles. The times of a frequency that varies are kept as they are (`varies`): its short high
-    /// parts are cycles, not noise.
+    /// those between all edges: `NoPeriod::Uneven` (for `FEW_RISES` edges of noise are enough), and
+    /// drops the widths that alone hold missed cycles. The times of a frequency that varies are
+    /// kept as they are (`varies`): its short high parts are cycles, not noise.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -141,6 +147,7 @@ impl LongHighs {
         if scale.hyst >= NOISE_HYST || self.varies(r) {
             return;
         }
+        let mut few_noisy = false;
         if self.longest >= NOISE_LONGEST
             && self.count >= 2
             && r.high.count > self.count
@@ -156,6 +163,12 @@ impl LongHighs {
                 r.high = Sums { sum: i64::from(high), count };
                 r.low = Sums { sum: i64::from(span - high), count };
             }
+        } else {
+            // the ends of the record alone cut off two swings at most, and make no short part
+            let short = stretch(r.high, self.shortest[1]).max(stretch(r.low, self.shortest[0]));
+            few_noisy = r.rising <= FEW_RISES
+                && short > SHORT_PART_STRETCH
+                && r.high.count + r.low.count + 1 > r.rise.count + r.fall.count + 2;
         }
         // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data are
         // uneven too, but they swing from 10 % to 90 %
@@ -175,6 +188,8 @@ impl LongHighs {
             if high.min(low) <= CLEAN_STRETCH && high.abs_diff(low) > MISSED_STRETCH {
                 *(if high > low { &mut r.high } else { &mut r.low }) = Sums::default();
             }
+        } else if few_noisy && r.no_period.is_none() {
+            r.no_period = Some(NoPeriod::Uneven { high_alike: false, low_alike: false });
         }
     }
 }

@@ -3,12 +3,15 @@
 # (verify.sh, PASS), the long ones only undamaged (DMG_ONLY=none of damage.sh). No replacement for
 # all.sh: a long block gets no verdict here, and whoever changes a testbench runs its verify.sh.
 # Run from the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/quick.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/quick.sh [BLOCK | rest]
+# BLOCK = only this one of LONG; rest = the self-tests and the blocks that are not in LONG.
 #   bash fpga/verify/quick.sh --judge BLOCK LOG     only the verdict on the log of an undamaged run
 # One line per block with its seconds; logs: fpga/build/verify_<block>.log
 # Last line: QUICK PASS|FAIL <good>/<n>. Exit 0 only for PASS, 2 = an argument.
 FULL="facade slot_manager frontend restore trig_align port_rules model"
 UNDAMAGED="chip trigger record_capture record_writer prefetch readout stats xy compose gen fectl"
+# minutes each: a `sim` job of its own on GitHub, `chip` is the job `bench` there
+LONG="slot_manager chip trigger stats facade frontend"
 
 # own_checks NAME: the checks of a long block beside its simulations: how often a good log has the
 # line that starts with this text. A script that crashed leaves no such line.
@@ -50,12 +53,20 @@ if [ "${1:-}" = --judge ] && [ $# = 3 ]; then
   exit
 fi
 if [ "${1:-}" = --block ] && [ $# = 3 ]; then block "$2" "$3"; exit; fi
-[ $# = 0 ] || { echo "quick.sh: no argument expected: $*" >&2; exit 2; }
+blocks=$({ printf 'undamaged %s\n' $UNDAMAGED; printf 'full %s\n' $FULL; })
+case " $LONG rest " in
+  *" ${1:-rest} "*) [ $# -le 1 ] || { echo "quick.sh: one argument expected: $*" >&2; exit 2; } ;;
+  *) echo "quick.sh: '$1' is neither rest nor one of: $LONG" >&2; exit 2 ;;
+esac
 mkdir -p fpga/build; failed=0
-bash fpga/verify/selftests.sh || failed=1
-{ for b in $UNDAMAGED; do echo "undamaged $b"; done; for b in $FULL; do echo "full $b"; done; } |
-  xargs -P "$(nproc)" -L 1 bash "$0" --block | tee fpga/build/quick.txt
-n=$(echo "$FULL $UNDAMAGED" | wc -w); good=$(grep -c '^[a-z_]* [a-z]* PASS ' fpga/build/quick.txt)
+case ${1:-} in
+  '') ;;
+  rest) blocks=$(grep -vwF "$(printf '%s\n' $LONG)" <<< "$blocks") ;;
+  *) blocks=$(grep -wF "$1" <<< "$blocks"); export DMG_JOBS=${DMG_JOBS:-$(nproc)} ;;
+esac
+case ${1:-rest} in rest) bash fpga/verify/selftests.sh || failed=1 ;; esac
+xargs -P "$(nproc)" -L 1 bash "$0" --block <<< "$blocks" | tee fpga/build/quick.txt
+n=$(wc -l <<< "$blocks"); good=$(grep -c '^[a-z_]* [a-z]* PASS ' fpga/build/quick.txt)
 R=FAIL; [ $failed != 0 ] || [ "$good" != "$n" ] || R=PASS
 echo "QUICK $R $good/$n"
 [ $R = PASS ]

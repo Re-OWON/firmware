@@ -13,7 +13,7 @@ GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU ti
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
 R=$PWD; T=toolchain/nextpnr_eg4
-# the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses another commit
+# the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses a clone beside the tag
 . toolchain/prjeagle_env.sh || exit 1
 DB_DIR=$PRJEAGLE_DB
 TIMEBIN=${TIMEBIN:-$GTIME}
@@ -33,7 +33,7 @@ NPNR=$NPNR EG4_CHIPDB=$DB EG4_META=$META python3 toolchain/nextpnr_eg4/eg4_stamp
 eg4_synth_settings "${PNR_LUT-}" || exit 1
 echo "flow: lut=$EG4_LUT abc9=$EG4_ABC9"
 eg4_synth_check $YOSYS || exit 1
-python3 $T/tristate_flat.py $NL $W/netlist.v
+cp $NL $W/netlist.v || exit 1
 NL=$W/netlist.v
 eg4_synth_command hds307s_fpga $EG4_LUT $ABC > $W/synth.ys || exit 1
 echo "flow: $(cat $W/synth.ys)"

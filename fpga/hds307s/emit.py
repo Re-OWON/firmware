@@ -5,6 +5,7 @@
 # the environment (image_spec). HDS_IMAGE=product|debug|unit (default product) and HDS_BUILD=<hex>
 # (chip only: HDS_IMAGE=restore = the restore chip, restore.py)
 # (build word 0x06, 0 when unset). A block with a status record is wrapped in Packed (below).
+# HDS_VERILOG=<store>: copies the text of the unchanged package from there (emit_store.py).
 # Writes OUTDIR/<block>.v (chip: module hds307s_fpga, the name the flow expects). The output is
 # generated, never edit it by hand: comments and line numbers do not reach the Verilog, names do.
 import json, os, re, sys
@@ -15,7 +16,7 @@ from amaranth.hdl import Cat, Module
 from amaranth.lib import wiring
 from amaranth.lib.wiring import Out
 
-from . import regmap_v3
+from . import emit_store, regmap_v3
 from .regrecords import pack_words, event_fields
 
 
@@ -112,6 +113,10 @@ if __name__ == "__main__":
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)
         params["spec"] = image_spec(os.environ)
+    if os.environ.get("HDS_VERILOG") and len(sys.argv) == 3:
+        if emit_store.take(os.environ["HDS_VERILOG"], emit_store.key(blk, params.get("spec")), out):
+            print("took", blk + ".v", "from HDS_VERILOG")
+            sys.exit()
     # the register table and the record structs of the blocks agree
     regmap_v3.check()
     from .top import RESTORE

@@ -1,24 +1,11 @@
-"""[worker] TF-D17: Python twin of toolchain/prjeagle_env.sh: the pinned prjeagle for python callers.
+"""The pinned prjeagle for Python callers; the shell callers use toolchain/prjeagle_env.sh.
 
     import prjeagle_env; prjeagle_env.setup()      # checks the pin, puts the clone on sys.path / PYTHONPATH, returns the db dir
-    python3 toolchain/prjeagle_env.py --check      # rc 0 = clone at the pin; prints clone, pin, db dir
-
-Old owonre script -> prjeagle module (argument differences in brackets; the old copies anlogic_bitstream / eg4_unpack* / eg4_bitwrite /
-eg4_pack / eg4_db are removed (TF-D17 step 3); eg4_netlist / eg4_verilog / eg4_pins / eg4_arch stay for nextpnr_eg4/eg4_chipdb.py until TF-D13-CHIPDB):
-  nextpnr_eg4/eg4_bitgen.py          prjeagle.bitgen        same args (ROUTED META DB PARAMS PRELOAD OUT [--pads]); DB = prjeagle db, PRELOAD "-"
-  bitstream/eg4_bitwrite.py          prjeagle.bitwrite      same (write PARAMS PRELOAD frames bram out)
-  bitstream/anlogic_bitstream.py     prjeagle.bitfile       BIN --dump DIR
-  bitstream/eg4_unpack.py            prjeagle.unpack_fast   DB frames.bin [--bram --out -j]   [DB = prjeagle db]
-  bitstream/eg4_netlist.py           prjeagle.netlist       DB decoded.json --out DIR          [was DECRYPTED DB decoded]
-  bitstream/eg4_verilog.py           prjeagle.verilog       DB NL_DIR --pins CSV -o OUT ...    [was NL MACROS DECRYPTED PINS]
-  bitstream/eg4_pack.py              prjeagle.pack          DB decoded.json --frames ..
-  bitstream/eg4_chipfacts.py         prjeagle.chipfacts     facts only; --td-db / --td-decrypted stay in eg4_chipfacts.py (TD locator)
-  nextpnr_eg4/eg4_bels.py            prjeagle.bels         same args (SYNTH META OUT [--pads-only])        (TF-D18-REPOINT)
-  nextpnr_eg4/eg4_drc.py             prjeagle.drc          same args minus --meta / --clk-cons / --tilegrid; R6 (chipfacts OPEN1 vs fork table) = `bitstream/eg4_chipfacts.py --check`, R7 clock constraints dropped (no caller)
-  timing/mk_uarch_timing.py          prjeagle.uarch_timing DB_DIR META IOPATH [CHECKS] -o OUT [was META [IOPATH] -o OUT; IOPATH/CHECKS = nextpnr_eg4/timing/eg4_iopath.json, eg4_checks.json]
-  timing/mk_nextpnr_model.py         prjeagle.delaymodel   DB_DIR -o OUT [--fit PNL SDF]
-  timing/validate.py                 prjeagle.validate     DB_DIR PNL SDF ...
-  bitstream/eg4_decode.py            stays (owonre decode driver), steps now run the prjeagle modules
+    python3 toolchain/prjeagle_env.py [--check] [--no-db]   # prints pin, clone, db dir (builds an absent db; --no-db: not)
+    python3 toolchain/prjeagle_env.py --clone      # prints the clone only (for prjeagle_env.sh)
+Exit: 0 = the clone is at the pin, 1 = refused (reason on stderr), 2 = usage.
+The pin (toolchain/prjeagle_pin.txt) is a tag of prjeagle: HEAD of the clone must be the commit of that tag in the clone. Not a
+commit id: the working clones are SHA-1 repositories, the published one is SHA-256, and only a tag is valid in both.
 """
 import os
 import subprocess
@@ -37,21 +24,27 @@ def clone():
     return local_env.fork_clone("PRJEAGLE", "prjeagle")
 
 
+def commit_of(path, name):
+    """The commit that `name` stands for in the clone `path`, "" if it has none."""
+    r = subprocess.run(["git", "-C", path, "rev-parse", "--verify", "-q", name + "^{commit}"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def check():
-    """Raise SystemExit unless the clone is at the pin."""
-    c = clone()
-    r = subprocess.run(["git", "-C", c, "rev-parse", "HEAD"], capture_output=True, text=True)
-    got = r.stdout.strip() if r.returncode == 0 else ""
-    if got != pin():
-        raise SystemExit("prjeagle_env: REFUSED: %s is at '%s', pinned %s (toolchain/prjeagle_pin.txt)" % (c, got or "no git clone", pin()))
+    """The clone; SystemExit unless its HEAD is the commit of the pinned tag."""
+    c, tag = clone(), pin()
+    head, want = commit_of(c, "HEAD"), commit_of(c, "refs/tags/" + tag)
+    if not want or head != want:
+        raise SystemExit("prjeagle_env: REFUSED: %s is at '%s', pinned tag %s is %s (toolchain/prjeagle_pin.txt); check out the tag or change the pin file"
+                         % (c, head or "no git clone", tag, want or "not in this clone"))
     return c
 
 
 def db_dir():
-    """The prjeagle chip db dir: PRJEAGLE_DB, else toolchain/ext/prjeagle_db/<commit12>/eagle_20 (cwd hds307s/), built through the shell helper if absent."""
+    """The prjeagle chip db dir: PRJEAGLE_DB, else toolchain/ext/prjeagle_db/<pin>/eagle_20 (cwd hds307s/), built through the shell helper if absent."""
     if os.environ.get("PRJEAGLE_DB"):
         return os.environ["PRJEAGLE_DB"]
-    d = "toolchain/ext/prjeagle_db/%s/eagle_20" % pin()[:12]
+    d = "toolchain/ext/prjeagle_db/%s/eagle_20" % pin()
     if not os.path.isfile(os.path.join(d, "arch.txt")):
         r = subprocess.run(["bash", "-c", '. "%s/prjeagle_env.sh" && echo "$PRJEAGLE_DB"' % HERE], capture_output=True, text=True)
         if r.returncode:
@@ -69,5 +62,12 @@ def setup():
 
 
 if __name__ == "__main__":
-    check()
-    print("prjeagle %s at %s, db %s" % (pin(), clone(), db_dir() if "--no-db" not in sys.argv else "-"))
+    options = set(sys.argv[1:])
+    if not options <= {"--check", "--no-db", "--clone"}:
+        print("usage: prjeagle_env.py [--check] [--no-db] | --clone", file=sys.stderr)
+        raise SystemExit(2)
+    checked = check()
+    if "--clone" in options:
+        print(checked)
+        raise SystemExit(0)
+    print("prjeagle %s at %s, db %s" % (pin(), checked, db_dir() if "--no-db" not in options else "-"))

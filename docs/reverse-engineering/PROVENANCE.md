@@ -43,6 +43,10 @@ They stand on the pages of this section, each with how it was found and how sure
 | screen layout and menus of the original firmware | [Screen and menus](screen.md) |
 | USB and commands | [USB and SCPI](usb-scpi.md) |
 
+One set of facts about the FPGA chip stands in the tools: the slice settings of the carry chains (operand ties and
+flip-flop settings of an LSLICE in ripple mode), in `toolchain/nextpnr_eg4/eg4_legalize.py`, `RIPLS_SEEN` and
+`RIPLS_FF_SEEN`. They come from the decoded original image and from vendor tool builds of our own test designs.
+
 Paths on this page are below `mcu/` unless they start with `fpga/`, `docs/` or `installer/`.
 
 ## Behaviour and looks taken over
@@ -81,7 +85,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
 | layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `usb-disk/src/lib.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `scope-core/src/gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
-| start of an FPGA configuration file: filler, sync word, chip id of the EG4X20, setup registers and pre-load, as the chip asks for them | written by the authors' bitstream tool (not published) |
+| start of an FPGA configuration file: filler, sync word, chip id of the EG4X20, setup registers and pre-load, as the chip asks for them | `toolchain/bitstream/hds307s_header.py` and the pinned prjeagle, which writes them |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen/ref_info.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
 | original update file `Scope.upp` (title `UpgradePack`, eight key bytes): read by nothing on the scope | a codec of the authors' toolchain (not published) |

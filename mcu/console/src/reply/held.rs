@@ -3,7 +3,7 @@ use super::raw::{self, words};
 use crate::ReplyText;
 
 /// `MASK?` as the record `%MASK <mode> <tested> <failed> <onfail stop 1 / count 0>`: `MASK mode
-/// <Normal|Average|Envelope|Persist|Mask> tested <n> failed <n> onfail <Count|Stop>` (the counts of
+/// <Normal|Average|Persist|Envelope|Mask> tested <n> failed <n> onfail <Count|Stop>` (the counts of
 /// the last Mask run, kept after Mask is left; scope-core hold::Hold::mask_counts).
 pub fn mask_status(mode: &str, tested: u32, failed: u32, stop: bool) -> impl ReplyText + '_ {
     raw::rec("MASK", move |r| {

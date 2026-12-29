@@ -2,10 +2,10 @@
 """The one decode entry point: an EG4 bitstream -> raw dump -> per-tile settings -> flat netlist, with the PINNED prjeagle
 (toolchain/prjeagle_env.py; REFUSES when the clone is not at toolchain/prjeagle_pin.txt):
   1. python -m prjeagle.bitfile BIN --dump W/dump      (frames.bin, bram/)
-  2. python -m prjeagle.unpack_fast <db> W/dump/frames.bin --bram W/dump/bram --out W/tiles     (tiles.txt, settings.csv, decoded.json)
-  3. python -m prjeagle.netlist <db> W/tiles/decoded.json --out W/nl   (cells.json, nets.json, ...)
+  2. python -m prjeagle.unpack_fast <db> $W/dump/frames.bin --bram W/dump/bram --out W/tiles     (tiles.txt, settings.csv, decoded.json)
+  3. python -m prjeagle.netlist <db> $W/tiles/decoded.json --out W/nl   (cells.json, nets.json, ...)
 <db> = the prjeagle chip db (prjeagle_env.db_dir(), built by prjeagle.importer from the TD install). Used by chip/flow_build.sh,
-chip/pll_post.py (oracle decodes), nextpnr_eg4/{nl_verify.sh, regress_td.sh, timing/preflash_sta.sh}.
+chip/pll_post.py (decodes of reference builds).
 Usage: eg4_decode.py FPGA.bin W [--sha]     each step's stdout + stderr -> W/bs.log, W/unpack.log, W/netlist.log
   --sha: write W/dump/fpga.sha256 (sha256 of FPGA.bin) after step 1 (pll_post.py ties the decode to the packaged fpga.bin by it)
 Exit code = that of the first failing step. As a module: decode(bin_path, w, log=None, sha=False)."""

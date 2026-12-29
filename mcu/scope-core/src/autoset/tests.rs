@@ -106,9 +106,9 @@ impl Signal {
     fn seen(self, ch: &Channel, from_ms: i64, to_ms: i64) -> Seen {
         let block_end = |ms: i64| ms.div_euclid(BLOCK_MS) * BLOCK_MS;
         let (high, low) = self.extremes_uv(block_end(from_ms) - BLOCK_MS, block_end(to_ms));
-        // the floor of a range is the height of its noise + 4
+        // the floor of a range is the height of its noise + 3
         let slot = range_slot(usize::from(ch.range));
-        let tallest = i32::from(FLOOR_CODES[slot]) - 4;
+        let tallest = i32::from(FLOOR_CODES[slot]) - 3;
         let noise = self.noise.and_then(|n| n.get(slot).copied()).unwrap_or(tallest);
         let code = |uv: i64| ch.pos + px_at(self.mid_uv(ch.coupling) + uv, ch.range);
         let max = (code(high) + noise / 2).clamp(-120, 119);

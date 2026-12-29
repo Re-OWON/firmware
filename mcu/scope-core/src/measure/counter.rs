@@ -16,20 +16,24 @@ impl StatsRaw {
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
-/// ticks later (671 ms), if the new signal gives events. A level block read then began after the
-/// change.
-pub const COUNTER_HOLD_MS: u32 = 700;
+/// ticks later (671 ms), if the new signal gives events. 3 level blocks (805 ms): the first one
+/// after the change can hold the settling of the front end, so the extremes read then are of a
+/// later one.
+pub const COUNTER_HOLD_MS: u32 = 810;
 /// Without events that pair stays until 16 whole ticks have none: up to 40 ticks (1343 ms).
 pub const COUNTER_CLEAR_MS: u32 = 1400;
 /// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong
 /// pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
+/// The longest period the FPGA pairs (2^26 clocks); a slower signal has no reading.
+const LONGEST_PERIOD_MS: u32 = 537;
 /// Events of a steady reading in the counter window of 2 ticks.
 const STEADY_EVENTS: u32 = 8;
 
 /// The hold of the counter reading after a change of the front end: `period_ms` = the period of the
 /// last reading before it (0 = none), taken for the one still at the input.
-pub fn counter_hold_ms(period_ms: u32) -> u32 {
+pub const fn counter_hold_ms(period_ms: u32) -> u32 {
+    let period_ms = if period_ms > LONGEST_PERIOD_MS { LONGEST_PERIOD_MS } else { period_ms };
     COUNTER_HOLD_MS + if period_ms > COUNTER_TICK_MS { 3 * period_ms } else { 0 }
 }
 

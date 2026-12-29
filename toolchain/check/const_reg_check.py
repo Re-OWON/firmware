@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""CONST-REG-CHECK (review schedule-new-work-3 D3, V5346): every clocked register named in the emitted top has a flip-flop
-in the synth netlist. Catches a register that synthesis removed because its D collapsed to a constant (ni11: ser_stuff_pend
-was constant 0, 66656978d: `destuff & Cat(a, b)` zero-extends destuff). Host only, reads two files, writes nothing.
+"""CONST-REG-CHECK: every clocked register named in the emitted top has a flip-flop
+in the synth netlist. Catches a register that synthesis removed because its D collapsed to a constant (`destuff & Cat(a, b)`
+zero-extends destuff). Host only, reads two files, writes nothing.
 Inputs: EMITTED.v = the Verilog of `python -m hds307s.emit chip DIR` (module names are the hierarchy path, one module per
 Amaranth fragment); SYNTH0.json = a yosys JSON of the flow (fpga/build/pnr/runs/*/synth0.json, flat top module hds307s_fpga).
 A clocked register = a `reg` of a module (not a memory array) that is the target of a non-blocking `<=` (the emit writes
@@ -64,7 +64,7 @@ ALLOW = {
     'u_core.store.waddr_c2': 'dup of store.waddr_c3 (store.py:34, see waddr_c0)',
     'u_core.trigger.debug__forced':
         'no RTL reader, kept (IFACE-DEAD-BITS): Trigger._event writes debug.forced for the testbenches; '
-        'tb_trigger (force rows, D5 holdoff) and tb_trigger_ref (per event vs ref_model.py) check it, the trigger block '
+        'tb_trigger (force rows, holdoff) and tb_trigger_ref (per event vs ref_model.py) check it, the trigger block '
         'observable of the real / forced decision (iface.py TriggerDebug)',
 }
 
@@ -459,7 +459,7 @@ def run(emitted_path, synth_path, bits=False, allow=None, out=print):
 
 
 def init_check(text, js):
-    """FF-INIT-CHECK (review fr2-d4-review2 D6) of one netlist: ([failure lines], {reason: {register: bits}} of the bits not
+    """FF-INIT-CHECK of one netlist: ([failure lines], {reason: {register: bits}} of the bits not
     compared, [flip-flops yosys made without a register of the source], counts, {register: constant bits}). Every flip-flop bit a source register or a DFF
     cell of the source names is compared with the start value of the source. The 5th value: {register: bits that are constant} of the registers with
     flip-flops left."""

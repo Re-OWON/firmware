@@ -10,7 +10,7 @@ replaced by a token and restores it byte-identical to what a fresh run in the ne
   synth_cache.py store ENTRY W                 W/{synth0.json,synth.json,stat.txt,yosys.log,legalize.log,ff_init.log} -> ENTRY
   synth_cache.py prune CACHE KEEP              drop the oldest entries (mtime) beyond KEEP, skipping locked ones
 
-KEY = sha256 of: this script; the yosys -p command (W masked); every FILE (netlist.v after tristate_flat /
+KEY = sha256 of: this script; the yosys -p command (W masked); every FILE (netlist.v /
 open_unused, synth.ys, eg4_legalize.py, the mapping files of the yosys fork, ...) by content; every path token in YCMD and in the
 FILEs that is an existing file (techmap / memory_libmap / abc -exe ... inputs) by content; the yosys binary (resolved
 path = nix store hash + content) and `yosys -V`; the python interpreter (legalize writes the json). Any change of

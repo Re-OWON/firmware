@@ -10,9 +10,19 @@ set -u
 # the stock firmware (routine / variable / label names, decompile line refs).
 PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.[uU][pP][pP]$|\.[hH][eE][xX]$|decrypted'
 PATH_RE+='|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
+# Not vendor files: the two images of our own that a release packs as they are, each only with the bytes its .pin beside it names.
+PINNED_RE='^toolchain/flash/(loader|restore)_image\.bin$'
 LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]'
 # Personal paths.
 HOME_RE='/home/[a-z]'
+
+# pinned PATH REVISION...: in each revision (empty = the index) PATH has the sha256 that stands in its .pin
+pinned() {
+    local path=$1 rev sum; shift
+    for rev in "$@"; do
+        sum=$(git show "$rev:$path" | sha256sum) && [ "${sum%% *}" = "$(git show "$rev:${path%.bin}.pin")" ] || return 1
+    done
+}
 
 check() {
     local paths diff hits=0
@@ -26,8 +36,13 @@ check() {
         paths=$(git log --format= --name-only --diff-filter=AMCR "$@" | sort -u) || return 2
         diff=$(git log --format= -p -U0 --no-color "$@" "${excl[@]}" | tr -d "\000") || return 2
     fi
-    local p
+    local p image revs
     p=$(printf '%s\n' "$paths" | grep -E "$PATH_RE")
+    for image in $(printf '%s\n' "$p" | grep -E "$PINNED_RE"); do
+        revs=("")
+        [ "${1:---staged}" = "--staged" ] || mapfile -t revs < <(git log --format=%H --diff-filter=AMCR "$@" -- "$image")
+        if pinned "$image" "${revs[@]}"; then p=$(printf '%s\n' "$p" | grep -vxF "$image"); fi
+    done
     if [ -n "$p" ]; then
         echo "check-no-vendor: forbidden paths:"
         printf '%s\n' "$p" | sed 's/^/  /'
@@ -87,6 +102,17 @@ selftest() {
         echo x > "$name"; git add "$name"; git commit -q -m "$name"
         "$self" "$base..HEAD" >/dev/null; rc=$?
         [ $rc -eq 1 ] && echo "PASS(expected FAIL): $name rc=1" || { echo "FAIL: $name rc=$rc (want 1)"; exit 1; }
+    done
+    mkdir -p toolchain/flash
+    local image=toolchain/flash/loader_image want
+    for want in 0 1; do                          # the pinned bytes, then a damaged copy under the same pin; in the index and as a commit
+        base=$(git rev-parse HEAD)
+        if [ $want -eq 0 ]; then echo image > $image.bin; sha256sum < $image.bin | cut -d' ' -f1 > $image.pin; else echo damaged > $image.bin; fi
+        git add toolchain
+        "$self" --staged >/dev/null; rc=$?
+        [ $rc -eq $want ] || { echo "FAIL: staged pinned image rc=$rc (want $want)"; exit 1; }
+        git commit -q -m "image"; "$self" "$base..HEAD" >/dev/null; rc=$?
+        [ $rc -eq $want ] && echo "PASS: image with its pin (0) or damaged (1): rc=$rc" || { echo "FAIL: pinned image rc=$rc (want $want)"; exit 1; }
     done
     local z=0000000000000000000000000000000000000000 bad root
     bad=$(git rev-parse HEAD); root=$(git rev-list --max-parents=0 HEAD)

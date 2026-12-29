@@ -2,7 +2,7 @@
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
 hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META [restore]
 (META = eg4x20_meta.json of the run's chip database; restore = the clock list of the restore image). Reads the decode, hds.v, dec.sdf and fpga.bin of
-RUN_DIR; writes sta.txt, sta.tsv, sta_r.tsv, newfail.txt, sta_domains.json, sta_loads.json,
+RUN_DIR; writes sta.txt, sta.tsv, newfail.txt, sta_domains.json, sta_loads.json,
 gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
 is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
 nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
@@ -251,8 +251,7 @@ class Clocks:
 
 def pll_clocks(run, report, clocks):
     """the clocks of the PLL outputs under both names of the decode at the placed site"""
-    path = run.path("net_names.json")
-    decoded = json.load(open(path if os.path.exists(path) else "toolchain/data/net_names.json"))
+    decoded = json.load(open(run.path("net_names.json")))
     kinds = noreg_loads.load_kinds(run.cells)
     skipped = []
     for inst, outs in run.outs.items():
@@ -339,6 +338,23 @@ def analyze(run, clocks):
     return open(run.path("sta.txt")).read(), open(run.path("sta.tsv")).read()
 
 
+def failing_endpoints(table, path):
+    """Writes the setup endpoints below 0 ns of the analyzer's table (slack, clock, site, pin) to
+    `path`, worst first, each once with its worst slack; the last line, returned too, starts with
+    their number (pnr.sh reads it)."""
+    worst = {}
+    for row in table.splitlines():
+        slack, *endpoint = row.split("\t")[:4]
+        slack, endpoint = float(slack), tuple(endpoint)
+        worst[endpoint] = min(slack, worst.get(endpoint, slack))
+    failing = sorted((slack, endpoint) for endpoint, slack in worst.items() if slack < 0)
+    last = "%d failing endpoints" % len(failing)
+    with open(path, "w") as f:
+        f.writelines("%.3f %s\n" % (slack, " ".join(endpoint)) for slack, endpoint in failing)
+        f.write(last + "\n")
+    return last
+
+
 def static_timing(run, report):
     """every clock domain is timed and has endpoints; writes the files that the later gates and the
     package read"""
@@ -363,12 +379,7 @@ def static_timing(run, report):
     for line in text.splitlines():
         if " MHz (T " in line:               # one per clock
             report.line(line.rstrip()[:200])
-    if subprocess.call(["python3", TIMING + "/eg4_rename_sites.py", run.path("routed.json"), run.path("sta.tsv"), run.path("sta_r.tsv")]):
-        report.fail("PNR FAILED (eg4_rename_sites.py rc != 0)")
-    with open(run.path("newfail.txt"), "w") as f:
-        if subprocess.call(["python3", TIMING + "/newfail.py", run.path("sta_r.tsv"), run.path("routed.json")], stdout=f):
-            report.fail("PNR FAILED (newfail.py rc != 0)")
-    report.line("newfail: " + (open(run.path("newfail.txt")).read().strip().splitlines() or ["(empty)"])[-1][:160])
+    report.line("newfail: " + failing_endpoints(table, run.path("newfail.txt")))
     return len(clocks.names)
 
 

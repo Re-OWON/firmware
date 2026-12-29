@@ -1,0 +1,6 @@
+# Pins of the build tools that have no pin file of their own. Edited by hand. toolchain/ci/image_tools.sh and the Containerfile
+# read them; a change makes a new tools container (toolchain/ci/container.sh).
+# nixpkgs = the revision whose compilers and libraries build yosys and nextpnr
+nixpkgs=679429ff581232d6927f59c362bd670c40b2fcdb
+# icarus = the commit of Icarus Verilog (main after v13.0) that the authors simulate with
+icarus=eb2f75a2a2dc3ef110a323b0e32b08f162b05eae

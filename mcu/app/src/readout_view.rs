@@ -18,25 +18,27 @@ mod cold;
 /// redraw and upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
-/// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the FPGA
-/// pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3 s).
-/// `measure::counter_hold_ms` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few
-/// seconds and in u32.
-const _: () = assert!(
-    measure::COUNTER_HOLD_MS as u64
-        + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::CLOCK_HZ as u64 / 1000))
-        <= 4_000
-);
+/// The longest hold stays a few seconds whatever the counter rows read (810 + 3 x 537 = 2421 ms).
+const _: () = assert!(measure::counter_hold_ms(u32::MAX) <= 4_000);
+
+/// What the counter readings of a channel depend on.
+#[derive(Clone, Copy, PartialEq)]
+struct InputSetup {
+    front_end: Channel,
+    bw_limit: bool,
+    probe_factor: u64,
+    /// The `ch_enable` that both ADC lanes sample, None = one lane each.
+    joined: Option<u16>,
+}
 
 /// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20
-/// MHz bandwidth limit or probe change, and after a change between two samples of one channel and
-/// one of each (`AcqRegs::interleave`): the second ADC lane then changes its input, and its first
-/// samples can be a false edge. The readings are blanked where they are read from the FPGA, so the
-/// screen and the USB replies follow the same rule.
+/// MHz bandwidth limit or probe change, and after a change of the channel that both ADC lanes
+/// sample (`AcqRegs::interleave`; none = one lane each): a lane then changes its input, and its
+/// first samples can be a false edge. The readings are blanked where they are read from the FPGA,
+/// so the screen and the USB replies follow the same rule.
 pub struct CounterHold {
-    /// Front end, 20 MHz bandwidth limit, probe factor and `interleave` of the last look; None =
-    /// none yet (a hold starts with the first one).
-    seen: [Option<(Channel, bool, u64, bool)>; 2],
+    /// The setup of the last look, None = none yet (a hold starts with the first one).
+    seen: [Option<InputSetup>; 2],
     since: [u32; 2],
     /// Length of the running hold; 0 = none.
     hold_ms: [u32; 2],

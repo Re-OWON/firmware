@@ -717,32 +717,28 @@ impl UserSettings {
         AcqChoices { menu: self.choices(), runtime }
     }
 
-    /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the
-    /// trigger rows): an autoset chose them; the Setup is then derived from these values again
+    /// The menu values of what AUTO chose in its last Setup `s` (the inverse of `choices` for the
+    /// trigger rows and the channel coupling): the user Setup is derived from these values again
     /// (`put_choices`). Of the qualifier the type, the holdoff and the level of the other channel
     /// are written.
-    pub fn set_trigger(
-        &mut self,
-        trig_source: ChannelId,
-        slope: Slope,
-        sweep: Sweep,
-        trig_ac: bool,
-        trig_qual: crate::acq::TrigQual,
-    ) {
-        self.set(Setting::TriggerType, trig_qual.kind as u8);
-        self.set(Setting::TriggerHoldoff, trig_qual.holdoff);
-        self.set(Setting::TriggerQualifier, trig_qual.other as u8);
-        self.set(Setting::TriggerSource, trig_source as u8);
-        self.set(Setting::TriggerSlope, u8::from(slope == Slope::Falling));
+    pub fn follow_autoset(&mut self, s: &Setup) {
+        for (row, ch) in [Setting::Ch1Coupling, Setting::Ch2Coupling].into_iter().zip(s.ch) {
+            self.set(row, ch.coupling as u8);
+        }
+        self.set(Setting::TriggerType, s.trig_qual.kind as u8);
+        self.set(Setting::TriggerHoldoff, s.trig_qual.holdoff);
+        self.set(Setting::TriggerQualifier, s.trig_qual.other as u8);
+        self.set(Setting::TriggerSource, s.trig_source as u8);
+        self.set(Setting::TriggerSlope, u8::from(s.slope == Slope::Falling));
         self.set(
             Setting::TriggerMode,
-            match sweep {
+            match s.sweep {
                 Sweep::Auto => 0,
                 Sweep::Normal => 1,
                 Sweep::Single => 2,
             },
         );
-        self.set(Setting::TriggerCoupling, u8::from(trig_ac));
+        self.set(Setting::TriggerCoupling, u8::from(s.trig_ac));
     }
 }
 

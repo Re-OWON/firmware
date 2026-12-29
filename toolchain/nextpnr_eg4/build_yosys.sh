@@ -2,16 +2,16 @@
 # yosys fork build: the source is src.tar = the local fork clone at the tag pinned in toolchain/yosys_pin.txt (git archive) + every
 # submodule at the commit the tag records (git archive of its checkout), one top directory yosys-src/, sorted, mtime 0, owner 0
 # (reproducible; its sha256 is the pin). The nix build takes src.tar as src, so it needs no network: the submodules are fetched once
-# on the desktop clone (git -C CLONE submodule update --init --depth 1). Plain stdenv derivation (cmake, release, slang and unit tests
+# in the clone (git -C CLONE submodule update --init --depth 1). Plain stdenv derivation (cmake, release, slang and unit tests
 # off, bundled libs on); dependency lists come from nixpkgs yosys. `yosys -V` names "git sha1 <tag>,"; stamp pin.stamp = the pin's data lines.
 #   pin selection: env YOSYS_PIN=PATH (default toolchain/yosys_pin.txt); yosys_fork.sh reads the same variable.
 #   build directory toolchain/ext/yosys-<tag>: toolchain/ext is shared by all job trees of the build host, so a build of a new
 #   base never replaces the yosys that running jobs use.
-#   sh toolchain/nextpnr_eg4/build_yosys.sh --patch    desktop: write toolchain/ext/yosys-<tag>/src.tar from the clone (pin checked), no build
-#   sh toolchain/nextpnr_eg4/build_yosys.sh            build (gf: toolchain/gf.sh run -i toolchain/ext/yosys-<tag>/src.tar -- sh ...)
+#   sh toolchain/nextpnr_eg4/build_yosys.sh --patch    write toolchain/ext/yosys-<tag>/src.tar from the clone (pin checked), no build
+#   sh toolchain/nextpnr_eg4/build_yosys.sh            build
 #   sh toolchain/nextpnr_eg4/build_yosys.sh --check    pin check only (clone tag == pin, base ancestor, src sha == pin), writes nothing
-# env: YOSYS_FORK_CLONE (clone, default TOOL_FORKS/yosys-main of toolchain/local.env). With the clone present (desktop) src.tar is
-# regenerated; without it (gf) the pushed src.tar is used, its sha256 must equal the pin's.
+# env: YOSYS_FORK_CLONE (clone, default TOOL_FORKS/yosys-main of toolchain/local.env). With the clone present src.tar is
+# regenerated; without it an src.tar copied there by hand is used, its sha256 must equal the pin's.
 # REFUSES: a clone whose tag is not the pinned commit, a base that is not an ancestor, a submodule move, a tarball with another sha.
 cd "$(dirname "$0")/../.." || exit 1
 PIN=${YOSYS_PIN:-toolchain/yosys_pin.txt}
@@ -31,12 +31,13 @@ mksrc() {
   [ "$(git -C "$CL" rev-parse --verify "$BASE^{commit}" 2>/dev/null)" = "$BASEC" ] || fail "REFUSED: base $BASE of $CL is not $BASEC"
   git -C "$CL" merge-base --is-ancestor "$BASEC" "$COMMIT" || fail "REFUSED: $BASE is not an ancestor of $TAG"
   [ -z "$(git -C "$CL" diff --submodule=short "$BASEC" "$COMMIT" | grep '^+Subproject')" ] || fail "REFUSED: $TAG moves a submodule vs $BASE"
+  umask 022   # the modes in src.tar: the same for root, whose tar would keep those of git archive, and for every user
   _st=$(mktemp -d) || fail "mktemp"
-  git -C "$CL" archive --format=tar --prefix=yosys-src/ "$COMMIT" | tar -x -C "$_st" || fail "git archive of $TAG"
+  git -C "$CL" archive --format=tar --prefix=yosys-src/ "$COMMIT" | tar -x --no-same-permissions -C "$_st" || fail "git archive of $TAG"
   git -C "$CL" ls-tree -r "$COMMIT" | awk '$1=="160000" {print $3, $4}' | while read -r _sha _path; do
     [ "$(git -C "$CL/$_path" rev-parse HEAD 2>/dev/null)" = "$_sha" ] ||
       { echo "BUILD_YOSYS FAIL: submodule $_path of $CL is not at the recorded $_sha (run: git -C $CL submodule update --init --depth 1)"; exit 1; }
-    mkdir -p "$_st/yosys-src/$_path" && git -C "$CL/$_path" archive --format=tar "$_sha" | tar -x -C "$_st/yosys-src/$_path" || exit 1
+    mkdir -p "$_st/yosys-src/$_path" && git -C "$CL/$_path" archive --format=tar "$_sha" | tar -x --no-same-permissions -C "$_st/yosys-src/$_path" || exit 1
   done || exit 1
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$_st" -cf "$1" yosys-src || fail "tar"
   rm -r "${_st:?}/yosys-src"; rmdir "$_st"
@@ -52,16 +53,16 @@ case $MODE in
 esac
 mkdir -p $YF
 # --patch: the clone is required (pin checked in mksrc). build: the clone regenerates the artifact only when it holds the pinned
-# commit; another clone (gf keeps an older tool-forks copy, V5465 run 1) leaves the pushed src.tar, whose sha256 is checked below.
+# commit; any other clone leaves the src.tar that is there, whose sha256 is checked below.
 if [ "$MODE" = --patch ]; then
   { [ -d "$CL/.git" ] || [ -f "$CL/.git" ]; } || fail "no clone $CL"
   mksrc $YF/$ART.new && mv $YF/$ART.new $YF/$ART || exit 1
 elif [ "$(git -C "$CL" rev-parse --verify "$TAG^{commit}" 2>/dev/null)" = "$COMMIT" ]; then
   mksrc $YF/$ART.new && mv $YF/$ART.new $YF/$ART || exit 1
 else
-  echo "BUILD_YOSYS: clone $CL lacks $TAG at the pin, using the pushed $YF/$ART (sha checked)"
+  echo "BUILD_YOSYS: clone $CL lacks $TAG at the pin, using the present $YF/$ART (sha checked)"
 fi
-[ -s $YF/$ART ] || fail "no $YF/$ART and no clone $CL (desktop: build_yosys.sh --patch, then push it: gf.sh run -i $YF/$ART)"
+[ -s $YF/$ART ] || fail "no $YF/$ART and no clone $CL (build_yosys.sh --patch writes it on a machine with the clone)"
 [ "$(psha $YF/$ART)" = "$WANT" ] || fail "REFUSED: $YF/$ART has sha256 $(psha $YF/$ART), pinned $WANT"
 [ "$MODE" = --patch ] && { echo "BUILD_YOSYS PATCH OK $YF/$ART tag $TAG sha256 $WANT"; exit 0; }
 P=$PWD/$YF/$ART

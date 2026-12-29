@@ -468,10 +468,10 @@ fn lanes(s: &Setup, ch2: bool) -> bool {
 }
 
 /// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source
-/// channel has no counter value for 700 ms (longer for a slow signal), on the screen and in the
+/// channel has no counter value for 810 ms (longer for a slow signal), on the screen and in the
 /// update the USB replies read; the other channel keeps its value.
 #[test]
-fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
+fn counter_has_no_value_until_810_ms_after_a_front_end_change() {
     let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000, extremes: None }; // 1 kHz
     let slow = measure::StatsRaw { events: 1, ticks: 25_000_000, extremes: None }; // 5 Hz
     let (mut s, mut user) = (setup(true, true), UserSettings::new());
@@ -508,36 +508,40 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
             _ => s.bw_limit[0] = !s.bw_limit[0],
         }
         let ch2 = (step > 0).then_some(1_000_000);
-        for dt in (0..700).step_by(100) {
+        for dt in [0, 400, 809] {
             assert_eq!(tick(&s, &user, raw, t + dt), (None, [None, ch2]), "step {step} +{dt} ms");
         }
         // a channel that is off shows no counter value (readout), but its reading is back after the
         // hold
         let shown_back = s.ch[0].on.then_some(1_000_000);
         assert_eq!(
-            tick(&s, &user, raw, t + 700),
+            tick(&s, &user, raw, t + 810),
             (shown_back, [Some(1_000_000); 2]),
             "step {step}: value back"
         );
         t += 10_000;
     }
     // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own
-    // settings stay
+    // settings stay, and until no pair of the other input is left
     s.tb = Tb::Ns5;
     assert_ne!(lanes(&s, false), lanes(&s, true), "the setup must reach the two-lane rate");
     for on in [false, true] {
         s.ch[1].on = on;
-        assert_eq!(tick(&s, &user, raw, t + 699), (None, [None; 2]), "CH2 on {on}");
-        t += 10_000;
-        assert_eq!(tick(&s, &user, raw, t).1, [Some(1_000_000); 2], "CH2 on {on}: value back");
+        assert_eq!(tick(&s, &user, raw, t), (None, [None; 2]), "CH2 on {on}");
+        assert_eq!(tick(&s, &user, raw, t + 1399), (None, [None; 2]), "CH2 on {on}");
+        assert_eq!(
+            tick(&s, &user, raw, t + 1400).1,
+            [Some(1_000_000); 2],
+            "CH2 on {on}: value back"
+        );
         t += 10_000;
     }
-    // 5 Hz: a wrong pair can stay up to 3 periods longer, one of switching until COUNTER_CLEAR_MS
+    // 5 Hz: a wrong pair can stay up to 3 periods (600 ms) longer
     assert_eq!(tick(&s, &user, slow, t).1, [Some(5000); 2]);
     s.ch[0].range += 1;
     assert_eq!(tick(&s, &user, slow, t + 100).0, None);
-    assert_eq!(tick(&s, &user, slow, t + 1499), (None, [None, Some(5000)]));
-    assert_eq!(tick(&s, &user, slow, t + 1500), (Some(5000), [Some(5000); 2]));
+    assert_eq!(tick(&s, &user, slow, t + 1509), (None, [None, Some(5000)]));
+    assert_eq!(tick(&s, &user, slow, t + 1510), (Some(5000), [Some(5000); 2]));
 }
 
 /// 1 Hz, 100 mVpp from 50 mV/div to 1 V/div: the 5 events of the switching stay in the counter for
@@ -556,11 +560,11 @@ fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
     let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.stats.counter_unsure());
     assert_eq!(shows(read(switching, 10_000)), (None, false));
     // the extremes of a level block of the old range are none of the new one
-    assert_eq!([10_699, 10_700].map(|ms| read(switching, ms).stats.extremes), [None, extremes]);
-    for ms in [10_700, 10_950, 11_399] {
+    assert_eq!([10_809, 10_810].map(|ms| read(switching, ms).stats.extremes), [None, extremes]);
+    for ms in [10_810, 10_950, 11_399] {
         assert_eq!(shows(read(switching, ms)), (None, true), "{ms}");
         assert_eq!(shows(read(measure::StatsRaw::default(), ms)), (None, false), "{ms}: cleared");
-        // a steady 150 Hz has its value, and AUTO its pass, after 700 ms
+        // a steady 150 Hz has its value, and AUTO its pass, after 810 ms
         let steady = measure::StatsRaw { events: 9, ticks: 7_500_000, extremes: None };
         assert_eq!(shows(read(steady, ms)), (Some(150_000), false), "{ms}");
     }

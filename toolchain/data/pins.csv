@@ -1,121 +1,121 @@
-ball,pad,bank,mode,iotype,drive,group,net,confidence,notes,std_options
-J14,PL41C,1,OUT,LVCMOS18,4,ctrl_out,out0,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-J16,PL41D,1,OUT,LVCMOS18,4,lcd,lcd_0,likely,"RGB565 G3 (palette bit 8) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-K12,PL41A,1,OUT,LVCMOS18,4,ctrl_out,out2,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-K15,PL44C,1,OUT,LVCMOS18,4,lcd,lcd_1,likely,"RGB565 R0 (palette bit 11) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-K16,PL44D,1,OUT,LVCMOS18,4,lcd,lcd_2,likely,"RGB565 G5 (palette bit 10) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L12,PL47C,1,OUT,LVCMOS18,4,lcd,lcd_3,likely,"RGB565 B0 (palette bit 0) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L13,PL47D,1,OUT,LVCMOS18,4,lcd,lcd_4,likely,"RGB565 B1 (palette bit 1) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L14,PL44A,1,OUT,LVCMOS18,4,lcd,lcd_5,likely,"RGB565 R3 (palette bit 14) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L16,PL44B,1,OUT,LVCMOS18,4,lcd,lcd_6,likely,"RGB565 R1 (palette bit 12) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M13,PL50C,1,OUT,LVCMOS18,4,lcd,lcd_7,likely,"RGB565 B3 (palette bit 3) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M14,PL50D,1,OUT,LVCMOS18,4,lcd,lcd_8,likely,"RGB565 B2 (palette bit 2) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M15,PL47A,1,OUT,LVCMOS18,4,lcd,lcd_9,likely,"RGB565 R4 (palette bit 15) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M16,PL47B,1,OUT,LVCMOS18,4,lcd,lcd_10,likely,"RGB565 R2 (palette bit 13) (docs/14, likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-N14,PL50A,1,OUT,LVCMOS18,4,lcd,lcd_11,likely,"VSYNC candidate: high from start-up through the simulated 970 pixel clocks (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-N16,PL50B,1,OUT,LVCMOS18,4,lcd,lcd_pclk,likely,driven directly by PLL3 C2,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-P16,PL53D,1,OUT,LVCMOS18,4,lcd,lcd_12,likely,"HSYNC: 4-pixel-clock pulse every 375 pixel clocks (57.8 us, 17.3 kHz) (docs/14, confirmed sim timing; role likely); SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-R12,PL59A,1,OUT,LVCMOS18,4,ctrl_out,out16,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-R14,PL56A,1,OUT,LVCMOS18,4,lcd,lcd_13,likely,"DE candidate: low during the simulated first lines (docs/14, guess); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-R15,PL56C,1,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-T13,PL59D,1,OUT,LVCMOS18,4,ctrl_out,out18,guess,TO_DFFMODE=LATCH TO_REGSET=SET,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-T14,PL59C,1,OUT,LVCMOS18,4,ctrl_out,out19,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-B15,PL5C,2,BI,LVCMOS18,4,exmc_data,exmc_d13,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-B16,PL5D,2,BI,LVCMOS18,4,exmc_data,exmc_d15,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C15,PL8C,2,BI,LVCMOS18,4,exmc_data,exmc_d0,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C16,PL8D,2,BI,LVCMOS18,4,exmc_data,exmc_d1,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-D14,PL11C,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_ne0,likely,strobe role from decode logic,bit-exact in TD 5.0.3 as LVCMOS18
-D16,PL11D,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_nwe,likely,strobe role from decode logic,bit-exact in TD 5.0.3 as LVCMOS18
-E13,PL11A,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a22,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-E15,PL14C,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_noe,likely,strobe role from decode logic,bit-exact in TD 5.0.3 as LVCMOS18
-E16,PL14D,2,BI,LVCMOS18,4,exmc_data,exmc_d2,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-F13,PL20C,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a21,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-F14,PL20D,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a20,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-F15,PL20A,2,BI,LVCMOS18,4,exmc_data,exmc_d3,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-F16,PL20B,2,OUT,LVCMOS18,4,ctrl_out,out20,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-G14,PL26C,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a19,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-G16,PL26D,2,OUT,LVCMOS18,4,lcd,lcd_14,likely,"RGB565 B4 (palette bit 4) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-H13,PL29C,2,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a23,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-H14,PL29D,2,OUT,LVCMOS18,4,lcd,lcd_15,likely,"RGB565 G0 (palette bit 5) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-H15,PL32C,2,OUT,LVCMOS18,4,lcd,lcd_16,likely,"RGB565 G2 (palette bit 7) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-H16,PL32D,2,OUT,LVCMOS18,4,lcd,lcd_17,likely,"RGB565 G1 (palette bit 6) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-J12,PL35D,2,OUT,LVCMOS18,4,lcd,lcd_18,likely,"one-shot pulse: pixel-domain counter restarted by write strobe 0xF8 (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-J13,PL35A,2,OUT,LVCMOS18,4,ctrl_out,out26,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-K14,PL35B,2,OUT,LVCMOS18,4,lcd,lcd_19,likely,"RGB565 G4 (palette bit 9) (docs/14, likely); SRMODE=ASYNC registered on PLL3 C4 (pixel domain); R/G/B/sync role open",bit-exact in TD 5.0.3 as LVCMOS18/4mA
-A10,PB14D,3,OUT,LVCMOS33,8,dac_data,dac_d0,likely,"DAC data bit 0 = multiplier product bit 16 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A11,PB12B,3,BI,LVCMOS18,4,exmc_data,exmc_d5,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-A12,PB9D,3,BI,LVCMOS18,4,exmc_data,exmc_d7,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-A13,PB4D,3,BI,LVCMOS18,4,exmc_data,exmc_d9,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-A14,PB1D,3,BI,LVCMOS18,4,exmc_data,exmc_d14,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-B10,PB14C,3,OUT,LVCMOS33,8,dac_data,dac_d1,likely,"DAC data bit 1 = multiplier product bit 17 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-B12,PB9C,3,BI,LVCMOS18,4,exmc_data,exmc_d6,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-B14,PB1C,3,BI,LVCMOS18,4,exmc_data,exmc_d10,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C10,PB14B,3,BI,LVCMOS18,4,exmc_data,exmc_d11,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C11,PB12A,3,BI,LVCMOS18,4,exmc_data,exmc_d4,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C13,PB4C,3,BI,LVCMOS18,4,exmc_data,exmc_d8,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-D11,PB6C,3,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a17,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-D12,PB6D,3,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a18,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-E10,PB14A,3,BI,LVCMOS18,4,exmc_data,exmc_d12,likely,bit order from carry chains of 16-bit registers,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-E11,PB6B,3,IN,LVCMOS18,,exmc_addr_ctrl,exmc_a16,likely,address bit from register-decode fit to MCU register numbers,bit-exact in TD 5.0.3 as LVCMOS18
-A4,PB36D,4,OUT,LVCMOS33,8,dac_data,dac_d2,likely,"DAC data bit 12 = multiplier product bit 28 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A5,PB33D,4,OUT,LVCMOS33,8,dac_data,dac_d3,likely,"DAC data bit 10 = multiplier product bit 26 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A6,PB30B,4,OUT,LVCMOS33,8,dac_data,dac_d4,likely,"DAC data bit 8 = multiplier product bit 24 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A7,PB22D,4,OUT,LVCMOS33,8,dac_data,dac_d5,likely,"DAC data bit 6 = multiplier product bit 22 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A8,PB20D,4,OUT,LVCMOS33,8,dac_data,dac_d6,likely,"DAC data bit 4 = multiplier product bit 20 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A9,PB17B,4,OUT,LVCMOS33,8,dac_data,dac_d7,likely,"DAC data bit 2 = multiplier product bit 18 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-B5,PB33C,4,OUT,LVCMOS33,8,dac_data,dac_d8,likely,"DAC data bit 11 = multiplier product bit 27 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-B6,PB30A,4,OUT,LVCMOS33,8,dac_data,dac_d9,likely,"DAC data bit 9 = multiplier product bit 25 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-B8,PB20C,4,OUT,LVCMOS33,8,dac_data,dac_d10,likely,"DAC data bit 5 = multiplier product bit 21 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-C4,PB36C,4,OUT,LVCMOS33,8,dac_data,dac_d11,likely,"DAC data bit 13 = multiplier product bit 29 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-C5,PB30D,4,OUT,LVCMOS18,4,ctrl_out,out28,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C7,PB22C,4,OUT,LVCMOS33,8,dac_data,dac_d12,likely,"DAC data bit 7 = multiplier product bit 23 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-C9,PB17A,4,OUT,LVCMOS33,8,dac_data,dac_d13,likely,"DAC data bit 3 = multiplier product bit 19 (docs/14, confirmed netlist); SLEWRATE=FAST SRMODE=ASYNC",bit-exact in TD 5.0.3 as LVCMOS33/8mA
-D5,PB30C,4,OUT,LVCMOS18,4,ctrl_out,out29,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-E6,PB28D,4,OUT,LVCMOS18,4,ctrl_out,out30,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-E7,PB17C,4,OUT,LVCMOS33,8,dac_clk,dac_clk,likely,DO_DFFMODE=FF|LATCH ODDRMODE=DDRX1 OUTRSTMUX=RST SLEWRATE=FAST SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS33/8mA
-A2,PR11D,5,IN,LVCMOS18,,adc_data,adc_d0,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-A3,PR2B,5,IN,LVCMOS18,,adc_data,adc_d1,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-B1,PR17D,5,IN,LVCMOS18,,adc_data,adc_d2,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-B2,PR11C,5,IN,LVCMOS18,,adc_data,adc_d3,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-B3,PR2A,5,OUT,LVCMOS18,4,ctrl_out,out31,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-C1,PR17C,5,IN,LVCMOS18,,adc_data,adc_d4,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-C2,PR14D,5,IN,LVCMOS18,,adc_data,adc_d5,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-C3,PR14C,5,OUT,LVCMOS18,4,ctrl_out,out32,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-D1,PR20B,5,IN,LVCMOS18,,adc_data,adc_d6,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-D3,PR20A,5,OUT,LVCMOS18,4,ctrl_out,out33,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-E1,PR23B,5,IN,LVCMOS18,,adc_data,adc_d7,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-E3,PR23D,5,OUT,LVCMOS18,4,ctrl_out,out34,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-E4,PR23C,5,OUT,LVCMOS18,4,ctrl_out,out35,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-F1,PR35D,5,OUT,LVCMOS33,8,adc_clk,adc_clk0,likely,DO_DFFMODE=FF|LATCH ODDRMODE=DDRX1 OUTRSTMUX=RST SLEWRATE=FAST SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS33/8mA
-F3,PR26D,5,OUT,LVCMOS18,4,ctrl_out,out36,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-F4,PR26C,5,OUT,LVCMOS18,4,ctrl_out,out37,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-G3,PR29A,5,OUT,LVCMOS18,4,ctrl_out,out38,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-H1,PR32D,5,IN,LVCMOS18,,adc_data,adc_d8,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-H2,PR32C,5,IN,LVCMOS18,,adc_data,adc_d9,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-H3,PR35B,5,OUT,LVCMOS33,8,adc_clk,adc_clk1,likely,DO_DFFMODE=FF|LATCH ODDRMODE=DDRX1 OUTRSTMUX=RST SLEWRATE=FAST SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS33/8mA
-J1,PR44D,6,IN,LVCMOS18,,adc_data,adc_d10,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-J3,PR44C,6,IN,LVCMOS18,,adc_data,adc_d11,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-J4,PR41B,6,OUT,LVCMOS18,4,ctrl_out,out39,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-K1,PR47D,6,IN,LVCMOS18,,adc_data,adc_d12,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET,bit-exact in TD 5.0.3 as LVCMOS18
-K2,PR47C,6,IN,LVCMOS18,,adc_data,adc_d13,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-K3,PR41A,6,OUT,LVCMOS18,4,ctrl_out,out40,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L1,PR53D,6,IN,LVCMOS18,,adc_data,adc_d14,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC TO_DFFMODE=LATCH TO_REGSET=SET,bit-exact in TD 5.0.3 as LVCMOS18
-L3,PR53C,6,OUT,LVCMOS18,4,ctrl_out,out41,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-L4,PR56C,6,OUT,LVCMOS18,4,ctrl_out,out42,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M2,PR53A,6,IN,LVCMOS18,,adc_data,adc_d15,likely,IDDRMODE=DDRX1 INCEMUX=1 INRSTMUX=RST IN_DFFMODE=FF|LATCH SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18
-M3,PR59D,6,OUT,LVCMOS18,4,ctrl_out,out43,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-M4,PR59C,6,OUT,LVCMOS18,4,ctrl_out,out44,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-N1,PR59B,6,OUT,LVCMOS18,4,ctrl_out,out45,guess,,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-N5,PT30C,7,OUT,LVCMOS18,4,ctrl_out,out46,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-P4,PT33A,7,OUT,LVCMOS18,4,ctrl_out,out47,guess,SRMODE=ASYNC,bit-exact in TD 5.0.3 as LVCMOS18/4mA
-T3,PT33D,7,IN,LVCMOS18,,config_spi,cfg_cso_b,likely,no fanout in the design (config pin left as input),bit-exact in TD 5.0.3 as LVCMOS18
-T6,PT22D,7,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-T7,PT20B,7,IN,LVCMOS18,,clock_in,clk_in,likely,,bit-exact in TD 5.0.3 as LVCMOS18
-L10,PT9C,8,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-M10,PT9D,8,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-N9,PT12C,8,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-P9,PT12D,8,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-P10,PT14C,8,IN,LVCMOS18,,config_spi,cfg_din,likely,no fanout in the design (config pin left as input),bit-exact in TD 5.0.3 as LVCMOS18
-P11,PT9B,8,,,,unused,,guess,TO_DFFMODE=LATCH TO_REGSET=SET,
-R11,PT12A,8,IN,LVCMOS18,,config_spi,cfg_cclk,likely,no fanout in the design (config pin left as input),bit-exact in TD 5.0.3 as LVCMOS18
-T10,PT14D,8,IN,LVCMOS18,,config_spi,cfg_csi_b,likely,no fanout in the design (config pin left as input),bit-exact in TD 5.0.3 as LVCMOS18
+ball,pad,net,mode,iotype,drive
+J14,PL41C,out0,OUT,LVCMOS18,4
+J16,PL41D,lcd_0,OUT,LVCMOS18,4
+K12,PL41A,out2,OUT,LVCMOS18,4
+K15,PL44C,lcd_1,OUT,LVCMOS18,4
+K16,PL44D,lcd_2,OUT,LVCMOS18,4
+L12,PL47C,lcd_3,OUT,LVCMOS18,4
+L13,PL47D,lcd_4,OUT,LVCMOS18,4
+L14,PL44A,lcd_5,OUT,LVCMOS18,4
+L16,PL44B,lcd_6,OUT,LVCMOS18,4
+M13,PL50C,lcd_7,OUT,LVCMOS18,4
+M14,PL50D,lcd_8,OUT,LVCMOS18,4
+M15,PL47A,lcd_9,OUT,LVCMOS18,4
+M16,PL47B,lcd_10,OUT,LVCMOS18,4
+N14,PL50A,lcd_11,OUT,LVCMOS18,4
+N16,PL50B,lcd_pclk,OUT,LVCMOS18,4
+P16,PL53D,lcd_12,OUT,LVCMOS18,4
+R12,PL59A,out16,OUT,LVCMOS18,4
+R14,PL56A,lcd_13,OUT,LVCMOS18,4
+R15,PL56C,,,,
+T13,PL59D,out18,OUT,LVCMOS18,4
+T14,PL59C,out19,OUT,LVCMOS18,4
+B15,PL5C,exmc_d13,BI,LVCMOS18,4
+B16,PL5D,exmc_d15,BI,LVCMOS18,4
+C15,PL8C,exmc_d0,BI,LVCMOS18,4
+C16,PL8D,exmc_d1,BI,LVCMOS18,4
+D14,PL11C,exmc_ne0,IN,LVCMOS18,
+D16,PL11D,exmc_nwe,IN,LVCMOS18,
+E13,PL11A,exmc_a22,IN,LVCMOS18,
+E15,PL14C,exmc_noe,IN,LVCMOS18,
+E16,PL14D,exmc_d2,BI,LVCMOS18,4
+F13,PL20C,exmc_a21,IN,LVCMOS18,
+F14,PL20D,exmc_a20,IN,LVCMOS18,
+F15,PL20A,exmc_d3,BI,LVCMOS18,4
+F16,PL20B,out20,OUT,LVCMOS18,4
+G14,PL26C,exmc_a19,IN,LVCMOS18,
+G16,PL26D,lcd_14,OUT,LVCMOS18,4
+H13,PL29C,exmc_a23,IN,LVCMOS18,
+H14,PL29D,lcd_15,OUT,LVCMOS18,4
+H15,PL32C,lcd_16,OUT,LVCMOS18,4
+H16,PL32D,lcd_17,OUT,LVCMOS18,4
+J12,PL35D,lcd_18,OUT,LVCMOS18,4
+J13,PL35A,out26,OUT,LVCMOS18,4
+K14,PL35B,lcd_19,OUT,LVCMOS18,4
+A10,PB14D,dac_d0,OUT,LVCMOS33,8
+A11,PB12B,exmc_d5,BI,LVCMOS18,4
+A12,PB9D,exmc_d7,BI,LVCMOS18,4
+A13,PB4D,exmc_d9,BI,LVCMOS18,4
+A14,PB1D,exmc_d14,BI,LVCMOS18,4
+B10,PB14C,dac_d1,OUT,LVCMOS33,8
+B12,PB9C,exmc_d6,BI,LVCMOS18,4
+B14,PB1C,exmc_d10,BI,LVCMOS18,4
+C10,PB14B,exmc_d11,BI,LVCMOS18,4
+C11,PB12A,exmc_d4,BI,LVCMOS18,4
+C13,PB4C,exmc_d8,BI,LVCMOS18,4
+D11,PB6C,exmc_a17,IN,LVCMOS18,
+D12,PB6D,exmc_a18,IN,LVCMOS18,
+E10,PB14A,exmc_d12,BI,LVCMOS18,4
+E11,PB6B,exmc_a16,IN,LVCMOS18,
+A4,PB36D,dac_d2,OUT,LVCMOS33,8
+A5,PB33D,dac_d3,OUT,LVCMOS33,8
+A6,PB30B,dac_d4,OUT,LVCMOS33,8
+A7,PB22D,dac_d5,OUT,LVCMOS33,8
+A8,PB20D,dac_d6,OUT,LVCMOS33,8
+A9,PB17B,dac_d7,OUT,LVCMOS33,8
+B5,PB33C,dac_d8,OUT,LVCMOS33,8
+B6,PB30A,dac_d9,OUT,LVCMOS33,8
+B8,PB20C,dac_d10,OUT,LVCMOS33,8
+C4,PB36C,dac_d11,OUT,LVCMOS33,8
+C5,PB30D,out28,OUT,LVCMOS18,4
+C7,PB22C,dac_d12,OUT,LVCMOS33,8
+C9,PB17A,dac_d13,OUT,LVCMOS33,8
+D5,PB30C,out29,OUT,LVCMOS18,4
+E6,PB28D,out30,OUT,LVCMOS18,4
+E7,PB17C,dac_clk,OUT,LVCMOS33,8
+A2,PR11D,adc_d0,IN,LVCMOS18,
+A3,PR2B,adc_d1,IN,LVCMOS18,
+B1,PR17D,adc_d2,IN,LVCMOS18,
+B2,PR11C,adc_d3,IN,LVCMOS18,
+B3,PR2A,out31,OUT,LVCMOS18,4
+C1,PR17C,adc_d4,IN,LVCMOS18,
+C2,PR14D,adc_d5,IN,LVCMOS18,
+C3,PR14C,out32,OUT,LVCMOS18,4
+D1,PR20B,adc_d6,IN,LVCMOS18,
+D3,PR20A,out33,OUT,LVCMOS18,4
+E1,PR23B,adc_d7,IN,LVCMOS18,
+E3,PR23D,out34,OUT,LVCMOS18,4
+E4,PR23C,out35,OUT,LVCMOS18,4
+F1,PR35D,adc_clk0,OUT,LVCMOS33,8
+F3,PR26D,out36,OUT,LVCMOS18,4
+F4,PR26C,out37,OUT,LVCMOS18,4
+G3,PR29A,out38,OUT,LVCMOS18,4
+H1,PR32D,adc_d8,IN,LVCMOS18,
+H2,PR32C,adc_d9,IN,LVCMOS18,
+H3,PR35B,adc_clk1,OUT,LVCMOS33,8
+J1,PR44D,adc_d10,IN,LVCMOS18,
+J3,PR44C,adc_d11,IN,LVCMOS18,
+J4,PR41B,out39,OUT,LVCMOS18,4
+K1,PR47D,adc_d12,IN,LVCMOS18,
+K2,PR47C,adc_d13,IN,LVCMOS18,
+K3,PR41A,out40,OUT,LVCMOS18,4
+L1,PR53D,adc_d14,IN,LVCMOS18,
+L3,PR53C,out41,OUT,LVCMOS18,4
+L4,PR56C,out42,OUT,LVCMOS18,4
+M2,PR53A,adc_d15,IN,LVCMOS18,
+M3,PR59D,out43,OUT,LVCMOS18,4
+M4,PR59C,out44,OUT,LVCMOS18,4
+N1,PR59B,out45,OUT,LVCMOS18,4
+N5,PT30C,out46,OUT,LVCMOS18,4
+P4,PT33A,out47,OUT,LVCMOS18,4
+T3,PT33D,cfg_cso_b,IN,LVCMOS18,
+T6,PT22D,,,,
+T7,PT20B,clk_in,IN,LVCMOS18,
+L10,PT9C,,,,
+M10,PT9D,,,,
+N9,PT12C,,,,
+P9,PT12D,,,,
+P10,PT14C,cfg_din,IN,LVCMOS18,
+P11,PT9B,,,,
+R11,PT12A,cfg_cclk,IN,LVCMOS18,
+T10,PT14D,cfg_csi_b,IN,LVCMOS18,

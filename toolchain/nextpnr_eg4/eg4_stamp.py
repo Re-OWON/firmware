@@ -2,13 +2,12 @@
 """Version stamps for nextpnr binaries and chip databases.
 
   eg4_stamp.py [--out FILE]                  print one line "stamp binary <id> chipdb <id>" for the binary / chipdb a
-                                             flow uses (env NPNR, EG4_CHIPDB, EG4_META as old-tree nextpnr_eg4/eg4_flow.sh (removed 12-15, git history); HDS flow: DB,
-                                             META); --out also writes it to FILE
+                                             flow uses (env NPNR, EG4_CHIPDB, EG4_META, else DB, META); --out also writes it to FILE
   eg4_stamp.py record binary|chipdb FILE     after a build: register FILE's md5 with its source hash and build time in
                                              toolchain/ext/nextpnr-eg4/stamps.tsv (+ FILE.stamp next to it)
 
 An id is the first 12 hex digits of the file's md5 (stays valid when the file is copied to a run dir); if the
-md5 is registered, the source hash and build time are appended (src=<fork version of the binary (fork:<git describe of the fork ref>) / sha1 of eg4_chipdb.py>,
+md5 is registered, the source hash and build time are appended (src=<fork version of the binary (fork:<git describe of the fork ref>) / the frozen generator of chk_chipdb.py>,
 built=<time>), else the file's mtime (mtime=...). The chipdb id also carries the generator stamp of its META json
 (chk_chipdb.py). The line never contains the words the regression scripts grep for (RESULT, error, nextpnr:)."""
 import hashlib
@@ -18,6 +17,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import chk_chipdb  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(HERE))
 REG = os.path.join(REPO, "toolchain", "ext", "nextpnr-eg4", "stamps.tsv")
 N = "toolchain/ext/nextpnr-eg4"
@@ -44,12 +45,12 @@ def fork_version(binary):
 
 
 def src_hash(kind, path=None):
-    """binary: "fork:<version>" of a fork_build.sh build (uarch + core are commits of the nextpnr fork, TF-D17), "unknown"
-    for a binary built another way; chipdb: sha1 over eg4_chipdb.py (uncommitted edits count)."""
+    """binary: "fork:<version>" of a fork_build.sh build, "unknown"
+    for a binary built another way; chipdb: the frozen generator of chk_chipdb.py."""
     if kind == "binary":
         v = fork_version(path)
         return "fork:" + v if v else "unknown"
-    return hashlib.sha1(b"eg4_chipdb.py\0" + open(os.path.join(HERE, "eg4_chipdb.py"), "rb").read()).hexdigest()[:12]
+    return chk_chipdb.FROZEN_GENERATOR[:12]
 
 
 def registry():
@@ -93,8 +94,8 @@ def main():
         out = a[1]
     env = os.environ
     npnr = env.get("NPNR") or os.path.join(N, "build/nextpnr-himbaechel")
-    db = env.get("EG4_CHIPDB") or env.get("DB") or os.path.join(N, "db/chipdb-eg4x20.bin")
-    meta = env.get("EG4_META") or env.get("META") or os.path.join(N, "db/eg4x20_meta.json")
+    db = env.get("EG4_CHIPDB") or env.get("DB") or N + "/db/chipdb-eg4x20.bin"
+    meta = env.get("EG4_META") or env.get("META") or N + "/db/eg4x20_meta.json"
     reg = registry()
     gen = "?"
     try:

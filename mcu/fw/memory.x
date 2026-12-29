@@ -1,4 +1,4 @@
-/* GD32F303 (512 KB flash, 64 KB SRAM) behind the own bootloader mcu/boot. Flash layout: docs/17-*.md
+/* GD32F303 (512 KB flash, 64 KB SRAM) behind the own bootloader mcu/boot. Flash layout: docs/developer/17-dualboot-mcu.md
      0x08000000 up to the FLASH origin  bootloader, never written by the app
      FLASH                              app region; the bootloader erases and writes only here
      0x0807CFF0-0x0807CFFF              the bootloader's app record (magic, length, CRC-32)

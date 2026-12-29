@@ -21,13 +21,13 @@ import os
 import sys
 
 
-# LSLICE RIPPLE slice FF config classes with a used FF in the stock design toolchain/ext/stock307 (+) or a TD build of
-# our design (*): (FFs, CLKMUX INV, ce routed, CEMUX INV, sr routed, SRMUX INV, SRMODE SYNC,
-# REGSET per FF R|S). A const ce / sr = CEMUX 1 / SRMUX 0 (TD's open ce has other bits: not ours, not listed).
+# The flip-flop settings the vendor tool emits in an LSLICE ripple slice: (FFs, CLKMUX INV, ce routed, CEMUX INV,
+# sr routed, SRMUX INV, SRMODE SYNC, REGSET per FF R|S). A constant ce / sr is CEMUX 1 / SRMUX 0. A slice with other
+# settings keeps its flip-flops outside.
 RIPLS_FF_SEEN = {
-    (2, 0, 0, 0, 0, 0, 0, "RR"), (2, 0, 1, 0, 0, 0, 0, "RR"), (1, 0, 1, 0, 0, 0, 0, "R"), (1, 0, 0, 0, 0, 0, 0, "R"),  # + / +* / +* / +
-    (2, 0, 0, 0, 0, 0, 0, "RS"), (2, 0, 0, 0, 1, 0, 1, "RR"), (2, 0, 0, 0, 1, 0, 1, "SS"),                             # + / + / +
-    (2, 0, 1, 0, 1, 0, 1, "RR"), (1, 0, 1, 0, 1, 0, 1, "R"), (2, 0, 1, 0, 1, 1, 1, "RR"), (2, 0, 1, 1, 1, 0, 1, "RR")}  # * / * / * / *
+    (2, 0, 0, 0, 0, 0, 0, "RR"), (2, 0, 1, 0, 0, 0, 0, "RR"), (1, 0, 1, 0, 0, 0, 0, "R"), (1, 0, 0, 0, 0, 0, 0, "R"),
+    (2, 0, 0, 0, 0, 0, 0, "RS"), (2, 0, 0, 0, 1, 0, 1, "RR"), (2, 0, 0, 0, 1, 0, 1, "SS"),
+    (2, 0, 1, 0, 1, 0, 1, "RR"), (1, 0, 1, 0, 1, 0, 1, "R"), (2, 0, 1, 0, 1, 1, 1, "RR"), (2, 0, 1, 1, 1, 0, 1, "RR")}
 
 
 def ripls_ff_class(folds, cells, ps):
@@ -40,13 +40,13 @@ def ripls_ff_class(folds, cells, ps):
 
 def ripple_ffs(top, cells, top_bits, ripple):
     """A DFF whose D is a RIPPLE half's sum f and nothing else reads that sum moves into the slice's
-    FF of that half (REG<k>_SD F: f -> ffd inside the slice), as TD does (stock: 445 of 892 MSLICE ripple slices).
+    FF of that half (REG<k>_SD F: f -> ffd inside the slice).
     The two FFs of a slice share clk / ce / sr and CLKMUX / CEMUX / SRMUX / SRMODE / DFFMODE (eg4_cells_map.v); the
     second DFF of a slice moves only with the same control set. Not moved: latches, a sum that is a top port bit,
     a DFF whose Q net is marked keep (a structure under test, e.g. a TDC capture of the carry chain).
-    Slice settings as eg4_bitgen.py writes them for a DFF on an FF bel (eg4_prims.v defaults: REGSET SET, CEMUX CE).
-    LSLICE ripples: up to 2 of the 4 sums (f, fx) into FF 0 / 1 via mi (REG<k>_SD MI), as TD.
-    ripple = names of the RIPPLE cells legalize made itself (never stock / TD-form slices)."""
+    Slice settings as prjeagle.bitgen writes them for a DFF on an FF bel (eg4_prims.v defaults: REGSET SET, CEMUX CE).
+    LSLICE ripples: up to 2 of the 4 sums (f, fx) into FF 0 / 1 via mi (REG<k>_SD MI).
+    ripple = names of the RIPPLE cells legalize made itself."""
     def ps(c, k, dflt):
         v = c["parameters"].get(k, dflt)
         return v.strip() if isinstance(v, str) else dflt
@@ -63,8 +63,8 @@ def ripple_ffs(top, cells, top_bits, ripple):
     for rn in ripple:
         r = cells[rn]
         folds = []                                   # (half, DFF name, its control-set key, sum net)
-        # an LSLICE ripple has 4 sums (f, fx per half) and no sum -> ffd path; TD (a TD build of our design: 134 of
-        # 777 LSLICE ripples) feeds its FFs through mi (REG<k>_SD MI): up to 2 sums, the sum stays on f / fx
+        # an LSLICE ripple has 4 sums (f, fx per half) and no sum -> ffd path: its FFs are fed
+        # through mi (REG<k>_SD MI), up to 2 sums, and the sum stays on f / fx
         ls = r["type"] == "EG_PHY_LSLICE"
         sums = [(r["connections"][p][h], h) for h in (0, 1) for p in (("f", "fx") if ls else ("f",))]
         for s, h in sums:
@@ -80,10 +80,9 @@ def ripple_ffs(top, cells, top_bits, ripple):
                    ps(ff, "SRMODE", "ASYNC"))
             if not folds or key == folds[0][2]:
                 folds.append((h, fn, key, s))
-        # as TD: an external sum next to a fold is fine (SRMODE SYNC keys carry the base a[0] -> f[*] arcs; stock
-        # 6/781); a half-1-only fold keeps routed a[0] / b[0] (TD never times a[0] / b[0] -> carry -> FF1, stock
-        # x9y52_s1 / x11y50_s1).
-        # an LSLICE fold only with a slice config class stock / TD use (RIPLS_FF_SEEN);
+        # a sum that leaves the slice next to a fold is fine (the timing keys of SRMODE SYNC carry the a[0] -> f[*] arcs);
+        # a fold of half 1 alone keeps routed a[0] / b[0].
+        # an LSLICE fold only with settings of RIPLS_FF_SEEN;
         # two FFs outside -> the first alone if that class is seen, else no fold
         while ls and folds and ripls_ff_class(folds, cells, ps) not in RIPLS_FF_SEEN:
             folds = folds[:-1]
@@ -123,17 +122,17 @@ def ripple_ffs(top, cells, top_bits, ripple):
     return n
 
 
-# every stock/TD LSLICE ripple half has LUTF a55a / LUTG c33c (chain start LUTF
+# The LSLICE ripple halves the vendor tool emits: every half has LUTF a55a / LUTG c33c (chain start LUTF
 # 000a for carry-in 0, 0005 for carry-in 1) and sets the operands by pin ties only (r = routed, 0 = GND, - = open; pins
-# A..E). This set = the 17 stock combinations (toolchain/ext/stock307, 954 halves) + TD 16-bit subtract 'r--r-'; a chain
-# with any other half stays MSLICE (no TD case: carry-in net or 1 with add, mid-chain carry taps, taps in sub chains).
+# A..E). A chain with any other half stays MSLICE: a carry-in net, carry-in 1 with add, carry taps inside a chain or in
+# a subtract chain.
 RIPLS_SEEN = {(p, "a55a") for p in ("rr0rr", "rr000", "rr-00", "--0--", "000rr", "r-00-", "r-0r-", "-----", "00-rr",
                                     "r--0-", "0-0r-", "-0-rr", "rr-rr", "r--r-")} | \
     {("0r0--", "000a"), ("0r0-r", "000a"), ("0-0-r", "000a"), ("0r---", "0005"), ("00--r", "0005"), ("0r--r", "0005")}
 
 
 def ripple_lslice(name0, halves, newbit, inv_src):
-    """Adder bits (a, b, alutype, sum) -> EG_PHY_LSLICE cells in MODE RIPPLE in the stock/TD template, 4 bits per
+    """Adder bits (a, b, alutype, sum) -> EG_PHY_LSLICE cells in MODE RIPPLE, 4 bits per
     slice in chain order F0, G0, F1, G1 (toolchain/sim/eg4_prims.v); None if a half falls outside RIPLS_SEEN. Half h: F bit
     p = LUTF[{d,c,b,a}], G bit p = LUTG[{c,e,b,a}], generate g = INIT[{0,0,b,a}] (a55a: g = a, c33c: g = b). With c = GND
     (add) a55a gives p = a ^ d, c33c p = b ^ e; with c open (reads 1, sub) p = ~(a ^ d) / ~(b ^ e). So the F bit's x
@@ -142,7 +141,7 @@ def ripple_lslice(name0, halves, newbit, inv_src):
     open = subtract: every y must be the output of a yosys inverter, inv_src[bit] = its input, which goes on the pin
     un-inverted). End tap (ADD 0 0, f = cin) = idle bit with p = 0. Each bit lists its equivalent pin encodings (add:
     operands swapped; constant bits: same p class); per half the first combination in RIPLS_SEEN is taken. Sums: F -> f[h], G -> fx[h] (LSFXMUX<h>
-    SUM, set on both halves as in all stock LSLICE ripples)."""
+    SUM, set on both halves)."""
     a0, b0, t0, s0 = halves[0]
     if t0 != "ADD_CARRY" or a0 not in ("0", "1"):
         return None
@@ -245,10 +244,9 @@ def main():
     has_prev = set(nxt.values())
     new_cells = {}
     n_chains = n_bits = n_taps = n_ls = 0
-    # EG4_RIPPLE_SLICE=l -> chains as LSLICE ripples (4 adder bits per slice; TD: 477 of 1369
-    # stock ripple slices); default m = MSLICE only. A chain touching a keep net (e.g. a TDC) stays MSLICE.
+    # EG4_RIPPLE_SLICE=l -> chains as LSLICE ripples (4 adder bits per slice); default m = MSLICE only. A chain touching a keep net (e.g. a TDC) stays MSLICE.
     # EG4_RIPPLE_SLICE=mix[:N] -> chains of >= N adder bits (default 16) as LSLICE ripples, shorter
-    # ones MSLICE (TD pack.v of a TD build of our design: 147 LSLICE chains 4-13 slices = 16-52 bits, 298 MSLICE chains 2-7 slices = 4-14 bits)
+    # ones MSLICE
     rmode = os.environ.get("EG4_RIPPLE_SLICE", "m")
     ripple_ls = rmode == "l"
     ripple_mix = int(rmode.split(":")[1]) if rmode.startswith("mix:") else 16 if rmode == "mix" else None
@@ -375,8 +373,8 @@ def main():
                                  "port_directions": {p: ("output" if p == "f" else "input") for p in conn},
                                  "connections": conn}
         n5 += 1
-    # ---- 6-input LUTs (abc -lut 4:6, EG4_LUT6=1 of old-tree nextpnr_eg4/eg4_flow.sh (removed 12-15, git history)) -> one LSLICE in FUNC6 mode: both halves
-    #      FUNC5 on a..e (half 0 = A5 0, half 1 = A5 1), fx0 = mi0 ? half 1 : half 0 (TD oracle ../tools/sim/tests/t_lut6.v)
+    # ---- 6-input LUTs (abc -lut 4:6) -> one LSLICE in FUNC6 mode: both halves
+    #      FUNC5 on a..e (half 0 = A5 0, half 1 = A5 1), fx0 = mi0 ? half 1 : half 0 (as TD builds it)
     n6 = 0
     for cn in [k for k, c in cells.items() if c["type"] == "$lut" and int(c["parameters"]["WIDTH"], 2) == 6]:
         c = cells.pop(cn)

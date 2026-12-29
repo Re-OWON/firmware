@@ -2,8 +2,7 @@
 """Cell instances the STA timed by a fallback, per cell type, against a list of allowed types.
   python3 -I toolchain/nextpnr_eg4/timing/sta_fallback.py DEC_SDF.LOG [ALLOWED.tsv]       (default fallback_allowed.tsv)
   python3 -I toolchain/nextpnr_eg4/timing/sta_fallback.py --selftest
-DEC_SDF.LOG = stdout of `prjeagle.sta.sdf write` (fpga/verify/chip/flow_seed.sh dec_sdf.log, preflash_sta.sh, s7pkg.sh), made by
-a prjeagle with process/briefs/2026-12-23-timing-holdout.fork.patch (the "FALLBACK instances" lines: one per level and cell type =
+DEC_SDF.LOG = stdout of `prjeagle.sta.sdf write` (fpga/verify/chip/flow_seed.sh dec_sdf.log; the "FALLBACK instances" lines: one per level and cell type =
 number of INSTANCES that took the level, an instance with several arcs counts once). Levels: generic, subset, refused,
 check (see the table header). A level and type with more instances than the list allows (not listed = 0) fails.
 Exit: 0 = nothing above the list; 1 = a listed cap exceeded or an unlisted type on a fallback; 2 = VOID: the log has no
@@ -60,7 +59,7 @@ def run(text, allowed_text, label):
 
 
 # Logs: output of the patched `prjeagle.sta.sdf write` (the patch is the model: its print of "FALLBACK instances counted" and
-# "FALLBACK instances level type n"), recorded 2026-12-23 on the installed 5.0.3 tables.
+# "FALLBACK instances level type n").
 IMG = """routing: {}
 FALLBACK instances counted\t9784 cells
 FALLBACK instances\tcheck\tBRAM\t2
@@ -69,14 +68,13 @@ FALLBACK instances\tcheck\tMSLICE\t41
 FALLBACK instances\tgeneric\tBRAM\t2
 FALLBACK instances\tsubset\tBRAM\t2
 FALLBACK instances\tsubset\tPAD\t52
-"""   # work/main/s7pkg/lane2a/preflash/img_0x100000, installed tables; written by the sdf write BEFORE the hard block rule (prjeagle
-# 6d1fe33, sdf.py HARD_BLOCKS in cmd_write): its BRAM check / generic lines are what that rule now refuses
+"""   # a log from before hard blocks were refused
 IMG_HARD = IMG.replace("FALLBACK instances\tcheck\tBRAM\t2\n", "").replace("FALLBACK instances\tgeneric\tBRAM\t2\n", "")   # the image without them
 # the same image once its BRAM and PAD configurations are learned (TMG-LEARN, caps 0): no subset line left. HYPOTHESIS until the learn
 # run is installed and the ni14 log is counted again (gf command in the TMG-LEARN hand-back)
 IMG_LEARNED = IMG_HARD.replace("FALLBACK instances\tsubset\tBRAM\t2\n", "").replace("FALLBACK instances\tsubset\tPAD\t52\n", "")
 # ni14 (img_0x000000 of the package ni14): its dec_sdf.log (an STA without the instance count) says 'subset configuration': 48 = the
-# 16 BI pads of nl/cells.json x 3 arcs, no other hard block or pad fallback (probe against the tables 12-23). The instance count 16 is
+# 16 BI pads x 3 arcs, no other hard block or pad fallback. The instance count 16 is
 # DERIVED from that, not a recorded FALLBACK line; the cell count is a placeholder (the judge does not use it)
 NI14_OLD = "FALLBACK instances counted\t4600 cells\nFALLBACK instances\tsubset\tPAD\t16\n"   # cell count: placeholder, not judged
 # simtest/t_lut6 (one 6-input LUT design) with the tables of chipdata/5.0.3-before-lut6 (no FUNC6 key), the table state of PNR-STA-GAP

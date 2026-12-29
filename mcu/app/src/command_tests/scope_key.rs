@@ -534,3 +534,64 @@ fn autoset_ends_with_a_plain_edge_trigger() {
         assert_eq!((s.get(Setting::TriggerTime), s.get(Setting::TriggerBand)), (9, 2), "{kind:?}");
     }
 }
+
+/// Fault: AUTO finds the DC voltage behind an AC channel, but the setting stays AC, so the next
+/// start blocks the voltage and the line jumps to GND. The coupling AUTO ends with is the one SCPI
+/// reads, the menu shows, the record of the settings keeps and the next start takes; a channel
+/// that AUTO did not switch keeps its own.
+#[test]
+fn the_coupling_auto_ends_with_is_the_setting_and_stays_at_the_next_start() {
+    use scope_core::channel::ChannelId;
+    use scope_core::fe::{Coupling, vdiv_uv};
+    // what is on an input: nothing, 1 V DC, or 4 Vpp at 1 kHz, which AC coupling passes
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Input {
+        Open,
+        Dc,
+        Sine,
+    }
+    let read = |u: &Unit, inputs: [Input; 2]| {
+        let s = u.app.acq_setup.unwrap();
+        ChannelId::each(|c| {
+            let ch = s.ch[c.index()];
+            let codes = |uv: i32| ch.pos + uv * 25 / vdiv_uv(ch.range) as i32;
+            let code = |uv: i32| codes(uv).clamp(-120, 119) as i8;
+            let (min, max, events) = match inputs[c.index()] {
+                Input::Dc if ch.coupling == Coupling::Dc => (1_000_000, 1_000_000, 0),
+                Input::Sine => (-2_000_000, 2_000_000, 66),
+                Input::Open | Input::Dc => (0, 0, 0),
+            };
+            let extremes = Some(Extremes { min: code(min), max: code(max) });
+            StatsRaw { events, ticks: events * 125_000, extremes }
+        })
+    };
+    use Input::{Dc, Open, Sine};
+    for (inputs, before, found, want) in [
+        ([Dc, Dc], "AC;AC", Found::NoFrequency, "DC;DC"),
+        ([Dc, Open], "AC;AC", Found::NoFrequency, "DC;AC"),
+        ([Sine, Dc], "AC;AC", Found::Signal, "AC;DC"),
+        ([Open, Dc], "GND;DC", Found::NoFrequency, "GND;DC"),
+        ([Open, Open], "AC;AC", Found::Nothing, "AC;AC"),
+    ] {
+        let mut u = Unit::boot();
+        let (one, two) = before.split_once(';').unwrap();
+        u.scpi(&format!(":CH1:DISPlay ON;:CH2:DISPlay ON;:CH1:COUPling {one};:CH2:COUPling {two}"));
+        let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
+        let end = (1..20).find_map(|n| {
+            let stats = read(&u, inputs);
+            look(&mut u, &stats, 1000 + n * 250).filter(|next| *next != Next::Look)
+        });
+        assert_eq!(end, Some(Next::End(found)), "{inputs:?}");
+        let shown = u.app.acq_setup.unwrap().ch;
+        let scpi = u.scpi(":CH1:COUPling?;:CH2:COUPling?");
+        assert_eq!(scpi, want, "{inputs:?}");
+        let coupling = shown.map(|c| c.coupling);
+        assert_eq!(u.app.settings.choices().coupling, coupling, "{inputs:?}: the menu");
+        assert_eq!(u.app.saved_state().setup.ch, shown, "{inputs:?}: the saved Setup");
+        // a setting of the trigger restarts: the channels stay as AUTO shows them
+        let before = starts(&u);
+        u.scpi(":TRIGger:SINGle:EDGe FALL");
+        assert!(starts(&u) > before, "{inputs:?}");
+        assert_eq!(u.app.acq_setup.unwrap().ch, shown, "{inputs:?}: the next start");
+    }
+}

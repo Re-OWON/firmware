@@ -22,23 +22,25 @@ in `docs/developer/30-amaranth-fpga`, the shared interfaces in `docs/31`, the ho
 ## Quick start
 
 Five steps from a fresh copy of this tree to a bitstream, in the order of the flow. Steps 1 to 3
-work from this tree today; steps 4 and 5 do not (what is missing is named there). Every command runs
+work from this tree alone; step 4 needs the chip data of step 5, which is not published. Every command runs
 from the directory that holds `fpga/`, `mcu/` and `toolchain/`.
 
 ### 1. Tools and forks
 
 Needs Python 3.13 or newer (used with 3.15), iverilog (`iverilog` and `vvp` in the same directory)
 and the GNU tools `timeout` and `stdbuf`. The flow also needs forks of four tools. Only the Amaranth
-fork is needed to emit and check the design; the yosys, nextpnr and prjeagle forks are not
-published, so a bitstream cannot be built from this tree. This table is the only place that lists
-them.
+fork is needed to emit and check the design; the other three make the bitstream. This table is the
+only place that lists them.
+
+GitHub runs its checks in a container that holds all of this ready built, without the chip data (`toolchain/ci/Containerfile`);
+`bash toolchain/ci/container.sh tag` prints its name for the pins of this tree.
 
 | release order | tool | used for | address | needed from step |
 |---|---|---|---|---|
 | 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `https://github.com/Re-OWON/amaranth.git` (`toolchain/amaranth_pin.txt`) | 2 |
-| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | not published | 3 (quick synthesis), 4 |
-| 3 | nextpnr fork | place and route for the EG4 | not published | 4 |
-| 4 | prjeagle fork | bitstream writer and reader, chip database importer | not published | 4, 5 |
+| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `https://github.com/Re-OWON/yosys-eg4.git` (`toolchain/yosys_pin.txt`) | 3 (quick synthesis), 4 |
+| 3 | nextpnr fork | place and route for the EG4 | `https://github.com/Re-OWON/nextpnr-eg4.git` (default row of `fpga/verify/chip/forks.tsv`) | 4 |
+| 4 | prjeagle fork | bitstream writer and reader, chip database importer | `https://github.com/Re-OWON/prjeagle.git` (`toolchain/prjeagle_pin.txt`) | 4, 5 |
 
 The revision to install is the one the fork's release names; for Amaranth it is also in
 `toolchain/amaranth_pin.txt` (commit, version, patch checksum). Install Amaranth:
@@ -76,14 +78,13 @@ injected faults and adds a quick synthesis. That last step needs the quick-synth
 build tools, which is not in this tree: the step is skipped and the last line then reads
 `VERDICT stats PASS ... synth=not-run`. `bash fpga/verify/all.sh` does this for every block.
 
-### 4. Place and route (not possible from this tree today)
+### 4. Place and route (needs the chip data)
 
 `fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing
-report and the checks on all three. It needs the three forks of step 1, the chip data of step 5
-(make them first) and the scripts that connect these tools. Those scripts (the directories
-`nextpnr_eg4`, `bitstream`, `data`, `check` (all but `mcu_arch.sh`) and `package` of `toolchain/`,
-the job script and the synthesis cache) are not published; "Bitstream" below and
-`fpga/verify/README.md` (section "Flow scripts") say which script needs which of them.
+report and the checks on all three. It needs the forks of step 1 and the chip data of step 5.
+`bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds the forks at their pins (needs nix),
+`PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh` makes the chip database of
+nextpnr, `bash toolchain/ci/fpga_image.sh DATA_DIR` builds the image of `toolchain/package/image.pin`.
 
 ### 5. Chip data (not possible from this tree today)
 
@@ -130,6 +131,7 @@ counts.
 | `regtypes.py`, `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the `Row` type and image constants (`regtypes.py`); the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |
 | `rows_base.py`, `rows_frontend.py`, `rows_trigger.py`, `rows_trigser.py`, `rows_recorder.py`, `rows_readout.py`, `rows_xy.py`, `rows_stats.py`, `rows_compose.py`, `rows_gen.py`, `rows_fectl.py`, `rows_pads.py`, `rows_unit_test.py` | one file of rows of the register table per owner window (the base window, then one per block, the pad layer and the unit-test image) | docs/46 | `regmap_v3.py` `check()` |
 | `__init__.py` | marks `hds307s` as a package (empty) | - | - |
+| `emit_store.py` | the Verilog of the undamaged design made once (`make`), taken by `emit.py` with `HDS_VERILOG=<store>`; other sources or a changed byte are refused | - | every `fpga/verify/<block>/verify.sh` run with `HDS_VERILOG` |
 | `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
 
 ## Register table
@@ -171,20 +173,9 @@ there, set `AMARANTH_PY` and run the same scripts, for example `bash fpga/verify
 
 ## Bitstream
 
-`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream. It cannot run from this
-tree today. What it needs and the tree does not contain:
-
-- the yosys fork (synthesis for the EG4), the nextpnr fork (place and route) and the prjeagle fork
-  (the bitstream writer and reader, and the chip database that it and nextpnr need): see "Tools and
-  forks" above for the placeholders,
-- the chip data made from the reader's own vendor tool (quick start, step 5),
-- the co-simulation harness (the directory `cosim` of `toolchain/`: a Verilator model of the core
-  top with its C++ driver) that `fpga/verify/cosim/` builds and `fpga/verify/v3stim/` replays,
-- the scripts that connect them (the job script and the directories `nextpnr_eg4`, `bitstream`,
-  `data` and `package` of `toolchain/`), including the program that packs a bitstream into an update
-  file.
-
-Until then this tree ends at the Verilog, which the testbenches check.
+`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream (quick start, step 4). What it needs and the
+tree does not contain: the chip data (step 5). The co-simulation harness that `fpga/verify/cosim/` builds and
+`fpga/verify/v3stim/` replays (the directory `cosim` of `toolchain/`) is not published either.
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but
 Python Signal, port and module names do - testbenches probe them and the fault injection of
