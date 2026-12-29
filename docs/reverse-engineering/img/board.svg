@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 522" role="img" aria-labelledby="t">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 702" role="img" aria-labelledby="t">
   <title id="t">The parts of the HDS307S around the FPGA and the MCU, and the lines between them</title>
   <defs>
     <marker id="a" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="#b4b6bd"/></marker>
-    <marker id="y" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#ffe600"/></marker>
-    <marker id="g" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#7ddc8a"/></marker>
-    <marker id="b" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z" fill="#6ac6f6"/></marker>
+    <marker id="y" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="#ffe600"/></marker>
+    <marker id="b" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="#6ac6f6"/></marker>
+    <marker id="g" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="#7ddc8a"/></marker>
   </defs>
   <style>
     text { font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #b4b6bd; text-anchor: middle }
@@ -13,58 +13,71 @@
     .l { font-size: 12px }
     .left { text-anchor: start }
     rect { fill: #171c21; stroke: #6b6e72; stroke-width: 1.2 }
-    .group { fill: none; stroke-dasharray: 4 4 }
     .adc { stroke: #b4b6bd; stroke-width: 1.4 }
     .core { fill: #232a31; stroke: #f2f4f5; stroke-width: 1.6 }
+    .group { fill: none; stroke: #4a4c4a }
     .ch1 { stroke: #ffe600 }
     .ch2 { stroke: #6ac6f6 }
     .gen { stroke: #7ddc8a }
     path.w { fill: none; stroke: #b4b6bd; stroke-width: 1.4 }
     path.ch1, path.ch2, path.gen { fill: none; stroke-width: 2 }
+    path.likely { stroke-dasharray: 4 3 }
   </style>
-  <rect width="760" height="522" rx="8" style="fill:#101418;stroke:none"/>
+  <rect width="760" height="702" rx="8" style="fill:#101418;stroke:none"/>
 
-  <!-- the measured signal: a front end for each channel, one ADC -->
+  <!-- the measured signals: a front end for each channel, one ADC -->
+  <rect class="group" x="4" y="139" width="242" height="64" rx="8"/>
   <rect class="ch1" x="10" y="10" width="110" height="52" rx="5"/><text class="n" x="65" y="41">Input CH1</text>
+  <rect class="ch1" x="10" y="145" width="110" height="52" rx="5"/><text class="n" x="65" y="167">Front end 1</text><text x="65" y="186">relay, amplifier</text>
+  <path class="ch1" marker-end="url(#y)" d="M65 62V145"/>
+  <path class="ch1" marker-end="url(#y)" d="M65 197V280"/>
   <rect class="ch2" x="130" y="10" width="110" height="52" rx="5"/><text class="n" x="185" y="41">Input CH2</text>
-  <rect class="group" x="4" y="94" width="242" height="64" rx="8"/>
-  <rect class="ch1" x="10" y="100" width="110" height="52" rx="5"/><text class="n" x="65" y="122">Front end 1</text><text x="65" y="141">relay, amplifier</text>
-  <rect class="ch2" x="130" y="100" width="110" height="52" rx="5"/><text class="n" x="185" y="122">Front end 2</text><text x="185" y="141">relay, amplifier</text>
-  <rect class="adc" x="10" y="190" width="230" height="52" rx="5"/><text class="n" x="125" y="212">ADC</text><text x="125" y="231">one chip, two halves of 8 bit</text>
-  <path class="ch1" marker-end="url(#y)" d="M65 62V100"/>
-  <path class="ch2" marker-end="url(#b)" d="M185 62V100"/>
-  <path class="ch1" marker-end="url(#y)" d="M65 152V190"/>
-  <path class="ch2" marker-end="url(#b)" d="M185 152V190"/>
-  <path class="ch1" marker-end="url(#y)" d="M240 208H330"/><path class="ch2" marker-end="url(#b)" d="M240 226H330"/><text class="l" x="284" y="200">2 x 8 lines</text>
-  <path class="w" marker-end="url(#a)" d="M330 126H246"/><text class="l" x="289" y="118">range, offset</text>
+  <rect class="ch2" x="130" y="145" width="110" height="52" rx="5"/><text class="n" x="185" y="167">Front end 2</text><text x="185" y="186">relay, amplifier</text>
+  <path class="ch2" marker-end="url(#b)" d="M185 62V145"/>
+  <path class="ch2" marker-end="url(#b)" d="M185 197V280"/>
+  <rect class="adc" x="10" y="280" width="230" height="52" rx="5"/><text class="n" x="125" y="302">ADC</text><text x="125" y="321">one chip, two halves of 8 bit</text>
+  <path class="ch1" marker-end="url(#y)" d="M240 298H330"/><text class="l" x="284" y="290">2 x 8 lines</text>
+  <path class="ch2" marker-end="url(#b)" d="M240 316H330"/>
+  <path class="w" marker-end="url(#a)" d="M330 171H246"/><text class="l" x="289" y="163">range, offset</text>
 
   <!-- the signal of the generator -->
-  <rect class="gen" x="580" y="100" width="170" height="52" rx="5"/><text class="n" x="665" y="122">DAC</text><text x="665" y="141">14 bit</text>
-  <rect class="gen" x="580" y="190" width="170" height="52" rx="5"/><text class="n" x="665" y="212">Output stage</text><text x="665" y="231">with a relay</text>
-  <rect class="gen" x="580" y="280" width="170" height="52" rx="5"/><text class="n" x="665" y="311">Generator output</text>
-  <path class="gen" marker-end="url(#g)" d="M500 126H580"/><text class="l" x="538" y="118">14 lines</text>
-  <path class="gen" marker-end="url(#g)" d="M665 152V190"/>
+  <rect class="gen" x="580" y="190" width="170" height="52" rx="5"/><text class="n" x="665" y="212">DAC</text><text x="665" y="231">14 bit</text>
+  <rect class="gen" x="580" y="280" width="170" height="52" rx="5"/><text class="n" x="665" y="302">Output stage</text><text x="665" y="321">with a relay</text>
+  <rect class="gen" x="580" y="370" width="170" height="52" rx="5"/><text class="n" x="665" y="401">Generator output</text>
+  <path class="gen" marker-end="url(#g)" d="M500 216H580"/><text class="l" x="539" y="208">14 lines</text>
   <path class="gen" marker-end="url(#g)" d="M665 242V280"/>
-  <path class="w" marker-end="url(#a)" d="M500 216H580"/><text class="l" x="539" y="208">level, offset</text>
+  <path class="gen" marker-end="url(#g)" d="M665 332V370"/>
+  <path class="w" marker-end="url(#a)" d="M500 306H580"/><text class="l" x="539" y="298">level, offset</text>
 
-  <rect x="580" y="10" width="170" height="52" rx="5"/><text class="n" x="665" y="32">Display</text><text x="665" y="51">320 x 240</text>
-  <path class="w" marker-end="url(#a)" d="M500 36H580"/><text class="l" x="538" y="28">picture</text>
+  <!-- what the user sees and hears -->
+  <rect x="580" y="10" width="170" height="52" rx="5"/><text class="n" x="665" y="32">Display</text><text x="665" y="51">320 x 240, backlight</text>
+  <path class="w" marker-end="url(#a)" d="M500 36H580"/><text class="l" x="539" y="28">picture, light</text>
+  <rect x="580" y="100" width="170" height="52" rx="5"/><text class="n" x="665" y="122">Buzzer</text><text x="665" y="141">2 kHz</text>
+  <path class="w" marker-end="url(#a)" d="M500 126H580"/><text class="l" x="539" y="118">tone</text>
 
   <!-- the two large chips, the bus and the flash that both reach -->
-  <rect class="core" x="330" y="10" width="170" height="232" rx="5"/><text class="n big" x="415" y="122">FPGA</text><text x="415" y="144">EG4X20</text>
-  <rect class="core" x="330" y="370" width="170" height="142" rx="5"/><text class="n big" x="415" y="438">MCU</text><text x="415" y="460">GD32F303</text>
-  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M455 242V370"/><text class="l left" x="464" y="302">memory bus,</text><text class="l left" x="464" y="318">16 bit</text>
-  <rect x="10" y="280" width="230" height="52" rx="5"/><text class="n" x="125" y="302">FPGA flash</text><text x="125" y="321">2 MB</text>
-  <path class="w" marker-start="url(#a)" d="M240 306H370"/><text class="l" x="285" y="298">SPI</text>
-  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M370 242V370"/>
+  <rect class="core" x="330" y="10" width="170" height="322" rx="5"/><text class="n big" x="415" y="167">FPGA</text><text x="415" y="189">EG4X20</text>
+  <rect class="core" x="330" y="460" width="170" height="232" rx="5"/><text class="n big" x="415" y="572">MCU</text><text x="415" y="594">GD32F303</text>
+  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M455 332V460"/>
+  <text class="l left" x="464" y="392">memory bus,</text><text class="l left" x="464" y="408">16 bit</text>
+  <rect x="10" y="370" width="230" height="52" rx="5"/><text class="n" x="125" y="392">FPGA flash</text><text x="125" y="411">2 MB</text>
+  <path class="w" marker-start="url(#a)" d="M240 396H370"/><text class="l" x="285" y="388">SPI</text>
+  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M370 332V460"/>
 
   <!-- around the MCU -->
-  <rect x="10" y="370" width="230" height="52" rx="5"/><text class="n" x="125" y="392">Multimeter chip</text><text x="125" y="411">isolated</text>
-  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M240 396H330"/><text class="l" x="285" y="388">serial line</text>
-  <rect x="10" y="460" width="230" height="52" rx="5"/><text class="n" x="125" y="491">18 keys</text>
-  <path class="w" marker-end="url(#a)" d="M240 486H330"/><text class="l" x="288" y="478">matrix</text>
-  <rect x="580" y="370" width="170" height="52" rx="5"/><text class="n" x="665" y="401">USB-C</text>
-  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M500 396H580"/><text class="l" x="540" y="388">12 Mbit/s</text>
-  <rect x="580" y="460" width="170" height="52" rx="5"/><text class="n" x="665" y="482">Flash, user drive</text><text x="665" y="501">8 MB</text>
-  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M500 486H580"/><text class="l" x="540" y="478">SPI</text>
+  <rect x="10" y="460" width="230" height="52" rx="5"/><text class="n" x="125" y="482">Multimeter chip</text><text x="125" y="501">isolated</text>
+  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M240 486H330"/><text class="l" x="285" y="478">serial line</text>
+  <rect x="10" y="550" width="230" height="52" rx="5"/><text class="n" x="125" y="581">18 keys</text>
+  <path class="w" marker-end="url(#a)" d="M240 576H330"/><text class="l" x="284" y="568">matrix</text>
+  <rect x="580" y="460" width="170" height="52" rx="5"/><text class="n" x="665" y="491">USB-C</text>
+  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M500 486H580"/><text class="l" x="540" y="478">12 Mbit/s</text>
+  <rect x="580" y="550" width="170" height="52" rx="5"/><text class="n" x="665" y="572">Flash, user drive</text><text x="665" y="591">8 MB</text>
+  <path class="w" marker-start="url(#a)" marker-end="url(#a)" d="M500 576H580"/><text class="l" x="540" y="568">SPI</text>
+  <rect x="580" y="640" width="170" height="52" rx="5"/><text class="n" x="665" y="662">LED, Run/Stop key</text><text x="665" y="681">green or red</text>
+  <path class="w" marker-end="url(#a)" d="M500 666H580"/><text class="l" x="539" y="658">one pin</text>
+
+  <!-- the charger works by itself -->
+  <rect x="10" y="640" width="95" height="52" rx="5"/><text class="n" x="57.5" y="662">Charger</text><text x="57.5" y="681">battery</text>
+  <rect x="137" y="640" width="103" height="52" rx="5"/><text class="n" x="188.5" y="662">Red LED</text><text x="188.5" y="681">power key</text>
+  <path class="w likely" marker-end="url(#a)" d="M105 666H137"/>
 </svg>

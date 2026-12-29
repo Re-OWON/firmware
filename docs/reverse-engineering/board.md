@@ -21,6 +21,7 @@ No schematic of the HDS307S is public. The column "found by" says how a fact was
 | display | 3.5 inch TFT, 320 x 240, driven by the FPGA; the MCU has no display bus | teardown; original firmware | yes |
 | USB | USB-C, full speed (12 Mbit/s) | original firmware; in use | yes |
 | light of the Run/Stop key | MCU pin PB9: low = green, high = red | seen on an HDS307S | yes |
+| red light of the power key | on while charging; most likely switched by the charger itself, not by a program | seen on an HDS307S; not traced | likely |
 | MCU debug header | eight holes near the USB socket: 3V3 TRST TDI TMS CLK TDO NRST GND | teardown; SWD is in use on an HDS307S | SWD yes, order of the holes likely |
 | FPGA debug header | six holes, not fitted, on the display side: 3V TDI TDO TCK TMS GND | teardown | open: not looked for on an HDS307S |
 
@@ -29,7 +30,8 @@ No schematic of the HDS307S is public. The column "found by" says how a fact was
 ![The parts around the FPGA and the MCU, and the lines between them](img/board.svg)
 
 Yellow is the signal of CH1, blue that of CH2, green that of the generator. Each channel has a front end of its own. With one channel
-on, both halves of the ADC sample it in turn. The FPGA also drives the buzzer, the backlight and the power switch of the multimeter.
+on, both halves of the ADC sample it in turn. The dashed line is likely, not traced. The FPGA also switches the power of the
+multimeter.
 
 ## MCU pins and clocks
 
