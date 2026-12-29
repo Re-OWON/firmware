@@ -3,7 +3,7 @@
 use super::{
     Autoset, COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb,
 };
-use crate::acq::{Hyst, edge_hyst};
+use crate::acq::{Hyst, ROLL_FROM_TB, edge_hyst};
 use crate::channel::ChannelId;
 use crate::setup::Setup;
 use crate::timebase::Tb;
@@ -46,6 +46,18 @@ impl ChMeas {
         let apart = i16::from(self.level.p2p) / 4;
         let range = s.ch[c].range;
         range <= SMALL_LOOK_RANGE && apart < edge_hyst(range, s.bw_limit[c])
+    }
+
+    /// The record at Setup `s` is one of a slow signal: longer than a level block of the counter,
+    /// taller than noise, and without a period or with one longer than a block. The counter can
+    /// count the noise on it at any range (`hidden`): its thresholds fit only the part of the
+    /// signal in one block, at a crest hardly more than the noise, which the height here does not
+    /// tell. A fast signal sampled about once in one or more of its periods looks the same.
+    pub(super) fn shows_slow(&self, s: &Setup, ch: ChannelId) -> bool {
+        s.tb >= ROLL_FROM_TB
+            && i32::from(self.level.p2p) >= COUNTED_CODES
+            && self.record_ps.is_none_or(|own| own > LEVEL_BLOCK_PS)
+            && !self.noise_counts(s, ch)
     }
 
     /// The channel is on and has a period that the counter did not get from the noise.
@@ -108,6 +120,14 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
         hidden,
     }
 }
+
+/// The counter sets its thresholds from the extremes of blocks this long: 8 ticks of 2^22 clocks
+/// at 125 MHz (`LEVEL_TICKS` of the FPGA stats block).
+const LEVEL_BLOCK_PS: u64 = (8 << 22) * 8000;
+const _: () = assert!(
+    crate::window::DIVS as u64 * ROLL_FROM_TB.ns() * 1000 > LEVEL_BLOCK_PS,
+    "a record at a roll timebase is longer than a block"
+);
 
 /// Period in ps = this / frequency in mHz.
 const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
