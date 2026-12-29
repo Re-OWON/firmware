@@ -131,7 +131,7 @@ pub struct Autoset {
     fast_look: bool,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<NonZeroI8>,
-    /// Per channel: the slowest timebase that proved too fast for its signal (`or_noise`).
+    /// Per channel: the timebase of the slowest period that proved to be noise (`or_noise`).
     floor_tb: [Option<Tb>; 2],
     /// Per channel: the tallest record of this AUTO.
     tallest: [Tallest; 2],

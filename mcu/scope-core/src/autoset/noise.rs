@@ -32,17 +32,11 @@ impl Tallest {
 }
 
 impl Autoset {
-    /// The measure `cm` of channel `ch` at Setup `s` as the passes judge it.
-    /// A record up to `SMALL_LOOK_RANGE` below `least_codes` shows no signal: it is flat.
-    /// `floor_tb` is the timebase of the slowest period that proved to be noise: the record at a
-    /// faster timebase it led to is flat, or under half as tall as the tallest one, so it is
-    /// shorter than the period of the signal; or a record would show it that is not at the rail
-    /// and so low that the counter counts its noise (`noise_counts`). From then on the counter
-    /// counts the noise, and a period of a record leads to a faster timebase only above the floor.
-    /// A record at the rail has no period of its own: there the counter's is kept above the floor.
-    /// A flat record at GND after the looks has no period either: they showed it to be noise.
-    /// The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower one
-    /// is the hum of an open input, which the range it goes back to does not show.
+    /// The measure `cm` of channel `ch` at Setup `s` as the passes judge it: without a period that
+    /// is that of the noise, and flat where the record shows no signal.
+    ///
+    /// `floor_tb` is the timebase of the slowest period that proved to be noise. From then on the
+    /// counter counts the noise, and a period leads to a faster timebase only above the floor.
     pub(super) fn or_noise(&mut self, s: &Setup, ch: ChannelId, mut cm: ChMeas) -> ChMeas {
         let c = ch.index();
         let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
@@ -50,30 +44,36 @@ impl Autoset {
             && i16::from(cm.level.p2p) < least_codes(range, s.bw_limit[c]);
         let record = Tallest { codes: cm.level.p2p, range };
         let clipped = cm.level.clipped_at(self.clip_limit());
-        let part = 2 * record.uv() < self.tallest[c].uv();
+        // A period that led to this faster timebase is noise when the record there shows no signal
+        // or less than half of the tallest one: it is shorter than the period of the signal.
         let faster = self.resume_tb.is_some() && s.trig_source == ch;
+        let part = 2 * record.uv() < self.tallest[c].uv();
         if faster && (low || part) {
             self.floor_tb[c] = self.floor_tb[c].max(Some(s.tb));
         }
         if !(low || cm.level.flat()) && record.uv() > self.tallest[c].uv() {
             self.tallest[c] = record;
         }
-        // the record would show a period that it holds and samples twice or more
+        // So is one of the counter that the record does not show, though it is long enough for it
+        // and has two samples or more in it, where the record is so low that the noise is counted.
         let sample_ps = s.acq().derive().sample_ps();
-        let held_ps = 2 * sample_ps..=u64::from(s.depth.samples()) * sample_ps / MIN_PERIODS;
+        let shows_ps = 2 * sample_ps..=u64::from(s.depth.samples()) * sample_ps / MIN_PERIODS;
         let counted = cm.hidden && cm.noise_counts(s, ch) && !clipped;
-        if let Some(p) = cm.period_ps.filter(|p| counted && held_ps.contains(p)) {
+        if let Some(p) = cm.period_ps.filter(|p| counted && shows_ps.contains(p)) {
             self.floor_tb[c] = self.floor_tb[c].max(Some(fit_tb(p)));
         }
-        let at_rest = cm.level.flat() && cm.at_gnd() && self.look[c].taken == MAX_LOOKS;
-        // the floor bounds the steps to a faster timebase only
-        let signal = |p: &u64| fit_tb(*p) >= s.tb || Some(fit_tb(*p)) > self.floor_tb[c];
-        let above = cm.period_ps.is_some_and(|p| Some(fit_tb(p)) > self.floor_tb[c]);
-        // with a floor the counter counts the noise, but for a record at the rail
-        if cm.hidden && self.floor_tb[c].is_some() && !(clipped && above) {
+        let floor = self.floor_tb[c];
+        let above = |p: u64| Some(fit_tb(p)) > floor;
+        // A record at the rail has no period of its own: it keeps the counter's above the floor.
+        if cm.hidden && floor.is_some() && !(clipped && cm.period_ps.is_some_and(above)) {
             (cm.period_ps, cm.hidden) = (cm.record_ps, false);
         }
-        cm.period_ps = cm.period_ps.filter(|p| signal(p) && (cm.hidden || !at_rest));
+        // The looks showed a flat record at GND to be noise: so is the period it shows.
+        let at_rest = cm.level.flat() && cm.at_gnd() && self.look[c].taken == MAX_LOOKS;
+        cm.period_ps =
+            cm.period_ps.filter(|&p| (fit_tb(p) >= s.tb || above(p)) && (cm.hidden || !at_rest));
+        // The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower
+        // one is the hum of an open input, which the range it goes back to does not show.
         let hum = i32::from(cm.level.p2p) < COUNTED_CODES
             && s.tb == TB_NO_EDGE_MAX
             && self.look[c].from.is_some();
