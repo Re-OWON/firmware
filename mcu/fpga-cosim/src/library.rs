@@ -22,6 +22,7 @@ pub(crate) struct Library {
     pub(crate) read_n: unsafe extern "C" fn(c_int, *mut u16, c_int),
     pub(crate) adc_src: unsafe extern "C" fn(c_int),
     pub(crate) adc_noise: unsafe extern "C" fn(f64, c_int) -> c_int,
+    pub(crate) lcd_cap: unsafe extern "C" fn(*mut u32, c_int) -> c_int,
 }
 
 fn loader_error() -> String {
@@ -79,6 +80,9 @@ impl Library {
                 )?),
                 adc_noise: transmute::<*mut c_void, unsafe extern "C" fn(f64, c_int) -> c_int>(
                     find(c"cs_adc_noise")?,
+                ),
+                lcd_cap: transmute::<*mut c_void, unsafe extern "C" fn(*mut u32, c_int) -> c_int>(
+                    find(c"cs_lcd_cap")?,
                 ),
             })
         }

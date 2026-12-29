@@ -14,6 +14,11 @@ use std::vec::Vec;
 pub const LIBRARY_ENV: &str = "S7TOP_LIB";
 /// Longest block of one library call: its count is an `int`.
 const BLOCK_WORDS_MAX: usize = 0xFFFF;
+/// Pixel clocks of one `lcd_pins`: more than two frames of the display (99000 each), so one whole
+/// frame lies in them.
+const LCD_CLOCKS: usize = 1 << 18;
+/// A pixel clock, rounded up.
+const LCD_CLOCK_NS: u64 = 155;
 
 std::thread_local!(static OPEN: Cell<Option<Library>> = const { Cell::new(None) });
 
@@ -65,6 +70,21 @@ impl Model {
             0 => Ok(()),
             _ => Err(format!("no ADC noise of {sigma} codes in this model form")),
         }
+    }
+
+    /// The pins to the display at each pixel clock of the next 41 ms (simulated time that passes
+    /// here): RGB565 in bits 15:0, vsync bit 17, data enable bit 18.
+    pub fn lcd_pins(&mut self) -> Vec<u32> {
+        let mut pins = std::vec![0u32; LCD_CLOCKS];
+        // SAFETY: as `adc_source`; the library writes at most `LCD_CLOCKS` words into `pins` and
+        // drops the pointer at the second call, before `pins` moves.
+        let taken = unsafe {
+            (self.library.lcd_cap)(pins.as_mut_ptr(), LCD_CLOCKS as c_int);
+            advance_ns(LCD_CLOCKS as u64 * LCD_CLOCK_NS);
+            (self.library.lcd_cap)(std::ptr::null_mut(), 0)
+        };
+        pins.truncate(taken as usize);
+        pins
     }
 }
 

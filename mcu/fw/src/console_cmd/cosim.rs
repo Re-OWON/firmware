@@ -8,6 +8,8 @@ use crate::clock;
 use fpga_cosim::{AdcSource, Model};
 use fpgamap::{Bus, regs};
 use scope_core::channel::ChannelId;
+use scope_core::spans::{SPAN_COLS, Span};
+use std::vec::Vec;
 
 impl Harness {
     /// The fw booted on `model` with an empty drive, and the PC attached.
@@ -50,6 +52,10 @@ impl Drop for TimeReport {
 const INPUT_NOISE_CODES: f64 = 1.0;
 /// Core clocks a noise value stays (0.5 us): the model runs fast only while its inputs stand still.
 const INPUT_NOISE_HOLD: u16 = 64;
+
+/// Start of the message of the assertion a scenario is there for: with its fix taken out it has to
+/// fail with this one, not with a missing record or frame.
+const FAULT_SHOWN: &str = "FAULT SHOWN:";
 
 /// Runs `test` on the fw booted on the design, the generator on both inputs.
 fn simulated(test: impl FnOnce(&mut Harness)) {
@@ -141,5 +147,94 @@ fn cosim_sine_of_the_generator_is_triggered_and_measured() {
             std::println!("{ch:?} {hz:.3} Hz over {periods} periods, {:?}", m.levels);
             assert!((hz / SIGNAL_HZ - 1.0).abs() < 0.01, "{ch:?} {hz} Hz");
         }
+    });
+}
+
+/// Writes the picture on the display of `h` as raw pins (`Model::lcd_pins`, little endian) for the
+/// script that runs the tests, which makes a PNG of it; nothing without `COSIM_LCD`, its path.
+fn save_picture(h: &mut Harness) {
+    let Ok(path) = std::env::var("COSIM_LCD") else { return };
+    let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
+    let bytes: Vec<u8> = model.lcd_pins().iter().flat_map(|pins| pins.to_le_bytes()).collect();
+    std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
+}
+
+const PULSE_LINE: &str = "GEN PULS 100000 2000 0 DUTY=500 RISE=20";
+const EDGE_TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 5e-9";
+/// The plot column of the trigger point at horizontal position 0.
+const TRIGGER_COLUMN: f64 = (SPAN_COLS / 2) as f64;
+/// Row of the trigger level 0 V at channel position 0.
+const TRIGGER_ROW: f64 = 0.0;
+/// Main passes from the last setting to the first judged frame, 1 s: the frames right after the
+/// change of the time base show no edge yet.
+const SETTLE_PASSES: u32 = 430;
+/// Different frames that are judged: the noise of the inputs moves the edge in each.
+const EDGE_FRAMES: usize = 12;
+/// Main passes in which they have to come, 4.7 s.
+const EDGE_PASSES_MAX: u32 = 2000;
+
+/// The column in which the drawn edge crosses `TRIGGER_ROW`: a line through the middle of each
+/// column within a quarter of the height of the trace around that row. None = no edge.
+fn drawn_crossing(trace: &[Span; SPAN_COLS]) -> Option<f64> {
+    let drawn = || trace.iter().enumerate().filter(|(_, s)| !s.is_empty());
+    let top = drawn().map(|(_, s)| f64::from(s.top)).reduce(f64::max)?;
+    let bottom = drawn().map(|(_, s)| f64::from(s.bottom)).reduce(f64::min)?;
+    let points: Vec<(f64, f64)> = drawn()
+        .map(|(column, s)| (column as f64, (f64::from(s.top) + f64::from(s.bottom)) / 2.0))
+        .filter(|(_, row)| (row - TRIGGER_ROW).abs() <= (top - bottom) / 4.0)
+        .collect();
+    if top - bottom < 20.0 || points.len() < 6 {
+        return None;
+    }
+    let n = points.len() as f64;
+    let mean_column = points.iter().map(|p| p.0).sum::<f64>() / n;
+    let mean_row = points.iter().map(|p| p.1).sum::<f64>() / n;
+    let square = points.iter().map(|p| (p.0 - mean_column).powi(2)).sum::<f64>();
+    let product = points.iter().map(|p| (p.0 - mean_column) * (p.1 - mean_row)).sum::<f64>();
+    let slope = product / square;
+    (slope.abs() >= 1e-3).then(|| mean_column + (TRIGGER_ROW - mean_row) / slope)
+}
+
+/// An alignment that computes with other columns than the drawn ones shows every fast edge beside
+/// the trigger mark: the user reads a wrong delay from the trigger, at 5 ns/div 0.2 ns a column.
+#[test]
+#[ignore = "needs the co-simulation library (S7TOP_LIB), one test per process"]
+fn cosim_a_fast_edge_is_drawn_at_the_trigger_mark() {
+    simulated(|h| {
+        let replies = [
+            PULSE_LINE,
+            EDGE_TIME_BASE_LINE,
+            "SCPI :HORizontal:SCALe?",
+            "SCPI :TRIGger:EDGe:LEVel?",
+            "SCPI :CH1:OFFSet?",
+        ]
+        .map(|l| h.line(l));
+        std::println!("{replies:?}");
+        h.passes(SETTLE_PASSES);
+        let mut frames = std::vec![h.s.acq.take_run.shown_spans()[0]];
+        let mut left = EDGE_PASSES_MAX;
+        while frames.len() < EDGE_FRAMES && left > 0 {
+            left -= 1;
+            h.passes(1);
+            let trace = h.s.acq.take_run.shown_spans()[0];
+            if !frames.contains(&trace) {
+                frames.push(trace);
+            }
+        }
+        save_picture(h);
+        let found: Vec<f64> = frames.iter().filter_map(drawn_crossing).collect();
+        std::println!("{} frames, {} passes left, crossings {found:.2?}", frames.len(), left);
+        assert_eq!(frames.len(), EDGE_FRAMES, "different frames");
+        assert_eq!(found.len(), EDGE_FRAMES, "frames with an edge");
+        let mean = found.iter().sum::<f64>() / found.len() as f64;
+        let (low, high) =
+            found.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+        let off = mean - TRIGGER_COLUMN;
+        std::println!("mean crossing {mean:.2}, spread {:.2} columns", high - low);
+        assert!(
+            high - low <= 1.25 && off.abs() <= 0.5,
+            "{FAULT_SHOWN} the edge is {off:.2} columns from the trigger mark, spread {:.2}",
+            high - low
+        );
     });
 }
