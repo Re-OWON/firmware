@@ -6,7 +6,7 @@ optimization and a compiler profile. The tools container (`toolchain/ci/Containe
 | file | contents |
 |---|---|
 | `default.nix` | the build; it names nixpkgs, the source and the profile by their checksums |
-| `fast_cast.patch` | in `vvp/vthread.cc` every `dynamic_cast` becomes `fast_cast` of the new file `vvp/fast_cast.h`, which keeps the answers of `dynamic_cast` in a small table |
+| `fast_cast.patch` | in `vvp/vthread.cc` every `dynamic_cast` becomes `fast_cast`, a new function that keeps the answers of `dynamic_cast` in a small table |
 | `profile/vvp-pgo.tar`, `.sha256` | the profile (`.gcda` files of gcc) and its checksum |
 
 ## Build
