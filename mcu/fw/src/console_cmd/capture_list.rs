@@ -171,8 +171,7 @@ fn write_capture_list() {
     let pops = log[live..].iter().filter(|a| (a.0, a.1) == ('r', addr::RECORD_FIFO)).count();
     let head = format!(
         "# capture list of fw/src/console_cmd/capture_list.rs: boot, {SIGNAL_LINE}, {TIME_BASE_LINE}, \
-         {PASSES} passes\n# pass time 2.33 ms = 20 s / 8671 passes (LOOP? n 8671, V3072 in \
-         process/briefs/run-rate-2.md;\n# LOOP BINS? puts the median into the bin 2 to 5 ms)\n\
+         {PASSES} passes\n# pass time 2.33 ms = 20 s / 8671 passes, the scope's LOOP? 20 s after LOOP CLEAR\n\
          # live part: {} accesses, {takes} takes, {pops} FIFO words\nA loop\n",
         log.len() - live
     );
