@@ -567,6 +567,7 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
 impl Fe {
     /// The code both ADC groups reach on either side: the smaller of clamp x gain / 1024, cut off
     /// (the clamps are symmetric; an inverted channel's gain is negative).
+    #[inline(never)] // four callers: one copy
     pub fn top_code(&self) -> i16 {
         let top = |g: usize| {
             (i32::from(self.clamp_hi[g] as i16) * i32::from(self.gain[g] as i16)).abs() >> 10

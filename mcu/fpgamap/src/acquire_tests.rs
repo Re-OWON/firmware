@@ -942,6 +942,43 @@ fn the_hysteresis_follows_the_records() {
     }
 }
 
+/// A trace that leaves the screen at one end shows a part of the signal: at a larger V/div the
+/// height of that part gives no finer hysteresis, with which the noise of the whole signal would
+/// trigger on both edges.
+#[test]
+fn a_trace_clipped_at_one_end_gives_no_finer_hysteresis_at_a_larger_vdiv() {
+    let mut s = Setup::default();
+    s.ch[0].range = 7;
+    let mut up = s;
+    up.ch[0].range = 10;
+    let (_, _, top, _) = start_with_means(&s, [0; 2]);
+    let top = top as i8;
+    for (min, max, words) in
+        [(-20, 20, [2, -3]), (top - 40, top, [0, -12]), (-top, 40 - top, [0, -12])]
+    {
+        let (mut a, mut bus, _, before) = start_with_means(&s, [0; 2]);
+        a.see_heights(&s, &seen_record(min, max));
+        assert!(matches!(a.start(&mut bus, &port(), &up), Outcome::Started));
+        assert_eq!(threshold_words(bus.take(), before)[0], words, "{min} to {max}");
+    }
+}
+
+/// The measured values of a record from code `min` to code `max` on both channels, without a count.
+fn seen_record(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
+    use scope_core::measure::{StatsRaw, Update};
+    let levels = scope_core::meas_stream::SignalLevels {
+        n: 4000,
+        min,
+        max,
+        top: max,
+        base: min,
+        sum: 0,
+        sq: 0,
+        tone: None,
+    };
+    [Update::of(Some(levels), None, None, StatsRaw { events: 0, ticks: 0 }); 2]
+}
+
 fn set_means(bus: &mut Fpga, means: [i16; 2]) {
     for (row, m) in [regs::addr::TRIG_MEAN_CH1, regs::addr::TRIG_MEAN_CH2].into_iter().zip(means) {
         bus.answer(row, (m << 8) as u16);

@@ -513,7 +513,8 @@ mod tests {
             let mut s = Setup { slope, ..Setup::default() };
             s.ch[0].range = range;
             s.trig_qual.kind = kind;
-            let trig = s.trig_at([acq::Height::after(None, seen_at, codes); 2]);
+            let seen = acq::RecordHeight { range: seen_at, codes, clipped: false };
+            let trig = s.trig_at([acq::Height::after(None, seen); 2]);
             assert_eq!(trig.levels_within(Ch2, 127, 0), s.trig().levels_within(Ch2, 127, 0));
             trig.levels_within(Ch1, 127, 0)
         };
@@ -534,21 +535,27 @@ mod tests {
     /// height that says too little there keeps the full one.
     #[test]
     fn a_low_signal_keeps_its_hysteresis_over_a_vdiv_step() {
-        let hyst = |seen_at, codes, range| {
+        let hyst_of = |range, codes, clipped, to| {
             let mut s = Setup::default();
-            s.ch[0].range = range;
-            let trig = s.trig_at([acq::Height::after(None, seen_at, codes), None]);
+            s.ch[0].range = to;
+            let seen = acq::RecordHeight { range, codes, clipped };
+            let trig = s.trig_at([acq::Height::after(None, seen), None]);
             (trig.hyst[0].codes, trig.hyst[0].past)
         };
+        let hyst = |seen_at, codes, range| hyst_of(seen_at, codes, false, range);
+        let clipped = |seen_at, codes, range| hyst_of(seen_at, codes, true, range);
         let full = (12, 0);
         assert_eq!(hyst(7, 22, 8), (6, 3), "one step up: 100 to 200 mV/div");
         assert_eq!(hyst(8, 12, 7), (11, 5), "one step down: 200 to 100 mV/div");
         assert_eq!(hyst(7, 142, 10), (8, 4), "three steps up: 100 mV/div to 1 V/div");
         assert_eq!(hyst(10, 5, 7), full, "three steps down: a division tall");
         assert_eq!(hyst(7, 8, 9), full, "under the floor of 500 mV/div");
-        assert_eq!(hyst(6, 255, 10), full, "a clipped record, its height a lower bound");
+        assert_eq!(clipped(6, 254, 10), full, "clipped at both ends, its height a lower bound");
+        assert_eq!(clipped(7, 40, 8), full, "clipped at one end");
+        assert_eq!(hyst(7, 40, 8), (10, 5), "as low inside the codes");
+        assert_eq!(clipped(7, 20, 7), (10, 5), "clipped, no V/div step");
         assert_eq!(hyst(6, 200, 10), (5, 2), "a tall record inside the codes");
-        assert_eq!(hyst(10, 255, 6), full, "a clipped record at a smaller V/div");
+        assert_eq!(clipped(10, 254, 6), full, "a clipped record at a smaller V/div");
     }
 
     /// Each write of the thresholds ends a running holdoff: a noisy height and a burst that some
@@ -556,8 +563,10 @@ mod tests {
     #[test]
     fn the_height_does_not_swing() {
         let after = |start: u8, records: &[u8]| {
-            let first = acq::Height::after(None, 9, start);
-            records.iter().fold(first, |h, &r| acq::Height::after(h, 9, r)).unwrap().at(9).unwrap()
+            let see = |h, &codes: &u8| {
+                acq::Height::after(h, acq::RecordHeight { range: 9, codes, clipped: false })
+            };
+            records.iter().fold(see(None, &start), see).unwrap().at(9).unwrap()
         };
         assert_eq!(after(22, &[25, 19, 26, 18, 24, 20, 18, 18, 18, 18]), 22, "noise");
         assert_eq!(after(100, &[6, 6, 6, 100, 6, 6, 6]), 100, "bursts");

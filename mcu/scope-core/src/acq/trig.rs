@@ -19,6 +19,7 @@ pub const fn edge_hyst(range: u8, bw_limit: bool) -> i16 {
 
 /// The smallest hysteresis at `range`, by the noise of the range: with less, the noise alone passes
 /// both thresholds on a slow edge.
+#[inline(never)] // three callers: one copy
 const fn least_hyst(range: u8) -> i16 {
     const MV_50: u8 = RANGE_MIN + 2;
     const MV_100: u8 = RANGE_MIN + 3;
@@ -55,12 +56,21 @@ impl Hyst {
     }
 }
 
+/// The height of the signal in one record, its noise included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordHeight {
+    /// The range of the record.
+    pub range: u8,
+    pub codes: u8,
+    /// The record reaches an end of the codes: the signal is at least so tall.
+    pub clipped: bool,
+}
+
 /// The height that the records of a channel show, for its hysteresis (`Hyst::of_height`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Height {
-    /// The range it was seen at (`at` converts it for another one).
-    range: u8,
-    codes: u8,
+    /// As the record showed it that set it (`at` converts it for another range).
+    seen: RecordHeight,
     /// Records in a row that were lower.
     lower: u8,
 }
@@ -69,24 +79,24 @@ impl Height {
     /// So many lower records in a row lower the height: a burst that some records miss keeps it.
     const LOWER_RECORDS: u8 = 4;
 
-    /// `last` after a record at `range` that shows a signal `codes` tall. It stays within
+    /// `last` after a record that shows a signal as tall as `seen`. It stays within
     /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff, and over records
     /// too low for any hysteresis (no signal in them).
-    pub fn after(last: Option<Self>, range: u8, codes: u8) -> Option<Self> {
-        if i16::from(codes) < least_hyst(range) {
+    pub fn after(last: Option<Self>, seen: RecordHeight) -> Option<Self> {
+        if i16::from(seen.codes) < least_hyst(seen.range) {
             return last;
         }
-        let seen = Height { range, codes, lower: 0 };
-        let Some(kept) = last.filter(|k| k.range == range) else { return Some(seen) };
-        let by = i16::from(codes) - i16::from(kept.codes);
+        let new = Height { seen, lower: 0 };
+        let Some(kept) = last.filter(|k| k.seen.range == seen.range) else { return Some(new) };
+        let by = i16::from(seen.codes) - i16::from(kept.seen.codes);
         Some(if by > MEAN_DEAD_BAND {
-            seen
+            new
         } else if by >= -MEAN_DEAD_BAND {
-            Height { lower: 0, ..kept }
+            Height { seen: RecordHeight { codes: kept.seen.codes, ..seen }, lower: 0 }
         } else if kept.lower + 1 < Self::LOWER_RECORDS {
             Height { lower: kept.lower + 1, ..kept }
         } else {
-            seen
+            new
         })
     }
 
@@ -95,18 +105,19 @@ impl Height {
 
     /// The height in codes at `range`: at another V/div than the one it was seen at, the same
     /// signal and its own noise in the codes of that one. None where it is too low there for any
-    /// hysteresis, and at a larger V/div for a record that fills the codes: the signal is at least
-    /// so tall, and with too small a hysteresis its noise triggers on both edges.
+    /// hysteresis, and at a larger V/div for a clipped record: the signal can be taller than seen,
+    /// and with too small a hysteresis its noise triggers on both edges.
     pub fn at(&self, range: u8) -> Option<u8> {
-        let codes = u32::from(self.codes);
-        if range == self.range {
-            return Some(self.codes);
+        let seen = self.seen;
+        if range == seen.range {
+            return Some(seen.codes);
         }
-        if range > self.range && codes >= 2 * BAND_END as u32 {
+        if range > seen.range && seen.clipped {
             return None;
         }
         // at most 255 codes x 10 V in uV: fits
-        let signal = codes.saturating_sub(Self::OWN_NOISE) * vdiv_uv(self.range) / vdiv_uv(range);
+        let signal = u32::from(seen.codes).saturating_sub(Self::OWN_NOISE) * vdiv_uv(seen.range)
+            / vdiv_uv(range);
         let codes = (signal + Self::OWN_NOISE).min(u32::from(u8::MAX)) as u8;
         (i16::from(codes) >= least_hyst(range)).then_some(codes)
     }

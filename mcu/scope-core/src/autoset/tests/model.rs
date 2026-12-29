@@ -222,7 +222,9 @@ pub(super) fn triggers(s: &Setup, uv: (f64, f64)) -> bool {
 pub(super) fn fires_in_record(s: &Setup, inputs: [Input; 2]) -> bool {
     let src = s.trig_source;
     let cm = inputs[src.index()].meas(s, src);
-    let height = crate::acq::Height::after(None, s.ch[src.index()].range, cm.level.p2p);
+    let range = s.ch[src.index()].range;
+    let seen = crate::acq::RecordHeight { range, codes: cm.level.p2p, clipped: false };
+    let height = crate::acq::Height::after(None, seen);
     let [hi, lo] = s.trig_at([height; 2]).levels_within(src, 127, 0);
     let min = i16::from(cm.min);
     min <= lo && hi <= min + i16::from(cm.level.p2p)

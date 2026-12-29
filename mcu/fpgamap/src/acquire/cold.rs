@@ -2,7 +2,7 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 use crate::acq::{trig_levels_moved, write_trig_levels};
-use scope_core::acq::Sweep;
+use scope_core::acq::{RecordHeight, Sweep};
 use scope_core::measure::Update;
 use scope_core::readout::HOLDERS;
 use scope_core::setup::stops_by_itself;
@@ -124,12 +124,15 @@ impl Acquire {
     /// height with the next `follow_trig`. Without records (Normal, no trigger) it stays.
     #[inline(never)]
     pub fn see_heights(&mut self, setup: &Setup, meas: &[Option<Update>; 2]) {
+        let Some(top) = self.last_fe.as_ref().map(Fe::top_code) else { return };
         let rate = setup.acq().derive().rate_milli_sps();
         for (c, u) in meas.iter().enumerate() {
             if !setup.ch[c].on {
                 self.heights[c] = None;
-            } else if let Some(codes) = u.as_ref().and_then(|u| u.height(rate)) {
-                self.heights[c] = Height::after(self.heights[c], setup.ch[c].range, codes);
+            } else if let Some((u, codes)) = u.as_ref().and_then(|u| Some((u, u.height(rate)?))) {
+                let clipped = i16::from(u.levels.max).max(-i16::from(u.levels.min)) >= top;
+                let seen = RecordHeight { range: setup.ch[c].range, codes, clipped };
+                self.heights[c] = Height::after(self.heights[c], seen);
             }
         }
     }
