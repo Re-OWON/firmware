@@ -504,8 +504,8 @@ mod tests {
     }
 
     /// A ripple of 6 codes at 500 mV/div with the level at its middle triggers, a tall signal keeps
-    /// the full hysteresis (with less, its noise triggers on both edges), and what was seen at
-    /// another range says nothing. A timeout and the other channel keep the full one.
+    /// the full hysteresis (with less, its noise triggers on both edges). A timeout and the other
+    /// channel keep the full one.
     #[test]
     fn the_hysteresis_follows_the_height_of_the_signal() {
         use ChannelId::{Ch1, Ch2};
@@ -525,9 +525,30 @@ mod tests {
         assert_eq!(words(6, 6, 9, Rising, Edge), [4, -4], "50 mV/div: more noise");
         assert_eq!(words(9, 9, 24, Rising, Edge), [0, -12], "a division tall");
         assert_eq!(words(9, 9, 4, Rising, Edge), [0, -12], "noise alone");
-        assert_eq!(words(9, 8, 6, Rising, Edge), [0, -12], "seen at another range");
         assert_eq!(words(4, 4, 10, Rising, Edge), [0, -24], "10 mV/div");
         assert_eq!(words(9, 9, 6, Rising, Timeout), [0, -12], "timeout");
+    }
+
+    /// After a V/div step the height of the last record serves the new range: in Normal sweep a low
+    /// signal gets no other record, and with the full hysteresis it stays without a trigger. A
+    /// height that says too little there keeps the full one.
+    #[test]
+    fn a_low_signal_keeps_its_hysteresis_over_a_vdiv_step() {
+        let hyst = |seen_at, codes, range| {
+            let mut s = Setup::default();
+            s.ch[0].range = range;
+            let trig = s.trig_at([acq::Height::after(None, seen_at, codes), None]);
+            (trig.hyst[0].codes, trig.hyst[0].past)
+        };
+        let full = (12, 0);
+        assert_eq!(hyst(7, 22, 8), (6, 3), "one step up: 100 to 200 mV/div");
+        assert_eq!(hyst(8, 12, 7), (11, 5), "one step down: 200 to 100 mV/div");
+        assert_eq!(hyst(7, 142, 10), (8, 4), "three steps up: 100 mV/div to 1 V/div");
+        assert_eq!(hyst(10, 5, 7), full, "three steps down: a division tall");
+        assert_eq!(hyst(7, 8, 9), full, "under the floor of 500 mV/div");
+        assert_eq!(hyst(6, 255, 10), full, "a clipped record, its height a lower bound");
+        assert_eq!(hyst(6, 200, 10), (5, 2), "a tall record inside the codes");
+        assert_eq!(hyst(10, 255, 6), full, "a clipped record at a smaller V/div");
     }
 
     /// Each write of the thresholds ends a running holdoff: a noisy height and a burst that some

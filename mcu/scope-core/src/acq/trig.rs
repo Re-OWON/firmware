@@ -3,7 +3,7 @@
 
 use super::{PackedOptions, Sweep, one_two_five};
 use crate::channel::ChannelId;
-use crate::fe::RANGE_MIN;
+use crate::fe::{RANGE_MIN, vdiv_uv};
 
 /// Edge trigger hysteresis in ADC codes (`edge_hyst`).
 pub const TRIG_HYST: i16 = 12;
@@ -58,7 +58,7 @@ impl Hyst {
 /// The height that the records of a channel show, for its hysteresis (`Hyst::of_height`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Height {
-    /// The range it was seen at; it says nothing for another one.
+    /// The range it was seen at (`at` converts it for another one).
     range: u8,
     codes: u8,
     /// Records in a row that were lower.
@@ -90,9 +90,25 @@ impl Height {
         })
     }
 
-    /// The height in codes at `range`.
+    /// Codes of a height that are the noise of the front end: no V/div changes them.
+    const OWN_NOISE: u32 = 2;
+
+    /// The height in codes at `range`: at another V/div than the one it was seen at, the same
+    /// signal and its own noise in the codes of that one. None where it is too low there for any
+    /// hysteresis, and at a larger V/div for a record that fills the codes: the signal is at least
+    /// so tall, and with too small a hysteresis its noise triggers on both edges.
     pub fn at(&self, range: u8) -> Option<u8> {
-        (self.range == range).then_some(self.codes)
+        let codes = u32::from(self.codes);
+        if range == self.range {
+            return Some(self.codes);
+        }
+        if range > self.range && codes >= 2 * BAND_END as u32 {
+            return None;
+        }
+        // at most 255 codes x 10 V in uV: fits
+        let signal = codes.saturating_sub(Self::OWN_NOISE) * vdiv_uv(self.range) / vdiv_uv(range);
+        let codes = (signal + Self::OWN_NOISE).min(u32::from(u8::MAX)) as u8;
+        (i16::from(codes) >= least_hyst(range)).then_some(codes)
     }
 }
 
