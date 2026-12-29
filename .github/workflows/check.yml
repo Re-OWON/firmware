@@ -1,0 +1,86 @@
+# The checks of a pull request, and of main after each push: the MCU firmware is built and tested, the FPGA's Verilog is
+# made and its blocks are simulated. The FPGA image is not built here: that needs the yosys, nextpnr and prjeagle forks and
+# chip data of the vendor's tool, which are not in this repository.
+name: Check
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  mcu:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Coding guidelines
+        run: sh toolchain/check/code_gate.sh
+      - name: Install the tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends binutils-arm-none-eabi dosfstools gawk mtools
+          cd mcu && rustup toolchain install   # the nightly that rust-toolchain.toml names
+      - name: Build the firmware
+        run: cd mcu && cargo build --locked --release -p hds307s-fw
+      - name: Size and stack
+        run: sh toolchain/flash/stack_frames.sh
+      - name: Build the bootloader
+        run: cd mcu && cargo build --locked --profile boot -p hds307s-boot
+      - name: Tests of the crates
+        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw
+      - name: Tests of the firmware's boot and loop
+        run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu -p hds307s-fw
+      - name: Tests of the screen renderer
+        run: cd mcu/host && cargo test --locked
+      # The tools that pack REOWON.UPP are not in this repository, so the run keeps the ELF file.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: hds307s-fw-elf
+          path: mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
+          if-no-files-found: error
+  fpga:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      ICARUS: eb2f75a2a2dc3ef110a323b0e32b08f162b05eae   # main after v13.0, the revision that the authors simulate with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Amaranth
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r fpga/requirements.txt "amaranth @ git+$(pin url)@$(pin commit)"
+          echo "AMARANTH_PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+      - name: Build Icarus Verilog
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends autoconf bison flex g++ gperf make
+          git init -q "$RUNNER_TEMP/icarus" && cd "$RUNNER_TEMP/icarus"
+          git fetch -q --depth 1 https://github.com/steveicarus/iverilog.git "$ICARUS" && git checkout -q FETCH_HEAD
+          sh autoconf.sh && ./configure --prefix="$RUNNER_TEMP/iverilog" CFLAGS=-O2 CXXFLAGS=-O2
+          make -j"$(nproc)" && make install
+          echo "$RUNNER_TEMP/iverilog/bin" >> "$GITHUB_PATH"
+      - name: Verilog of the chip
+        run: cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit
+      - name: Check the Verilog of the chip
+        run: bash fpga/verify/emit_check.sh chip
+      - name: Simulate the blocks
+        run: bash fpga/verify/quick.sh
+  # The one check that a rule for main asks for: green only when every job above is.
+  all-checks:
+    needs: [mcu, fpga]
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - run: test "$RESULTS" = "success success"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

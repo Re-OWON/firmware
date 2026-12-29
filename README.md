@@ -45,6 +45,12 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 - FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
   the testbenches.
 
+## Pull requests
+
+A pull request builds and tests the MCU firmware and the bootloader, makes the FPGA's Verilog and simulates its blocks
+(`.github/workflows/check.yml`; the FPGA image is not built). On a PC: the `run:` lines of that file, one after the other,
+from this directory; the simulations alone are `bash fpga/verify/quick.sh`.
+
 ## What is missing
 
 - The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your

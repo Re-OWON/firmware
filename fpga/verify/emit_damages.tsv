@@ -21,4 +21,4 @@ chip.py	connect(m, core.board, pads.board)	pass	chip	hds307s_fpga.u_pads.adc_clk
 clocks.py	i_fbclk=net["pll0_fb"]	i_fbclk=net["pll0_fbk"]	chip	KeyError: 'pll0_fbk'
 
 # an output pin that nothing drives (the pixel clock pad of the LCD)
-pads.py	m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)	pass	chip	emit chip FAILED: output pins that nothing drives, or tied ones that are driven (pads.py): lcd_pclk
+pads.py	m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)	pass	chip	emit chip FAILED: output pins that nothing drives (pads.py): lcd_pclk

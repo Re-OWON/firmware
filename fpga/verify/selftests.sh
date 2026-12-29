@@ -4,7 +4,7 @@
 # and toolchain/: bash fpga/verify/selftests.sh.
 # Reads the checkers and the damages.tsv tables,
 # writes $D/<name>.log in a fresh directory. Last line: VERDICT selftests PASS|FAIL <passed>/<n>.
-# Exit 0 only for PASS.
+# Exit 0 only for PASS; a line NOT RUN names the tests that need files which are not in the tree.
 [ $# = 0 ] || { echo "selftests.sh: no argument expected: $*" >&2; exit 2; }
 V=fpga/verify; D=$(mktemp -d) || exit 1; n=0; ok=0
 # run NAME CMD...: one self-test, judged by its exit code
@@ -17,9 +17,13 @@ run structure_check python3 $V/structure_check.py --selftest
 run ivl bash $V/ivl_selftest.sh
 run emit_pair_sums bash $V/emit_pair_sums_selftest.sh
 run mboot_log_check bash $V/chip/mboot_log_check_test.sh
-run pad_table python3 $V/chip/pad_table_test.py
 run model_compare python3 -I $V/v3stim/model_compare.py --selftest
-for s in pad_table_check net_terms_check noreg_loads nwe_hold ioclk_kinds; do run $s python3 $V/chip/$s.py --selftest; done
+for s in net_terms_check noreg_loads nwe_hold ioclk_kinds; do run $s python3 $V/chip/$s.py --selftest; done
+# these two compare the pads with the pin list of the build tools
+if [ -f toolchain/prjeagle_env.py ]; then
+  run pad_table python3 $V/chip/pad_table_test.py
+  run pad_table_check python3 $V/chip/pad_table_check.py --selftest
+else echo "NOT RUN pad_table, pad_table_check: the build tools are not in this tree"; fi
 r=FAIL; [ $ok != $n ] || r=PASS
 echo "VERDICT selftests $r $ok/$n"
 [ $r = PASS ]

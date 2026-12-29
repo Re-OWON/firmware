@@ -106,5 +106,5 @@ python3 -I toolchain/flash/mem_self_call.py "$ELF" || rc=1
 # Per-sample / per-pass helpers (MUST_INLINE) called out of line on the hot path
 python3 toolchain/flash/hot_calls.py "$ELF" --inline || rc=1
 # MCU arch gate incl. check 6 (placement on this fresh release ELF; the host test skips check 6)
-ELF6="$ELF" sh toolchain/check/mcu_arch.sh || rc=1   # the ELF judged above, absolute
+ELF6="$ELF" bash toolchain/check/mcu_arch.sh || rc=1   # the ELF judged above, absolute
 exit $rc
