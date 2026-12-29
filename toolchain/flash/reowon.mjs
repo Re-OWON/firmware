@@ -156,13 +156,16 @@ async function restoreState(binding, path, again, deadlineS) {
   } finally { await port.close(); }
 }
 
-// The reply to RESET is sent before the end, but a cut link is what the end looks like.
+// The loader replies to RESET before the end; a lost link does not tell whether it had the request.
 async function restart(session) {
   const missing = await session.missingToStart();
   if (missing !== null) {
     throw new RLWire.Failure(`The scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ${RLSession.switchOffClause(missing)}.`);
   }
-  try { await session.ask("RESET"); } catch (err) { if (!(err instanceof RLWire.LinkLost)) throw err; }
+  try { await session.ask("RESET"); } catch (err) {
+    if (!(err instanceof RLWire.LinkLost)) throw err;
+    return ENDED[RLSession.ENDS.NO_ANSWER];
+  }
   return ENDED[RLSession.ENDS.RESTARTED];
 }
 

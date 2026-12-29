@@ -245,6 +245,10 @@ def test_restart_starts_a_whole_app_and_no_other():
         run = reowon(loader, "restart")
         assert run.returncode == 0 and "The scope was restarted." in run.stdout, (run.returncode, run.stderr)
         assert loader.kinds[-1] == "RESET" and not set(loader.kinds) & set(wire().WRITE_KINDS), loader.kinds
+    with LoaderOnPty(EngineUnit()) as loader:
+        loader.on_reply = lambda kind, frame, _count: b"" if kind == "RESET" else frame
+        run = reowon(loader, "restart")
+        assert (run.returncode, run.stdout.endswith(NO_ANSWER.removeprefix("Everything is written and checked. "))) == (0, True), (run.stdout, run.stderr)
     unit = EngineUnit()
     unit.put("app", 0, b"\xFF" * 4096)
     with LoaderOnPty(unit) as loader:
