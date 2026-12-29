@@ -1208,8 +1208,8 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
     // the wait: 2 x AVG_UPDATES update periods of the step's record (the constants of the give-up)
     let record = u.app.acq_setup().expect("started").acq().record_ms();
-    let wait = ((record.max(scope_core::autoset::AUTO_TIMEOUT_MS)
-        + scope_core::autoset::SETTLE_UPDATE_MS)
+    let wait = ((record.max(scope_core::selfcal::AUTO_TIMEOUT_MS)
+        + scope_core::selfcal::SETTLE_UPDATE_MS)
         * 2
         * u64::from(scope_core::selfcal::AVG_UPDATES)) as u32;
     assert_eq!(u.app.selfcal_step(&mut u.engine, due + 5000), None, "still inside the wait");

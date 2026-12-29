@@ -5,7 +5,7 @@
 //! `Ports::set_correction`), the stored correction (settings file) and the notes.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
-use scope_core::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
+use scope_core::selfcal::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::gen::Gen;
@@ -438,7 +438,7 @@ impl App {
             gen,
         });
         // the first record waits for the Auto timeout like the first step of a Self-cal point
-        if self.gain_apply(ports, ms, scope_core::autoset::FIRST_UPDATE_MS) {
+        if self.gain_apply(ports, ms, scope_core::selfcal::FIRST_UPDATE_MS) {
             return GainAnswer::Run;
         }
         self.selfcal = SelfCalState::Idle;
@@ -502,7 +502,7 @@ impl App {
                 GainStep::More => return,
                 GainStep::Next => {
                     g.step = GainStep::More;
-                    let wait = scope_core::autoset::settle_ms(&g.run.setup());
+                    let wait = scope_core::selfcal::settle_ms(&g.run.setup());
                     if self.gain_apply(ports, ms, wait) {
                         return;
                     }

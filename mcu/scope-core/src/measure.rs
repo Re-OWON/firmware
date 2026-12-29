@@ -493,7 +493,7 @@ pub fn report<W: core::fmt::Write>(
     opt(w, "f", u.freq_milli_hz(rate))?;
     opt(w, "T", u.period_ps(rate))?;
     opt(w, "d", u.duty_permille().map(u64::from))?;
-    // m and r count from the channel's GND marker, as in autoset::ch_meas
+    // m and r count from the channel's GND marker
     let mean_uv = milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv);
     // RMS in milli-codes around the GND marker
     let rms_uv =

@@ -6,7 +6,6 @@ use crate::acquisition::{StartNote, StartRefused};
 use crate::command::{AfterMenu, KeyDid};
 use crate::keyrep::Press;
 use fpgamap::regs::addr::SEQUENCE;
-use scope_core::channel::ChannelId;
 use scope_core::fft::Source;
 use scope_core::focus::Focus;
 use ui::cursor::Cursors;
@@ -330,36 +329,17 @@ fn autoset_due(u: &mut Unit) -> u32 {
     u.app.autoset().unwrap().due_ms
 }
 
-/// The start of the last autoset pass is refused: the user Setup and the settings stay, the note
-/// names the reason; the same when the pass measured nothing.
+/// The start of an autoset pass is refused: the user Setup and the settings stay, the note names
+/// the reason; the same when the pass measured nothing.
 #[test]
 fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason() {
     for measured in [true, false] {
         let mut u = Unit::boot();
         u.app.user.trig_level_px = 25;
-        let mut due = autoset_due(&mut u);
+        let due = autoset_due(&mut u);
         let (user, values) = (*u.app.user, u.app.settings.values());
         if measured {
-            // passes until the run would end: the last start is the refused one
             u.app.meas_last = record_of(-60, 60);
-            for _ in 0..10 {
-                let shown = u.app.acq_setup.unwrap();
-                let m = ChannelId::each(|c| {
-                    u.app.meas_last[c.index()]
-                        .filter(|_| shown.ch[c.index()].on)
-                        .map(|r| scope_core::autoset::ch_meas(&r, &shown, c))
-                });
-                let mut model = u.app.autoset().unwrap().model;
-                if matches!(model.step(&shown, m), scope_core::autoset::Step::Done(_)) {
-                    break;
-                }
-                assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
-                u.app.meas_last = record_of(-60, 60);
-                for _ in 0..crate::autoset::AUTOSET_UPDATES {
-                    u.app.autoset_measured();
-                }
-                due = u.app.autoset().unwrap().due_ms;
-            }
         }
         u.engine.master = false;
         assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
@@ -367,42 +347,6 @@ fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason(
         assert_eq!((*u.app.user, u.app.settings.values()), (user, values), "{measured}");
         assert!(u.note == note_of(Message::CalibrationBad, due), "{measured}: the reason");
     }
-}
-
-/// CH2 flat off GND beside a counted signal on CH1: each pass is due after the model's `pass_ms`,
-/// one of them later than its records alone ask for.
-#[test]
-fn an_autoset_pass_is_due_after_the_time_the_model_asks_for() {
-    let mut u = Unit::boot();
-    u.app.user.ch[1].on = true;
-    let mut due = autoset_due(&mut u);
-    let mut longer = 0;
-    while let Some(run) = u.app.autoset() {
-        let mut model = run.model;
-        let shown = u.app.acq_setup.unwrap();
-        let [mut fast, _] = record_of(-60, 60);
-        let [mut flat, _] = record_of(60, 60);
-        // 1 MHz in the counter's window of 2^23 clocks
-        fast.as_mut().unwrap().stats =
-            scope_core::measure::StatsRaw { events: 67_109, ticks: 1 << 23 };
-        flat.as_mut().unwrap().levels.sum = 60 * 1000;
-        u.app.meas_last = [fast, flat];
-        let m = ChannelId::each(|c| {
-            u.app.meas_last[c.index()].map(|r| scope_core::autoset::ch_meas(&r, &shown, c))
-        });
-        let step = model.step(&shown, m);
-        for _ in 0..crate::autoset::AUTOSET_UPDATES {
-            u.app.autoset_measured();
-        }
-        assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
-        if let scope_core::autoset::Step::Again(next) = step {
-            let pass_ms = model.pass_ms(&next);
-            longer += u32::from(pass_ms > scope_core::autoset::fresh_ms(&next));
-            assert_eq!(u.app.autoset().unwrap().due_ms, due + pass_ms);
-            due += pass_ms;
-        }
-    }
-    assert_eq!(longer, 1);
 }
 
 /// A pass whose counter still shows the events of its range change is not read: its period would be
