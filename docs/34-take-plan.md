@@ -131,6 +131,7 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
 | Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
 | 16K run total | 2 reads x (2.3 ms pops + 8 compute steps) | spread over the passes of both reads |
+
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).
 Multi-step passes: `main.rs` runs further plan steps in one pass while the shadow time of the pass is < SHADOW_PASS_BUDGET_US (2 ms); a Compute step only first in a pass (before: one step per pass = ~18 Pop passes per run).
 

@@ -83,6 +83,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
     - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It then keeps
       its power-up value, also on an irregular clock edge during the release.
     - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
+
     In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and clocks.py
     clock with `core` have no reset, because the domain itself has none. They hold because their inputs come from registers
     that are held: the toggle that carries the phase command to the phase stepper (`pulse_to` in clocks.py) sees no command,

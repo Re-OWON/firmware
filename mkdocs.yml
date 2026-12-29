@@ -77,7 +77,6 @@ nav:
       - MCU flash and bootloader: 17-dualboot-mcu.md
       - FPGA configuration flash: 18-fpga-multiboot.md
       - FPGA failsafe (history): fpga-failsafe/README.md
-      - RAM start on the original firmware: 50-stock-ram-launch.md
   - Origin and licences:
       - Where the facts come from: PROVENANCE.md
       - Third-party components: THIRD-PARTY.md

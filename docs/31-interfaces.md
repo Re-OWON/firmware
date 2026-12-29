@@ -123,6 +123,7 @@ only: the MCU interpolates.
     | display | frame start (lcd) / render start (core) |
     | generator settings | `cmd_gen_apply`: all rows are taken in one clock (gen.py) |
     | front end, board, generator levels | immediate in the facade, hand-over to the domain (slow controls) |
+
   An arm forces one record-start boundary (`record_start`).
 - **Commands:** `cmd: In(Commands)`: 1-clock events, one per docs/46 S row (`regmap_v3.COMMANDS`), in this order:
   `cmd_arm`, `cmd_run_hold`, `cmd_force` (one forced trigger per write outside auto mode), `cmd_take`, `cmd_release`,
@@ -187,6 +188,7 @@ only: the MCU interpolates.
 | channel gain | front end | | | 2 |
 | XY plot scale | xy | | | 1 |
 | **sum** | | **59** of 64 | **16** of 16 | **5** of 32 |
+
 LUT / FF: each block VERDICT records them; the sum must stay <= 70 % of the device. The chip VERDICT reports the
 measured totals.
 
