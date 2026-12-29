@@ -37,20 +37,26 @@ First check without a circuit. You need a BNC T-piece and a second cable.
 2. Switch both channels on and set volts per division so that both sines fit the screen.
 3. Press Measure, F4 for page 2, F2 (Bode). Press F1 (Start) for 100Hz, F2 (Stop) for 100kHz and F3 (Points) for 50.
 4. Press F4 for page 2 and F1 (Go). This switches the generator output on and closes the menu.
-   The field Go reads Stop until the sweep is done.
+   The field Go reads Stop until the sweep is done. At the top right the scope counts the points; after the end it
+   shows Start and Stop there.
 
-![The red line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
+![The orange line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
 
-The left edge is Start, the right edge Stop. Here, 4 divisions to the right the frequency is ten times higher.
-One division up or down is about 11 dB. The plot ends at +20 dB and at -60 dB, a little inside the grid.
+The plot grows from left to right. The left edge is Start, the right edge Stop, also after an early stop.
+Here, 4 divisions to the right the frequency is ten times higher.
+One division up or down is 10 dB. The plot ends at +16 dB and at -56 dB, a little inside the grid.
 
 Then the filter: a resistor of 1 kΩ, and behind it a capacitor of 100 nF to ground. You need a cable with clips for
 GEN Out, and two probes; set Probe to match.
 
 1. Connect GEN Out and channel 1 to the free end of the resistor, and channel 2 to the point between resistor and
    capacitor. All grounds go to the other end of the capacitor.
-2. Press Go again. The line starts at 0 dB, as in the picture. Where it is 3 dB (a quarter of a division) down, read the
-   frequency: 1.6 kHz, almost 5 divisions from the left. Then it falls by 20 dB, almost 2 divisions, in 4 divisions.
+2. Press Go again. The line starts at 0 dB, as in the picture. Where it is 3 dB (a third of a division) down, read the
+   frequency: 1.6 kHz, almost 5 divisions from the left. Then it falls by 20 dB, 2 divisions, in 4 divisions.
 
-A point at -60 dB can be a gap, for example when a channel is off. To remove the plot, set Measure > Auto > Trend to
-Off. Export (page 2) writes the points to `BODE.CSV`.
+A filled block means that channel 2 was too small to measure: the gain is somewhere below the top edge of the block.
+Set channel 2 to fewer volts per division and press Go again. An empty gap means no reading, for example when channel 1
+has no signal.
+
+To remove the plot, set Measure > Auto > Trend to Off. Export (page 2) writes the points to `BODE.CSV`. There a `<` in the
+column `At_most` marks a point of such a block: its gain is at most the number in `Gain_dB`.

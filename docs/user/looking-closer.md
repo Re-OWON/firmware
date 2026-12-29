@@ -49,8 +49,10 @@ A record holds more than the screen shows.
 
 1. Set the generator to Sine, 50 kHz. Press HOR, F1 (Acquisition) for Sample and F2 (Length) for 32K, and set 2 ms per
    division: the sine is a solid band. 64K needs one channel off, and neither Peak nor Math.
-2. Press Run/Stop. The box at the top left reads Stop. Part of the band can be missing.
-3. The stopped picture cannot be enlarged yet: a new time per division applies at the next Run.
+2. Press Run/Stop. The box at the top left reads Stop once the record is complete, after half a
+   second at the latest.
+3. Press Up or Down to change the time per division of the picture, Left or Right to move through the record. At
+   10 μs per division you see single periods.
 
 ## Several events, long pauses: Segments
 
@@ -68,7 +70,7 @@ HOR > Hold (page 2) keeps something of the earlier traces.
 
 - **Persist** lets old traces stay for a few seconds, so you can still see a rare odd one.
 - **Envelope** keeps every place the trace has been. Leave it on to see how far a signal wanders.
-- **Mask** compares each new trace with a band around the Envelope, and counts.
+- **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test.
 
 To test against a mask:
 

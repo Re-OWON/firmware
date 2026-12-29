@@ -22,10 +22,16 @@ Channel 2 has no signal: press CH1/CH2 again for its menu and F1 (Switch) for Of
 
 ## 3. Auto
 
-Press Auto. The scope sets volts per division, time per division and the trigger. The sine stands still, and the box
-at the top left reads Trig.
+Press Auto. The scope sets volts per division, position, time per division and an edge trigger. The sine stands still,
+and the box at the top left reads Trig.
 
-"No signal - AUTO again searches longer": check the cable and that the generator output is on, then press Auto again.
+- It works from 20 mV peak to peak at the input and from 2 Hz, and takes up to 3 s; up to 5 s for a small
+  or slow signal or when volts per division were far off.
+- One channel on: the signal ends 2 to 6.5 divisions tall. Both on: 1 to 3.9 each, channel 1 above channel 2.
+- "No signal" or "No frequency - AUTO again searches longer": check the cable and the generator output, then press Auto
+  again within 10 s. It then also finds the height of slower signals, down to 1 Hz.
+- When it finds no signal, all settings stay as they were. Coupling goes from AC to DC only if AC shows nothing and DC does.
+- Auto never changes Switch, Probe, Bandwidth, Invert, Acquisition or Length.
 
 ## 4. Read the values
 
