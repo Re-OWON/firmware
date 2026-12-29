@@ -4,7 +4,8 @@
 //! on shows, until `Step::Done`. A look changes the channels only: range and position, and the
 //! coupling of an AC channel that shows nothing (one look with DC; it stays DC with a find).
 //! The second press (`long`) is the same with looks over `ENVELOPE_MS`, for signals too slow
-//! for one level block, and a look that shows nothing goes to the smallest range at once.
+//! for one level block; it has the time of two looks, so a look that shows nothing goes to the
+//! smallest range at once and a clipped one to the largest.
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
@@ -131,9 +132,8 @@ impl Autoset {
     }
 
     /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0. Below the noise
-    /// floor at GND: a decade down, in the second press, which has the time of two looks, to the
-    /// smallest range left; there an AC channel gets its look with
-    /// DC, and else there is nothing. Below the floor off GND, a DC voltage: the smallest range
+    /// floor at GND: a decade down; at the smallest range left an AC channel gets its look with
+    /// DC, and else there is nothing. The second press goes all the way in one step. Below the floor off GND, a DC voltage: the smallest range
     /// that has its line on screen. Else `fit_range` of the height, unless it is within
     /// `STAY_CODES`. The position puts the middle at `place`; a new range or coupling needs a
     /// look, a new position none.
@@ -148,17 +148,17 @@ impl Autoset {
             FLOOR_CODES.get(range_slot(usize::from(now.range))).map_or(0, |f| i32::from(*f));
         let clipped = seen.max >= CLIP_CODE || seen.min <= -CLIP_CODE;
         let milli_hz = seen.milli_hz.filter(|f| *f != 0 && height >= floor);
+        let jump = if self.long { RANGE_MAX } else { DECADE };
         let least = &mut self.least_range[ch.index()];
         let mut fit = Fit { ch: now, found: true, again: false, milli_hz, mid_px: 0 };
         if clipped {
             *least = (now.range + 1).min(RANGE_MAX);
-            fit.ch.range = (now.range + DECADE).min(RANGE_MAX);
+            fit.ch.range = (now.range + jump).min(RANGE_MAX);
             fit.ch.pos = 0;
         } else if height < floor && mid.abs() <= floor {
             fit.found = false;
             if now.range > *least {
-                let down = if self.long { RANGE_MAX } else { DECADE };
-                fit.ch.range = now.range.saturating_sub(down).max(*least);
+                fit.ch.range = now.range.saturating_sub(jump).max(*least);
             } else if now.coupling == Coupling::Ac {
                 fit.ch.coupling = Coupling::Dc;
             }

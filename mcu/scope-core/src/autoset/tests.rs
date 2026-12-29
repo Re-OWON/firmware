@@ -332,10 +332,8 @@ fn the_second_press_shows_the_whole_height_of_one_hertz() {
 }
 
 /// Fault: 12 V at 1 Hz is cut off at the top after both presses. The first press can fall into the
-/// low half of the period and end at 10 mV/div with nothing; the second has two looks, both
-/// clipped, and ends at 1 V/div without a look there.
+/// low half of the period and end at 10 mV/div with nothing; the second has the time of two looks.
 #[test]
-#[ignore = "AUTO does not do it: two looks of the second press are too few from 10 mV/div"]
 fn the_second_press_shows_the_whole_height_of_twelve_volts_from_ten_millivolts() {
     check_second_press("12 V 1 Hz", pulse(12_000, 1, 50), MV10);
 }
