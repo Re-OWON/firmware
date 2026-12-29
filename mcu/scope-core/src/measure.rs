@@ -112,6 +112,16 @@ pub struct Update {
 }
 
 impl Update {
+    /// The height of the signal in codes, the noise included, that this record at
+    /// `rate_milli_sps` shows; None for a record shorter than the period of the FPGA counter: the
+    /// part of a slow edge in it is low, whatever the signal. The counter counts signals of 16
+    /// codes and more, so without a count the signal is a low one (or slower than about 2 Hz).
+    pub fn height(&self, rate_milli_sps: u64) -> Option<u8> {
+        counter_milli_hz(&self.stats)
+            .is_none_or(|f| u64::from(self.levels.n).saturating_mul(f) >= rate_milli_sps)
+            .then(|| self.levels.pkpk())
+    }
+
     /// From one channel's take results of the newest record, its running mean and its counter; None
     /// without levels (no finished read 0).
     pub fn of(

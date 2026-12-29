@@ -691,7 +691,7 @@ fn a_relative_band_follows_the_running_mean() {
         let top = a.last_fe().unwrap().top_code();
         let mut rows = level_writes(&mut bus);
         set_mean(&mut a, &mut bus, mean);
-        a.follow_trig_mean(&mut bus, &s);
+        a.follow_trig(&mut bus, &s);
         let moved = level_writes(&mut bus);
         if !moved.is_empty() {
             rows = moved;
@@ -712,27 +712,27 @@ fn a_relative_band_follows_the_running_mean() {
     assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
     assert_eq!(level_writes(&mut bus), [100, 0]);
     set_mean(&mut a, &mut bus, 50);
-    a.follow_trig_mean(&mut bus, &s);
+    a.follow_trig(&mut bus, &s);
     assert_eq!(level_writes(&mut bus), [62, -38]);
     for mean in [50 - MEAN_DEAD_BAND, 50 + MEAN_DEAD_BAND] {
         set_mean(&mut a, &mut bus, mean);
-        a.follow_trig_mean(&mut bus, &s);
+        a.follow_trig(&mut bus, &s);
         assert_eq!(level_writes(&mut bus), [], "inside the dead band");
     }
     // stopped: nothing is written; running again: the band follows
     let shown = s;
     set_mean(&mut a, &mut bus, 20);
     assert!(a.run_stop(&mut bus, &shown));
-    a.follow_trig_mean(&mut bus, &shown);
+    a.follow_trig(&mut bus, &shown);
     assert_eq!(level_writes(&mut bus), []);
     assert!(!a.run_stop(&mut bus, &shown));
-    a.follow_trig_mean(&mut bus, &shown);
+    a.follow_trig(&mut bus, &shown);
     assert_eq!(level_writes(&mut bus), [92, -8]);
     // a finished Single holds its record: nothing is written
     set_mean(&mut a, &mut bus, 50);
     let single = Setup { sweep: scope_core::acq::Sweep::Single, ..shown };
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
-    a.follow_trig_mean(&mut bus, &single);
+    a.follow_trig(&mut bus, &single);
     assert_eq!(level_writes(&mut bus), []);
     bus.answer(regs::addr::STATUS, 0);
 
@@ -742,7 +742,7 @@ fn a_relative_band_follows_the_running_mean() {
         bus.take();
         for mean in [-80, 80] {
             set_mean(&mut a, &mut bus, mean);
-            a.follow_trig_mean(&mut bus, &s);
+            a.follow_trig(&mut bus, &s);
             assert_eq!(bus.take(), [], "mean {mean}");
         }
     }
@@ -780,7 +780,7 @@ fn an_ac_edge_level_follows_the_running_mean() {
         words(&mut bus, &mut now);
         for mean in (-100..=100).chain((-100..=100).rev()) {
             set_mean(&mut a, &mut bus, mean);
-            a.follow_trig_mean(&mut bus, &s);
+            a.follow_trig(&mut bus, &s);
             words(&mut bus, &mut now);
             let what = (slope, level, mean, top, now);
             assert!(now[0] + mean <= top && now[0] + mean >= -top, "hi {what:?}");
@@ -872,7 +872,7 @@ fn a_serial_ac_mean_move_writes_both_lanes_like_a_new_start() {
                     bus.answer(r, (m1 << 8) as u16);
                 }
                 a.read_trig_means(&mut bus);
-                a.follow_trig_mean(&mut bus, &s);
+                a.follow_trig(&mut bus, &s);
                 let after = threshold_words(bus.take(), before);
                 let fresh = start_at(m1).2;
                 let what = (name, level, m0, m1, before, after, fresh);
@@ -904,6 +904,42 @@ fn start_with_means(s: &Setup, means: [i16; 2]) -> (Acquire, Fpga, i16, [[i16; 2
     let top = a.last_fe().unwrap().top_code();
     let words = threshold_words(bus.take(), [[0; 2]; 2]);
     (a, bus, top, words)
+}
+
+/// The records of a ripple bring the thresholds together around the level, in the run and in the
+/// next start; a slow tall signal, of which a short record shows a part only, does not: its noise
+/// would trigger on both edges. A steady height writes nothing.
+#[test]
+fn the_hysteresis_follows_the_records() {
+    use scope_core::measure::{StatsRaw, Update};
+    let s = Setup::default();
+    let levels = scope_core::meas_stream::SignalLevels {
+        n: 4000,
+        min: -3,
+        max: 3,
+        top: 2,
+        base: -2,
+        sum: 0,
+        sq: 0,
+        tone: None,
+    };
+    // counts per 1 s: a period longer (10 Hz) or shorter (10 kHz) than the record of 10 ms
+    let seen = |hz| {
+        let stats = StatsRaw { events: hz, ticks: if hz == 0 { 0 } else { 125_000_000 } };
+        [Update::of(Some(levels), None, None, stats); 2]
+    };
+    for (hz, words) in [(0, [2, -3]), (10_000, [2, -3]), (10, [0, -12])] {
+        let (mut a, mut bus, _, before) = start_with_means(&s, [0; 2]);
+        assert_eq!(before[0], [0, -12], "a start without a record");
+        a.see_heights(&s, &seen(hz));
+        a.follow_trig(&mut bus, &s);
+        assert_eq!(threshold_words(bus.take(), before)[0], words, "{hz} Hz");
+        a.see_heights(&s, &seen(hz));
+        a.follow_trig(&mut bus, &s);
+        assert_eq!(threshold_words(bus.take(), [[99; 2]; 2])[0], [99; 2], "{hz} Hz, again");
+        assert!(matches!(a.start(&mut bus, &port(), &s), Outcome::Started));
+        assert_eq!(threshold_words(bus.take(), before)[0], words, "{hz} Hz, the next start");
+    }
 }
 
 fn set_means(bus: &mut Fpga, means: [i16; 2]) {
@@ -947,7 +983,7 @@ fn a_serial_ac_words_with_each_channels_mean_stay_in_the_codes() {
                     let (mut a, mut bus, top, before) = start_with_means(&s, m0);
                     set_means(&mut bus, m1);
                     a.read_trig_means(&mut bus);
-                    a.follow_trig_mean(&mut bus, &s);
+                    a.follow_trig(&mut bus, &s);
                     let after = threshold_words(bus.take(), before);
                     let fresh = start_with_means(&s, m1).3;
                     let what = (name, ac, level, m0, m1, top, before, after, fresh);
@@ -1020,7 +1056,7 @@ fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
             means[other] = mean;
             set_means(&mut bus, means);
             a.read_trig_means(&mut bus);
-            a.follow_trig_mean(&mut bus, &s);
+            a.follow_trig(&mut bus, &s);
             let after = threshold_words(bus.take(), before);
             let what = (source, level, wanted, mean, top, before, after);
             assert_eq!(after[source.index()], before[source.index()], "source {what:?}");
@@ -1030,14 +1066,12 @@ fn the_qualifier_words_follow_the_mean_of_the_other_channel() {
             }
             assert_eq!(before[other], before[source.index()], "equal means {what:?}");
             let trig = s.trig();
-            // words that would move by the dead band or less stay
-            let placed = trig.levels_within(source.other(), top, mean);
-            let near = |to: [i16; 2]| {
-                (0..2).all(|i| (to[i] - before[other][i]).abs() <= scope_core::acq::MEAN_DEAD_BAND)
-            };
-            let expected = if near(placed) { before[other] } else { placed };
-            assert_eq!(after[other], expected, "placed {what:?}");
-            assert_eq!(start_with_means(&s, means).3[other], placed, "a new start {what:?}");
+            assert_eq!(
+                after[other],
+                trig.levels_within(source.other(), top, mean),
+                "placed {what:?}"
+            );
+            assert_eq!(after, start_with_means(&s, means).3, "as a new start {what:?}");
             let [hi, lo] = after[other];
             assert!(hi >= lo && hi + mean <= top && lo + mean >= -top, "codes {what:?}");
             moved += u32::from(after != before);

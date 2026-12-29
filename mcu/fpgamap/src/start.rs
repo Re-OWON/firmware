@@ -786,7 +786,7 @@ mod tests {
     /// is the level; where every code is reached the hysteresis is the full one.
     #[test]
     fn edge_trigger_arms_with_every_accepted_halves_trim() {
-        use scope_core::acq::{MEAN_DEAD_BAND, Slope, edge_hyst};
+        use scope_core::acq::{MEAN_DEAD_BAND, Slope, TRIG_HYST};
         use scope_core::fe::HalfMatch;
         let mut cal = Cal::parse(TABLE).unwrap();
         cal.gain = [[952; scope_core::fe::RANGE_INDICES]; 2];
@@ -813,7 +813,7 @@ mod tests {
             let level = if mean.is_some() { level.clamp(-end, end) } else { level };
             assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
             let room = (end - if slope == Slope::Rising { -level } else { level }).max(0);
-            assert_eq!(hi - lo, room.min(edge_hyst(setup.ch[0].range, false)), "{what:?}");
+            assert_eq!(hi - lo, room.min(TRIG_HYST), "{what:?}");
         }
     }
 
@@ -824,12 +824,12 @@ mod tests {
         setup.trig_source = scope_core::channel::ChannelId::Ch2;
         setup.trig_level_px = 84;
         let t = setup.trig().regs();
-        assert_eq!((t.hi, t.lo), (94, 89));
+        assert_eq!((t.hi, t.lo), (94, 82));
         // AC: relative to the running mean, the position does not enter.
         setup.trig_ac = true;
         let t = setup.trig().regs();
         assert_eq!(t.level_mode, 1);
-        assert_eq!((t.hi, t.lo), (84, 79));
+        assert_eq!((t.hi, t.lo), (84, 72));
         setup.trig_ac = false;
         assert_eq!(setup.trig().regs().level_mode, 0);
     }

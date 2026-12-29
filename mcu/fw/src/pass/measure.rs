@@ -45,7 +45,10 @@ pub(crate) fn pass_measure(
     acq.meas_at = ms;
     let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup);
     acq.acquire.engine.read_trig_means(fpga);
-    acq.acquire.engine.follow_trig_mean(fpga, &setup);
+    if fresh {
+        acq.acquire.engine.see_heights(&setup, acq.app.meas_last());
+    }
+    acq.acquire.engine.follow_trig(fpga, &setup);
     // Trig / Ready / Auto of the top bar follow the FPGA trigger state without a key.
     acq.acquire.engine.read_trig_state(fpga);
     let math_take = acq.math_take(&setup);

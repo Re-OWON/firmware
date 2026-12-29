@@ -33,7 +33,7 @@ impl crate::WriteRegs for TrigRegs {
     /// Thresholds before source/slope so the new edge never sees the old channel's levels; sweep;
     /// then the time and the holdoff (low word first, the high word commits) and the type word
     /// LAST, so a new type never runs on the old time. Written at a start only (a change restarts
-    /// the acquisition: Setup inequality); `Acquire::follow_trig_mean` alone writes the thresholds
+    /// the acquisition: Setup inequality); `Acquire::follow_trig` alone writes the thresholds
     /// between two starts.
     ///
     /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN
@@ -96,7 +96,7 @@ fn write_thresholds<B: Bus>(
 }
 
 /// The thresholds a start writes for the started `trig` with the running `means` of both channels
-/// and the codes `top_code`, written again between two starts (`Acquire::follow_trig_mean`).
+/// and the codes `top_code`, written again between two starts (`Acquire::follow_trig`).
 pub(crate) fn write_trig_levels<B: Bus>(
     bus: &mut B,
     trig: &scope_core::acq::Trig,
@@ -451,7 +451,7 @@ mod tests {
                 sweep,
                 relative: false,
                 level: 0,
-                hyst: [scope_core::acq::TRIG_HYST; 2],
+                hyst: [scope_core::acq::Hyst::full(10, false); 2],
                 qual: TrigQual::EDGE,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,
             }
@@ -470,7 +470,7 @@ mod tests {
             sweep: Sweep::Auto,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -509,7 +509,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -549,7 +549,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(uart),
         }
@@ -578,7 +578,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(i2c),
         }
@@ -598,7 +598,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
@@ -647,7 +647,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
-            hyst: [scope_core::acq::TRIG_HYST; 2],
+            hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(can),
         }
@@ -680,7 +680,7 @@ mod tests {
                 sweep: Sweep::Normal,
                 relative: false,
                 level: 0,
-                hyst: [scope_core::acq::TRIG_HYST; 2],
+                hyst: [scope_core::acq::Hyst::full(10, false); 2],
                 qual,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,
             }

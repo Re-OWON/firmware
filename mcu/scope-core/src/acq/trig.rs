@@ -5,25 +5,94 @@ use super::{PackedOptions, Sweep, one_two_five};
 use crate::channel::ChannelId;
 use crate::fe::RANGE_MIN;
 
-/// Edge trigger hysteresis in ADC codes at 20 mV/div, and the largest one with the bandwidth limit
-/// on (`edge_hyst`).
+/// Edge trigger hysteresis in ADC codes (`edge_hyst`).
 pub const TRIG_HYST: i16 = 12;
+/// The same at 10 mV/div without the bandwidth limit, where the noise is largest: a slow edge stays
+/// near the level for many samples, and with less hysteresis the noise alone passes both
+/// thresholds there, so the trigger fires on the edge of the other direction.
+const TRIG_HYST_NOISY: i16 = 24;
 
-/// Edge trigger hysteresis of a channel at `range` with its bandwidth limit on or off (`bw_limit`):
-/// by the noise of the range. The trigger compares every sample (8 ns), so a slow edge stays near
-/// the level for many of them, and with less hysteresis the noise alone passes both thresholds
-/// there: the trigger fires on the edge of the other direction. From 50 mV/div on that takes an
-/// edge slower than that of a sine of 10 Hz. With more hysteresis a low signal does not trigger.
+/// Edge trigger hysteresis of a channel at `range` with its bandwidth limit on or off (`bw_limit`).
 pub const fn edge_hyst(range: u8, bw_limit: bool) -> i16 {
-    const MV_20: u8 = RANGE_MIN + 1;
+    if range == RANGE_MIN && !bw_limit { TRIG_HYST_NOISY } else { TRIG_HYST }
+}
+
+/// The smallest hysteresis at `range`, by the noise of the range: with less, the noise alone passes
+/// both thresholds on a slow edge.
+const fn least_hyst(range: u8) -> i16 {
     const MV_50: u8 = RANGE_MIN + 2;
     const MV_100: u8 = RANGE_MIN + 3;
     match range {
-        RANGE_MIN if !bw_limit => 24,
-        0..=MV_20 => TRIG_HYST,
+        0..MV_50 => TRIG_HYST_NOISY,
         MV_50 => 8,
         MV_100 => 6,
         _ => 5,
+    }
+}
+
+/// The two thresholds of a channel against the set level, in ADC codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hyst {
+    /// From one threshold to the other.
+    pub codes: i8,
+    /// The part of it that the edge has still to go behind the level (0 = it triggers at the level).
+    pub past: i8,
+}
+
+impl Hyst {
+    /// For any signal: `edge_hyst` before the level.
+    pub const fn full(range: u8, bw_limit: bool) -> Self {
+        Hyst { codes: edge_hyst(range, bw_limit) as i8, past: 0 }
+    }
+
+    /// For a signal whose record is `height` codes tall, its noise included: half of that around
+    /// the level where it is less than `edge_hyst`, so that a low signal passes both thresholds
+    /// with the level at its middle. A noisy signal looks taller and gets more.
+    pub fn of_height(range: u8, bw_limit: bool, height: u8) -> Self {
+        let full = Self::full(range, bw_limit);
+        let codes = (height / 2).max(least_hyst(range) as u8) as i8; // at most 127
+        if codes < full.codes { Hyst { codes, past: codes / 2 } } else { full }
+    }
+}
+
+/// The height that the records of a channel show, for its hysteresis (`Hyst::of_height`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Height {
+    /// The range it was seen at; it says nothing for another one.
+    range: u8,
+    codes: u8,
+    /// Records in a row that were lower.
+    lower: u8,
+}
+
+impl Height {
+    /// So many lower records in a row lower the height: a burst that some records miss keeps it.
+    const LOWER_RECORDS: u8 = 4;
+
+    /// `last` after a record at `range` that shows a signal `codes` tall. It stays within
+    /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff, and over records
+    /// too low for any hysteresis (no signal in them).
+    pub fn after(last: Option<Self>, range: u8, codes: u8) -> Option<Self> {
+        if i16::from(codes) < least_hyst(range) {
+            return last;
+        }
+        let seen = Height { range, codes, lower: 0 };
+        let Some(kept) = last.filter(|k| k.range == range) else { return Some(seen) };
+        let by = i16::from(codes) - i16::from(kept.codes);
+        Some(if by > MEAN_DEAD_BAND {
+            seen
+        } else if by >= -MEAN_DEAD_BAND {
+            Height { lower: 0, ..kept }
+        } else if kept.lower + 1 < Self::LOWER_RECORDS {
+            Height { lower: kept.lower + 1, ..kept }
+        } else {
+            seen
+        })
+    }
+
+    /// The height in codes at `range`.
+    pub fn at(&self, range: u8) -> Option<u8> {
+        (self.range == range).then_some(self.codes)
     }
 }
 
@@ -67,8 +136,8 @@ pub struct Trig {
     pub relative: bool,
     /// Level in signed ADC codes (absolute, or the offset from the running mean when `relative`).
     pub level: i16,
-    /// Hysteresis of each channel in ADC codes, CH1 first (`edge_hyst`).
-    pub hyst: [i16; 2],
+    /// Hysteresis of each channel, CH1 first.
+    pub hyst: [Hyst; 2],
     /// Trigger type, condition, time, band and holdoff (default: edge).
     pub qual: TrigQual,
     /// The decode options the serial type matches with (`Setup::trig_decode`).
@@ -330,11 +399,13 @@ impl Trig {
         } else {
             // a relative level the mean carries past the codes is never met: hold it at the edge
             let l = if self.relative { l.clamp(-top, top) } else { l };
-            let hyst = self.hyst[ch.index()];
-            match self.slope {
-                Slope::Rising => (l - mean, (l - hyst).max(l.min(-top)) - mean),
-                Slope::Falling => ((l + hyst).min(l.max(top)) - mean, l - mean),
-            }
+            let Hyst { codes, past } = self.hyst[ch.index()];
+            let (codes, past) = (i16::from(codes), i16::from(past));
+            let (above, below) = match self.slope {
+                Slope::Rising => (past, codes - past),
+                Slope::Falling => (codes - past, past),
+            };
+            ((l + above).min(l.max(top)) - mean, (l - below).max(l.min(-top)) - mean)
         };
         [hi.clamp(-128, 127), lo.clamp(-128, 127)]
     }

@@ -217,12 +217,13 @@ pub(super) fn triggers(s: &Setup, uv: (f64, f64)) -> bool {
     trigger_margin(s, uv) > -1.0
 }
 
-/// Whether the edge trigger of `s` fires on `inputs`: both thresholds are levels that the record of
-/// the source shows, its noise included.
+/// Whether the edge trigger of `s`, that follows the height of the records, fires on `inputs`: both
+/// thresholds are levels that the record of the source shows, its noise included.
 pub(super) fn fires_in_record(s: &Setup, inputs: [Input; 2]) -> bool {
     let src = s.trig_source;
     let cm = inputs[src.index()].meas(s, src);
-    let [hi, lo] = s.trig().levels_within(src, 127, 0);
+    let height = crate::acq::Height::after(None, s.ch[src.index()].range, cm.level.p2p);
+    let [hi, lo] = s.trig_at([height; 2]).levels_within(src, 127, 0);
     let min = i16::from(cm.min);
     min <= lo && hi <= min + i16::from(cm.level.p2p)
 }

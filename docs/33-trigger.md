@@ -89,9 +89,13 @@ high and "idle" = low, for a falling slope the reverse. The types, from the same
   has no inner code and never fires (the firmware's smallest band, 13 codes, leaves 5 inner codes).
 Thresholds: types 0, 1, 2 keep the edge hysteresis H (rising: hi = level, lo = level - H; falling: hi = level + H, lo =
 level), so widths are taken at hi (rising) and at lo (falling), H apart: a slow edge makes a pulse measure longer or shorter
-by its crossing time of H. H follows the noise of the range of its channel (firmware `edge_hyst`): 24 codes at 10 mV/div with
-the bandwidth limit off, 12 with it on and at 20 mV/div, 8 at 50 mV/div, 6 at 100 mV/div, 5 from 200 mV/div on. A signal
-with more noise of its own can trigger on the wrong edge: the acquisition low-pass acts before the trigger. Types 3, 4, 5 use a band around the level, hi = level +
+by its crossing time of H. H is 24 codes for a channel at 10 mV/div with its bandwidth limit
+off, where the noise is largest, else 12 (firmware `edge_hyst`). For types 0 and 1 the source gets less where its records are
+low (max - min, noise included): half their height, at least 8 codes at 50 mV/div, 6 at 100 mV/div, 5 from 200 mV/div on, half
+of it past the level (rising: hi = level + H / 2, lo = hi - H), so that a low signal triggers with the level at its middle
+(`Hyst::of_height`). A height counts for its range only and needs a record of at least one period of the frequency counter; it
+follows a change of more than 4 codes, downwards after 4 lower records in a row. Without records (Normal, no trigger) it stays:
+a small signal after a tall one does not trigger there until the range changes or the sweep is Auto. Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
 `band_codes`); the firmware keeps the band inside +-112 codes (a sample is limited to +-127 before the channel
 gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met). Relative levels (mean + level) saturate to -128..127 for every type.

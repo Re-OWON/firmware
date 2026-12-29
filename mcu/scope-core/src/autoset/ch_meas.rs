@@ -3,7 +3,7 @@
 use super::{
     Autoset, COUNTED_CODES, FLAT_CODES, LevelSample, NOISY_CODES, SMALL_LOOK_RANGE, fit_tb,
 };
-use crate::acq::edge_hyst;
+use crate::acq::{Hyst, edge_hyst};
 use crate::channel::ChannelId;
 use crate::setup::Setup;
 use crate::timebase::Tb;
@@ -122,7 +122,8 @@ impl Autoset {
         if kept || cm.level.clipped_at(self.clip_limit()) || cm.period_ps.is_none() {
             return None;
         }
-        let hyst = i32::from(edge_hyst(s.ch[c].range, s.bw_limit[c]));
-        Some(i32::from(cm.min) - s.ch[c].pos + (i32::from(cm.level.p2p) + hyst) / 2)
+        let hyst = Hyst::of_height(s.ch[c].range, s.bw_limit[c], cm.level.p2p);
+        let upper = (i32::from(cm.level.p2p) + i32::from(hyst.codes)) / 2;
+        Some(i32::from(cm.min) - s.ch[c].pos + upper - i32::from(hyst.past))
     }
 }

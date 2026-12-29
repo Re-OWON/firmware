@@ -253,11 +253,26 @@ impl Setup {
                 acq::trig_level(self.ch[src.index()].pos, self.trig_level_px)
             },
             hyst: ChannelId::each(|ch| {
-                acq::edge_hyst(self.ch[ch.index()].range, self.bw_limit[ch.index()])
+                acq::Hyst::full(self.ch[ch.index()].range, self.bw_limit[ch.index()])
             }),
             qual: self.trig_qual,
             decode: self.trig_decode,
         }
+    }
+
+    /// `trig` with the hysteresis of the source by the `heights` its records showed, for the edge
+    /// and the pulse type. The others keep the full one: a write restarts the time of a timeout and
+    /// the serial word, and the qualifier asks for a logic level.
+    #[inline(never)] // three callers: one copy
+    pub fn trig_at(&self, heights: [Option<acq::Height>; 2]) -> Trig {
+        let mut trig = self.trig();
+        let c = trig.source.index();
+        let range = self.ch[c].range;
+        let height = heights[c].and_then(|h| h.at(range));
+        if let (Some(height), TrigKind::Edge | TrigKind::Pulse) = (height, trig.qual.kind) {
+            trig.hyst[c] = acq::Hyst::of_height(range, self.bw_limit[c], height);
+        }
+        trig
     }
 }
 
@@ -467,8 +482,8 @@ mod tests {
     }
 
     /// A noisy slow edge must not trigger in the wrong direction: at 10 mV/div without the
-    /// bandwidth limit the re-arm threshold is 24 codes from the level. A ripple of 4 codes at
-    /// 500 mV/div must trigger: from 50 mV/div on it is closer. Each lane by its own channel.
+    /// bandwidth limit the re-arm threshold is 24 codes from the level, else 12; each lane by its
+    /// own channel.
     #[test]
     fn edge_hysteresis_follows_the_noise_of_each_channel() {
         let words = |range, limited, slope, trig_source| {
@@ -481,13 +496,53 @@ mod tests {
         use ChannelId::{Ch1, Ch2};
         use Slope::{Falling, Rising};
         // CH2 stays at 1 V/div without the limit
-        assert_eq!(words(4, false, Rising, Ch1), [0, -24, 0, -5], "10 mV/div");
-        assert_eq!(words(4, false, Falling, Ch1), [24, 0, 5, 0], "10 mV/div, falling");
-        assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -5], "10 mV/div, limited");
-        assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -5], "20 mV/div");
-        assert_eq!(words(4, false, Rising, Ch2), [0, -5, 0, -24], "10 mV/div on the other lane");
-        let hyst = |range| words(range, false, Rising, Ch1)[1];
-        assert_eq!([6, 7, 8, 9, 13].map(hyst), [-8, -6, -5, -5, -5], "50 mV/div and up");
+        assert_eq!(words(4, false, Rising, Ch1), [0, -24, 0, -12], "10 mV/div");
+        assert_eq!(words(4, false, Falling, Ch1), [24, 0, 12, 0], "10 mV/div, falling");
+        assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -12], "10 mV/div, limited");
+        assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -12], "20 mV/div");
+        assert_eq!(words(4, false, Rising, Ch2), [0, -12, 0, -24], "10 mV/div on the other lane");
+    }
+
+    /// A ripple of 6 codes at 500 mV/div with the level at its middle triggers, a tall signal keeps
+    /// the full hysteresis (with less, its noise triggers on both edges), and what was seen at
+    /// another range says nothing. A timeout and the other channel keep the full one.
+    #[test]
+    fn the_hysteresis_follows_the_height_of_the_signal() {
+        use ChannelId::{Ch1, Ch2};
+        let words = |range, seen_at, codes, slope, kind| {
+            let mut s = Setup { slope, ..Setup::default() };
+            s.ch[0].range = range;
+            s.trig_qual.kind = kind;
+            let trig = s.trig_at([acq::Height::after(None, seen_at, codes); 2]);
+            assert_eq!(trig.levels_within(Ch2, 127, 0), s.trig().levels_within(Ch2, 127, 0));
+            trig.levels_within(Ch1, 127, 0)
+        };
+        use Slope::{Falling, Rising};
+        use TrigKind::{Edge, Pulse, Timeout};
+        assert_eq!(words(9, 9, 6, Rising, Edge), [2, -3], "ripple");
+        assert_eq!(words(9, 9, 6, Falling, Pulse), [3, -2], "ripple, falling");
+        assert_eq!(words(9, 9, 18, Rising, Edge), [4, -5], "taller or noisier: more");
+        assert_eq!(words(6, 6, 9, Rising, Edge), [4, -4], "50 mV/div: more noise");
+        assert_eq!(words(9, 9, 24, Rising, Edge), [0, -12], "a division tall");
+        assert_eq!(words(9, 9, 4, Rising, Edge), [0, -12], "noise alone");
+        assert_eq!(words(9, 8, 6, Rising, Edge), [0, -12], "seen at another range");
+        assert_eq!(words(4, 4, 10, Rising, Edge), [0, -24], "10 mV/div");
+        assert_eq!(words(9, 9, 6, Rising, Timeout), [0, -12], "timeout");
+    }
+
+    /// Each write of the thresholds ends a running holdoff: a noisy height and a burst that some
+    /// records miss write nothing, a signal that stays lower does after a few records.
+    #[test]
+    fn the_height_does_not_swing() {
+        let after = |start: u8, records: &[u8]| {
+            let first = acq::Height::after(None, 9, start);
+            records.iter().fold(first, |h, &r| acq::Height::after(h, 9, r)).unwrap().at(9).unwrap()
+        };
+        assert_eq!(after(22, &[25, 19, 26, 18, 24, 20, 18, 18, 18, 18]), 22, "noise");
+        assert_eq!(after(100, &[6, 6, 6, 100, 6, 6, 6]), 100, "bursts");
+        assert_eq!(after(100, &[6, 6, 6, 6]), 6, "a lower signal");
+        assert_eq!(after(6, &[100]), 100, "a taller one at once");
+        assert_eq!(after(100, &[3; 9]), 100, "no signal");
     }
 
     /// Serial I2C (SCL1 SDA2, Source CH1): the threshold counts from the data lane's (CH2)

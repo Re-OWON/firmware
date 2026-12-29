@@ -12,7 +12,7 @@ pub fn start_at_mean<B: Bus>(
     setup: &Setup,
     trig_means: [i16; 2],
 ) -> scope_core::fe::Fe {
-    let (written, _) = write_setup(bus, cal, setup, trig_means);
+    let (written, _) = write_setup(bus, cal, setup, &setup.trig(), trig_means);
     run_and_arm(bus);
     written
 }
@@ -22,6 +22,7 @@ pub(crate) fn write_setup<B: Bus>(
     bus: &mut B,
     cal: &Cal,
     setup: &Setup,
+    trig: &scope_core::acq::Trig,
     trig_means: [i16; 2],
 ) -> (scope_core::fe::Fe, scope_core::acq::TrigRegs) {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step)
@@ -33,7 +34,7 @@ pub(crate) fn write_setup<B: Bus>(
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    let trig = setup.trig().regs_within(written.top_code(), trig_means);
+    let trig = trig.regs_within(written.top_code(), trig_means);
     trig.write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);

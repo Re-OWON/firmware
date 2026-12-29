@@ -2,7 +2,6 @@
 //! at least 1 division between them.
 
 use super::{Autoset, ChMeas, Levels, MEAN_CODES, Step, code_uv};
-use crate::acq::edge_hyst;
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
@@ -187,8 +186,7 @@ impl Autoset {
         let range = n.ch[src].range;
         n.trig_level_px = (mean_uv / code_uv(range)) as i32;
         if let Some(l) = signals[src] {
-            let hyst = edge_hyst(range, n.bw_limit[src]);
-            n.trig_level_px = l.trig_level_px(n.trig_level_px, range, hyst);
+            n.trig_level_px = l.trig_level_px(n.trig_level_px, range, n.bw_limit[src]);
         }
         Step::Done(n)
     }

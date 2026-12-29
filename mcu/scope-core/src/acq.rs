@@ -1268,7 +1268,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 10,
-            hyst: [TRIG_HYST; 2],
+            hyst: [Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1281,7 +1281,7 @@ mod tests {
             sweep: Sweep::Single,
             relative: true,
             level: -20,
-            hyst: [TRIG_HYST; 2],
+            hyst: [Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1352,7 +1352,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 10,
-            hyst: [TRIG_HYST; 2],
+            hyst: [Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: PackedOptions::ZERO,
         };
@@ -1440,7 +1440,7 @@ mod tests {
                 sweep: Sweep::Auto,
                 relative: false,
                 level: trig_level(pos, level),
-                hyst: [TRIG_HYST; 2],
+                hyst: [Hyst::full(10, false); 2],
                 qual: TrigQual::EDGE,
                 decode: PackedOptions::ZERO,
             }
@@ -1467,7 +1467,7 @@ mod tests {
                 sweep: Sweep::Auto,
                 relative: false,
                 level,
-                hyst: [TRIG_HYST; 2],
+                hyst: [Hyst::full(10, false); 2],
                 qual: TrigQual::EDGE,
                 decode: PackedOptions::ZERO,
             };

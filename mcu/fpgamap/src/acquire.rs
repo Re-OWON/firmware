@@ -5,9 +5,9 @@
 //! record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the
 //! DWT scan time base) come through `StartPort`. The firmware's `acquire::Acquire` = this engine +
 //! its port (generator trim and live setting, self-cal correction, stored phase).
-use crate::acq::{trig_levels_moved, write_trig_levels};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
+use scope_core::acq::{Height, Hyst};
 use scope_core::channel::ChannelId;
 use scope_core::fe::{Cal, Fe};
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
@@ -93,9 +93,13 @@ pub struct Acquire {
     /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed
     /// point read as its high byte = floor; one mean period = 2^22 clocks): the AC trigger level
     /// reference. Read by read_trig_means() every measure period.
-    trig_mean: [i32; 2],
-    /// The means of both channels the FPGA thresholds were placed for (start, follow_trig_mean).
+    trig_mean: [i8; 2],
+    /// The means of both channels the FPGA thresholds were placed for (start, follow_trig).
     placed_means: [i16; 2],
+    /// The height that the records of each channel show (`see_heights`); it stays over a start.
+    heights: [Option<Height>; 2],
+    /// The hysteresis of the source channel the FPGA thresholds were placed with.
+    placed_hyst: Hyst,
     triggered: bool,
     /// TakeRunner checks: record generation, bumped by every start(), RUN/STOP press and screenshot
     /// stop / resume (shot_hold / shot_release): results computed from a held record (take_run.rs)
@@ -136,6 +140,8 @@ impl Acquire {
             last_fe: None,
             trig_mean: [0; 2],
             placed_means: [0; 2],
+            heights: [None; 2],
+            placed_hyst: Hyst { codes: 0, past: 0 },
             triggered: false,
             record_gen: 0,
             run: RunState::Running,
@@ -309,28 +315,12 @@ impl Acquire {
     }
 
     pub fn read_trig_means<B: Bus>(&mut self, bus: &mut B) {
-        self.trig_mean = ChannelId::each(|ch| i32::from(trig_mean(bus, ch)));
+        self.trig_mean = ChannelId::each(|ch| trig_mean(bus, ch));
     }
 
     /// The last read mean of each channel: 8-bit codes (`trig_mean`).
     fn means(&self) -> [i16; 2] {
-        self.trig_mean.map(|m| m as i16)
-    }
-
-    /// Place the relative trigger thresholds of the started `setup` for the mean last read
-    /// (`read_trig_means`): the thresholds are written again only when a channel's words move by
-    /// more than `MEAN_DEAD_BAND` (the source channel; with I2C / SPI or a qualifier also the other
-    /// one, which has its own mean), and not into a stopped or held acquisition. Clear of the ends
-    /// of the codes they do not depend on the mean, so nothing is written.
-    pub fn follow_trig_mean<B: Bus>(&mut self, bus: &mut B, setup: &Setup) {
-        let Some(fe) = &self.last_fe else { return };
-        let (trig, top, means) = (setup.trig(), fe.top_code(), self.means());
-        let moved = trig_levels_moved(&trig, top, self.placed_means, means);
-        if !moved || self.run != RunState::Running || self.held(&mut *bus, setup) {
-            return;
-        }
-        write_trig_levels(bus, &trig, top, means);
-        self.placed_means = means;
+        self.trig_mean.map(i16::from)
     }
 
     /// FPGA status trigger wait state (status bits [3:2]) != 0 = real source edges within the auto
@@ -344,7 +334,7 @@ impl Acquire {
     }
 
     pub fn trig_means(&self) -> [i32; 2] {
-        self.trig_mean
+        self.trig_mean.map(i32::from)
     }
 
     /// On a held record (RUN/STOP stopped, or a Single record finished: FPGA status stopped) a

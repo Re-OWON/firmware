@@ -2,6 +2,7 @@
 //! from a rail.
 
 use super::{ChMeas, FLAT_CODES, SMALL_LOOK_RANGE};
+use crate::acq::Hyst;
 use crate::fe::{POS_SPAN, PX_PER_DIV, vdiv_uv};
 use core::num::NonZeroU8;
 
@@ -136,11 +137,16 @@ impl Levels {
     /// height from both ends, which an overshoot moves outwards, and both levels are half of
     /// `hyst` inside, as the noise in the ends is at most as tall as `hyst`. Else the middle of the
     /// levels that are: the mean of a narrow pulse is near one of its ends. A signal too low for
-    /// any has the two levels around its middle.
-    pub(super) fn trig_level_px(&self, mean_px: i32, range: u8, hyst: i16) -> i32 {
+    /// any has the two levels around its middle; `Hyst::of_height` has them around the level.
+    pub(super) fn trig_level_px(&self, mean_px: i32, range: u8, bw_limit: bool) -> i32 {
         let (lo, hi) = self.ends_uv();
         let [lo, hi] = [lo, hi].map(|uv| (uv / code_uv(range)) as i32);
-        let (quarter, hyst) = ((hi - lo) / 4, i32::from(hyst));
+        let height = (hi - lo).clamp(0, i32::from(u8::MAX)) as u8;
+        let hyst = Hyst::of_height(range, bw_limit, height);
+        if hyst.past != 0 {
+            return (lo + hi + i32::from(hyst.codes)) / 2 - i32::from(hyst.past);
+        }
+        let (quarter, hyst) = ((hi - lo) / 4, i32::from(hyst.codes));
         let (lowest, highest) = (lo + quarter.max(hyst + hyst / 2), hi - quarter.max(hyst / 2));
         if (lowest..=highest).contains(&mean_px) { mean_px } else { lowest.midpoint(highest) }
     }

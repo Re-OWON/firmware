@@ -1,7 +1,9 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::acq::{trig_levels_moved, write_trig_levels};
 use scope_core::acq::Sweep;
+use scope_core::measure::Update;
 use scope_core::readout::HOLDERS;
 use scope_core::setup::stops_by_itself;
 
@@ -90,7 +92,9 @@ impl Acquire {
         host: &dyn ScanHost,
         (from_stop, before): (bool, Option<Settling>),
     ) {
-        let (fe, trig) = crate::start::write_setup(bus, cal, setup, self.placed_means);
+        let trig = setup.trig_at(self.heights);
+        self.placed_hyst = trig.hyst[trig.source.index()];
+        let (fe, trig) = crate::start::write_setup(bus, cal, setup, &trig, self.placed_means);
         let changed = settle_ms(self.last_fe.as_ref(), &fe);
         let wait_ms = changed.max(before.map_or(0, |b| b.left_ms(host)));
         self.last_fe = Some(fe);
@@ -114,6 +118,38 @@ impl Acquire {
         bus.set(regs::STOP_REQ, 0);
         bus.set(regs::RUN, 1);
         bus.strobe(regs::CMD_RUN_HOLD);
+    }
+
+    /// A new record of the started `setup` with its measured values: the hysteresis follows its
+    /// height with the next `follow_trig`. Without records (Normal, no trigger) it stays.
+    #[inline(never)]
+    pub fn see_heights(&mut self, setup: &Setup, meas: &[Option<Update>; 2]) {
+        let rate = setup.acq().derive().rate_milli_sps();
+        for (c, u) in meas.iter().enumerate() {
+            if !setup.ch[c].on {
+                self.heights[c] = None;
+            } else if let Some(codes) = u.as_ref().and_then(|u| u.height(rate)) {
+                self.heights[c] = Height::after(self.heights[c], setup.ch[c].range, codes);
+            }
+        }
+    }
+
+    /// Place the trigger thresholds of the started `setup` for the heights last seen
+    /// (`see_heights`) and, relative ones, for the mean last read (`read_trig_means`): the thresholds are written again only when a channel's words move by
+    /// more than `MEAN_DEAD_BAND` (the source channel; with I2C / SPI or a qualifier also the other
+    /// one, which has its own mean), and not into a stopped or held acquisition. Clear of the ends
+    /// of the codes they do not depend on the mean, so nothing is written.
+    #[inline(never)]
+    pub fn follow_trig<B: Bus>(&mut self, bus: &mut B, setup: &Setup) {
+        let Some(fe) = &self.last_fe else { return };
+        let (trig, top, means) = (setup.trig_at(self.heights), fe.top_code(), self.means());
+        let moved = trig.hyst[trig.source.index()] != self.placed_hyst
+            || trig_levels_moved(&trig, top, self.placed_means, means);
+        if !moved || self.run != RunState::Running || self.held(&mut *bus, setup) {
+            return;
+        }
+        write_trig_levels(bus, &trig, top, means);
+        (self.placed_means, self.placed_hyst) = (means, trig.hyst[trig.source.index()]);
     }
 
     /// End of the move (`is_settling`). An acquisition that waited for it gets the trigger of its
