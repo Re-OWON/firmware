@@ -5,6 +5,7 @@ use super::{
 };
 use crate::acq::{Hyst, ROLL_FROM_TB, edge_hyst};
 use crate::channel::ChannelId;
+use crate::meas_stream::TimingResult;
 use crate::setup::Setup;
 use crate::timebase::Tb;
 
@@ -71,6 +72,10 @@ impl ChMeas {
     }
 }
 
+/// A period has a rise, a fall and a rise, or a fall, a rise and a fall, each from 10 % to 90 % or
+/// back.
+const PERIOD_EDGES: u32 = 3;
+
 /// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter
 /// sees every full-rate sample whatever the timebase, and sampling too slowly only ever makes a
 /// period longer: a record without a period, with one over twice the counter's, or with one of
@@ -79,9 +84,13 @@ impl ChMeas {
 /// an edge rises from 10 % to 90 % between them. The noise on a part of one slope, which is as tall
 /// as the screen at a small range, makes several edges around the middle, none of them that tall;
 /// on a flatter part top and base are a few codes apart, and the noise alone swings between them.
+/// At a roll timebase a record with fewer than `PERIOD_EDGES` has no period.
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: ChannelId) -> ChMeas {
     let l = &u.levels;
-    let record = u.period_ps(s.acq().derive().rate_milli_sps());
+    // Noise on the one rise or fall of a part of a slow signal makes a second rising edge.
+    let part = |t: TimingResult| t.rise.count + t.fall.count < PERIOD_EDGES;
+    let part = s.tb >= ROLL_FROM_TB && u.timing.is_some_and(part);
+    let record = u.period_ps(s.acq().derive().rate_milli_sps()).filter(|_| !part);
     let counter =
         crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
     let apart = l.top.abs_diff(l.base) >= l.pkpk() / 4;

@@ -577,3 +577,44 @@ fn a_period_of_a_flat_record_after_the_looks_ends_no_search() {
     let noise = Noise { tb: Tb::Us100, vdiv_mv: 1000, ps: 590_000_000, counted: false };
     slow_sine_is_shown_whole_despite(1.0, &[noise]);
 }
+
+/// 0.3 Hz at 100 ms/div, half a period in the record: noise on its rise or fall is no period. Else
+/// AUTO can end at the timebase of that period, with less than one of the signal on the screen.
+#[test]
+fn half_a_period_with_noise_on_an_edge_has_no_period() {
+    let mut s = user_at(50_000, TB_SLOW, [true, false]);
+    for (step, noise_codes) in (0..1000).flat_map(|step| [4, 6, 8].map(|noise| (step, noise))) {
+        let phase = f64::from(step) / 1000.0;
+        s.ch[0].range = range_of(if step % 2 == 0 { 50_000 } else { 100_000 });
+        let cm = Input { phase, noise_codes, ..Input::sine(0.3, 100e3) }.meas(&s, ChannelId::Ch1);
+        assert_eq!(cm.record_ps, None, "phase {phase}, {noise_codes} codes of noise");
+    }
+}
+
+/// 2 Vpp at 1.4 Hz from 1 V/div: the record at 100 ms/div that shows its period also sets its
+/// smaller V/div. Else AUTO takes 5 s more to confirm that. Beside 8 Vpp, which clips there and
+/// needs more passes, both still end whole and 1 division tall or more.
+#[test]
+fn the_smaller_range_for_a_slow_period_takes_no_pass_of_its_own() {
+    for (step, beside) in (0..40).flat_map(|step| [(step, false), (step, true)]) {
+        let phase = f64::from(step) / 40.0;
+        let vpp_uv = [2e6, 8e6];
+        let inputs = vpp_uv.map(|v| Input { phase, noise_codes: 2, ..Input::sine(1.4, v) });
+        let (mut period_shown, mut more_passes) = (false, 0);
+        let (n, ..) = auto_run(&user_at(1_000_000, TB_DEFAULT, [true, beside]), |s, ms| {
+            more_passes += u32::from(period_shown);
+            let m = ChannelId::each(|ch| {
+                s.ch[ch.index()].on.then(|| inputs[ch.index()].after(ms).meas(s, ch))
+            });
+            let shown = |cm: &ChMeas| cm.periodic() && !cm.hidden && !cm.level.clipped();
+            period_shown |= s.tb >= TB_SLOW && m.iter().flatten().all(shown);
+            m
+        });
+        assert!(beside || more_passes == 0, "phase {phase}: {more_passes} more passes");
+        for c in 0..1 + usize::from(beside) {
+            let px = vpp_uv[c] / f64::from(vdiv_uv(n.ch[c].range)) * f64::from(PX_PER_DIV);
+            let whole = px / 2.0 + f64::from(n.ch[c].pos.abs()) <= 104.0;
+            assert!(px >= 25.0 && whole, "phase {phase}, beside {beside}: {:?}", n.ch);
+        }
+    }
+}
