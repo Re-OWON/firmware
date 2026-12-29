@@ -230,6 +230,41 @@ impl Autoset {
         true
     }
 
+    /// The trigger of `n`, the ranges of which are chosen, from the pass measured as `m` at Setup
+    /// `s`. Source: a channel with edges first, before all one with a period (`periodic`) that is
+    /// not that of noise, then one that needed no closer look (the hum of an open input does), then
+    /// the taller signal in divisions at the new ranges; a tie keeps CH1.
+    fn set_trigger(&self, s: &Setup, m: &[Option<ChMeas>; 2], periodic: [bool; 2], n: &mut Setup) {
+        // V/div of channel `c`'s range when `m` was taken
+        let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
+        let rank = |c: usize| {
+            m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
+                (
+                    u8::from(periodic[c]) + u8::from(cm.period_ps.is_some()),
+                    self.look[c].taken == 0,
+                    u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
+                )
+            })
+        };
+        n.trig_source = match (rank(0), rank(1)) {
+            (Some(a), Some(b)) if b > a => ChannelId::Ch2,
+            (None, Some(_)) => ChannelId::Ch2,
+            (Some(_), _) => ChannelId::Ch1,
+            (None, None) => source_of_no_signal(s),
+        };
+        // from the new GND marker
+        let src = n.trig_source.index();
+        n.trig_level_px = m[src].filter(|_| s.ch[src].on).map_or(0, |cm| {
+            let new_vdiv = u64::from(vdiv_uv(n.ch[src].range));
+            let mean = mean_px(cm.level.mean_milli_code, old_vdiv(src), new_vdiv) as i32;
+            self.low_level_px(s, src, &cm).unwrap_or(mean)
+        });
+        n.slope = Slope::Rising;
+        n.sweep = Sweep::Auto;
+        n.trig_ac = false;
+        n.h_pos_ps = 0;
+    }
+
     /// One pass: `s` = the Setup the measures `m` were taken with (None = channel off / no result).
     pub fn step(&mut self, s: &Setup, m: [Option<ChMeas>; 2]) -> Step {
         self.pass += 1;
@@ -239,8 +274,6 @@ impl Autoset {
         }
         let mut n = *s;
         let mut refit = [Refit::Settled; 2];
-        // V/div of channel `c`'s range when `m` was taken
-        let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         let periodic = [0, 1].map(|c| s.ch[c].on && m[c].is_some_and(|cm| cm.periodic()));
         let seen = ChannelId::each(|ch| self.look[ch.index()].seen(s, ch, m[ch.index()]));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
@@ -265,36 +298,8 @@ impl Autoset {
                 (n.ch[c], refit[c]) = if moves { self.fit_part(s, ch, &cm, fit) } else { fit };
             }
         }
-        // Trigger source: a channel with edges first, before all one with a period that is not that
-        // of noise, then one that needed no closer look (the hum of an open input does), then the
-        // taller signal in divisions at the new ranges; a tie keeps CH1.
-        let rank = |c: usize| {
-            m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
-                (
-                    u8::from(periodic[c]) + u8::from(cm.period_ps.is_some()),
-                    self.look[c].taken == 0,
-                    u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
-                )
-            })
-        };
-        let src = match (rank(0), rank(1)) {
-            (Some(a), Some(b)) if b > a => ChannelId::Ch2,
-            (None, Some(_)) => ChannelId::Ch2,
-            (Some(_), _) => ChannelId::Ch1,
-            (None, None) => source_of_no_signal(s),
-        };
-        n.trig_source = src;
-        // from the new GND marker
-        let src = src.index();
-        n.trig_level_px = m[src].filter(|_| s.ch[src].on).map_or(0, |cm| {
-            let new_vdiv = u64::from(vdiv_uv(n.ch[src].range));
-            let mean = mean_px(cm.level.mean_milli_code, old_vdiv(src), new_vdiv) as i32;
-            self.low_level_px(s, src, &cm).unwrap_or(mean)
-        });
-        n.slope = Slope::Rising;
-        n.sweep = Sweep::Auto;
-        n.trig_ac = false;
-        n.h_pos_ps = 0;
+        self.set_trigger(s, &m, periodic, &mut n);
+        let src = n.trig_source.index();
         let end_tb = end_tb(s.tb, m[src]);
         // Timebase from the source's period once its range is final (a re-ranged pass repeats).
         let mut again = refit != [Refit::Settled; 2];

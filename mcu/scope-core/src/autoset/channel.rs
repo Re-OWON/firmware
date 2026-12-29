@@ -113,6 +113,45 @@ impl Autoset {
         (n, if cm.period_ps.is_some() { Refit::Range } else { Refit::Look })
     }
 
+    /// `fit_channel` for a record `cm` that clips and has a larger range left.
+    fn fit_clipped(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
+        let c = ch.index();
+        let mut n = s.ch[c];
+        let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
+        n.pos = 0;
+        self.fitted[c] = false;
+        if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from.map(NonZeroU8::get), range) {
+            return self.after_closest_look(n, ch, cm, from);
+        }
+        // The flat record held a part of a slow signal: its height is still unknown. Back at the
+        // range before the look, and measured there at the timebase of the period. After a closer
+        // look, which a flat one at a larger range led to, that is a few ranges up. So it is
+        // without a period at the end of the search, as no pass at a slower one comes.
+        if let Some(from) = self.look[c].from.take().map(NonZeroU8::get) {
+            let back = Channel { range: from, ..n };
+            match cm.period_ps {
+                Some(_) if self.look[c].taken == 1 => return (back, Refit::Look),
+                None if s.tb < TB_NO_EDGE_MAX => return (back, Refit::Settled),
+                _ => self.look[c].end_looks(),
+            }
+        }
+        n.range = (range + 2).min(RANGE_MAX);
+        (n, Refit::Range)
+    }
+
+    /// `n`, channel `ch` in a look `from` a range, of which the counter alone saw the signal. The
+    /// first look is repeated at a timebase that shows it; a later one waits for that timebase, as
+    /// the other channel may set another. After the last pass none comes: the range of the look
+    /// was fitted to no signal.
+    fn hidden_look(&mut self, mut n: Channel, ch: ChannelId, from: u8) -> (Channel, Refit) {
+        let c = ch.index();
+        if self.look[c].taken == 1 || !self.passes_left() {
+            self.look[c].from = None;
+            (n.range, n.pos) = (from, 0);
+        }
+        (n, Refit::Settled)
+    }
+
     /// Channel `ch` with the range and position for its signal, measured as `cm` at Setup `s`:
     /// unchanged when the record hides the signal, 2 ranges up when it clips, back at the range the
     /// look started from when the look shows only noise. `beside_signal`, where each pass is one
@@ -130,39 +169,14 @@ impl Autoset {
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
         let hidden = cm.hidden_until(s.tb).is_some();
         if let (true, Some(from)) = (hidden, self.look[c].from.map(NonZeroU8::get)) {
-            // The counter alone saw the signal. The first look is repeated at a timebase that shows
-            // it; a later one waits for that timebase, as the other channel may set another. After
-            // the last pass none comes: the range of the look was fitted to no signal.
-            if self.look[c].taken == 1 || !self.passes_left() {
-                self.look[c].from = None;
-                (n.range, n.pos) = (from, 0);
-            }
-            return (n, Refit::Settled);
+            return self.hidden_look(n, ch, from);
         }
         let clipped = cm.level.clipped_at(self.clip_limit());
         if clipped {
             self.levels[c] = self.still(ch);
-        }
-        if clipped && range < RANGE_MAX {
-            n.pos = 0;
-            self.fitted[c] = false;
-            if let (Some(from), SMALL_LOOK_RANGE) = (self.look[c].from.map(NonZeroU8::get), range) {
-                return self.after_closest_look(n, ch, cm, from);
+            if range < RANGE_MAX {
+                return self.fit_clipped(s, ch, cm);
             }
-            // The flat record held a part of a slow signal: its height is still unknown. Back at
-            // the range before the look, and measured there at the timebase of the period. After
-            // a closer look, which a flat one at a larger range led to, that is a few ranges up. So
-            // it is without a period at the end of the search, as no pass at a slower one comes.
-            if let Some(from) = self.look[c].from.take().map(NonZeroU8::get) {
-                let back = Channel { range: from, ..n };
-                match cm.period_ps {
-                    Some(_) if self.look[c].taken == 1 => return (back, Refit::Look),
-                    None if s.tb < TB_NO_EDGE_MAX => return (back, Refit::Settled),
-                    _ => self.look[c].end_looks(),
-                }
-            }
-            n.range = (range + 2).min(RANGE_MAX);
-            return (n, Refit::Range);
         }
         if hidden {
             return (n, Refit::Settled); // judged at a timebase that shows the signal
