@@ -84,3 +84,9 @@ edge the ADC inputs take one of two sources, selected by `adc_loop` (`cs_adc_src
 - 1: the generator loopback. Both channels get the top 8 bits of the DAC code as a two's complement
   value. This is a stimulus path, not a model of the board: the comment beside `lv` in `cosim_top.v`
   names what it assumes.
+
+`cs_adc_noise` adds noise to either source, with its standard deviation in ADC codes, a new value
+every `hold` core clocks and its own values for each channel. With `hold` 1 the noise is white, and
+the activity gating saves nothing in the capture path. It is off at power-up and exists only in the `CS_ONEEVAL` forms. The
+firmware needs it at its start: the scan of the capture phase waits until an input at GND flips
+between the codes -1 and 0, which a noiseless input never does.

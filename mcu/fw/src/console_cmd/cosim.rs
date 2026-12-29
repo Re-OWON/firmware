@@ -45,9 +45,16 @@ impl Drop for TimeReport {
     }
 }
 
+/// Noise of the inputs, in ADC codes: an input at GND must flip between the codes -1 and 0, or the
+/// capture phase scan of the start waits for that for 9.4 s and gives up.
+const INPUT_NOISE_CODES: f64 = 1.0;
+/// Core clocks a noise value stays (0.5 us): the model runs fast only while its inputs stand still.
+const INPUT_NOISE_HOLD: u16 = 64;
+
 /// Runs `test` on the fw booted on the design, the generator on both inputs.
 fn simulated(test: impl FnOnce(&mut Harness)) {
-    let model = Model::open(AdcSource::GeneratorLoop).unwrap_or_else(|e| panic!("{e}"));
+    let mut model = Model::open(AdcSource::GeneratorLoop).unwrap_or_else(|e| panic!("{e}"));
+    model.adc_noise(INPUT_NOISE_CODES, INPUT_NOISE_HOLD).unwrap_or_else(|e| panic!("{e}"));
     let _report = TimeReport;
     let mut h = Harness::boot_simulated(model);
     std::println!("booted at {} ms", h.ms);
