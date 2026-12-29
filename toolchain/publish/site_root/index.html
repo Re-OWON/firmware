@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Re:OWON: new firmware for the OWON HDS307S</title>
-<meta name="description" content="New firmware for the OWON HDS307S handheld: oscilloscope, multimeter and generator, written from scratch.">
+<title>Re:OWON: firmware for the OWON HDS307S</title>
+<meta name="description" content="New firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator. Early work, runs on one scope so far.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="icon.svg">
 <style>
@@ -40,28 +40,36 @@ figure { width: 338px; max-width: 100%; justify-self: center; }
 figure img { display: block; width: 100%; height: auto; border: 9px solid #23282e; border-radius: 10px; image-rendering: pixelated; }
 figcaption { margin-top: .6rem; font-size: .9375rem; color: var(--soft); }
 
-/* Three instruments: the lower bar of the scope. */
-.fields { background: var(--bar); }
-.fields ul { list-style: none; margin: 0 auto; display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
-.fields li { padding: .7rem .5rem; border-top: 4px solid; font-weight: 600; }
+/* Record length: the bars are to scale, one block is 8K points. */
+.record { background: var(--bar); border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.record .wide { padding-top: 1.6rem; padding-bottom: 1.9rem; }
+.record dl { margin-top: 1rem; display: grid; grid-template-columns: auto 1fr; gap: .8rem 1.25rem; align-items: center; }
+.record dt { font-size: clamp(2.4rem, 1.6rem + 3vw, 3.6rem); line-height: 1; font-weight: 700; letter-spacing: -.04em; text-align: right; }
+.record i { display: block; height: 1rem; margin-top: .3rem;
+  background: repeating-linear-gradient(90deg, currentColor 0 calc(12.5cqw - 2px), transparent calc(12.5cqw - 2px) 12.5cqw); }
+.record dd { container-type: inline-size; font-size: .9375rem; }
+.record dd span { color: var(--text); }
+.record .both i { height: .4rem; }
+.b8 { width: calc(12.5cqw - 2px); } .b32 { width: calc(50cqw - 2px); } .b64 { width: calc(100cqw - 2px); }
+.co { color: var(--soft); }
 
-/* The gains: what the original does (grey), what Re:OWON does (white). */
-.gains { padding-top: 3.5rem; padding-bottom: 1.5rem; }
-.gains ul { list-style: none; margin: 1.5rem 0 0; padding: 0; }
-.gains li { display: grid; grid-template-columns: 4rem 1fr; gap: .4rem 1.1rem; align-items: center; padding: 1.15rem 0;
+/* The comparison: what the original does (grey), what Re:OWON does (white). */
+.compare { padding-top: 2.5rem; padding-bottom: 1rem; }
+.compare ul { list-style: none; margin: 1.5rem 0 0; padding: 0; }
+.compare li { display: grid; grid-template-columns: 4rem 1fr; gap: .4rem 1.1rem; align-items: center; padding: .95rem 0;
   border-top: 1px dotted #6a6d70; }
-.gains li p { grid-column: 1 / -1; display: grid; grid-template-columns: 4rem 1fr; gap: 1.1rem; align-items: baseline; }
-.gains li p b, .heads { font-size: .875rem; font-weight: 400; color: var(--soft); }
+.compare li p { grid-column: 1 / -1; display: grid; grid-template-columns: 4rem 1fr; gap: 1.1rem; align-items: baseline; }
+.compare li p b, .heads { font-size: .875rem; font-weight: 400; color: var(--soft); }
 .heads { display: none; }
-.gains svg { width: 4rem; height: 2rem; fill: none; stroke: currentColor; stroke-width: 2; }
+.compare svg { width: 4rem; height: 2rem; fill: none; stroke: currentColor; stroke-width: 2; }
 .c1 { color: var(--ch1); } .c2 { color: var(--ch2); } .cb { color: var(--bus); } .ct { color: var(--trig); } .cr { color: var(--run); }
-.gains li p.new { color: var(--text); font-weight: 600; }
+.compare li p.new { color: var(--text); font-weight: 600; }
 .whole { white-space: nowrap; }
-.gains li p.old { color: var(--soft); }
-.gains .note { padding-top: 1rem; border-top: 1px dotted #6a6d70; font-size: .9375rem; color: var(--soft); }
+.compare li p.old { color: var(--soft); }
+.compare .note { padding-top: 1rem; border-top: 1px dotted #6a6d70; font-size: .9375rem; color: var(--soft); }
 
-.risk { padding-top: 3.25rem; padding-bottom: 3.25rem; }
-.risk div { border-left: 4px solid var(--stop); padding-left: 1.25rem; max-width: 46rem; }
+.risk { padding-top: 2rem; padding-bottom: 2.5rem; }
+.risk div { border-left: 4px solid var(--stop); padding-left: 1.25rem; max-width: 60rem; }
 .risk p { margin-top: .7rem; }
 footer { border-top: 1px solid var(--grid); color: var(--soft); font-size: .9375rem; }
 footer .wide { padding-top: 1.25rem; padding-bottom: 2rem; }
@@ -73,16 +81,16 @@ footer a { color: inherit; }
   figure { width: 658px; }
 }
 @media (min-width: 58rem) {
-  .gains li, .heads { grid-template-columns: 5.5rem 13.5rem 1fr 1.5fr; gap: 1.5rem; }
+  .compare li, .heads { grid-template-columns: 5.5rem 12rem 14.5rem 1fr; gap: 1.5rem; }
   .heads { display: grid; margin-top: 1.5rem; }
   .heads span:first-child { grid-column: 3; }
-  .gains ul { margin-top: .6rem; }
-  .gains li p { grid-column: auto; display: block; text-wrap: balance; }
-  .gains li p b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .gains svg { width: 5.5rem; height: 2.75rem; }
+  .compare ul { margin-top: .6rem; }
+  .compare li p { grid-column: auto; display: block; text-wrap: balance; }
+  .compare li p b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .compare svg { width: 5.5rem; height: 2.75rem; }
 }
 @media (min-width: 70rem) {
-  .opening .wide { grid-template-columns: 1fr 658px; align-items: center; padding-top: 4rem; padding-bottom: 4rem; }
+  .opening .wide { grid-template-columns: 1fr 658px; align-items: center; padding-top: 3rem; padding-bottom: 2.75rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   a.button { transition: background-color .15s, border-color .15s; }
@@ -97,83 +105,80 @@ footer a { color: inherit; }
 <section class="opening">
   <div class="wide">
     <div>
-      <h1>Your handheld scope, rethought.</h1>
-      <p class="lead">Re:OWON is new firmware for the OWON HDS307S: it reads buses, catches rare faults and records up to 8 times more.</p>
+      <h1>New firmware for the OWON HDS307S</h1>
+      <p class="lead">Re:OWON replaces the firmware of this handheld oscilloscope, multimeter and generator. It runs on one scope so far.</p>
       <!-- INSTALLER LINK: when installer/ is online, replace the next line by
       <a class="button" href="installer/">Open the installer</a> -->
       <span class="button soon">Installer: coming soon</span>
-      <p class="under">Runs in the browser, in Chrome or Edge, over the USB cable.</p>
+      <p class="under">A web page for desktop browsers with Web Serial, such as Chromium. Connection: USB cable.</p>
     </div>
     <figure>
       <img src="scope.png" width="320" height="240" alt="Screen of the scope: a yellow 1-Wire signal, and under it the decoded bytes CC and 44 and the resets in purple frames">
-      <figcaption>A real screen: 1-Wire data, read by the scope itself.</figcaption>
+      <figcaption>Screenshot: 1-Wire test signal from the scope’s own generator, decoded.</figcaption>
     </figure>
   </div>
 </section>
 
-<div class="fields">
-  <ul class="wide">
-    <li class="c1">Scope</li>
-    <li class="c2">Multimeter</li>
-    <li class="ct">Generator</li>
-  </ul>
-</div>
+<section class="record">
+  <div class="wide">
+    <h2>Record length in points</h2>
+    <dl>
+      <dt class="co">8K</dt><dd class="co"><span>Original</span><i class="b8"></i></dd>
+      <dt class="c1">64K</dt><dd class="c1"><span>Re:OWON, one channel, live</span><i class="b64"></i></dd>
+      <dt class="c2">32K</dt><dd class="both"><span>Re:OWON, two channels, live</span><i class="b32 c1"></i><i class="b32 c2"></i></dd>
+    </dl>
+  </div>
+</section>
 
-<section class="gains wide">
-  <h2>Same scope, more in it</h2>
+<section class="compare wide">
+  <h2>Other functions</h2>
   <div class="heads" aria-hidden="true"><span>Original</span><span>Re:OWON</span></div>
   <ul>
     <li class="cb">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20h8M10 20l4-9h22l4 9-4 9H14zM40 20l4-9h22l4 9-4 9H44zM70 20h8"/></svg>
-      <h3>Reads the bus</h3>
-      <p class="old"><b>Original</b> <span>Shows the pulses. You decode them.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>UART, I2C, SPI, CAN, LIN or <span class="whole">1-Wire</span>: the bytes stand right under the trace.</span></p>
+      <h3>Bus decoding</h3>
+      <p class="old"><b>Original</b> <span>Not listed</span></p>
+      <p class="new"><b>Re:OWON</b> <span>UART, SPI, CAN, LIN, <span class="whole">1-Wire</span></span></p>
     </li>
     <li class="ct">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 34h8V6h14v28h12V18h6v16h12V6h14v28h10"/></svg>
-      <h3>Catches the odd one</h3>
-      <p class="old"><b>Original</b> <span>Triggers on an edge.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>Also triggers on a pulse that is too short, too low or missing, or on one byte on a bus.</span></p>
-    </li>
-    <li class="c1">
-      <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20q4-24 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0 8 0"/><path d="M28 3h-4v34h4M52 3h4v34h-4"/></svg>
-      <h3>Remembers more</h3>
-      <p class="old"><b>Original</b> <span>Up to 8K points.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>64K points, live while the scope runs, or 32K with both channels. All of them in a CSV file.</span></p>
+      <h3>Trigger types</h3>
+      <p class="old"><b>Original</b> <span>Edge</span></p>
+      <p class="new"><b>Re:OWON</b> <span>Edge, pulse width, runt, timeout, slope, window, UART byte, <span class="whole">CAN ID</span></span></p>
     </li>
     <li class="cr">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 34h5V12h5v22h5M23 34h5V12h5v22h5M44 34h5V12h5v22h5M65 34h5V12h5v22h3"/><path d="M20 4v32M41 4v32M62 4v32" stroke-dasharray="2 4"/></svg>
-      <h3>Shoots in series</h3>
-      <p class="old"><b>Original</b> <span>Single takes one capture and stops.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>Up to 16 captures in a row, each with its own trigger.</span></p>
+      <h3>Single</h3>
+      <p class="old"><b>Original</b> <span>1 capture</span></p>
+      <p class="new"><b>Re:OWON</b> <span>Up to 16 captures (4K record, one channel), 8 with two</span></p>
     </li>
     <li class="c2">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 34h12l3-30 3 30h15l3-19 3 19h13l3-11 3 11h18"/></svg>
-      <h3>Sees frequencies</h3>
-      <p class="old"><b>Original</b> <span>Shows signals over time.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>An FFT names the strongest peaks, and a Bode plot shows how your circuit answers.</span></p>
+      <h3>FFT, Bode plot</h3>
+      <p class="old"><b>Original</b> <span>Not listed</span></p>
+      <p class="new"><b>Re:OWON</b> <span>FFT with peak list; Bode plot (gain) with the generator</span></p>
     </li>
     <li class="c1">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20q19-22 38 0t38 0"/><path stroke-dasharray="3 3" d="M2 13q19-22 38 0t38 0M2 27q19-22 38 0t38 0"/></svg>
-      <h3>Stands guard</h3>
-      <p class="old"><b>Original</b> <span>You watch the screen.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>A mask around a good signal watches, and can stop at the first bad one.</span></p>
+      <h3>Mask test</h3>
+      <p class="old"><b>Original</b> <span>Not listed</span></p>
+      <p class="new"><b>Re:OWON</b> <span>Counts traces that leave a band, or stops at the first</span></p>
     </li>
     <li class="ct">
       <svg viewBox="0 0 80 40" aria-hidden="true"><path d="M2 20c5-20 11-20 16 0s11 20 16 0c3-20 8-20 11 0s8 20 11 0c2-20 5-20 7 0s5 20 7 0c1-20 3-20 4 0s3 20 4 0"/></svg>
-      <h3>Plays your signal</h3>
-      <p class="old"><b>Original</b> <span>The generator repeats one steady wave.</span></p>
-      <p class="new"><b>Re:OWON</b> <span>It also sweeps, modulates and sends bursts, or plays a waveform from your own file.</span></p>
+      <h3>Generator</h3>
+      <p class="old"><b>Original</b> <span>Basic and built-in waveforms</span></p>
+      <p class="new"><b>Re:OWON</b> <span>Also sweep, AM, FM, burst, and a waveform from a CSV file</span></p>
     </li>
   </ul>
-  <p class="note">Original: firmware V8.8.2 and its manual.</p>
+  <p class="note">Original: firmware V8.8.2. Not listed: neither in its manual nor among its USB commands. Decoding was checked with signals from the scope’s own generator.</p>
 </section>
 
 <section class="risk wide">
   <div>
     <h2>Before you install</h2>
     <p><strong>This is early work. It runs on one scope so far, and an install can leave a scope that does not start.</strong></p>
-    <p>The installer starts only from the original firmware V8.8.2. It keeps a backup, so you can go back.</p>
+    <p>The first install starts only from the original firmware V8.8.2. A backup is read before anything is written. The way back to the original has been done once. The installer page has not been used with a scope yet.</p>
   </div>
 </section>
 </main>
