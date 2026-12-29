@@ -473,3 +473,21 @@ fn a_tall_burst_keeps_the_period_of_its_cycles() {
         assert_eq!((noise.hidden, noise.period_ps), (true, Some(10_000_000_000)), "{max}");
     }
 }
+
+/// 0.5 Hz of 100 mVpp at 20 mV/div and 100 ms/div: the record is a part with one rise, and the
+/// counter counts the noise near the peak. With its period AUTO goes back to the fast timebases and
+/// can end there, with a flat line.
+#[test]
+fn a_part_of_a_slow_signal_does_not_take_the_period_of_its_noise() {
+    use crate::meas_stream::{SignalLevels, Sums, TimingResult};
+    let s = user_at(20_000, TB_NO_EDGE_MAX, [true, false]);
+    let (n, max) = (600, 62);
+    let rise = Sums { sum: 0, count: 1 };
+    let part = crate::measure::Update {
+        levels: SignalLevels { n, min: -max, max, top: max, base: -max, sum: 0, sq: 0, tone: None },
+        timing: Some(TimingResult { rising: 1, rise, ..TimingResult::default() }),
+        run_mean: None,
+        stats: crate::measure::StatsRaw { events: 500, ticks: 12_500_000 },
+    };
+    assert_eq!(ch_meas(&part, &s, ChannelId::Ch1).period_ps, None);
+}
