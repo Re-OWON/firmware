@@ -108,7 +108,8 @@ fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
 
 /// The noise both inputs have, 6 codes at 10 mV/div with the bandwidth limit, is counted too: AUTO
 /// ends with the period of the sine, both channels at 10 mV/div, 35 mVpp for two traces at
-/// 20 mV/div, and a trigger on every sine from 10 mVpp on, whatever the noise adds. Beside 1 Vpp it is found, too.
+/// 20 mV/div, and a trigger on every sine from 10 mVpp on, whatever the noise adds. Beside
+/// 1 Vpp it is found, too.
 #[test]
 fn a_small_signal_shown_at_10_mv_div_triggers() {
     for (limit, noise) in [(false, InputNoise::Scope), (true, InputNoise::Codes(6))] {
