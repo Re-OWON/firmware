@@ -142,9 +142,9 @@ fn apart(levels: [Option<Levels>; 2], mut ranges: [u8; 2]) -> Option<([u8; 2], [
 }
 
 /// The range of one signal on both channels that are not put `apart`, as one of them shows nothing
-/// but a level (a small ripple on a rail): the larger of `ranges`; and `positions`, or `pos` where the
-/// position span does not let them that far apart. None: not one signal, or a channel shows no more
-/// than an open input does.
+/// but a level (a small ripple on a rail): the larger of `ranges`; and `positions`, or `pos` where
+/// the position span does not let them that far apart. None: not one signal, or a channel shows no
+/// more than an open input does.
 fn one_range(
     levels: [Option<Levels>; 2],
     ranges: [u8; 2],
