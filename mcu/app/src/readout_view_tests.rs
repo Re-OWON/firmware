@@ -540,8 +540,8 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     assert_eq!(tick(&s, &user, slow, t + 1500), (Some(5000), [Some(5000); 2]));
 }
 
-/// 1 Hz, 100 mVpp from 50 mV/div to 1 V/div: the 5 events of the switching stay in the counter for up
-/// to 40 of its ticks. The screen showed 2.18 kHz, and AUTO ended at its 100 us/div.
+/// 1 Hz, 100 mVpp from 50 mV/div to 1 V/div: the 5 events of the switching stay in the counter for
+/// up to 40 of its ticks. Taken as a signal they are 2.18 kHz, and AUTO ends at 100 us/div.
 #[test]
 fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
     let switching = measure::StatsRaw { events: 5, ticks: 286_861 };
