@@ -74,6 +74,18 @@ def pinned_tool(image):
     return tool_copy(directory.name, pin_of(LOADER, image))
 
 
+def script_beside_tool(image, script, good="", bad=""):
+    """A copy of the file `script`, which imports the core as ../flash/, beside the copy of pinned_tool: it uses that core and pin. The text
+    `good`, which stands in it once, is `bad`."""
+    with open(script, encoding="utf-8") as f:
+        source = f.read()
+    assert not good or source.count(good) == 1, (script, good, source.count(good))
+    path = os.path.join(tempfile.mkdtemp(prefix="beside.", dir=os.path.dirname(os.path.dirname(pinned_tool(image)))), os.path.basename(script))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(source.replace(good, bad) if good else source)
+    return path
+
+
 def release(directory, name="REOWON.UPP", loader=LOADER):
     """A release file with `loader`: its path and {area: bytes} of what an install writes."""
     path, _app, _fpga = make_upp(directory, name, app=made_up_app(9000, 32), loader=loader)

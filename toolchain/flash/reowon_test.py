@@ -239,6 +239,37 @@ def test_no_writing_request_leaves_the_tool_and_the_loader_is_found_by_its_id():
         assert got["one"] == "/dev/c" and got["none"].startswith("No serial port") and got["two"].startswith("More than one"), got
 
 
+def test_restart_starts_a_whole_app_and_no_other():
+    """A restart without a whole app leaves the user with a dark scope and no loader."""
+    with LoaderOnPty(EngineUnit()) as loader:
+        run = reowon(loader, "restart")
+        assert run.returncode == 0 and "The scope was restarted." in run.stdout, (run.returncode, run.stderr)
+        assert loader.kinds[-1] == "RESET" and not set(loader.kinds) & set(wire().WRITE_KINDS), loader.kinds
+    with LoaderOnPty(EngineUnit()) as loader:
+        loader.on_reply = lambda kind, frame, _count: b"" if kind == "RESET" else frame
+        run = reowon(loader, "restart")
+        assert (run.returncode, run.stdout.endswith(NO_ANSWER.removeprefix("Everything is written and checked. "))) == (0, True), (run.stdout, run.stderr)
+    unit = EngineUnit()
+    unit.put("app", 0, b"\xFF" * 4096)
+    with LoaderOnPty(unit) as loader:
+        one_sentence(reowon(loader, "restart"), "The scope was not restarted, because the app in it is missing or not whole")
+        assert "RESET" not in loader.kinds, loader.kinds
+
+
+def test_the_record_holds_the_steps_and_the_end_and_is_not_written_over():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        where = os.path.join(tmp, "new", "record")
+        run = reowon(loader, "--record", where, "backup", os.path.join(tmp, "ours"))
+        assert run.returncode == 0, run.stderr
+        with open(os.path.join(where, "steps.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        assert record["exit"] == 0 and record["told"] in run.stdout and "backup" in record["command"], record
+        assert set(record["hello"]["areas"]) == set(loader.areas) and record["steps"], record
+        asked = len(loader.kinds)
+        one_sentence(reowon(loader, "--record", where, "status"), "is there already")
+        assert len(loader.kinds) == asked, loader.kinds[asked:]
+
+
 def test_a_wrong_command_line_opens_nothing():
     install = ["install", "f", "--backup", "b"]
     for args in ([], ["write"], ["status", "x"], ["backup"], ["backup", "a", "b"], ["--port", "", "status"], ["toString"], ["install"],
@@ -288,6 +319,8 @@ SWITCHED_OFF = ("Everything is written and checked. The scope has switched itsel
                 "only at power-on.\nIf the screen still shows RESTORE MODE, switch the scope off and on.\n")
 NEW_IMAGE = ("Everything is written and checked. The scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows "
              "RESTORE MODE, switch the scope off and on.\n")
+NO_ANSWER = ("Everything is written and checked. The link to the scope ended before its last answer. If the scope does not show its normal picture, "
+             "switch it off and on.\n")
 ALREADY_THERE = "The bootloader of this file is already in the scope (CRC-32 %08x): it is not written again.\n"
 
 
@@ -424,6 +457,14 @@ def test_app_missing_no_restart():
                      "the scope may be switched off (it then starts the Re:OWON bootloader, which finds no app and waits in rescue mode). "
                      "Take a new backup into another folder and run the same command again with it.")
         assert run.stdout.count("Wrote ") == 4 and "RESET" not in loader.kinds, (run.stdout, loader.kinds[-5:])
+
+
+def test_an_install_without_an_answer_to_the_restart_does_not_say_that_the_scope_restarted():
+    with tempfile.TemporaryDirectory() as tmp, LoaderOnPty(EngineUnit()) as loader:
+        (upp, _), backup = release(tmp), new_backup(loader, tmp)
+        loader.on_reply = lambda kind, frame, _count: b"" if kind == "RESET" else frame
+        run = reowon(loader, "install", upp, "--backup", backup)
+        assert (run.returncode, run.stderr) == (0, "") and run.stdout.endswith(NO_ANSWER), (run.returncode, run.stdout, run.stderr)
 
 
 def install_over_one_other_byte(tool=None):

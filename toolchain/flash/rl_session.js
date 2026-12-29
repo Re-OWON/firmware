@@ -4,7 +4,7 @@
 const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
-  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
+  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
   UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, Link,
 } = wire;
 
@@ -49,14 +49,15 @@ const switchOffClause = (area) => area === "boot" ? "do not switch the scope off
   : `the scope may be switched off${area in STARTS_WITHOUT ? ` (it then starts ${STARTS_WITHOUT[area]})` : ""}`;
 
 
-/* How the loader ended an update. A restart of the main chip leaves the FPGA image running that was there before. When that is one of ours, the
+/* How the loader ended an update; NO_ANSWER: the link was lost at the last request, which the loader may have executed or not. A restart of the main chip leaves the FPGA image running that was there before. When that is one of ours, the
    app finds the new image in slot A at its start and loads it; from the image of the original firmware only a power-on leads to slot A. */
-const ENDS = Object.freeze({RESTARTED: "restarted", RESTARTED_NEW_IMAGE: "restarted, new FPGA image", SWITCHED_OFF: "switched off"});
+const ENDS = Object.freeze({RESTARTED: "restarted", RESTARTED_NEW_IMAGE: "restarted, new FPGA image", SWITCHED_OFF: "switched off", NO_ANSWER: "no answer"});
 const NEW_IMAGE_TEXT = "The scope restarts and loads the new FPGA image itself. If the screen stays dark or still shows RESTORE MODE, switch the scope off and on.";
 const SWITCHED_OFF_TEXT = "The scope has switched itself off. Press the power key: the new FPGA image is loaded only at power-on.";
-/* The last sentence behind an install that wrote slot B, whose image shows RESTORE MODE, or "": NEW_IMAGE_TEXT says it itself.
+const NO_ANSWER_TEXT = "The link to the scope ended before its last answer. If the scope does not show its normal picture, switch it off and on.";
+/* The last sentence behind an install that wrote slot B, whose image shows RESTORE MODE, or "": NEW_IMAGE_TEXT and NO_ANSWER_TEXT say it themselves.
    `written`: the items that Session.update wrote, `end`: one of ENDS. */
-const restoreModeHint = (written, end) => end !== ENDS.RESTARTED_NEW_IMAGE && written.some(({area}) => area === "fpga_b") ? "If the screen still shows RESTORE MODE, switch the scope off and on." : "";
+const restoreModeHint = (written, end) => ![ENDS.RESTARTED_NEW_IMAGE, ENDS.NO_ANSWER].includes(end) && written.some(({area}) => area === "fpga_b") ? "If the screen still shows RESTORE MODE, switch the scope off and on." : "";
 
 /* The end of an update whose files are all written, when the loader did not say whether a restart would start an app: nothing was restarted.
    With every file written the unit starts by itself when it is switched on. `cause`: the refusal, or the lost link. */
@@ -204,7 +205,7 @@ class Session {
     if (payload.length !== 11) throw new Failure(NO_VERSION);
     const v = view(payload);
     this.reported = {phase: v.getUint8(0), area: AREA_NAMES[v.getUint8(1)] || null, nextOffset: v.getUint32(2, true), batteryMv: v.getUint16(6, true),
-      unfinished: v.getUint16(8, true)};
+      unfinished: v.getUint16(8, true), jumpRecord: v.getUint8(10)};
     return this.reported;
   }
 
@@ -416,14 +417,10 @@ class Session {
     }
     if (missing !== null) return {end: null, missing};
     const behindSlotA = this.beganOnOriginal ? ENDS.SWITCHED_OFF : ENDS.RESTARTED_NEW_IMAGE, end = this.slotAWritten ? behindSlotA : ENDS.RESTARTED;
-    const [kind, failed] = end === ENDS.SWITCHED_OFF ? ["OFF", "switch the scope off"] : ["RESET", "restart the scope"];
-    try { await this.ask(kind); } catch (err) {
-      if (err instanceof LinkLost) return {end, missing: null};    // the reply is sent before the end, but a cut link is what the end looks like
-      if (err instanceof SessionLost) {
-        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the end: switch the scope off and on.");
-      }
-      if (!(err instanceof Refused)) throw err;
-      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not ${failed} (${reasonOf(err)}): switch it off and on.`);
+    // The loader refuses neither request (ramloader/src/engine/mod.rs dispatch). It replies before the end; a lost link does not tell whether it had the request.
+    try { await this.ask(end === ENDS.SWITCHED_OFF ? "OFF" : "RESET"); } catch (err) {
+      if (!(err instanceof LinkLost)) throw err;
+      return {end: ENDS.NO_ANSWER, missing: null};
     }
     return {end, missing: null};
   }
@@ -698,7 +695,7 @@ function checkAppFile(name, data, loadAddress, row) {
 }
 
 return {
-  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
+  INSTALL_ORDER, INSTALLED_ACCESS, BOOTLOADER_MAX, APP_RECORD, FPGA_HELD, RAM, BACKUP_NAMES, UNKNOWN_FLASH, ENDS, NEW_IMAGE_TEXT, SWITCHED_OFF_TEXT, NO_ANSWER_TEXT, restoreModeHint, NotRestarted, STARTS_WITHOUT, switchOffClause, TOLD_BY_CALLER,
   requireInstall, updateFileAreas, isOwnFpgaImage, AREA_LABEL, HELLO_HEAD, ROW_BYTES, Hello, unfinishedAreas, isoDate, Session, wholeBackup, verifyBackup,
   DISPLAY_AT, DISPLAY, UNTESTED_DISPLAY, displayKind,
   FolderStore, DownloadStore, readChosen, UPP, parseUpdateFile, isUpdateFile, releaseParts, sourceBytes, singleFileBytes,

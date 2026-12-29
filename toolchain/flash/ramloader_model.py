@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A model of the RAM loader for ramloader.py --emu and its tests: memories, the sequence rules, the commands and the refusals of
+"""A model of the RAM loader for tests: memories, the sequence rules, the commands and the refusals of
 ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
 Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
 ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
@@ -737,4 +737,4 @@ class EmuPort:
 
 
 if __name__ == "__main__":
-    sys.exit("ramloader_model.py is a library: run ramloader.py --emu")
+    sys.exit("ramloader_model.py is a library: ramloader_model_test.py runs it")

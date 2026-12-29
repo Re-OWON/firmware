@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The wire of the RAM loader on the host side: frames, the request/reply link with its resends and deadlines, and the plain
 sentence of every refusal. The specification is ramloader/README.md; this module only speaks it.
-Reads: nothing. Writes: nothing. A library (ramloader.py and ramloader_model.py import it); run directly it refuses any argument."""
+Reads: nothing. Writes: nothing. A library (ramloader_model.py imports it); run directly it refuses any argument."""
 import os
 import struct
 import sys
@@ -108,15 +108,6 @@ SCAN_BYTES_PER_S = 100_000
 UNIT_TRY_S = 2.0
 UNIT_TRY_S_PER_64K = 8.0
 UNIT_TRIES = 5
-# The reply of COMMIT leaves the port: ramloader/src/run.rs SEND_DEADLINE_CYCLES, once for its bytes
-# and once for the last packet.
-COMMIT_REPLY_S = 10.0
-# Page 0 is written up to three times (ramloader/src/swap.rs): interim, bootloader, and interim
-# again after a fault.
-COMMIT_MORE_PAGES = 2
-# Only over the original bootloader (ramloader/src/engine/sign.rs): UNIT_TRIES tries of 1 s for each
-# of the WORDS of ramloader/src/app_start.rs, the erase before them and the one after a fault.
-SIGN_S = 85.0
 
 
 def reply_deadline_s(length=0, unit_bytes=0):
@@ -127,16 +118,6 @@ def reply_deadline_s(length=0, unit_bytes=0):
     differing window, and the old validity mark (FPGA block 0, the APP record page: pre_erase_mark) at the first window."""
     unit = UNIT_TRIES * (UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536) if unit_bytes else 0.0
     return BASE_S + length / SCAN_BYTES_PER_S + unit
-
-
-def commit_deadline_s(row, original):
-    """Seconds from COMMIT until the loader answers again, at most. It writes every page of the area `row` (the one of the bootloader) with
-    no host, however short the file is; `original`: over the original bootloader. A try ends at the first erase or word that fails, after 1 s
-    (ramloader/src/fmc.rs BUSY_TIMEOUT_MS), so it takes that second, the one of its erase and its good words.
-    HYPOTHESIS: 511 good words of a page take 0.25 s or less; the time from COMMIT to the answer on a scope would prove it."""
-    unit_try_s = UNIT_TRY_S + UNIT_TRY_S_PER_64K * row.unit_bytes / 65536
-    pages = row.length / row.unit_bytes + COMMIT_MORE_PAGES
-    return BASE_S + COMMIT_REPLY_S + pages * UNIT_TRIES * unit_try_s + (SIGN_S if original else 0.0)
 
 
 def resend_times():
@@ -283,4 +264,4 @@ def refusal_sentence(reason, request_kind, detail):
 
 
 if __name__ == "__main__":
-    sys.exit("ramloader_wire.py is a library: run ramloader.py")
+    sys.exit("ramloader_wire.py is a library")

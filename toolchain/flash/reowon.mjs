@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // The command line tool of the RAM loader, on the same core as the web page (rl_wire.js, rl_session.js). It writes to the scope only through the
 // loader that ramloader.pin beside it names, and with a backup named on the command line. Reads: the scope over the loader's serial port,
-// ramloader.pin, the release file and the files it is given. Writes: the backup folder of `backup`; the flash of the scope with `install`
-// and `restore`. `start` is in rl_start_node.mjs.
+// ramloader.pin, the release file and the files it is given. Writes: the backup folder of `backup`; steps.json of --record; the flash of the
+// scope with `install` and `restore`. `start` is in rl_start_node.mjs.
 // Exit codes: 0 done, 1 a failure or a stop (Ctrl-C, SIGTERM) told in one sentence on stderr, 2 a wrong command line.
+import {existsSync, mkdirSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {parseArgs} from "node:util";
 import RLWire from "./rl_wire.js";
 import RLSession from "./rl_session.js";
@@ -11,12 +13,13 @@ import RLRestore from "./rl_restore.js";
 import {DiskFolder, NodeSerialPort, fileBytes, readPin, readRelease, serialBinding, stopSignal} from "./rl_node.mjs";
 import {startCommand} from "./rl_start_node.mjs";
 
-const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
+const USAGE = `usage: reowon.mjs [--port PATH] [--record DIR] COMMAND
   start FILE [--console PATH] [--dry]
                take the RAM loader of the release file to one scope and start it; the starter is found by its USB id:
                the running app, the scope in rescue mode, or a scope with the original firmware V8.8.2
   status       what the loader says about itself and the scope
   backup DIR   every memory of the scope as files in DIR, manifest.json last
+  restart      end the loader and start the app of the scope again; not with an unfinished bootloader or app
   install FILE --backup DIR [--drive FILE] [--fpga-b FILE --unfreeze] [--untested-display] [--dry]
                the first install and every update: the bootloader, the app, the restore image for FPGA slot B and the image
                of FPGA slot A out of the release file; a bootloader that the scope has already is not written again; at
@@ -27,6 +30,7 @@ const USAGE = `usage: reowon.mjs [--port PATH] COMMAND
                taken before the first install of this scope; switch the scope off and on after it
 FILE           the release file REOWON.UPP; its loader must be the one that ramloader.pin beside this program names
 --port PATH    the loader's serial port (default: the one with the loader's USB id)
+--record DIR   write what the run did to steps.json in DIR (not of start)
 --backup DIR   a backup of this scope as it is now, taken with the backup command
 --drive FILE   an image for the drive
 --fpga-b FILE  an image for FPGA slot B in place of the restore image of the release file; --unfreeze is its switch
@@ -36,7 +40,8 @@ FILE           the release file REOWON.UPP; its loader must be the one that raml
 --help         this text`;
 
 const ENDED = {[RLSession.ENDS.RESTARTED]: "The scope was restarted.", [RLSession.ENDS.RESTARTED_NEW_IMAGE]: RLSession.NEW_IMAGE_TEXT,
-  [RLSession.ENDS.SWITCHED_OFF]: RLSession.SWITCHED_OFF_TEXT};
+  [RLSession.ENDS.SWITCHED_OFF]: RLSession.SWITCHED_OFF_TEXT, [RLSession.ENDS.NO_ANSWER]: RLSession.NO_ANSWER_TEXT};
+const EVERY_COMMAND = {port: {type: "string"}, record: {type: "string"}};
 const AREA_OPTIONS = {"fpga-b": "fpga_b", drive: "drive"};       // option of a file of its own -> area
 const TEXT = {type: "string"};
 const INSTALL_OPTIONS = {backup: TEXT, unfreeze: {type: "boolean"}, "untested-display": {type: "boolean"}, dry: {type: "boolean"}, ...Object.fromEntries(Object.keys(AREA_OPTIONS).map((name) => [name, TEXT]))};
@@ -151,6 +156,46 @@ async function restoreState(binding, path, again, deadlineS) {
   } finally { await port.close(); }
 }
 
+// The loader replies to RESET before the end; a lost link does not tell whether it had the request.
+async function restart(session) {
+  const missing = await session.missingToStart();
+  if (missing !== null) {
+    throw new RLWire.Failure(`The scope was not restarted, because ${RLSession.AREA_LABEL[missing]} in it is missing or not whole: ${RLSession.switchOffClause(missing)}.`);
+  }
+  try { await session.ask("RESET"); } catch (err) {
+    if (!(err instanceof RLWire.LinkLost)) throw err;
+    return ENDED[RLSession.ENDS.NO_ANSWER];
+  }
+  return ENDED[RLSession.ENDS.RESTARTED];
+}
+
+/* steps.json of --record: the command line, what HELLO said, every finished step with its time, the text of the end and the exit code.
+   A folder that holds one already is refused before the port is opened. */
+class Recorder {
+  constructor(dir, argv) {
+    this.path = join(dir, "steps.json");
+    if (existsSync(this.path)) throw new RLWire.Failure(`${this.path} is there already: choose another folder.`);
+    mkdirSync(dir, {recursive: true});
+    this.begin = performance.now();
+    this.facts = {command: argv, hello: null, steps: [], told: null, exit: null};
+  }
+
+  hear(step) {
+    if (step.total === undefined || step.done === step.total) this.facts.steps.push({at_ms: Math.round(performance.now() - this.begin), ...step});
+  }
+
+  hello(h) {
+    const areas = Object.fromEntries(Object.values(h.areas).map((r) => [RLWire.AREA_NAMES[r.code], {start: r.start, length: r.length}]));
+    this.facts.hello = {chip_id: RLWire.hex8(h.chipId), loader_version: h.version, unfinished: h.unfinishedNames(), areas};
+  }
+
+  end(told, exit) {
+    Object.assign(this.facts, {told, exit});
+    writeFileSync(this.path, JSON.stringify(this.facts, null, 1) + "\n");
+    return exit;
+  }
+}
+
 const NO_ANSWER_TWICE = "If 'status' gets no answer twice, with the USB cable plugged in again: INSTALL.md, \"When something is cut\".";
 const STOPPED = "Stopped: nothing was written to the scope.";
 const STOPPED_START = "Stopped: the loader may not run yet; run start again, and switch the scope off and on before it if the scope does not answer.";
@@ -166,6 +211,7 @@ const COMMANDS = {
     const record = await session.backup(new DiskFolder(dir));
     return `Backup of ${Object.keys(record.files).length} files with manifest.json written to ${dir}; the loader's CRC-32 of a second read equals the stored bytes.`;
   }},
+  restart: {operands: 0, options: {}, run: restart},
   install: {operands: 1, options: INSTALL_OPTIONS, input: installInput, log: Writes, run: install},
   restore: {operands: 1, options: {backup: TEXT}, complete: (options) => options.backup !== undefined, input: restoreInput, run: restoreRun,
     again: (dir) => RLRestore.toolAgain(`reowon.mjs restore ${dir} --backup NEW_DIR`)},
@@ -174,10 +220,10 @@ const COMMANDS = {
 // {command, operands, options}, or null for a command line that is not in USAGE.
 function commandLine(argv) {
   let parsed;
-  try { parsed = parseArgs({args: argv, options: {port: TEXT, ...INSTALL_OPTIONS}, allowPositionals: true}); } catch (err) { return null; }
+  try { parsed = parseArgs({args: argv, options: {...EVERY_COMMAND, ...INSTALL_OPTIONS}, allowPositionals: true}); } catch (err) { return null; }
   const [name, ...operands] = parsed.positionals, options = parsed.values;
   if (!Object.hasOwn(COMMANDS, name ?? "")) return null;
-  const command = COMMANDS[name], allowed = Object.keys(options).every((option) => option === "port" || Object.hasOwn(command.options, option));
+  const command = COMMANDS[name], allowed = Object.keys(options).every((option) => Object.hasOwn(EVERY_COMMAND, option) || Object.hasOwn(command.options, option));
   const known = allowed && command.operands === operands.length && !Object.values(options).includes("") && (!command.complete || command.complete(options));
   return known ? {command, operands, options} : null;
 }
@@ -205,18 +251,26 @@ async function main(argv) {
   if (line === null) { console.error(USAGE); return 2; }
   const {command, operands, options} = line;
   const writes = command.log ? new command.log() : null;
-  let binding = null, port = null, session = null;
+  let binding = null, port = null, session = null, recorder = null;
+  const end = (told, exit) => recorder ? recorder.end(told, exit) : exit;
   try {
+    if (options.record) recorder = new Recorder(options.record, argv);
     const input = command.input ? await command.input(options, ...operands) : null;
-    if (options.dry) { console.log("The files and the backup are good; nothing was sent to the scope."); return 0; }
+    if (options.dry) {
+      const told = "The files and the backup are good; nothing was sent to the scope.";
+      console.log(told);
+      return end(told, 0);
+    }
     if (writes) writes.files = input.files.length;
     binding = await serialBinding();
     port = new NodeSerialPort(binding, options.port, input && input.pin, signal);
     await port.reopen();
-    session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); });
+    session = new RLSession.Session(port, port, (step) => { tellProgress(step); if (writes) writes.hear(step); if (recorder) recorder.hear(step); });
     await session.connect();
-    console.log(await command.run(session, options, input, ...operands));
-    return 0;
+    if (recorder) recorder.hello(session.hello);
+    const told = await command.run(session, options, input, ...operands);
+    console.log(told);
+    return end(told, 0);
   } catch (err) {
     const stopped = err === signal.reason;
     let told = err instanceof RLWire.Failure || err.code ? err.message : err.stack;       // a stack is a fault of this tool
@@ -231,7 +285,7 @@ async function main(argv) {
     console.error(told);
     // a refusal is an answer: the loader did not take the confirmation and writes no bootloader
     if (!stopped && writes && writes.unfinished === "boot" && !(err instanceof RLWire.Refused)) console.error(NO_ANSWER_TWICE);
-    return 1;
+    return end(told, 1);
   } finally { if (port) await port.close(); }
 }
 

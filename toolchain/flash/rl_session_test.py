@@ -307,6 +307,22 @@ def test_damaged_pieces_and_low_battery():
         assert not core.unit.unfinished and core.unit.bytes_of("fpga_a", 0, 150000) == content(files["fpga_a"])
 
 
+def test_a_lost_reply_of_the_commit_does_not_run_it_twice():
+    """The fault: the bootloader is written, and the tool says that this is not known or writes it again."""
+    with tempfile.TemporaryDirectory() as tmp, Core("original") as core:
+        lost = []
+
+        def lose_first(name, frame, *_count):
+            if name != "COMMIT" or lost:
+                return frame
+            lost.append(name)
+            return None
+        core.proven()
+        core.port.on_reply = lose_first
+        core.update(small_install(tmp, 82), False)
+        assert lost and core.ran("COMMIT") == [1] and core.unit.layout() == "ours", core.port.executed
+
+
 def test_lost_and_damaged_frames_run_each_command_once():
     runs = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -495,6 +511,21 @@ def test_an_update_of_ours_that_wrote_slot_a_restarts_and_says_that_the_image_is
 def test_an_update_without_slot_a_ends_with_a_restart():
     got = ended("drive", made_up(5000, 42))
     assert got == ([0, 1], "restarted", None), got
+
+
+def test_a_link_lost_before_the_last_request_is_not_told_as_a_restart_or_a_switch_off():
+    """Every file is written, then the cable goes before RESET or OFF reaches the loader: the scope still runs the loader."""
+    for layout, kind in (("ours", "RESET"), ("original", "OFF")):
+        with tempfile.TemporaryDirectory() as tmp, Core(layout) as core:
+            core.proven()
+
+            def cut(name, frame, core=core, kind=kind):
+                core.port.down = core.port.down or name == kind
+                return None if core.port.down else frame
+            core.port.on_request = cut
+            done = core.update(small_install(tmp, 56) | save(tmp, fpga_a=made_up_fpga(70000, 58)), False)
+            assert core.ran("RESET", "OFF") == [0, 0] and core.unit.end is None and not core.unit.unfinished, core.port.executed
+            assert (done["end"], done["missing"]) == ("no answer", None), (kind, done)
 
 
 def test_a_slow_proof_and_a_slow_erase_are_waited_for():
