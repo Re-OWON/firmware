@@ -35,16 +35,24 @@ impl Autoset {
                 self.resume_tb = (own < tb && !cm.periodic()).then(|| search_after(tb));
                 (own, true)
             }
-            None if (self.pass == 1 || self.pass == 2 && !cm.level.flat())
+            // Before a slower record: a low one can hide a fast signal, and an earlier one can have
+            // shown a false period.
+            None if !self.fast_look
                 && i32::from(cm.level.p2p) < COUNTED_CODES
-                && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
+                && (TB_UNDERSAMPLED..TB_NO_EDGE_MAX).contains(&tb) =>
             {
-                self.resume_tb = Some(tb.slower(3).min(TB_DEFAULT.slower(1)));
+                self.fast_look = true;
+                let slower = search_after(tb);
+                self.resume_tb = Some(match tb {
+                    _ if tb <= TB_DEFAULT => slower.min(TB_DEFAULT.slower(1)),
+                    _ => slower,
+                });
                 (TB_FAST, true)
             }
             // A flat record is no evidence of DC below the search end (a 200 Hz square at 10 us/div
             // shows one level), so flat and edge-less records both search slower.
             None => {
+                self.fast_look |= tb <= TB_FAST;
                 let resume = self.resume_tb.take().filter(|resume| *resume > tb);
                 match resume.unwrap_or(search_after(tb)) {
                     next if next <= TB_NO_EDGE_MAX => (next, true),

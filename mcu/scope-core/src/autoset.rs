@@ -125,6 +125,9 @@ pub struct Autoset {
     /// Where the search for a period goes on after passes at a faster timebase (the look at
     /// `TB_FAST`, the period of the noise or of a low record); None = from that of the pass.
     resume_tb: Option<Tb>,
+    /// The look at `TB_FAST` is taken. It comes once: after the first slower record without a
+    /// period, whatever pass that is.
+    fast_look: bool,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
     /// Per channel: up to `SMALL_LOOK_RANGE` the counter counts the noise, as a record that would

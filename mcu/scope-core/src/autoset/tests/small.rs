@@ -303,3 +303,22 @@ fn a_ripple_on_a_rail_ends_at_the_timebase_of_its_period() {
         }
     }
 }
+
+/// The first record without a period can be a later one: the first pass clips at the user's range,
+/// or its low record shows a false period. Without a look at a fast timebase from there, the search
+/// only goes slower and AUTO ends at 1 ms/div, where the ripple is a flat band.
+#[test]
+fn a_fast_ripple_is_found_after_a_first_pass_that_clips() {
+    for step in 0..20 {
+        let part = f64::from(step) / 20.0;
+        let ripple = Input {
+            dc_uv: 2.4e6,
+            noise_codes: 2,
+            offset_codes: part - 0.5,
+            phase: part,
+            ..Input::sine(100e3, 80e3)
+        };
+        let (n, ..) = auto_with(&user_at(200_000, Tb::Ms1, [true; 2]), [ripple; 2]);
+        assert_eq!(n.tb, Tb::Us2, "offset and phase {part}");
+    }
+}
