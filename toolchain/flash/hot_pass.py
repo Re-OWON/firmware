@@ -5,7 +5,7 @@ function that neither PASS_EVENT nor PASS_SLOW names. pass_selftest: hot_calls.p
 """
 import re
 
-from hot_calls import CALL_LEAF, SLOW, Elf, craft, find_roots, pointer_edges, reach
+from hot_calls import SLOW, Elf, find_roots, pointer_edges, reach
 
 # The main loop. main_pass is inlined into main, whose direct callees are then the roots: every pass
 # function, and the start-up code before the loop.
@@ -166,6 +166,7 @@ def pass_selftest():
     """pass_check on a crafted main: the compare that a pass function calls lies in slow flash,
     under the name it had in an image that carried this fault (a closure of core, the generator type
     as its argument: the ALLOW pattern of the GEN screen matches it)."""
+    from hot_calls_selftest import CALL_LEAF, craft   # it imports this module
     compare = ('<core::option::Option<&scope_core::gen_mod::GenMod>>::is_some_and::'
                '<<fpgamap::gen::ModRun>::sync_due::{closure#0}>')
     known = {r'^known$': 'k'}
