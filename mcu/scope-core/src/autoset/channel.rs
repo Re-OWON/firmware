@@ -41,7 +41,7 @@ impl Autoset {
     /// `s` the last of them; to be measured again only when that one clips.
     pub(super) fn fit_slow(&self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
         let mut n = s.ch[ch.index()];
-        let Some(l) = self.levels[ch.index()] else { return (n, Refit::Settled) };
+        let Some(l) = self.one_slow_levels().or(self.levels[ch.index()]) else { return (n, Refit::Settled) };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
         n.range = fit_range(l.ends_uv().1.abs_diff(l.ends_uv().0), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;

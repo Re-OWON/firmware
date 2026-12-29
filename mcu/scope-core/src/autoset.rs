@@ -137,6 +137,8 @@ pub struct Autoset {
     look: [Look; 2],
     /// Per channel: those of its records without a period, or of its signal (`Levels::signal`).
     levels: [Option<Levels>; 2],
+    /// A pass showed CH1 and CH2 at two levels: not one signal on both.
+    differ: bool,
     /// Set while the hidden channel is fitted; everything else is final then.
     hidden_fit: Option<HiddenFit>,
     /// The number of passes judged before the one that waits `UNEVEN_MS` longer.
@@ -215,6 +217,7 @@ impl Autoset {
         if let Some(h) = self.hidden_fit {
             return self.step_hidden(s, m[h.ch.index()], h);
         }
+        let m = self.one_period(m);
         let mut n = *s;
         let mut refit = [Refit::Settled; 2];
         // V/div of channel `c`'s range when `m` was taken
@@ -223,9 +226,15 @@ impl Autoset {
         let seen = ChannelId::each(|ch| self.look[ch.index()].seen(s, ch, m[ch.index()]));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
         let mut slow = [false; 2];
+        let one_slow = self.one_slow(s, &m);
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
+            if one_slow {
+                self.look[c].from = None;
+                (n.ch[c], refit[c]) = self.fit_slow(s, ch, &cm);
+                continue;
+            }
             if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             } else {

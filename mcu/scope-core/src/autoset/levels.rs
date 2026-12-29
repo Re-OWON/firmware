@@ -138,6 +138,22 @@ impl Levels {
         self.lo_centi_code <= -centi_code || self.hi_centi_code >= centi_code
     }
 
+    /// All levels are on one side of GND, one of them `FLAT_CODES` or more: no noise around it.
+    pub(super) fn on_one_side(&self) -> bool {
+        let codes = [self.lo_centi_code, self.hi_centi_code].map(|c| i32::from(c) / 100);
+        let (lo_uv, hi_uv) = self.ends_uv();
+        (lo_uv > 0 || hi_uv < 0) && codes.iter().any(|c| c.abs() >= i32::from(FLAT_CODES))
+    }
+
+    /// The two can be parts of one signal: neither is all above the other by more than the offsets.
+    pub(super) fn meet(&self, other: &Levels) -> bool {
+        let above = |a: &Levels, b: &Levels| {
+            let off_uv = offset_uv(a.lo_range) + offset_uv(b.hi_range);
+            a.ends_uv().0 - b.ends_uv().1 > off_uv
+        };
+        !(above(self, other) || above(other, self))
+    }
+
     /// The levels are further apart than the offsets of their ranges explain.
     pub(super) fn move_apart(&self) -> bool {
         let off_uv = offset_uv(self.lo_range) + offset_uv(self.hi_range);

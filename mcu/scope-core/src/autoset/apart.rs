@@ -1,7 +1,7 @@
 //! The end of AUTO with a signal on both channels: CH1 above CH2, both complete on the screen and
 //! at least 1 division between them.
 
-use super::{Autoset, Levels, MEAN_CODES, Step, code_uv};
+use super::{Autoset, ChMeas, Levels, MEAN_CODES, Step, code_uv};
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX};
 use crate::setup::Setup;
@@ -138,11 +138,50 @@ fn one_range(levels: [Option<Levels>; 2], ranges: [u8; 2]) -> Option<u8> {
 }
 
 impl Autoset {
+    /// The levels of one slow signal on both channels: those of all its records on either one. None:
+    /// a channel has a period or shows no more than an open input does, or the two differ.
+    pub(super) fn one_slow_levels(&self) -> Option<Levels> {
+        let [a, b] = ChannelId::each(|ch| self.still(ch).filter(|l| l.move_apart() || l.on_one_side()));
+        a.zip(b).filter(|(a, b)| !self.differ && a.meet(b)).map(|(a, b)| a.with(b))
+    }
+
+    /// Adds the levels of the records `m` at Setup `s`; true = they are those of one slow signal on
+    /// both channels, which are then fitted alike.
+    pub(super) fn one_slow(&mut self, s: &Setup, m: &[Option<ChMeas>; 2]) -> bool {
+        let ([Some(a), Some(b)], [true, true]) = (*m, s.ch.map(|c| c.on)) else { return false };
+        let limit = self.clip_limit();
+        let [uv1, uv2] = s.ch.map(|c| code_uv(c.range));
+        let mean = |cm: &ChMeas, uv: i64| i64::from(cm.level.mean_milli_code) * uv / 1000;
+        let above_uv = mean(&a, uv1) - mean(&b, uv2);
+        // a level that clips is only a bound: the signal is further out
+        let (high, low) = if above_uv > 0 { (a, b) } else { (b, a) };
+        let bound = high.level.base <= -limit || low.level.top >= limit;
+        self.differ |= !bound && above_uv.abs() > SAME_PX * (uv1 + uv2) / 2;
+        if a.periodic() || b.periodic() || self.levels.iter().flatten().any(|l| l.signal) {
+            return false;
+        }
+        self.levels_move(s, ChannelId::Ch1, &a);
+        self.levels_move(s, ChannelId::Ch2, &b);
+        self.one_slow_levels().is_some()
+    }
+
+    /// The records `m`, on one slow signal without a period that only one channel shows: that is
+    /// one of its noise.
+    pub(super) fn one_period(&self, m: [Option<ChMeas>; 2]) -> [Option<ChMeas>; 2] {
+        let noise = self.one_slow_levels().is_some()
+            && m.iter().flatten().any(|cm| cm.period_ps.is_none());
+        m.map(|cm| cm.map(|cm| match noise && !cm.hidden {
+            true => ChMeas { period_ps: None, ..cm },
+            false => cm,
+        }))
+    }
+
     /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. One signal on
     /// both channels has one range, also where they are not put apart. Where that takes a larger
     /// range, the trigger level stays at the same voltage.
     pub(super) fn done(&self, mut n: Setup) -> Step {
-        let signals = self.levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
+        let levels = self.one_slow_levels().map_or(self.levels, |l| [Some(l); 2]);
+        let signals = levels.map(|l| l.filter(|l| l.signal || l.move_apart()));
         let (ranges, pos) = (n.ch.map(|c| c.range), n.ch.map(|c| c.pos));
         let end = apart(signals, ranges)
             .or_else(|| one_range(self.levels, ranges).map(|range| ([range; 2], pos)));
