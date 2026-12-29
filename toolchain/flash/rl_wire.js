@@ -116,8 +116,6 @@ class SessionLost extends Refused {}
 class Interrupted extends Failure {
   constructor(message, {noAnswer = false, fact, ...options} = {}) { super(message, options); this.noAnswer = noAnswer; this.fact = fact; }
 }
-// Every file is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
-class BootWritten extends Failure {}
 
 // ---------------------------------------------------------------- frames
 function encode(kind, seq, payload = EMPTY) {
@@ -380,7 +378,7 @@ class Link {
 return {
   SYNC, WIRE, KINDS, WRITE_KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, RECEIVE_SLICE_S, LOADER_LIMITS,
   KIND_NAMES, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view, reasonOf, Failure, NotPinned, LinkLost,
-  Refused, SessionLost, Interrupted, BootWritten, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
+  Refused, SessionLost, Interrupted, encode, FrameReader, replyDeadlineS, commitDeadlineS, resendTimes, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
   DOING, UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, NOT_RUNNING, START_CODE_PAGE, SENTENCES, batteryFault, refusalSentence, IMAGE_FIELDS, imageText, parsePin, Link,
 };
 })();

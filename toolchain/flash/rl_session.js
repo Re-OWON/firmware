@@ -4,7 +4,7 @@
 const RLSession = ((wire) => {
 const {
   WIRE, AREAS, ACCESS, REASONS, DEADLINE, TOOL, AREA_NAMES, EMPTY, crc32, hex8, toHex, sha256Hex, concat, pack, view,
-  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
+  reasonOf, Failure, LinkLost, Refused, SessionLost, Interrupted, replyDeadlineS, commitDeadlineS, ORIGINAL_FLAG, ORIGINAL_BOOT_UNITS,
   UNKNOWN_AFTER_COMMIT, noAnswerAfterCommit, RUN_AGAIN, Link,
 } = wire;
 
@@ -416,15 +416,8 @@ class Session {
     }
     if (missing !== null) return {end: null, missing};
     const behindSlotA = this.beganOnOriginal ? ENDS.SWITCHED_OFF : ENDS.RESTARTED_NEW_IMAGE, end = this.slotAWritten ? behindSlotA : ENDS.RESTARTED;
-    const [kind, failed] = end === ENDS.SWITCHED_OFF ? ["OFF", "switch the scope off"] : ["RESET", "restart the scope"];
-    try { await this.ask(kind); } catch (err) {
-      if (err instanceof LinkLost) return {end, missing: null};    // the reply is sent before the end, but a cut link is what the end looks like
-      if (err instanceof SessionLost) {
-        throw new BootWritten("Every file is written and its CRC-32 is confirmed, but the loader lost the session at the end: switch the scope off and on.");
-      }
-      if (!(err instanceof Refused)) throw err;
-      throw new BootWritten(`Every file is written and its CRC-32 is confirmed, but the loader did not ${failed} (${reasonOf(err)}): switch it off and on.`);
-    }
+    // The loader refuses neither request (ramloader/src/engine/mod.rs dispatch). It replies before the end, but a cut link is what the end looks like.
+    try { await this.ask(end === ENDS.SWITCHED_OFF ? "OFF" : "RESET"); } catch (err) { if (!(err instanceof LinkLost)) throw err; }
     return {end, missing: null};
   }
 
