@@ -4,9 +4,8 @@ equals the value flashmap.py derives from memory.x; a layout.rs with another val
 without exactly one FLASH line or exactly one _fast_flash_end line are refused (scratch copies).
 The app base is set only by the FLASH line of memory.x: any other
 spelling of it (0x0800C800, 0x0800_C800, 0xC800, the region length 0x70800) in a file under mcu/ or toolchain/ fails, comments
-included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (facts of the original
-bootloader), build output (target, vendor), and the lines of flashmap.py, the boot crate and rl_restore.js that define
-ORIGINAL_APP_BASE (the app base of the original firmware, where the installer runs)."""
+included. Excluded: history and docs (*.md, logs, toolchain/ext), build output (target, vendor), and
+the lines of flashmap.py, the boot crate and rl_restore.js that define ORIGINAL_APP_BASE (the app base of the original firmware, where the installer runs)."""
 import os
 import re
 import sys
@@ -76,7 +75,7 @@ assert m and int(m.group(1), 16) == flashmap.ORIGINAL_APP_BASE - flashmap.FLASH_
 # The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the
 # original layout (any case, any `_`).
 SPELLING = re.compile(r'(?i)\b0x0?800_?c800\b|\b0x_?c800\b|\b0x0?70_?800\b')
-SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'blpatch', 'logs', 'ext'}
+SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'logs', 'ext'}
 SKIP_SUFFIX = {'.md', '.bin', '.elf', '.png', '.upp', '.gz', '.pyc', '.o', '.a', '.rlib', '.rmeta', '.d', '.lock'}
 STOCK_BASE_LINES = {'toolchain/flash/flashmap.py': re.compile('^ORIGINAL_APP_BASE = '), 'mcu/boot/src/layout.rs': re.compile('^pub const ORIGINAL_APP_BASE: u32 = '),
                     'mcu/boot/build.rs': re.compile('// ORIGINAL_APP_BASE$'),
@@ -120,7 +119,7 @@ with tempfile.TemporaryDirectory() as d:
                                      ('toolchain/z.sh', '# 0xC800 + 4'), ('mcu/w.toml', 'len = 0x70800'), ('mcu/boot/src/layout.rs', 'pub const APP_BASE: u32 = 0x0800_C800;'))):
         p = os.path.join(d, f'bad{k}', rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(line + '\n')
         assert spelling_hits(os.path.join(d, f'bad{k}')), f'negative case accepted: {rel}: {line}'
-    for rel, line in (('mcu/boot/build.rs', 'let a = "0x0800C800"; // ORIGINAL_APP_BASE'), ('toolchain/flash/blpatch/b.py', 'L = 0xC800'), ('mcu/README.md', '0x0800C800'),
+    for rel, line in (('mcu/boot/build.rs', 'let a = "0x0800C800"; // ORIGINAL_APP_BASE'), ('mcu/README.md', '0x0800C800'),
                       ('mcu/fw/memory.x', '  FLASH : ORIGIN = 0x0800C800, LENGTH = 0x70800')):
         p = os.path.join(d, 'ok', rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(line + '\n')
     assert not spelling_hits(os.path.join(d, 'ok')), 'an excluded place was reported'
