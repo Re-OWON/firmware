@@ -3,16 +3,18 @@
 //! app applies a Setup, waits for the counter and calls `Autoset::step` with what each channel that
 //! is on shows, until `Step::Done`. A look changes the channels only: range and position, and the
 //! coupling of an AC channel that shows nothing (one look with DC; it stays DC with a find).
-//! The second press (`long`) is the same with looks over `ENVELOPE_MS`, for signals too slow
-//! for one level block; it has the time of two looks, so a look that shows nothing goes to the
-//! smallest range at once and a clipped one to the largest.
+//! The second press is the same with looks over `ENVELOPE_MS` until one shows a frequency,
+//! for signals too slow for one level block; two such looks fit into its time, so one that shows
+//! nothing goes to the smallest range at once and a clipped one to the largest.
+//! A signal ends 2 to 6.5 divisions tall alone, 1 to 3.9 per channel with both on; which height
+//! depends on the range AUTO started from.
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
 use crate::fe::{
     Channel, Coupling, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, RANGES, range_slot, vdiv_uv,
 };
-use crate::measure::counter_wait_ms;
+use crate::measure::{COUNTED_CODES, COUNTER_EMPTY_MS, LEVEL_BLOCK_MS, counter_wait_ms};
 use crate::setup::Setup;
 use crate::timebase::Tb;
 
@@ -57,6 +59,42 @@ pub struct Seen {
     pub milli_hz: Option<u64>,
 }
 
+impl Seen {
+    fn height(&self) -> i32 {
+        i32::from(self.max) - i32::from(self.min)
+    }
+
+    /// The counter reading, of a height above the noise floor of `range`: the counter also reads
+    /// the noise of an open input.
+    fn counted(&self, range: u8) -> Option<u64> {
+        self.milli_hz.filter(|f| *f != 0 && self.height() >= floor_codes(range))
+    }
+
+    /// Tall enough for the counter at `range`, but without a reading: it can still come.
+    pub fn uncounted(&self, range: u8) -> bool {
+        self.milli_hz.is_none() && self.height() >= floor_codes(range).max(COUNTED_CODES)
+    }
+
+    /// One level block can show a part of the height only: its period is longer or not known. Two
+    /// blocks show all of a signal the counter reads.
+    fn partial(&self, range: u8) -> bool {
+        let slow = |f| 1_000_000_u64.checked_div(f).is_some_and(|p| p > u64::from(LEVEL_BLOCK_MS));
+        self.uncounted(range) || self.counted(range).is_some_and(slow)
+    }
+}
+
+/// `next` has a smaller range for a channel of `s` of which one level block (`LEVEL_BLOCK_MS`) can
+/// show a part of the height only: it needs the envelope of two.
+pub fn shrinks_partial(next: &Setup, s: &Setup, seen: &[Option<Seen>; 2]) -> bool {
+    let shrinks = |c: &usize| next.ch[*c].range < s.ch[*c].range;
+    [0, 1].into_iter().filter(shrinks).any(|c| seen[c].is_some_and(|n| n.partial(s.ch[c].range)))
+}
+
+/// `FLOOR_CODES` of `range`.
+fn floor_codes(range: u8) -> i32 {
+    FLOOR_CODES.get(range_slot(usize::from(range))).map_or(0, |f| i32::from(*f))
+}
+
 /// What AUTO ends with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -70,9 +108,9 @@ pub enum Found {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Apply this Setup, wait for the counter, call `step` again.
+    /// Apply this Setup and call `step` again. It comes from the extremes, not from the counter.
     Again(Setup),
-    /// Final Setup (apply it; AUTO ends).
+    /// Final Setup (apply it; AUTO ends), once the counter reading of every channel counts.
     Done(Setup, Found),
 }
 
@@ -115,8 +153,17 @@ pub struct Autoset {
     user_ch: [Channel; 2],
     /// Per channel: the smallest range left, one above each range a look showed too small.
     least_range: [u8; 2],
-    /// The second press.
-    long: bool,
+    looks: Looks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looks {
+    /// Of the first press, and of the second one after a look with a frequency.
+    Short,
+    /// Of the second press: over `ENVELOPE_MS`.
+    Long,
+    /// This look began as a long one and showed a frequency.
+    LongEnded,
 }
 
 impl Autoset {
@@ -124,40 +171,58 @@ impl Autoset {
     /// AUTO again after `Found::NoFrequency` or `Found::Nothing`. The looks change the channels
     /// only, so the trigger and the timebase stay the user's until the end.
     pub fn begin(user: &Setup, long: bool) -> (Autoset, Setup) {
-        (Autoset { user_ch: user.ch, least_range: [RANGE_MIN; 2], long }, *user)
+        let looks = if long { Looks::Long } else { Looks::Short };
+        (Autoset { user_ch: user.ch, least_range: [RANGE_MIN; 2], looks }, *user)
+    }
+
+    /// Each reading of the stats block in the look with Setup `s`: `seen` = its newest level block,
+    /// not the envelope, which can make a slow signal tall enough for a counter reading of noise.
+    /// A channel with a frequency needs no envelope: from here on the second press is as the first.
+    pub fn watch(&mut self, s: &Setup, seen: [Option<Seen>; 2]) {
+        let counted = |ch: &ChannelId| {
+            let ch = ch.index();
+            seen[ch].filter(|_| s.ch[ch].on).is_some_and(|n| n.counted(s.ch[ch].range).is_some())
+        };
+        if self.looks == Looks::Long && ChannelId::BOTH.iter().any(counted) {
+            self.looks = Looks::LongEnded;
+        }
     }
 
     /// The time after a Setup is applied whose level blocks make one look, as their envelope
-    /// (ms); None = the newest block, once the counter reading counts (`counter_wait_ms`).
+    /// (ms); None = the blocks until the look can be judged.
     pub fn envelope_ms(&self) -> Option<u32> {
-        self.long.then_some(ENVELOPE_MS)
+        (self.looks == Looks::Long).then_some(ENVELOPE_MS)
     }
 
     /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0. Below the noise
     /// floor at GND: a decade down; at the smallest range left an AC channel gets its looks with
-    /// DC, from `BEHIND_AC_RANGE` on, and else there is nothing. The second press goes all the way
-    /// in one step. Below the floor off GND, a DC voltage: the smallest range that has its line on
-    /// screen. Else `fit_range` of the height; up to `STAY_CODES` a larger range is not taken. So a
-    /// look keeps its range only when no smaller one left fits, and a range left as too small is
-    /// not tried again. The position puts the middle at `place`; a new range or coupling needs a
-    /// look, a new position none.
+    /// DC, from `BEHIND_AC_RANGE` on, and else there is nothing. A look over `ENVELOPE_MS` goes all
+    /// the way in one step. Below the floor off GND, a DC voltage: the smallest range that has its
+    /// line on screen. Else `fit_range` of the height; up to `STAY_CODES` a larger range is not
+    /// taken. So a look keeps its range only when no smaller one left fits, and a range left as too
+    /// small is not tried again. A long look that showed nothing at the user's range sent the
+    /// channel far down: with a frequency there, a clipped look goes to a decade below the user's
+    /// range, as the first press does, and any other takes the range that fits. The position puts
+    /// the middle at `place`; a new range or coupling needs a look, a new position none.
     fn look(&mut self, s: &Setup, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
         let vdiv = i64::from(vdiv_uv(now.range));
         let uv = |codes: i32| i64::from(codes) * vdiv / i64::from(PX_PER_DIV);
-        let height = i32::from(seen.max) - i32::from(seen.min);
+        let height = seen.height();
         // codes above GND; rounded the same way at every position
         let mid = (i32::from(seen.max) + i32::from(seen.min) - 2 * now.pos).div_euclid(2);
-        let floor =
-            FLOOR_CODES.get(range_slot(usize::from(now.range))).map_or(0, |f| i32::from(*f));
+        let floor = floor_codes(now.range);
         let clipped = seen.max >= CLIP_CODE || seen.min <= -CLIP_CODE;
-        let milli_hz = seen.milli_hz.filter(|f| *f != 0 && height >= floor);
-        let jump = if self.long { RANGE_MAX } else { DECADE };
+        let milli_hz = seen.counted(now.range);
+        let jump = if self.looks == Looks::Long { RANGE_MAX } else { DECADE };
+        let user_range = self.user_ch[ch.index()].range;
+        let far_down = self.looks == Looks::LongEnded && user_range > now.range + DECADE;
         let least = &mut self.least_range[ch.index()];
         let mut fit = Fit { ch: now, found: true, again: false, milli_hz, mid_px: 0 };
         if clipped {
             *least = (now.range + 1).min(RANGE_MAX);
-            fit.ch.range = (now.range + jump).min(RANGE_MAX);
+            fit.ch.range =
+                if far_down { user_range - DECADE } else { (now.range + jump).min(RANGE_MAX) };
             fit.ch.pos = 0;
         } else if height < floor && mid.abs() <= floor {
             fit.found = false;
@@ -171,8 +236,9 @@ impl Autoset {
         } else {
             // a line has no height to hold
             let height = if height < floor { 0 } else { height };
-            let shown =
-                height * ALONE_DIV / place.div <= STAY_CODES && (place.px - mid).abs() <= POS_SPAN;
+            let shown = !far_down
+                && height * ALONE_DIV / place.div <= STAY_CODES
+                && (place.px - mid).abs() <= POS_SPAN;
             let fitted = fit_range(*least, uv(height), uv(mid), place);
             fit.ch.range = if shown { fitted.min(now.range) } else { fitted };
             if fit.ch.range > now.range {
@@ -191,6 +257,7 @@ impl Autoset {
     /// One pass: `s` = the Setup that `seen` was taken with (None = channel off or no reading),
     /// `elapsed_ms` = the time since the key. A look that could not end by `DEADLINE_MS` is not
     /// started: AUTO ends with what the last one chose.
+    #[cfg_attr(target_os = "none", optimize(size))] // per look of AUTO
     pub fn step(&mut self, s: &Setup, seen: [Option<Seen>; 2], elapsed_ms: u32) -> Step {
         let both = s.ch[0].on && s.ch[1].on;
         let mut n = *s;
@@ -200,11 +267,20 @@ impl Autoset {
             n.ch[ch.index()] = fit.ch;
             Some(fit)
         });
+        if self.looks == Looks::LongEnded {
+            self.looks = Looks::Short;
+        }
         // the next look waits for the counter as a signal of the period of this one needs it
         let period_ms = |s: &Seen| 1_000_000_u64.checked_div(s.milli_hz?);
         let period_ms = seen.iter().flatten().filter_map(period_ms).max();
         let period_ms = period_ms.map_or(0, |p| p.min(u64::from(DEADLINE_MS)) as u32);
-        let look_ms = self.envelope_ms().unwrap_or_else(|| counter_wait_ms(period_ms, period_ms));
+        let mut look_ms =
+            self.envelope_ms().unwrap_or_else(|| counter_wait_ms(period_ms, period_ms));
+        // a slow signal has its reading here before the next look has it; the range that fits it
+        // needs no look then
+        if shrinks_partial(&n, s, &seen) {
+            look_ms = look_ms.max(COUNTER_EMPTY_MS);
+        }
         if fits.iter().flatten().any(|f| f.again) && elapsed_ms + look_ms <= DEADLINE_MS {
             return Step::Again(n);
         }

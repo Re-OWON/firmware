@@ -14,6 +14,9 @@ from .iface import *
 TICK_BITS = 22                                # read-back tick every 2^22 clocks (33.6 ms, chosen)
 # counter widths (FW reads the `events_*` / `ticks_*` rows as these widths)
 EVENT_BITS, TICKS_BITS = 26, 27
+# a count of the latched pairs, modulo 16: a window latches at most one pair, so a reader that looks
+# again within 16 windows (1.07 s) sees every new pair, also one of the same value
+LATCH_BITS = 4
 # ticks per level block, a power of two (268 ms): a square wave flat for a whole block gives no edge
 # level, so at 50 % duty the levels hold down to a period of 16 ticks (1.86 Hz), where the `ticks`
 # counter stops as well (2^26 clocks)
@@ -38,8 +41,10 @@ MIN_P2P = 16                                  # smaller swings give no events
 class StatsStatus(data.Struct):
     events_ch1: EVENT_BITS
     ticks_ch1: TICKS_BITS
+    latches_ch1: LATCH_BITS
     events_ch2: EVENT_BITS
     ticks_ch2: TICKS_BITS
+    latches_ch2: LATCH_BITS
     # {maximum [15:8], minimum [7:0]} of the last finished level block, signed codes
     extremes_ch1: 16
     extremes_ch2: 16
@@ -64,6 +69,7 @@ class ChannelStats(wiring.Component):
             "span_wrapped": In(1),                 # the window end is also the end of a hold span
             "events_rb": Out(EVENT_BITS),          # read-back pair of the last finished window
             "ticks_rb": Out(TICKS_BITS),
+            "latches_rb": Out(LATCH_BITS),         # pairs latched so far, changes with the pair
             "extremes": Out(16),                   # {max, min} of the last finished level block
         })
 
@@ -187,6 +193,7 @@ class ChannelStats(wiring.Component):
         silent_span = span_end_q & ~event_in_span
         with m.If((window_end_q & (counted | ticks_full)) | silent_span):
             m.d.sync += [self.events_rb.eq(events), self.ticks_rb.eq(last_ticks),
+                         self.latches_rb.eq(self.latches_rb + 1),
                          started.eq(0), events.eq(0), counted.eq(0), ticks.eq(0), last_ticks.eq(0)]
         with m.Elif(started):
             with m.If(~ticks_full):
@@ -239,7 +246,7 @@ class Stats(wiring.Component):
         # ---- snapshot (register 0xF0 cmd_stats_snap) ---------------------------------------------
         # The strobe is registered once (snap_q: no bus decode in front of the row enables), then
         # every row of both channels is copied in that one clock. The sources are registers that
-        # load in one clock each (events_rb / ticks_rb of both channels at the same window end, the
+        # load in one clock each (events_rb / ticks_rb / latches_rb of both channels at the same window end, the
         # extremes of both at the same block end), so one snapshot = one window and one block for
         # both channels and both words of a pair (no facade pair snapshot). Power-up 0 = what the rows read before the first strobe.
         snap_q = Signal(name="snap_q")
@@ -248,7 +255,7 @@ class Stats(wiring.Component):
         st = self.status
         for c, ch in enumerate((ch1, ch2)):
             n = f"_ch{c + 1}"
-            rows = {"events": ch.events_rb, "ticks": ch.ticks_rb, "extremes": ch.extremes}
+            rows = {"events": ch.events_rb, "ticks": ch.ticks_rb, "latches": ch.latches_rb, "extremes": ch.extremes}
             for f, live in rows.items():
                 snap = Signal.like(live, name="snap_" + f + n, init=0)
                 with m.If(snap_q):

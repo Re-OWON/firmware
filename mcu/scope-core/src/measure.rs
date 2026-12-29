@@ -13,8 +13,11 @@ use crate::user::Probe;
 
 mod cold;
 mod counter;
-pub use cold::{Power, pair_value};
-pub use counter::{COUNTER_CLEAR_MS, COUNTER_HOLD_MS, counter_hold_ms, counter_wait_ms};
+pub use cold::{Power, pair_gain, pair_value};
+pub use counter::{
+    COUNTED_CODES, COUNTER_CLEAR_MS, COUNTER_EMPTY_MS, COUNTER_HOLD_MS, LEVEL_BLOCK_MS,
+    counter_passed_ms, counter_settled_ms, counter_wait_ms,
+};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa (period_ps = PS_MILLI_SPS /
 /// rate_milli_sps).
@@ -88,7 +91,9 @@ pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
     milli_code * vdiv_uv as i64 / (i64::from(crate::fe::PX_PER_DIV) * 1000)
 }
 
-/// Window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2): 2^22 clocks of 8 ns, every full-rate
+/// Shortest window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2): 2^22 clocks of 8 ns, used for
+/// 0.4 s after a change of the front end; else 2^25 clocks, so a bound made from the short window
+/// holds for both (`fpga/hds307s` module `trigger`). Every full-rate
 /// sample (the raw stream after offset, clamp, gain, saturation = the record's code domain),
 /// floored to a signed 8-bit code.
 pub const RUN_MEAN_PS: u64 = 33_554_432_000;
@@ -117,7 +122,8 @@ pub struct Update {
     pub timing: Option<TimingResult>,
     /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this
     /// record (fpgamap `capture_run_means`: a held record keeps the mean of its first take); None =
-    /// not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another signal
+    /// not captured. It covers `RUN_MEAN_PS` or more, up to 2^26 clocks before that take:
+    /// maybe another signal
     /// than the record.
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.

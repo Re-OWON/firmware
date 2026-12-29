@@ -199,7 +199,10 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
         let _ = acq.decode.set_page(kept.page());
     }
     // a menu action runs its body (cold flash, mcu/fw/memory.x) once; per pass only this take
-    if let Some(a) = ui.act.take() {
+    // (a file save reads the record that RUN/STOP holds: it waits for the stop)
+    let reads_record =
+        |a: &ui::menu::Act| matches!(a, ui::menu::Act::SaveFile | ui::menu::Act::SaveImage);
+    if let Some(a) = ui.act.take_if(|a| !(reads_record(a) && acq.stop_waits())) {
         menu_act_run(hw, w, power, ms, a);
     }
 }

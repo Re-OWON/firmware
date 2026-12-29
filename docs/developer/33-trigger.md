@@ -5,12 +5,14 @@ the trigger hand-over to the recorder (docs/31 §2).
 
 - **Code:** `fpga/hds307s/trigger.py`, `fpga/hds307s/trigser.py` (serial pattern engine), clock domain `core`.
 - **Verification:** `fpga/verify/trigger/verify.sh`.
-- **Behaviour it is modelled on:** the black-box simulation of the original bitstream (trigger and read-out window; wins
-  at the MCU boundary) and the original firmware's use of the trigger.
+- **Origin:** own design. Taken over from the original instrument, because they suit the user: the fixed auto wait (0.54 s,
+  longer than every screen that waits for a trigger in Auto), Force in Normal and Single only, the level relative to the
+  running mean (trigger coupling AC) and two thresholds per channel. The types, the holdoff, the level qualifier and the
+  serial engine are specified here; section 4 says what they are verified against.
 - **Rows** (docs/46 §4, names there, addresses there): `cmd_force`, `trig_source`, `trig_slope`, `trig_sweep`,
   `trig_level_mode`, `trig_hi_ch1`, `trig_lo_ch1`, `trig_hi_ch2`, `trig_lo_ch2`, `trig_time_lo` / `trig_time_hi`,
   `trig_holdoff_lo` / `trig_holdoff_hi`, `trig_type`, `trig_mean_ch1`, `trig_mean_ch2`, the serial rows `ser_pattern_0` ..
-  `ser_pattern_3`, `ser_mask_0` .. `ser_mask_3`, `ser_cfg`, and the status bit `trig_wait`. The settings of the block are
+  `ser_pattern_3`, `ser_mask_0` .. `ser_mask_3`, `ser_cfg`, and the status bit `trig_seen`. The settings of the block are
   the struct `TriggerSettings`; it also holds `ch_enable`, which belongs to the front-end rows.
 
 ## 1. Contract
@@ -22,10 +24,10 @@ the trigger hand-over to the recorder (docs/31 §2).
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo (and < hi), else held; rising event = state 0 -> 1, falling (`trig_slope` = 1) = 1 -> 0 | `trig_slope` |
 | SINGLE | 250 MSa/s: two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | - |
 | packed SINGLE | (docs/32 §1) only group a, the recorded one: its sample is used twice; `lane` = the interval of the event's beat in its element, 0 = interval n, 1 = n + 1 (raw `second`) | - |
-| auto | `trig_sweep` = 0: a tick every 2^20 clocks (8.39 ms) forces a trigger unless the source channel is enabled (`ch_enable`) and an event came less than 2^26 clocks ago (0.537 s; counted in ticks, so the first forced event comes 64 to 65 ticks after the last real one) | `trig_sweep`, `ch_enable` |
-| force | `trig_sweep` != 0 (normal / single): each write to `cmd_force` forces one trigger (`cmd.cmd_force`); in auto sweep the command does nothing | `cmd_force` |
-| running mean | per group: sum of the lane's samples over 2^22 clocks, latched at each period end as a signed 16-bit value = codes x 256 (8 integer + 8 fractional bits; the integer part feeds the relative levels) | `trig_mean_ch1`, `trig_mean_ch2` |
-| trig_wait | status bit (docs/46) = the source channel's `ch_enable` bit while the auto timeout runs: until the 64th tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not), in scan mode too, else 0 | `trig_wait` (status) |
+| auto | `trig_sweep` = 0: a tick every 2^20 clocks (8.39 ms) forces a trigger unless the source channel is enabled (`ch_enable`) and an event came less than 2^26 clocks ago (0.537 s; counted in ticks, so the first forced event comes 64 to 65 ticks after the last real one). The time is the same at every time base: it exceeds the longest screen that waits for a trigger in Auto, 0.24 s at 20 ms/div (from 50 ms/div on Auto rolls) | `trig_sweep`, `ch_enable` |
+| force | `trig_sweep` != 0 (normal / single): each write to `cmd_force` forces one trigger (`cmd.cmd_force`); in auto sweep the command does nothing, a forced frame is redundant there: the auto tick gives one without a trigger | `cmd_force` |
+| running mean | per group: sum of the lane's samples over 2^25 clocks (0.27 s), over 2^22 clocks (33.6 ms) for 0.4 s after a change of the front end (section 2, Running mean), latched at each period end as a signed 16-bit value = codes x 256 (8 integer + 8 fractional bits; the integer part feeds the relative levels) | `trig_mean_ch1`, `trig_mean_ch2` |
+| trig_seen | status bit (docs/46) = the source channel's `ch_enable` bit while the auto timeout runs: until the 64th tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not), in scan mode too, else 0 | `trig_seen` (status) |
 | type | `trig_type` [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2); 7 is reserved: no signal event. A type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 is the plain edge trigger | `trig_type` |
 | condition | `trig_type` [3] = 0 longer than the time, 1 shorter; acts for pulse width and slope only, timeout and runt are always "longer" | `trig_type` |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type reads it as its bit time, §2.2); the low word waits and both words change when the high word is written | `trig_time_lo`, `trig_time_hi` |
@@ -55,6 +57,21 @@ window state run on, so from the beat after the restart beat on every event is r
 event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
 starts the holdoff with its new time. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of
 the new value; a write to any W row of the trigger window restarts it (`trig_sweep` and the serial rows included); the channel enable row (`ch_enable`) and the commands do not.
+
+**Running mean:** the thresholds of the relative levels follow the mean, so a ripple of the mean moves the trigger point.
+A sine of f Hz leaves up to |sin(pi f T) / (pi f T)| of its height in a mean over T: at 50 Hz 16 % for 2^22 clocks, 2 %
+for 2^25. Measured on the instrument with the mean over 2^22 clocks (sine of 4 divisions, Auto, 20 frames), the edge
+spread sideways by 4.05 px at 50 Hz and 5 ms/div with trigger coupling AC, 0.33 px with DC; 0.67 px at 1 kHz with AC. The
+limit is 2 px, so the mean covers 2^25 clocks = 8 blocks of 2^22.
+
+- After a V/div, position, coupling, bandwidth limit or invert change the input moves for up to 0.4 s (attenuator relay).
+  For 12 blocks (0.40 s) from the end of the block of the change each block gives a mean of its own, so a Single that arms
+  when the input has settled has the mean of the new input. Then the long sums start, clean of the move. During these 0.4 s, and until the first
+  long mean 0.27 s later, a 50 Hz signal has the larger ripple.
+- The facade gives the change as one pulse (`front_end_changed`), only when a front-end row gets another value: the
+  firmware writes these rows at every start, and Run or a time base key does not shorten the mean. A long sum with a change in it is dropped.
+- A DC step of the input itself is no front-end change: the level and its marker follow it after 0.27 to 0.54 s. Until then
+  Auto shows the signal untriggered if it does not cross the old level.
 
 **Timeout consumed:** a fired timeout ends its idle stay one clock after the event's decision (a register). The up to 4 later
 beats that are already on the way are removed with it. If a next idle stay is due within these 4 beats it is lost too. That
@@ -245,8 +262,8 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 
 ## 4. Verification: `fpga/verify/trigger/verify.sh`
 Directed + random testbench on the emitted Verilog (constructor args `tick_bits`, `timeout_bits`, `mean_bits` shrink
-the auto / mean counters for the testbench build): ramps and random signals in DUAL and SINGLE, rising / falling,
-absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, `cmd_force`, trig_wait, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
+the auto / mean counters for the testbench build; the mean over a 50 Hz sine in the scale of its block, a step of the input and a Single after a front-end step are rows of it): ramps and random signals in DUAL and SINGLE, rising / falling,
+absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, `cmd_force`, trig_seen, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
 of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,

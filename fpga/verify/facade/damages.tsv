@@ -72,7 +72,7 @@ facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	r
 facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write trig_time_lo
 eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
 rows_base.py	event("compose", "span_swap", lsb=2)	event("compose", "span_swap", lsb=1)	rows	map events
-rows_base.py	status("trigger", "trig_wait", lsb=2)	status("trigger", "trig_wait", lsb=3)	rows	map status
+rows_base.py	status("trigger", "trig_seen", lsb=2)	status("trigger", "trig_seen", lsb=3)	rows	map status
 regmap_v3.py	"product": 1, "debug": 2	"product": 2, "debug": 1	rows	map image_kind
 facade.py	rm.IMAGE_KINDS[kind], build	rm.IMAGE_KINDS["product"], build	rows	debug read image_kind
 rows_unit_test.py	"ut_rev", "R", images=("unit",)	"ut_rev", "R", images=("units",)	rows	table check unknown image kind
@@ -84,7 +84,7 @@ facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	rows	product bus idle: d_
 facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	rd_start, rd_end = strobe("rd", ~x.noe)	rows	product bus idle: a strobe with NCS high changed something
 facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	we_start, _ = strobe("we", ~x.nwe)	rows	product bus idle: a strobe with NCS high changed something
 facade.py	m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]	m.d.sync += [read_at.eq(1), pick_at.eq(1)]	rows	product read status while its source changes
-regtypes.py	MAP_REV = 4 << 8 | 4	MAP_REV = 4 << 8 | 1	rows	map map_rev
+regtypes.py	MAP_REV = 4 << 8 | 5	MAP_REV = 4 << 8 | 1	rows	map map_rev
 
 # [H] seg_time held 1 clock after a write of seg_sel (the recorder answers 1 clock after its setting: the old time is taken)
 facade.py	SEG_TIME_LOAD = 3	SEG_TIME_LOAD = 1	v3	timed seg_time
@@ -94,3 +94,9 @@ facade.py	status.seg_time.eq(held)	status.seg_time.eq(live.seg_time)	rows	produc
 
 # [K] a write to trig_slope gives no trigger_restart
 facade.py	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger" and rm.ROW[a].name != "trig_slope")	rows	product write trig_slope: trigger_restart pulses
+
+# [N] a write of an equal front-end value counts as a change
+facade.py	changes.append(written & differs)	changes.append(written)	rows	product write gain_a again: front_end_changed clock
+
+# [C] a change of the gain row is not seen
+facade.py	"gain_a", "gain_b", "adc_ofs_a"	"gain_b", "adc_ofs_a"	rows	product write gain_a: front_end_changed clock

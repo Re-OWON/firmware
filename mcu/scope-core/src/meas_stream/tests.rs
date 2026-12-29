@@ -1320,30 +1320,70 @@ fn slow_slope_period_with_noise() {
     }
 }
 
+/// 40 records each of a sine and a triangle of 50 mVpp at 20 mV/div with noise, `period` steps
+/// long, that rise in the middle: their name and timing.
+fn noisy_slow_records(period: f64) -> Vec<(String, TimingResult)> {
+    let sine = |x: f64| (2.0 * PI * x).sin();
+    let triangle = |x: f64| sine(x).asin() / (PI / 2.0);
+    let waves: [(&str, &dyn Fn(f64) -> f64); 2] = [("sine", &sine), ("triangle", &triangle)];
+    let mut records = Vec::new();
+    for (name, wave) in waves {
+        let mut r = Lcg(7);
+        records.extend((0..40).map(|record| {
+            let x: Vec<i8> = (0..N)
+                .map(|k| (31.0 * wave((k as f64 - 4000.0) / period) + 1.58 * r.g()).round() as i8)
+                .collect();
+            (format!("{name} {record}"), measure(&x).1.unwrap())
+        }));
+    }
+    records
+}
+
+/// 0.8 periods in the record: its only rise is so slow that noise makes several of it, a few steps
+/// apart. The user must not read a period or a duty of these steps.
+#[test]
+fn record_shorter_than_a_period_shows_no_period_of_noise() {
+    let records = noisy_slow_records(10_000.0);
+    for (name, t) in &records {
+        let shown = (t.periods(), t.high_widths(), t.low_widths());
+        assert!(t.rising < 2 || shown == (None, None, None), "{name}: {t:?}");
+        assert_eq!(t.duty_permille(), None, "{name}: {t:?}");
+    }
+    assert!(records.iter().any(|(_, t)| t.rising >= 2), "no record with a second rise");
+}
+
+/// A burst of 40 periods in the middle of the record, from a rest level above its crests: no part
+/// swings from 10 % to 90 % of the record's amplitude. The user reads the period of the burst.
+#[test]
+fn burst_below_its_rest_level_shows_its_period() {
+    let mut r = Lcg(7);
+    let burst = |k: usize| 60.0 * (2.0 * PI * k as f64 / 97.0).sin();
+    let x: Vec<i8> = (0..N)
+        .map(|k| {
+            let level = if (20 * 97..60 * 97).contains(&k) { burst(k) } else { 85.0 };
+            (level + 0.5 * r.g()).round() as i8
+        })
+        .collect();
+    let (_, t) = measure(&x);
+    let t = t.unwrap();
+    let (span, periods) = t.periods().expect("a period");
+    assert!((span as f64 / periods as f64 / SUB as f64 - 97.0).abs() < 1.0, "{t:?}");
+}
+
 /// A sine or triangle of 50 mVpp at 20 mV/div with 1.6 periods in the record: it rises once, in the
 /// middle, and noise makes more rises on the falls half a period before and after. The user must
 /// not read the double frequency. The duty needs no period.
 #[test]
 fn noisy_slow_signal_with_one_rise_shows_no_period() {
-    let sine = |x: f64| (2.0 * PI * x).sin();
-    for (name, wave) in
-        [("sine", &sine as &dyn Fn(f64) -> f64), ("triangle", &|x| sine(x).asin() / (PI / 2.0))]
-    {
-        let mut r = Lcg(7);
-        let mut half = 0;
-        for record in 0..40 {
-            let x: Vec<i8> = (0..N)
-                .map(|k| (31.0 * wave((k as f64 - 4000.0) / 5000.0) + 1.58 * r.g()).round() as i8)
-                .collect();
-            let t = measure(&x).1.unwrap();
-            half += usize::from(t.period().is_some_and(|p| (2300..2700).contains(&(p / SUB))));
-            assert_eq!(t.periods(), None, "{name} {record}: {t:?}");
-            assert!(
-                t.duty_permille().is_some_and(|d| d.abs_diff(500) <= 25),
-                "{name} {record}: {t:?}"
-            );
-        }
-        assert!(half > 0, "{name}: no record with a rise on a fall");
+    let records = noisy_slow_records(5000.0);
+    for (name, t) in &records {
+        assert_eq!(t.periods(), None, "{name}: {t:?}");
+        assert!(t.duty_permille().is_some_and(|d| d.abs_diff(500) <= 25), "{name}: {t:?}");
+    }
+    for wave in ["sine", "triangle"] {
+        let half = |t: &TimingResult| t.period().is_some_and(|p| (2300..2700).contains(&(p / SUB)));
+        let seen = records.iter().any(|(name, t)| name.starts_with(wave) && half(t));
+        assert!(seen, "{wave}: no record with a rise on a fall");
     }
 }
 
@@ -1736,7 +1776,7 @@ fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin>
 /// half the amplitude reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
 #[test]
 fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
-    use crate::tone::{Cfg, gain_mdb};
+    use crate::tone::{Cfg, gain};
     // 1 MSa/s, 10 kHz = 100 samples per cycle
     let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000);
     let cfg = Cfg::of(f_uhz, rate_milli_sps, 1000);
@@ -1746,7 +1786,8 @@ fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
         tone_bin(cfg, 40.0).expect("bin of the half sine"),
     );
     assert_eq!(full.step.get(), cfg.unwrap().step);
-    let db = f64::from(gain_mdb(Some(full), Some(half), [1, 1]).expect("both bins")) / 1000.0;
+    let mdb = gain(Some(full), Some(half), [1, 1]).and_then(|g| g.measured()).expect("both bins");
+    let db = f64::from(mdb) / 1000.0;
     assert!((db - 20.0 * 0.5f64.log10()).abs() <= 0.1, "gain {db} dB");
     assert_eq!(tone_bin(None, 80.0), None, "no tone asked, no bin");
 }

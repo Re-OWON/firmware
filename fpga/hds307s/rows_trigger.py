@@ -56,7 +56,8 @@ ROWS = [
         doc=Follows(0x3B)),
     Row(0x3D, "trig_mean_ch1", "R",
         sinks=(status("trigger", "trig_mean_ch1"),),
-        doc=("running mean per channel over 2^22 clocks, signed 16 bit = ADC codes * 256 (8 "
+        doc=("running mean per channel over 2^25 clocks, over 2^22 clocks for 0.4 s after a change "
+             "of the front end (docs/developer/33-trigger.md), signed 16 bit = ADC codes * 256 (8 "
              "integer + 8 fractional bits; "
              "the high byte = the floor of the mean in codes)")),
     Row(0x3E, "trig_mean_ch2", "R",
@@ -79,7 +80,7 @@ ROWS = [
              "effect in SINGLE); levels hi / lo of the "
              "source; relative levels saturate to -128..127 for every type; "
              "runt depth limits: thr_lo + 4 / thr_hi - 4; "
-             "the qualified event restarts the auto timeout (status bit 2, trig_wait). Write time "
+             "the qualified event restarts the auto timeout (status bit 2, trig_seen). Write time "
              "/ "
              "holdoff first, type last")),
 ]

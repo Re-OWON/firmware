@@ -7,7 +7,7 @@
 //! `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
 
 use crate::acq::{Acq, Slope, Trig, TrigKind};
-use crate::window::Window;
+use crate::window::{RecordEnd, Window};
 
 mod cold;
 use cold::crossing_at;
@@ -22,13 +22,14 @@ const TAIL: i32 = crate::interp::TAPS as i32 / 2;
 /// shift range.
 pub const SPARE: u16 = 4;
 
-/// The lowest INTERP ratio, columns per sample, that `Window::of` gives (one column per output at
-/// 150 samples). The display aligns every INTERP window to the crossing: the jitter of a
-/// whole-sample trigger is up to `ratio` columns.
+/// The lowest INTERP ratio, outputs per sample, that `Window::of` gives. The display aligns the
+/// INTERP windows of up to 150 samples (`SRC_MAX`) to the crossing: the jitter of a whole-sample
+/// trigger is up to `ratio` columns.
 pub const MIN_RATIO: u16 = 2;
 
-/// Source samples one aligned lane buffers: an INTERP window spans <= 150 samples (`Window::of`:
-/// ratio >= 2 = win_len 300 outputs over <= 150 samples) + the TAPS - 1 filter samples + 2 x SPARE.
+/// Source samples one aligned lane buffers: 150 samples on the screen (one output per column at
+/// ratio 2) + the TAPS - 1 filter samples + 2 x SPARE. The view of a held record can hold more, up
+/// to one sample per column: it is read without the buffer and not searched for a crossing.
 pub const SRC_MAX: usize = 150 + crate::interp::TAPS - 1 + 2 * SPARE as usize;
 
 /// The trigger edge in record codes (one ADC code = one code, `acq::trig_level`).
@@ -63,6 +64,24 @@ pub struct Align {
     /// places hold the one channel.
     pub lane: u8,
     pub skip: Option<u16>,
+    /// Some = the read is a picture of a held record.
+    pub held: Option<HeldTrace>,
+}
+
+/// The distance of the level crossing from the trigger sample, in 1/4096 sample: a distance in
+/// outputs comes back exactly at its own ratio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Crossing(i16);
+
+/// The place of the trace of a held record in its INTERP pictures (`HeldTrace::skip`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldTrace {
+    /// Of the first INTERP picture of the record, 0 if that one does not show the trigger. Every
+    /// later picture takes it: looked for in each picture, the trace would jump where the trigger
+    /// leaves the screen. None = this is the first picture, which stores it here.
+    pub crossing: Option<Crossing>,
+    /// The horizontal position is the last one at this end of the record (`Window::pan_end`).
+    pub end: Option<RecordEnd>,
 }
 
 /// Position (outputs, relative to index `trig`, rounded to the nearest output) where the drawn edge

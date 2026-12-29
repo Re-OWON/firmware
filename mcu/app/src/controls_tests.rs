@@ -9,6 +9,11 @@ use scope_core::take::FftSize;
 use scope_core::timebase::Tb;
 use std::{vec, vec::Vec};
 
+/// `arrow` with no held record: the horizontal position belongs to the record `s` starts.
+fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16) -> bool {
+    super::arrow(s, focus, key, means, None, repeat)
+}
+
 fn menu_of(s: &Setup) -> AcqChoices {
     let menu = MenuChoices {
         on: [s.ch[0].on, s.ch[1].on],
@@ -61,7 +66,7 @@ fn fft_view_record_is_never_deep() {
                                 sweep,
                                 Some(size),
                             );
-                            apply_menu(&mut s, &m, NO_MEANS);
+                            apply_menu(&mut s, &m, NO_MEANS, None);
                             assert_eq!(s.depth, fft_depth(size));
                             assert!(
                                 !s.acq().derive().deep() && !s.mode.is_peak(),
@@ -69,7 +74,7 @@ fn fft_view_record_is_never_deep() {
                                 s.acq().derive().regs
                             );
                             m.runtime.fft = None;
-                            apply_menu(&mut s, &m, NO_MEANS);
+                            apply_menu(&mut s, &m, NO_MEANS, None);
                             assert_eq!(s.depth, coerce_depth(on, depth, peak), "{m:?}");
                             n += 1;
                         }
@@ -257,14 +262,14 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
 fn xy_menu_choice_changes_the_setup() {
     let mut s = Setup::default();
     let mut m = menu_of(&s);
-    assert!(!apply_menu(&mut s, &m, NO_MEANS));
+    assert!(!apply_menu(&mut s, &m, NO_MEANS, None));
     m.menu.xy = true;
     assert!(
-        apply_menu(&mut s, &m, NO_MEANS),
+        apply_menu(&mut s, &m, NO_MEANS, None),
         "XY on restarts the acquisition (start writes xy_on)"
     );
     assert!(s.xy);
-    assert!(!apply_menu(&mut s, &m, NO_MEANS));
+    assert!(!apply_menu(&mut s, &m, NO_MEANS, None));
 }
 
 /// The Peak setting reaches the Setup only with XY and the FFT view off; a change of the effective
@@ -274,24 +279,27 @@ fn peak_choice_follows_xy_and_fft() {
     let mut s = Setup::default();
     let mut m = menu_of(&s);
     m.menu.mode = AcqMode::Peak;
-    assert!(apply_menu(&mut s, &m, NO_MEANS), "peak on restarts");
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None), "peak on restarts");
     assert!(
         s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().derive().peak_active(),
         "500 us/div 4K: PEAK row on"
     );
-    assert!(!apply_menu(&mut s, &m, NO_MEANS));
+    assert!(!apply_menu(&mut s, &m, NO_MEANS, None));
     m.menu.xy = true;
-    assert!(apply_menu(&mut s, &m, NO_MEANS), "XY on: peak off = a change");
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None), "XY on: peak off = a change");
     assert!(!s.mode.is_peak());
     m.menu.xy = false;
     m.runtime.fft = Some(FftSize::K8);
-    assert!(apply_menu(&mut s, &m, NO_MEANS), "XY off with the FFT view on: still a change (xy)");
+    assert!(
+        apply_menu(&mut s, &m, NO_MEANS, None),
+        "XY off with the FFT view on: still a change (xy)"
+    );
     assert!(!s.mode.is_peak(), "FFT view on: Sample");
     m.runtime.fft = None;
-    assert!(apply_menu(&mut s, &m, NO_MEANS), "FFT view off: peak back = restart");
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None), "FFT view off: peak back = restart");
     assert!(s.mode.is_peak());
     m.menu.mode = AcqMode::Sample;
-    assert!(apply_menu(&mut s, &m, NO_MEANS));
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     assert!(!s.mode.is_peak());
     // Guard: one channel at 64K with the Peak setting stores 32K (also with XY on: the setting
     // caps)
@@ -299,13 +307,13 @@ fn peak_choice_follows_xy_and_fft() {
     let mut m = menu_of(&one);
     m.menu.on = [true, false];
     m.menu.depth = Depth::K64;
-    assert!(apply_menu(&mut one, &m, NO_MEANS));
+    assert!(apply_menu(&mut one, &m, NO_MEANS, None));
     assert_eq!(one.depth, Depth::K64);
     m.menu.mode = AcqMode::Peak;
-    assert!(apply_menu(&mut one, &m, NO_MEANS));
+    assert!(apply_menu(&mut one, &m, NO_MEANS, None));
     assert_eq!(one.depth, Depth::K32);
     m.menu.xy = true;
-    apply_menu(&mut one, &m, NO_MEANS);
+    apply_menu(&mut one, &m, NO_MEANS, None);
     assert_eq!((one.depth, one.mode.is_peak()), (Depth::K32, false));
     assert_eq!(coerce_depth([true, false], Depth::K64, false), Depth::K64);
     assert_eq!(coerce_depth([true, false], Depth::K64, true), Depth::K32);
@@ -355,7 +363,7 @@ fn trigger_type_change_restarts() {
         let mut u = UserSettings::new();
         u.set(Setting::TriggerMode, sweep as u8);
         assert!(
-            !apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
+            !apply_menu(&mut s, &u.acq_choices(), NO_MEANS, None),
             "{sweep:?}: edge default = no restart"
         );
         assert_eq!(s.trig_qual, TrigQual::EDGE);
@@ -369,11 +377,11 @@ fn trigger_type_change_restarts() {
         ] {
             u.set(set, v);
             assert!(
-                apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
+                apply_menu(&mut s, &u.acq_choices(), NO_MEANS, None),
                 "{sweep:?} {set:?} = {v}: restart"
             );
             assert!(
-                !apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
+                !apply_menu(&mut s, &u.acq_choices(), NO_MEANS, None),
                 "{sweep:?} {set:?}: same again = none"
             );
         }
@@ -400,12 +408,12 @@ fn trigger_type_change_restarts() {
 fn menu_choices_reach_the_setup() {
     let mut s = Setup::default();
     assert!(
-        !apply_menu(&mut s, &menu_of(&Setup::default()), NO_MEANS),
+        !apply_menu(&mut s, &menu_of(&Setup::default()), NO_MEANS, None),
         "same choices = no restart"
     );
     let mut m = menu_of(&s);
     m.menu.sweep = Sweep::Normal; // seen on the device: Trigger Mode Normal, screen still 'Auto'
-    assert!(apply_menu(&mut s, &m, NO_MEANS));
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     assert_eq!(s.sweep, Sweep::Normal);
     m.menu.on[1] = false;
     m.menu.coupling[0] = Coupling::Ac;
@@ -413,7 +421,7 @@ fn menu_choices_reach_the_setup() {
     m.menu.depth = Depth::K8;
     m.menu.trig_source = scope_core::channel::ChannelId::Ch2;
     m.menu.slope = Slope::Falling;
-    assert!(apply_menu(&mut s, &m, NO_MEANS));
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     assert_eq!(menu_of(&s), m);
     let (tb, range, pos, level) = (s.tb, s.ch[0].range, s.ch[0].pos, s.trig_level_px);
     assert_eq!((tb, range, pos, level), (Tb::Us500, 10, 0, 0), "panel values are not menu choices");
@@ -565,7 +573,7 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
     // A depth change re-clamps too.
     s.h_pos_ps = i64::MAX;
     let m = menu_of(&s);
-    assert!(apply_menu(&mut s, &m, NO_MEANS));
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     assert_eq!(s.h_pos_ps, Window::h_range_ps(&s.acq()).1);
 }
 
@@ -582,10 +590,10 @@ fn timebase_change_reclamps_to_the_h_range() {
     s.tb = Tb::Us200;
     s.h_pos_ps = i64::MAX;
     let m = menu_of(&s);
-    assert!(apply_menu(&mut s, &m, NO_MEANS));
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     let (lo, hi) = Window::h_range_ps(&s.acq());
     assert_eq!(s.h_pos_ps, hi);
-    let (plo, phi) = Window::pan_range_ps(&s.acq().centred()); // the centred record's range
+    let (plo, phi) = Window::pan_range_ps(&s.acq().centred(), s.tb); // the centred record's range
     assert!(hi > phi && lo < plo, "{lo} {hi} pan {plo} {phi}");
     // slower timebase: the same time is within the (wider in time) range
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0));
@@ -652,7 +660,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     d.trig_level_px = 90;
     let mut m = menu_of(&d);
     m.menu.trig_ac = true;
-    assert!(apply_menu(&mut d, &m, [50, 0]));
+    assert!(apply_menu(&mut d, &m, [50, 0], None));
     assert_eq!(50 + d.trig_level_px, LEVEL_SPAN_PX);
     assert_eq!(level_ref(&d, [50, -7]), 50);
     d.trig_source = scope_core::channel::ChannelId::Ch2;

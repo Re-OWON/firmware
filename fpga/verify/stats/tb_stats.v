@@ -46,7 +46,11 @@ module tb_stats;
       default: row_of = i;  // 8, 9 = extremes CH1, CH2 (rows 0xFA, 0xFB)
     endcase
   endfunction
-  function [15:0] r(input integer i); r = status[16 * row_of(i) +: 16]; endfunction
+  // ticks hi (i = 5, 7) without the count of latched pairs above it
+  function [15:0] r(input integer i); r = status[16 * row_of(i) +: 16] & (i == 5 || i == 7 ? 16'h07FF : 16'hFFFF); endfunction
+  // (k) the count of latched pairs of channel c: bits [14:11] of its ticks hi row
+  function [3:0] pairs_of(input integer c); pairs_of = status[16 * row_of(5 + 2 * c) + 11 +: 4]; endfunction
+  reg [3:0] pairs_was [0:1], pairs_step; integer n_pairs [0:1], pairs_exp;
   task chk(input integer i, input integer exp);
     begin if (r(i) !== exp[15:0]) begin bad = bad + 1; $display("BAD reg idx %0d got %h exp %h", i, r(i), exp[15:0]); end
       else ok = ok + 1; end
@@ -146,11 +150,12 @@ module tb_stats;
     begin
       set_period(hz10); slow_sine = sine; slow = 1;
       repeat (80 * 4096) @(posedge clk);
-      for (c = 0; c < 2; c = c + 1) begin n_ok[c] = 0; n_zero[c] = 0; n_wrong[c] = 0; end
+      for (c = 0; c < 2; c = c + 1) begin n_ok[c] = 0; n_zero[c] = 0; n_wrong[c] = 0; n_pairs[c] = 0; end
       bad_ev = 0; bad_ti = 0;
       for (j = 0; j < 48; j = j + 1) begin
         repeat (8192 - 5) @(posedge clk); snap;
         for (c = 0; c < 2; c = c + 1) begin
+          pairs_step = pairs_of(c) - pairs_was[c]; pairs_was[c] = pairs_of(c); if (j > 0) n_pairs[c] = n_pairs[c] + pairs_step;
           ev = {r(2 * c + 1), r(2 * c)}; ti = {r(5 + 2 * c), r(4 + 2 * c)};
           if (ev > 0 && ti === ev * slow_p) n_ok[c] = n_ok[c] + 1;
           else if (ev === 0 && ti === 0) n_zero[c] = n_zero[c] + 1;
@@ -164,6 +169,10 @@ module tb_stats;
             sine ? "sine" : "square", hz10 / 10, hz10 % 10, c + 1, n_ok[c], n_zero[c], n_wrong[c], slow_p, bad_ev, bad_ti); end
         $display("INFO (f) %0s %0d.%0d Hz ch%0d: exact %0d zero %0d wrong %0d", sine ? "sine" : "square", hz10 / 10, hz10 % 10,
           c + 1, n_ok[c], n_zero[c], n_wrong[c]);
+        // (k) a period above the window (8192 clocks): one event starts a pair and the next one ends it,
+        // so the 47 windows between the snapshots hold one pair per two periods, held in between
+        pairs_exp = 47 * 8192 / (2 * slow_p);
+        if (slow_p > 8192) check(n_pairs[c] >= pairs_exp - 1 && n_pairs[c] <= pairs_exp + 2, "(k) slow", hz10, c, n_pairs[c]);
       end
     end
   endtask
@@ -219,8 +228,11 @@ module tb_stats;
     // stream back to DUAL: after two whole windows the strobe shows the DUAL periods again
     single = 0;
     repeat (3 * 4194304 + 16) @(posedge clk); snap;
+    for (c = 0; c < 2; c = c + 1) pairs_was[c] = pairs_of(c);
     two_windows; snap;
     chk_freq(0, 1000); chk_freq(1, 1250);
+    // (k) two more windows of the same period: two more pairs
+    for (c = 0; c < 2; c = c + 1) begin pairs_step = pairs_of(c) - pairs_was[c]; check(pairs_step == 2, "(k) window", 0, c, pairs_step); end
     // (e) one snapshot = one window for both channels: periods swap at every window end, 12 strobes
     // over 4 windows
     alt_req = 1;

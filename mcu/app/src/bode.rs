@@ -1,16 +1,16 @@
 //! The frequency-response sweep in the app (plan scope_core::bode): Go starts it on the next
-//! measure tick (the menu sets `UserSettings::bode_running` and takes the Trend lane); each fresh
-//! measure update may finish a point (gain CH2 / CH1 of the tone bins, measure::pair_value), the
-//! generator steps to the next frequency; at the end or on Stop / Trend off the generator goes back
-//! to its frequency at Go (its output stays on; one found off mid-sweep ends it, staying off). A Go
-//! or point the generator cannot play ends with its reason in the note line; while a file load runs
-//! the sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push)
-//! and stops the measure Trend pushing while the plot owns the lane (`bode_plot`).
+//! measure tick (the menu sets `UserSettings::bode_running` and takes the Trend lane). It runs its
+//! own acquisition (`scope_core::bode::setup`); a fresh measure update may finish a point and step
+//! the generator, a file load makes it wait. Every end (the note line says why a Go or a point was
+//! refused) gives the user's generator settings and Setup back (`bode_end`); a change the user
+//! makes to the acquisition ends the sweep and is what runs (`bode_leave`). The fw plots the points
+//! into the Trend ring (hold::Hold::trend_push); the measure Trend does not push while the plot
+//! owns the lane (`bode_plot`).
 use crate::command::{App, Ports};
-use scope_core::bode::{Point, Step};
+use scope_core::bode::{Label, Point, Step};
 use scope_core::channel::ChannelId;
 use scope_core::gen_settings::{Field, GenSettings};
-use scope_core::measure::{self, Kind, Value};
+use scope_core::measure::{self, Kind};
 use ui::note::{BodeRefused, Message, Note};
 
 mod cold;
@@ -40,7 +40,13 @@ impl App {
         self.bode.plot() && self.settings.trend()
     }
 
-    /// The sweep state (progress readout, tests).
+    /// The label of the sweep's plot while it owns the Trend lane (`bode_plot`).
+    #[inline]
+    pub fn bode_label(&self) -> Option<Label> {
+        self.bode.label().filter(|_| self.settings.trend())
+    }
+
+    /// The sweep state.
     pub fn bode(&self) -> &scope_core::bode::Sweep {
         &self.bode
     }
@@ -77,10 +83,7 @@ impl App {
                 .map(|b| b.step.get())
         });
         let probe = ChannelId::each(|c| self.settings.probe(c));
-        let gain = match measure::pair_value(&self.meas_last, &setup, probe, Kind::Gain) {
-            Some(Value::MilliDb(m)) => Some(m as i32),
-            _ => None,
-        };
+        let gain = measure::pair_gain(&self.meas_last, &setup, probe);
         Some(self.bode.measured(steps, setup.acq().derive().rate_milli_sps(), gain))
     }
 
@@ -99,7 +102,7 @@ impl App {
         if f_uhz > max_uhz {
             note.show(ms, Message::GenFreqMax { max_uhz, shape: self.gen.kind.name() });
         } else if self.bode_gen(ports, f_uhz, on) {
-            return;
+            return self.bode_acquire(ports, note, ms);
         } else {
             note.show(ms, Message::Bode(BodeRefused::Generator(self.gen_ui.state().note)));
         }
@@ -107,20 +110,19 @@ impl App {
     }
 
     /// Ends a running sweep (Stop, output found off, a refused point, a frequency the user set,
-    /// `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the generator back to the
-    /// values from before Go (a value the user changed stays, a frequency too: then the values
-    /// given back are clamped to it). Output off: the values go into the settings only (the next
-    /// output-on writes it all); output on: through the generator write, which a file load refuses:
-    /// then the sweep stays and the first tick after the load ends it. Never switches the output
-    /// on.
+    /// RUN, `App::idle_for_selfcal`; `bode_leave` for what starts or holds a record itself): run
+    /// bit cleared, the generator back to the values from before Go (a value the user changed
+    /// stays, a frequency too: then the values given back are clamped to it). Output off: the
+    /// values go into the settings only (the next output-on writes it all); output on: through the
+    /// generator write, which a file load refuses: then the generator stays the sweep's and the
+    /// first tick after the load ends it. Never switches the output on. The acquisition is the
+    /// user's again in every case.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
         self.settings.set_bode_running(false); // also a Go whose first tick has not run yet
-        if self.gen.on && ports.arb_loading() {
-            return;
-        }
-        if self.bode.stop() {
+        if !(self.gen.on && ports.arb_loading()) && self.bode.stop() {
             self.bode_restore_gen(ports);
         }
+        self.bode_acquisition_back(ports);
     }
 
     /// What a settings record holds of the generator: while a sweep runs the values from before Go,
@@ -231,6 +233,28 @@ mod tests {
     }
 
     const USER_UHZ: u64 = 7_000_000_000;
+
+    /// The label counts the points of a running sweep; after the last point and after Stop it gives
+    /// Start and Stop; it goes with Trend. A label that stays on the count reads as a sweep that
+    /// hangs.
+    #[test]
+    fn the_label_counts_the_points_and_ends_as_the_range() {
+        let range = Some(Label::Range { start: 1, stop: 1 });
+        for stop_after in [3, 50] {
+            let mut u = go();
+            assert_eq!(u.app.bode_label(), None, "no sweep yet");
+            tick(&mut u, false);
+            for done in 0..stop_after {
+                assert_eq!(u.app.bode_label(), Some(Label::Running { done, points: 0 }));
+                assert!(point(&mut u).is_some());
+            }
+            u.app.settings.set_bode_running(false);
+            tick(&mut u, false);
+            assert_eq!(u.app.bode_label(), range, "after {stop_after} points");
+            u.app.settings.set_trend(false);
+            assert_eq!(u.app.bode_label(), None, "Trend off");
+        }
+    }
 
     fn sweep_ended_at_the_user_frequency(u: &Unit) {
         assert!(!u.app.bode.active() && !u.app.settings.bode_running(), "no sweep, F1 reads Go");
@@ -363,7 +387,7 @@ mod tests {
             assert_eq!(feed(&mut u, USER_UHZ), None, "no gap while the file loads");
         }
         u.engine.arb.loading = false;
-        assert!(point(&mut u).is_some_and(|p| p.first && p.value != scope_core::bode::GAP));
+        assert!(point(&mut u).is_some_and(|p| p.first && p.gain.is_some()));
         assert!(u.app.bode.active() && u.app.settings.bode_running());
     }
 
@@ -404,7 +428,7 @@ mod tests {
         let mut top = 0;
         while u.app.bode.active() {
             top = u.app.gen.f_uhz();
-            assert!(point(&mut u).is_some_and(|p| p.value != scope_core::bode::GAP));
+            assert!(point(&mut u).is_some_and(|p| p.gain.is_some()));
         }
         assert!((4_500_000_000_000..6_000_000_000_000).contains(&top), "{top}");
         assert_eq!(u.note.text(), Some("Max 6.000MHz for Square"));
@@ -426,7 +450,8 @@ mod tests {
         assert_eq!(feed(&mut u, 7_000_000_000), None);
         assert_eq!(feed(&mut u, 100_000_000), None, "the first at the tone settles");
         let p = feed(&mut u, 100_000_000).unwrap();
-        assert!((p.value + 6021).abs() <= 2 && p.first && p.cols == 6, "{p:?}");
+        let mdb = p.gain.and_then(|g| g.measured()).unwrap();
+        assert!((mdb + 6021).abs() <= 2 && p.first && p.cols == 6, "{p:?}");
         assert!(u.app.gen.f_uhz() > 100_000_000, "the generator stepped on");
         let mut n = 1;
         while u.app.bode.active() {
@@ -445,6 +470,408 @@ mod tests {
         u.app.settings.set_trend(false);
         tick(&mut u, false);
         assert!(!u.app.bode_plot());
+    }
+
+    /// Go from 200 us/div with Peak, trigger Normal, XY, segments, a Low-pass, a horizontal
+    /// position and CH2 off: every point of 1 kHz to 1 MHz is measured in a running record of the
+    /// sweep's own Setup, which starts again only for another time base.
+    #[test]
+    fn the_sweep_runs_its_own_acquisition_and_measures_every_point() {
+        use scope_core::acq::{AcqMode, Depth, Sweep};
+        use scope_core::timebase::Tb;
+        let mut u = go();
+        u.app.settings.set_bode(0, 2); // Start 1 kHz
+        u.app.settings.set_bode(1, 3); // Stop 1 MHz
+        let user = &mut *u.app.user;
+        (user.tb, user.depth, user.mode) = (Tb::Us200, Depth::K8, AcqMode::Peak);
+        (user.sweep, user.xy, user.ch[1].on) = (Sweep::Normal, true, false);
+        user.seg_lp.set_segments(2);
+        user.seg_lp.set_lp(3);
+        user.h_pos_ps = 40_000_000;
+        let user = *u.app.user;
+        u.app.restart_user(&mut u.engine);
+        tick(&mut u, false);
+        let (mut points, mut time_bases) = (0, std::vec::Vec::new());
+        while u.app.bode.active() {
+            let run = u.app.acq_setup.unwrap();
+            assert!(run.ch[0].on && run.ch[1].on && !run.xy && run.h_pos_ps == 0);
+            assert_eq!((run.seg_lp.segments(), run.seg_lp.lp()), (0, 0));
+            assert_eq!((run.depth, run.mode), (Depth::K4, AcqMode::Sample));
+            assert!(run.sweep == Sweep::Auto && !u.engine.stopped);
+            assert_eq!(run.ch.map(|c| (c.range, c.pos)), user.ch.map(|c| (c.range, c.pos)));
+            let rate = run.acq().derive().rate_milli_sps();
+            assert!(scope_core::tone::Cfg::of(u.app.gen.f_uhz(), rate, 4000).is_some());
+            if time_bases.last() != Some(&run.tb) {
+                time_bases.push(run.tb);
+            }
+            let p = point(&mut u).expect("a point after two updates");
+            assert!(p.gain.is_some());
+            points += 1;
+        }
+        assert_eq!(points, 50);
+        assert!((2..=8).contains(&time_bases.len()), "{time_bases:?}");
+        assert!(time_bases.is_sorted_by(|a, b| a > b), "ever faster: {time_bases:?}");
+    }
+
+    /// A user Setup the sweep's own differs from in every field it sets, running.
+    fn go_with_a_user_setup() -> Unit {
+        use scope_core::acq::{AcqMode, Depth, Sweep};
+        let mut u = go();
+        let user = &mut *u.app.user;
+        (user.tb, user.depth) = (scope_core::timebase::Tb::Ms50, Depth::K8);
+        (user.mode, user.sweep, user.h_pos_ps) = (AcqMode::Peak, Sweep::Normal, 40_000_000);
+        user.seg_lp.set_lp(3);
+        u.app.restart_user(&mut u.engine);
+        u
+    }
+
+    /// The sweep is over and the acquisition runs with the user's Setup.
+    fn the_user_setup_runs(u: &Unit, user: &scope_core::setup::Setup, what: &str) {
+        assert!(!u.app.settings.bode_running() && !u.app.bode.active(), "{what}: the sweep");
+        assert_eq!(*u.app.user, *user, "{what}: the user's Setup");
+        assert_eq!(u.app.acq_setup, Some(*user), "{what}: the one that runs");
+        assert!(!u.engine.stopped, "{what}: runs");
+    }
+
+    /// A user finds the time base, Length, Acquire mode, trigger sweep, Low-pass and horizontal
+    /// position of before Go after every end of the sweep, in the pass of the end; the menu choices
+    /// but the run bit do not change either.
+    #[test]
+    fn every_end_of_the_sweep_runs_the_user_setup_again() {
+        use crate::command::{GenError, Start};
+        type End = fn(&mut Unit);
+        let ends: [(&str, End); 9] = [
+            ("last point", run_to_end),
+            ("Stop", |u| {
+                u.app.settings.set_bode_running(false);
+                tick(u, false);
+            }),
+            ("Trend off", |u| {
+                u.app.settings.set_trend(false);
+                tick(u, false);
+                u.app.settings.set_trend(true);
+            }),
+            ("refused generator write", |u| {
+                u.engine.arb.refuse = Some(GenError::NoCalibration);
+                point(u);
+            }),
+            ("shape limit", |u| {
+                u.app.gen.set_kind(GenKind::Square);
+                u.app.settings.set_bode(1, 4);
+                u.app.settings.set_bode_running(false);
+                tick(u, false);
+                u.app.settings.set_bode_running(true);
+                run_to_end(u);
+                u.app.settings.set_bode(1, 1);
+            }),
+            ("generator off", |u| {
+                u.app.gen.on = false;
+                tick(u, false);
+            }),
+            ("Self-cal", |u| u.app.idle_for_selfcal(&mut u.engine)),
+            ("image kept", |u| {
+                let _ = u.app.start(Start::ImageLoaded { fresh: false }, &mut u.engine);
+            }),
+            ("image fresh", |u| {
+                let _ = u.app.start(Start::ImageLoaded { fresh: true }, &mut u.engine);
+            }),
+        ];
+        for (what, end) in ends {
+            let mut u = go_with_a_user_setup();
+            let (user, settings) = (*u.app.user, *u.app.settings);
+            tick(&mut u, false);
+            for _ in 0..3 {
+                assert!(point(&mut u).is_some());
+                assert_ne!(u.app.acq_setup, Some(user), "{what}: the sweep's own runs");
+                assert_eq!((*u.app.user, *u.app.settings), (user, settings), "{what}: at a point");
+            }
+            end(&mut u);
+            the_user_setup_runs(&u, &user, what);
+            let mut after = *u.app.settings;
+            after.set_bode_running(true);
+            assert_eq!(after, settings, "{what}: the choices");
+        }
+    }
+
+    /// The plot keeps every point while the sweep changes its time base and starts the user's Setup
+    /// at its end, with every Hold that starts over at a new Setup and without one. Else a user
+    /// sees only the points since the last change.
+    #[test]
+    fn the_plot_keeps_its_points_over_the_setup_changes_of_a_sweep() {
+        use scope_core::bode::TREND_KIND;
+        use scope_core::hold::{Feed, Hold, HoldMode};
+        use scope_core::spans::{LaneOwner, SPAN_COLS, Span};
+        for mode in [HoldMode::Normal, HoldMode::Envelope, HoldMode::Persist] {
+            let mut u = go_with_a_user_setup();
+            let user = *u.app.user;
+            let mut hold = std::boxed::Box::new(Hold::new());
+            hold.set_mode(mode);
+            hold.set_trend_owner(true);
+            let (mut plotted, mut starts, mut ran) = (std::vec::Vec::new(), 0, None);
+            // a finished frame of the Setup that runs, its trace at row `gen`: what the hold shows
+            let mut frame = |hold: &mut Hold, setup: Option<scope_core::setup::Setup>, gen: u16| {
+                let row = Span { top: gen as i8, bottom: gen as i8 };
+                let mut frame = [[row; SPAN_COLS]; 2];
+                let feed = Feed {
+                    setup: &setup.unwrap(),
+                    gen: gen.into(),
+                    stopped: false,
+                    single: false,
+                    stepped: false,
+                    ms: u32::from(gen) * 100,
+                    lane1: LaneOwner::Trend,
+                    fft: None,
+                };
+                hold.apply(&mut frame, feed);
+                starts += u32::from(ran.replace(setup) != Some(setup));
+                (frame[0][0], row)
+            };
+            tick(&mut u, false);
+            for k in 0..50u16 {
+                frame(&mut hold, u.app.acq_setup, k);
+                let (setup, f) = (u.app.acq_setup.unwrap(), u.app.gen.f_uhz());
+                u.app.meas_last = [16_384, 8_192 + 100 * i32::from(k)].map(|a| bins(&setup, f, a));
+                assert_eq!(tick(&mut u, true), None);
+                let p = tick(&mut u, true).expect("a point");
+                let word = scope_core::bode::ring_word(p.gain);
+                for c in 0..p.cols {
+                    hold.trend_push(TREND_KIND, word, p.first && c == 0);
+                    plotted.push(word);
+                }
+            }
+            the_user_setup_runs(&u, &user, "after the last point");
+            let (shown, last) = frame(&mut hold, u.app.acq_setup, 50);
+            assert_eq!(shown, last, "{mode:?}: the hold started over with the user's Setup");
+            assert!(starts >= 3, "{mode:?}: {starts} Setups ran");
+            assert!(hold.trend_points().eq(plotted), "{mode:?}: the points of the sweep");
+        }
+    }
+
+    /// Hold = Mask over a sweep whose own Setup differs from the user's and over one whose Setup is
+    /// equal to it: the count, the band and the mode are those of before Go, and the user's next
+    /// record is tested. A STOP mid-sweep holds the sweep's record, still untested, until RUN. A
+    /// time base set mid-sweep leaves Mask as at any other time.
+    #[test]
+    fn a_sweep_pauses_the_mask_test() {
+        use scope_core::hold::{Feed, Hold, HoldMode};
+        use scope_core::setup::Setup;
+        use scope_core::spans::{LaneOwner, SPAN_COLS, Span};
+        use scope_core::timebase::Tb;
+        // one finished frame of the record shown now, all columns at row `y`
+        fn frame(u: &Unit, hold: &mut Hold, y: i8) -> (u32, u32) {
+            hold.set_mask_paused(u.app.bode().own_record());
+            let feed = Feed {
+                setup: &u.app.acq_setup.unwrap(),
+                gen: 1,
+                stopped: u.engine.stopped,
+                single: false,
+                stepped: false,
+                ms: 0,
+                lane1: LaneOwner::Ch2,
+                fft: None,
+            };
+            hold.apply(&mut [[Span { top: y, bottom: y }; SPAN_COLS]; 2], feed);
+            (hold.mask_counts().tested, hold.mask_counts().failed)
+        }
+        #[derive(Clone, Copy, PartialEq)]
+        enum End {
+            LastPoint,
+            StopAndRun,
+            UserTimeBase,
+        }
+        for (equal, end) in [
+            (false, End::LastPoint),
+            (true, End::LastPoint),
+            (false, End::StopAndRun),
+            (true, End::StopAndRun),
+            (false, End::UserTimeBase),
+        ] {
+            let mut u = go_with_a_user_setup();
+            if equal {
+                let tb = scope_core::bode::time_base(100_000_000, Tb::Ms5);
+                *u.app.user = scope_core::bode::setup(&u.app.user, tb);
+                u.app.restart_user(&mut u.engine);
+            }
+            let mut hold = std::boxed::Box::new(Hold::new());
+            hold.set_mode(HoldMode::Mask);
+            hold.set_on_fail_stop(true);
+            assert_eq!(frame(&u, &mut hold, 0), (0, 0), "the band");
+            for _ in 0..4 {
+                frame(&u, &mut hold, 0);
+            }
+            assert_eq!(frame(&u, &mut hold, 60), (5, 1));
+            assert!(hold.take_stop());
+            tick(&mut u, false);
+            assert_eq!(u.app.acq_setup == Some(*u.app.user), equal, "the sweep's own Setup");
+            assert_eq!(frame(&u, &mut hold, 60), (5, 1), "equal {equal}");
+            assert!(point(&mut u).is_some());
+            assert_eq!(frame(&u, &mut hold, 60), (5, 1));
+            match end {
+                End::LastPoint => run_to_end(&mut u),
+                End::StopAndRun => {
+                    assert_eq!(u.app.apply(Command::RunStopToggle, &mut u.engine), Ok(true));
+                    assert!(u.engine.stopped);
+                    assert_eq!(frame(&u, &mut hold, 60), (5, 1), "the held record of the sweep");
+                    assert_eq!(u.app.apply(Command::RunStopToggle, &mut u.engine), Ok(true));
+                    assert!(!u.engine.stopped);
+                }
+                End::UserTimeBase => {
+                    let s = Setup { tb: Tb::Ms1, ..*u.app.user };
+                    assert_eq!(u.app.apply(Command::SetUser(s), &mut u.engine), Ok(true));
+                    frame(&u, &mut hold, 0);
+                    assert!(hold.take_mask_off(), "the user's change leaves Mask");
+                    continue;
+                }
+            }
+            assert!(!hold.take_stop(), "no stop asked for");
+            assert_eq!(frame(&u, &mut hold, 0), (6, 1), "equal {equal}: tested again");
+            assert!(hold.mode() == HoldMode::Mask && !hold.take_mask_off());
+        }
+    }
+
+    /// Power goes off mid-sweep: the settings record saved then starts the unit with the user's
+    /// time base, Length, Acquire mode and trigger sweep.
+    #[test]
+    fn a_record_saved_mid_sweep_holds_the_user_setup() {
+        let mut u = go_with_a_user_setup();
+        let before = u.app.saved_state();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        assert_ne!(u.app.acq_setup, Some(before.setup));
+        let mid = u.app.saved_state();
+        assert_eq!((mid.setup, mid.menu), (before.setup, before.menu));
+    }
+
+    /// Stop while a file load runs: the acquisition is the user's at once, a STOP of the user then
+    /// holds after the load; Go in the same load starts a new sweep with its own acquisition.
+    #[test]
+    fn stop_during_a_file_load_gives_the_acquisition_back_at_once() {
+        for again in [false, true] {
+            let mut u = go_with_a_user_setup();
+            let user = *u.app.user;
+            tick(&mut u, false);
+            assert!(point(&mut u).is_some());
+            u.engine.arb.loading = true;
+            u.app.settings.set_bode_running(false);
+            tick(&mut u, false);
+            assert_eq!(u.app.acq_setup, Some(user), "during the load");
+            if again {
+                u.app.settings.set_bode_running(true);
+            } else {
+                assert_eq!(u.app.apply(Command::RunStopToggle, &mut u.engine), Ok(true));
+            }
+            tick(&mut u, false);
+            u.engine.arb.loading = false;
+            tick(&mut u, false);
+            if again {
+                let label = u.app.bode_label();
+                assert_eq!(
+                    label,
+                    Some(Label::Running { done: 0, points: 0 }),
+                    "from the first point"
+                );
+                assert_ne!(u.app.acq_setup, Some(user));
+                assert!(point(&mut u).is_some_and(|p| p.first));
+                run_to_end(&mut u);
+                the_user_setup_runs(&u, &user, "the end of the second sweep");
+            } else {
+                assert!(u.engine.stopped, "the user's STOP holds");
+            }
+            sweep_ended_at_the_user_frequency(&u);
+        }
+    }
+
+    /// What the user does to the acquisition mid-sweep (key, SCPI, console) ends the sweep in the
+    /// same pass: no further point, no gap, the generator is back and the user's value is what
+    /// runs, also with Stop in the same pass.
+    #[test]
+    fn what_the_user_does_to_the_acquisition_mid_sweep_ends_it_and_runs() {
+        use crate::command::Start;
+        use scope_core::setup::Setup;
+        use scope_core::timebase::Tb;
+        type Act = fn(&mut Unit);
+        let acts: [(&str, Act); 7] = [
+            ("time base key", |u| {
+                use ui::menu::Key;
+                for key in [Key::Hor, Key::Return, Key::Down] {
+                    u.key(key);
+                }
+                assert_eq!(u.app.user.tb, Tb::Ms50.faster());
+            }),
+            ("SCPI time base", |u| drop(u.scpi(":HOR:SCAL 1ms"))),
+            ("SCPI Single", |u| drop(u.scpi(":TRIG:SWE SING"))),
+            ("SCPI RUN", |u| drop(u.scpi(":RUNN RUN"))),
+            ("a changed Setup", |u| {
+                let s = Setup { tb: Tb::Ms1, ..*u.app.user };
+                assert_eq!(u.app.apply(Command::SetUser(s), &mut u.engine), Ok(true));
+            }),
+            ("restart", |u| assert!(u.app.start(Start::Restart, &mut u.engine))),
+            ("console ACQ", |u| {
+                let s = Setup { tb: Tb::Ms1, ..*u.app.user };
+                assert!(u.app.start(Start::Acquire(s), &mut u.engine));
+            }),
+        ];
+        for (what, act) in acts {
+            for stop in [false, true] {
+                // the same act without a sweep
+                let mut plain = go_with_a_user_setup();
+                plain.app.settings.set_bode_running(false);
+                act(&mut plain);
+                let want = *plain.app.user;
+                let mut u = go_with_a_user_setup();
+                tick(&mut u, false);
+                assert!(point(&mut u).is_some());
+                if stop {
+                    u.app.settings.set_bode_running(false);
+                }
+                act(&mut u);
+                the_user_setup_runs(&u, &want, what);
+                sweep_ended_at_the_user_frequency(&u);
+                for _ in 0..20 {
+                    assert_eq!(feed(&mut u, USER_UHZ), None, "{what}: no point, no gap");
+                }
+                the_user_setup_runs(&u, &want, what);
+            }
+        }
+    }
+
+    /// RUN/STOP mid-sweep (key, SCPI) ends the sweep and holds its last record with the Setup it
+    /// was made with; RUN starts the user's. AUTO ends the sweep and looks from the user's Setup.
+    #[test]
+    fn stop_mid_sweep_holds_the_record_and_run_starts_the_user_setup() {
+        use ui::menu::Key;
+        let acts: [[fn(&mut Unit); 2]; 2] = [
+            [|u| _ = u.key(Key::RunStop), |u| _ = u.key(Key::RunStop)],
+            [|u| drop(u.scpi(":RUNN STOP")), |u| drop(u.scpi(":RUNN RUN"))],
+        ];
+        for [stop, run] in acts {
+            let mut u = go_with_a_user_setup();
+            let user = *u.app.user;
+            tick(&mut u, false);
+            assert!(point(&mut u).is_some());
+            let sweep = u.app.acq_setup;
+            stop(&mut u);
+            sweep_ended_at_the_user_frequency(&u);
+            for _ in 0..20 {
+                assert_eq!(tick(&mut u, true), None);
+            }
+            assert!(u.engine.stopped, "held");
+            assert_eq!((u.app.acq_setup, *u.app.user), (sweep, user), "true for the record");
+            run(&mut u);
+            the_user_setup_runs(&u, &user, "RUN");
+        }
+        let autos: [fn(&mut Unit); 2] = [|u| _ = u.key(Key::Auto), |u| drop(u.scpi(":AUToseton"))];
+        for auto in autos {
+            let mut u = go_with_a_user_setup();
+            tick(&mut u, false);
+            assert!(point(&mut u).is_some());
+            auto(&mut u);
+            sweep_ended_at_the_user_frequency(&u);
+            let look = u.app.acq_setup;
+            assert!(u.app.autoset().is_some() && look.is_some());
+            assert_eq!(tick(&mut u, true), None);
+            assert_eq!(u.app.acq_setup, look, "the look goes on");
+        }
     }
 
     /// Stop (run bit cleared) mid-sweep restores the generator frequency; Stop not above Start

@@ -83,10 +83,11 @@ pub struct Stream(pub(crate) u8);
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
 /// A value in N >= 2 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. EVENTS_CH1, SEG_TIME):
-/// rows low first, `width` bits.
+/// rows low first, `width` bits at `lsb` (above 0: LATCHES_CH1, above the ticks in the same rows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadWide<const N: usize> {
     pub(crate) rows: [u8; N],
+    pub(crate) lsb: u8,
     pub(crate) width: u8,
 }
 
@@ -334,7 +335,7 @@ pub trait Bus {
     /// between writes of `SEG_SEL` (module `facade`, `_segment_time`). A new N-row value needs such
     /// a hold.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
-        read_rows(self, &row.rows) & row.mask()
+        read_rows(self, &row.rows) >> row.lsb & row.mask()
     }
 }
 

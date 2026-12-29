@@ -1,7 +1,7 @@
-// trigger block tb (docs/33 §4) on the tb build (emit_tb.py: tick 2^6, timeout 2^9, mean 2^8 clocks):
+// trigger block tb (docs/33 §4) on the tb build (emit_tb.py: tick 2^6, timeout 2^9, mean block 2^8 clocks):
 // phase B = cycle model of the hysteresis edge + arm/event logic at relative levels (absolute levels: tb_trigger_ref.v),
-// phase C = auto tick/timeout properties, phase D = cmd_force, sweeps, trig_wait, source, phase E = qualified auto reset,
-// saturation, relative levels of the serial type, phase F = holdoff, phase G = packed SINGLE. One line per failure ("BAD ..."), counts at the end.
+// phase C = auto tick/timeout properties, phase D = cmd_force, sweeps, trig_seen, source, phase E = qualified auto reset,
+// saturation, relative levels of the serial type, phase F = holdoff, phase G = packed SINGLE, phase H = length of the mean. One line per failure ("BAD ..."), counts at the end.
 // The tb drives the block's settings record (fields.vh from fpga/verify/native/mk_fields_vh.py trigger);
 // cfg(source, slope, sweep) = fields trig_source (0 CH1 / 1 CH2), trig_slope (1 falling), trig_sweep (0 auto).
 `timescale 1ns/1ps
@@ -13,15 +13,17 @@ module tb_trigger;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0, packed = 0, second = 0;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
-  // status = read rows in v3 order: 0x0E (trig_wait at status [2], regmap_v3.STATUS trig_wait), 0x3D / 0x3E means
-  wire [15:0] trig_wait = status[15:0] >> 2;
+  // status = read rows in v3 order: 0x0E (trig_seen at status [2], regmap_v3.STATUS trig_seen), 0x3D / 0x3E means
+  wire [15:0] trig_seen = status[15:0] >> 2;
   reg [7:0] tb_time = 0;   // shared timebase (Top.timebase): free-running since power-up
   always @(posedge clk) tb_time <= rst ? 8'd0 : tb_time + 1'b1;
   // the first clock of new settings, as the facade gives it
   reg [`SETTINGS_W-1:0] settings_before = 0;
   always @(posedge clk) settings_before <= settings;
   wire restart = settings !== settings_before;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart),
+  // held high up to phase H: a mean of its own for every block of 2^8 clocks, as while a user turns a front-end knob
+  reg fe_changed = 1;
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart), .front_end_changed(fe_changed),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;
@@ -150,7 +152,58 @@ module tb_trigger;
   integer n_wrong;           // events that are not the expected one
   integer n_forced_lane0;    // forced events with lane 0
   reg [6:0] exp_hits;        // the levels of `probe` that give an event (`hits`)
-  reg [15:0] wait_source_on; // trig_wait before the source goes off
+  reg [15:0] wait_source_on; // trig_seen before the source goes off
+
+  // phase H: time in the scale of the mean block (2^8 clocks here = 33.6 ms). A triangle of +-30 codes, period 32
+  // clocks and mean 0 on top of `base`, continuous over the rows (its phase is the clock count T)
+  integer base, n_off, n_after, mean_min, mean_max, mean_now;
+  reg signed [7:0] taken [0:255];       // sample of each beat index
+  task tri_beat;
+    begin
+      @(negedge clk); la = base + ((T & 16) ? 30 - 4 * (T & 15) : -30 + 4 * (T & 15)); lb = la; ridx = ridx + 1;
+      taken[ridx & 255] = la; mean_now = $signed(status[31:16]);
+    end
+  endtask
+  // a front-end change from -50 to 50, a Single at the end of its settling time, and a change back before the long
+  // means start again
+  task front_end_step(input integer delay);
+    begin
+      base = -50; for (t = 0; t < delay; t = t + 1) tri_beat;
+      n_off = 0; evcount = 0; n_wrong = 0;
+      for (t = 0; t < 2400; t = t + 1) begin
+        fe_changed = t == 0;
+        base = 50 - $rtoi(100.0 * $exp(-t / 331.0) + 0.5);     // within 1 code after 200 ms
+        tri_beat;
+        // the old mean holds until the first block after the change is complete
+        if (t > 1 && (mean_now < -51 * 256 || mean_now > 51 * 256 || (t < 256 && mean_now !== -50 * 256))) n_off = n_off + 1;
+        if (ev) begin
+          evcount = evcount + 1;
+          if (forced || taken[tidx & 255] < 48 || taken[tidx & 255] > 52) begin
+            n_wrong = n_wrong + 1; $display("INFO front-end step delay %0d: event at the sample %0d", delay, taken[tidx & 255]);
+          end
+        end
+        arm = t >= 1907 && t < 2100;                            // 250 ms
+      end
+      if (evcount !== 1 || n_wrong !== 0) begin
+        bad = bad + 1; $display("BAD front-end step Single delay %0d: %0d events, %0d at a wrong level", delay, evcount, n_wrong);
+      end else ok = ok + 1;
+      n_after = 0;
+      for (t = 0; t < 10000; t = t + 1) begin
+        fe_changed = t == 0;
+        base = t < 2800 ? 50 - t * 100 / 2800 : -50;            // 370 ms
+        tri_beat;
+        if (t > 1 && (mean_now < -51 * 256 || mean_now > 51 * 256)) n_off = n_off + 1;
+        if (t > 3400 && mean_now !== -50 * 256) n_after = n_after + 1;
+      end
+      if (n_off !== 0) begin
+        bad = bad + 1; $display("BAD front-end step mean outside the move delay %0d: %0d clocks", delay, n_off);
+      end else ok = ok + 1;
+      if (n_after !== 0) begin
+        bad = bad + 1; $display("BAD front-end step first long mean delay %0d: %0d clocks", delay, n_after);
+      end else ok = ok + 1;
+    end
+  endtask
+
   initial begin
     // ---- phase B: relative levels; period-16 signals with one -128 sample (state resync), constant means. Every
     // segment starts with 700 clocks without compare, in which model and trigger reach the same state --------
@@ -221,12 +274,12 @@ module tb_trigger;
       else ok = ok + 1;
     end
     // the source goes off 20 clocks after a real event, long before the timeout: the next tick forces
-    // all the same. trig_wait with the source still on: the timeout has not run out
+    // all the same. trig_seen with the source still on: the timeout has not run out
     for (t = 0; t < 8; t = t + 1) beat(0, 0);
     arm = 1; evcount = 0; nforced = 0; delay = 0;
     beat(0, 110);
     for (t = 0; t < 20; t = t + 1) beat(0, 0);
-    wait_source_on = trig_wait;
+    wait_source_on = trig_seen;
     @(negedge clk); arm = 0; `F_CH_ENABLE = 0;
     @(negedge clk); arm = 1;
     for (t = 0; t < 150; t = t + 1) begin
@@ -235,13 +288,13 @@ module tb_trigger;
     end
     if (wait_source_on !== 1 || evcount !== 1 || nforced !== 1 || delay > 70) begin
       bad = bad + 1;
-      $display("BAD source off within the timeout: trig_wait %0d before, %0d events, %0d forced, delay %0d",
+      $display("BAD source off within the timeout: trig_seen %0d before, %0d events, %0d forced, delay %0d",
                wait_source_on, evcount, nforced, delay);
     end else ok = ok + 1;
     @(negedge clk); arm = 0; `F_CH_ENABLE = 2;
     // the timeout is counted in ticks: event at four places of the tick period (tb_time when its edge is driven: 28, and
     // 59 .. 61 = one clock before a tick, on it, one after). The first forced event comes at the 9th tick (2^9 / 2^6 + 1)
-    // that is later than the event, trig_wait falls at the 8th, 65 clocks before it (64 and one register)
+    // that is later than the event, trig_seen falls at the 8th, 65 clocks before it (64 and one register)
     for (k = 0; k < 4; k = k + 1) begin
       arm = 0; for (t = 0; t < 8; t = t + 1) beat(0, 0);
       while (tb_time[5:0] != (k == 0 ? 28 : 58 + k)) beat(0, 0);
@@ -249,41 +302,41 @@ module tb_trigger;
       exp_forced_after = k == 0 ? 545 : (k == 1 ? 514 : (k == 2 ? 577 : 576));
       for (t = 0; t < 700 && !ev; t = t + 1) begin
         beat(0, 110); if (t == 10) arm = 1;
-        if (t > 10 && trig_wait === 0 && delay == 0) delay = T - ev_t;
+        if (t > 10 && trig_seen === 0 && delay == 0) delay = T - ev_t;
       end
       if (!ev || !forced || T - ev_t !== exp_forced_after || delay !== exp_forced_after - 65) begin
         bad = bad + 1;
-        $display("BAD auto timeout k %0d: forced after %0d exp %0d, trig_wait low after %0d exp %0d",
+        $display("BAD auto timeout k %0d: forced after %0d exp %0d, trig_seen low after %0d exp %0d",
                  k, T - ev_t, exp_forced_after, delay, exp_forced_after - 65);
       end else ok = ok + 1;
     end
-    // ---- phase D: normal mode, cmd_force, one event per arm, trig_wait --------------------------------------------
+    // ---- phase D: normal mode, cmd_force, one event per arm, trig_seen --------------------------------------------
     arm = 0; beat(0, 0);                             // the timeout loop above used up the event of its arm
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3; arm = 1;
     for (t = 0; t < 20; t = t + 1) beat(0, 0);
-    // trig_wait = the source channel enable while a real edge came within the timeout (power-up counts), else 0
-    if (trig_wait !== 0) begin bad = bad + 1; $display("BAD trig_wait timed out %h", trig_wait); end else ok = ok + 1;
+    // trig_seen = the source channel enable while a real edge came within the timeout (power-up counts), else 0
+    if (trig_seen !== 0) begin bad = bad + 1; $display("BAD trig_seen timed out %h", trig_seen); end else ok = ok + 1;
     evcount = 0;
     for (j = 0; j < 3; j = j + 1) begin
       @(negedge clk); cmd[`C_CMD_FORCE] = 1; @(negedge clk); cmd[`C_CMD_FORCE] = 0;
       for (t = 0; t < 10; t = t + 1) begin beat(0, 0); if (ev) begin evcount = evcount + 1; if (!forced) begin bad = bad + 1; $display("BAD force not forced"); end end end
     end
     if (evcount !== 1) begin bad = bad + 1; $display("BAD force events %0d (exp 1 per arm)", evcount); end else ok = ok + 1;
-    if (trig_wait !== 0) begin bad = bad + 1; $display("BAD trig_wait after forced event %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 0) begin bad = bad + 1; $display("BAD trig_seen after forced event %h", trig_seen); end else ok = ok + 1;
     for (t = 0; t < `REF_LATENCY + 2; t = t + 1) beat(0, 110);                                     // real rising edge (HI2 100)
-    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD trig_wait after edge %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 1) begin bad = bad + 1; $display("BAD trig_seen after edge %h", trig_seen); end else ok = ok + 1;
     @(negedge clk); arm = 0; @(negedge clk); arm = 1; beat(0, 110); beat(0, 110);
-    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD trig_wait after re-arm %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 1) begin bad = bad + 1; $display("BAD trig_seen after re-arm %h", trig_seen); end else ok = ok + 1;
     // the status holds the enable of the source channel only: source CH2, then CH1 (the edge above is still recent)
     @(negedge clk); `F_CH_ENABLE = 1; beat(0, 110);
-    if (trig_wait !== 0) begin bad = bad + 1; $display("BAD trig_wait CH1 only, source CH2 %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 0) begin bad = bad + 1; $display("BAD trig_seen CH1 only, source CH2 %h", trig_seen); end else ok = ok + 1;
     @(negedge clk); `F_CH_ENABLE = 2; beat(0, 110);
-    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD trig_wait CH2 only, source CH2 %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 1) begin bad = bad + 1; $display("BAD trig_seen CH2 only, source CH2 %h", trig_seen); end else ok = ok + 1;
     @(negedge clk); cfg(0, 0, 1); `F_CH_ENABLE = 1; beat(0, 110); beat(0, 110);
-    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD trig_wait CH1 only, source CH1 %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 1) begin bad = bad + 1; $display("BAD trig_seen CH1 only, source CH1 %h", trig_seen); end else ok = ok + 1;
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3;
     for (t = 0; t < 600; t = t + 1) beat(0, 110);                                   // no edge > timeout 2^9
-    if (trig_wait !== 0) begin bad = bad + 1; $display("BAD trig_wait after timeout %h", trig_wait); end else ok = ok + 1;
+    if (trig_seen !== 0) begin bad = bad + 1; $display("BAD trig_seen after timeout %h", trig_seen); end else ok = ok + 1;
     // auto sweep ignores cmd_force: a real edge just came, so no tick forces an event either
     @(negedge clk); arm = 0; cfg(1, 0, 1);
     for (t = 0; t < 8; t = t + 1) beat(0, 0);
@@ -320,14 +373,14 @@ module tb_trigger;
       if (evcount == 0) begin bad = bad + 1; $display("BAD source select: src %0d never fired on its channel", k); end else ok = ok + 1;
       @(negedge clk); arm = 0;
     end
-    // ---- phase E: the auto timeout and 0x0E trig_wait follow the QUALIFIED event, not the raw edge ------
-    // pulse width "> 1000" on 16-clock pulses (raw edges every 16 clocks, none qualifies): auto forces, trig_wait 0;
-    // "< 1000": every pulse qualifies: real events only, trig_wait 1.
+    // ---- phase E: the auto timeout and 0x0E trig_seen follow the QUALIFIED event, not the raw edge ------
+    // pulse width "> 1000" on 16-clock pulses (raw edges every 16 clocks, none qualifies): auto forces, trig_seen 0;
+    // "< 1000": every pulse qualifies: real events only, trig_seen 1.
     for (k = 0; k < 2; k = k + 1) begin
       @(negedge clk); arm = 0; cfg(1, 0, 0); `F_TRIG_HI_CH2 = 100; `F_TRIG_LO_CH2 = 90; `F_CH_ENABLE = 2; `F_TRIG_LEVEL_MODE = 0;
       `F_TRIG_TYPE = k ? 4'b1001 : 4'b0001; `F_TRIG_TIME = 1000; single = 0;
       for (t = 0; t < 700; t = t + 1) beat(0, (t % 32) < 16 ? 110 : 0);
-      if (trig_wait !== (k ? 1 : 0)) begin bad = bad + 1; $display("BAD trig_wait %h type %0d", trig_wait, `F_TRIG_TYPE); end else ok = ok + 1;
+      if (trig_seen !== (k ? 1 : 0)) begin bad = bad + 1; $display("BAD trig_seen %h type %0d", trig_seen, `F_TRIG_TYPE); end else ok = ok + 1;
       evcount = 0; nforced = 0;
       for (j = 0; j < 8; j = j + 1) begin
         @(negedge clk); arm = 1;
@@ -463,6 +516,27 @@ module tb_trigger;
     end
     else ok = ok + 1;
     single = 0; packed = 0; second = 0; arm = 0;
+    // ---- phase H: length of the mean. A sine of 50 Hz in the scale of the block (152.6 clocks), 50 codes high: a mean
+    // over one block moves by 16 codes, one over 8 blocks by less than 3. CH2 steps from 20 to 60 with no front-end
+    // change: its mean follows within two long periods
+    fe_changed = 0; mean_min = 32767; mean_max = -32768;
+    for (t = 0; t < 30000; t = t + 1) begin
+      beat($rtoi(50.0 * $sin(6.283185307 * 50.0 * 0.033554432 * t / 256.0) + 100.5) - 100, t < 8000 ? 20 : 60);
+      mean_now = $signed(status[31:16]);
+      if (t > 6000 && mean_now < mean_min) mean_min = mean_now;
+      if (t > 6000 && mean_now > mean_max) mean_max = mean_now;
+      if (t == 7900) wave = $signed(status[47:32]);
+    end
+    if (mean_max - mean_min > 3 * 256) begin
+      bad = bad + 1; $display("BAD sine mean moves by %0d / 256 codes", mean_max - mean_min);
+    end else ok = ok + 1;
+    if (wave !== 20 * 256 || $signed(status[47:32]) !== 60 * 256) begin
+      bad = bad + 1; $display("BAD input step mean %0d then %0d (x256)", wave, $signed(status[47:32]));
+    end else ok = ok + 1;
+    @(negedge clk); cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 1; `F_TRIG_TYPE = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TIME = 0;
+    `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = -6;
+    // the long sum holds one block to all of them when the change comes
+    for (k = 0; k < 4; k = k + 1) front_end_step(k == 0 ? 4400 : k * 600);
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

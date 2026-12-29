@@ -7,10 +7,10 @@
 name	kind	width	signed	apply	sinks	fields	addr
 overlay_data	T	16	0	-	compose.:0:0:0	-	0x01
 overlay_ptr	P	15	0	-	compose.:0:0:0	-	0x03
-map_rev	R	16	0	-	facade.:0:0:0	rev:1028	0x04
+map_rev	R	16	0	-	facade.:0:0:0	rev:1029	0x04
 image_kind	R	16	0	-	facade.:0:0:0	product:1 debug:2 unit:3	0x05
 build	R	16	0	-	facade.:0:0:0	-	0x06
-status	R	16	0	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:1 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-	0x0e
+status	R	16	0	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_seen:0:2:1 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-	0x0e
 events	E	16	0	-	recorder.record_done:0:0:1 readout.record_ready:0:1:1 compose.span_swap:0:2:1 facade.fifo_underrun:0:3:1 compose.stream_overrun:0:4:1	-	0x0f
 fpga_ready	R	16	0	-	pads.:0:0:0	-	0x49
 pll_lock_lost	R	16	0	-	pads.:0:0:0	-	0x4a
@@ -148,11 +148,11 @@ cmd_cap_phase	S	16	0	-	top.:0:0:0	-	0xb1
 cmd_stats_snap	S	16	0	-	stats.:0:0:0	-	0xf0
 events_lo_ch1	R	16	0	-	stats.events_ch1:0:0:26	-	0xf2
 events_hi_ch1	R	16	0	-	stats.events_ch1:1:0:26	-	0xf3
-ticks_lo_ch1	R	16	0	-	stats.ticks_ch1:0:0:27	-	0xf4
-ticks_hi_ch1	R	16	0	-	stats.ticks_ch1:1:0:27	-	0xf5
+ticks_lo_ch1	R	16	0	-	stats.ticks_ch1:0:0:27 stats.latches_ch1:0:27:4	-	0xf4
+ticks_hi_ch1	R	16	0	-	stats.ticks_ch1:1:0:27 stats.latches_ch1:1:27:4	-	0xf5
 events_lo_ch2	R	16	0	-	stats.events_ch2:0:0:26	-	0xf6
 events_hi_ch2	R	16	0	-	stats.events_ch2:1:0:26	-	0xf7
-ticks_lo_ch2	R	16	0	-	stats.ticks_ch2:0:0:27	-	0xf8
-ticks_hi_ch2	R	16	0	-	stats.ticks_ch2:1:0:27	-	0xf9
+ticks_lo_ch2	R	16	0	-	stats.ticks_ch2:0:0:27 stats.latches_ch2:0:27:4	-	0xf8
+ticks_hi_ch2	R	16	0	-	stats.ticks_ch2:1:0:27 stats.latches_ch2:1:27:4	-	0xf9
 extremes_ch1	R	16	0	-	stats.extremes_ch1:0:0:16	-	0xfa
 extremes_ch2	R	16	0	-	stats.extremes_ch2:0:0:16	-	0xfb

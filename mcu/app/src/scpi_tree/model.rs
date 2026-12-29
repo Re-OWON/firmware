@@ -3,7 +3,7 @@
 
 mod pending;
 
-use super::{Suspended, gen_trigger, vocab_word};
+use super::{Need, Suspended, gen_trigger, vocab_word};
 use crate::command::App;
 use crate::controls::{self, Means};
 use ::dmm::Session;
@@ -17,7 +17,7 @@ use scope_core::measure::Update;
 use scope_core::setup::Setup;
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
-use scpi::{Call, Common, Device, Error, Response};
+use scpi::{Call, Common, Device, Error, Response, Stop};
 use ui::menu::{SETTINGS, Setting, UserSettings};
 
 /// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument),
@@ -59,8 +59,13 @@ pub struct Facts<'a> {
     /// Run/Stop held (fw: the shown acquisition is held); the message's ops overlay it
     /// (`Remote::stopped`).
     pub stopped: bool,
+    /// RUN/STOP still waits for the record it holds (`stopped` is true then): a read of the record
+    /// waits too (`Remote::settle_stop`).
+    pub stopping: bool,
     /// The split of the shown record (`RecordView::split`): the trigger sample of the event list.
     pub record_split: i16,
+    /// The time base the shown record is looked at with (`RecordView::view`).
+    pub record_view: Option<scope_core::timebase::Tb>,
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last
@@ -144,7 +149,9 @@ impl Facts<'static> {
             gen_cal: None,
             screen_available: false,
             stopped: false,
+            stopping: false,
             record_split: 0,
+            record_view: None,
             status: Status::Auto,
             screen_len: SCREEN_POINTS,
             means: controls::NO_MEANS,
@@ -307,7 +314,17 @@ impl<'v> Remote<'v> {
             gen: f.record_gen,
             gain: [1024; 2],
             split: f.record_split,
+            view: f.record_view,
+            view_steps: 0,
         }
+    }
+
+    /// The held record the horizontal position moves, once this message's ops are applied
+    /// (`App::held_record`); a *RST or RUN of this message starts the next record.
+    pub(super) fn held_record(&self) -> Option<controls::HeldRecord> {
+        let shown = (*self.app().acq_setup())?;
+        let held = !self.pending.reset && self.stopped();
+        held.then(|| controls::HeldRecord { shown, rec: self.shown_record() })
     }
 
     /// The user's Setup: this message's staged one, else the App's.
@@ -385,6 +402,29 @@ impl<'v> Remote<'v> {
         held
     }
 
+    /// Before a query reads the record: while a stop of this message is not applied or RUN/STOP
+    /// still waits for the record it holds, the message waits (`Need::Stop`), so every read behind
+    /// a stop is of the one held record. -230 when the wait ran out. A wait of the query itself is
+    /// left to it.
+    pub(super) fn settle_stop(&mut self) -> Result<(), Stop> {
+        match self.suspended {
+            Suspended::Idle if self.stopped() => {
+                let asked = self.pending.last(Op::RunStop(true)) == Some(Op::RunStop(true));
+                if asked || self.facts().stopping {
+                    self.suspended = Suspended::Asked(Need::Stop);
+                    return Err(Stop::Suspended);
+                }
+            }
+            Suspended::Continue(Need::Stop) => self.suspended = Suspended::Idle,
+            Suspended::Late => {
+                self.suspended = Suspended::Idle;
+                return Err(Error::DATA_STALE.into());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn push(&mut self, op: Op) -> Result<(), Error> {
         self.pending.push(op)
     }
@@ -425,6 +465,7 @@ impl<'v> Remote<'v> {
             &mut u,
             &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)),
             f.means,
+            self.held_record().as_ref(),
         );
         u
     }
@@ -460,7 +501,7 @@ impl<'v> Remote<'v> {
 
     /// Clamp positions / levels as the arrows do; a SetUser when the Setup changed.
     fn set_user(&mut self, mut u: Setup) -> Result<(), Error> {
-        controls::clamp_ranges(&mut u, self.facts().means);
+        controls::clamp_ranges(&mut u, self.facts().means, self.held_record().as_ref());
         let mut next = *self.settings();
         next.follow_setup(&u);
         self.stage(&next, &u, false)

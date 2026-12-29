@@ -2,6 +2,69 @@
 //! limited to events: `crossing_at` also runs for every INTERP display frame and sits here to
 //! save fast flash.
 use super::*;
+use crate::window::Samples;
+
+impl Crossing {
+    /// `outputs` at `ratio` (>= MIN_RATIO) per sample: a skip less the nominal one, at most
+    /// SPARE + 1 samples, so it fits.
+    fn new(outputs: i32, ratio: u16) -> Crossing {
+        let r = i32::from(ratio);
+        Crossing((8192 * outputs + r).div_euclid(2 * r) as i16)
+    }
+
+    /// In outputs at `ratio` per sample, rounded.
+    fn at(self, ratio: u16) -> i32 {
+        (i32::from(self.0) * i32::from(ratio) + 2048) >> 12
+    }
+}
+
+impl HeldTrace {
+    /// The skip of the INTERP window `win` on the held record of `acq` with the samples `written`:
+    /// nominal + the crossing of the record. `found` = the skip of `phase_of` on this read, the
+    /// nominal one without a crossing. The trace stops where its first point is the first sample
+    /// of the record and its last point the last sample; at `end` it stands there. The cut end of
+    /// a record that a stop left incomplete is no such stop: the pan range goes on beyond it.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn skip(
+        &mut self,
+        found: u16,
+        win: &Window,
+        acq: &Acq,
+        written: Samples,
+        ratio: u16,
+    ) -> u16 {
+        let (r, first) = (i32::from(ratio), win.first());
+        let nominal = i32::from(nominal_skip(win, ratio));
+        let crossing = *self.crossing.get_or_insert_with(|| {
+            let shown = first..=first + win.span() as i32;
+            let in_view = shown.contains(&acq.derive().trig_sample);
+            Crossing::new(if in_view { i32::from(found) - nominal } else { 0 }, ratio)
+        });
+        // the skip that puts point 0 on `sample`
+        let on = |sample: i32| (sample - first + i32::from(SPARE)) * r;
+        let start = (written.lo == 0).then(|| on(0));
+        // SINGLE: the last sample of a full ring is not certain (`TakenRecord::samples`)
+        let end = (written.hi + 1 >= acq.depth.samples())
+            .then(|| on(written.hi as i32 - 1) - (i32::from(win.win_len) - 1));
+        let free = nominal + crossing.at(ratio);
+        let skip = match (self.end, start, end) {
+            (Some(RecordEnd::First), Some(start), _) => start,
+            (Some(RecordEnd::Last), _, Some(end)) => end,
+            _ => free.max(start.unwrap_or(free)).min(end.unwrap_or(i32::MAX)),
+        };
+        skip.clamp(0, 2 * i32::from(SPARE) * r) as u16
+    }
+
+    /// `skip` where no crossing is looked for: that of the record holds if it is known, else the
+    /// trace is at the nominal place. None = `win` is no INTERP window.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn known_skip(mut self, win: &Window, acq: &Acq, written: Samples) -> Option<u16> {
+        let (_, ratio) = win.interp_source()?;
+        Some(self.skip(nominal_skip(win, ratio), win, acq, written, ratio))
+    }
+}
 
 /// `crossing_out` from its sample bracket `m` (`bracket`): `phase_of` finds the bracket once for
 /// the crossing and the step check (flash growth). Never inlined, size-optimised and placed in

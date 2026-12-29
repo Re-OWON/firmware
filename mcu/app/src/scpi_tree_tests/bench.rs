@@ -210,6 +210,11 @@ impl Bench {
                             self.facts.decode = j;
                         }
                     }
+                    // the pass that writes the stop (fw take_run.rs `finish_stop`)
+                    Need::Stop => {
+                        self.suspensions += 1;
+                        self.facts.stopping = false;
+                    }
                     // the partial reply leaves (USBTMC transfer without EOM / CDC queue drained)
                     Need::Room { .. } => {
                         assert!(!out.0.is_empty() && out.0.len() <= out.1);

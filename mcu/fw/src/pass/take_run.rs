@@ -54,6 +54,14 @@ impl TakeRunPass<'_> {
         )
     }
 
+    /// The stop that waits for a finished deep record (`Acquire::finish_stop`).
+    #[inline]
+    fn finish_stop(&mut self, owns_record: bool) {
+        if let Some(setup) = self.acq.app.acq_setup() {
+            self.acq.acquire.engine.finish_stop(&mut *self.fpga, setup, owns_record, self.ms);
+        }
+    }
+
     /// One plan step or deferred FFT compute step (`StepTag::Defer`) with its time booked: the step
     /// statistic, the run-step time since the last deferred step, the take-run time of the pass.
     #[inline]
@@ -63,7 +71,11 @@ impl TakeRunPass<'_> {
             self.acq.take_run.compute_step(self.acq.app.acq_setup().as_ref());
             false
         } else {
-            self.poll()
+            let advanced = self.poll();
+            if advanced && tag == StepTag::WaitReady {
+                self.finish_stop(true); // the read-out owns a finished record
+            }
+            advanced
         };
         let step_us = self.step_done(tag, t0);
         self.diag.defer_run_us =
@@ -89,6 +101,9 @@ pub(crate) fn pass_take_run(
     page_sweep: bool,
     pair_asked: bool,
 ) {
+    if let Some(setup) = acq.app.acq_setup() {
+        acq.acquire.engine.finish_stop(&mut hw.fpga, setup, false, ms); // its time limit
+    }
     if page_sweep {
         // LOOP? / SWEEP? latch this pass's take-run time (pass_power): none
         diag.pass_sh_us = 0;
@@ -286,4 +301,74 @@ pub(crate) fn scan_preempt(
 ) {
     take_run.abort(fpga);
     take_loop.preempted();
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::console_cmd::host_harness::{Harness, drive_with};
+    use fpgamap::regs;
+    use ui::menu::Act;
+
+    /// A running 32K record behind a stop: no record is finished yet.
+    fn stopping() -> Harness {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("SCPI :HORizontal:SCALe 2.0ms");
+        h.line("SCPI :ACQuire:DEPMEM 32K");
+        h.line("SCPI :RUNN STOP");
+        assert!(h.s.acq.stop_waits());
+        h
+    }
+
+    fn record_ready(h: &mut Harness) {
+        let rows = &mut h.s.hw.fpga.ungated().0.rows;
+        rows.answer(regs::STATUS.addr(), regs::status::TAKE_READY);
+    }
+
+    fn passes_until_stopped(h: &mut Harness) -> u32 {
+        let start = h.ms;
+        while h.s.acq.stop_waits() {
+            h.passes(1);
+            assert!(h.ms - start < 1000, "RUN/STOP never stopped the record");
+        }
+        assert!(h.s.acq.acquire.engine.is_stopped());
+        h.ms - start
+    }
+
+    /// RUN/STOP on a running long record: the stop is written when the read-out gets the finished
+    /// record, else after the time limit; the status text says STOP from then on.
+    #[test]
+    fn run_stop_of_a_long_record_is_written_at_ready_or_at_the_limit() {
+        let mut h = stopping();
+        assert!(!h.line("SCPI :TRIGger:STATus?").contains("STOP"));
+        record_ready(&mut h);
+        assert!(passes_until_stopped(&mut h) < 100);
+        // the recorder's answer to STOP_REQ (docs/developer/47-record-contract.md)
+        h.s.hw.fpga.ungated().0.rows.answer(regs::STATUS.addr(), regs::status::STOPPED);
+        assert!(h.line("SCPI :TRIGger:STATus?").contains("STOP"));
+        let ms = passes_until_stopped(&mut stopping());
+        assert!((100..=510).contains(&ms), "{ms} ms");
+    }
+
+    /// `:RUNning RUN` in the wait: the scope runs on, and no later pass stops it.
+    #[test]
+    fn a_remote_run_takes_the_waiting_stop_back() {
+        let mut h = stopping();
+        h.line("SCPI :RUNN RUN");
+        record_ready(&mut h);
+        h.passes(20);
+        let engine = &h.s.acq.acquire.engine;
+        assert!(!engine.is_stopped() && !engine.is_stopping());
+    }
+
+    /// Save of a waveform in the wait: it starts once the record is held, not on the running one.
+    #[test]
+    fn a_file_save_waits_for_the_stop() {
+        let mut h = stopping();
+        h.s.ui.act = Some(Act::SaveFile);
+        h.passes(1);
+        assert!(h.s.ui.act.is_some() && h.s.acq.stop_waits());
+        passes_until_stopped(&mut h);
+        h.passes(1);
+        assert!(h.s.ui.act.is_none());
+    }
 }

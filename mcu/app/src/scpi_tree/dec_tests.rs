@@ -193,7 +193,7 @@ impl Stored {
     /// `change` as the arrows and every remote set apply it: positions and level clamped.
     fn edit_user(&mut self, change: impl FnOnce(&mut Setup)) {
         change(&mut self.user);
-        controls::clamp_ranges(&mut self.user, controls::NO_MEANS);
+        controls::clamp_ranges(&mut self.user, controls::NO_MEANS, None);
     }
 }
 
@@ -394,7 +394,7 @@ fn screen_setters() -> Vec<Setter> {
             variants: (0..TIMEBASES as u64).collect(),
             start: |app, t| app.user.tb = tb_at(t),
             old: |v, t| Ok(old_round_f(v * (tb_at(t as usize).ns() * 1000) as f64)),
-            store: |s, ps| s.edit_user(|u| crate::controls::put_h_pos(u, ps, 0)),
+            store: |s, ps| s.edit_user(|u| crate::controls::put_h_pos(u, ps, 0, None)),
             grid: Grid::Counts {
                 step: 4, // 1e-4 div: 0.5 ps at 5 ns/div
                 range: 200_000,

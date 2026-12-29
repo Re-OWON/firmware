@@ -45,6 +45,7 @@ impl App {
     /// them).
     pub(crate) fn start_shown<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = ac.start(&setup);
+        self.bode.acquisition_started();
         let refused = P::refused(&outcome);
         self.start_note = refused.map(StartNote::Refused);
         self.acq_setup = refused.is_none().then_some(setup);
@@ -70,39 +71,49 @@ impl App {
     /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves
     /// the pre/post split). A held record (RUN/STOP stopped or a finished Single) stays held: a
     /// horizontal-position-only change pans it (window registers) instead of re-arming (the record
-    /// keeps its split and `user` h_pos clamps to its range, Ports::pan); any other change keeps
+    /// keeps its split and `user` h_pos clamps to its range, Ports::pan), and a time base inside
+    /// the limits of the record changes the picture only (Ports::view); any other change keeps
     /// the held record and its shown Setup and RUN starts with the user's Setup (`run_stop_shown`;
     /// a pan-only change resumes with the new split, fw acquire::run_stop). The exception is the
     /// trigger sweep: another sweep than at the last start or STOP (`armed_sweep`) restarts even a
     /// held record (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no
     /// change here: a finished Single is armed again by RUN/STOP, or by SCPI with
     /// `:TRIGger:SWEep SINGle`, which asks for RUN then. Nothing started (the last start is
-    /// refused): the start is tried again. Shared by the keys and SCPI.
+    /// refused): the start is tried again. A running frequency sweep ends; a Go that waits for its
+    /// first point stays (its own key can come here: the FFT view goes off). Shared by the keys and
+    /// SCPI.
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
+        if self.bode.own_acquisition() {
+            self.bode_leave(ac);
+        }
         let Some(shown) = self.acq_setup else {
-            self.restart(ac, *self.user);
+            self.restart_user(ac);
             return;
         };
+        let viewed = ac.view(&shown, self.user.tb);
         if !self.changed_in_stop() && self.armed_sweep == self.user.sweep {
             // pan-only (or no) change: a held record pans, a running one restarts
             match ac.pan(&shown, &self.user) {
                 Some(h_pos_ps) => self.put_panned(shown, h_pos_ps),
                 None => {
-                    self.restart(ac, *self.user);
+                    self.restart_user(ac);
                 }
             }
         } else if ac.held(&shown) && self.armed_sweep == self.user.sweep {
-            // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for
-            // RUN: the note)
-            self.start_note = Some(StartNote::AppliesAtRun);
-            if shown.h_pos_ps != self.user.h_pos_ps {
+            // STOP keeps STOP: the user's time base and h_pos still move the picture of the held
+            // record (its other fields wait for RUN: the note)
+            let waits = Setup { tb: self.user.tb, h_pos_ps: self.user.h_pos_ps, ..shown };
+            if !viewed || waits != *self.user {
+                self.start_note = Some(StartNote::AppliesAtRun);
+            }
+            if viewed || shown.h_pos_ps != self.user.h_pos_ps {
                 let moved = Setup { h_pos_ps: self.user.h_pos_ps, ..shown };
                 if let Some(h_pos_ps) = ac.pan(&shown, &moved) {
                     self.put_panned(shown, h_pos_ps);
                 }
             }
         } else {
-            self.restart(ac, *self.user);
+            self.restart_user(ac);
         }
     }
 
@@ -123,18 +134,24 @@ impl App {
     /// again, false when it is refused again.
     /// A held record with a user Setup changed in STOP resumes with that Setup (a restart: the
     /// engine's start runs); else the engine's toggle. A running record with another Setup than the
-    /// user's is the pass of an autoset this STOP ended: it is held as it is (a start with the user
-    /// Setup here would leave no record to hold), and RUN takes the user Setup.
+    /// user's is the pass of an autoset or of a frequency sweep this STOP ended: it is held as it
+    /// is (a start with the user Setup here would leave no record to hold), and RUN takes the user
+    /// Setup.
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
+        self.bode_leave(ac);
         let Some(shown) = self.acq_setup else {
-            self.restart(ac, *self.user);
+            self.restart_user(ac);
             return self.acq_setup.is_some();
         };
         let differs = self.changed_in_stop() || shown.h_pos_ps != self.user.h_pos_ps;
-        if differs && ac.held(&shown) {
-            self.restart(ac, *self.user);
+        let held = ac.held(&shown);
+        if differs && held {
+            self.restart_user(ac);
         } else {
             ac.run_stop(&shown);
+            if held {
+                self.bode.acquisition_started(); // RUN with an equal Setup is no start
+            }
             if differs {
                 self.armed_sweep = self.user.sweep;
                 self.start_note = Some(StartNote::AppliesAtRun);
@@ -185,7 +202,10 @@ mod tests {
         fn pan(&mut self, _shown: &Setup, user: &Setup) -> Option<i64> {
             self.held.then_some(user.h_pos_ps)
         }
-        fn record_split(&self) -> i16 {
+        fn view(&mut self, shown: &Setup, tb: scope_core::timebase::Tb) -> bool {
+            self.held && scope_core::window::Window::view_fits(&shown.record_acq(0), tb)
+        }
+        fn record(&self) -> scope_core::record_view::RecordView {
             unimplemented!()
         }
         fn force(&mut self) {
@@ -262,6 +282,28 @@ mod tests {
         app.acq_setup = None;
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup), (2, Some(user)));
+    }
+
+    /// Up / Down on a stopped record: a time base the picture takes at once brings no "applies at
+    /// Run", one outside the limits of the record does; Run starts with the user's time base.
+    #[test]
+    fn a_time_base_the_held_record_shows_brings_no_note() {
+        use scope_core::timebase::Tb;
+        let shown = Setup { tb: Tb::Ms2, ..Setup::default() };
+        let mut app = App::new(shown, UserSettings::new());
+        app.acq_setup = Some(shown);
+        let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
+        for (tb, note) in [(Tb::Ms1, None), (Tb::Ms5, Some(Message::AppliesAtRun)), (Tb::Ms2, None)]
+        {
+            app.user.tb = tb;
+            app.restart_with(&mut ac);
+            assert_eq!(app.take_start_note(), note, "{}", tb.label());
+            assert_eq!((ac.starts, app.acq_setup), (0, Some(shown)));
+        }
+        app.user.tb = Tb::Ms1;
+        app.restart_with(&mut ac);
+        assert!(app.run_stop_shown(&mut ac));
+        assert_eq!((ac.starts, app.acq_setup.map(|s| s.tb)), (1, Some(Tb::Ms1)));
     }
 
     /// A sweep difference restarts a held record (a finished Single re-armed by choosing Single);

@@ -1,10 +1,10 @@
 //! AUTO on the signals it promises (`TABLE`), each from 10 mV/div, 1 V/div and 10 V/div: what the
 //! stats block shows of a signal (docs/developer/37-stats.md) drives `Autoset` to its end, with the
-//! wait of a pass that the app takes (`counter_wait_ms`, `Autoset::envelope_ms`). Volts are those
+//! waits of the app (`shrinks_partial`, `counter_wait_ms`, `Autoset::envelope_ms`). Volts are those
 //! at the BNC: a tenth of the ones at the tip of a 10X probe.
 extern crate std;
 use super::*;
-use crate::measure::{COUNTER_HOLD_MS, RUN_MEAN_PS};
+use crate::measure::{COUNTER_EMPTY_MS, COUNTER_HOLD_MS, RUN_MEAN_PS};
 
 const MV10: u8 = RANGE_MIN;
 const MV20: u8 = 5;
@@ -21,8 +21,8 @@ const STARTS: [u8; 3] = [MV10, V1, V10];
 const BLOCK_MS: i64 = (8 * RUN_MEAN_PS / 1_000_000_000) as i64;
 /// A signal with a longer period gives no counter reading.
 const LONGEST_PERIOD_MS: i64 = 2 * BLOCK_MS;
-/// Least height (codes) with counter events, the noise included.
-const COUNTED_CODES: i32 = 16;
+/// A long look reads the stats block this often.
+const READ_MS: u32 = 100;
 /// What the counter reads of noise alone.
 const NOISE_MILLI_HZ: u64 = 3_000_000_000;
 
@@ -135,20 +135,43 @@ fn press(user: &Setup, sig: [Signal; 2], long: bool, key_ms: i64) -> (Setup, Fou
                 ch.on.then(|| sig[c.index()].seen(ch, from_ms, to_ms))
             })
         };
-        let seen = if let Some(envelope_ms) = model.envelope_ms() {
-            ms += envelope_ms;
-            see(ms - envelope_ms + COUNTER_HOLD_MS, ms)
-        } else {
-            let period_ms = |seen: Option<Seen>| {
-                seen.and_then(|s| 1_000_000_u64.checked_div(s.milli_hz?)).unwrap_or(0) as u32
-            };
-            // the counter reading does not depend on the time of the look
-            let now = see(ms, ms);
-            let wait_ms = |c: usize| counter_wait_ms(period_ms(last[c]), period_ms(now[c]));
-            ms += (0..2).filter(|c| changed[*c]).map(wait_ms).max().unwrap_or(0);
-            see(ms, ms)
+        let period_ms = |seen: Option<Seen>| {
+            seen.and_then(|s| 1_000_000_u64.checked_div(s.milli_hz?)).unwrap_or(0) as u32
         };
-        match model.step(&s, seen, ms) {
+        // the counter reading does not depend on the time of the look
+        let now = see(ms, ms);
+        let wait_ms = |c: usize| counter_wait_ms(period_ms(last[c]), period_ms(now[c]));
+        let envelope_end = model.envelope_ms().map_or(0, |e| ms + e);
+        let open = |c: usize| now[c].is_some_and(|n| n.uncounted(s.ch[c].range));
+        let counted_ms = |c: usize| if open(c) { COUNTER_EMPTY_MS } else { wait_ms(c) };
+        let counted_ms = ms + (0..2).filter(|c| changed[*c]).map(counted_ms).max().unwrap_or(0);
+        ms += if changed == [false; 2] { 0 } else { COUNTER_HOLD_MS };
+        let from_ms = ms;
+        model.watch(&s, see(ms, ms));
+        while model.envelope_ms().is_some() && ms < envelope_end {
+            ms = (ms + READ_MS).min(envelope_end);
+            model.watch(&s, see(ms, ms));
+        }
+        // the extremes choose the next look, the counter the end
+        let (step, seen) = loop {
+            let counted = |s: Seen| Seen { milli_hz: s.milli_hz.filter(|_| ms >= counted_ms), ..s };
+            let seen = see(from_ms, ms).map(|seen| seen.map(counted));
+            let mut next = model;
+            let step = next.step(&s, seen, ms);
+            let until_ms = match &step {
+                Step::Again(n) if shrinks_partial(n, &s, &seen) => from_ms + LEVEL_BLOCK_MS,
+                Step::Again(_) => ms,
+                Step::Done(..) => counted_ms,
+            };
+            // the app ends the last look with its time
+            let until_ms = until_ms.min(DEADLINE_MS);
+            if ms >= until_ms {
+                model = next;
+                break (step, seen);
+            }
+            ms = until_ms;
+        };
+        match step {
             Step::Again(n) => {
                 changed = [0, 1].map(|c| n.ch[c] != s.ch[c]);
                 (s, last) = (n, seen);
@@ -281,11 +304,11 @@ impl Row {
         s.ch[c].pos + px_at(sig.mid_uv(s.ch[c].coupling), s.ch[c].range)
     }
 
-    fn check(&self, start_no: usize, key_ms: i64) -> u32 {
+    fn check(&self, start_no: usize, key_ms: i64, long: bool) -> u32 {
         let start = STARTS[start_no];
         let u = user(self, start);
         let sig = self.sig.map(|s| s.unwrap_or(OPEN));
-        let (s, found, ms) = press(&u, sig, false, key_ms);
+        let (s, found, ms) = press(&u, sig, long, key_ms);
         let at = std::format!("{} from range {start}, key at {key_ms}: {ms} ms", self.name);
         assert!(ms <= self.limit_ms(start), "{at}");
         assert_eq!(s.ch.map(|c| c.range), self.ranges.map(|r| r[start_no]), "{at}");
@@ -317,7 +340,17 @@ impl Row {
 #[test]
 fn auto_fits_the_signals_it_promises_from_near_and_far_ranges() {
     for row in &TABLE {
-        let longest_ms = [0, 1, 2].map(|start| keys_ms().map(|k| row.check(start, k)).max());
+        let longest_ms = [0, 1, 2].map(|start| keys_ms().map(|k| row.check(start, k, false)).max());
+        std::println!("{}: {:?} ms", row.name, longest_ms.map(Option::unwrap_or_default));
+    }
+}
+
+/// Fault: AUTO again on a signal that came after an end without one searches with looks of 2 s and
+/// ends without its frequency.
+#[test]
+fn the_second_press_fits_a_signal_with_a_frequency_as_the_first() {
+    for row in TABLE.iter().filter(|row| matches!(row.end, End::Signal(..))) {
+        let longest_ms = [0, 1, 2].map(|start| keys_ms().map(|k| row.check(start, k, true)).max());
         std::println!("{}: {:?} ms", row.name, longest_ms.map(Option::unwrap_or_default));
     }
 }

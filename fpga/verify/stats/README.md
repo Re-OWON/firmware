@@ -29,6 +29,8 @@ Rows, in the order of the bench (each failed check prints one `BAD` line):
   1.86 Hz), never reached here. Per row 48 snapshots, one per counter window, after a settling
   time of 80 ticks; each reading must be exact (ticks = events x P), none wrong, none 0 / 0 (the
   read-back holds between two events).
+- (k) the count of latched pairs: + 2 over two windows of one unchanged period (DUAL squares), and in
+  the rows (f) with a period above the window one pair per two periods.
 - (g) signal gone and back at 2, 5 and 12 Hz: flat input gives 0 / 0 no later than 34 ticks after
   and stays so for 16 ticks; when the signal is back the first reading that is not 0 / 0 is exact.
   Then SINGLE: CH2 (no samples) reads 0 / 0 after 34 ticks (row `(g) SINGLE`).

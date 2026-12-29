@@ -232,7 +232,8 @@ impl CsvIo {
             return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
         let acq = setup.record_acq(rec.split);
-        let rows = crate::csv_text::window_rows(&acq);
+        let window = scope_core::setup::display_window(setup, rec);
+        let rows = crate::csv_text::window_rows(&acq, &window);
         // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a
         // stop request only in its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY
         // comes): the display window tells which of its rows are stale
@@ -243,7 +244,7 @@ impl CsvIo {
             gen: rec.gen,
             ms,
             rows,
-            window: scope_core::setup::display_window(setup, rec),
+            window,
             roll,
             stop_first: false,
             at: setup.place(rec),
@@ -445,7 +446,7 @@ impl CsvIo {
             let note = if taken.stop_first { FileResult::StopFirst } else { FileResult::NoData };
             return Some(self.finish(fpga, note, ms, 0));
         }
-        // roll / cut deep record: the window points before and after the written part
+        // the window points before and after the written part of the record
         // (take::placed_part: TAKE_LEN, TAKE_START, valid from READY, read before the release); a
         // record with no trigger has its window placed again = READY once more
         let (window, roll, rows) = (taken.window, taken.roll, taken.rows);
@@ -460,8 +461,7 @@ impl CsvIo {
         ) else {
             return None;
         };
-        let (head, tail) =
-            if roll || acq.derive().deep() { rows.mask(&acq, &window, part) } else { (0, 0) };
+        let (head, tail) = rows.mask(&acq, &window, part);
         let single = taken.at.single();
         let ch = self.csv.ch;
         let s = taken.claim.codes();

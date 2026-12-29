@@ -18,10 +18,10 @@ RUST_KEYWORDS = {"type", "match", "loop", "move", "ref", "self", "fn", "mod", "u
 
 # shared indexes over regmap_v3
 WIDE_OF = {a: rows for rows in V.WIDE for a in rows}             # word of a wide settings value -> the rows of the value
-# read sources (regmap_v3.STATUS_FIELDS): one row at lsb 0 = that row's width / sign; two or more rows (low first) = a ReadWide<N>
+# read sources (regmap_v3.STATUS_FIELDS): one row at lsb 0 = that row's width / sign; two or more rows (low first) = a ReadWide<N>, at its lsb
 READ_ONE = {rows[0]: (w, signed) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) == 1 and lsb == 0}
-READ_WIDE = {n: (rows, w) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) >= 2}
-IN_READ_WIDE = {a for rows, w in READ_WIDE.values() for a in rows}
+IN_READ_WIDE = {a for blk, rows, lsb, w, signed in V.STATUS_FIELDS.values() if len(rows) >= 2 for a in rows}
+READ_WIDE = {n: (rows, lsb, w) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) >= 2}
 SIGNED_W = set(V.SIGNED)
 
 
@@ -126,7 +126,7 @@ def pairs():
             typed[name] = "ReadRow"
         elif kind == "Q":
             typed[name] = "Fifo"
-    typed.update({n: "crate::ReadWide<%d>" % len(rows) for n, (rows, w) in READ_WIDE.items()})
+    typed.update({n: "crate::ReadWide<%d>" % len(rows) for n, (rows, lsb, w) in READ_WIDE.items()})
     suffix = {"ch1": ("_ch", 0, "CH1"), "ch2": ("_ch", 1, "CH2"), "a": ("", 0, "A"), "b": ("", 1, "B")}
     found = {}
     for name in sorted(typed):
@@ -158,12 +158,11 @@ def wide_values():
 def read_wides():
     """one ReadWide<N> constant per read source of two or more rows (low row first)"""
     lines = []
-    for n, (blk, rows, lsb, w, signed) in sorted(V.STATUS_FIELDS.items()):
-        if len(rows) >= 2:
-            assert lsb == 0 and not signed and w <= 64 and len(rows) <= 4, n
-            row_list = ", ".join("0x%02X" % a for a in rows)
-            lines += ["/// %s: %d-bit value in %d read rows %s, low row first (regmap_v3.STATUS_FIELDS)." % (n, w, len(rows), row_list),
-                      "pub const %s: crate::ReadWide<%d> = crate::ReadWide { rows: [%s], width: %d };" % (n.upper(), len(rows), row_list, w)]
+    for n, (rows, lsb, w) in sorted(READ_WIDE.items()):
+        assert not V.STATUS_FIELDS[n][4] and lsb + w <= 64 and len(rows) <= 4, n
+        row_list = ", ".join("0x%02X" % a for a in rows)
+        lines += ["/// %s: %d-bit value at bit %d of the read rows %s, low row first (regmap_v3.STATUS_FIELDS)." % (n, w, lsb, row_list),
+                  "pub const %s: crate::ReadWide<%d> = crate::ReadWide { rows: [%s], lsb: %d, width: %d };" % (n.upper(), len(rows), row_list, lsb, w)]
     return lines
 
 
@@ -247,7 +246,7 @@ def bit_modules():
     # a read row besides status that has a field above its value (take_ref 0x5D: take_triggered = bit 15): one module named
     # like the row, one mask per such field; the row's own constant (ReadRow) is only as wide as its value field
     for r in V.ROWS:
-        if r.kind == "R" and r.addr != V.ADDR["status"]:
+        if r.kind == "R" and r.addr != V.ADDR["status"] and r.addr not in IN_READ_WIDE:
             extra = [(s.field, s.lsb, V.STATUS_FIELDS[s.field][3]) for s in r.sinks if s.field and s.lsb]
             if extra:
                 lines += ["/// %s (0x%02X): the field(s) above the value of the row (docs/46)." % (r.name, r.addr), "pub mod %s {" % r.name]
@@ -291,13 +290,15 @@ def read_items():
          "/// row: the ReadWide name) and status / events bit; each needs a non-test MCU reader.",
          "pub const READ_ITEMS: &[(&str, &str)] = &["]
     # a row word of a multi-row read (ReadWide) is read through that ReadWide: the item is its name (once)
-    word_of = {V.V3[a][0].upper(): n.upper() for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) >= 2 for a in rows}
-    items, seen = [], set()
-    for m, n in V.read_items():
-        n = word_of.get(n, n) if m == "" else n
-        if (m, n) not in seen:
-            seen.add((m, n))
-            items.append((m, n))
+    words_of = {}
+    for n, (rows, lsb, w) in READ_WIDE.items():
+        for a in rows:
+            words_of.setdefault(V.V3[a][0].upper(), []).append(n.upper())
+    items = []
+    for m, row in V.read_items():
+        for n in words_of.get(row, [row]) if m == "" else [row]:
+            if (m, n) not in items:
+                items.append((m, n))
     lines += ["    (\"%s\", \"%s\")," % (m, n) for m, n in items]
     return lines + ["];", ""]
 

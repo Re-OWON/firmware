@@ -139,22 +139,26 @@ fn hor_scale_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_user(|u| u.tb = Tb::ALL[n])
 }
 
-fn tb_ps(i: &Remote) -> i64 {
-    i.user().tb.ns() as i64 * 1000
+/// One division of the picture: a held record shows another time base than the user's Setup when
+/// that one is outside its limits (it applies at Run).
+fn picture_div_ps(i: &Remote) -> i64 {
+    let tb = i.held_record().map_or(i.user().tb, |held| held.picture_tb(i.user()));
+    tb.ns() as i64 * 1000
 }
 
 fn hor_offset_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    fixed(out, i.user().h_pos_ps, tb_ps(i), 2)?;
+    fixed(out, i.user().h_pos_ps, picture_div_ps(i), 2)?;
     Ok(())
 }
 
-/// Divisions; on a whole sample and clamped to the record as the arrows are.
+/// Divisions of the picture; on a whole sample and clamped to the record as the arrows are.
 fn hor_offset_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
-    let ps = div.ratio(Scale { num: tb_ps(i) as u64, ..Scale::ONE }, i64::MAX as u64);
-    i.edit_user(|u| put_h_pos(u, ps, 0))
+    let ps = div.ratio(Scale { num: picture_div_ps(i) as u64, ..Scale::ONE }, i64::MAX as u64);
+    let held = i.held_record();
+    i.edit_user(|u| put_h_pos(u, ps, 0, held.as_ref()))
 }
 
 pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
@@ -465,7 +469,8 @@ pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         scope_action_allowed(i, false)?;
     }
     // RUN after a refused start tries it again: the apply answers -241 when it is refused again.
-    if stop != i.stopped() || !i.acquisition() {
+    // What runs in a frequency sweep is the sweep's: RUN asks for the user's.
+    if stop != i.stopped() || !i.acquisition() || i.app().bode().own_acquisition() {
         i.push(Op::RunStop(stop))?;
     }
     Ok(())
@@ -584,11 +589,12 @@ pub(super) fn decode_data_query(
     let n = call.params.integer()?;
     call.params.done()?;
     let page = u8::try_from(n).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
-    let reply = core::mem::take(&mut i.suspended);
-    decode_held(i)?;
-    if reply == Suspended::Late {
-        return Err(Error::DATA_STALE.into());
+    if let Err(e) = decode_held(i) {
+        i.suspended = Suspended::Idle;
+        return Err(e.into());
     }
+    i.settle_stop()?;
+    let reply = core::mem::take(&mut i.suspended);
     let held = i.facts().decode.remote_page(Some(page));
     let Some(p) = held.filter(|_| list_outdated(i) || list_of_now(i)) else {
         if matches!(reply, Suspended::Continue(_)) {
@@ -637,15 +643,21 @@ pub(super) fn decode_data_query(
 /// shows); with the list off only the shown window is decoded: its entries, at most `MAX_ENTRIES`
 /// (64). -230 while the held record is decoding, -221 after a set of this message that makes the
 /// list old.
-fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+#[inline(never)]
+pub(super) fn decode_count_query(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Stop> {
     call.params.done()?;
     decode_held(i)?;
+    i.settle_stop()?;
     if list_outdated(i) {
-        return Err(Error::SETTINGS_CONFLICT);
+        return Err(Error::SETTINGS_CONFLICT.into());
     }
     let held = i.facts().decode.remote_page(None).filter(|_| list_of_now(i));
     let p = held.ok_or(Error::DATA_STALE)?;
-    write!(out, "{}", u32::from(p.total))?;
+    write!(out, "{}", u32::from(p.total)).map_err(Error::from)?;
     Ok(())
 }
 
@@ -712,7 +724,7 @@ fn decode_baud_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 
 pub(super) static DECODE: [Node<Instrument>; 5] = [
     item!("DATA", TreeItem::DecodeData),
-    node!("COUNt", None, Some(decode_count_q)),
+    item!("COUNt", TreeItem::DecodeCount),
     node!("TYPE", Some(decode_type_s), Some(decode_type_q)),
     node!("BAUD", Some(decode_baud_s), Some(decode_baud_q)),
     node!("INPut", Some(decode_input_s), Some(decode_input_q)),

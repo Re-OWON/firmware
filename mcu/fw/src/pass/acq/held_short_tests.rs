@@ -44,7 +44,7 @@ fn held_then_fft(length: u8, single: bool) -> Harness {
     {
         let acq = &mut *h.s.acq;
         let means = acq.acquire.engine.trig_means();
-        acq.app.menu_apply(&acq.take_run, means);
+        acq.app.menu_apply(&acq.take_run, means, None);
         let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
         app.restart_with(&mut ports);
     }

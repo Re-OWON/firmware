@@ -62,6 +62,7 @@ PASS_EVENT = {
     r'^scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<fpgamap::acquire::Acquire>::(see_heights$|follow_trig::<)': 'measure tick (100 ms)',
+    r'^<app::command::App>::autoset_stats::': 'measure tick (100 ms) while autoset runs',
     r'^<app::command::App>::bode_tick_cold::':
         'measure tick (100 ms) of a Bode sweep or of a plot to release',
     # USB transfers
@@ -81,6 +82,7 @@ PASS_EVENT = {
         'end of a decode read',
     r'^<scope_core::decode::job::Decoder>::new': 'start of a decode read',
     r'^scope_core::trig_align::cold::': 'the display read of a run with ETS',
+    r'^<scope_core::trig_align::HeldTrace>::(known_)?skip$': 'a picture of a stopped record',
     # generator, DMM
     r'^<dmm::(session::Session>::goal_step|Plan>::(key|push)|Reading>::overload)':
         'a meter frame, a plan of the meter',

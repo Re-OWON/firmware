@@ -31,7 +31,7 @@ pub const TIMING_CHUNK_POPS: u16 = 512;
 /// so the read pops in steps of this many indices (about 1.7 ms, chained within the pass budget
 /// like the Timing steps) and the display step resumes the filter and the column binning (fpgamap
 /// spans::display_math_at, take-run Run::disp). Even (a PEAK record's ZIP pairs stay whole in one
-/// step). An INTERP window's paired read (lead + source <= 256 + trig_align::SRC_MAX) and the
+/// step). An INTERP window's paired read (lead <= 256, source < window::COLS + 15) and the
 /// unpaired reads (<= take_window) stay one Pop per lane.
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);

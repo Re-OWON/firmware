@@ -69,7 +69,7 @@ ALLOW = {
 }
 
 # rd_group_0 (facade.py: the group_word registers of the read mux, here group 0 = the OR of the read words
-# 0x00-0x0F): map_rev 0x0404 (the map_rev row of rows_base.py), image_kind 1..3 (its image_kind row), the
+# 0x00-0x0F): map_rev 0x0405 (the map_rev row of rows_base.py), image_kind 1..3 (its image_kind row), the
 # status bits 0 1 2 4 6 and events 0..4 (its events row) set the bits 0..4, 6 and 10; the build word
 # `Const(build, 16)` (own_reads in facade.py) = HDS_BUILD (pnr.sh:22-24, the first 4 hex digits of the
 # image commit; image_spec() in emit.py reads it as hex, 0 when unset) sets what it has. The other

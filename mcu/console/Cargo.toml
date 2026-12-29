@@ -1,6 +1,7 @@
 [package]
 name = "console"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "Debug / rescue console line parser + CDC transmit queue of the HDS307S app (pure parsing; the I/O stays in the fw main loop). no_std"

@@ -4,12 +4,20 @@
 use super::*;
 use crate::bode_csv::{BodeCsvIo, NAME};
 use crate::export::SHORT_ROW;
-use scope_core::bode::{self, Step, Sweep, TREND_KIND};
+use scope_core::bode::{self, MAX_GAIN_MDB, Point, Step, Sweep, TREND_KIND};
 use scope_core::hold::Hold;
+use scope_core::tone::Gain::{self, AtMost, Measured};
 use std::string::String;
 
-const HEADER_ROW: usize = "Frequency_Hz,Gain_dB\r\n".len();
+const HEADER_ROW: usize = "Frequency_Hz,Gain_dB,At_most\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
+
+/// The columns of `point` in the Trend ring.
+fn plot(hold: &mut Hold, point: &Point) {
+    for c in 0..point.cols {
+        hold.trend_push(TREND_KIND, bode::ring_word(point.gain), point.first && c == 0);
+    }
+}
 
 /// Runs a sweep (Start 100 Hz, Stop 100 kHz, `points_opt` = the Points option) to its end: point 10
 /// never finds its tone (a gap), point k >= 11 reads -k x 100 mdB, the others +0.5 dB. The ring is
@@ -29,12 +37,10 @@ fn swept(points_opt: u8, stop_after: Option<u16>) -> (Sweep, Box<Hold>) {
         let (steps, gain) = if k == 10 {
             ([None, None], None)
         } else {
-            ([want, want], Some(if k < 10 { 500 } else { -i32::from(k) * 100 }))
+            ([want, want], Some(Measured(if k < 10 { 500 } else { -i32::from(k) * 100 })))
         };
         if let Step::Point { point, .. } = sw.measured(steps, RATE_MILLI, gain) {
-            for c in 0..point.cols {
-                hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
-            }
+            plot(&mut hold, &point);
             k += 1;
         }
     }
@@ -68,11 +74,11 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     assert_eq!(lines.len(), 51);
     assert!(lines[1..].iter().all(|l| l.len() == SHORT_ROW), "fixed width, CRLF ended");
     super::no_blank_at_a_cell_end(lines[0]);
-    assert_eq!(lines[0], "Frequency_Hz,Gain_dB\r\n");
+    assert_eq!(lines[0], "Frequency_Hz,Gain_dB,At_most\r\n");
     let rows: Vec<(f64, &str)> = lines[1..]
         .iter()
         .map(|l| {
-            let (h, g) = l.trim_end().split_once(',').unwrap();
+            let [h, g, ""] = *l.trim_end().split(',').collect::<Vec<_>>() else { panic!("{l}") };
             (h.trim().parse().unwrap(), g.trim())
         })
         .collect();
@@ -88,12 +94,21 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     }
 }
 
-/// The whole BODE.CSV of a sweep stopped after 6 points: a gap is an empty gain field, the gains
-/// outside the plot's range (-60 .. +20 dB) and on its bottom are written as measured; the plot
-/// shows them at its edges, the gap at the bottom.
+/// The whole BODE.CSV of a sweep stopped after 7 points: a gap is an empty gain field, a point
+/// below the floor its bound with `<` in the last field (without it the bound reads as a measured
+/// gain), the gains outside the plot's range (-56 .. +16 dB) are written as measured; the plot
+/// shows them at its edges and nothing in the columns of the gap.
 #[test]
-fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
-    let gains = [Some(-60_000), Some(-73_250), None, Some(34_125), Some(20_000), Some(-59_999)];
+fn every_gain_is_written_a_bound_is_marked_and_only_a_gap_is_empty() {
+    let gains = [
+        Some(Measured(-60_000)),
+        Some(Measured(-73_250)),
+        None,
+        Some(Measured(34_125)),
+        Some(AtMost(-41_584)),
+        Some(Measured(20_000)),
+        Some(Measured(-59_999)),
+    ];
     let mut hold = Box::new(Hold::new());
     hold.set_trend_owner(true);
     let mut sw = Sweep::new();
@@ -106,9 +121,7 @@ fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
             Step::Wait => None,
         });
         let point = point.expect("a point or a gap");
-        for c in 0..point.cols {
-            hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
-        }
+        plot(&mut hold, &point);
     }
     hold.set_trend_range(Some(bode::PLOT_MDB));
     sw.stop();
@@ -118,21 +131,25 @@ fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 1).note, FileResult::Saved);
     // 30 columns and CRLF a line; Hz = 100 x 1000^(k / 49), cut to mHz
     let want = "\
-Frequency_Hz,Gain_dB\r
-     100.000,  -60.000        \r
-     115.139,  -73.250        \r
-     132.571,                 \r
-     152.641,   34.125        \r
-     175.751,   20.000        \r
-     202.358,  -59.999        \r
+Frequency_Hz,Gain_dB,At_most\r
+     100.000,  -60.000,       \r
+     115.139,  -73.250,       \r
+     132.571,,                \r
+     152.641,   34.125,       \r
+     175.751,  -41.584,<      \r
+     202.358,   20.000,       \r
+     232.995,  -59.999,       \r
 ";
     assert_eq!(std::str::from_utf8(&file(&mut d, NAME).unwrap()).unwrap(), want);
-    // the plot: 6 columns a point, the rows of the gains clamped to the plot's range
+    // the plot: 6 columns a point from the left edge, the rows of the gains clamped to the plot's
+    // range
     let mut lane = [scope_core::spans::Span { top: 0, bottom: 0 }; scope_core::spans::SPAN_COLS];
     hold.draw_trend(&mut lane);
-    let first = lane.len() - 6 * gains.len();
-    let rows: Vec<i8> = (0..gains.len()).map(|k| lane[first + 6 * k + 1].top).collect();
-    assert_eq!(rows, [-90, -90, -90, 90, 90, -90]);
+    let rows: Vec<Option<i8>> = lane[..6 * gains.len()]
+        .chunks(6)
+        .map(|point| (!point.iter().all(|s| s.is_empty())).then_some(point[1].top))
+        .collect();
+    assert_eq!(rows, [Some(-90), Some(-90), None, Some(90), Some(-54), Some(90), Some(-90)]);
 }
 
 /// The longest rows: eight digits of Hz (up to the highest frequency of a sweep) and the largest
@@ -140,12 +157,13 @@ Frequency_Hz,Gain_dB\r
 #[test]
 fn the_longest_frequency_and_gain_of_either_sign_are_written_whole() {
     const RATE: u64 = 250_000_000_000;
-    const GAINS: [(i32, &str); 2] = [(-i32::MAX, "-2147483.647"), (i32::MAX, "2147483.647")];
+    const GAINS: [(Gain, &str); 2] =
+        [(AtMost(-MAX_GAIN_MDB), "-1073741.823,<"), (Measured(MAX_GAIN_MDB), "1073741.823,")];
     let mut hold = Box::new(Hold::new());
     hold.set_trend_owner(true);
     let mut sw = Sweep::new();
     sw.start((10_000_000, bode::MAX_HZ), 0, 0); // 50 points
-    let mut want = String::from("Frequency_Hz,Gain_dB\r\n");
+    let mut want = String::from("Frequency_Hz,Gain_dB,At_most\r\n");
     let mut longest = 0;
     for k in 0..50 {
         let (gain, text) = GAINS[(k + 1) % 2];
@@ -159,12 +177,10 @@ fn the_longest_frequency_and_gain_of_either_sign_are_written_whole() {
             Step::Wait => None,
         });
         let point = point.expect("a point");
-        for c in 0..point.cols {
-            hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
-        }
+        plot(&mut hold, &point);
     }
-    assert!(want.ends_with("\r\n25000000.000,-2147483.647     \r\n"), "{want}");
-    assert_eq!(longest, 25, "of the 30 bytes before CRLF");
+    assert!(want.ends_with("\r\n25000000.000,-1073741.823,<   \r\n"), "{want}");
+    assert_eq!(longest, 27, "of the 30 bytes before CRLF");
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
     without(&mut d, NAME);
     assert!(io.request(&sw, &hold, 0).is_none());

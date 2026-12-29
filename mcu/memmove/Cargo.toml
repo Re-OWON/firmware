@@ -1,6 +1,7 @@
 [package]
 name = "memmove"
 version.workspace = true
+license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
 description = "memmove and its ARM run-time ABI names of the app (`fw`; the bootloader and the RAM loader link `memloops`): a short word loop where ranges overlap; no_std, no dependency"

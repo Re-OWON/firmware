@@ -105,6 +105,7 @@ macro_rules! screen_view {
                     || shown.acq().split_i16(),
                     |_| $acq.acquire.engine.record().split,
                 ),
+                tb: running.map_or(shown.tb, |_| $acq.acquire.engine.record().picture_tb(shown.tb)),
                 running: running.is_some(),
                 cursor_focus: $crate::pass::keys::focus(&$ui.menu, settings)
                     == scope_core::focus::Focus::Cursor,
@@ -117,7 +118,7 @@ macro_rules! screen_view {
                 mask: $ui.readout.mask(),
                 meas_values: $ui.readout.meas(),
                 meas_stats: $ui.readout.stats(),
-                bode_plot: $acq.app.bode_plot(),
+                bode_label: $acq.app.bode_label(),
                 power: $power.input,
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),

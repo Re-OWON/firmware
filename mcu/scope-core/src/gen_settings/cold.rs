@@ -99,6 +99,7 @@ impl GenSettings {
     /// The largest Stop / Deviation that the output reaches at the present shape and carrier: the
     /// deviation keeps fc - dev and fc + dev inside the shape's range, the sweep stops at the
     /// shape's top frequency.
+    #[cfg_attr(target_os = "none", optimize(size))] // per edit
     pub(super) fn f2_limit_hz(&self, f: ModField) -> u32 {
         let max_uhz = self.shape().max_uhz();
         match f {

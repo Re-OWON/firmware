@@ -6,10 +6,12 @@ use fpgamap::regs::addr::REF_SHOW;
 use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
 use scope_core::refwave::{COLS, Stale};
 use scope_core::spans::{SPAN_COLS, Span};
+use scope_core::timebase::Tb;
 use scope_core::user::{Setting, UserSettings};
 
 struct Run {
     setup: Setup,
+    picture_tb: Tb,
     spans: [[Span; SPAN_COLS]; 2],
 }
 
@@ -19,6 +21,9 @@ impl TakeRunView for Run {
     }
     fn setup(&self) -> Option<&Setup> {
         Some(&self.setup)
+    }
+    fn picture_tb(&self) -> Option<Tb> {
+        Some(self.picture_tb)
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
         &self.spans
@@ -30,7 +35,7 @@ fn run_of(setup: &Setup) -> Run {
     for (c, s) in spans[0].iter_mut().enumerate() {
         *s = Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) };
     }
-    Run { setup: *setup, spans }
+    Run { setup: *setup, picture_tb: setup.tb, spans }
 }
 
 type RefBus = fpga_model::RegFile<fpga_model::Answers>;
@@ -64,6 +69,20 @@ fn saved(d: &mut Ram, f: &mut RefBus, u: &mut UserSettings, slot: u8) -> RefIo {
     end.menu.expect("the saved slot is shown").apply(u);
     assert_eq!(io.shown().mask(), 1 << slot);
     io
+}
+
+/// A reference saved from a stopped record looked at closer has the time base of the picture: its
+/// label else gives a wrong time per division.
+#[test]
+fn a_reference_of_a_zoomed_record_has_the_time_base_of_the_picture() {
+    let (mut d, mut f, u) = (ram(), ref_fpga(), UserSettings::default());
+    let mut io = ref_io(&mut d);
+    let setup = Setup { tb: Tb::Ms2, ..Setup::default() };
+    let run = Run { picture_tb: Tb::Us10, ..run_of(&setup) };
+    assert!(io.request_save(&u, 0, readout()));
+    let end = io.poll_save(&run, Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
+    assert_eq!(end.note, RefSaved::Shown);
+    assert_eq!(io.shown().info(0).map(|i| i.tb), Some(Tb::Us10));
 }
 
 fn key(

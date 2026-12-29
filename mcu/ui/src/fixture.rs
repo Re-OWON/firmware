@@ -70,6 +70,7 @@ impl Fixture {
             cursors: &self.cursors,
             shown: &self.shown,
             split: self.shown.acq().split_i16(),
+            tb: self.shown.tb,
             running: true,
             cursor_focus: false,
             gen: &self.gen,
@@ -81,7 +82,7 @@ impl Fixture {
             mask: None,
             meas_values: &self.meas,
             meas_stats: &self.stats,
-            bode_plot: false,
+            bode_label: None,
             power: main_screen::PowerInput {
                 battery_bars: Some(3),
                 external: false,

@@ -182,6 +182,9 @@ impl TakeRunView for Run {
     fn setup(&self) -> Option<&Setup> {
         self.setup.as_ref()
     }
+    fn picture_tb(&self) -> Option<scope_core::timebase::Tb> {
+        self.setup.map(|s| s.tb)
+    }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
         &self.spans
     }

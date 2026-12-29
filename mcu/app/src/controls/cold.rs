@@ -2,32 +2,92 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
+/// The held record on the screen: the horizontal position of the user's Setup moves its picture.
+/// Where one is asked for, None = the position belongs to the record the user's Setup starts.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct HeldRecord {
+    pub shown: Setup,
+    pub rec: RecordView,
+}
+
+impl HeldRecord {
+    /// The time base of its picture once the picture follows the user's Setup `user`
+    /// (`App::restart_with`): that of `user`, or, outside the limits, the one it has.
+    pub fn picture_tb(&self, user: &Setup) -> Tb {
+        let HeldRecord { shown, rec } = self;
+        if view_allowed(shown, rec, user.tb) { user.tb } else { rec.picture_tb(shown.tb) }
+    }
+}
+
+/// What the horizontal position moves in: the record, and the time base of its picture.
+struct HorScale {
+    acq: Acq,
+    tb: Tb,
+    /// The positions the record can show, in ps.
+    range_ps: (i64, i64),
+}
+
+impl HorScale {
+    /// For the user's Setup `s`: the held record in its picture (`HeldRecord::picture_tb`), else
+    /// the record `s` starts.
+    fn of(s: &Setup, held: Option<&HeldRecord>) -> HorScale {
+        let Some(record) = held else {
+            let acq = s.acq();
+            return HorScale { acq, tb: acq.tb, range_ps: Window::h_range_ps(&acq) };
+        };
+        let HeldRecord { shown, rec } = record;
+        let acq = shown.record_acq(rec.split);
+        let tb = record.picture_tb(s);
+        // a held roll moves its end view (`display_window`), which clamps by itself
+        let range_ps =
+            if shown.roll() { Window::h_range_ps(&acq) } else { Window::pan_range_ps(&acq, tb) };
+        HorScale { acq, tb, range_ps }
+    }
+}
+
 /// Puts the menu choices into `s`; true = `s` changed (restart the acquisition). With the FFT view
 /// on the record depth is the FFT size (`fft_depth`); the menu's depth comes back when the view is
 /// off.
-pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
+pub fn apply_menu(
+    s: &mut Setup,
+    choices: &AcqChoices,
+    means: Means,
+    held: Option<&HeldRecord>,
+) -> bool {
     let was = *s;
     scope_core::user::put_choices(s, choices);
-    clamp_ranges(s, means);
+    clamp_ranges(s, means, held);
     *s != was
 }
 
-/// Keeps the horizontal position inside what the record holds at the current timebase / depth /
-/// channels, and the trigger level on screen from its reference (AC: the running mean, which also
-/// keeps mean + level inside the FPGA's 8-bit threshold sum while the mean holds). When the mean
-/// moves later, the placed thresholds stay inside the codes with the mean added, all types
-/// (`Trig::levels_within`); the set level is not changed by the mean.
-pub fn clamp_ranges(s: &mut Setup, means: Means) {
-    let (lo, hi) = Window::h_range_ps(&s.acq());
+/// Keeps the horizontal position inside what the held record shows, else inside what the record of
+/// `s` holds at its timebase / depth / channels, and the trigger level on screen from its
+/// reference (AC: the running mean, which also keeps mean + level inside the FPGA's 8-bit
+/// threshold sum while the mean holds). When the mean moves later, the placed thresholds stay
+/// inside the codes with the mean added, all types (`Trig::levels_within`); the set level is not
+/// changed by the mean.
+pub fn clamp_ranges(s: &mut Setup, means: Means, held: Option<&HeldRecord>) {
+    clamp_h_pos(s, held);
+    clamp_level(s, means);
+}
+
+/// The horizontal position of `clamp_ranges`.
+pub fn clamp_h_pos(s: &mut Setup, held: Option<&HeldRecord>) {
+    let (lo, hi) = HorScale::of(s, held).range_ps;
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);
+}
+
+/// The trigger level of `clamp_ranges`.
+pub fn clamp_level(s: &mut Setup, means: Means) {
     let r = level_ref(s, means);
     s.trig_level_px = s.trig_level_px.clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
 }
 
 /// The horizontal position to the whole sample nearest to `ps`, moved by `samples`. The window
-/// moves by whole samples (`shift_samples`): the marker then stands where the trace triggers.
-pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64) {
-    let d = s.acq().derive();
+/// moves by whole samples (`shift_samples`) of the held record, else of the record of `s`: the
+/// marker then stands where the trace triggers.
+pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64, held: Option<&HeldRecord>) {
+    let d = HorScale::of(s, held).acq.derive();
     s.h_pos_ps = (shift_samples(&d, ps) + samples).saturating_mul(d.sample_ps() as i64);
 }
 
@@ -64,7 +124,14 @@ pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
 /// One arrow press on `focus` (`repeat` = key repeat number, 0 = the press); true = `s` changed
 /// (false at a range end or for a key without a function).
 #[inline(never)]
-pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16) -> bool {
+pub fn arrow(
+    s: &mut Setup,
+    focus: Focus,
+    key: Arrow,
+    means: Means,
+    held: Option<&HeldRecord>,
+    repeat: u16,
+) -> bool {
     let was = *s;
     match (focus, key) {
         (Focus::Channel(c), Arrow::Up | Arrow::Down) => {
@@ -92,20 +159,20 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
         }
         // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike.
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
-            // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one
-            // sample (at 5 ns/div a 5-column step is 1/8 sample)
-            let acq = s.acq();
-            let col_ps = acq.tb.ns() as i64 * 1000 / i64::from(COLS / DIVS);
+            // STEP_PX columns of the picture (one column = tb / (COLS / DIVS), 25 per division), at
+            // least one sample (at 5 ns/div a 5-column step is 1/8 sample)
+            let HorScale { acq, tb, .. } = HorScale::of(s, held);
+            let col_ps = tb.ns() as i64 * 1000 / i64::from(COLS / DIVS);
             let sample_ps = acq.derive().sample_ps() as i64;
             let step = div_round(i64::from(STEP_PX) * col_ps, sample_ps).max(1)
                 * i64::from(h_step_mult(repeat));
-            put_h_pos(s, s.h_pos_ps, if key == Arrow::Right { step } else { -step });
+            put_h_pos(s, s.h_pos_ps, if key == Arrow::Right { step } else { -step }, held);
         }
         // the cursor lines move in ui::cursor; the FFT view settings are not in the Setup:
         // `fft_arrow`
         (Focus::Cursor | Focus::Fft, _) => {}
     }
-    clamp_ranges(s, means);
+    clamp_ranges(s, means, held);
     *s != was
 }
 

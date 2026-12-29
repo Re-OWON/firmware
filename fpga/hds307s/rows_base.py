@@ -29,7 +29,7 @@ ROWS = [
         sinks=(
             status("recorder", "stopped", lsb=0),
             status("recorder", "done_any", lsb=1),
-            status("trigger", "trig_wait", lsb=2),
+            status("trigger", "trig_seen", lsb=2),
             status("readout", "take_ready", lsb=4),
             status("compose", "span_pending", lsb=6),
         ),

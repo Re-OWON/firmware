@@ -172,4 +172,32 @@ mod tests {
         );
         assert!(!s.acq.take_run.active());
     }
+
+    /// A CHn? of a Single record that has just finished, before its picture is drawn, leaves the
+    /// take run alone, then is answered with the place of the trace in that picture. The fault: the
+    /// read-out stops the run that draws the picture, and the host gets another curve than the
+    /// screen shows.
+    #[test]
+    fn a_screen_read_of_a_held_record_waits_for_its_picture() {
+        use fpgamap::regs::{STATUS, status};
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("SCPI :TRIG:SWE SING;:HOR:SCAL 5e-9");
+        let setup = (*h.s.acq.app.acq_setup()).expect("started");
+        assert!(setup.sweep == scope_core::acq::Sweep::Single, "the message is applied");
+        let held = status::STOPPED | status::DONE_ANY | status::TAKE_READY;
+        h.s.hw.fpga.ungated().0.rows.answer(STATUS.addr(), held);
+        let placed = |h: &Harness| {
+            let rec = h.s.acq.acquire.engine.record();
+            let trace = h.s.acq.take_run.held_trace(&setup, &rec);
+            trace.expect("an INTERP window").crossing.is_some()
+        };
+        assert!(h.s.acq.take_run.active() && !placed(&h), "no picture yet");
+        let (s, ms) = (&mut h.s, h.ms);
+        screen_start(&mut s.hw.fpga, s.acq, s.usb, ms, scope_core::channel::ChannelId::Ch1);
+        assert!(s.acq.take_run.active(), "the run that draws the picture goes on");
+        assert!(!s.acq.acquire.readout().is_held(Holder::Screen));
+        let reply = h.line("SCPI :DATa:WAVe:SCReen:CH1?");
+        assert!(placed(&h), "answered after the picture");
+        assert!(reply.len() > scope_core::window::SCREEN_POINTS, "{} bytes", reply.len());
+    }
 }

@@ -96,7 +96,8 @@ pub(super) fn tasks_steps(
     let stepped = {
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
         let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        app.autoset_step(&mut ports, &mut ui.note, ui.readout.counter_hold().last(), ms)
+        let hold = ui.readout.counter_hold();
+        app.autoset_step(&mut ports, &mut ui.note, hold.last(), hold.changed_ms(), ms)
     };
     #[cfg(feature = "debug-cmds")]
     if let Some(look) = stepped {

@@ -8,6 +8,7 @@
 
 use crate::acq::{Acq, AcqDerived};
 use crate::num::div_round_u;
+use crate::timebase::Tb;
 
 /// Trace columns on screen.
 pub const COLS: u32 = 300;
@@ -59,6 +60,13 @@ impl Fmt {
     }
 }
 
+/// An end of the record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordEnd {
+    First,
+    Last,
+}
+
 /// Clean read-out window registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
@@ -85,21 +93,24 @@ impl Centred {
     fn of(acq: &Acq) -> Centred {
         let c = acq.centred();
         let d = c.derive();
-        let shift = Window::of_derived(&c, &d).shift_range(&c);
+        let shift = Window::of_derived(c.tb, &d).shift_range(&c);
         Centred { acq: c, derived: d, shift, split: d.split_bounds }
     }
 }
 
+/// Most points per sample of an INTERP window: 5 ns/div at 250 MSa/s.
+pub const INTERP_MAX: u16 = 20;
+
 /// Time across the screen (`DIVS` divisions) in ps.
-fn screen_ps(acq: &Acq) -> u64 {
-    u64::from(DIVS) * 1_000 * acq.tb.ns()
+fn screen_ps(tb: Tb) -> u64 {
+    u64::from(DIVS) * 1_000 * tb.ns()
 }
 
 /// The screen holds at least 2 samples per column when they are `sample_ps` apart
 /// (`AcqDerived::sample_ps`): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap
 /// (`AcqDerived::peak_active`).
 pub(crate) fn zip_fits(acq: &Acq, sample_ps: u64) -> bool {
-    screen_ps(acq) >= 2 * u64::from(COLS) * sample_ps
+    screen_ps(acq.tb) >= 2 * u64::from(COLS) * sample_ps
 }
 
 /// rate_milli_sps x ps / FS = samples.
@@ -109,12 +120,12 @@ impl Window {
     /// Window for an acquisition setting: the screen spans exactly DIVS divisions, the trigger at
     /// the centre column.
     pub fn of(acq: &Acq) -> Window {
-        Window::of_derived(acq, &acq.derive())
+        Window::of_derived(acq.tb, &acq.derive())
     }
 
-    /// `Window::of` with the values of `acq` derived once (`d` = `acq.derive()`).
-    fn of_derived(acq: &Acq, d: &AcqDerived) -> Window {
-        let (screen, sample) = (screen_ps(acq), d.sample_ps());
+    /// The window that shows the record of `d` (`Acq::derive`) at `tb`, the trigger at the centre.
+    fn of_derived(tb: Tb, d: &AcqDerived) -> Window {
+        let (screen, sample) = (screen_ps(tb), d.sample_ps());
         let cols = u64::from(COLS) * sample; // the time of one sample per column
         let round = |num: u64, den: u64| div_round_u(num, den) as u16;
         let (mode, win_len) = if screen >= 2 * cols {
@@ -171,8 +182,28 @@ impl Window {
     /// Window with the trigger `h_pos_ps` right of the screen centre (negative = left), clamped to
     /// `h_range_ps`.
     pub fn at(acq: &Acq, h_pos_ps: i64) -> Window {
+        Window::viewed(acq, acq.tb, h_pos_ps)
+    }
+
+    /// `at` of the record of `acq` looked at with the time base `tb` (`view_fits`): the screen time
+    /// is that of `tb`; the rate, the trigger sample and the depth are the record's.
+    pub fn viewed(acq: &Acq, tb: Tb, h_pos_ps: i64) -> Window {
         let d = acq.derive();
-        Window::of_derived(acq, &d).panned_at(acq, &d, h_pos_ps)
+        Window::of_derived(tb, &d).panned_at(acq, &d, h_pos_ps)
+    }
+
+    /// The record of `acq` can be looked at with `tb`: no slower than its own time base (a longer
+    /// window repeats samples), at most `INTERP_MAX` points per sample, a PEAK record only in a ZIP
+    /// window (`Fmt::Peak`).
+    pub fn view_fits(acq: &Acq, tb: Tb) -> bool {
+        let d = acq.derive();
+        let mode = Window::of_derived(tb, &d).mode;
+        let shows = match mode {
+            Mode::Zip(_) => true,
+            Mode::Pass => !d.peak_active(),
+            Mode::Interp(ratio) => !d.peak_active() && ratio <= INTERP_MAX,
+        };
+        tb == acq.tb || (tb < acq.tb && shows)
     }
 
     /// This window moved by `h_pos_ps` (positive = older samples come into view), clamped so the
@@ -304,7 +335,13 @@ impl Window {
     /// counts are rounded up to even (the SCPI block of a cut ZIP record has an even length, no
     /// lone max of a bin whose min was never written), `points` is even there.
     pub fn screen_cut(&self, written: Samples, points: usize) -> (usize, usize) {
-        let (head, tail) = self.cut_mask(written);
+        self.to_screen_cut(self.cut_mask(written), points)
+    }
+
+    /// The window points (head, tail) as screen points of a `points`-point read-out
+    /// (`screen_cut`).
+    #[expect(clippy::wrong_self_convention, reason = "as `to_screen`")]
+    pub(crate) fn to_screen_cut(&self, (head, tail): (u32, u32), points: usize) -> (usize, usize) {
         let h = self.to_screen(head, points).min(points);
         (h, self.to_screen(tail, points).min(points - h))
     }
@@ -341,13 +378,38 @@ impl Window {
     }
 
     /// Horizontal positions in ps the record of `acq` (its own `split`) shows by panning its window
-    /// alone: a held record keeps its split, so h_pos clamps to this. lo <= 0 <= hi only for the
-    /// centred record; a split record's range may lie on one side of 0 (`shift_range`).
-    pub fn pan_range_ps(acq: &Acq) -> (i64, i64) {
+    /// alone at the time base `tb`: a held record keeps its split, so h_pos clamps to this. lo <= 0
+    /// <= hi only for the centred record; a split record's range may lie on one side of 0
+    /// (`shift_range`). An INTERP window ends finer than a sample: its first point on the first
+    /// sample, its last point on the last one (`trig_align::HeldTrace`).
+    pub fn pan_range_ps(acq: &Acq, tb: Tb) -> (i64, i64) {
         // Window::of centres the window on this record's trigger sample: a shift d = the trigger d
         // right of the centre
-        let (lo, hi) = Window::of(acq).shift_range(acq);
-        samples_ps(acq, lo, hi)
+        let d = acq.derive();
+        let w = Window::of_derived(tb, &d);
+        let Mode::Interp(ratio) = w.mode else {
+            let (lo, hi) = w.shift_range(acq);
+            return samples_ps(acq, lo, hi);
+        };
+        let (sample, trig) = (d.sample_ps() as i64, i64::from(d.trig_sample));
+        // a SINGLE record as large as its ring: the last sample is not certain
+        // (`TakenRecord::samples`)
+        let full_ring = d.regs.single() && 2 * d.regs.ring_elems() == acq.depth.samples();
+        let last = i64::from(acq.depth.samples()) - 1 - i64::from(full_ring);
+        // the trigger sample is point win_len / 2
+        let (before, points) = (i64::from(w.win_len / 2), i64::from(w.win_len));
+        let time = |points: i64| points * sample / i64::from(ratio);
+        ((trig - last) * sample + time(points - 1 - before), trig * sample - time(before))
+    }
+
+    /// The end of `pan_range_ps` at which `h_pos_ps` stands (or beyond it).
+    pub fn pan_end(acq: &Acq, tb: Tb, h_pos_ps: i64) -> Option<RecordEnd> {
+        let (lo, hi) = Window::pan_range_ps(acq, tb);
+        if h_pos_ps >= hi {
+            Some(RecordEnd::First)
+        } else {
+            (h_pos_ps <= lo).then_some(RecordEnd::Last)
+        }
     }
 
     /// Register values: (zip, interp); the unused one = 1.
@@ -562,7 +624,6 @@ pub fn take_pops(win: &Window) -> u16 {
 mod tests {
     use super::*;
     use crate::acq::AcqMode;
-    use crate::timebase::Tb;
 
     use crate::acq::Depth;
 
@@ -765,7 +826,7 @@ mod tests {
             let n = i64::from(a0.depth.samples());
             let rate = a0.derive().rate_milli_sps() as f64;
             let (lo, hi) = Window::h_range_ps(&a0);
-            let (plo, phi) = Window::pan_range_ps(&a0);
+            let (plo, phi) = Window::pan_range_ps(&a0, a0.tb);
             assert!(
                 lo <= plo && plo <= 0 && 0 <= phi && phi <= hi,
                 "{a0:?} h {lo}..{hi} pan {plo}..{phi}"
@@ -827,7 +888,7 @@ mod tests {
             let dom = r0.sample_dom();
             assert_eq!(u32::from(r0.pre) * dom, n / 2, "{a0:?}");
             assert_eq!(a0.derive().trig_sample, (n / 2) as i32, "{a0:?}");
-            let (plo, phi) = Window::pan_range_ps(&a0);
+            let (plo, phi) = Window::pan_range_ps(&a0, a0.tb);
             let base = Window::of(&a0);
             let (f, span) = (base.first(), base.span() as i32);
             let (lo, hi) =
@@ -836,7 +897,25 @@ mod tests {
             let ps = |k: i32| {
                 (i128::from(k) * FS / i128::from(a0.derive().rate_milli_sps().max(1))) as i64
             };
-            assert_eq!((plo, phi), (ps(lo), ps(hi)), "{a0:?}");
+            let (plo, phi) = if let Mode::Interp(ratio) = base.mode {
+                // the point `k` lies on this sample (ps after the first one) at the position `h`
+                let sample = a0.derive().sample_ps() as i64;
+                let at = |k: u16, h: i64| {
+                    i64::from(a0.derive().trig_sample) * sample - h
+                        + (i64::from(k) - i64::from(base.win_len / 2)) * sample / i64::from(ratio)
+                };
+                let last = {
+                    let ring = 2 * a0.derive().regs.ring_elems();
+                    let short = a0.derive().regs.single() && ring == a0.depth.samples();
+                    i64::from(a0.depth.samples()) - 1 - i64::from(short)
+                };
+                assert!(at(0, phi).abs() <= 1, "{a0:?}");
+                assert!((at(base.win_len - 1, plo) - last * sample).abs() <= 1, "{a0:?}");
+                (ps(lo), ps(hi))
+            } else {
+                assert_eq!((plo, phi), (ps(lo), ps(hi)), "{a0:?}");
+                (plo, phi)
+            };
             for h in [plo, plo / 2, plo / 7, 0, phi / 7, phi / 2, phi] {
                 let a = Acq { split: Window::split_for(&a0, h), ..a0 };
                 assert_eq!(a.split, 0, "{a0:?} h={h}");
@@ -866,7 +945,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(Window::pan_range_ps(&k4), (-400_000_000, 400_000_000));
+        assert_eq!(Window::pan_range_ps(&k4, k4.tb), (-400_000_000, 400_000_000));
         assert_eq!(Window::at(&k4, -400_000_000).first(), 1000);
         assert_eq!(Window::at(&k4, 400_000_000).first(), 0);
         assert_eq!((k4.derive().regs.pre, k4.derive().regs.post), (2000, 1999));
@@ -964,7 +1043,7 @@ mod tests {
         for a in all_acq() {
             let c = Window::of(&a);
             assert_eq!(Window::at(&a, 0), c);
-            let (lo, hi) = Window::pan_range_ps(&a);
+            let (lo, hi) = Window::pan_range_ps(&a, a.tb);
             assert!(lo <= 0 && hi >= 0);
             let depth = a.depth.samples() as i32;
             for h in [lo, hi, i64::MIN / 4, i64::MAX / 4] {
@@ -1056,7 +1135,7 @@ mod tests {
                 assert!(a.derive().peak_active() && Fmt::of(&a) == Fmt::Peak, "{a:?}");
                 let sample = Acq { mode: AcqMode::Sample, ..a };
                 let n = depth.samples() as i32;
-                let (lo, hi) = Window::pan_range_ps(&a);
+                let (lo, hi) = Window::pan_range_ps(&a, a.tb);
                 assert!(lo < 0 && hi > 0, "{a:?}");
                 let rate = a.derive().rate_milli_sps() as f64;
                 let c = Window::of(&a);
@@ -1553,6 +1632,57 @@ mod tests {
             cases > 1000 && cut_win_not_600 > 0 && odd_short > 0,
             "{cases} {cut_win_not_600} {odd_short}"
         );
+    }
+
+    /// A stopped record looked at closer: every allowed time base shows 12 of its divisions, stays
+    /// inside the record at both ends of the pan range and keeps the trigger at the centre. Else
+    /// the picture has a wrong period or shows samples of another part of the ring.
+    #[test]
+    fn a_closer_view_spans_its_own_time_inside_the_record() {
+        let mut views = 0;
+        for tb in Tb::ALL.into_iter().filter(|tb| *tb < crate::acq::ROLL_FROM_TB) {
+            for (depth, ch_on, mode) in [
+                (Depth::K32, [true, true], AcqMode::Sample),
+                (Depth::K32, [true, true], AcqMode::Peak),
+                (Depth::K64, [true, false], AcqMode::Sample),
+                (Depth::K8, [true, true], AcqMode::Sample),
+            ] {
+                let acq = Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
+                let d = acq.derive();
+                assert!(Window::view_fits(&acq, tb) && !Window::view_fits(&acq, tb.slower(1)));
+                assert_eq!(Window::viewed(&acq, tb, 0), Window::of(&acq));
+                for view in Tb::ALL.into_iter().filter(|v| *v < tb && Window::view_fits(&acq, *v)) {
+                    let (lo, hi) = Window::pan_range_ps(&acq, view);
+                    for h in [lo, 0, hi] {
+                        let w = Window::viewed(&acq, view, h);
+                        let end = w.first() + w.span() as i32;
+                        assert!(w.first() >= 0 && end <= depth.samples() as i32, "{acq:?} {w:?}");
+                        assert!(w.win_len <= WIN_MAX, "{acq:?} {view:?} {w:?}");
+                    }
+                    let w = Window::viewed(&acq, view, 0);
+                    let (zip, interp) = w.ratios();
+                    let points = u64::from(w.win_len) / if zip > 1 { 2 } else { 1 };
+                    let point_ps = d.sample_ps() * u64::from(zip) / u64::from(interp);
+                    assert!(
+                        (points * point_ps).abs_diff(screen_ps(view)) <= point_ps,
+                        "{acq:?} {view:?} {w:?}"
+                    );
+                    assert!((w.first() + w.half_span() as i32 - d.trig_sample).abs() <= 1);
+                    assert!(interp <= INTERP_MAX && (!d.peak_active() || zip > 1));
+                    views += 1;
+                }
+            }
+        }
+        assert!(views > 500, "{views}");
+        // 32K at 2 ms/div: 1.25 MSa/s, so 10 us/div is 12.5 samples per division
+        let deep = Acq {
+            tb: Tb::Ms2,
+            depth: Depth::K32,
+            ch_on: [true; 2],
+            ..crate::setup::Setup::default().acq()
+        };
+        assert_eq!(Window::viewed(&deep, Tb::Us10, 0).mode, Mode::Interp(2));
+        assert!(Window::view_fits(&deep, Tb::Us1) && !Window::view_fits(&deep, Tb::Ns500));
     }
 }
 

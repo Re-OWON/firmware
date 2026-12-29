@@ -64,6 +64,10 @@ fn settle_ms(before: Option<&Fe>, now: &Fe) -> u16 {
     }
 }
 
+/// The longest wait of RUN/STOP for a finished deep record: beyond it the key seems dead (Normal
+/// without a trigger, slow time bases).
+pub const STOP_WAIT_MS: u16 = 500;
+
 impl Acquire {
     /// The start that is due is one of a stopped acquisition (RUN/STOP or a finished Single), not
     /// the restart of a running one.
@@ -71,7 +75,9 @@ impl Acquire {
         match self.run {
             RunState::Stopped { .. } => true,
             RunState::ShotHold => false,
-            RunState::Running => bus.read_row(regs::STATUS) & regs::status::STOPPED != 0,
+            RunState::Running | RunState::Stopping { .. } => {
+                bus.read_row(regs::STATUS) & regs::status::STOPPED != 0
+            }
         }
     }
 
@@ -151,7 +157,7 @@ impl Acquire {
         let (trig, top, means) = (setup.trig_at(self.heights), fe.top_code(), self.means());
         let moved = trig.hyst[trig.source.index()] != self.placed_hyst
             || trig_levels_moved(&trig, top, self.placed_means, means);
-        if !moved || self.run != RunState::Running || self.held(&mut *bus, setup) {
+        if !moved || !self.run.records() || self.held(&mut *bus, setup) {
             return;
         }
         write_trig_levels(bus, &trig, top, means);
@@ -184,7 +190,7 @@ impl Acquire {
     /// Trigger Force (`start::force`). It ends a wait for the analog side: the user wants the
     /// record now.
     pub fn force<B: Bus>(&mut self, bus: &mut B) {
-        if self.run == RunState::Running {
+        if self.run.records() {
             self.forced = true;
             if let Some(held) = self.settling.as_mut().and_then(|s| s.held.take()) {
                 held.write(bus);

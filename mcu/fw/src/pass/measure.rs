@@ -78,18 +78,20 @@ fn bode_tick(
     fresh: bool,
 ) {
     let running = acq.app.settings().bode_running();
+    let setup = *acq.app.acq_setup();
     let point = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         app.bode_tick(&mut ports, &mut ui.note, ms, fresh)
     };
     if let Some(p) = point {
-        let hold = acq.take_run.hold();
+        let (hold, word) = (acq.take_run.hold(), scope_core::bode::ring_word(p.gain));
         for k in 0..p.cols {
-            hold.trend_push(scope_core::bode::TREND_KIND, p.value, p.first && k == 0);
+            hold.trend_push(scope_core::bode::TREND_KIND, word, p.first && k == 0);
         }
         hold.set_trend_range(Some(scope_core::bode::PLOT_MDB));
     }
-    if running != acq.app.settings().bode_running() {
+    // a point or the end can start the acquisition with another Setup (the top bar)
+    if running != acq.app.settings().bode_running() || setup != *acq.app.acq_setup() {
         ui.redraw.request();
     }
 }
@@ -118,11 +120,14 @@ fn pass_measure_update(
     // `setup` is the one of the last start, so its registers are those the FPGA runs with
     let regs = setup.acq().derive().regs;
     let stats = scope_core::channel::ChannelId::each(|ch| {
-        let raw = fpgamap::stats_regs::rows_of(&regs, ch).map(|rows| StatsRaw {
+        let rows = fpgamap::stats_regs::rows_of(&regs, ch);
+        let raw = rows.map(|rows| StatsRaw {
             extremes: fpgamap::stats_regs::read_extremes(&mut *fpga, image, rows),
             ..fpgamap::stats_regs::read_stats(&mut *fpga, rows)
         });
-        hold.filter(ch, raw.unwrap_or_default(), ms)
+        let latches =
+            rows.and_then(|rows| fpgamap::stats_regs::read_latches(&mut *fpga, image, rows));
+        hold.filter(ch, raw.unwrap_or_default(), latches, ms)
     });
     // AUTO reads no record: its looks go on without a trigger and at any timebase
     if !scope_core::channel::ChannelId::BOTH.iter().any(|&c| setup.ch[c.index()].on && hold.held(c))

@@ -147,7 +147,10 @@ fn setup() -> Setup {
     s
 }
 
-const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0 };
+const REC: RecordView =
+    RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+/// The record of a running acquisition: every run measures a new one.
+const LIVE: RecordView = RecordView { stopped: false, ..REC };
 const FFT8K: FftTake = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
 
 fn arena() -> &'static mut Arena {
@@ -392,10 +395,7 @@ fn latest_fft_summary_survives_a_running_loop_run() {
     );
 
     // another record generation or setup: no summary
-    assert!(
-        sh.latest_fft(Some(&s), RecordView { stopped: true, gen: 8, gain: [1024; 2], split: 0 })
-            .is_none()
-    );
+    assert!(sh.latest_fft(Some(&s), RecordView { stopped: true, gen: 8, ..REC }).is_none());
     assert!(sh.latest_fft(Some(&Setup { xy: true, ..s }), REC).is_none());
 
     // a finished run without an FFT take clears it
@@ -495,7 +495,7 @@ fn abort_and_failed_poll_release_the_claims() {
             sh.start(&mut m, RunRecord { setup: Some(&s), view: REC }, RunReads::default(), 0, who),
             Ok(false)
         );
-        let other = RecordView { stopped: true, gen: REC.gen + 1, gain: [1024; 2], split: 0 };
+        let other = RecordView { stopped: true, gen: REC.gen + 1, ..REC };
         let mut passes = 0;
         while sh.active() {
             sh.poll(&mut m, Some(&s), 0, other, &mut ());
@@ -1101,7 +1101,7 @@ fn hold_mode_reaches_the_finished_frame() {
     sh.set_hold(HoldMode::of(1));
     assert_eq!(once(&mut sh, REC), normal, "held record, nothing fed: spans unchanged");
     assert_eq!(sh.hold().column(0, 150), None);
-    let live = RecordView { stopped: false, gen: 7, gain: [1024; 2], split: 0 };
+    let live = RecordView { stopped: false, gen: 7, ..REC };
     assert_eq!(once(&mut sh, live), normal, "Average of one record = its spans");
     for c in 0..SPAN_COLS {
         assert_eq!(sh.hold().column(0, c).unwrap_or(EMPTY), normal[0][c], "column {c}");
@@ -1261,7 +1261,7 @@ fn hold_never_mixes_the_owners_of_lane_1() {
 #[test]
 fn average_steps_once_per_spectrum_of_the_fft_view() {
     let s = setup();
-    let live = RecordView { stopped: false, gen: 7, gain: [1024; 2], split: 0 };
+    let live = RecordView { stopped: false, gen: 7, ..REC };
     let new = || TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
     let (mut held, mut plain) = (new(), new());
     held.set_hold(HoldMode::Average);
@@ -1306,7 +1306,7 @@ fn average_steps_once_per_spectrum_of_the_fft_view() {
 #[test]
 fn leaving_ch1_ch2_returns_lane_0_to_the_time_trace_and_hold_feeds_again() {
     let s = setup();
-    let live = RecordView { stopped: false, gen: 7, gain: [1024; 2], split: 0 };
+    let live = RecordView { stopped: false, gen: 7, ..REC };
     let run = |sh: &mut TakeRunner, take: Option<fft::FftRequest>| {
         let mut m = model(&s);
         sh.start(
@@ -1468,7 +1468,7 @@ fn overlap_fft_pops_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
     let (mut sh, _ro) = fresh();
     let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);
     for k in 0..RUNS {
-        let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+        let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
         let mut m = model(s);
         overlap_record(&mut m, k);
         // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over
@@ -1569,7 +1569,7 @@ fn overlap_abort_keeps_the_pending_fft() {
         let mut m = model(&s);
         for k in 0..3 {
             overlap_record(&mut m, k);
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
             assert_eq!(
                 sh.start(
                     &mut m,
@@ -1865,7 +1865,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
     for abort in [false, true] {
         let (mut sh, _ro) = fresh();
         for k in 0..4 {
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
             let mut io = LateReady { m: model(&s), late: false };
             overlap_record(&mut io.m, k);
             assert_eq!(
@@ -1892,7 +1892,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
                 } else {
                     // another record generation: `poll` fails the run ("record changed"), then
                     // Release / Done
-                    let other = RecordView { stopped: true, gen: 99, gain: [1024; 2], split: 0 };
+                    let other = RecordView { stopped: true, gen: 99, ..REC };
                     while sh.active() {
                         let ran = late_pass(&mut sh, &mut io, &s, other, true);
                         assert!(
@@ -2005,7 +2005,7 @@ fn overlap_16k_inline_spectra(
             let (mut sh, _ro) = fresh();
             let mut m = model(s);
             overlap_record(&mut m, k);
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
             assert_eq!(
                 sh.start(
                     &mut m,
@@ -2052,7 +2052,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
         let (mut sh, _ro) = fresh();
         let (mut waits, mut takes_over_pending) = (0usize, 0usize);
         for k in 0..RUNS {
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
             let mut m = model(&s);
             overlap_record(&mut m, k);
             let pending = sh.compute_pending();
@@ -2155,7 +2155,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         sh.set_fft_view(&fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT });
         sh.set_fft_view(&fft::Fft::DEFAULT);
         for k in 0..3usize {
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
             let mut m = model(&s);
             overlap_record(&mut m, k);
             assert_eq!(
@@ -2203,7 +2203,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         // the view back on restarts the traces again (`on` is a restarts key): the next run is
         // unkeepable
         sh.set_fft_view(&fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT });
-        let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+        let rec = RecordView { stopped: true, gen: LOOP_GEN, ..REC };
         let mut m = model(&s);
         assert_eq!(
             sh.start(
@@ -3073,7 +3073,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
         (*sh.latest_meas(Some(s), rec).expect("published"), m.pops)
     };
-    let mut run = |s: &Setup, ms: u32| run_of(s, ms, REC);
+    let mut run = |s: &Setup, ms: u32| run_of(s, ms, LIVE);
     let has = |l: &LatestMeas| l.ch.map(|c| c.levels.is_some() && c.timing.is_some());
     let same = |a: &RunMeas, b: &RunMeas| format!("{a:?}") == format!("{b:?}");
     let n = u32::from(FftSize::K16.n());
@@ -3107,8 +3107,8 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     assert!(r4.seq > r3.seq);
     // another record (a second Single, a segment pick) with the same setup: no value of the record
     // before
-    let other = RecordView { gen: REC.gen + 1, ..REC };
-    let (r5, _) = run_of(&s32, 850, REC);
+    let other = RecordView { gen: LIVE.gen + 1, ..LIVE };
+    let (r5, _) = run_of(&s32, 850, LIVE);
     assert_eq!(has(&r5), [true, true]);
     let (r6, _) = run_of(&s32, 900, other);
     assert_eq!(has(&r6), [true, false]);
@@ -3126,14 +3126,14 @@ fn a_changed_math_choice_measures_math_again() {
     let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
     let mut run_of = |sh: &mut TakeRunner, op: u8, probe: [u16; 2], ms: u32, math: bool| {
         sh.set_math(OpChoice::of(op), probe, math);
-        let rec = RunRecord { setup: Some(&s), view: REC };
+        let rec = RunRecord { setup: Some(&s), view: LIVE };
         let reads = RunReads { fft, ..Default::default() };
         sh.start(&mut m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
-            sh.poll(&mut m, Some(&s), ms, REC, &mut ());
+            sh.poll(&mut m, Some(&s), ms, LIVE, &mut ());
         }
         sh.upload_spans(&mut m, true);
-        let l = sh.latest_meas(Some(&s), REC).expect("published");
+        let l = sh.latest_meas(Some(&s), LIVE).expect("published");
         assert_eq!(l.math_source, math);
         let shown = if math { vec![l.math.run] } else { l.ch.to_vec() };
         (l.seq, shown.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>())
@@ -3175,14 +3175,14 @@ fn the_power_values_are_of_one_signal() {
     let choice = |sh: &mut TakeRunner, op| sh.set_math(OpChoice::of(op), [1, 1], true);
     choice(&mut sh, 3);
     let run = |sh: &mut TakeRunner, m: &mut Model, ms: u32, fft| -> LatestMeas {
-        let rec = RunRecord { setup: Some(&s), view: REC };
+        let rec = RunRecord { setup: Some(&s), view: LIVE };
         let reads = RunReads { fft, ..Default::default() };
         sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
-            sh.poll(&mut *m, Some(&s), ms, REC, &mut ());
+            sh.poll(&mut *m, Some(&s), ms, LIVE, &mut ());
         }
         sh.upload_spans(&mut *m, true);
-        *sh.latest_meas(Some(&s), REC).expect("published")
+        *sh.latest_meas(Some(&s), LIVE).expect("published")
     };
     let own = |l: &LatestMeas| l.math.run.levels.map(|m| m.mean_milli(0));
     let mean = |l: &LatestMeas| l.math.power.map(|p| p.mean);
@@ -3208,7 +3208,7 @@ fn the_power_values_are_of_one_signal() {
     assert_eq!((again[0], again[1]), (steady[2], steady[2]));
     assert_eq!(again[2].map(|p| p.mean), own(&whole), "steady again");
     choice(&mut sh, 1);
-    assert!(sh.latest_meas(Some(&s), REC).unwrap().math.power.is_none(), "another choice");
+    assert!(sh.latest_meas(Some(&s), LIVE).unwrap().math.power.is_none(), "another choice");
 }
 
 /// Beside an FFT take a clipped channel takes the power values away with its own run, and they come
@@ -3257,14 +3257,14 @@ fn spaced_runs<'a>(
     let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
     let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
     move |m, with_fft, ms| {
-        let rec = RunRecord { setup: Some(s), view: REC };
+        let rec = RunRecord { setup: Some(s), view: LIVE };
         let reads = RunReads { fft: with_fft.then_some(fft).flatten(), ..Default::default() };
         sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
-            sh.poll(&mut *m, Some(s), ms, REC, &mut ());
+            sh.poll(&mut *m, Some(s), ms, LIVE, &mut ());
         }
         sh.upload_spans(&mut *m, true);
-        *sh.latest_meas(Some(s), REC).expect("published")
+        *sh.latest_meas(Some(s), LIVE).expect("published")
     }
 }
 
@@ -3428,18 +3428,18 @@ fn latest_math_is_none_after_another_math_choice() {
     let mut m = tone_model(&s, 100, 50.0);
     let (mut sh, _ro) = fresh();
     sh.set_math(OpChoice::of(3), [1, 1], true);
-    let rec = RunRecord { setup: Some(&s), view: REC };
+    let rec = RunRecord { setup: Some(&s), view: LIVE };
     sh.start(&mut m, rec, RunReads::default(), 0, Holder::TakeRun).expect("start");
     while sh.active() {
-        sh.poll(&mut m, Some(&s), 0, REC, &mut ());
+        sh.poll(&mut m, Some(&s), 0, LIVE, &mut ());
     }
     sh.upload_spans(&mut m, true);
-    assert!(sh.latest_math(Some(&s), REC).is_some(), "the run measured Math");
+    assert!(sh.latest_math(Some(&s), LIVE).is_some(), "the run measured Math");
     sh.set_math(OpChoice::of(3), [1, 1], true);
-    assert!(sh.latest_math(Some(&s), REC).is_some(), "the same choice keeps it");
+    assert!(sh.latest_math(Some(&s), LIVE).is_some(), "the same choice keeps it");
     sh.set_math(OpChoice::of(1), [1, 1], true);
-    assert!(sh.latest_math(Some(&s), REC).is_none(), "another choice");
-    assert!(sh.latest_meas(Some(&s), REC).is_some(), "the run stays");
+    assert!(sh.latest_math(Some(&s), LIVE).is_none(), "another choice");
+    assert!(sh.latest_meas(Some(&s), LIVE).is_some(), "the run stays");
 }
 
 /// Runs without FFT-run thinning (no FFT take) measure every lane each run: `LatestMeas::renewed`
@@ -3454,16 +3454,16 @@ fn unthinned_runs_publish_renewed() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), view: REC },
+            RunRecord { setup: Some(&s), view: LIVE },
             RunReads { defer: true, ..Default::default() },
             ms,
             Holder::TakeLoop,
         )
         .expect("start");
         while sh.active() {
-            sh.poll(&mut m, Some(&s), ms, REC, &mut ());
+            sh.poll(&mut m, Some(&s), ms, LIVE, &mut ());
         }
-        let l = sh.latest_meas(Some(&s), REC).expect("published");
+        let l = sh.latest_meas(Some(&s), LIVE).expect("published");
         assert!(
             l.seq == last + 1 && l.ch.iter().all(|c| c.levels.is_some() && c.timing.is_some()),
             "{ms} ms: {l:?}"
@@ -3487,7 +3487,7 @@ fn k8_runs_measure_one_lane_in_turn() {
         let mut m = model(&s);
         sh.start(
             &mut m,
-            RunRecord { setup: Some(&s), view: REC },
+            RunRecord { setup: Some(&s), view: LIVE },
             RunReads { fft: k8, defer: true, ..Default::default() },
             ms,
             Holder::TakeLoop,
@@ -3497,10 +3497,10 @@ fn k8_runs_measure_one_lane_in_turn() {
             if sh.compute_pending() {
                 sh.compute_step(Some(&s));
             } else {
-                sh.poll(&mut m, Some(&s), ms, REC, &mut ());
+                sh.poll(&mut m, Some(&s), ms, LIVE, &mut ());
             }
         }
-        let l = sh.latest_meas(Some(&s), REC).expect("published");
+        let l = sh.latest_meas(Some(&s), LIVE).expect("published");
         assert_eq!(l.seq, seq, "{ms} ms: {l:?}");
         // the measured lane holds this run's values, the other the published ones (none before its
         // first run)
@@ -3530,7 +3530,7 @@ fn lpf_zip_display_read_through_the_plan() {
         let s = Setup { tb, depth, ..Setup::default() };
         let acq = s.acq();
         assert_eq!(acq.ch_on, [true, true]);
-        let win = scope_core::setup::display_window(&s, &REC);
+        let win = scope_core::setup::display_window(&s, &LIVE);
         let m = scope_core::chan_math::of_setup(op, &s, [1, 1]).unwrap();
         let (read, _) = scope_core::chan_math::display_read(&m, &win, &acq);
         assert!(
@@ -3677,7 +3677,7 @@ fn lpf_zip_display_step_is_bounded() {
 fn ets_run_bus_measure_decode_equal_sample() {
     let mut s = setup();
     (s.ch[0].on, s.ch[1].on) = (true, true);
-    let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
+    let live = |gen: u32| RecordView { stopped: false, gen, ..REC };
     let tb = Tb::ALL.into_iter().find(|&tb| {
         let t = Setup { tb, ..s };
         scope_core::setup::display_window(&t, &live(0))
@@ -3756,7 +3756,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
     }
     assert!(locked > 30, "ETS locked on {locked} of 120 runs: {:?}", ets.hold().ets_report());
     let last = rec(0.25);
-    let stop = RecordView { stopped: true, gen: 500, gain: [1024; 2], split: 0 };
+    let stop = RecordView { stopped: true, gen: 500, ..REC };
     let (held, ..) = once(&mut ets, last.clone(), &s, stop);
     let (again, ..) = once(&mut ets, last.clone(), &s, stop);
     assert_eq!(
@@ -3780,7 +3780,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
 /// does lock again.
 #[test]
 fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
-    let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
+    let live = |gen: u32| RecordView { stopped: false, gen, ..REC };
     let mut s = setup();
     (s.ch[0].on, s.ch[1].on) = (true, true);
     s.tb = Tb::ALL
@@ -3899,7 +3899,7 @@ fn single_model(s: &Setup, x: &[i8]) -> Model {
 #[test]
 fn swapping_the_shown_channel_under_an_ets_lock_draws_the_other_lanes_record() {
     use scope_core::hold::{ETS_MIN_RATIO, EtsState};
-    let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
+    let live = |gen: u32| RecordView { stopped: false, gen, ..REC };
     let with = |s: Setup, on: [bool; 2]| {
         let mut s = s;
         (s.ch[0].on, s.ch[1].on) = (on[0], on[1]);
@@ -4011,10 +4011,8 @@ fn assert_first_frame_is_record(sh: &TakeRunner, s: &Setup, rec: RecordView, k: 
 fn new_record_generation_shows_no_old_spectrum() {
     let mut s = setup();
     s.ch[1].on = false;
-    let (a, b) = (
-        RecordView { stopped: true, gen: 3, gain: [1024; 2], split: 0 },
-        RecordView { stopped: true, gen: 4, gain: [1024; 2], split: 0 },
-    );
+    let (a, b) =
+        (RecordView { stopped: true, gen: 3, ..REC }, RecordView { stopped: true, gen: 4, ..REC });
     assert!(
         overlap_direct(0).peak_bin != overlap_direct(1).peak_bin,
         "premise: the two records peak in different bins"
@@ -4039,10 +4037,8 @@ fn new_record_generation_shows_no_old_spectrum() {
 fn single_arm_then_trigger_shows_no_old_spectrum() {
     let mut s = setup();
     s.ch[1].on = false;
-    let (a, armed) = (
-        RecordView { stopped: true, gen: 3, gain: [1024; 2], split: 0 },
-        RecordView { stopped: true, gen: 4, gain: [1024; 2], split: 0 },
-    );
+    let (a, armed) =
+        (RecordView { stopped: true, gen: 3, ..REC }, RecordView { stopped: true, gen: 4, ..REC });
     let (mut sh, _ro) = fresh();
     old_record_run(&mut sh, &s, a, 0).unwrap();
     // armed and triggered: the new record is held under the generation of the arm
@@ -4060,16 +4056,16 @@ fn math_source_runs(
     let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
     move |math, ms| {
         sh.set_math(OpChoice::of(3), [1, 1], math);
-        let rec = RunRecord { setup: Some(&s), view: REC };
+        let rec = RunRecord { setup: Some(&s), view: LIVE };
         let reads = RunReads { fft, ..Default::default() };
         let popped = m.pops;
         sh.start(&mut m, rec, reads, ms, Holder::TakeRun).expect("start");
         while sh.active() {
-            sh.poll(&mut m, Some(&s), ms, REC, &mut ());
+            sh.poll(&mut m, Some(&s), ms, LIVE, &mut ());
         }
         sh.upload_spans(&mut m, true);
-        let latest = *sh.latest_meas(Some(&s), REC).expect("published");
-        (latest, sh.latest_math(Some(&s), REC).map(|m| m.run), m.pops - popped)
+        let latest = *sh.latest_meas(Some(&s), LIVE).expect("published");
+        (latest, sh.latest_math(Some(&s), LIVE).map(|m| m.run), m.pops - popped)
     }
 }
 

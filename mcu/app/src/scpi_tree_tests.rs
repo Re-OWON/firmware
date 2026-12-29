@@ -2353,7 +2353,7 @@ mod menu_write_probe {
     /// Setups.
     fn both(b: &mut Bench, view: &View) -> (Setup, Setup) {
         let mut key = *b.app.user;
-        apply_menu(&mut key, &menu_choices(&b.app.settings, view), b.facts.means);
+        apply_menu(&mut key, &menu_choices(&b.app.settings, view), b.facts.means, None);
         let before = b.app.settings.values();
         b.run(":DISPlay:MENutime 10S");
         b.no_error();

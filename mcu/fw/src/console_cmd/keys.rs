@@ -89,9 +89,9 @@ fn acquire_reply(
     let mut setup = *acq.app.user();
     if let Some(tb) = tb {
         setup.tb = tb;
-        // a new timebase re-clamps h position + level like a key change
-        app::controls::clamp_ranges(&mut setup, acq.acquire.engine.trig_means());
     }
+    // a new timebase, or a position of a held record: the ranges of the record that starts
+    app::controls::clamp_ranges(&mut setup, acq.acquire.engine.trig_means(), None);
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // the user Setup when it started; a running autoset ends

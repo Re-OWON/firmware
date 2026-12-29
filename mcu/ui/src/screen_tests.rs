@@ -55,12 +55,12 @@ fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<about::About<'a>>) -> Scree
 
 /// The reference composition of the scope screen, call for call.
 fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
-    let Screen { menu, user, cursors, shown, split, .. } = *v;
+    let Screen { menu, user, cursors, shown, split, tb, .. } = *v;
     let mut text = main_screen::LiveText::new();
     let held = v.running && held;
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let live = main_screen::live(
-        &screen::live_input(menu, user, (shown, split), run, v.power, v.trig_means),
+        &screen::live_input(menu, user, (shown, split, tb), run, v.power, v.trig_means),
         &mut text,
         main_screen::TextBlocks::ALL,
     );
@@ -84,7 +84,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         frame,
         cursors,
         cursor_kind,
-        (&screen::cursor_scale(user, shown), Direct),
+        (&screen::cursor_scale(user, shown, tb), Direct),
         cursor::Active::from_menu(user),
         v.cursor_focus,
         last_row,
@@ -240,7 +240,7 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
     s.ch[1].range = 6;
     s.ch[0].pos = 25;
     s.ch[1].pos = -7;
-    let sc = screen::cursor_scale(&m.user, &s);
+    let sc = screen::cursor_scale(&m.user, &s, s.tb);
     assert_eq!(sc.vdiv_uv, [500_000_000, 5_000_000]);
     assert_eq!(sc.trig_col, i64::from(cursor::COL_MIN + 150));
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
@@ -257,17 +257,17 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
 )]
 fn time_cursor_on_the_trigger_marker_reads_zero() {
     fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale {
-        screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s })
+        screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s }, s.tb)
     }
     let m = crate::menu_harness::Menu::default();
     let px = i64::from(cursor::PX_PER_DIV);
     for tb in Tb::ALL {
         let mut s = Setup::default();
         s.tb = tb;
-        let tb_ps = screen::cursor_scale(&m.user, &s).tb_ps as i64;
+        let tb_ps = screen::cursor_scale(&m.user, &s, s.tb).tb_ps as i64;
         for h in [0, tb_ps / 3, -tb_ps * 2, tb_ps * 5, -tb_ps * 4 - tb_ps / 2, i64::MAX, i64::MIN] {
             s.h_pos_ps = h;
-            let sc = screen::cursor_scale(&m.user, &s);
+            let sc = screen::cursor_scale(&m.user, &s, s.tb);
             let col = crate::main_screen::trig_time_col(h, sc.tb_ps);
             let on_screen = col > cursor::COL_MIN + 4 && col < cursor::COL_MAX - 4;
             let c = cursor::Cursors { rows: [0, 0], cols: [col, col + 1] };
@@ -301,14 +301,15 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
-    let run = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
+    let run = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [7, 9]);
     assert!(run.running && run.status != main_screen::Status::Stop);
-    let stop = screen::live_input(&m, &m.user, (&s, 0), RunMarks { held: true, ..RUN }, p, [7, 9]);
+    let stop =
+        screen::live_input(&m, &m.user, (&s, 0, s.tb), RunMarks { held: true, ..RUN }, p, [7, 9]);
     assert!(!stop.running && stop.status == main_screen::Status::Stop);
     let none = screen::live_input(
         &m,
         &m.user,
-        (&s, 0),
+        (&s, 0, s.tb),
         RunMarks { started: false, held: true, ..RUN },
         p,
         [7, 9],
@@ -333,16 +334,16 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(i2c);
-    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (ChannelId::Ch2, 9, 0));
     s.trig_decode = dm::PackedOptions::new(dm::with_lanes_swapped(i2c, true));
-    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_qual.kind = TrigKind::Edge;
-    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_source = ChannelId::Ch2;
-    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch2, 9));
 }
 
@@ -388,6 +389,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         cursors: _,      // Drawn::cursors
         shown: _,        // Drawn::shown
         split: _,        // Drawn::split
+        tb: _,           // Drawn::tb
         running: _,      // Drawn::running, held
         cursor_focus: _, // Drawn::cursor_focus
         gen: _,          // Drawn::gen
@@ -399,7 +401,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         mask: _,         // Drawn::mask
         meas_values: _,  // Drawn::meas
         meas_stats: _,   // Drawn::stamp, trend_labels (the change stamps)
-        bode_plot: _,    // Drawn::trend_labels
+        bode_label: _,   // Drawn::trend_labels
         power: _,        // Drawn::power
         triggered: _,    // Drawn::triggered
         trig_means: _,   // Drawn::trig_mean
@@ -1086,43 +1088,62 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     );
 }
 
-/// While the Bode plot owns the Trend lane no "Mx:" / "Mn:" label is drawn (the frame equals the
-/// one with Trend off); they come back with the measure Trend, and a change of the owner redraws
-/// their rows.
+/// While the Bode plot owns the Trend lane its own label stands in the place of "Mx:" / "Mn:", in
+/// the plot's colour and only in their rows; each point and the end redraw these rows (a label that
+/// is not redrawn shows an old count), a statistics change does not; the measure Trend's labels
+/// come back with its lane.
 #[test]
-fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
+fn the_bode_label_stands_in_the_rows_of_the_trend_labels_and_follows_each_point() {
+    use scope_core::bode::Label;
     let mut o = own();
     o.menu.user.set_measures(0b1);
     let vals =
         [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
     o.stats.push(&vals, None);
     o.stats.latch_shown();
-    let frame = |o: &Own, bode_plot: bool| {
-        let v = Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) };
+    let at = |done| Some(Label::Running { done, points: 0 });
+    let end = Some(Label::Range { start: 1, stop: 2 });
+    let frame = |o: &Own, bode_label| {
+        let v = Screen { bode_label, ..view(o, Page::Scope, Overlay::None) };
         render(|f| screen::draw(f, &v, false))
     };
-    let trend_off = frame(&o, false);
+    let trend_off = frame(&o, None);
+    assert!(frame(&o, end).as_bytes() == trend_off.as_bytes(), "Trend off: no label");
     o.menu.user.set_trend(true);
-    let labels = frame(&o, false);
-    assert!(labels.as_bytes() != trend_off.as_bytes(), "the measure Trend draws its labels");
-    assert!(
-        frame(&o, true).as_bytes() == trend_off.as_bytes(),
-        "the Bode plot owns the lane: no Trend label pixels"
-    );
-    let drawn_of = |o: &Own, bode_plot: bool| {
-        drawn(&Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) })
+    let (first, last) = measure_view::TREND_ROWS;
+    let differ = |a: &crate::Image, b: &crate::Image| -> std::vec::Vec<i32> {
+        (0..240usize)
+            .filter(|&y| (0..320usize).any(|x| a.get(x, y) != b.get(x, y)))
+            .map(|y| y as i32)
+            .collect()
     };
-    let (own_by_measure, own_by_bode) = (drawn_of(&o, false), drawn_of(&o, true));
+    let frames = [frame(&o, None), frame(&o, at(9)), frame(&o, at(10)), frame(&o, end)];
+    let empty = [scope_core::spans::EMPTY; scope_core::spans::SPAN_COLS];
+    let lane = [scope_core::spans::Span { top: 90, bottom: -90 }; scope_core::spans::SPAN_COLS];
+    let refs = fpgamap::glass::compose::NO_REFS;
+    let plot = fpgamap::glass::compose::Layers { spans: &[empty; 2], refs, lane2: Some(&lane) }
+        .under(160, 120);
+    for (i, a) in frames.iter().enumerate() {
+        for b in frames[..i].iter().chain([&trend_off]) {
+            let rows = differ(a, b);
+            assert!(!rows.is_empty(), "label {i} is its own picture");
+            assert!(rows.iter().all(|y| (first..=last).contains(y)), "label {i}: {rows:?}");
+        }
+        let in_plot_colour = (first as usize..=last as usize)
+            .any(|y| (200..320).any(|x| crate::code_rgb565(a.get(x, y)) == Some(plot)));
+        assert_eq!(in_plot_colour, i > 0, "label {i}: the plot's colour");
+    }
+    let drawn_of =
+        |o: &Own, bode_label| drawn(&Screen { bode_label, ..view(o, Page::Scope, Overlay::None) });
     let trend_rows = rows(measure_view::TREND_ROWS);
-    assert_eq!(screen::dirty(&own_by_measure, &own_by_bode), trend_rows, "labels go");
-    assert_eq!(screen::dirty(&own_by_bode, &own_by_measure), trend_rows, "labels come back");
+    for (old, new) in [(None, at(0)), (at(0), at(1)), (at(49), end), (end, None)] {
+        let marked = screen::dirty(&drawn_of(&o, old), &drawn_of(&o, new));
+        assert_eq!(marked, trend_rows, "{old:?} -> {new:?}");
+    }
+    let before = drawn_of(&o, end);
     o.stats.push(&vals, None);
     o.stats.latch_shown();
-    assert_eq!(
-        screen::dirty(&own_by_bode, &drawn_of(&o, true)),
-        0,
-        "a statistics change under the Bode plot marks no Trend row"
-    );
+    assert_eq!(screen::dirty(&before, &drawn_of(&o, end)), 0, "statistics under the Bode plot");
 }
 
 /// A Stats stamp change marks the rows of the lines shown, not the six-type panel; a change of the
@@ -1420,7 +1441,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                     let area = cursor::readout_area(
                         c,
                         kind,
-                        &screen::cursor_scale(user, &o.shown),
+                        &screen::cursor_scale(user, &o.shown, o.shown.tb),
                         cursor::Place::Left,
                         None,
                     );
@@ -1512,7 +1533,7 @@ fn dodge_state(active: u8, case: Label) -> Dodge {
     // readout_place)
     o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
     let (c, user) = (&o.cursors, &o.menu.user);
-    let scale = screen::cursor_scale(user, &o.shown);
+    let scale = screen::cursor_scale(user, &o.shown, o.shown.tb);
     let kind = cursor::Kind::Time;
     assert!(
         cursor::readout_place(c, kind, &scale, cursor::Active::from_menu(&o.menu.user))
@@ -1750,7 +1771,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     m.user.set_math(1);
-    let three = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]);
+    let three = screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
     // the default setup: range 10 = 1 V/div, probe 10X on both channels, A+B: 10 V per division in
     // uV
@@ -2435,10 +2456,10 @@ fn live_input_ets_state() {
     let p = PowerInput { battery_bars: Some(3), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    assert_eq!(screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]).ets, EtsState::Off);
+    assert_eq!(screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [0, 0]).ets, EtsState::Off);
     m.user.set(menu::Setting::Acquisition, scope_core::hold::ACQ_ETS);
     assert!(m.user.ets());
-    assert_eq!(screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]).ets, EtsState::Fill);
+    assert_eq!(screen::live_input(&m, &m.user, (&s, 0, s.tb), RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();
     let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(

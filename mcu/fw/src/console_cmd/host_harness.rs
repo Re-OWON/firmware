@@ -1259,7 +1259,7 @@ mod tests {
         let (hw, work, ..) = h.s.split();
         work.acq.app.autoset_stats(&stats);
         let (app, mut ports) = work.acq.app_view(&mut hw.fpga);
-        app.autoset_step(&mut ports, &mut work.ui.note, &stats, ms).map(|l| l.next)
+        app.autoset_step(&mut ports, &mut work.ui.note, &stats, &[0; 2], ms).map(|l| l.next)
     }
 
     /// What a script that polls `AUTO?` sees of a press on 1 kHz: every look in its order, the last
@@ -1290,7 +1290,7 @@ mod tests {
             }
         };
         let press = |h: &mut Harness| {
-            // the first look clips, the second fits
+            // the first look clips and does not wait for the counter, the second fits
             show(h, 119, -120);
             let before = h.line("AUTO?");
             h.line("KEY AUTO");
@@ -1311,7 +1311,7 @@ mod tests {
             let seen = press(&mut h);
             let [first, second] = &seen[..] else { panic!("two looks: {seen:?}") };
             assert!(first.starts_with("AUTO 1 ms ") && first.contains(" next r "), "{first}");
-            assert!(first.contains(" ch1 -120/119 1000000"), "{first}");
+            assert!(first.contains(" ch1 -120/119 "), "{first}");
             assert!(second.starts_with("AUTO 2 ms ") && second.contains(" Signal r "), "{second}");
             assert!(second.contains(" ch1 -30/30 1000000"), "{second}");
         }

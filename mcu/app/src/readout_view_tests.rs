@@ -482,7 +482,7 @@ fn counter_has_no_value_until_810_ms_after_a_front_end_change() {
         hold.track(s, user, ms);
         let ml = [0, 1].map(|c| {
             update(10, 3).map(|u| Update {
-                stats: hold.filter(scope_core::channel::ChannelId::BOTH[c], raw, ms),
+                stats: hold.filter(scope_core::channel::ChannelId::BOTH[c], raw, None, ms),
                 ..u
             })
         });
@@ -550,27 +550,114 @@ fn counter_has_no_value_until_810_ms_after_a_front_end_change() {
 fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
     let extremes = Some(measure::Extremes { min: -3, max: 4 });
     let switching = measure::StatsRaw { events: 5, ticks: 286_861, extremes };
-    let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
-    hold.track(&s, &user, 0);
-    s.ch[0].range += 1;
-    let mut read = |raw, ms| {
-        hold.track(&s, &user, ms);
-        update(3, 0).map(|u| Update { stats: hold.filter(ChannelId::Ch1, raw, ms), ..u }).unwrap()
+    // the rows stay `raw` from the change on, or `raw` replaces the switching at the last time
+    let series = |reads: &[(measure::StatsRaw, u32)]| {
+        let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
+        hold.track(&s, &user, 0);
+        s.ch[0].range += 1;
+        let mut last = None;
+        for (count, &(raw, ms)) in (0..).zip(reads) {
+            hold.track(&s, &user, ms);
+            let latches = Some(if raw == switching { 0 } else { count });
+            let stats = hold.filter(ChannelId::Ch1, raw, latches, ms);
+            last = update(3, 0).map(|u| Update { stats, ..u });
+        }
+        last.unwrap()
     };
     let shows = |u: Update| (measure::counter_milli_hz(&u.stats), u.stats.counter_unsure());
-    assert_eq!(shows(read(switching, 10_000)), (None, false));
+    let first = (switching, 10_000);
+    assert_eq!(shows(series(&[first])), (None, false));
     // the extremes of a level block of the old range are none of the new one
-    assert_eq!([10_809, 10_810].map(|ms| read(switching, ms).stats.extremes), [None, extremes]);
+    let extremes_at = |ms| series(&[first, (switching, ms)]).stats.extremes;
+    assert_eq!([10_809, 10_810].map(extremes_at), [None, extremes]);
     for ms in [10_810, 10_950, 11_399] {
-        assert_eq!(shows(read(switching, ms)), (None, true), "{ms}");
-        assert_eq!(shows(read(measure::StatsRaw::default(), ms)), (None, false), "{ms}: cleared");
+        assert_eq!(shows(series(&[first, (switching, ms)])), (None, true), "{ms}");
+        let cleared = series(&[first, (measure::StatsRaw::default(), ms)]);
+        assert_eq!(shows(cleared), (None, false), "{ms}: cleared");
         // a steady 150 Hz has its value, and AUTO its pass, after 810 ms
         let steady = measure::StatsRaw { events: 9, ticks: 7_500_000, extremes: None };
-        assert_eq!(shows(read(steady, ms)), (Some(150_000), false), "{ms}");
+        let reads = [first, (steady, ms - 100), (steady, ms)];
+        assert_eq!(shows(series(&reads)), (Some(150_000), false), "{ms}");
     }
     // 10 Hz: the counter tells it from the switching only by the time
     let slow = measure::StatsRaw { events: 1, ticks: 12_500_000, extremes: None };
-    assert_eq!(shows(read(slow, 11_400)), (Some(10_000), false));
+    let reads = [first, (switching, 11_300), (slow, 11_400)];
+    assert_eq!(shows(series(&reads)), (Some(10_000), false));
+}
+
+/// The counter value (mHz) and "unsure" of each read of CH1: the rows, their count of latched pairs
+/// and the ms after a V/div change.
+fn reads_after_a_change(
+    reads: &[(StatsRaw, Option<u8>, u32)],
+) -> std::vec::Vec<(Option<u64>, bool)> {
+    let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
+    hold.track(&s, &user, 0);
+    s.ch[0].range += 1;
+    hold.track(&s, &user, 10_000);
+    let read = |&(raw, latches, ms): &(StatsRaw, Option<u8>, u32)| {
+        hold.track(&s, &user, 10_000 + ms);
+        let shown = hold.filter(ChannelId::Ch1, raw, latches, 10_000 + ms);
+        (measure::counter_milli_hz(&shown), shown.counter_unsure())
+    };
+    reads.iter().map(read).collect()
+}
+
+/// 1 Hz from 500 to 200 mV/div: many false events in the counter window of the change make a pair
+/// that looks steady, 101 Hz. No event replaces it, so it is still read after the hold.
+#[test]
+fn many_false_events_of_a_range_change_are_no_frequency() {
+    let burst = StatsRaw { events: 8, ticks: 9_903_245, extremes: None };
+    assert_eq!(measure::counter_milli_hz(&burst), Some(100_977));
+    let (none, unsure) = ((None, false), (None, true));
+    let reads = [
+        (StatsRaw::default(), Some(3), 100),
+        (burst, Some(4), 200),
+        (burst, Some(4), 800),
+        (burst, Some(4), 900),
+        (burst, Some(4), 1300),
+        (StatsRaw::default(), Some(5), 1400),
+    ];
+    assert_eq!(reads_after_a_change(&reads), [none, none, none, unsure, unsure, none]);
+    // a real 150 Hz gives a new pair in every window: no wait after the hold
+    let steady = StatsRaw { events: 9, ticks: 7_500_000, extremes: None };
+    let reads = [(steady, Some(9), 710), (steady, Some(10), 810)];
+    assert_eq!(reads_after_a_change(&reads), [none, (Some(150_000), false)]);
+}
+
+/// 2 Hz after a V/div change: the first pair is a false event, from the load of the new edge
+/// levels, and the next real one 322 ms later. It stays until the next two real events, and AUTO
+/// took it for a signal of 3.1 Hz. The times are those of a simulation of the FPGA block.
+#[test]
+fn a_slow_signal_has_no_value_until_the_pair_with_a_false_event_is_replaced() {
+    let pair = |ms: u32| measure::StatsRaw { events: 1, ticks: ms * 125_000, extremes: None };
+    let (none, unsure) = ((None, false), (None, true));
+    let reads = [
+        (pair(322), Some(4), 750),
+        (pair(322), Some(4), 850),
+        (pair(322), Some(4), 1450),
+        (pair(500), Some(5), 1550),
+    ];
+    assert_eq!(reads_after_a_change(&reads), [none, unsure, unsure, (Some(2000), false)]);
+    // the false event can come up to 850 ms after the change: this pair is new, but began before
+    let reads = [
+        (measure::StatsRaw::default(), Some(15), 975),
+        (pair(326), Some(0), 1075),
+        (pair(326), Some(0), 1975),
+    ];
+    assert_eq!(reads_after_a_change(&reads), [none, unsure, unsure]);
+    // 25 Hz, equal to the clock: a new pair in every window, so it counts before 1400 ms
+    let reads = [(pair(40), Some(7), 960), (pair(40), Some(8), 1060), (pair(40), Some(8), 1160)];
+    assert_eq!(
+        reads_after_a_change(&reads),
+        [unsure, (Some(25_000), false), (Some(25_000), false)]
+    );
+    // an image without the count: another value alone is no new pair, the time decides
+    let reads = [(pair(322), None, 1000), (pair(500), None, 1550), (pair(500), None, 2597)];
+    assert_eq!(reads_after_a_change(&reads), [unsure, unsure, (Some(2000), false)]);
+    // a pair that never changes counts once a false event cannot be left for any period
+    let settled_ms = measure::counter_settled_ms(0);
+    let reads = [1400, settled_ms - 1, settled_ms].map(|ms| (pair(500), Some(3), ms));
+    assert_eq!(reads_after_a_change(&reads), [unsure, unsure, (Some(2000), false)]);
 }
 
 /// Source Math, AxB: a probe going from V to A changes unit and scale of the values, so the shown

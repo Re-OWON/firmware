@@ -59,6 +59,7 @@ impl crate::WriteRegs for TrigRegs {
 
 /// The serial rows of `t` (None for every other type): `serial_rows::trigger_rows` of its decode
 /// setup and value.
+#[cfg_attr(target_os = "none", optimize(size))] // per start and moved threshold
 fn serial_rows_of(t: &TrigRegs) -> Option<scope_core::serial_rows::SerialRows> {
     (regs::trig_type::TYPE.get(t.kind) == u16::from(scope_core::serial_rows::TRIG_TYPE_SERIAL))
         .then(|| scope_core::serial_rows::trigger_rows(t.decode.get(), t.serial.value()))

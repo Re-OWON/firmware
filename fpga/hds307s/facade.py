@@ -28,6 +28,9 @@ SEG_TIME_LOAD = 3
 # the sleep mode of a converter), or the facade compares the next write with it (run, stop_req: the
 # edge that starts a record)
 RESET_SETTINGS = ("run", "stop_req", "gen_on", "dmm_aux", "buzzer", "backlight", "sleep", "xy_on")
+# Rows that move the signal at the trigger's input: coupling, relay and gain code, offset, digital
+# gain and offset. The clamp rows and the GND value change only together with one of them
+FRONT_END_ROWS = ("fe_ch1", "fe_ch2", "offset_ch1", "offset_ch2", "gain_a", "gain_b", "adc_ofs_a", "adc_ofs_b")
 
 
 class Facade(wiring.Component):
@@ -60,6 +63,8 @@ class Facade(wiring.Component):
         ports.update({f: In(FifoRead) for f in self.fifo_addrs.values()})
         # a trigger row was written: high in the first clock of its new value
         ports["trigger_restart"] = Out(1)
+        # a row of FRONT_END_ROWS got another value: high in the second clock of that value
+        ports["front_end_changed"] = Out(1)
         super().__init__(ports)
 
     def elaborate(self, platform):
@@ -172,6 +177,16 @@ class Facade(wiring.Component):
         # (docs/developer/33-trigger.md, "New inside")
         restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")
         m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())
+        # The firmware writes the front end at every start of a record, so only another value counts
+        # (docs/developer/33-trigger.md, "New inside"). wdata holds after the write; the compare
+        # with the register loads at the clock edge that changes the register, so it sees the old value
+        changes = []
+        for name in FRONT_END_ROWS:
+            a = rm.ADDR[name]
+            written, differs = Signal(name=f"{name}_written"), Signal(name=f"{name}_differs")
+            m.d.sync += [written.eq(write[a]), differs.eq(wdata[:len(reg[a])] != reg[a])]
+            changes.append(written & differs)
+        m.d.sync += self.front_end_changed.eq(Cat(*changes).any())
 
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():

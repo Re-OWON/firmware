@@ -59,12 +59,13 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     // also during an autoset), or the user's when a set of this message is pending (the next
     // acquisition starts with it)
     let setup = i.pending_user().unwrap_or(shown);
-    let tb_ns_now = setup.tb.ns() as i64;
+    // a held record: the time base of its picture, whose points CHn? returns
+    let tb = i.held_record().map_or(setup.tb, |held| held.picture_tb(i.user()));
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
-    w.write_str(setup.tb.label())?;
+    w.write_str(tb.label())?;
     w.write_str("\",\"HOFFSET\":")?;
     let h_offset_px =
-        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb_ns_now * 1000);
+        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb.ns() as i64 * 1000);
     rounded(w, h_offset_px, 0, 0)?;
     write!(
         w,
@@ -137,9 +138,11 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
 }
 
 /// 4-byte little-endian length + the JSON (no '\n' after it).
-fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+#[inline(never)]
+pub(super) fn head_query(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Stop> {
     call.params.done()?;
-    out.counted(|out| Ok(head_json(i, out)?))
+    i.settle_stop()?;
+    Ok(out.counted(|out| Ok(head_json(i, out)?))?)
 }
 
 /// Screen codes written at once.
@@ -161,6 +164,7 @@ pub(super) fn screen_query(
     out: &mut Response,
 ) -> Result<(), Stop> {
     call.params.done()?;
+    i.settle_stop()?;
     i.suspended = Suspended::Idle; // the resumed run: its wait ended
     match i.screen {
         ScreenRead::Unchecked if !i.facts().screen_available => Err(Error::DATA_STALE.into()),
@@ -189,7 +193,7 @@ pub(super) fn screen_query(
 }
 
 static SCREEN_CHILDREN: [Node<Instrument>; 3] = [
-    node!("HEAD", None, Some(head_q)),
+    item!("HEAD", TreeItem::ScreenHead),
     item!("CH1", TreeItem::Screen(ChannelId::Ch1)),
     item!("CH2", TreeItem::Screen(ChannelId::Ch2)),
 ];

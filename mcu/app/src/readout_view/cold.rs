@@ -25,8 +25,8 @@ impl CounterHold {
                 let left_ms = self.hold_ms[ch].saturating_sub(ms.wrapping_sub(self.since[ch]));
                 self.seen[ch] = now;
                 self.since[ch] = ms;
-                self.hold_ms[ch] =
-                    measure::counter_hold_ms(self.period_ms[ch]).max(clear_ms).max(left_ms);
+                (self.read_ms[ch], self.replaced[ch]) = (ms, false);
+                self.hold_ms[ch] = measure::COUNTER_HOLD_MS.max(clear_ms).max(left_ms);
             } else if ms.wrapping_sub(self.since[ch]) >= self.hold_ms[ch] {
                 self.hold_ms[ch] = 0;
             }

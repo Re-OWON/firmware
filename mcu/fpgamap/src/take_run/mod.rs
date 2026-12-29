@@ -24,12 +24,14 @@ use scope_core::spans::LaneOwner;
 use scope_core::spans::{SPAN_COLS, Span};
 use scope_core::take::{ARENA_POINTS, ComputeStep, FftSize, FftTake};
 use scope_core::take::{Lane, Plan, Purpose, Step};
+use scope_core::timebase::Tb;
 use scope_core::window::{Render, Window};
 
 /// The record generation and RUN/STOP state of the readers of the record (`crate::acquire`).
 use scope_core::record_view::RecordView;
 
 mod arena;
+mod cold;
 #[cfg(feature = "debug-cmds")]
 mod debug_reads;
 mod done;
@@ -117,12 +119,17 @@ impl MathMeas {
 
 /// The measure results of the newest finished run: its acquisition setup, record generation
 /// (acquire::record_gen), a sequence number (+1 per published run that renewed a lane of the
-/// measure source; a run that only carried their published values keeps it: the fw counts a changed
+/// measure source; a run that only carried their published values, or measured a held record again
+/// after a pan or a look at another time base, keeps it: the fw counts a changed
 /// number as a new measurement for autoset, self-cal and the statistics), both channels and the
 /// Math stream (main loop only; `start` leaves it as it is).
 #[derive(Clone, Copy, Debug)]
 pub struct LatestMeas {
     pub setup: Setup,
+    /// The time base of the picture the run drew (`RecordView::picture_tb`); the results are of the
+    /// whole record, whatever it is.
+    pub picture_tb: Tb,
+    /// `RecordView::record_gen`.
     pub gen: u32,
     pub seq: u32,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
@@ -134,9 +141,10 @@ pub struct LatestMeas {
 }
 
 impl LatestMeas {
-    /// The run belongs to the shown record: same acquisition setup, record generation unchanged.
-    fn is_of_shown(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
-        setup == Some(&self.setup) && self.gen == rec.gen
+    /// The results are of the record `gen` (`RecordView::record_gen`) of `setup`. They are of the
+    /// whole record, so a pan (another h_pos in one generation) keeps them.
+    fn is_of(&self, setup: &Setup, gen: u32) -> bool {
+        self.gen == gen && self.setup == Setup { h_pos_ps: self.setup.h_pos_ps, ..*setup }
     }
 
     /// The result in lane slot `slot` (`Lane::slot`).
@@ -147,6 +155,17 @@ impl LatestMeas {
     fn of_slot_mut(&mut self, slot: usize) -> &mut RunMeas {
         self.ch.get_mut(slot).unwrap_or(&mut self.math.run)
     }
+}
+
+/// The facts of a held record from the first run that took it.
+#[derive(Clone, Copy)]
+struct HeldRecord {
+    /// `RecordView::record_gen`
+    gen: u32,
+    /// The channels' running means of its first take: the FPGA mean follows the live input.
+    means: [i8; 2],
+    /// The crossing of its first INTERP picture (`trig_align::HeldTrace`); None before it.
+    crossing: Option<scope_core::trig_align::Crossing>,
 }
 
 /// The results and FFT state of the take runs (field `res` of `TakeRunner`, main loop only): the
@@ -160,10 +179,8 @@ struct Results {
     /// The Math result of the running run: Math is measured before the channels, which then take
     /// its half of `TakeRunBufs::meas`. A channel's result stays there.
     math_result: Option<LaneResult>,
-    /// The running means of the held record of a record generation (acquire::record_gen), from its
-    /// first take: the FPGA mean follows the live input, a held record (STOP, finished Single) is
-    /// re-taken by later runs.
-    held_run_means: Option<(u32, [i8; 2])>,
+    /// What later runs keep of the held record (STOP, finished Single) they take again.
+    held_record: Option<HeldRecord>,
     /// The record generation and the smallest N of an FFT take a run of it dropped for too few
     /// written samples (`Plan::fft_skipped_n`). A held roll / cut deep record gains no sample, and
     /// every restart or resume of the roll is a new generation (acquire::bump_gen).
@@ -241,7 +258,7 @@ impl Results {
             #[cfg(feature = "debug-cmds")]
             seen_gen: None,
             math_result: None,
-            held_run_means: None,
+            held_record: None,
             fft_short: None,
             latest_meas: None,
             meas_seq: 0,
@@ -260,7 +277,7 @@ impl Results {
     /// scope_core::take::Config::meas_age at `ms` of a run of setup `s`: per lane slot the age of
     /// its published value, u32::MAX = none for this setup and record generation.
     fn meas_age(&self, s: &Setup, gen: u32, ms: u32) -> [u32; 3] {
-        if !self.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.gen == gen) {
+        if !self.latest_meas.as_ref().is_some_and(|l| l.is_of(s, gen)) {
             return [u32::MAX; 3];
         }
         self.meas_renewed.map(|t| t.age(ms).unwrap_or(u32::MAX))
@@ -669,6 +686,11 @@ impl<'a> TakeRunner<'a> {
         self.res.latest_meas.as_ref().map(|l| &l.setup)
     }
 
+    /// The time base of the picture of `shown_setup`'s frame.
+    pub fn shown_tb(&self) -> Option<Tb> {
+        self.res.latest_meas.as_ref().map(|l| l.picture_tb)
+    }
+
     /// Span lane 2 as last written to the span port (FRAME? S 3 lines).
     pub fn shown_lane2(&self) -> &[Span; SPAN_COLS] {
         self.bufs.frame.shown_lane2()
@@ -694,9 +716,12 @@ impl<'a> TakeRunner<'a> {
     }
 
     /// The measure results of the newest finished run while it belongs to the shown record (same
-    /// acquisition setup, record generation unchanged); None = no such run (main loop only).
+    /// acquisition setup but for h_pos, the same record); None = no such run (main loop only).
     pub fn latest_meas(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&LatestMeas> {
-        self.res.latest_meas.as_ref().filter(|l| l.is_of_shown(setup, rec))
+        self.res
+            .latest_meas
+            .as_ref()
+            .filter(|l| setup.is_some_and(|s| l.is_of(s, rec.record_gen())))
     }
 
     /// The Math stream's measure result of the newest finished run while it belongs to the shown

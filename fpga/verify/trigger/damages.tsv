@@ -200,23 +200,23 @@ trigger.py	tick & ~(source_on & waiting)	Const(1)	block_short	auto seg 1 (edges)
 # auto: every edge restarts the timeout, not only an event of the selected type
 trigger.py	self._auto(m, merged, is_timeout)	self._auto(m, merged | serial_in["d_start"], is_timeout)	block_short	auto qualified k 0
 # auto: an event restarts the timeout only while a record is armed
-trigger.py	first = merged & ~(	first = merged & self.trig.arm & ~(	block_short	trig_wait 0000 type 9
-# trig_wait shows the enable of the source channel only, not the timeout
-trigger.py	trig_wait.eq(waiting & source_on)	trig_wait.eq(source_on)	block_short	trig_wait timed out
+trigger.py	first = merged & ~(	first = merged & self.trig.arm & ~(	block_short	trig_seen 0000 type 9
+# trig_seen shows the enable of the source channel only, not the timeout
+trigger.py	trig_seen.eq(waiting & source_on)	trig_seen.eq(source_on)	block_short	trig_seen timed out
 # auto: a forced event restarts the timeout too
-trigger.py	Mux(first, 0, ticks	Mux(first | self.trig.event, 0, ticks	block_short	trig_wait after forced event
+trigger.py	Mux(first, 0, ticks	Mux(first | self.trig.event, 0, ticks	block_short	trig_seen after forced event
 # the timeout runs in the auto sweep only
-trigger.py	ticks + (waiting & tick)	ticks + (waiting & tick & (st.trig_sweep == TrigSweep.AUTO))	block_short	trig_wait after timeout
-# trig_wait stays 0 outside the auto sweep
-trigger.py	trig_wait.eq(waiting & source_on)	trig_wait.eq(waiting & source_on & auto)	block_short	trig_wait after edge
+trigger.py	ticks + (waiting & tick)	ticks + (waiting & tick & (st.trig_sweep == TrigSweep.AUTO))	block_short	trig_seen after timeout
+# trig_seen stays 0 outside the auto sweep
+trigger.py	trig_seen.eq(waiting & source_on)	trig_seen.eq(waiting & source_on & auto)	block_short	trig_seen after edge
 # the timeout is over as soon as the record is not armed
-trigger.py	Mux(first, 0, ticks + (waiting & tick))	Mux(first, 0, Mux(self.trig.arm, ticks + (waiting & tick), 1 << (self.timeout_bits - self.tick_bits)))	block_short	trig_wait after re-arm
+trigger.py	Mux(first, 0, ticks + (waiting & tick))	Mux(first, 0, Mux(self.trig.arm, ticks + (waiting & tick), 1 << (self.timeout_bits - self.tick_bits)))	block_short	trig_seen after re-arm
 # any channel that is on counts as the source channel
-trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable.any()	block_short	trig_wait CH1 only, source CH2
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable.any()	block_short	trig_seen CH1 only, source CH2
 # the enables of the two channels change places
-trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = Mux(st.trig_source, st.ch_enable[0], st.ch_enable[1])	block_short	trig_wait CH2 only, source CH2
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = Mux(st.trig_source, st.ch_enable[0], st.ch_enable[1])	block_short	trig_seen CH2 only, source CH2
 # the enable of CH2 counts for both sources
-trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable[1]	block_short	trig_wait CH1 only, source CH1
+trigger.py	source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])	source_on = st.ch_enable[1]	block_short	trig_seen CH1 only, source CH1
 # a forced event does not use up the arm: each force command gives one
 trigger.py	fired.eq(fire | (fired & ~arm_rise))	fired.eq((fire & real) | (fired & ~arm_rise))	block_short	force events
 # a forced event is not marked as forced
@@ -243,3 +243,13 @@ trigger.py	self.raw.beat.idx, self.LATENCY - 1,	self.raw.beat.idx, self.LATENCY 
 trigger.py	sum_lo.eq(sat(level_lo + offset))	sum_lo.eq((level_lo + offset)[:8])	block_short	saturation k 0
 # the first sample of a beat is always that of CH1
 trigger.py	slot0_is_ch2 = ~beat.single & source	slot0_is_ch2 = Const(0)	block_short	source select: src 1 fired on the other channel
+# the mean stays at one block: a 50 Hz sine moves the level
+trigger.py	m.d.sync += [settling.eq(0), blocks_left	m.d.sync += [settling.eq(1), blocks_left	block_short	sine mean
+# the long mean is never taken
+trigger.py	(settling | (last_block & ~change_waits))	(settling)	block_short	input step mean
+# a change of the front end is not seen: a Single right after it uses the old level
+trigger.py	(change_waits & ~change_seen) | self.front_end_changed	(change_waits & ~change_seen)	block_short	front-end step Single
+# a long sum with a change in it is taken as the mean of one block
+trigger.py	(last_block & ~change_waits)	(last_block | change_waits)	block_short	front-end step mean outside
+# the long means start before the input has settled
+trigger.py	SETTLE_BLOCKS = 12	SETTLE_BLOCKS = 4	block_short	front-end step first long mean

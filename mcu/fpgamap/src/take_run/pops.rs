@@ -16,8 +16,9 @@ unsafe impl Plain for KeptCodes {}
 pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 
 /// Capture the running means of the record a run takes, into `out` (measure::Update::run_mean).
-/// Read at the run's first take: a running acquisition's take freezes the newest record, whose 33.5
-/// ms mean window (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first
+/// Read at the run's first take: a running acquisition's take freezes the newest record, whose mean
+/// window (at least measure::RUN_MEAN_PS, 0.27 s on a settled input) ended up to 0.27 s
+/// ago. A held record keeps the means of its first
 /// take for every later run of the same record generation: the input may change after the STOP, and
 /// the readings of a held record must not follow it. Whether the means are of the signal in the
 /// record at all (a burst, a Normal record long after its trigger) is decided from the record
@@ -28,20 +29,23 @@ pub(super) fn capture_run_means<B: Bus>(
     setup: &Setup,
     rec: RecordView,
     out: &mut Option<[i8; 2]>,
-    held_means: &mut Option<(u32, [i8; 2])>,
+    held_record: &mut Option<super::HeldRecord>,
 ) {
-    let gen = rec.gen;
+    let gen = rec.record_gen();
     if out.is_some() {
         return; // a later take of the same run (read 1)
     }
     let held = crate::start::held(&rec, setup, bus.read_row(regs::STATUS));
-    let means = match *held_means {
-        Some((g, m)) if held && g == gen => m,
-        _ => ChannelId::each(|ch| crate::acquire::trig_mean(bus, ch)),
+    let means = match *held_record {
+        Some(h) if held && h.gen == gen => h.means,
+        _ => {
+            let means = ChannelId::each(|ch| crate::acquire::trig_mean(bus, ch));
+            if held {
+                *held_record = Some(super::HeldRecord { gen, means, crossing: None });
+            }
+            means
+        }
     };
-    if held {
-        *held_means = Some((gen, means));
-    }
     *out = Some(means);
 }
 

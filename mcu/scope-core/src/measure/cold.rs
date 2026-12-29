@@ -2,6 +2,30 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
+/// The tone bin of channel `c` in its update `meas`; None = the channel is off or without a bin.
+fn tone_bin(
+    meas: &[Option<Update>; 2],
+    setup: &crate::setup::Setup,
+    c: usize,
+) -> Option<crate::tone::Bin> {
+    meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone)
+}
+
+/// Gain CH2 / CH1 from both channels' updates of one record, each with its V/div x `probe`, or its
+/// bound (`tone::Gain`): the Gain readout and the Bode points.
+// Use: once per readout refresh or sweep update.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn pair_gain(
+    meas: &[Option<Update>; 2],
+    setup: &crate::setup::Setup,
+    probe: [Probe; 2],
+) -> Option<crate::tone::Gain> {
+    let scale = [0, 1]
+        .map(|c| u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].factor()));
+    crate::tone::gain(tone_bin(meas, setup, 0), tone_bin(meas, setup, 1), scale)
+}
+
 /// The value of a two-channel kind (`Kind::is_pair`) from both channels' updates of one record
 /// (their tone bins, tone.rs): Gain = CH2 / CH1 with each channel's V/div x `probe`, Phase, Delay
 /// at the bins' tone. None = a channel off or without a bin, or not a pair kind.
@@ -14,15 +38,9 @@ pub fn pair_value(
     probe: [Probe; 2],
     k: Kind,
 ) -> Option<Value> {
-    let bin = |c: usize| meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone);
-    let (a, b) = (bin(0), bin(1));
+    let (a, b) = (tone_bin(meas, setup, 0), tone_bin(meas, setup, 1));
     match k {
-        Kind::Gain => {
-            let scale = [0, 1].map(|c| {
-                u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].factor())
-            });
-            Some(Value::MilliDb(i64::from(crate::tone::gain_mdb(a, b, scale)?)))
-        }
+        Kind::Gain => Some(Value::MilliDb(i64::from(pair_gain(meas, setup, probe)?.measured()?))),
         Kind::Phase => Some(Value::MilliDeg(i64::from(crate::tone::phase_mdeg(a, b)?))),
         Kind::Delay => {
             // the tone back from the bin's phase step: f = step rate / 2^32 (uHz)
@@ -120,8 +138,9 @@ impl Update {
 
     /// The record and the running mean can be of one stationary signal: then the bound may move the
     /// mean `take` of the record (milli-codes about `pos`) by `moved`. The running mean covers
-    /// `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went away or
-    /// a duty that changes. Two facts of the record decide, whatever the sweep and held or not:
+    /// `RUN_MEAN_PS` or more before the take, a record may cover a burst in it, an input that went
+    /// away or a duty that changes. Two facts of the record decide, whatever the sweep and held or
+    /// not:
     /// - Its edges cover it: no more than four times the mean distance of the rising edges
     ///   (record steps / count) before the first or after the last one (a stationary signal has
     ///   one there, and the part of an edge at the end of the record; a pulse shorter than a step

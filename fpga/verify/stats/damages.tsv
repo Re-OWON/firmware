@@ -34,3 +34,7 @@ stats.py	with m.If(snap_q):	with m.If(snap_q & (tick_in_span + 1)[1]):	main	(e) 
 stats.py	hyst = p2p[2:8]	hyst = p2p[3:8]	main	(j) noise ch1
 # maximum and minimum of the extremes rows swapped
 stats.py	self.extremes.eq(Cat(block_min, block_max))	self.extremes.eq(Cat(block_max, block_min))	main	(i) extremes ch1
+# the count of latched pairs stands still (a new pair of the same value looks held)
+stats.py	self.latches_rb.eq(self.latches_rb + 1)	self.latches_rb.eq(self.latches_rb)	main	(k) window
+# the count runs with every window end, also without a new pair
+stats.py	        # nothing is counted then: the latch	        m.d.sync += self.latches_rb.eq(self.latches_rb + window_end_q)\n        # nothing is counted then: the latch	main	(k) slow

@@ -78,30 +78,34 @@ pub fn screen_part<B: Bus>(
 }
 
 /// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`):
-/// the written screen points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut`
-/// points) once before the first code, so the SCPI length header is known before the data; `emit`
-/// gets the codes (`window::screen_points_cut`). The caller then releases the record.
+/// the written screen points only. `trace` = the place of the trace in the picture of a held record
+/// (`TakeRunner::held_trace`): the points are those of that picture; None = the nominal place.
+/// `emit` gets the codes (`window::screen_points_cut`), `SCREEN_POINTS` - the `screen_cut` points;
+/// returns their count. The caller then releases the record.
 pub fn screen_readout<B: Bus>(
     bus: &mut B,
     setup: &Setup,
     rec: &RecordView,
     part: Partial,
     ch: ChannelId,
-    begin: impl FnOnce(usize),
+    trace: Option<scope_core::trig_align::HeldTrace>,
     emit: impl FnMut(i8),
-) {
-    let (skip, tail) = screen_cut(setup, rec, part);
-    begin(scope_core::window::SCREEN_POINTS - skip - tail);
-    let (single, record) = (setup.place(rec).single(), part.samples(&setup.record_acq(rec.split)));
+) -> usize {
+    let (win, acq) = (display_window(setup, rec), setup.record_acq(rec.split));
+    let record = part.samples(&acq);
+    let (skip, tail) = screen_cut(setup, rec, part, trace);
+    let points = scope_core::window::SCREEN_POINTS;
+    let start = trace.and_then(|trace| trace.known_skip(&win, &acq, record));
     crate::window::screen_points_cut(
         bus,
         ch,
-        single,
-        &display_window(setup, rec),
+        setup.place(rec).single(),
+        &win,
         record,
-        crate::window::ScreenCut { points: scope_core::window::SCREEN_POINTS, skip, tail },
+        crate::window::ScreenCut { points, skip, tail, start },
         emit,
     );
+    points - skip - tail
 }
 
 /// `start_at_mean` for a setup without a relative trigger level, or with no mean read yet.
@@ -116,15 +120,18 @@ pub fn force<B: Bus>(bus: &mut B) {
 }
 
 /// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the
-/// read-out keeps serving the newest finished record.
+/// read-out keeps serving the newest finished record. In deep mode there is one only while no
+/// record is in flight: `Acquire::finish_stop` calls this while the read-out owns a finished
+/// record, or after its time limit.
 ///
 /// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1: `run` falls while there is no
 /// stop request, so the record in flight is dropped, also one that has its trigger; the STOP_REQ 1
 /// write then finds no record in flight and the status says stopped. The read-out serves the last
 /// finished record without a wait for the elements after the trigger. Not CMD_ARM: that applies the
 /// pending settings and clears the Single hold. Otherwise (deep, roll): STOP_REQ 1 first, then RUN
-/// 0, CMD_RUN_HOLD: only the stop rules govern (a deep record ends at once with what was written,
-/// without an element there is no record; the live record of a roll stays readable). Segmented: the
+/// 0, CMD_RUN_HOLD: only the stop rules govern (a finished deep record stays whole, one in flight
+/// ends at once with what was written, without an element there is no record; the live record of a
+/// roll stays readable). Segmented: the
 /// abandon form, then the hold shows the newest finished segment (SEG_SEL = SEG_COUNT - 1, read
 /// after the abandon: the count is final; a hold take of SEG_SEL >= SEG_COUNT would give no
 /// record).
@@ -230,8 +237,9 @@ pub fn select_segment<B: Bus>(
 /// = `held`, `stopped` = the RUN/STOP state): the h_pos_ps both have from now on. A running roll
 /// ignores h_pos: that of `user`. A running record: None (the caller restarts it). A held record
 /// keeps the split it was recorded with: user h_pos clamps to that record's own range
-/// (`Window::pan_range_ps`; a held roll pans its end view, `display_window`). Nothing is written:
-/// the record shape stays until `resume_setup`, and the next take writes the window of the result.
+/// at the time base it is looked at with (`Window::pan_range_ps`; a held roll pans its end view,
+/// `display_window`). Nothing is written: the record shape stays until `resume_setup`, and the next
+/// take writes the window of the result.
 // Use: a restart after a settings change (key, menu, remote message).
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
@@ -247,7 +255,7 @@ pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<
     if roll {
         return Some(user.h_pos_ps);
     }
-    let (lo, hi) = Window::pan_range_ps(&acq);
+    let (lo, hi) = Window::pan_range_ps(&acq, rec.picture_tb(acq.tb));
     Some(user.h_pos_ps.clamp(lo, hi))
 }
 
@@ -679,7 +687,7 @@ mod tests {
         let h_pos_ps = pan(&user0, &centred, true, &held).expect("held record: pan");
         let user = Setup { h_pos_ps, ..user0 };
         assert_eq!(h_pos_ps, div, "h_pos clamps to the held record's range (+1 div)");
-        assert_eq!(Window::pan_range_ps(&rec), (div, 5 * div));
+        assert_eq!(Window::pan_range_ps(&rec, rec.tb), (div, 5 * div));
         assert_eq!(
             user.record_acq(held.split).derive().trig_sample,
             rec.derive().trig_sample,
@@ -847,24 +855,21 @@ mod tests {
             single: setup.place(&crate::tests::started(setup)).single(),
             pops: 0,
         });
-        let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());
-        screen_readout(
+        let mut codes = std::vec::Vec::new();
+        let count = screen_readout(
             &mut bus,
             setup,
             rec,
             Partial::Roll { take_len },
             ChannelId::Ch1,
-            |n| announced.set(Some(n)),
-            |c| {
-                assert!(announced.get().is_some(), "the count comes before the first code");
-                codes.push(c);
-            },
+            None,
+            |c| codes.push(c),
         );
-        (announced.get().expect("count announced"), codes)
+        (count, codes)
     }
 
     /// A running roll read-out gives the written screen points only (the right part of the full
-    /// read-out, no stale code, count known before the first code); take_len 0 = none, a full
+    /// read-out, no stale code); take_len 0 = none, a full
     /// record = 600; non-roll = 600.
     #[test]
     fn screen_readout_of_a_running_roll_is_the_written_part() {
@@ -893,7 +898,7 @@ mod tests {
                 assert!(codes.iter().all(|&c| c == 1), "{depth:?} take_len {take_len}");
                 let part = Partial::Roll { take_len };
                 assert_eq!(
-                    screen_cut(&setup, &RecordView::RUNNING, part),
+                    screen_cut(&setup, &RecordView::RUNNING, part, None),
                     (SCREEN_POINTS - count, 0)
                 );
                 match take_len {
@@ -916,18 +921,22 @@ mod tests {
                 TakenRecord { len: elems, start: 0, reference: elems / 2, triggered: true };
             let part = Partial::of(&triggered.acq(), triggered.roll(), || complete);
             assert!(!matches!(part, Partial::Roll { .. }), "{part:?}");
-            assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part), (0, 0));
+            assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part, None), (0, 0));
             // the window at the end of the record: the trace ends at the last sample, the read-out
             // goes on to 600 points (a complete SINGLE deep record counts without its last sample,
             // `TakenRecord::samples`)
             let acq = triggered.acq();
-            let end =
-                Setup { h_pos_ps: scope_core::window::Window::pan_range_ps(&acq).0, ..triggered };
+            let centre = display_window(&triggered, &RecordView::RUNNING);
+            let to_end = centre.first() + centre.span() as i32 - acq.depth.samples() as i32;
+            let end = Setup {
+                h_pos_ps: i64::from(to_end) * acq.derive().sample_ps() as i64,
+                ..triggered
+            };
             let win = display_window(&end, &RecordView::RUNNING);
             assert!(win.interp_source().is_some() && end.acq() == acq, "{win:?}");
             assert!(part.mask(&acq, &win).1 > 0, "{win:?}");
             if part.samples(&acq).hi == acq.depth.samples() {
-                assert_eq!(screen_cut(&end, &RecordView::RUNNING, part), (0, 0), "{win:?}");
+                assert_eq!(screen_cut(&end, &RecordView::RUNNING, part, None), (0, 0), "{win:?}");
             }
         }
     }
@@ -958,7 +967,7 @@ mod tests {
             let mut shown = Setup { tb: ROLL_FROM_TB, depth, ..Setup::default() };
             (shown.ch[0].on, shown.ch[1].on) = (true, both);
             let acq = shown.acq();
-            for h_pos_ps in [0, Window::pan_range_ps(&acq).1 / 2] {
+            for h_pos_ps in [0, Window::pan_range_ps(&acq, acq.tb).1 / 2] {
                 let setup = Setup { h_pos_ps, ..shown };
                 assert!(setup.roll());
                 let win = display_window(&setup, &held);
@@ -988,7 +997,7 @@ mod tests {
                     let drawn = (0..SCREEN_POINTS).filter(|k| !stale[k * n / SCREEN_POINTS]);
                     assert_eq!(count, drawn.count(), "{what:?}");
                     assert_eq!(codes, std::vec![1i8; count], "{what:?}: a stale code");
-                    let (skip, end) = screen_cut(&setup, &held, part);
+                    let (skip, end) = screen_cut(&setup, &held, part, None);
                     assert_eq!(SCREEN_POINTS - skip - end, count, "{what:?}: DATALEN");
                     if acq.roll_filled(take_len) == acq.depth.samples() {
                         assert_eq!(count, SCREEN_POINTS, "{what:?}: a full record");

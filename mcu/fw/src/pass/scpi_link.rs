@@ -28,7 +28,10 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     let (app, engine) = (&acq.app, &acq.acquire.engine);
     let setup = app.acq_setup();
     let shown = setup.unwrap_or(*app.user());
-    let stopped = setup.as_ref().is_some_and(|s| engine.held(fpga, s));
+    let held = setup.as_ref().is_some_and(|s| engine.held(fpga, s));
+    // a RUN in the wait of a stop has a stop to take back
+    let stopping = acq.stop_waits();
+    let stopped = held || stopping;
     // SCPI menu applies as the key path's
     let choices = app::controls::menu_choices(app.settings(), &acq.take_run);
     Facts {
@@ -43,9 +46,11 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             && !acq.acquire.readout().is_held(scope_core::readout::Holder::Csv)
             && !app.selfcal().active(),
         stopped,
+        stopping,
         record_split: engine.record().split,
+        record_view: engine.record().view,
         status: Status::of(scope_core::instrument::StatusFacts {
-            stopped,
+            stopped: held, // as the box on the screen: STOP once the stop is written
             single: shown.sweep == scope_core::acq::Sweep::Single,
             auto_sweep: shown.sweep == scope_core::acq::Sweep::Auto,
             triggered: engine.triggered(),
@@ -53,13 +58,18 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         }),
         // HEAD DATALEN: the points the next CHn? returns (a roll record: its written part; a cut
         // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read
-        // only for those)
+        // only for those). Before the first picture of a held record they are those of the nominal
+        // place of its trace: a host asks HEAD? again after CHn?
         screen_len: scope_core::window::SCREEN_POINTS
             - if setup.is_some() {
                 let rec = engine.record();
-                let acq = shown.record_acq(rec.split);
-                let part = fpgamap::take::read_part(&mut *fpga, &acq, shown.roll());
-                let (skip, tail) = scope_core::setup::screen_cut(&shown, &rec, part);
+                let part = fpgamap::take::read_part(
+                    &mut *fpga,
+                    &shown.record_acq(rec.split),
+                    shown.roll(),
+                );
+                let trace = if held { acq.take_run.held_trace(&shown, &rec) } else { None };
+                let (skip, tail) = scope_core::setup::screen_cut(&shown, &rec, part, trace);
                 skip + tail
             } else {
                 0

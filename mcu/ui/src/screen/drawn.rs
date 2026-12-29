@@ -44,6 +44,8 @@ pub struct Drawn {
     shown: Setup,
     /// A resume changes it without the setup (the record window of the chrome).
     split: i16,
+    /// The picture of a held record changes its time base without the setup.
+    tb: Tb,
     running: bool,
     /// running && held (the STOP marker).
     held: bool,
@@ -66,8 +68,8 @@ pub struct Drawn {
     /// / max labels); one field for both (the user settings, equal when it is compared, say which
     /// of them applies).
     stamp: u32,
-    /// The measure Trend's labels are drawn (Trend on, the Bode plot not owning the lane).
-    trend_labels: bool,
+    /// The labels of the Trend lane: each point of a Bode sweep changes its count.
+    trend_labels: TrendLabels,
     /// The top bar's power symbol as shown (bars, USB, low-battery off and warn), so any shown
     /// change marks the bar.
     power: main_screen::PowerShown,
@@ -211,6 +213,7 @@ impl Drawn {
             cursors: *v.cursors,
             shown: *v.shown,
             split: v.split,
+            tb: v.tb,
             running: v.running,
             held: v.running && held,
             cursor_focus: v.cursor_focus,
@@ -223,7 +226,7 @@ impl Drawn {
             mask: v.mask,
             meas: v.meas_values.of(src).map(meas_key),
             stamp: v.meas_stats.shown_stamp(),
-            trend_labels: super::trend_labels_shown(user, v.bode_plot),
+            trend_labels: TrendLabels::of(user, v.bode_label),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
@@ -305,6 +308,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     }
     if old.shown != new.shown
         || old.split != new.split
+        || old.tb != new.tb
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
         || old.fft.map(|k| k.block) != new.fft.map(|k| k.block)
@@ -347,7 +351,9 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(readouts::COUNTER_ROWS);
     }
     let stamp_new = old.stamp != new.stamp;
-    if (stamp_new && new.trend_labels) || old.trend_labels != new.trend_labels {
+    if (stamp_new && new.trend_labels == TrendLabels::Measure)
+        || old.trend_labels != new.trend_labels
+    {
         m |= rows(measure_view::TREND_ROWS);
     }
     if old.meas != new.meas || (stamp_new && new.user.show() == 2) {

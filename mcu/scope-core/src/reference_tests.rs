@@ -166,7 +166,8 @@ fn drop_missed(widths: [new_ms::Sums; 2], shortest: [Option<i64>; 2]) -> [new_ms
     })
 }
 
-/// The times between the `edges` are uneven because the frequency varies: no part is more than 15/8
+/// The times between the `edges` are uneven because the frequency varies: more than 3 of them rise,
+/// no part is more than 15/8
 /// of its neighbour, the mean high and low widths differ by at most 1/32 of their sum, and the
 /// shortest high and low part together are longer than 2 1/16 samples.
 fn frequency_varies(edges: &[(bool, i64)]) -> bool {
@@ -180,7 +181,8 @@ fn frequency_varies(edges: &[(bool, i64)]) -> bool {
     };
     let (n, m) = (one.len() as i64, other.len() as i64);
     let (x, y) = (one.iter().sum::<i64>() * m, other.iter().sum::<i64>() * n);
-    parts.windows(2).all(|w| 8 * w[0].max(w[1]) <= 15 * w[0].min(w[1]))
+    edges.iter().filter(|e| e.0).count() > 3
+        && parts.windows(2).all(|w| 8 * w[0].max(w[1]) <= 15 * w[0].min(w[1]))
         && 32 * (x - y).abs() <= x + y
         && a + b > 2 * 256 + 16
 }
@@ -207,6 +209,69 @@ fn few_and_noisy(
     all && rises <= 3 && short && edges.len() > swings as usize + 2
 }
 
+/// Before the first or after the last rising edge the record of `len` samples goes on for more than
+/// eight of the mean periods that the edges which count (`rises`) give: a signal would rise there.
+fn ends_without_rise(edges: &[(bool, i64)], rises: &[i64], len: usize) -> bool {
+    let all: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+    let (&[start, .., stop], &[first, .., last]) = (&all[..], rises) else {
+        return false;
+    };
+    let limit = 8 * (last - first);
+    [start, len as i64 * 256 - stop].iter().any(|t| t * (rises.len() as i64 - 1) > limit)
+}
+
+/// The high, the low parts are all made by noise: the piece of such a part that the record of `len`
+/// samples begins or ends with is more than 5/4 of all whole ones together. Only with at most two
+/// swings, and two edges or more beside them.
+fn outlasted_by_an_end(edges: &[(bool, i64)], swings: u32, len: usize) -> [bool; 2] {
+    let (Some(first), Some(last)) = (edges.first(), edges.last()) else {
+        return [false; 2];
+    };
+    let ends = [(!first.0, first.1), (last.0, len as i64 * 256 - last.1)];
+    [true, false].map(|high| {
+        let parts = edges.windows(2).filter(|w| w[0].0 == high);
+        let whole: i64 = parts.map(|w| w[1].1 - w[0].1).sum();
+        let longer = ends.iter().any(|&(kind, time)| kind == high && 4 * time > 5 * whole);
+        swings <= 2 && edges.len() >= swings as usize + 2 && longer
+    })
+}
+
+/// The states beyond mid + hyst (true) and mid - hyst that `y` enters, each with its first sample;
+/// the state the record starts in is no edge.
+fn states_entered(y: &[i64], mid: i64, hyst: i64) -> Vec<(bool, usize)> {
+    let mut entered: Vec<(bool, usize)> = Vec::new();
+    for (i, &v) in y.iter().enumerate() {
+        let up = v >= mid + hyst;
+        if (up || v <= mid - hyst) && entered.last().is_none_or(|&(was, _)| was != up) {
+            entered.push((up, i));
+        }
+    }
+    entered
+}
+
+/// The variance of the times between the `rises` is above 1/even of their mean squared.
+fn vary(rises: &[i64], even: i128) -> bool {
+    let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
+    let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
+    let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
+    even * variance_n2 > sum * sum
+}
+
+/// The high, the low `widths` without those that noise makes, and without unlike ones when there is
+/// one more of a kind than of the other: that shifts the mean of fewer than ten.
+fn widths_with_duty(
+    widths: [new_ms::Sums; 2],
+    noise_made: [bool; 2],
+    unlike: [bool; 2],
+) -> [new_ms::Sums; 2] {
+    let counts = widths.map(|w| w.count);
+    let shifted = counts[0] != counts[1] && counts.iter().any(|&n| n < 10);
+    [0, 1].map(|i| {
+        let dropped = noise_made[i] || shifted && unlike[i];
+        if dropped { new_ms::Sums::default() } else { widths[i] }
+    })
+}
+
 /// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
 /// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
@@ -219,14 +284,7 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
     // the crossing of `level` on the step into sample i
     let cross =
         |i: usize, level: i64| (i as i64 - 1) * 256 + (level - y[i - 1]) * 256 / (y[i] - y[i - 1]);
-    // (state entered, its first sample); the state the record starts in is no edge
-    let mut entered: Vec<(bool, usize)> = Vec::new();
-    for (i, &v) in y.iter().enumerate() {
-        let up = v >= mid + hyst;
-        if (up || v <= mid - hyst) && entered.last().is_none_or(|&(was, _)| was != up) {
-            entered.push((up, i));
-        }
-    }
+    let entered = states_entered(y, mid, hyst);
     // `left` = the first sample of the state the edge leaves (None: the state the record starts in)
     let edge_time = |left: Option<usize>, up: bool, at: usize| {
         let toward = |v: i64| if up { v - mid } else { mid - v };
@@ -288,29 +346,33 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
     let hyst = if frequency_varies(&edges) { 16 } else { hyst };
     let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
     // Below a hyst of 8 codes, when fewer than 3/4 of these edges swing from 10 % to 90 %, noise
-    // made the times uneven: their variance is above 1/even of their mean squared.
-    let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
-    let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
-    let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
+    // made the times uneven.
     let noise = hyst < 16 && 4 * u64::from(rise.count) < 3 * rises.len() as u64;
     let shortest = |up: bool| shortest_part(&edges, up);
-    let uneven = noise && even * variance_n2 > sum * sum;
+    let uneven = noise && vary(&rises, even);
     let swings = rise.count + slopes(false).count;
+    let free_end = hyst < 16 && swings <= 2 && ends_without_rise(&edges, &rises, y.len());
     let few_noisy = hyst < 16 && few_and_noisy(&edges, rises.len(), [low, high], swings);
     let [high_kept, low_kept] =
         if uneven { drop_missed([high, low], [true, false].map(shortest)) } else { [high, low] };
+    let free = uneven && !free_end;
+    let alike = [free && alike(high, shortest(true)), free && alike(low, shortest(false))];
+    // more than eight even rises are a burst, however long the rest of the record is
+    let no_period = uneven || few_noisy || free_end && rises.len() <= 8;
+    let judged = hyst < 16 && (no_period || rises.len() < 2);
+    let noise_made = outlasted_by_an_end(&edges, swings, y.len()).map(|noise| noise && judged);
+    let [high, low] =
+        widths_with_duty([high_kept, low_kept], noise_made, alike.map(|a| no_period && !a));
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
         last_rise: rises.last().copied().unwrap_or(0),
-        high: high_kept,
-        low: low_kept,
+        high,
+        low,
         rise,
         fall: slopes(false),
-        no_period: (uneven || few_noisy).then_some(new_ms::NoPeriod::Uneven {
-            high_alike: uneven && alike(high, shortest(true)),
-            low_alike: uneven && alike(low, shortest(false)),
-        }),
+        no_period: no_period
+            .then_some(new_ms::NoPeriod::Uneven { high_alike: alike[0], low_alike: alike[1] }),
     }
 }
 

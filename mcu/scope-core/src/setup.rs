@@ -9,6 +9,7 @@ pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
 use crate::channel::ChannelId;
 use crate::timebase::Tb;
+use crate::trig_align::HeldTrace;
 
 use crate::decode::menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
@@ -243,10 +244,9 @@ impl Setup {
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
-            // AC: offset from the running mean. 1 px is 1 code, as in DC. The FPGA sum wraps
-            // modulo 256:
-            // controls keeps mean + level on the screen at each change. Both couplings share one
-            // level.
+            // AC: offset from the running mean. 1 px is 1 code, as in DC. The FPGA sum saturates
+            // to -128..127; controls keeps mean + level on the screen at each change. Both
+            // couplings share one level.
             level: if self.trig_ac {
                 acq::trig_level(0, self.trig_level_px)
             } else {
@@ -289,17 +289,26 @@ pub fn render(setup: &Setup) -> Render {
 }
 
 /// The display window the fw writes for `setup` (start, pan, the take-run's display takes).
-/// Triggered: the trigger `h_pos_ps` right of the centre (Window::at). Roll running: the record end
+/// Triggered: the trigger `h_pos_ps` right of the centre, at the time base of the picture
+/// (`RecordView::view`). Roll running: the record end
 /// (Window::roll), h_pos ignored. Roll `stopped` (RUN/STOP): the frozen end view panned by h_pos
 /// (positive = older samples), so STOP keeps the picture where it was (Window::at would jump it
-/// to the record centre).
+/// to the record centre). Which readers follow it: mcu/scope-core/README.md, "setup:
+/// display_window".
 pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
     let acq = setup.record_acq(rec.split);
     match (setup.roll(), rec.stopped) {
-        (false, _) => Window::at(&acq, setup.h_pos_ps),
+        (false, _) => Window::viewed(&acq, rec.picture_tb(acq.tb), setup.h_pos_ps),
         (true, false) => Window::roll(&acq),
         (true, true) => Window::roll(&acq).panned(&acq, setup.h_pos_ps),
     }
+}
+
+/// The picture of the held record `rec` of `setup` can take the time base `tb`: no roll, one
+/// record (not segmented) and inside its limits (`Window::view_fits`).
+pub fn view_allowed(setup: &Setup, rec: &RecordView, tb: crate::timebase::Tb) -> bool {
+    let acq = setup.record_acq(rec.split);
+    !setup.roll() && acq.derive().segments() <= 1 && Window::view_fits(&acq, tb)
 }
 
 /// FFT of the shown record: a running roll record is written continuously (valid only up
@@ -404,10 +413,22 @@ impl Partial {
 /// `Window::screen_cut` of its display window; a complete or whole record (0, 0): always 600
 /// points, those after its last sample (INTERP window at the end of the pan range) hold the value
 /// of that one. A complete deep SINGLE record counts without its last sample
-/// (`TakenRecord::samples`), so it is cut there.
+/// (`TakenRecord::samples`), so it is cut there. `trace` = the place of the trace in the picture of
+/// a held record: an INTERP window leaves out the points that are empty in that picture.
 #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
-pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
+pub fn screen_cut(
+    setup: &Setup,
+    rec: &RecordView,
+    part: Partial,
+    trace: Option<HeldTrace>,
+) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
+    if let Some(trace) = trace {
+        let (win, acq) = (display_window(setup, rec), setup.record_acq(rec.split));
+        if let Some(skip) = trace.known_skip(&win, &acq, part.samples(&acq)) {
+            return win.to_screen_cut(part.mask_at(&acq, &win, skip), points);
+        }
+    }
     match part {
         Partial::Roll { take_len } => (
             display_window(setup, rec).screen_skip(&setup.record_acq(rec.split), take_len, points),
@@ -448,11 +469,20 @@ pub fn stepped(setup: &Setup, held: bool) -> bool {
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
 /// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop
 /// abandons the segment in flight and the finished segments stay (`regs::SEG_COUNT`). Deep mode has
-/// one store (`AcqDerived::deep`): abandoning its record would leave nothing to show, so it keeps
-/// the STOP_REQ-first order and the recorder ends the record at the stop request as far as written;
-/// a roll keeps its frozen scan record (abandoning it would leave nothing to show either).
+/// one store (`AcqDerived::deep`): the start of a record takes the finished one away, so an
+/// abandoned record would leave nothing to show. It keeps the STOP_REQ-first order: no record in
+/// flight (`stop_waits`), and the finished one stays whole; else the recorder ends the record in
+/// flight as far as written. A roll keeps its frozen scan record (abandoning it would leave nothing
+/// to show either).
 pub fn stop_abandons(setup: &Setup) -> bool {
     shot_stops(setup) // the same rule: neither a roll nor a deep record is stopped / abandoned
+}
+
+/// RUN/STOP on the running record waits until the read-out owns a finished one: a deep record that
+/// is not a roll. While the host owns the one ring the recorder starts no record, so a stop then
+/// cuts none.
+pub fn stop_waits(setup: &Setup) -> bool {
+    !setup.roll() && setup.acq().derive().deep()
 }
 
 /// A record taken (or a result computed) for `setup` in record generation `gen` (fw
