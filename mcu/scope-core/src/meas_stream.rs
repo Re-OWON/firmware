@@ -2228,6 +2228,41 @@ mod tests {
         assert!(l.top == 2 && l.base == -2, "square: top {} base {}", l.top, l.base);
     }
 
+    /// A record of the scope (1 kHz, 80 mVpp at 500 mV/div, 50 samples per cycle, codes from 41):
+    /// six samples of noise lie a code outside the sine. With such a code as the top the sine
+    /// misses a threshold in most cycles, and AUTO and the Freq reading show a period of several cycles.
+    #[test]
+    fn a_rare_noise_code_is_no_level_of_a_low_sine() {
+        let record = "\
+            555555555442423232311121211111112121313242525455555555555552423232322121212\
+            121112121213131425354555555555555534242323121212121212121213132324252545555\
+            556555555342423231212121112121212131323242425455555555555554524232312121211\
+            121212121213242425254555555555555535342323121211111212121212131324352545555\
+            555555555452424231212111211121212131323242535455555555555454423232313121212\
+            120111111213232425254555565555554534243323121212011211111213132324252535555\
+            555555555342423231312121211111211121324242525454555565555552434232312111112\
+            121112121313232425354546555555555535332323121212111112121213131324252545555";
+        let x: Vec<i8> = record.bytes().map(|digit| (digit - b'0') as i8 + 41).collect();
+        let (l, t) = measure(&x);
+        assert_eq!((l.min, l.max), (41, 47), "the extremes are those of all samples");
+        assert_eq!((l.base, l.top), (42, 46));
+        check_period(&t.expect("a sine has edges"), 50.0);
+    }
+
+    /// The noise of an input at rest is no signal between its common codes: else the screen shows a
+    /// frequency with nothing connected.
+    #[test]
+    fn noise_of_a_few_codes_has_no_period() {
+        let mut r = Lcg(9);
+        let timed = (0..50)
+            .filter(|_| {
+                let noise: Vec<i8> = (0..4000).map(|_| (0.5 + 1.2 * r.g()).round() as i8).collect();
+                measure(&noise).1.is_some_and(|t| t.periods().is_some())
+            })
+            .count();
+        assert!(timed <= 5, "{timed} of 50 records with a period");
+    }
+
     /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels
     /// are the rail and the pulse top, and the pulses are timed.
     #[test]
@@ -2322,8 +2357,9 @@ mod tests {
     /// for a change of the Timing state representation), except the `rise` and `fall` sums of three
     /// of the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9
     /// codes): those are the sums that `Thresholds::scale_swings` scales, each recalculated by hand
-    /// as the recorded sum x its factor (amp 248, 12, 22: 0.98799, 0.93999, 0.96667); every other
-    /// field of every text is still the recorded one.
+    /// as the recorded sum x its factor (amp 248, 12, 22: 0.98799, 0.93999, 0.96667). The sums of
+    /// the sine of 400 steps (2.5 codes, which reads 3 only at the very peak) are then those
+    /// between the levels +-2; every other field of every text is still the recorded one.
     #[test]
     #[expect(
         clippy::vec_init_then_push,
@@ -2370,8 +2406,8 @@ mod tests {
             "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 158874, count: 214 }, fall: Sums { sum: 151828, count: 215 } }",
             "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
             "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
-            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
-            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
+            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 476669, count: 19 }, fall: Sums { sum: 501757, count: 20 } }",
+            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 476669, count: 19 }, fall: Sums { sum: 501757, count: 20 } }",
             "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
             "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
             "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
@@ -2384,12 +2420,12 @@ mod tests {
 
     /// Bit-exact guard for speed edits of Levels / Timing: FNV1a of the Debug results over sine /
     /// square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code with
-    /// `scale_swings` (the 10 % and 90 % levels kept). One hash says that something changed, not
-    /// which field: the fields are guarded one by one in
+    /// `scale_swings` (the 10 % and 90 % levels kept) and rare codes left out of a low record. One
+    /// hash says that something changed, not which field: the fields are guarded one by one in
     /// `timing_result_fields_match_the_recorded_text_with_scaled_swings`.
     #[test]
     fn golden_hash_levels_timing() {
-        const GOLDEN: u64 = 0x96b9fa1763ee0e85;
+        const GOLDEN: u64 = 0x8fa779304d55bda3;
         let mut timed = 0;
         let mut sets: Vec<Vec<i8>> = Vec::new();
         for &(p, a, o) in

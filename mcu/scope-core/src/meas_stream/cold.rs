@@ -1,5 +1,6 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
+use super::levels::MIN_HYST;
 use super::*;
 
 impl Fit {
@@ -265,5 +266,40 @@ impl PairEdges {
         let gap = 4 * end / crossed.max(1);
         let throughout = gap < end && self.first.max(end - self.last) <= gap;
         Some(MissedCycles { crossed: self.crossed, throughout })
+    }
+}
+
+/// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
+/// sine of 4 codes holds a quarter, a code 2 codes off the middle of noise of 1 code 1 / 16.
+const REST: u32 = 8;
+
+impl LevelHistogram {
+    /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
+    /// part of its height: it moves the middle, and with the hysteresis of `Thresholds::of` the
+    /// signal then misses a threshold. So the outer codes that together hold less than `need`, the
+    /// noise share, are no level. A pulse that holds more keeps its top, also if spread over two
+    /// codes.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[inline(never)] // else a part of the hot caller
+    pub(super) fn low_levels(&self, lo: usize, hi: usize, need: u32) -> (usize, usize) {
+        let (top, base) =
+            (self.outer_level(hi as u8, -1, need), self.outer_level(lo as u8, 1, need));
+        // Levels closer than both thresholds would leave only the noise to cross them. Noise thins
+        // out to both sides; a signal rests at one of its levels at least.
+        let apart = top >= base + MIN_HYST as usize;
+        let rests = u32::from(self.hist[top].max(self.hist[base])) >= self.n / REST;
+        if apart && rests { (top, base) } else { (hi, lo) }
+    }
+
+    /// The first bin from `bin` inward up to which `need` samples lie; the record holds as many.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[inline(never)] // one copy for both ends
+    fn outer_level(&self, mut bin: u8, inward: i8, need: u32) -> usize {
+        let mut held = u32::from(self.hist[usize::from(bin)]);
+        while held < need {
+            bin = bin.wrapping_add_signed(inward);
+            held += u32::from(self.hist[usize::from(bin)]);
+        }
+        usize::from(bin)
     }
 }

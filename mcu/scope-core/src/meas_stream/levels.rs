@@ -17,6 +17,9 @@ const LEVEL_NOISE_CODES: usize = 1;
 /// sigma below 0.7 codes, so its extremes stay inside; samples farther out are narrow pulses, not
 /// noise.
 pub(crate) const LEVEL_SPAN_CODES: usize = 8;
+/// Least hysteresis of an edge, each side of the middle, in half codes; so also the least distance
+/// in codes of two levels that both reach their threshold.
+pub(super) const MIN_HYST: i16 = 4;
 
 #[derive(Clone, Debug)]
 pub struct LevelHistogram {
@@ -64,8 +67,10 @@ pub const fn v2(code: i8) -> i16 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignalLevels {
     pub n: u32,
+    /// The extremes of all samples.
     pub min: i8,
     pub max: i8,
+    /// The levels: the mode of each half, or its extreme (of a low record without rare codes).
     pub top: i8,
     pub base: i8,
     /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli` /
@@ -172,11 +177,12 @@ impl LevelHistogram {
         // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
         // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
         // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
-        // its edge / overshoot codes); else the extreme (ramp, sine without plateau)
+        // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or
+        // `low_levels`
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
-            let mut best = extreme;
             let mut total = 0u32;
             let (r0, r1) = (*range.start(), *range.end());
+            let mut best = if outer_hi { r1 } else { r0 };
             for i in range {
                 let (h, b) = (self.hist[i], self.hist[best]);
                 total += u32::from(h);
@@ -207,10 +213,15 @@ impl LevelHistogram {
             ..=(g + LEVEL_NOISE_CODES).min(hi))
             .map(|i| u32::from(self.hist[i]))
             .sum();
-        let (top, base) = if hi - lo < LEVEL_SPAN_CODES && near + u32::from(need) > self.n {
+        let low = hi - lo < LEVEL_SPAN_CODES;
+        let (top, base) = if low && near + u32::from(need) > self.n {
             (g, g)
         } else {
-            (if hi > mid { mode(mid + 1..=hi, true, hi) } else { hi }, mode(lo..=mid, false, lo))
+            let (high, deep) = if low { self.low_levels(lo, hi, need.into()) } else { (hi, lo) };
+            (
+                if hi > mid { mode(mid + 1..=hi, true, high) } else { high },
+                mode(lo..=mid, false, deep),
+            )
         };
         // n <= MAX_N: no bin saturated, the bins give the exact sums (256 terms, |code| <= 128).
         let (mut sum, mut sq) = (0i64, 0u64);
@@ -271,8 +282,8 @@ impl Thresholds {
             mid: (t + b) / 2,
             hi90: t - cut,
             amp,
-            hyst: (amp / 20).max(4),
-            fit: (amp / 8).max((amp / 20).max(4)),
+            hyst: (amp / 20).max(MIN_HYST),
+            fit: (amp / 8).max((amp / 20).max(MIN_HYST)),
         })
     }
 
