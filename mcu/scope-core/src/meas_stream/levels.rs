@@ -17,12 +17,9 @@ const LEVEL_NOISE_CODES: usize = 1;
 /// sigma below 0.7 codes, so its extremes stay inside; samples farther out are narrow pulses, not
 /// noise.
 pub(crate) const LEVEL_SPAN_CODES: usize = 8;
-/// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
-/// sine of 4 codes holds a quarter, a code 2 sigma off the middle of noise 1 / 13 at most.
-const REST: u32 = 8;
 /// Least hysteresis of an edge, each side of the middle, in half codes; so also the least distance
 /// in codes of two levels that both reach their threshold.
-const MIN_HYST: i16 = 4;
+pub(super) const MIN_HYST: i16 = 4;
 
 #[derive(Clone, Debug)]
 pub struct LevelHistogram {
@@ -168,27 +165,6 @@ impl LevelHistogram {
         }
         self.n += pops.len() as u32;
         debug_assert!(self.n <= Self::MAX_N);
-    }
-
-    /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
-    /// part of its height: it moves the middle, and with the hysteresis of `Thresholds::of` the
-    /// signal then misses a threshold. So the outer codes that together hold less than `need`, the
-    /// noise share, are no level. A pulse that holds more keeps its top, also spread over two codes.
-    fn low_levels(&self, lo: usize, hi: usize, need: u32) -> (usize, usize) {
-        let end = |extreme: usize, inward: isize| {
-            let (mut code, mut held) = (extreme, u32::from(self.hist[extreme]));
-            while held < need {
-                code = code.wrapping_add_signed(inward); // ends in lo..=hi: they hold n >= need
-                held += u32::from(self.hist[code]);
-            }
-            code
-        };
-        let (top, base) = (end(hi, -1), end(lo, 1));
-        // Levels closer than both thresholds would leave only the noise to cross them. Noise thins
-        // out to both sides; a signal rests at one of its levels at least.
-        let apart = top - base >= MIN_HYST as usize;
-        let rests = u32::from(self.hist[top].max(self.hist[base])) >= self.n / REST;
-        if apart && rests { (top, base) } else { (hi, lo) }
     }
 
     pub fn finish(&self) -> Option<SignalLevels> {
