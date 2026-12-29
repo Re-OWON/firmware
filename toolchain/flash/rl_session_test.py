@@ -307,6 +307,22 @@ def test_damaged_pieces_and_low_battery():
         assert not core.unit.unfinished and core.unit.bytes_of("fpga_a", 0, 150000) == content(files["fpga_a"])
 
 
+def test_a_lost_reply_of_the_commit_does_not_run_it_twice():
+    """The fault: the bootloader is written, and the tool says that this is not known or writes it again."""
+    with tempfile.TemporaryDirectory() as tmp, Core("original") as core:
+        lost = []
+
+        def lose_first(name, frame, *_count):
+            if name != "COMMIT" or lost:
+                return frame
+            lost.append(name)
+            return None
+        core.proven()
+        core.port.on_reply = lose_first
+        core.update(small_install(tmp, 82), False)
+        assert lost and core.ran("COMMIT") == [1] and core.unit.layout() == "ours", core.port.executed
+
+
 def test_lost_and_damaged_frames_run_each_command_once():
     runs = []
     with tempfile.TemporaryDirectory() as tmp:

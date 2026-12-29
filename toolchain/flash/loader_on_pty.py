@@ -82,10 +82,10 @@ def running_image():
 def wire():
     """The numbers of rl_wire.js: its tables by their names there, and the names of the kinds and areas by code."""
     script = "const w = require(process.argv[1]); " \
-        "console.log(JSON.stringify([w.WIRE, w.KINDS, w.WRITE_KINDS, w.AREAS, w.REASONS, Array.from(w.SYNC)]))"
+        "console.log(JSON.stringify([w.WIRE, w.KINDS, w.WRITE_KINDS, w.AREAS, w.REASONS, w.DEADLINE, Array.from(w.SYNC)]))"
     told = subprocess.run([NODE, "-e", script, os.path.join(HERE, "rl_wire.js")], stdout=subprocess.PIPE, check=True).stdout
-    numbers, kinds, write_kinds, areas, reasons, sync = json.loads(told)
-    return types.SimpleNamespace(**numbers, KINDS=kinds, WRITE_KINDS=write_kinds, AREAS=areas, SYNC=bytes(sync),
+    numbers, kinds, write_kinds, areas, reasons, deadline, sync = json.loads(told)
+    return types.SimpleNamespace(**numbers, KINDS=kinds, WRITE_KINDS=write_kinds, AREAS=areas, DEADLINE=deadline, SYNC=bytes(sync),
                                  REASONS={int(code): name for code, name in reasons.items()},
                                  KIND_NAMES={code: name for name, code in kinds.items()}, AREA_NAMES={code: name for name, code in areas.items()})
 
