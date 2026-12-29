@@ -363,7 +363,7 @@ fn an_autoset_look_waits_for_a_sure_counter_for_five_seconds_at_most() {
     assert!(matches!(look(&mut u, &unsure, 6000), Some(Next::End(_))));
 }
 
-/// Fault: the second press looks no longer than the first, takes the last block of a slow signal
+/// Fault: the second press looks as briefly as the first, takes the last block of a slow signal
 /// for its height, or asks for a third press.
 #[test]
 fn auto_again_after_no_signal_takes_the_envelope_of_two_seconds() {
