@@ -80,6 +80,22 @@ fn a_normal_signal_takes_no_pass_for_the_closer_look() {
     }
 }
 
+/// The noise of two open inputs at 20 mV/div is no signal: AUTO does not look closer again at every
+/// timebase, which takes it half a minute and can leave another V/div.
+#[test]
+fn open_inputs_at_20_mv_div_end_soon_at_their_range() {
+    for tb in [Tb::Us5, TB_DEFAULT] {
+        for run in 0..20 {
+            let user = user_at(20_000, tb, [true; 2]);
+            let open = |k: f64| Input { phase: (f64::from(run) * k).fract(), ..Input::open() };
+            let (n, _, ms) = auto_with(&user, [open(0.618), open(0.755)]);
+            let at = std::format!("{tb:?} run {run}: {ms} ms {n:?}");
+            assert_eq!(n.ch.map(|c| c.range), user.ch.map(|c| c.range), "{at}");
+            assert!(ms < 13_000, "{at}");
+        }
+    }
+}
+
 /// Bursts: a flat record between two of them at the user's range, beyond the rails in every closer
 /// look, which can show a period.
 #[test]
@@ -173,9 +189,8 @@ fn an_open_input_costs_no_pass_and_no_time() {
     ] {
         for (tb, most) in [TB_DEFAULT, Tb::Us5, Tb::Ns200].into_iter().zip(most) {
             for offset_codes in [0.0, 1.0, -1.0, 2.0, -2.0] {
-                // not the noise of the scope: with that either input can cost one pass
-                let noise = InputNoise::Codes(4);
-                let open = Input { offset_codes, noise, ..Input::open() };
+                let open = Input { offset_codes, ..Input::open() };
+                // not the noise of the scope: with that this input can cost one pass
                 let fast = Input { noise: InputNoise::Codes(0), ..Input::sine(hz, vpp_uv) };
                 let user = user_at(1_000_000, tb, [true, true]);
                 let (n, passes, ms) = auto_with(&user, [fast, open]);

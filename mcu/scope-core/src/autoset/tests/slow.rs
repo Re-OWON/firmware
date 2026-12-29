@@ -180,8 +180,7 @@ fn a_slow_signal_that_always_clips_ends_at_the_largest_range() {
 fn noise_on_a_slow_signal_does_not_become_the_source() {
     let fast = Input::sine(1e3, 20e3);
     for (tb, phase) in [(Tb::Ms1, 0.405), (Tb::Ms1, 0.905), (Tb::Us5, 0.405), (Tb::Us5, 0.905)] {
-        // not the noise of the scope: with that the slow signal can end cut off
-        let slow = Input { phase, noise: InputNoise::Codes(4), ..Input::sine(1.0526, 320e3) };
+        let slow = Input { phase, ..Input::sine(1.0526, 320e3) };
         let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
         let at = std::format!("tb {tb:?} phase {phase}: {passes} passes {ms} ms {n:?}");
         assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");

@@ -130,9 +130,7 @@ fn a_signal_at_the_limit_of_a_range_does_not_flip_between_two() {
     for range in RANGE_MIN..RANGE_MAX {
         let vdiv = vdiv_uv(range);
         let sine = Input::sine(1e3, f64::from(5 * vdiv));
-        // not the noise of the scope: with that the rail at 20 mV/div takes 11 passes
-        let noise = InputNoise::Codes(0);
-        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), noise, ..Input::open() };
+        let rail = Input { offset_codes: 0.7, dc_uv: f64::from(7 * vdiv), ..Input::open() };
         for (input, pair) in [(sine, false), (sine, true), (rail, false)] {
             let user = user_at(vdiv_uv(range + 1), TB_DEFAULT, [true, pair]);
             let (n, passes, _) = auto_with(&user, [input, small]);

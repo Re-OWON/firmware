@@ -11,12 +11,12 @@ use crate::fe::{RANGE_MAX, RANGE_MIN};
 use crate::setup::Setup;
 
 /// Peak-to-peak (codes) from where on a record at `range`, up to `SMALL_LOOK_RANGE`, shows a
-/// signal: that of the trigger hysteresis, which is at least as tall as the noise. At 20 mV/div
-/// that is below the 12.5 codes of a sine of 10 mVpp. No range below `RANGE_MIN` makes a signal
-/// taller, so there it must be enough for the edge trigger: half of `TRIG_HYST` more is still
-/// below 1 division with noise on it.
+/// signal: half of `TRIG_HYST` above the trigger hysteresis, which is about as tall as the noise.
+/// Noise that passes for a signal is looked at closer at every timebase. A sine of 10 mVpp, 12.5
+/// codes at 20 mV/div, is about that tall with the noise on it: a record of a part of its period
+/// can be lower and is taken for noise.
 const fn least_codes(range: u8, bw_limit: bool) -> i16 {
-    edge_hyst(range, bw_limit) + if range <= RANGE_MIN { TRIG_HYST / 2 } else { 0 }
+    edge_hyst(range, bw_limit) + TRIG_HYST / 2
 }
 
 /// The tallest record a channel showed.
