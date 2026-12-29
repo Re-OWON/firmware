@@ -4,10 +4,14 @@
 # overflow never reaches them). Lists every function whose `sub sp` exceeds LIMIT in the release fw
 # ELF and exits 1 when one is not in ALLOWED (main = the bottom frame, entered with the whole stack
 # free; further allowances by name). The count sees only `sub sp, #imm` per function: not alloca or
-# a computed frame size, not the depth of the call chain (the sum of frames on the longest path);
-# the stack painted on the unit (console high-water mark) covers both. Exit 1 also when objdump
-# lists no function at all (a wrong ELF would pass with 0 frames). Gate: exit 1 also when main's
-# frame > MAINMAX (2048 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH), or when a
+# a computed frame size, and NOT the depth of a call path (the sum of the frames on it).
+# The one stack rule: 4096 B of stack stay unused on the deepest path. This script holds the half a
+# build can hold: exit 1 when the stack total is < STACKMIN (see there). A path that got deeper
+# passes here; only the reading `stack free` of the console command `LOOP?` on the scope shows it
+# (must be >= 4096 B, for what ran since the last reset). main's frame counts into that depth like
+# any other and has no limit of its own: its size is printed. Exit 1 also when objdump
+# lists no function at all (a wrong ELF would pass with 0 frames), when the total flash end +
+# MARGIN > STATUS_PAGE (TOTAL-FLASH), or when a
 # hot symbol (fft_mcu SIN_Q, main, TakeRunner::poll and its per-step callees, Sweep::step) lies at
 # or above HOT_END. The cold list (every pattern of the memory.x cold block) is checked by
 # mcu_arch.sh check 6, run at the end of this script; mcu/fw/memory.x header has the whole hot /
@@ -42,20 +46,22 @@ if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs
   echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
-MAINMAX=2048
 MARGIN=4096     # free flash below STATUS_PAGE
-STACKMIN=$((65280 - 49972 - 1024))  # RAM less statics budget (mcu/README.md) less guard
-arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" -v mmax=$MAINMAX '
+# RAM less statics budget (mcu/README.md) less guard = 12288 B: the longest call path of the built
+# image with the USB interrupt and the fault handler on top (7668 B, an estimate and no bound) plus
+# the 4096 B that stay unused, rounded up
+STACKMIN=$((65280 - 51968 - 1024))
+arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" '
   /^[0-9a-f]+ <.*>:$/ { fn = $0; nfn++; next }
   /sub(\.w|w)?[ \t]+sp, (sp, )?#[0-9]+/ {
     match($0, /#[0-9]+/); n = substr($0, RSTART + 1, RLENGTH - 1) + 0
-    if (fn ~ /__cortex_m_rt_main/ && n > mf) mf = n   # main frame at any size (was only > lim: printed 0 B for 872)
+    if (fn ~ /__cortex_m_rt_main/ && n > mf) mf = n   # main frame at any size
     if (n > lim) { tag = (fn ~ ok) ? "allowed" : "OVER"; if (tag == "OVER") bad++; printf "%s %d %s\n", tag, n, substr(fn, 1, 120) }
   }
   END { print (bad ? "FAIL" : "PASS"), bad + 0, "frame(s) >", lim, "in", nfn + 0, "fn read"
         if (!nfn) print "FAIL no function read from the ELF (objdump listed none)"
-        print (mf > mmax ? "FAIL main frame" : "PASS main frame"), mf + 0, "B (limit", mmax, "B)"
-        exit (bad || !nfn || mf > mmax ? 1 : 0) }'
+        print "INFO main frame", mf + 0, "B (no limit of its own)"
+        exit (bad || !nfn ? 1 : 0) }'
 rc=$?
 # Fast-flash margin: GD32F303 runs zero-wait only below HOT_END; .rodata_fast (tables + hot crates +
 # main loop) ends below it (checked at the link, mcu/fw/memory.x). Prints the margin and the
@@ -81,7 +87,7 @@ arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cort
 # hand-kept subset here).
 printf '10 largest fast-region symbols (< 0x%08x), size B, address, name:\n' $HOT_END
 arm-none-eabi-nm -C -S --size-sort "$ELF" | awk -v hot=$HOT_END 'strtonum("0x"$1) < hot && NF >= 4 { print strtonum("0x"$2), $1, substr($0, index($0, $4), 100) }' | tail -10 | sort -rn
-# Stack total (stack floor, the stack below the statics; mcu/fw/memory.x .stack,
+# Stack total (the stack below the statics; mcu/fw/memory.x .stack,
 # mcu/fw/src/stack_guard.rs): the stack lies below the statics, the MPU guard (_stack_guard_size B)
 # sits at the RAM base = _stack_end; the usable stack (LOOP? total) = _stack_start - (_stack_end +
 # guard size). Every statics byte cut is a stack byte (no 1 KB steps). FAIL (exit 1) when total <

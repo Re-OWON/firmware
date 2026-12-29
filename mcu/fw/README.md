@@ -50,8 +50,10 @@ the RAM base (outside RAM), never on the statics, which are above the stack top.
 - HYPOTHESIS: a deep frame makes the entry stacking run below RAM and the core locks up until the
   watchdog resets it, without a record; a crash-reset test with a deep frame would show it
   wrong. The statics stay intact either way.
-- The stack-frame budget check in `toolchain/flash/` fails below 14284 B of stack
-  (`_stack_start` minus the guard top). A crash-reset stack test sets SP to `_stack_end` +
+- One stack rule: 4096 B stay unused on the deepest path, so that a path nobody has tried yet does
+  not reach the guard. The stack-frame budget check in `toolchain/flash/` fails below 12288 B of
+  stack (`_stack_start` minus the guard top); it does not see the depth of a call path. On the
+  scope `stack free` of the console command `LOOP?` must be at least 4096 B. A crash-reset stack test sets SP to `_stack_end` +
   `_stack_guard_size` (0x400), the guard top: the next push faults.
 
 ## Crash handling (`src/fault.rs`)

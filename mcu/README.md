@@ -293,13 +293,17 @@ below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hd
 | fast flash (zero wait, below 0x08040000) | hot section ends at 0x080366f0 | 0x08040000 less 4096 B = 0x0803f000 | 35088 B | `sh toolchain/flash/stack_frames.sh` |
 | code above 0x08040000 (`__etext` less 0x08040000) | 26684 B | | | `sh toolchain/flash/stack_frames.sh` |
 | total flash, app and its initial data | ends at 0x0807787c | 0x0807d000 less 4096 B = 0x0807c000 | 18308 B | `sh toolchain/flash/stack_frames.sh` |
-| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49280 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e80) | 49972 B budget | 692 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
-| stack region (below the statics, 1024 B guard at its base) | 14976 B | at least 14284 B | 692 B | `sh toolchain/flash/stack_frames.sh` |
-| worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49280 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e80) | 51968 B budget | 2688 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 14976 B | at least 12288 B | 2688 B | `sh toolchain/flash/stack_frames.sh` |
+| worst single stack frame | `main`, 1144 B | none for `main`, 1 KB for any other | | `sh toolchain/flash/stack_frames.sh` |
 | loop time per pass | not measured on this image | | | console `LOOP?` on the scope |
 
-The worst stack is held by the frame limits and the stack total above; no tool adds up the deepest call chain, so the deepest
-use of the stack is not a measured number. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
+The stack has one rule: 4096 B of it stay unused on the deepest path, because a stack that runs out restarts the scope in the
+middle of its use. The rule is checked in two places. The build check wants a stack total of at least 12288 B: the longest call
+path, 7668 B with the interrupt and the fault handler on top, plus the 4096 B, rounded up. That path is an estimate from
+the built image and not a proven bound, and the check does not see when a change makes a call path deeper. The second check does:
+on the scope the console command `LOOP?` reports `stack free`, the lowest value since the last reset, and it must be at least
+4096 B after a run that used the functions of interest. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
 fast = below 0x08040000, slow = above; the sections also hold padding and unnamed data, so the sum is below the section sizes):
 
 | crate | fast | slow | total |
@@ -331,6 +335,7 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
   app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
-  `stack_frames.sh`, which also checks the stack total). The stack lies below the statics: an overflow never reaches them.
+  `stack_frames.sh`, which also checks the stack total: the rule of 4096 B unused stack above). `main` is exempt: it is the bottom
+  frame, entered with the whole stack free. The stack lies below the statics: an overflow never reaches them.
 - Device-facing names: USB product string "HDS307S" (manufacturer "Re:OWON") and `*IDN?` = `OWON,HDS307S,<serial>,Re:OWON-<version>`
   are product names; host tools match them.
