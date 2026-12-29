@@ -138,10 +138,10 @@ fn one_range(levels: [Option<Levels>; 2], ranges: [u8; 2]) -> Option<u8> {
 }
 
 impl Autoset {
-    /// The levels of one slow signal on both channels: those of all its records on either one. None:
-    /// a channel has a period or shows no more than an open input does, or the two differ.
+    /// The levels of one slow signal on both channels: those of all its records on either one.
+    /// None: a channel has a period or shows no more than an open input does, or the two differ.
     pub(super) fn one_slow_levels(&self) -> Option<Levels> {
-        let [a, b] = ChannelId::each(|ch| self.still(ch).filter(|l| l.move_apart() || l.on_one_side()));
+        let [a, b] = ChannelId::each(|ch| self.still(ch).filter(Levels::slow));
         a.zip(b).filter(|(a, b)| !self.differ && a.meet(b)).map(|(a, b)| a.with(b))
     }
 
@@ -163,17 +163,6 @@ impl Autoset {
         self.levels_move(s, ChannelId::Ch1, &a);
         self.levels_move(s, ChannelId::Ch2, &b);
         self.one_slow_levels().is_some()
-    }
-
-    /// The records `m`, on one slow signal without a period that only one channel shows: that is
-    /// one of its noise.
-    pub(super) fn one_period(&self, m: [Option<ChMeas>; 2]) -> [Option<ChMeas>; 2] {
-        let noise = self.one_slow_levels().is_some()
-            && m.iter().flatten().any(|cm| cm.period_ps.is_none());
-        m.map(|cm| cm.map(|cm| match noise && !cm.hidden {
-            true => ChMeas { period_ps: None, ..cm },
-            false => cm,
-        }))
     }
 
     /// AUTO ends with `n`, two signals apart: from their levels, without a pass more. One signal on

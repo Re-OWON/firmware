@@ -217,7 +217,6 @@ impl Autoset {
         if let Some(h) = self.hidden_fit {
             return self.step_hidden(s, m[h.ch.index()], h);
         }
-        let m = self.one_period(m);
         let mut n = *s;
         let mut refit = [Refit::Settled; 2];
         // V/div of channel `c`'s range when `m` was taken

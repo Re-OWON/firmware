@@ -207,3 +207,27 @@ fn one_slow_signal_on_both_channels_ends_at_one_range() {
         }
     }
 }
+
+/// The same signal from 5 and 10 V/div, where one code is 0.2 or 0.4 V: the end is one V/div with
+/// the signal whole on the screen and 1 division tall or more, not the user's V/div or a larger one.
+#[test]
+fn one_slow_signal_on_both_channels_is_shown_tall_from_a_large_range() {
+    for step in 0..40 {
+        let phase = f64::from(step) / 40.0;
+        let input = Input { dc_uv: 1.2e6, phase, ..Input::sine(0.11, 2e6) };
+        let inputs = [(2, -1.0), (5, 1.0)].map(|(noise_codes, offset_codes)| Input {
+            noise_codes,
+            offset_codes,
+            ..input
+        });
+        for from_uv in [5_000_000, 10_000_000] {
+            let (n, ..) = auto_with(&user_at(from_uv, Tb::Us500, [true; 2]), inputs);
+            let code_uv = f64::from(vdiv_uv(n.ch[0].range)) / f64::from(PX_PER_DIV);
+            let whole = n.ch.iter().all(|c| {
+                [0.2e6, 2.2e6].iter().all(|uv| (uv / code_uv + f64::from(c.pos)).abs() <= 100.0)
+            });
+            let at = std::format!("from {from_uv} phase {phase}: {:?}", n.ch);
+            assert!(n.ch[0].range == n.ch[1].range && 2e6 / code_uv >= 25.0 && whole, "{at}");
+        }
+    }
+}
