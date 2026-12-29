@@ -2,28 +2,25 @@
 # chip data and nothing made from it. toolchain/ci/container.sh gives the build context and the tag.
 FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS build
 RUN apt-get update -q && apt-get install -q -y --no-install-recommends \
-      autoconf bison ca-certificates flex g++ gperf git make nix-bin python3-venv
+      ca-certificates g++ git make nix-bin python3-venv
 WORKDIR /src
 # JOBS = compiler jobs, default all threads
 ARG JOBS
-COPY toolchain/ci/tools.pin toolchain/ci/tools.pin
-RUN git init -q /icarus && cd /icarus && \
-    git fetch -q --depth 1 https://github.com/steveicarus/iverilog.git "$(sed -n 's/^icarus=//p' /src/toolchain/ci/tools.pin)" && \
-    git checkout -q FETCH_HEAD && sh autoconf.sh && ./configure --prefix=/opt/tools/iverilog CFLAGS=-O2 CXXFLAGS=-O2 && \
-    make -j"${JOBS:-$(nproc)}" && make install
 COPY . .
 # root builds without the build users and the sandbox of nix, which a container has not
 RUN mkdir -p /etc/nix /nix/var/nix/db && \
     printf '%s\n' 'build-users-group =' 'sandbox = false' 'filter-syscalls = false' "cores = ${JOBS:-0}" > /etc/nix/nix.conf && \
     bash toolchain/ci/image_tools.sh /opt/tools/forks
-# /image = what the jobs need: no sources, no compilers of nix, but the libraries that yosys, nextpnr and bbasm name
+RUN nix-build toolchain/icarus/default.nix -o /opt/tools/iverilog
+# /image = what the jobs need: no sources, no compilers of nix, but the libraries that Icarus Verilog, yosys, nextpnr and
+# bbasm name
 # (not the output of the nix-shell that built them: their library path names it, but it never exists)
 RUN set -e; t=/image/opt/tools; mkdir -p $t/forks $t/ext/nextpnr-eg4; \
     cp -a /opt/tools/iverilog $t/; cp -a /opt/tools/forks/prjeagle /opt/tools/forks/venv $t/forks/; \
     cp -a toolchain/ext/nextpnr-eg4/snap $t/ext/nextpnr-eg4/; \
     for y in toolchain/ext/yosys-*; do mkdir $t/ext/${y##*/}; cp -a $y/result $y/pin.stamp $t/ext/${y##*/}/; done; \
     libs=$(find toolchain/ext/nextpnr-eg4/snap -type f -perm -u+x -exec grep -aohE '/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+' {} + | sort -u | grep -v -- '-shell$'); \
-    nix-store -qR $(readlink -f toolchain/ext/yosys-*/result) $libs > /closure; \
+    nix-store -qR $(readlink -f /opt/tools/iverilog toolchain/ext/yosys-*/result) $libs > /closure; \
     xargs cp -a --parents -t /image < /closure
 
 FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -41,3 +38,5 @@ RUN cd /opt/rust && value() { sed -n "s/^$1 = \[*\"\([^\"]*\)\"\]*$/\1/p" rust-t
 COPY --from=build /image /
 ENV TOOL_FORKS=/opt/tools/forks PRJEAGLE=/opt/tools/forks/prjeagle AMARANTH_PY=/opt/tools/forks/venv/bin/python \
     PATH=/opt/tools/iverilog/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+COPY toolchain/ci/vvp_check.sh /opt/tools/
+RUN bash /opt/tools/vvp_check.sh
