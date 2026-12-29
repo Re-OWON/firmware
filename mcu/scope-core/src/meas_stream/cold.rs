@@ -270,14 +270,15 @@ impl PairEdges {
 }
 
 /// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
-/// sine of 4 codes holds a quarter, a code 2 sigma off the middle of noise 1 / 13 at most.
+/// sine of 4 codes holds a quarter, a code 2 codes off the middle of noise of 1 code 1 / 16.
 const REST: u32 = 8;
 
 impl LevelHistogram {
     /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
     /// part of its height: it moves the middle, and with the hysteresis of `Thresholds::of` the
     /// signal then misses a threshold. So the outer codes that together hold less than `need`, the
-    /// noise share, are no level. A pulse that holds more keeps its top, also spread over two codes.
+    /// noise share, are no level. A pulse that holds more keeps its top, also if spread over two
+    /// codes.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)] // else a part of the hot caller
     pub(super) fn low_levels(&self, lo: usize, hi: usize, need: u32) -> (usize, usize) {

@@ -177,7 +177,8 @@ impl LevelHistogram {
         // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
         // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
         // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
-        // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or `low_levels`
+        // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or
+        // `low_levels`
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
             let mut total = 0u32;
             let (r0, r1) = (*range.start(), *range.end());
