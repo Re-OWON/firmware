@@ -224,12 +224,36 @@ pub fn usb_startup_delay() {
 
 /// Host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the
 /// harness sets (`set_ms`); every read advances it by 1 us so a busy wait ends; the watchdog kick
-/// does nothing.
+/// does nothing. After `follow` the time is that of a simulation: the reads and `set_ms` move it.
 #[cfg(feature = "test-support")]
 pub mod host {
     use std::cell::Cell;
-    std::thread_local!(static CYCLES: Cell<u32> = const { Cell::new(0) });
+    /// A simulation that holds the time: ns since its start, and a wait.
+    #[derive(Clone, Copy)]
+    pub struct Source {
+        pub now_ns: fn() -> u64,
+        pub advance_ns: fn(u64),
+    }
+    impl Source {
+        /// 120 cycles = 1000 ns; the counter wraps as the DWT does.
+        fn cycles(self) -> u32 {
+            ((self.now_ns)() * u64::from(super::CYCLES_PER_US) / 1000) as u32
+        }
+    }
+    std::thread_local! {
+        static CYCLES: Cell<u32> = const { Cell::new(0) };
+        static SOURCE: Cell<Option<Source>> = const { Cell::new(None) };
+    }
+    /// From now on the time of this thread is `source`'s.
+    pub fn follow(source: Source) {
+        SOURCE.set(Some(source));
+    }
     pub fn cycles() -> u32 {
+        if let Some(source) = SOURCE.get() {
+            let v = source.cycles();
+            (source.advance_ns)(1000);
+            return v;
+        }
         CYCLES.with(|c| {
             let v = c.get();
             c.set(v.wrapping_add(super::CYCLES_PER_US));
@@ -238,9 +262,14 @@ pub mod host {
     }
     /// The counter without the step of a read.
     pub fn peek() -> u32 {
-        CYCLES.with(Cell::get)
+        SOURCE.get().map_or_else(|| CYCLES.with(Cell::get), Source::cycles)
     }
+    /// A followed simulation runs up to `ms` after its start; it never goes back.
     pub fn set_ms(ms: u32) {
+        if let Some(source) = SOURCE.get() {
+            let end_ns = u64::from(ms) * 1_000_000;
+            (source.advance_ns)(end_ns.saturating_sub((source.now_ns)()));
+        }
         CYCLES.with(|c| c.set(ms.wrapping_mul(super::CYCLES_PER_MS)));
     }
     pub fn clock() -> super::Clock {

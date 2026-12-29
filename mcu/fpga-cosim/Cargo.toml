@@ -1,0 +1,13 @@
+[package]
+name = "fpga-cosim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Host-only `regs::Bus` over the co-simulation model of the FPGA design (a shared library loaded at run time); never a fw dependency"
+
+# the crate is empty on the target
+[target.'cfg(not(target_os = "none"))'.dependencies]
+regs = { path = "../regs" }
+
+[lints]
+workspace = true

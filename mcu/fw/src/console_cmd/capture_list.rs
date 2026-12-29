@@ -14,15 +14,15 @@ const CYCLES_PER_US: u32 = CYCLES_PER_MS / 1000;
 /// Core clock period of the FPGA, the unit of the sample interval rows.
 const CORE_NS: u64 = 8;
 /// The generator signal of the records (`SIGNAL_LINE`).
-const SIGNAL_HZ: f64 = 1000.0;
-const SIGNAL_LINE: &str = "GEN SIN 1000 2000 0";
-const TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 1ms";
+pub(crate) const SIGNAL_HZ: f64 = 1000.0;
+pub(crate) const SIGNAL_LINE: &str = "GEN SIN 1000 2000 0";
+pub(crate) const TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 1ms";
 /// Peak of the records in codes.
 const PEAK_CODES: f64 = 40.0;
 /// Main passes with the capture running.
 const PASSES: usize = 200;
 /// Steps of the passes in ms, in turn: 2.33 ms on average, the scope's 20 s / 8671 passes.
-const STEPS_MS: [u32; 3] = [2, 2, 3];
+pub(crate) const STEPS_MS: [u32; 3] = [2, 2, 3];
 /// Bus time of one access in the replay (`cs_read`, `cs_write`).
 const ACCESS_NS: u64 = 100;
 /// Longest wait for take_ready in the replay: above the auto timeout of 0.54 s.

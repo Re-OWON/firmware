@@ -35,6 +35,7 @@ files	fpgamap	dep
 files	fpgamap	dev
 files	scope-core	dep
 files	settings	dep
+fpga-cosim	regs	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev
 fpgamap	crc32	dev
@@ -52,6 +53,7 @@ fw	drivers	dep
 fw	drivers	dev
 fw	fat	dep
 fw	files	dep
+fw	fpga-cosim	dev
 fw	fpga-model	dev
 fw	fpgamap	dep
 fw	memmove	dep
