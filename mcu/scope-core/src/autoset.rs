@@ -133,10 +133,10 @@ impl Autoset {
 
     /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0. Below the noise
     /// floor at GND: a decade down; at the smallest range left an AC channel gets its look with
-    /// DC, and else there is nothing. The second press goes all the way in one step. Below the floor off GND, a DC voltage: the smallest range
-    /// that has its line on screen. Else `fit_range` of the height, unless it is within
-    /// `STAY_CODES`. The position puts the middle at `place`; a new range or coupling needs a
-    /// look, a new position none.
+    /// DC, and else there is nothing. The second press goes all the way in one step. Below the
+    /// floor off GND, a DC voltage: the smallest range that has its line on screen. Else
+    /// `fit_range` of the height, unless it is within `STAY_CODES`. The position puts the middle
+    /// at `place`; a new range or coupling needs a look, a new position none.
     fn look(&mut self, s: &Setup, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
         let vdiv = i64::from(vdiv_uv(now.range));
