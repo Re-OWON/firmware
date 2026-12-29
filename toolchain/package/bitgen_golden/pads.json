@@ -1,0 +1,1019 @@
+{
+"A10": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d0"
+},
+"A11": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d5"
+},
+"A12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d7"
+},
+"A13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d9"
+},
+"A14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d14"
+},
+"A2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d0"
+},
+"A3": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d1"
+},
+"A4": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d2"
+},
+"A5": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d3"
+},
+"A6": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d4"
+},
+"A7": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d5"
+},
+"A8": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d6"
+},
+"A9": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d7"
+},
+"B1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d2"
+},
+"B10": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d1"
+},
+"B12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d6"
+},
+"B14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d10"
+},
+"B15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d13"
+},
+"B16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d15"
+},
+"B2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d3"
+},
+"B3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out31"
+},
+"B5": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d8"
+},
+"B6": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d9"
+},
+"B8": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d10"
+},
+"C1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d4"
+},
+"C10": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d11"
+},
+"C11": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d4"
+},
+"C13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d8"
+},
+"C15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d0"
+},
+"C16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d1"
+},
+"C2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d5"
+},
+"C3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out32"
+},
+"C4": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d11"
+},
+"C5": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out28"
+},
+"C7": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d12"
+},
+"C9": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_d13"
+},
+"D1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d6"
+},
+"D11": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a17"
+},
+"D12": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a18"
+},
+"D14": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_ne0"
+},
+"D16": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_nwe"
+},
+"D3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out33"
+},
+"D5": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out29"
+},
+"E1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d7"
+},
+"E10": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d12"
+},
+"E11": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a16"
+},
+"E13": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a22"
+},
+"E15": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_noe"
+},
+"E16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d2"
+},
+"E3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out34"
+},
+"E4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out35"
+},
+"E6": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out30"
+},
+"E7": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "dac_clk"
+},
+"F1": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "adc_clk0"
+},
+"F13": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a21"
+},
+"F14": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a20"
+},
+"F15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "BI",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_d3"
+},
+"F16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out20"
+},
+"F3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out36"
+},
+"F4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out37"
+},
+"G14": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a19"
+},
+"G16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_14"
+},
+"G3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out38"
+},
+"H1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d8"
+},
+"H13": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "exmc_a23"
+},
+"H14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_15"
+},
+"H15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_16"
+},
+"H16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_17"
+},
+"H2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d9"
+},
+"H3": {
+"DRIVE": "8",
+"IOTYPE": "LVCMOS33",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "FAST",
+"SRMODE": "ASYNC",
+"net": "adc_clk1"
+},
+"J1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d10"
+},
+"J12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_18"
+},
+"J13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out26"
+},
+"J14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out0"
+},
+"J16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_0"
+},
+"J3": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d11"
+},
+"J4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out39"
+},
+"K1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d12"
+},
+"K12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out2"
+},
+"K14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_19"
+},
+"K15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_1"
+},
+"K16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_2"
+},
+"K2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d13"
+},
+"K3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out40"
+},
+"L1": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d14"
+},
+"L12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_3"
+},
+"L13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_4"
+},
+"L14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_5"
+},
+"L16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_6"
+},
+"L3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out41"
+},
+"L4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out42"
+},
+"M13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_7"
+},
+"M14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_8"
+},
+"M15": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_9"
+},
+"M16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_10"
+},
+"M2": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "adc_d15"
+},
+"M3": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out43"
+},
+"M4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out44"
+},
+"N1": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out45"
+},
+"N14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_11"
+},
+"N16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "lcd_pclk"
+},
+"N5": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out46"
+},
+"P10": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "cfg_din"
+},
+"P16": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_12"
+},
+"P4": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out47"
+},
+"R11": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "cfg_cclk"
+},
+"R12": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out16"
+},
+"R14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "lcd_13"
+},
+"T10": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "cfg_csi_b"
+},
+"T13": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "out18"
+},
+"T14": {
+"DRIVE": "4",
+"IOTYPE": "LVCMOS18",
+"MODE": "OUT",
+"PULLMODE": "NONE",
+"SLEWRATE": "-",
+"SRMODE": "ASYNC",
+"net": "out19"
+},
+"T3": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "cfg_cso_b"
+},
+"T7": {
+"DRIVE": "-",
+"IOTYPE": "LVCMOS18",
+"MODE": "IN",
+"PULLMODE": "PULLUP",
+"SLEWRATE": "-",
+"SRMODE": "-",
+"net": "clk_in"
+}
+}

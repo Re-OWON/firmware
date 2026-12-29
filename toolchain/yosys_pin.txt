@@ -1,0 +1,10 @@
+# The pinned yosys fork on upstream main. build_yosys.sh builds
+# src.tar = git archive of the clone at the tag + every submodule at its recorded commit (one dir yosys-src/, sorted, mtime 0, owner 0)
+# with plain cmake in nix; src_sha256 is the sha256 of that tar. Data lines (all lines that do not start with #) are stamped into
+# toolchain/ext/yosys-<tag>/pin.stamp; yosys_fork.sh refuses a build whose stamp differs, or whose `yosys -V` does not name "git sha1 <tag>,".
+# Change the pin = rebuild on the build host (and re-prove the image).
+tag=eg4-0d9c15b-1
+commit=6552de2963af823a1b564e0c70d7e07d744aeba8
+base=0d9c15ba69abb9aefc3bd920f2d23b5383323e67
+base_commit=0d9c15ba69abb9aefc3bd920f2d23b5383323e67
+src_sha256=0241634369f99708bb5d014932f123069e29eac4542ae545e184406e7d57dcec
