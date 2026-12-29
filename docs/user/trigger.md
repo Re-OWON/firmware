@@ -33,7 +33,7 @@ Try Single:
 
 1. Move the trigger level above the sine again.
 2. Press Trigger, then F3 (Type) until it reads Single. The box at the top left reads Ready: the scope waits.
-3. Hold Down. As soon as the level is in the sine, the scope takes one picture and the box reads Stop.
+3. When the list of options has closed, hold Down. As soon as the level is in the sine, the scope takes one picture and the box reads Stop.
 
 ![Single has taken one pulse and stopped](img/trigger-single.png)
 

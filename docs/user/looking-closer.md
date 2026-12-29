@@ -7,7 +7,8 @@ Connect GEN Out to channel 1, as in [a first signal](first-signal.md).
 
 At a slow time base the scope keeps only some of its samples, and a short pulse can fall between them.
 
-1. On the generator screen press F1 until the shape is Pulse. Go to the row Width with F4, press F2 for Duty, and set 5 %.
+1. On the generator screen press F1 until the shape is Pulse. Go to the row Pulse width with F4 and press F2 (Duty).
+   Set 5 % with the arrow keys.
 2. Back on the scope, press F3 for the H box, then Up or Down until it reads 5 ms.
 
 ![Sample: pulses are missing or cut](img/peak-off.png)
@@ -63,12 +64,12 @@ HOR > Hold (page 2) keeps something of the earlier traces.
 
 - **Persist** lets old traces stay for a few seconds. A rare odd trace is still there when you look.
 - **Envelope** keeps every place the trace has been. Leave it on to see how far a signal wanders.
-- **Mask** compares each new trace with a band around an earlier one, and counts.
+- **Mask** compares each new trace with a band around one good trace, and counts.
 
 To test against a mask:
 
-1. Press HOR, F4 for page 2, then F3 (Hold) for Envelope. Let the good signal run for a while.
-2. Press F3 until it reads Mask. The band is the envelope that you collected.
+1. Get a steady picture of the good signal.
+2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Mask. The next trace gives the band.
 3. "Mask 3/1200" means that 3 of 1200 traces left the band. HOR > On fail (page 2) > Stop stops at the first one.
 
 Next: [measuring](measuring.md).

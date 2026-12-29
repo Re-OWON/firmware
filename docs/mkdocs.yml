@@ -53,14 +53,16 @@ validation:
 nav:
   - Start: index.md
   - User guide:
-      - First steps: user/first-steps.md
-      - Oscilloscope: user/oscilloscope.md
-      - Measuring, Math and FFT: user/measuring.md
-      - Decoding: user/decoding.md
+      - A first signal: user/first-signal.md
+      - A steady picture: user/trigger.md
+      - Short pulses, noise and long records: user/looking-closer.md
+      - Measuring: user/measuring.md
+      - Reading a bus: user/decoding.md
+      - Spectrum and frequency response: user/spectrum.md
       - Generator: user/generator.md
       - Multimeter: user/multimeter.md
-      - Saving, USB and remote control: user/saving.md
-      - Known limits: user/limits.md
+      - Saving and the PC: user/saving.md
+      - Keys and menus: user/reference.md
   - Developer information:
       - Overview:
           - FPGA design: developer/30-amaranth-fpga.md
