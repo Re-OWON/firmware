@@ -281,6 +281,7 @@ impl Autoset {
         let seen = ChannelId::each(|ch| self.look[ch.index()].seen(s, ch, m[ch.index()]));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
         let mut slow = [false; 2];
+        let mut moves = [false; 2];
         let both_slow = self.both_slow(s, &m);
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
@@ -288,8 +289,8 @@ impl Autoset {
             if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
             }
-            let moves = !periodic[c] && self.levels_move(s, ch, &cm);
-            slow[c] = moves && periodic[ch.other().index()];
+            moves[c] = !periodic[c] && self.levels_move(s, ch, &cm);
+            slow[c] = moves[c] && periodic[ch.other().index()];
             if both_slow || slow[c] {
                 (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm, both_slow);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
@@ -298,12 +299,12 @@ impl Autoset {
                 refit[c] = Refit::Look;
             } else {
                 let fit = self.fit_sure(s, ch, &cm, Seen::one_look(&seen, ch));
-                (n.ch[c], refit[c]) = if moves { self.fit_part(s, ch, &cm, fit) } else { fit };
+                (n.ch[c], refit[c]) = if moves[c] { self.fit_part(s, ch, &cm, fit) } else { fit };
             }
         }
         self.set_trigger(s, &m, periodic, &mut n);
         let src = n.trig_source.index();
-        let end_tb = end_tb(s.tb, m[src]);
+        let end_tb = end_tb(s.tb, moves[src]);
         // Timebase from the source's period once its range is final (a re-ranged pass repeats).
         let mut again = refit != [Refit::Settled; 2];
         if !refit.iter().any(|r| r.keeps_tb(s.tb)) {
@@ -329,7 +330,7 @@ impl Autoset {
                 let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
                 hidden.or(slow[ch.index()].then_some(TB_SLOW))
             });
-            if self.last_look(ch, own_tb, periodic[n.trig_source.index()], &mut n) {
+            if self.last_look(ch, own_tb, periodic[src], &mut n) {
                 return Step::Again(n);
             }
         }

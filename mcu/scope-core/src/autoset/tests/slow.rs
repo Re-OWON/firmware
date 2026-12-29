@@ -657,3 +657,38 @@ fn a_small_slow_signal_from_a_large_range_is_shown_tall() {
         }
     }
 }
+
+/// AUTO's end on CH1 alone from `vdiv`, 1 ms/div: each pass shows the next one of the levels
+/// `flat` (mV, and the period its noise shows), from 100 ms/div on the `part` (mV) of a slow signal
+/// that AUTO sees no period of.
+fn end_on_levels(vdiv: u32, flat: &[(i32, Option<u64>)], part: [i32; 2]) -> Setup {
+    let mut a = Autoset::new();
+    let mut s = Autoset::begin(&user_at(vdiv, TB_DEFAULT, [true, false]));
+    let mut flat = flat.iter().cycle();
+    loop {
+        let (ends, period_ps) = match flat.next() {
+            Some(&(mv, period_ps)) if s.tb < TB_SLOW => ([mv; 2], period_ps),
+            _ => (part, None),
+        };
+        let ch = s.ch[0];
+        let code = |mv: i32| i64::from(mv) * 1000 / code_uv(ch.range) + i64::from(ch.pos);
+        let [base, top] = ends.map(|mv| code(mv).clamp(-120, 119) as i8);
+        let p2p = top.abs_diff(base);
+        let mean_milli_code = (i32::from(base.midpoint(top)) - ch.pos) * 1000;
+        let level = LevelSample { mean_milli_code, p2p, top, base };
+        let cm = ChMeas { level, min: base, period_ps, record_ps: period_ps, hidden: false };
+        match a.step(&s, [Some(cm), None]) {
+            Step::Again(n) => s = n,
+            Step::Done(n) => return n,
+        }
+    }
+}
+
+/// 0.3 Hz of 400 mVpp on 2.5 V, 20 codes tall at 500 mV/div: the last record is a part of 15, but
+/// the levels of all are 19 apart. Else AUTO ends at 1 ms/div, with a flat line.
+#[test]
+fn a_last_part_too_low_for_the_counter_ends_at_a_slow_timebase() {
+    let flat = [2316, 2680, 2297, 2693, 2297].map(|mv| (mv, None));
+    let n = end_on_levels(1_000_000, &flat, [2400, 2700]);
+    assert!(n.tb >= TB_SLOW, "{n:?}");
+}

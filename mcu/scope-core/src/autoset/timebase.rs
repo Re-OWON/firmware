@@ -80,11 +80,11 @@ pub(super) fn last_tb(cm: &ChMeas, next: Tb, end_tb: Tb) -> Tb {
     }
 }
 
-/// Where AUTO ends when the last record `m` of the source, at `tb`, shows no period. A slow one as
-/// tall as the counter needs is a part of a slow signal; noise and a constant level are lower.
-pub(super) fn end_tb(tb: Tb, m: Option<ChMeas>) -> Tb {
-    let tall = m.is_some_and(|cm| i32::from(cm.level.p2p) >= COUNTED_CODES);
-    if tall && tb > TB_DEFAULT { TB_PART } else { TB_DEFAULT }
+/// Where AUTO ends when the last record of the source, at `tb`, shows no period. `moves`: all its
+/// levels are as far apart as the counter needs (`Levels::move_apart`), so it is a part of a slow
+/// signal, which can be lower than that itself; noise and a constant level stay together.
+pub(super) fn end_tb(tb: Tb, moves: bool) -> Tb {
+    if moves && tb > TB_DEFAULT { TB_PART } else { TB_DEFAULT }
 }
 
 /// The timebase of the search after `tb`, beyond `TB_NO_EDGE_MAX` when it is over: 3 steps slower,
