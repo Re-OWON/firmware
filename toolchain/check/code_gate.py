@@ -23,8 +23,9 @@ sys.path.insert(0, HERE)   # python -I: no script directory on the path
 from rust_text import STEP_ID, attributes_of, brace_map, mask_rust  # noqa: E402
 from rust_text import rust_functions, rust_tokens, test_functions  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
-# The Rust trees: the embedded workspace and the RAM loader (its own workspace beside it)
-RUST_TOPS = ['mcu', 'ramloader']
+# The Rust trees: the embedded workspace and, where present, the RAM loader (its own workspace)
+LOADER = 'installer/ramloader'
+RUST_TOPS = ['mcu'] + [LOADER] * os.path.isdir(os.path.join(ROOT, LOADER))
 SKIP_DIRS = {'target', 'vendor', '__pycache__', '.git', 'node_modules'}
 # S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns
 FN_MAX, PARAMS_MAX, FILE_MAX, WIDE_MAX = 100, 7, 800, 160
@@ -42,7 +43,7 @@ SEED_EXEMPT = [
 # its path would go into the crate hash, and the loader's bytes would follow the checkout
 LISTED_PATHS = {('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
                 ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv'),
-                ('ramloader/src/main.rs', 'mcu/memloops/src/loops.rs')}
+                (LOADER + '/src/main.rs', 'installer/firmware/mcu/memloops/src/loops.rs')}
 # the source directories of the bootloader image and the only files its code may read at build time
 # (its dependencies in mcu/boot/Cargo.toml and fat, which settings links; not listed: scope-core,
 # fpgamap and regs, which come in through settings and drivers)
@@ -340,7 +341,7 @@ def check_paths():
         for m in PATH_USES.finditer(text):
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
-            crate = 'ramloader/' if rel.startswith('ramloader/') else '/'.join(rel.split('/')[:2]) + '/'
+            crate = LOADER + '/' if rel.startswith(LOADER + '/') else '/'.join(rel.split('/')[:2]) + '/'
             base = crate if m.group(3) else os.path.dirname(rel)    # CARGO_MANIFEST_DIR: the crate
             target = os.path.normpath(os.path.join(base, (m.group(3) or m.group(1) or m.group(2)).lstrip('/')))
             near = attributes_of(text, m)
@@ -662,11 +663,10 @@ CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inp
 
 
 def check_fmt():
-    """`cargo fmt --check` on the workspace, on mcu/host and on ramloader (vendor/rustfmt.toml leaves the vendored crates out)."""
+    """`cargo fmt --check` on the workspace, on mcu/host and on ramloader if it is there (vendor/rustfmt.toml leaves the vendored crates out)."""
     msgs = []
-    for manifest in ('mcu/Cargo.toml', 'mcu/host/Cargo.toml', 'ramloader/Cargo.toml'):
-        r = subprocess.run([cargo_bin(), 'fmt', '--manifest-path', os.path.join(ROOT, manifest), '--check', '--', '-l'],
-                           capture_output=True, text=True, cwd=os.path.join(ROOT, manifest.split('/')[0]))
+    for top in RUST_TOPS + ['mcu/host']:    # cwd: the rust-toolchain.toml of the workspace counts
+        r = subprocess.run([cargo_bin(), 'fmt', '--check', '--', '-l'], capture_output=True, text=True, cwd=os.path.join(ROOT, top))
         if r.returncode:
             msgs += [Style(f'not formatted: {os.path.relpath(l, ROOT)}') for l in r.stdout.splitlines() if l.startswith('/')] or [r.stdout + r.stderr]
     return msgs
@@ -710,14 +710,13 @@ def host_triple():
 
 def clippy_runs():
     """[(name, cwd, cargo args)] of check_clippy."""
-    mcu, loader = os.path.join(ROOT, 'mcu'), os.path.join(ROOT, 'ramloader')
-    host = ['--target', host_triple()]
+    mcu, loader, host = os.path.join(ROOT, 'mcu'), os.path.join(ROOT, LOADER), ['--target', host_triple()]
     return [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets'] + host),
             ('fw tests', mcu, ['-p', 'hds307s-fw', '--tests'] + host),
             ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
-            ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets']),
+            ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets'])] + [
             ('ramloader host', loader, ['--workspace', '--all-targets'] + host),
-            ('ramloader thumb', loader, [])]
+            ('ramloader thumb', loader, [])] * (LOADER in RUST_TOPS)
 
 
 def check_clippy():

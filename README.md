@@ -13,7 +13,7 @@ relative to this directory.
 | `toolchain/` | the few tools that the builds above call, and the installer: the page `flash/ramloader.html` and the command line tool `flash/reowon.mjs` | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits | |
 
-To put the firmware on a scope, and to go back to the original one: [docs/INSTALL.md](docs/INSTALL.md).
+To put the firmware on a scope, and to go back to the original one: [installer/INSTALL.md](installer/INSTALL.md).
 
 Licence: GPL-3.0-or-later, the text is in [LICENSE](LICENSE).
 The crates, fonts and tools of other projects that this tree uses: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).

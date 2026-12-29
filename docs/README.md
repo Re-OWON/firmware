@@ -4,7 +4,7 @@ Each document states the current design: what it specifies, the code that implem
 it and, where the behaviour is modelled on the original firmware, the reference. Paths are
 relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); terms are in [GLOSSARY.md](GLOSSARY.md).
 
-To install the firmware on a scope, and to go back to the original one: [INSTALL.md](INSTALL.md).
+To install the firmware on a scope, and to go back to the original one: [INSTALL.md](../installer/INSTALL.md).
 
 ## Reading order for a newcomer
 

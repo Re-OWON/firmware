@@ -5,7 +5,7 @@
 //!
 //! The image is linked so the header sits first (link script `.header`); the linker fills every
 //! field but the CRC, and a small host step fills the CRC once the bytes exist. The constants here
-//! are the one owner: `ramloader/build.rs` puts them into the link script.
+//! are the one owner: `installer/ramloader/build.rs` puts them into the link script.
 
 /// Bytes of the header.
 pub const LEN: usize = 32;

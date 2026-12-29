@@ -57,7 +57,7 @@ PROBES = [
 
 # a file of each place the style check reads, for a text of the cases below
 IN_RS, IN_TESTS, IN_HOST = 'mcu/dmm/src/gate_case.rs', 'mcu/dmm/tests/gate_case.rs', 'mcu/host/src/gate_case.rs'
-IN_LOADER, IN_ASM, IN_PY = 'ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/hds307s/gate_case.py'
+IN_LOADER, IN_ASM, IN_PY = 'installer/ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/hds307s/gate_case.py'
 # (class the text is a finding of, None = none; file; the text of the whole file)
 STYLE_CASES = [
     ('history word', IN_RS, '// this was slower\n'),
@@ -135,7 +135,7 @@ def style_tree(top):
     """A git tree with one small source per folder that check_style reads, none with a hit; in the authors' tree with the export
     list and the kept lines too. Two commits, as copy_tree."""
     tree = tempfile.mkdtemp(prefix='code_gate_style_', dir=top)
-    files = {SMALL_RS: 'fn gate_small() {}\n', 'ramloader/src/main.rs': 'fn main() {}\n', 'fpga/hds307s/gate_block.py': 'A = 1\n',
+    files = {SMALL_RS: 'fn gate_small() {}\n', 'installer/ramloader/src/main.rs': 'fn main() {}\n', 'fpga/hds307s/gate_block.py': 'A = 1\n',
              'toolchain/gate_tool.py': 'A = 1\n', 'toolchain/gate_private.py': 'A = 1\n'}
     if not published():
         files |= {'toolchain/publish/paths.txt': 'toolchain/gate_tool.py  # exported\n', KEPT_LINES: '# class | path | text | reason\n'}

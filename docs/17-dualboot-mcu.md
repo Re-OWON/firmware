@@ -99,8 +99,8 @@ bootloader it is still to be tried ([list](#not-run-on-a-scope-yet)).
 
 ## The original bootloader
 
-What the RAM loader relies on. The check value of the one known version is in `ramloader/src/formats.rs`, the start address
-of its application in `ramloader/src/app_start.rs`.
+What the RAM loader relies on. The check value of the one known version is in `installer/ramloader/src/formats.rs`, the start address
+of its application in `installer/ramloader/src/app_start.rs`.
 
 - Its application starts above ours, at 0x0800C800. The pages between its code (0x8004 bytes) and that address are erased.
 - It never writes its own pages, and it brings up no USB device: a unit with it whose application fails before USB needs SWD.
@@ -108,8 +108,8 @@ of its application in `ramloader/src/app_start.rs`.
 
 ## Install and way back
 
-For the user: [INSTALL.md](INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
-`ramloader/README.md` ("Bootloader write", "Way back"). Every write needs the proof of a backup.
+For the user: [INSTALL.md](../installer/INSTALL.md). Both are streams of the RAM loader; the byte rules and the order inside each stream are in
+`installer/ramloader/README.md` ("Bootloader write", "Way back"). Every write needs the proof of a backup.
 
 Install, on the original firmware: the loader is started from it, then in one session BOOT and COMMIT replace the original
 bootloader, WRITE of APP follows, then FPGA_B (the restore image, with the unfreeze flag) and FPGA_A. At the end of the WRITE of FPGA_B
@@ -145,7 +145,7 @@ with a wrong CRC, which is the state that sends the FPGA to slot B.
 **Slot A without a preamble** (a cut inside W2). No fallback to slot B has been seen from an erased slot. The measurement is a RELOAD of
 an erased slot B on a scope: the FPGA stayed without an image and kept the SPI1 bus busy for the whole 60 s it was watched. For slot A
 that means no picture, and a loader that starts from the app or the bootloader's port and then refuses the write
-with `BusBusy`, because it writes only on a bus that was quiet for 50 ms (`ramloader/src/bus_quiet.rs`). The page and the tool then tell
+with `BusBusy`, because it writes only on a bus that was quiet for 50 ms (`installer/ramloader/src/bus_quiet.rs`). The page and the tool then tell
 the user to switch off, switch on with Save held and start the install again. Whether that helps an erased slot A is unknown
 ([list](#not-run-on-a-scope-yet)). What is left when the bus stays busy is a flash clip or FPGA JTAG.
 
@@ -154,10 +154,10 @@ the user to switch off, switch on with Save held and start the install again. Wh
 A program that runs from RAM with its own USB serial port and reads, checks and writes the flash areas below on the
 request of a host. It is the one path to install, update, repair and restore a unit, and the only program of ours that writes
 code: the app and the bootloader write neither the internal flash nor the FPGA flash. Its source is a workspace of its own,
-`ramloader/`; frame, commands, error replies and size are in `ramloader/README.md`.
+`installer/ramloader/`; frame, commands, error replies and size are in `installer/ramloader/README.md`.
 
-Host side: one JavaScript implementation of the protocol (`toolchain/flash/rl_wire.js`, `rl_session.js`), used by a web page (Web
-Serial, `toolchain/flash/ramloader.html`) and by a command line tool, `toolchain/flash/reowon.mjs`. The tool did every backup, install
+Host side: one JavaScript implementation of the protocol (`installer/flash/rl_wire.js`, `rl_session.js`), used by a web page (Web
+Serial, `installer/flash/ramloader.html`) and by a command line tool, `installer/flash/reowon.mjs`. The tool did every backup, install
 and way back named under "Status"; the page has not been used with a scope.
 
 An SWD probe is a development tool (app flash, dump, restore of the bootloader), not a path for users.
@@ -188,14 +188,14 @@ Status, all in December 2026 on the one scope of the authors. After every write 
   `RAMLOADGO` checks header, link address, length, entry and CRC (below), the battery floor and that no task runs (drive transfer, data log, file save, Self-cal), writes a pending settings change,
   draws the page "Starting the RAM loader", detaches the USB device, copies the image to its link address and branches to it.
   The loader then appears as the USB serial device 5345:1236, product "HDS307S loader".
-- From the original firmware V8.8.2, over its USB serial port: `toolchain/ramlaunch/` (a Web Serial page and a Node.js
+- From the original firmware V8.8.2, over its USB serial port: `installer/ramlaunch/` (a Web Serial page and a Node.js
   driver over one library), described in [50-stock-ram-launch.md](50-stock-ram-launch.md).
 - From our bootloader: its serial port 5345:1237 takes the same rows as the app console ("What the
   bootloader does").
 
 ### Image header
 
-The first 32 bytes of the loader image (`ramloader/src/image_header.rs`, filled by the link script `ramloader/link.x`,
+The first 32 bytes of the loader image (`installer/ramloader/src/image_header.rs`, filled by the link script `installer/ramloader/link.x`,
 CRC word by a host step; our app checks it with its own copy, `mcu/settings/src/loader_image.rs`). Little endian.
 
 | Offset | Size | Field |
@@ -218,14 +218,14 @@ bytes at hand, an entry that is even, inside the header or outside the image, a 
 | Addresses | Use |
 |---|---|
 | 0x20000000-0x20001FFF | the loader's stack, 8 KB; it grows down from the link address |
-| 0x20002000-0x20007FFF | the loaded image, 24 KB (`LINK_ADDR`, `MAX_LEN` in `ramloader/src/image_header.rs`); header, vectors, code, constants. A link assert holds the image inside it |
-| 0x20008000-0x2000D7FF | 22 KB: a whole new bootloader image between BOOT and COMMIT (`BOOT_BUFFER` in `ramloader/src/bootwrite.rs`) |
-| 0x2000D800-0x2000FEFF | working memory (`WORK` in `ramloader/src/image_header.rs`): the zeroed `.bss` and the scratch buffers of the write engine; not part of the image, not loaded |
+| 0x20002000-0x20007FFF | the loaded image, 24 KB (`LINK_ADDR`, `MAX_LEN` in `installer/ramloader/src/image_header.rs`); header, vectors, code, constants. A link assert holds the image inside it |
+| 0x20008000-0x2000D7FF | 22 KB: a whole new bootloader image between BOOT and COMMIT (`BOOT_BUFFER` in `installer/ramloader/src/bootwrite.rs`) |
+| 0x2000D800-0x2000FEFF | working memory (`WORK` in `installer/ramloader/src/image_header.rs`): the zeroed `.bss` and the scratch buffers of the write engine; not part of the image, not loaded |
 | 0x2000FF00 up | never touched: fault record and restart count of the app and the bootloader |
 
 ### Areas
 
-The loader has one fixed table of areas (`ramloader/src/areas.rs` over `ramloader/src/layout.rs`); HELLO lists it. A host names an
+The loader has one fixed table of areas (`installer/ramloader/src/areas.rs` over `installer/ramloader/src/layout.rs`); HELLO lists it. A host names an
 area and, for the ranges, an offset and length in whole erase units; the loader refuses any other. The access is that of a
 unit with our layout (the marker of our bootloader or the magic of the app record is in the flash). Over the one known original
 bootloader only BOOT is writable, which makes the layout ours; on any other layout every area is read only.
@@ -243,7 +243,7 @@ bootloader only BOOT is writable, which makes the layout ours; on any other layo
 | 9 | GAP | SPI1 0x0C0000-0x0FFFFF (the jump record lies at 0x0D0000) | 256 KB | 64 KB | read only; the loader itself programs the jump record |
 | 10 | FPGA_B | SPI1 0x100000-0x1FFFFF (slot B, the restore image) | 1 MB | 64 KB | as FPGA_A, and only with the unfreeze flag |
 
-Rules that hold before any erase (`ramloader/README.md`, "Write engine"): a WRITE needs a passed CHECK of the same stream (the whole data
+Rules that hold before any erase (`installer/ramloader/README.md`, "Write engine"): a WRITE needs a passed CHECK of the same stream (the whole data
 arrived and its CRC-32 matched), the proof of a backup (the host sends the CRC-32 it read over the whole internal flash and the
 loader computes the same CRC itself), a battery reading of 3500 mV or more (the 3.4 V flash rule through the board's reading),
 answering chip and flash ids and a quiet SPI1 bus. A unit that already equals the new data is skipped. The old validity mark
@@ -252,9 +252,9 @@ mark of an FPGA slot is its bytes 0x180..0x1FF, inside the first configuration f
 erase, so a cut write leaves a preamble and a first frame with a wrong CRC, which sends the FPGA to slot B. An area whose
 mark is not written yet is in the `unfinished` set of HELLO and STATUS. An FPGA unit of 64 KB does not fit the loader's RAM:
 for it the promise rests on the CHECK pass, the mark written last and the failsafe slot, not on holding the unit before its
-erase (`ramloader/README.md`, "RAM and the confirm-before-erase promise").
+erase (`installer/ramloader/README.md`, "RAM and the confirm-before-erase promise").
 
-The bootloader goes its own way (`ramloader/README.md`, "Bootloader write"): BOOT brings the whole image into RAM and checks its
+The bootloader goes its own way (`installer/ramloader/README.md`, "Bootloader write"): BOOT brings the whole image into RAM and checks its
 CRC-32 and its form, COMMIT repeats length and CRC-32 and is refused without the backup proof, without a valid app, while
 another area is unfinished or below the battery floor. Over the original bootloader the vectors of the original app stand
 for the valid app. Then page 0 first gets the vectors of the app, the other pages follow,
@@ -277,7 +277,7 @@ is left (the app record, the bytes 0x180..0x1FF of slot A: erased = not whole).
 
 The two page-0 spans, named: the first is the erase of page 0 of the bootloader until the interim vector words (stack pointer and
 reset vector) are written, the second the same for the final page 0. Each takes about 0.1 s ; a cut inside one leaves no
-reset vector and needs an SWD probe (window W1). Source: `ramloader/src/swap.rs`.
+reset vector and needs an SWD probe (window W1). Source: `installer/ramloader/src/swap.rs`.
 While page 0 does not start a bootloader, the loader refuses a WRITE over a valid app (`NotReady`): COMMIT comes first.
 
 ## Status page

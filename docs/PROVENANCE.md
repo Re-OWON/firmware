@@ -103,8 +103,8 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | fact | where |
 |---|---|
 | user drive: partition at sector 63, 1985 sectors of 4096 bytes, 512 root entries, 1979 clusters | `fat/src/lib.rs`; `fat/src/journal.rs`, `VOLUME` |
-| status page: words 0 to 3 hold check and gate values, word 2 is the update flag; nothing of ours writes it | `ramloader/src/layout.rs`, `STATUS_PAGE` |
-| where the original bootloader ends and its application begins; the check value of the one bootloader our RAM loader replaces and puts back | `ramloader/src/app_start.rs`, `ORIGINAL_APP_BASE`; `ramloader/src/formats.rs`, `is_original` |
+| status page: words 0 to 3 hold check and gate values, word 2 is the update flag; nothing of ours writes it | `installer/ramloader/src/layout.rs`, `STATUS_PAGE` |
+| where the original bootloader ends and its application begins; the check value of the one bootloader our RAM loader replaces and puts back | `installer/ramloader/src/app_start.rs`, `ORIGINAL_APP_BASE`; `installer/ramloader/src/formats.rs`, `is_original` |
 
 ## Formats kept compatible on purpose
 
