@@ -225,7 +225,7 @@ impl Autoset {
         let seen = ChannelId::each(|ch| self.look[ch.index()].seen(s, ch, m[ch.index()]));
         // Beside a channel with a period: a signal too slow for the counter, fitted last.
         let mut slow = [false; 2];
-        let one_slow = self.one_slow(s, &m);
+        let both_slow = self.both_slow(s, &m);
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             let c = ch.index();
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
@@ -234,8 +234,8 @@ impl Autoset {
             } else {
                 slow[c] = self.levels_move(s, ch, &cm) && periodic[ch.other().index()];
             }
-            if one_slow || slow[c] {
-                (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm, one_slow);
+            if both_slow || slow[c] {
+                (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm, both_slow);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
                 || self.look_waits(s, ch, &cm, &seen)
             {
