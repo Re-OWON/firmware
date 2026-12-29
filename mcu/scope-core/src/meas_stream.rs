@@ -2230,7 +2230,7 @@ mod tests {
 
     /// A record of the scope (1 kHz, 80 mVpp at 500 mV/div, 50 samples per cycle, codes from 41):
     /// six samples of noise lie a code outside the sine. With such a code as the top the sine
-    /// misses a threshold in most cycles, and AUTO and the Freq reading show a period of several cycles.
+    /// misses a threshold in most cycles, and AUTO and the Freq reading show several cycles as one.
     #[test]
     fn a_rare_noise_code_is_no_level_of_a_low_sine() {
         let record = "\
