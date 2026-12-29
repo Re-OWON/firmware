@@ -11,6 +11,9 @@ unsafe extern "C" {
 /// `RTLD_NOW`: a missing symbol fails at the load, not in a test.
 const LOAD_ALL_NOW: c_int = 2;
 
+/// ADC input, shape, volts, hertz, codes per volt, code of 0 V.
+type AdcInput = unsafe extern "C" fn(c_int, c_int, f64, f64, f64, f64) -> c_int;
+
 #[derive(Clone, Copy)]
 pub(crate) struct Library {
     pub(crate) init: unsafe extern "C" fn() -> c_int,
@@ -20,7 +23,9 @@ pub(crate) struct Library {
     pub(crate) read: unsafe extern "C" fn(c_int) -> c_int,
     pub(crate) write_n: unsafe extern "C" fn(c_int, *const u16, c_int),
     pub(crate) read_n: unsafe extern "C" fn(c_int, *mut u16, c_int),
-    pub(crate) adc_src: unsafe extern "C" fn(c_int),
+    pub(crate) adc_src: unsafe extern "C" fn(c_int) -> c_int,
+    pub(crate) adc_input: AdcInput,
+    pub(crate) adc_input_noise: unsafe extern "C" fn(c_int, f64, f64) -> c_int,
     pub(crate) adc_noise: unsafe extern "C" fn(f64, c_int) -> c_int,
     pub(crate) lcd_cap: unsafe extern "C" fn(*mut u32, c_int) -> c_int,
 }
@@ -75,9 +80,14 @@ impl Library {
                 read_n: transmute::<*mut c_void, unsafe extern "C" fn(c_int, *mut u16, c_int)>(
                     find(c"cs_read_n")?,
                 ),
-                adc_src: transmute::<*mut c_void, unsafe extern "C" fn(c_int)>(find(
+                adc_src: transmute::<*mut c_void, unsafe extern "C" fn(c_int) -> c_int>(find(
                     c"cs_adc_src",
                 )?),
+                adc_input: transmute::<*mut c_void, AdcInput>(find(c"cs_adc_input")?),
+                adc_input_noise: transmute::<
+                    *mut c_void,
+                    unsafe extern "C" fn(c_int, f64, f64) -> c_int,
+                >(find(c"cs_adc_input_noise")?),
                 adc_noise: transmute::<*mut c_void, unsafe extern "C" fn(f64, c_int) -> c_int>(
                     find(c"cs_adc_noise")?,
                 ),
