@@ -35,7 +35,7 @@ const fn least_hyst(range: u8) -> i16 {
 pub struct Hyst {
     /// From one threshold to the other.
     pub codes: i8,
-    /// The part of it that the edge has still to go behind the level (0 = it triggers at the level).
+    /// The part of it that lies past the level (0 = the edge triggers at the level).
     pub past: i8,
 }
 
