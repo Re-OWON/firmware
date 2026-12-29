@@ -455,6 +455,33 @@ fn a_second_period_of_noise_is_judged_by_the_tallest_record_of_all() {
     assert!(n.tb >= TB_SLOW, "{n:?}");
 }
 
+/// A slope at 10 ms/div with its noise counted, then a record at 1 ms/div that shows a period of
+/// 5 ms, under half as tall as the slope. Else AUTO ends there, on a part of the signal.
+#[test]
+fn a_period_in_a_low_part_of_the_signal_does_not_end_the_search() {
+    let noise_ps = Some(5_000_000_000);
+    let n = end_on_parts(Tb::Ms10, 20_000, |tb| match tb {
+        _ if tb >= TB_SLOW => (100_000, None, None),
+        _ if tb >= Tb::Ms10 => (48_000, Some(NOISE_PS), None),
+        Tb::Ms1 => (18_000, None, noise_ps),
+        _ => (8_000, None, None),
+    });
+    assert!(n.tb >= TB_SLOW, "{n:?}");
+}
+
+/// 1 kHz of 250 mVpp from any Setup: a record that clips and one of 10 V/div read less than half of
+/// the tallest, and are no part of a slower signal.
+#[test]
+fn a_record_that_cannot_show_the_height_is_no_part_of_a_signal() {
+    for vdiv in VDIV_UV {
+        for tb in [Tb::Ns200, Tb::Us5, TB_DEFAULT] {
+            let user = user_at(vdiv, tb, [true, false]);
+            let (n, ..) = auto_from(&user, [(1e3, 250e3), (0.0, 0.0)]);
+            assert_eq!(n.tb, fit_tb(1_000_000_000), "from {vdiv} uV {tb:?}: {n:?}");
+        }
+    }
+}
+
 /// 10 kHz, sampled once per period by the slow record, is as tall at its own timebase.
 #[test]
 fn a_fast_signal_as_tall_at_its_timebase_keeps_it() {

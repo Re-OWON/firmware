@@ -44,11 +44,13 @@ impl Autoset {
             && i16::from(cm.level.p2p) < least_codes(range, s.bw_limit[c]);
         let record = Tallest { codes: cm.level.p2p, range };
         let clipped = cm.level.clipped_at(self.clip_limit());
-        // A period that led to this faster timebase is noise when the record there shows no signal
-        // or less than half of the tallest one: it is shorter than the period of the signal.
-        let faster = self.resume_tb.is_some() && s.trig_source == ch;
-        let part = 2 * record.uv() < self.tallest[c].uv();
-        if faster && (low || part) {
+        // Less than half of the tallest record is a part of the signal: the period of the signal is
+        // longer than one that fits this timebase. Not so when the record clips, and one of a
+        // coarse range is up to a code taller than it reads.
+        let part = !clipped && 2 * (record.uv() + code_uv(range)) < self.tallest[c].uv();
+        // A period that led to this faster timebase is noise when the record there shows no signal.
+        let too_fast = s.trig_source == ch && (part || low && self.resume_tb.is_some());
+        if too_fast {
             self.floor_tb[c] = self.floor_tb[c].max(Some(s.tb));
         }
         if !(low || cm.level.flat()) && record.uv() > self.tallest[c].uv() {
@@ -70,8 +72,8 @@ impl Autoset {
         }
         // The looks showed a flat record at GND to be noise: so is the period it shows.
         let at_rest = cm.level.flat() && cm.at_gnd() && self.look[c].taken == MAX_LOOKS;
-        cm.period_ps =
-            cm.period_ps.filter(|&p| (fit_tb(p) >= s.tb || above(p)) && (cm.hidden || !at_rest));
+        let kept = |p: u64| above(p) || !too_fast && fit_tb(p) >= s.tb;
+        cm.period_ps = cm.period_ps.filter(|&p| kept(p) && (cm.hidden || !at_rest));
         // The look at the search end (`slow_look`) shows a signal from `COUNTED_CODES` on: a lower
         // one is the hum of an open input, which the range it goes back to does not show.
         let hum = i32::from(cm.level.p2p) < COUNTED_CODES
