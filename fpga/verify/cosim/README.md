@@ -84,7 +84,6 @@ replay op `A loop`):
 - 1: the generator loopback. Both channels get the top 8 bits of the DAC code as a two's complement
   value. This is a stimulus path, not a model of the board: the comment beside `lv` in `cosim_top.v`
   names what it assumes.
-
 - 2, only in the `CS_ONEEVAL` forms: a sine, a square or a DC level in volts per input, times a gain,
   plus an offset and noise in ADC codes (`cs_adc_input`, `cs_adc_input_noise`). Its frequency need
   not divide the core clock. The Rust crate `mcu/fpga-cosim` sets gain, offset and noise from the
