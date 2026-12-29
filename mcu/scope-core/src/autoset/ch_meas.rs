@@ -47,10 +47,10 @@ impl ChMeas {
     }
 
     /// The record at Setup `s` is one of a slow signal: longer than a level block of the counter,
-    /// taller than noise, and without a period or with one longer than a block. The counter can count the noise
-    /// on it at any range (`hidden`): its thresholds fit only the part of the signal in one block,
-    /// at a crest hardly more than the noise, which the height here does not tell. A fast signal
-    /// sampled about once in one or more of its periods looks the same.
+    /// taller than noise, and without a period or with one longer than a block. The counter can
+    /// count the noise on it at any range (`hidden`): its thresholds fit only the part of the
+    /// signal in one block, at a crest hardly more than the noise, which the height here does not
+    /// tell. A fast signal sampled about once in one or more of its periods looks the same.
     pub(super) fn shows_slow(&self, s: &Setup, ch: ChannelId) -> bool {
         s.tb >= ROLL_FROM_TB
             && i32::from(self.level.p2p) >= COUNTED_CODES
