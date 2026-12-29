@@ -74,10 +74,10 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 |---|---|---|
 | 1 | Acquisition | Sample, Peak, HiRes, ETS |
 | 1 | Length | 4K, 8K, 32K, 64K |
-| 1 | XY mode | Off, On (channel 1 against channel 2) |
+| 1 | XY mode | Off, On: channel 1 against channel 2 instead of time, to compare the phase of two signals |
 | 2 | Hor | Center: trigger position to the centre |
 | 2 | On fail | Count, Stop (in the place of Hor while Hold is Mask) |
-| 2 | Counter | Off, On (frequency counter) |
+| 2 | Counter | Off, On: a frequency counter at the top right, more exact than Freq |
 | 2 | Hold | Normal, Average, Persist, Envelope, Mask |
 | 3 | Segments | Off, 2, 4, 8, 16 |
 | 3 | Segment | the next capture, when stopped |
@@ -97,8 +97,8 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 | 3 | Cond | Longer, Shorter (Pulse, Slope) |
 | 3 | Time | 20 ns to 20 s (Pulse, Timeout, Slope) |
 | 4 | Band | 0.5div, 1div, 2div, 4div (Runt, Slope, Window) |
-| 4 | Holdoff | Off, 20 ns to 20 s |
-| 4 | Qualifier | Off, or the other channel high or low (Edge) |
+| 4 | Holdoff | Off, 20 ns to 20 s: the time after a trigger in which the next one is ignored |
+| 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger |
 | 5 | Serial | the value to trigger on: Protocol, ID or R/W, Data and its digits (Mode Serial) |
 
 ### Measure
@@ -110,6 +110,8 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 | 1 | FFT | the table below |
 | 2 | Decode | the table below |
 | 2 | Bode | Start, Stop, Points (50, 100, 150, 300); page 2: Go, Export |
+
+Show > All shows all values, not only the marked ones. Trend draws the first marked value as a curve over time.
 
 Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, Gain, Phase, Delay, Duty, VA, PF and "Clear all".
 
@@ -142,7 +144,7 @@ Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, G
 | File | Type (Wave csv, Image bmp, Log csv), File no. (1 to 8), Source, Save |
 
 With Log csv, Interval (1s, 10s, 60s) takes the place of Source, and Start or Stop that of Save.
-Files and remote control over USB (SCPI) are in [saving and the PC](saving.md).
+How the files reach the PC: [saving and the PC](saving.md).
 
 ### System
 
@@ -160,3 +162,26 @@ Files and remote control over USB (SCPI) are in [saving and the PC](saving.md).
 | 2 | Factory | the settings of the first start, and S1 to S8 are erased |
 | 2 | Self-cal | sets the zero lines; disconnect both inputs first. Any key cancels it and keeps the old calibration |
 | 2 | Restore | only shown when TABLE.BIN on the drive is changed or missing: writes it again |
+
+## Remote control
+
+The scope takes SCPI commands over USB (USBTMC). On Linux it is `/dev/usbtmc0`; your user needs the right to write to it.
+Send one line and read the answer to each line with a `?`:
+
+```python
+import os
+scope = os.open("/dev/usbtmc0", os.O_RDWR)
+os.write(scope, b":MEASurement:CH1:FREQuency?\n")
+print(os.read(scope, 4096).decode())
+```
+
+| command | does |
+|---|---|
+| `*IDN?` | names the scope and its firmware |
+| `:RUNNing STOP`, `:RUNNing RUN` | stops, starts |
+| `:CH1:SCALe 5e-1` | 500 mV per division; with `?` it reads the setting, as most commands do |
+| `:HORizontal:SCALe 2e-4` | 200 μs per division |
+| `:TRIGger:STATus?` | the text at the top left |
+| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy` |
+| `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
+| `:CHANnel ON` | generator output on |

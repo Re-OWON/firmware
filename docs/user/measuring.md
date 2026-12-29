@@ -1,22 +1,20 @@
 # Measuring
 
-You read voltages and times of a signal, watch how much they vary, and measure the power of a load.
-Connect GEN Out to channel 1 with a BNC cable, as in [A first signal](first-signal.md).
-
-For these steps use a square wave: on the generator screen press F1 (Wave) until it reads Square. Set Load to High Z
-and switch the output on with Run/Stop. Then press Mode for the oscilloscope, and Auto.
+Start as in [a first signal](first-signal.md#5-why-2-v), but with a square wave: on the generator screen press F1 (Wave)
+until it reads Square. Then press Mode for the oscilloscope, and Auto.
 
 ## Choose the values
 
-1. Press Measure, F1 (Auto), F3 (Type). The list of all values opens and starts at Freq.
-2. Press F3: Freq is checked. Go to Pk-pk, Rise and Duty with Down and press F3 on each.
-3. Press Return. The values stand at the lower left of the screen.
+1. Press Measure, F1 (Auto), F3 (Type). The list of all values opens.
+2. Go to Freq with Up or Down and press F3: it is marked. Do the same with Pk-pk, Rise and Duty.
 
-![The Type list: a filled box marks a chosen value](img/measure-list.png)
+![After F3 on Duty: a filled box marks a chosen value, and the list stands on the next entry](img/measure-list.png)
 
-![The square wave with its four values](img/measure-values.png)
+3. Press Return.
 
-Up to 6 values fit. F3 on a checked value takes it away, "Clear all" at the end of the list takes all.
+![Trig, 500 mV and 200 μs per division: the four values at the lower left](img/measure-values.png)
+
+Up to 6 values fit. F3 on a marked value takes it away, "Clear all" at the end of the list takes all.
 For channel 2 press F2 (Source).
 
 If a value reads `-`, the record does not contain it. Freq, Period and Duty need whole periods: choose a longer time
@@ -35,26 +33,25 @@ The count starts again when you change the volts or the time per division.
 Cursors measure what no value in the list does, for example the time from one edge to a later one.
 
 1. Press Measure, F2 (Cursor), then F1 (Type) until it reads Time. Two upright lines appear, A and B.
-2. Press F2 (A) and move line A to the first edge with Left and Right.
-3. Press F3 (B) and move line B to the second edge.
-4. Read ΔT, the time between the lines, and 1/ΔT, the frequency that belongs to it.
+2. Press F2 (A) and move line A to a rising edge with Left and Right.
+3. Press F3 (B) and move line B to the next rising edge.
+4. Read the box at the top left: ΔT is the time between the lines, 1/ΔT the frequency that belongs to it.
 
-![Two time cursors on the square wave](img/measure-cursors.png)
+![A and B one period apart: ΔT 1 ms, 1/ΔT 1 kHz](img/measure-cursors.png)
 
 For a voltage choose CH1 V or CH2 V; Up and Down then move the lines. F4 (AB) moves both lines together.
 
 ## Add, subtract or multiply the channels
 
+1. Set the generator to Sine and connect GEN Out to both inputs with a T-piece. Switch channel 2 on, Probe 1X.
+2. Press CH1/CH2, F4 for page 2, then F2 (Math) until it reads A+B.
+
+![Two equal sines, and their sum A+B twice as high](img/measure-math.png)
+
+For the values of the sum set Measure > Auto > Source to Math.
+
 A-B shows the voltage between two points of a circuit when neither of them is ground: one probe on each point, both
 ground clips on the ground of the circuit.
-
-1. Connect both inputs.
-2. Press CH1/CH2, F4 for page 2, then F2 (Math) until it reads A-B.
-3. For the values of the difference set Measure > Auto > Source to Math.
-
-![Two equal sines and their sum A+B](img/measure-math.png)
-
-The picture shows A+B with the generator on both inputs: the sum is twice as high.
 
 ## Measure the power of a load
 

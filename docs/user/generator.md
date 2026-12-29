@@ -1,21 +1,20 @@
 # Generator
 
-You set a signal in volts and hertz, give it to a circuit, and add a modulation. To see it on the scope, connect GEN Out
-to channel 1.
+To see the signal on the scope, connect GEN Out to channel 1.
 
 ## Set a signal
 
-Example: a square wave from 0 V to 2 V, as a clock for a circuit.
+Example: a square wave of 1 kHz from 0 V to 2 V, as a clock for a circuit.
 
 1. Press Mode until the generator screen shows. The output is off after power-on.
 2. Press F1 (Wave) until it reads Square.
-3. The row Frequency is chosen. Left and Right go to a digit, Up and Down change it.
+3. The row Frequency is chosen. Left and Right go to a digit, Up and Down change it: set 1 kHz.
 4. Go to the row Load with F4 and press F2 for High Z, because a logic input draws little current.
 5. Go back to the row Amplitude with F3 and press F2 (Swap to High). The row now reads High level: set 2 V.
 6. In the row Offset press F2 (Swap to Low) and set the Low level to 0 V.
 7. Connect the circuit, then press Run/Stop for the output.
 
-![A square wave with the output on](img/gen-square.png)
+![OUT ON, Square, 1 kHz, High level 2 V, Low level 0 V, Load High Z](img/gen-square.png)
 
 The output stays on when you go to another screen with Mode. Run/Stop switches it off on the generator screen only.
 
@@ -52,7 +51,4 @@ Example: a sine whose height goes up and down (AM).
 4. Press F2 on this row. It now reads Rate, how often the height changes: set 200 Hz.
 5. Look at it on the oscilloscope with 1 ms per division and HOR > Acquisition at Peak.
 
-![A 10 kHz sine with AM of 80 % and 200 Hz](img/gen-am.png)
-
-Use Sweep to run through a range of frequencies, FM to move the frequency around its value, and Burst for a few periods with
-a pause after them. Noise adds noise to the signal, to test how a circuit copes with it.
+![1 ms per division, Peak: the height of the sine rises and falls once in 5 ms, which is 200 Hz](img/gen-am.png)

@@ -1,8 +1,5 @@
 # Saving and the PC
 
-You keep a picture, a record or your settings, and copy the files to a PC with a USB cable. Nothing needs to be
-connected to the inputs.
-
 ![The Save menu](img/save-menu.png)
 
 ## Save a picture or a record
@@ -10,7 +7,7 @@ connected to the inputs.
 1. Press Save, F3 (File).
 2. Press F1 (Type): Image bmp is the screen, Wave csv the record of one channel as numbers.
 3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
-4. Press F4 (Save).
+4. Press F4 (Save). The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
 
 Wave csv and Image bmp replace a file with the same number, so choose a new number for each one you want to keep.
 The scope does not save while its battery is low.
@@ -20,8 +17,10 @@ On the generator screen, Save has only the screenshot.
 ## Write the measurements over hours
 
 1. Choose the values in Measure > Auto > Type.
-2. Press Save, F3 (File), F1 (Type) until it reads Log csv. The scope writes the values every 1, 10 or 60 s.
-3. Choose a free number. A log never replaces a file; the scope says that the file exists.
+2. Press Save, F3 (File), F1 (Type) until it reads Log csv.
+3. Choose a free number with F2 (File no.): 1 is `LOG1.CSV`. A log never replaces a file; the scope says that the file exists.
+4. Choose with F3 (Interval) how often the values are written: 1s, 10s or 60s.
+5. Press F4 (Start). The same key, now Stop, ends the log.
 
 The scope switches itself off after some time. For a long log set System > System > Shutdown to Unlimited.
 
@@ -45,8 +44,6 @@ These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segm
 1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target).
 2. Press F4 (Save), then F3 (Display) for On. The stored trace stays on the screen beside the live one.
 
-This shows at once what a change in your circuit does.
-
 ## When the PC must repair the drive
 
 While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
@@ -56,4 +53,4 @@ While the scope runs, the PC can neither format the drive nor change `SYSTEM/TAB
 3. Press Unsafe drive twice again: the scope restarts.
 4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (page 2).
 
-To control the scope from a PC, see the commands in [Keys and menus](reference.md).
+To control the scope from a PC, see [remote control](reference.md#remote-control).

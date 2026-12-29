@@ -1,14 +1,13 @@
 # A first signal
 
 The scope can measure its own generator. You need one BNC cable from GEN Out to the input of channel 1.
-After these steps you know the keys that most measurements use.
 
 ## 1. Switch the generator on
 
 Press Mode twice: the generator screen. It starts with a sine of 1 kHz and 1 V peak to peak, output off.
 Press Run/Stop. The output is now on and stays on when you leave this screen.
 
-![The generator screen with the output on](img/first-gen.png)
+![The generator screen: OUT ON at the top, sine, 1 kHz, 1 Vpp, Load 50 Ω](img/first-gen.png)
 
 Press Mode once: back on the oscilloscope.
 
@@ -23,31 +22,34 @@ Channel 2 has no signal: press CH1/CH2 again for its menu and F1 (Switch) for Of
 
 ## 3. Auto
 
-Press Auto. The scope sets volts per division, time per division and the trigger.
-
-![A sine of 1 kHz after Auto, with Freq and Pk-pk](img/first-sine.png)
+Press Auto. The scope sets volts per division, time per division and the trigger. The sine stands still, and the box
+at the top left reads Trig.
 
 "No signal - AUTO again searches longer" means that the scope found nothing: check the cable and that
 the generator output is on, then press Auto again.
 
 ## 4. Read the values
 
-1. Press Measure, F1 (Auto), F3 (Type). The list opens at Freq.
-2. Press F3: Freq is marked, and the list goes to the next entry by itself.
+1. Press Measure, F1 (Auto), F3 (Type). A list opens.
+2. Go to Freq with Up or Down and press F3: Freq is marked, and the list goes to the next entry by itself.
 3. Press Down until Pk-pk, then F3. Up to 6 values fit.
 4. Press Return.
 
-Freq reads about 1 kHz. Pk-pk reads 2 V, not 1 V. See the next step.
+![Trig, 500 mV and 200 μs per division: Freq reads about 1 kHz, Pk-pk 2 V and not 1 V](img/first-sine.png)
 
 ## 5. Why 2 V
 
 The generator is set for a load of 50 Ω and gives 1 V into that load. The input of the scope loads it
 with far less, so the voltage is twice as high.
 
-On the generator screen go to the row Load with F3 or F4 and press F2: High Z. The scope now reads 1 V.
+Press Mode twice for the generator screen, go to the row Load with F3 or F4 and press F2: High Z. Press Mode once
+to go back. The scope now reads 1 V.
 Use High Z whenever the output goes to a scope input or to a circuit that draws little current.
 
-![The same sine with the load at High Z](img/first-highz.png)
+![The same sine with Load at High Z: Pk-pk reads 1 V](img/first-highz.png)
+
+**The other pages start from here:** cable from GEN Out to channel 1, Probe 1X, channel 2 off, a sine of 1 kHz and
+1 V with Load at High Z, output on, then Auto on the oscilloscope. They name only what differs.
 
 ## 6. Move the picture
 

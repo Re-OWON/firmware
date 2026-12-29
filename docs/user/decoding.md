@@ -1,21 +1,21 @@
 # Reading a bus
 
 The scope reads the bytes of a serial bus from the trace and writes them below it. Try it first with the test
-signal of the generator: connect GEN Out to channel 1. After that you connect your own bus.
+signal of the generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 
 ## Read the test signal
 
-1. On the generator screen press F1 (Wave) until it reads Arb.
+1. Press Mode twice for the generator screen, then F1 (Wave) until it reads Arb.
 2. Go to the row Type with F4 and press Down until it reads UART. From the first entry these are three presses.
 3. Leave the row Frequency as it is: Type has set it for 9600 baud.
-4. Set Load to High Z, press Run/Stop for the output, and Mode for the oscilloscope.
+4. Leave the amplitude at 1 V, and Load at High Z (row Load, F2). The output is on. Press Mode for the oscilloscope.
 5. Press Auto, then HOR, and set 1 ms per division with Up and Down.
 6. Press Measure, F4 for page 2, F1 (Decode). Press F1 (Decode) until it reads UART.
 7. Press F3 (Setup) and set Baud to 9600, Bits to 8 and Parity to None.
 
-![The UART test signal and its bytes 55 A7 3C E1](img/decode-uart.png)
+![Trig, 500 mV and 1 ms per division: the bytes 55 A7 3C E1 below the trace](img/decode-uart.png)
 
-The line below the trace reads 55 A7 3C E1. "Timebase too slow" there asks for a shorter time per division.
+"Timebase too slow" below the trace asks for a shorter time per division.
 
 ## Your own bus
 
@@ -45,7 +45,7 @@ rate.
 3. Up and Down choose a row, Left and Right a page. An entry with an error is red.
 4. Press Left and Right together: the trace moves to the chosen frame.
 
-![The list of the decoded bytes](img/decode-list.png)
+![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of the message before](img/decode-list.png)
 
 Return, with no menu open, goes to the next entry with an error. Measure > Decode > Export (page 2) writes the list to
 `DECODE.CSV`.
@@ -54,8 +54,14 @@ Return, with no menu open, goes to the next entry with an error. Measure > Decod
 
 The trigger can wait for a byte or an address, so that the scope shows only the frame you look for.
 
-1. Choose the bus in the Decode menu as above.
-2. Set Trigger > Mode (page 3) to Serial.
-3. Press F4 until the page with Serial shows, and open it. Set the value with the fields "Digit".
+Example: the byte A7 of the test signal.
+
+1. Choose UART in the Decode menu as above, and press Return until no menu is open.
+2. Press Trigger, F3 (Type) until it reads Normal. Press F4 twice for page 3, then F1 (Mode) until it reads Serial.
+3. Press F4 twice for page 5, then F1 (Serial). Press F4 for the next page and set Digit 1 to A and Digit 0 to 7.
+4. The box at the top left reads Trig, and the trigger point is at the end of A7. With a byte that never comes, such as
+   A8, it stays at Ready.
+
+An address has more digits, and CAN and I2C have the fields ID or R/W on the first page.
 
 This works for UART, Modbus RTU, I2C, SPI, CAN, LIN and DMX512, not for 1-Wire, NEC, WS2812 and DALI.

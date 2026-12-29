@@ -1,17 +1,16 @@
 # Short pulses, noise and long records
 
-These settings show what an ordinary picture hides: a pulse between two points, a signal under noise, a detail far from the trigger.
-Connect GEN Out to channel 1, as in [a first signal](first-signal.md).
+Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 
 ## A pulse is missing: Peak
 
 At a slow time base the scope keeps only some of its samples, and a short pulse can fall between them.
 
-1. On the generator screen press F1 until the shape is Pulse. Set the frequency to 1.1 kHz with the arrow keys.
-   Go to the row Pulse width with F4, press F2 (Duty) and set 1 %.
-2. Back on the scope, press F3 for the H box, then Up or Down until it reads 5 ms.
+1. Press Mode twice for the generator screen, then F1 until the shape is Pulse. Set the frequency to 1.1 kHz with the arrow keys.
+   Go to the row Pulse width with F4, press F2 (Duty) and set 1 %. The output is on.
+2. Press Mode for the oscilloscope and Auto, then F3 for the H box, then Up or Down until it reads 5 ms.
 
-![Sample: about half of the pulses are missing](img/peak-off.png)
+![Sa in the H box: about half of the pulses are missing](img/peak-off.png)
 
 3. Press HOR, then F1 (Acquisition) for Peak.
 
@@ -24,12 +23,13 @@ to Sample afterwards.
 
 HiRes averages neighbouring samples. Use it for small, slow signals; fast edges become rounder.
 
-1. Set the generator to a sine with an amplitude of 40 mV and the scope to 10 mV per division.
+1. Set the generator to Sine, 1 kHz and 40 mV, and the scope to Sample, 10 mV and 200 μs per division.
+
+![Sample: the noise makes the line of the 40 mV sine thick](img/hires-off.png)
+
 2. Press HOR, then F1 (Acquisition) until it reads HiRes.
 
-![A sine of 40 mV with Sample](img/hires-off.png)
-
-![The same sine with HiRes](img/hires-on.png)
+![HiRes: the same sine with a thinner line](img/hires-on.png)
 
 If the signal repeats, HOR > Hold (page 2) > Average also removes noise and keeps the edges.
 
@@ -37,7 +37,8 @@ If the signal repeats, HOR > Hold (page 2) > Average also removes noise and keep
 
 ETS builds one trace from many captures of a repeating signal. Use it at 20 ns per division or faster.
 
-1. Get a steady picture first, with the trigger on a steep edge.
+1. Set the generator to Sine, 27.07 MHz and 1 V, and the scope to 5 ns per division. Get a steady picture. A round
+   frequency such as 25 MHz does not work: the generator runs from the clock of the scope.
 2. Press HOR, then F1 (Acquisition) until it reads ETS. The H box shows ETS when the trace is complete.
 
 If it shows "ETS?", the signal does not repeat well enough, and you see the ordinary trace.
@@ -46,17 +47,21 @@ If it shows "ETS?", the signal does not repeat well enough, and you see the ordi
 
 A record holds more than the screen shows. Capture once, then look around in it.
 
-1. Press HOR, then F2 (Length) for 32K. 64K needs one channel off, and neither Peak nor Math.
+1. Set the generator to Sine, 50 kHz, and the scope to 2 ms per division: the sine is a solid band. Press HOR, then F2
+   (Length) for 32K. 64K needs one channel off, and neither Peak nor Math.
 2. Press Run/Stop. The box at the top left reads Stop.
 3. Press Up or Down to change the time per division, Left or Right to move through the record.
+   At 10 μs per division you see single periods.
 
 ## Several events, long pauses: Segments
 
 Segments divide the memory into 2 to 16 captures, each with its own trigger. The pauses between them take no memory.
 
-1. Press HOR, then F2 (Length) for 4K. Longer records allow fewer segments.
+1. On the generator choose Arb and Type UART, as in [reading a bus](decoding.md), and set 1 ms per division. Press HOR,
+   then F2 (Length) for 4K. Longer records allow fewer segments.
 2. Press F4 twice for page 3, then F1 (Segments) for the number.
-3. Press Run/Stop to stop. F2 (Segment) steps through the captures.
+3. Press Run/Stop to stop. F2 (Segment) steps through the captures. "2/4" at the top right is the
+   second of four, and the time after it counts from the first.
 
 ## A fault that shows only now and then
 
@@ -71,6 +76,8 @@ To test against a mask:
 1. Get a steady picture of the good signal.
 2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Envelope. Wait until it no longer grows.
 3. Press F3 once more for Mask. The Envelope, a little wider, is now the band.
-4. "Mask 3/1200" means that 3 of 1200 traces left the band. HOR > On fail (page 2) > Stop stops at the first one.
+4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (page 2) > Stop stops at the first bad trace.
+
+![Mask at the top right: how many traces left the band / how many were tested](img/looking-mask.png)
 
 Next: [measuring](measuring.md).
