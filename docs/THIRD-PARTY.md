@@ -3,7 +3,8 @@
 What this tree uses from other projects: the Rust crates that are linked into the firmware (`mcu/fw`) and the bootloader
 (`mcu/boot`), the crates that only run at build time, what the host-side tools of the export bring in, and the one Python
 package of the FPGA flow. Licence texts are not copied here; each crate carries its own in its source package at the address
-given. The licence of the sources of this tree is not stated in this file.
+given. The sources of this tree itself are
+GPL-3.0-or-later.
 
 The lists were taken from `cargo tree -e normal --target thumbv7em-none-eabihf --offline` (one run for `hds307s-fw`, one for
 `hds307s-boot`; the version lines are those of `mcu/Cargo.lock`) and for the host tools from `cargo tree -e normal,build`
