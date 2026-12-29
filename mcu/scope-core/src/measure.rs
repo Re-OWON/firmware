@@ -175,6 +175,11 @@ impl Update {
         period_ps(&self.timing?, rate_milli_sps)
     }
 
+    /// The counter's clocks without its events: a reading that can be from a change of the input.
+    pub fn counter_unsure(&self) -> bool {
+        self.stats.events == 0 && self.stats.ticks != 0
+    }
+
     /// Duty cycle in 1/1000 from the mean high and low widths.
     pub fn duty_permille(&self) -> Option<u32> {
         self.timing?.duty_permille()

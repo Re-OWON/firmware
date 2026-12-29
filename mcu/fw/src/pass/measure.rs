@@ -43,7 +43,7 @@ pub(crate) fn pass_measure(
     }
     let setup = *setup;
     acq.meas_at = ms;
-    let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup);
+    let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup, ms);
     acq.acquire.engine.read_trig_means(fpga);
     if fresh {
         acq.acquire.engine.see_heights(&setup, acq.app.meas_last());
@@ -103,6 +103,7 @@ fn pass_measure_update(
     acq: &mut AcqState,
     hold: &mut readout_view::CounterHold,
     setup: &scope_core::setup::Setup,
+    ms: u32,
 ) -> bool {
     // levels + timing = the take loop's take of the newest record of this setup and record
     // generation (None until one finished: '-') with the running mean captured at its take (the
@@ -114,7 +115,7 @@ fn pass_measure_update(
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     for ch in scope_core::channel::ChannelId::BOTH {
-        let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
+        let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch), ms);
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
         // read them (the readout of Math itself: app::readout_view::readout)
         acq.app.set_meas(
