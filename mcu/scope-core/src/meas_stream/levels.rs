@@ -19,7 +19,10 @@ const LEVEL_NOISE_CODES: usize = 1;
 pub(crate) const LEVEL_SPAN_CODES: usize = 8;
 /// Least hysteresis of an edge, each side of the middle, in half codes; so also the least distance
 /// in codes of two levels that both reach their threshold.
-pub(super) const MIN_HYST: i16 = 4;
+const MIN_HYST: i16 = 4;
+/// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
+/// sine of 4 codes holds a quarter, a code 2 codes off the middle of noise of 1 code 1 / 16.
+const REST: u32 = 8;
 
 #[derive(Clone, Debug)]
 pub struct LevelHistogram {
@@ -248,6 +251,32 @@ impl LevelHistogram {
             sq,
             tone,
         })
+    }
+
+    /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
+    /// part of its height: it moves the middle, and with the hysteresis of `Thresholds::of` the
+    /// signal then misses a threshold. So the outer codes that together hold less than `need`, the
+    /// noise share, are no level. A pulse that holds more keeps its top, also if spread over two
+    /// codes.
+    fn low_levels(&self, lo: usize, hi: usize, need: u32) -> (usize, usize) {
+        let (top, base) =
+            (self.outer_level(hi as u8, -1, need), self.outer_level(lo as u8, 1, need));
+        // Levels closer than both thresholds would leave only the noise to cross them. Noise thins
+        // out to both sides; a signal rests at one of its levels at least.
+        let apart = top >= base + MIN_HYST as usize;
+        let rests = u32::from(self.hist[top].max(self.hist[base])) >= self.n / REST;
+        if apart && rests { (top, base) } else { (hi, lo) }
+    }
+
+    /// The first bin from `bin` inward up to which `need` samples lie; the record holds as many.
+    #[inline(never)] // one copy for both ends
+    fn outer_level(&self, mut bin: u8, inward: i8, need: u32) -> usize {
+        let mut held = u32::from(self.hist[usize::from(bin)]);
+        while held < need {
+            bin = bin.wrapping_add_signed(inward);
+            held += u32::from(self.hist[usize::from(bin)]);
+        }
+        usize::from(bin)
     }
 }
 
