@@ -48,6 +48,29 @@ fn a_signal_on_dc_on_both_channels_keeps_away_from_the_edge() {
     }
 }
 
+/// A sine of 500 mVpp on 2 V or on -2 V and pulses of 100 mVpp on 1 V, on both channels: the trace
+/// at the end of the position span leaves the other one less than 1 division to the edge and to
+/// itself. That one lies half a division from both, not with its top on the first line of the grid.
+#[test]
+fn a_trace_between_the_edge_and_the_other_one_shares_its_room() {
+    let sine = Input { vpp_uv: 500e3, ..Input::sine(1e3, 0.0) };
+    let pulses = Input { logic: true, duty: 0.05, vpp_uv: 100e3, ..sine };
+    for (input, lo_uv, vdiv) in [
+        (Input { dc_uv: 2e6, ..sine }, 1.75e6, 500_000),
+        (Input { dc_uv: -2e6, ..sine }, -2.25e6, 500_000),
+        (Input { dc_uv: 950e3, ..pulses }, 950e3, 200_000),
+    ] {
+        let input = Input { noise_codes: 2, ..input };
+        let (n, ..) = auto_with(&user_at(1_000_000, TB_DEFAULT, [true; 2]), [input; 2]);
+        assert_eq!(n.ch.map(|c| vdiv_uv(c.range)), [vdiv; 2], "{n:?}");
+        let px = |uv: f64, c: usize| uv * 25.0 / f64::from(vdiv) + f64::from(n.ch[c].pos);
+        let hi_uv = lo_uv + input.vpp_uv;
+        let edge_px = (100.0 - px(hi_uv, 0)).min(100.0 + px(lo_uv, 1));
+        let gap_px = px(lo_uv, 0) - px(hi_uv, 1);
+        assert!(edge_px >= 12.5 && gap_px >= 12.5, "edge {edge_px} gap {gap_px} px, {n:?}");
+    }
+}
+
 /// Pulses of 100 mVpp on +1 V or on -1 V on both channels, which AUTO sees as a level only: at the
 /// end of the position span both would lie one on the other. CH1 ends above CH2, both complete.
 /// On 3.3 V no position brings CH1 higher: both stay where the span ends.
