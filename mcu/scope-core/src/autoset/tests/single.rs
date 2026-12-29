@@ -408,8 +408,8 @@ fn a_tone_above_the_sample_rate_is_found() {
 }
 
 /// Five clipped passes from the smallest range and the fit leave the search no passes to reach
-/// its end: the timebase is then the one for a tall record without a period, not where the search
-/// stood.
+/// its end: the timebase is then the one for a slow signal, as the record is tall, not where the
+/// search stood.
 #[test]
 fn passes_used_up_on_a_tall_record_without_a_period_end_at_that_of_a_slow_signal() {
     let mut a = Autoset::new();

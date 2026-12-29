@@ -29,7 +29,7 @@ pub(super) const TB_PART: Tb = Tb::Ms500;
 
 impl Autoset {
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
-    /// still searching: a changed one measures again.
+    /// still searching: a changed one measures again. false = the search is over (`end_tb`).
     #[inline(always)]
     pub(super) fn next_tb(&mut self, tb: Tb, cm: &ChMeas) -> (Tb, bool) {
         // A period of a low record that no record of the search holds is one of missed cycles.
@@ -68,17 +68,18 @@ impl Autoset {
                 self.resume_tb = None;
                 match resume.unwrap_or(search_after(tb)) {
                     next if next <= TB_NO_EDGE_MAX => (next, true),
-                    _ => (end_tb(cm), false),
+                    _ => (TB_DEFAULT, false),
                 }
             }
         }
     }
 }
 
-/// Where AUTO ends when the last record `cm` of the source shows no period. One as tall as the
-/// counter needs is a part of a slow signal; noise and a constant level are lower.
-pub(super) fn end_tb(cm: &ChMeas) -> Tb {
-    if i32::from(cm.level.p2p) >= COUNTED_CODES { TB_PART } else { TB_DEFAULT }
+/// Where AUTO ends when the last record `m` of the source, at `tb`, shows no period. A slow one as
+/// tall as the counter needs is a part of a slow signal; noise and a constant level are lower.
+pub(super) fn end_tb(tb: Tb, m: Option<ChMeas>) -> Tb {
+    let tall = m.is_some_and(|cm| i32::from(cm.level.p2p) >= COUNTED_CODES);
+    if tall && tb > TB_DEFAULT { TB_PART } else { TB_DEFAULT }
 }
 
 /// The timebase of the search after `tb`, beyond `TB_NO_EDGE_MAX` when it is over: 3 steps slower,

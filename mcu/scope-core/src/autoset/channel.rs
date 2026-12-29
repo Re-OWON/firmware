@@ -152,13 +152,6 @@ impl Autoset {
         let from = self.look[c].from.take();
         // above that range a flat look leaves a sine of 10 mVpp possible
         let closer = from.is_some() && noise && range > SMALL_LOOK_RANGE;
-        // Its levels move, without a period: the record is a part of a slow signal, and the range of
-        // that part clips the next one. Its height shows at the end of the search.
-        let part = cm.period_ps.is_none()
-            && range > SMALL_LOOK_RANGE
-            && s.tb < TB_NO_EDGE_MAX
-            && fit < range
-            && self.still(ch).is_some_and(|l| l.move_apart());
         if from.is_some() && !closer {
             self.look[c].end_looks();
         }
@@ -175,7 +168,7 @@ impl Autoset {
                 (look, if closer && !beside_signal { Refit::CloserLook } else { Refit::Look })
             }
             Some(from) if cm.level.flat() => (from, Refit::Settled),
-            _ if noise || part || fit == range => (range, Refit::Settled),
+            _ if noise || fit == range => (range, Refit::Settled),
             _ => {
                 // Noise can be as tall as a small signal: the smaller range tells them apart.
                 if fit < range && !cm.level.flat() && cm.noise_counts(s, ch) {

@@ -9,7 +9,7 @@
 
 use crate::acq::{Slope, Sweep, TrigQual};
 use crate::channel::ChannelId;
-use crate::fe::{POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use crate::fe::{Channel, POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 use crate::timebase::Tb;
 use core::num::NonZeroU8;
@@ -234,9 +234,9 @@ impl Autoset {
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
             if periodic[c] {
                 self.levels[c] = self.levels[c].filter(|l| l.signal);
-            } else {
-                slow[c] = self.levels_move(s, ch, &cm) && periodic[ch.other().index()];
             }
+            let moves = !periodic[c] && self.levels_move(s, ch, &cm);
+            slow[c] = moves && periodic[ch.other().index()];
             if both_slow || slow[c] {
                 (n.ch[c], refit[c]) = self.fit_slow_beside(s, ch, &cm, both_slow);
             } else if periodic[ch.other().index()] && self.look_again(ch, &cm)
@@ -245,6 +245,9 @@ impl Autoset {
                 refit[c] = Refit::Look;
             } else {
                 (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm, Seen::one_look(&seen, ch));
+                if moves && refit[c] == Refit::Range && shows_part(s.tb, &cm, s.ch[c], n.ch[c]) {
+                    (n.ch[c], refit[c]) = (s.ch[c], Refit::Settled);
+                }
             }
         }
         // Trigger source: a channel with edges first, before all one with a period that is not that
@@ -263,12 +266,7 @@ impl Autoset {
             (Some(a), Some(b)) if b > a => ChannelId::Ch2,
             (None, Some(_)) => ChannelId::Ch2,
             (Some(_), _) => ChannelId::Ch1,
-            // no signal: the user's source, unless only the other channel is on
-            (None, None) => {
-                let user = s.trig_source;
-                let other = user.other();
-                if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
-            }
+            (None, None) => source_of_no_signal(s),
         };
         n.trig_source = src;
         // from the new GND marker
@@ -281,15 +279,17 @@ impl Autoset {
         n.sweep = Sweep::Auto;
         n.trig_ac = false;
         n.h_pos_ps = 0;
+        let end_tb = end_tb(s.tb, m[src]);
         // Timebase from the source's period once its range is final (a re-ranged pass repeats).
         let mut again = refit != [Refit::Settled; 2];
         if !refit.iter().any(|r| r.keeps_tb(s.tb)) {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
-                let (tb, moves) = self.next_tb(s.tb, &self.noise_waits(s, n.trig_source, cm));
+                let cm = self.noise_waits(s, n.trig_source, cm);
+                let (tb, moves) = self.next_tb(s.tb, &cm);
                 // a look at the end of the search stays at its timebase
                 if moves || !again {
                     again |= moves && (tb != s.tb || cm.unsure(s, &n, src));
-                    n.tb = tb;
+                    n.tb = if moves { tb } else { end_tb };
                 }
             }
         }
@@ -298,8 +298,8 @@ impl Autoset {
                 return Step::Again(self.slow_look(s, &m, n));
             }
             // no pass left: a search stands at a timebase that shows nothing
-            if let Some(cm) = m[src].filter(|cm| cm.period_ps.is_none()) {
-                n.tb = end_tb(&cm);
+            if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
+                n.tb = end_tb;
             }
         } else if self.passes_left() {
             let ch = n.trig_source.other();
@@ -337,6 +337,20 @@ impl Autoset {
         n.tb = h.source_tb;
         self.done(n)
     }
+}
+
+/// The user's trigger source at Setup `s`, unless only the other channel is on.
+fn source_of_no_signal(s: &Setup) -> ChannelId {
+    let user = s.trig_source;
+    let other = user.other();
+    if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
+}
+
+/// The levels of the channel `old` move and its record `cm` at `tb` asks for `new`: true = a smaller
+/// range, before the end of the search and without a period. It is a part of a slow signal then,
+/// and the next part clips at the range of this one.
+fn shows_part(tb: Tb, cm: &ChMeas, old: Channel, new: Channel) -> bool {
+    new.range < old.range && tb < TB_NO_EDGE_MAX && cm.period_ps.is_none()
 }
 
 /// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
