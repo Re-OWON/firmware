@@ -177,6 +177,8 @@ pub enum KeyCmd {
     FftView(Fft),
     /// `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?`: the state one page is drawn from.
     SetupQuery(SetupPart),
+    /// `AUTO?`: the last look of the AUTO key.
+    AutosetQuery,
     /// `SLOT?`: which of S1..S8 hold a saved setting.
     SlotQuery,
     /// `SLOT CLR <1..8>`: empties that slot (0-based here).

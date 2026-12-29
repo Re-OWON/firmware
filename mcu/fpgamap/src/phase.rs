@@ -151,7 +151,7 @@ pub const CENTRED: u32 = 103;
 /// Trim steps of the centring, at most (half a code first, halved on every direction change).
 pub const CENTRE_STEPS: u32 = 8;
 /// Records after a trim step before its judged record (~100 ms; self-cal settles a full offset step
-/// within autoset::settle_ms, ~3 records + 100 ms).
+/// within selfcal::settle_ms, ~3 records + 100 ms).
 pub const CENTRE_SETTLE: u32 = 12;
 /// First trim step, milli-codes.
 pub const CENTRE_STEP_MILLI: i32 = 500;
@@ -301,7 +301,7 @@ pub struct Trace {
 }
 
 /// Poll bounds of one calibrate: `per_record` = polls one record may take (the caller sizes it past
-/// the FPGA forced-record timeout, autoset::AUTO_TIMEOUT_MS), `left` = polls the whole calibrate
+/// the FPGA forced-record timeout, selfcal::AUTO_TIMEOUT_MS), `left` = polls the whole calibrate
 /// may still spend (watchdog bound). A record with no polls left counts as no READY. `log` gets
 /// every record with the phase it was taken at (unit diagnosis).
 struct Polls<'a, 'c> {

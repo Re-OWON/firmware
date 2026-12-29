@@ -1,8 +1,8 @@
-//! How long a pass waits after a new Setup before its measures are those of that Setup.
+//! How long a step waits after a new Setup before its measures are those of that Setup.
 
 use crate::setup::Setup;
 
-/// Records a pass waits for after applying its Setup (the first may still hold the old setup, the
+/// Records a step waits for after applying its Setup (the first may still hold the old setup, the
 /// second runs with the thresholds of the old range; the third is clean).
 pub const SETTLE_RECORDS: u64 = 3;
 /// Measure update period of the app (ms) the settle time adds once.
@@ -21,7 +21,7 @@ const _: () = assert!(
 /// step at a point and its gain run wait it).
 pub const FIRST_UPDATE_MS: u32 = (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32;
 
-/// Time (ms) a pass waits after applying `s` before it reads the measure results.
+/// Time (ms) a step waits after applying `s` before it reads the measure results.
 pub fn settle_ms(s: &Setup) -> u32 {
     let record_ms = s.acq().record_ms();
     (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u64::from(u32::MAX))
@@ -30,8 +30,8 @@ pub fn settle_ms(s: &Setup) -> u32 {
 
 /// Time (ms) after applying `s` until the measure results come from a record of `s` even on an
 /// edge-less input: the first record comes only after the FPGA auto timeout, then the settle
-/// records (an autoset pass on a flat input read the previous setup's results after `settle_ms`
-/// alone, 400 ms < AUTO_TIMEOUT_MS).
+/// records (after `settle_ms` alone, 400 ms < AUTO_TIMEOUT_MS, a flat input still reads the
+/// previous setup's results).
 pub fn fresh_ms(s: &Setup) -> u32 {
     settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
 }

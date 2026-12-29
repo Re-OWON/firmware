@@ -297,6 +297,29 @@ pub(crate) struct UiState {
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep
     /// (sampled once per setting change, so no band draw takes a `gen::Sampler::at`).
     pub(crate) gen_preview: ui::gen_screen::PreviewCache,
+    /// The last look of the AUTO key (`AUTO?`).
+    #[cfg(feature = "debug-cmds")]
+    pub(crate) autoset_pass: Option<AutosetPass>,
+}
+
+/// A look of the AUTO key and its number in the press (1 = the first).
+#[cfg(feature = "debug-cmds")]
+#[derive(Clone, Copy)]
+pub(crate) struct AutosetPass {
+    /// The ms of the key.
+    key_ms: u32,
+    pub(crate) number: u32,
+    pub(crate) look: app::autoset::Look,
+}
+
+#[cfg(feature = "debug-cmds")]
+impl AutosetPass {
+    /// The pass of a `look` judged at `ms`; `last` = the one before, of the same press or not.
+    pub(in crate::pass) fn after(last: Option<Self>, look: app::autoset::Look, ms: u32) -> Self {
+        let key_ms = ms.wrapping_sub(look.elapsed_ms);
+        let before = last.filter(|l| l.key_ms == key_ms).map_or(0, |l| l.number);
+        AutosetPass { key_ms, number: before + 1, look }
+    }
 }
 
 /// The mass-storage class of `UsbState`.

@@ -16,6 +16,7 @@ use crate::setup::Setup;
 mod correction;
 mod halves;
 mod measure;
+mod settle;
 
 #[cfg(test)]
 use crate::fe::RANGES;
@@ -29,7 +30,8 @@ use halves::HalfSums;
 pub(crate) use halves::half_setup;
 #[cfg(test)]
 use halves::{HALF_WEIGHTS, half_weight};
-pub use measure::{Acc, Fail, Sample, Trace};
+pub use measure::{Acc, CLIP_CODE, FLAT_CODES, Fail, Sample, Trace};
+pub use settle::*;
 
 mod cold;
 
@@ -342,10 +344,10 @@ impl SelfCal {
     /// Time (ms) a step waits after applying `setup()`, by step kind.
     /// - First step at an end point (end point or range changed): the first fresh record of an
     ///   edge-less input comes only after the FPGA auto timeout, then a measure update:
-    ///   `autoset::FIRST_UPDATE_MS`; the records after it come within `autoset::settle_ms`. After
+    ///   `FIRST_UPDATE_MS`; the records after it come within `settle_ms`. After
     ///   an attenuator relay switch the analog level settles first: `RELAY_SETTLE_MS` on top.
     /// - Iteration step (a correction moved the offset DAC, same setup otherwise):
-    ///   `autoset::settle_ms` alone. No trigger edge can restart the FPGA auto timeout there: the
+    ///   `settle_ms` alone. No trigger edge can restart the FPGA auto timeout there: the
     ///   level sits `TRIG_AWAY_PX` on the far side of the centre from a trace at +-`POS_SPAN`, and
     ///   a correction moves the trace by at most `CORR_MAX_CODES`, so forced records keep coming.
     /// - Halves steps: the first position of a channel changes channel and timebase = a first step.
@@ -353,11 +355,11 @@ impl SelfCal {
     ///   `only_the_offset_moves_between_halves_positions`) and no level reaches `HALF_TRIG_CODE`:
     ///   an iteration step.
     pub fn settle_ms(&self) -> u32 {
-        let records = crate::autoset::settle_ms(&self.setup());
+        let records = settle_ms(&self.setup());
         if !self.first_at_point() {
             return records;
         }
-        let first = crate::autoset::FIRST_UPDATE_MS;
+        let first = FIRST_UPDATE_MS;
         if self.relay_switched() { RELAY_SETTLE_MS + first } else { first }
     }
 
@@ -515,7 +517,7 @@ impl SelfCal {
             return Err(Fail::Range);
         }
         let swing_codes = 2 * i64::from(self.half_pos().abs()) * 1024 / g;
-        let p2p_max = swing_codes + swing_codes / 10 + 2 * i64::from(crate::autoset::FLAT_CODES);
+        let p2p_max = swing_codes + swing_codes / 10 + 2 * i64::from(FLAT_CODES);
         usable(s, p2p_max).map(|s| i64::from(s.mean_milli_code))
     }
 
@@ -531,7 +533,7 @@ impl SelfCal {
     /// Judges channel `c` at the current end point: done, or its correction moved by the error.
     fn channel(&mut self, master: &Cal, c: ChannelId, m: Option<Sample>) -> Result<(), Fail> {
         let (r, p) = (self.range as usize, self.point.cell());
-        let s = usable(m.ok_or(Fail::NoData)?, i64::from(crate::autoset::FLAT_CODES) - 1)?;
+        let s = usable(m.ok_or(Fail::NoData)?, i64::from(FLAT_CODES) - 1)?;
         let span = master.dac_span(c, r);
         if span == 0 {
             return Err(Fail::Range);
@@ -629,10 +631,7 @@ mod tests {
     #[test]
     fn settle_covers_auto_timeout() {
         let sc = SelfCal { point: Point::Hi, ..SelfCal::new() };
-        assert_eq!(
-            sc.settle_ms(),
-            (crate::autoset::AUTO_TIMEOUT_MS + crate::autoset::SETTLE_UPDATE_MS) as u32
-        );
+        assert_eq!(sc.settle_ms(), (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32);
         assert!(sc.settle_ms() > 537 + 8, "past 2^26 + 2^20 clocks at 125 MHz");
         // The level stays off the trace at both ends.
         assert_eq!(SelfCal::new().setup().trig_level_px, TRIG_AWAY_PX);
@@ -696,7 +695,7 @@ mod tests {
     }
 
     /// The wait per step kind (first at an end point 650 ms, + RELAY_SETTLE_MS on a relay step;
-    /// iteration steps the 400 ms of autoset::settle_ms).
+    /// iteration steps the 400 ms of `settle::settle_ms`).
     #[test]
     fn settle_ms_per_step_kind() {
         let at = |range: u8, point: u8, iter: [u8; 2]| {
@@ -720,9 +719,7 @@ mod tests {
     /// 1), on no other step.
     #[test]
     fn relay_switch_waits_for_the_analog_settle() {
-        let fresh = |_: &SelfCal| {
-            (crate::autoset::AUTO_TIMEOUT_MS + crate::autoset::SETTLE_UPDATE_MS) as u32
-        };
+        let fresh = |_: &SelfCal| (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32;
         let waits = |sc: &SelfCal| sc.settle_ms() == RELAY_SETTLE_MS + fresh(sc);
         let relay_ranges: Vec<u8> = (RANGE_MIN..=RANGE_MAX)
             .filter(|&r| {
@@ -989,7 +986,7 @@ mod tests {
             assert_eq!(sc.progress().0, RANGE_STEPS + n);
             assert_eq!(s.ch[n as usize / 25].pos, -60 + 5 * (i32::from(n) % 25));
             assert_eq!(
-                sc.settle_ms() > crate::autoset::settle_ms(&s),
+                sc.settle_ms() > settle_ms(&s),
                 n % 25 == 0,
                 "a channel's first position waits longer"
             );

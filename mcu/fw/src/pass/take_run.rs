@@ -210,7 +210,7 @@ fn upload_spans(p: &mut TakeRunPass<'_>) {
 #[inline(never)]
 fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
     // count the run that just ended, start the next one (RUN or held; a host read-out first).
-    // Runs also during self-cal and autoset: their passes read the measurements of these runs (a
+    // Runs also during self-cal: its passes read the measurements of these runs (a
     // pass's restart fails the run in flight, `same`); PHASE SCAN, RELOAD and the Self-cal Done
     // rescan do not wait for the run: past their gate (scan_gate) they abort it first
     // (scan_preempt: no failed count, no LOOP_RETRY_MS delay), and PHASE SCAN / RELOAD then run

@@ -7,7 +7,7 @@ Application layer. Tests: host tests.
 One line per module of `src/lib.rs`, in its order.
 
 - `acquisition`: the acquisition port the fw implements and the start paths keys, SCPI and console share
-- `autoset`: the AUTO key autoset run (pass timing, `autoset_step`)
+- `autoset`: the AUTO key autoset run (applies the Setups of `scope_core::autoset`, waits for the FPGA stats block, second press)
 - `bode`: the frequency-response sweep
 - `command`: the one `Command` -> `App::apply(cmd, &mut impl Bus, ports)` path keys and SCPI share, with the `Acquisition` / `FftView` ports; the console goes beside it (`gen_console`, `Start::*`, `console_fft_view`, `list_jump`)
 - `controls`: key policy (menu choices / arrows / chords -> Setup)

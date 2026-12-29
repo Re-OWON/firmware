@@ -5,12 +5,16 @@ use crate::pass::keys::cold::key_press;
 use crate::pass::keys::fft_view_apply;
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
-use crate::pass::state::{AcqState, FileState, Pass, Store, Time, UiState, UsbState, Work};
+use crate::pass::state::{
+    AcqState, AutosetPass, FileState, Pass, Store, Time, UiState, UsbState, Work,
+};
 use crate::pass::timers::key_acts;
 use crate::settings_io::SlotOp;
 use crate::{Hw, acquire};
+use app::autoset::Next;
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
+use scope_core::autoset::Found;
 use scope_core::channel::ChannelId;
 use scope_core::timebase::Tb;
 use settings::Slot;
@@ -59,6 +63,7 @@ pub(super) fn console_keys(out: &mut Line, cmd: KeyCmd, hw: &mut Hw, w: &mut Wor
             fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());
         }
+        KeyCmd::AutosetQuery => autoset_reply(out, ui),
         KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
         KeyCmd::SlotClear(i) => {
             let ok = Slot::new(usize::from(i))
@@ -153,6 +158,26 @@ fn key_reply(
         app::command::KeyReply(event, did).done().unwrap_or(""),
         note,
     ));
+}
+
+/// Console `AUTO?`: the last look of the AUTO key.
+fn autoset_reply(out: &mut Line, ui: &UiState) {
+    out.say(reply::autoset(ui.autoset_pass.map(|AutosetPass { number, look, .. }| {
+        reply::AutosetLook {
+            pass: number,
+            elapsed_ms: look.elapsed_ms,
+            wait_ms: look.wait_ms,
+            ranges: look.ranges,
+            seen: look.seen,
+            next: match look.next {
+                Next::Look => "next",
+                Next::End(Found::Signal) => "Signal",
+                Next::End(Found::NoFrequency) => "NoFrequency",
+                Next::End(Found::Nothing) => "Nothing",
+                Next::Refused => "refused",
+            },
+        }
+    })));
 }
 
 /// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts

@@ -206,6 +206,10 @@ pub enum Message<'a> {
     /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or
     /// no record of it.
     NoSignal,
+    /// The AUTO key found nothing on any channel, or a height or a voltage without a frequency:
+    /// what the next press of AUTO does.
+    AutoNoSignal,
+    AutoNoFrequency,
     /// TRIG > Qualifier stays or went Off.
     Qualifier(QualifierRefused),
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held
@@ -251,6 +255,8 @@ impl Message<'_> {
             | Message::GenFreqMin
             | Message::ScopeKey(_)
             | Message::NoSignal
+            | Message::AutoNoSignal
+            | Message::AutoNoFrequency
             | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range)
             | Message::DriveUnprotected
@@ -333,6 +339,8 @@ impl fmt::Display for Message<'_> {
             Message::GenFreqMin => return write!(f, "Min 0.1{UNIT_GAP}Hz"),
             Message::ScopeKey(_) => note_text!("Scope key - Mode to the scope"),
             Message::NoSignal => note_text!("No signal"),
+            Message::AutoNoSignal => note_text!("No signal - AUTO again searches longer"),
+            Message::AutoNoFrequency => note_text!("No frequency - AUTO again searches longer"),
             Message::Qualifier(QualifierRefused::Image) => {
                 note_text!("Qualifier: FPGA image has none")
             }

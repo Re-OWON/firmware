@@ -108,6 +108,7 @@ fn debug_set_is_unknown() {
         b"SCPI *IDN?",
         b"FFT?",
         b"SETUP?",
+        b"AUTO?",
         b"HANG",
     ] {
         assert!(

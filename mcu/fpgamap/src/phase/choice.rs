@@ -46,7 +46,7 @@ pub enum KeyUse {
 
 /// Phase scan bounds in 10 us polls (`ScanHost::poll`): 0.8 s per record, 10 s per scan. One record
 /// may take SCAN_RECORD_POLLS (0.8 s, above the 0.537 s after which the FPGA forces a record
-/// without a trigger edge, autoset::AUTO_TIMEOUT_MS: the first record after the scan setup can come
+/// without a trigger edge, selfcal::AUTO_TIMEOUT_MS: the first record after the scan setup can come
 /// later than the usual ones), the whole scan SCAN_BUDGET_POLLS.
 pub const SCAN_RECORD_POLLS: u32 = 80_000;
 pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
@@ -59,7 +59,7 @@ pub const SCAN_KICK_POLLS: u32 = 100_000;
 /// on a cold power-on it takes 3-4 trim steps (48 / 60 records), which would use up one budget
 /// shared with the judged phases, so the stored phase would stay unchecked. Centring:
 /// CENTRE_RECORDS_MAX (96) records. A cold record costs up to ~2_200 polls, the first after the
-/// scan setup up to ~54_000 (a forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 polls
+/// scan setup up to ~54_000 (a forced record, selfcal::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 polls
 /// = 2.1 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
 /// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget =

@@ -95,7 +95,6 @@ PASS_SLOW = {
     r'^<fpgamap::screen_wait::ScreenWait>::abort::': 'while no query is suspended',
     r'^hds307s_fw::drive::cold::table_guard_session$': 'three tests of the disk state',
     r'^<usb_disk::Disk>::bus_state$': 'a compare',
-    r'^app::keyscan::held$': 'the key of the scan',
     r'^<app::readout_view::CounterHold>::track$': 'while the scope screen has a setup',
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
     r'^<dmm::Plan>::steps$': 'DmmLink::busy, twice per pass',
@@ -109,8 +108,6 @@ PASS_SLOW = {
     r'^hds307s_fw::console_cmd::ram_loader::take_pass$':
         'while the RAM loader takes its image; no other pass function runs then',
     r'^<usb_disk::Disk>::write_phase::': 'while a WRITE of the PC runs',
-    r'^<usbmsc::transport::bbb::BulkOnly<.* as usbmsc::transport::Transport>::poll$':
-        'while a mass-storage command runs; a USB packet',
     r'^<drivers::nor::Nor<.*>::(command_with_address|transfer)$':
         'while a READ of the PC runs: per block',
     r'^<scope_core::meas_stream::Fit>::rel_wide$':

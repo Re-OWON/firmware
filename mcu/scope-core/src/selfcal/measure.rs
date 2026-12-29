@@ -5,10 +5,33 @@ use crate::num::div_round;
 
 use super::AVG_UPDATES;
 
-/// Measured state of one channel at the current step: the mean in milli-codes relative to screen
-/// centre (meas_stream::SignalLevels::mean_milli(0)), the other levels as for the autoset
-/// (`autoset::LevelSample`).
-pub type Sample = crate::autoset::LevelSample;
+/// Below this peak-to-peak (codes) an input counts as flat: idle noise. An input without a signal
+/// shows less at every range from 50 mV/div on.
+pub const FLAT_CODES: u8 = 8;
+
+/// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
+/// +119 / -120 (the same on both channels), not at the ADC's -128..127: a limit of 120 would never
+/// flag the top rail. 2 codes margin, still above the +-100 px screen edge.
+pub const CLIP_CODE: i8 = 117;
+
+/// Measured state of one channel at the current step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    /// Mean in milli-codes relative to screen centre (meas_stream::SignalLevels::mean_milli(0)).
+    pub mean_milli_code: i32,
+    /// Peak-to-peak in codes (record max - min, meas_stream::SignalLevels::pkpk).
+    pub p2p: u8,
+    /// Top / base level (signed codes; clipping check).
+    pub top: i8,
+    pub base: i8,
+}
+
+impl Sample {
+    /// A level at or beyond CLIP_CODE on either side.
+    pub fn clipped(&self) -> bool {
+        self.top >= CLIP_CODE || self.base <= -CLIP_CODE
+    }
+}
 
 impl From<&crate::measure::Update> for Sample {
     fn from(u: &crate::measure::Update) -> Sample {
@@ -88,7 +111,7 @@ impl Acc {
 pub enum Fail {
     /// A channel had no measure result.
     NoData = 0,
-    /// A signal on an input (p2p of autoset::FLAT_CODES or more in a point step): the inputs must
+    /// A signal on an input (p2p of FLAT_CODES or more in a point step): the inputs must
     /// be idle.
     Signal = 1,
     /// The level reached the ADC rails.
