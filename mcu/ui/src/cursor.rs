@@ -8,7 +8,7 @@
 //! Lines are named "A" / "B" (`colour`: their colour); readouts: ΔT, ΔV, ΔF, 1/ΔT.
 use crate::band_work::BandWork;
 use crate::draw::{
-    Area, CELL_BASE, CELL_H, KEY_AREA, hline, rect, slot_text, text, text_width, vline,
+    Area, CELL_BASE, CELL_H, KEY_AREA, TEXT_END, hline, rect, slot_text, text, text_width, vline,
 };
 use crate::fft_label::{self, Line};
 use crate::menu::{Key, Setting};
@@ -257,11 +257,21 @@ pub fn readout_rows(
     Some(if ends_above(at(VOLT_TOP), upper) || !free(next) { at(VOLT_TOP) } else { next })
 }
 
-/// The readout box with the formatted `lines` (`readouts`) in its `rows` (`readout_rows`): at the
-/// left, as wide as the widest line.
-fn readout_box(lines: &[&str; 4], (y0, y1): (i32, i32)) -> Area {
+/// Where the readout box stands (`main_screen::left_texts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadoutPlace {
+    /// First and last row.
+    pub rows: (i32, i32),
+    /// Its texts end at `TEXT_END`, below the label; else they start at `LEFT_TEXT_X`.
+    pub right: bool,
+}
+
+/// The readout box with the formatted `lines` (`readouts`) in its `place`, as wide as the widest
+/// line.
+fn readout_box(lines: &[&str; 4], place: ReadoutPlace) -> Area {
     let w = lines.iter().map(|l| text_width(l)).max().unwrap_or(0);
-    Area { x0: LEFT_TEXT_X, x1: LEFT_TEXT_X + w - 1, y0, y1 }
+    let x0 = if place.right { TEXT_END - w } else { LEFT_TEXT_X };
+    Area { x0, x1: x0 + w - 1, y0: place.rows.0, y1: place.rows.1 }
 }
 
 /// The lines of the box: `spectrum`, else the readout of `make` (kept in `made`).
@@ -276,17 +286,17 @@ fn box_lines<'a>(
     }
 }
 
-/// The readout box in its `rows` as `draw_stacked` draws it.
+/// The readout box in its `place` as `draw_stacked` draws it.
 #[cfg(test)]
 pub(crate) fn readout_area(
     c: &Cursors,
     kind: Kind,
     s: &Scale,
-    rows: Option<(i32, i32)>,
+    place: Option<ReadoutPlace>,
 ) -> Option<Area> {
     let mut made = None;
     let lines = box_lines(s.spectrum, &mut made, || readouts(c, kind, s));
-    rows.map(|rows| readout_box(&lines, rows))
+    place.map(|place| readout_box(&lines, place))
 }
 
 /// Lines of the readout box: Time A, B, delta, 1/delta; Volt and FFT A, B, delta (what
@@ -301,7 +311,7 @@ pub fn readout_lines(kind: Kind) -> i32 {
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled "A"/"B" (both
 /// kinds) in small text at the top (upright) / left (voltage) end, the readout box over the lines
-/// in its `rows` (`main_screen::left_texts`).
+/// in its `place` (`main_screen::left_texts`).
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen).
@@ -312,7 +322,7 @@ pub fn draw_stacked(
     (s, work): (&Scale, impl BandWork),
     active: Active,
     focused: bool,
-    rows: Option<(i32, i32)>,
+    place: Option<ReadoutPlace>,
 ) {
     if kind == Kind::None {
         return;
@@ -338,15 +348,15 @@ pub fn draw_stacked(
         };
         end_label(f, name, x, top, code);
     }
-    let Some(rows) = rows else { return };
-    if !f.rows_hit(rows.0, rows.1) {
+    let Some(place) = place else { return };
+    if !f.rows_hit(place.rows.0, place.rows.1) {
         return;
     }
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (carbon::SURFACE, code) };
     let mut made = None;
     let lines = box_lines(s.spectrum, &mut made, || work.format(|| readouts(c, kind, s)));
-    let area = readout_box(&lines, rows);
+    let area = readout_box(&lines, place);
     rect(f, area, fill);
     for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
         // the label at the box's left edge, the value ends at its right edge
@@ -417,8 +427,8 @@ pub(crate) mod tests {
     }
 
     /// The rows of the readout box where nothing else takes them.
-    fn rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
-        readout_rows(c, kind, &|_| true)
+    fn rows(c: &Cursors, kind: Kind) -> Option<ReadoutPlace> {
+        readout_rows(c, kind, &|_| true).map(|rows| ReadoutPlace { rows, right: false })
     }
 
     #[test]
@@ -969,7 +979,7 @@ pub(crate) mod tests {
         assert!(drawn.iter().all(|rows| rows.len() == 1 + LABEL_ROWS as usize));
         for (a, b) in (ROW_MIN..=ROW_MAX).flat_map(|a| (ROW_MIN..=ROW_MAX).map(move |b| (a, b))) {
             let c = Cursors { rows: [a, b], ..Cursors::default() };
-            let (first, last) = rows(&c, CH1_V).unwrap();
+            let (first, last) = rows(&c, CH1_V).unwrap().rows;
             assert!(first > ROW_MIN && last < ROW_MAX, "lines {a} {b}: {first}..={last}");
             for y in [a, b].iter().flat_map(|p| &drawn[(p - ROW_MIN) as usize]) {
                 assert!(

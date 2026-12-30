@@ -15,12 +15,14 @@ A square wave contains its own frequency and its odd multiples: 10, 30, 50 to 15
 one line; further lines are distortion or something that leaks into the signal.
 
 - For higher frequencies choose a shorter time per division, for low ones a longer time.
-- Left and Right move along the frequencies, Up and Down move the level. One division up or down is 10 dB.
+- Left and Right move along the frequencies, Up and Down move the level. The label shows the scale: `10dB/ 0dB` is 10 dB
+  per division with 0 dB at the top line.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
   of the sample rate divided by the FFT points; row 1 is finer. With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
   The peaks of the table are orange in the spectrum, except while the Math trace is on or two spectra are shown.
+  With both spectra on the screen the rows have the colour of the channel they belong to.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.
@@ -35,7 +37,8 @@ Pk-pk and the other measurements use the whole record.
 
 A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
 same values as its row in the table of Peaks. A level below the lowest the picture can show reads `<` and that lowest
-level, for example `<-84.3dB`; ΔF then has no dB. FFT cursors of a CH1+CH2 view
+level, for example `<-84.3dB`; ΔF then has no dB. The box with the values stands below the label, or at the top left
+if measurements need the room. FFT cursors of a CH1+CH2 view
 read the spectrum named in the label, A1 or A2.
 
 ## Find a weak line

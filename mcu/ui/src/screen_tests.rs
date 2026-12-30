@@ -1229,7 +1229,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     if let Some(block) = block {
         rows.push((fft_label::ROW_TOP, block.last_row()));
     }
-    rows.extend(places.readout);
+    rows.extend(places.readout.map(|place| place.rows));
     // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
     if screen::counter_on(v.user) || v.mask.is_some() {
         rows.push(readouts::COUNTER_ROWS);
@@ -1402,7 +1402,7 @@ fn readout_box_and_ref_lines_stand_apart() {
                     .map(|y| y as i32);
                 let (first, last) = (inked.next().unwrap(), inked.next_back().unwrap());
                 assert_eq!(places.readout.is_none(), ctype == 0);
-                if let Some((y0, y1)) = places.readout {
+                if let Some((y0, y1)) = places.readout.map(|place| place.rows) {
                     assert!(
                         last + main_screen::TEXT_GAP < y0 || y1 + main_screen::TEXT_GAP < first,
                         "cursor type {ctype} lines {lines:?}: box {y0}..={y1}, REF {first}..={last}"
@@ -1411,6 +1411,42 @@ fn readout_box_and_ref_lines_stand_apart() {
             }
         }
     }
+}
+
+/// The box of the FFT cursors hides no trace column left of the label where it stands below the
+/// label, and never takes a line of measurements a user has chosen.
+#[test]
+fn the_box_of_the_fft_cursors_stands_below_the_label_or_costs_no_measurement() {
+    use fft_label::Block;
+    let mut o = own();
+    o.menu.user.set(menu::Setting::CursorType, 4);
+    let mut right = [false; 2];
+    for open in [false, true] {
+        if open {
+            o.menu.key(menu::Key::Measure, 0);
+        }
+        let bottom = screen::meas_bottom(&o.menu.menu);
+        for block in [Block::Fft, Block::FftBoth, Block::FftPeaks] {
+            for (show, mask) in [0, 1, 2, 3].map(|s| (s, 0x3F)).into_iter().chain([(1, 1)]) {
+                let at = std::format!("{block:?} menu open {open} Show {show} types {mask:#x}");
+                o.menu.user.set_measures(mask);
+                o.menu.user.set_show(show);
+                let refs = &refs::RefShown::default();
+                let places = |block, bottom| {
+                    main_screen::left_texts(&o.menu.user, &o.cursors, block, refs, bottom)
+                };
+                let p = places(Some(block), bottom);
+                let place = p.readout.unwrap();
+                let measures = measure_view::rows_lines(bottom, p.measure_lines).0;
+                assert!(place.rows.1 < measures, "{at}: the box over the measurements");
+                assert!(place.rows.1 < bottom, "{at}: the box over the menu");
+                assert_eq!(place.right, place.rows.0 > block.last_row(), "{at}");
+                right[usize::from(place.right)] = true;
+                assert!(show != 0 || place.right, "{at}: nothing is in the way");
+            }
+        }
+    }
+    assert_eq!(right, [true; 2], "both places are used");
 }
 
 /// The System (DMM, GEN) and Save (GEN) overlays draw the menu bar over rows 209..239 of the mode
@@ -1926,8 +1962,9 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     };
     let a = at(-60);
     assert_eq!(screen::dirty(&a, &at(-60)), 0);
-    let want = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + 35));
-    assert_eq!(screen::dirty(&a, &at(-61)), want);
+    // no measurement on: the box stands below the label
+    let top = fft_label::Block::Fft.last_row() + 1 + main_screen::TEXT_GAP;
+    assert_eq!(screen::dirty(&a, &at(-61)), rows((top, top + 35)));
 }
 
 /// Another peak value or peak table marks the rows of the body, another start bin those of the
@@ -2162,18 +2199,18 @@ fn measurements_in_the_fft_view_cover_no_text() {
             }),
             ..FftShown::default()
         };
-        // the picture, and the text lines of its measurements
+        // the picture, and the places of its texts
         let shot = |o: &Own| {
             let v =
                 Screen { fft: fft_texts(&o.shown, &fft), ..view(o, Page::Scope, Overlay::None) };
             let block = fft_label::Block::shown(v.fft.label().block(), false);
             let bottom = screen::meas_bottom(v.menu);
             let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
-            (render(|f| screen::draw(f, &v, false)), places.measure_lines)
+            (render(|f| screen::draw(f, &v, false)), places)
         };
         o.menu.user.set_measures(0x3F);
         o.menu.user.set_show(0);
-        let (without, _) = shot(&o);
+        let (without, bare) = shot(&o);
         let shots = [2, 3].map(|show| {
             o.menu.user.set_show(show);
             (show, shot(&o))
@@ -2187,12 +2224,20 @@ fn measurements_in_the_fft_view_cover_no_text() {
                 c.cols.contains(&(x as i32))
             }
         };
-        for (show, (with, lines)) in shots {
+        // the box of the FFT cursors moves to the left where it would cost a line of measurements
+        let kind = cursor::Kind::from_menu(&o.menu.user);
+        let scale = screen::cursor_scale(&o.menu.user, &o.shown, o.shown.tb);
+        let area =
+            |p: &main_screen::LeftTexts| cursor::readout_area(c, kind, &scale, p.readout).unwrap();
+        for (show, (with, places)) in shots {
+            let lines = places.measure_lines;
             let at = std::format!(
                 "cursors {cursor_type} peaks {peaks} both {both} menu open {open} Show {show}"
             );
             // the tags of Stats: over the names, in the first line
             let tags = measure_view::rows_lines(bottom, lines).0 as usize;
+            assert!(area(&places).y1 < tags as i32, "{at}: measurements over the box");
+            let moved = places.readout != bare.readout;
             let (mut shown, mut mark) = (false, false);
             for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
                 if with.get(x, y) != without.get(x, y) {
@@ -2203,7 +2248,9 @@ fn measurements_in_the_fft_view_cover_no_text() {
                         x > 290 && (bottom - 11..=bottom).contains(&(y as i32))
                     };
                     assert!(
-                        without.get(x, y) == Code::KEY || on_line(x, y),
+                        without.get(x, y) == Code::KEY
+                            || on_line(x, y)
+                            || (moved && area(&bare).contains(x as i32, y as i32)),
                         "{at}: text at {x},{y} covered"
                     );
                 }

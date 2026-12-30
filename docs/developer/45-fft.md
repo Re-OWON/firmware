@@ -95,11 +95,13 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
   amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
   It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for a peak more than one bin from the strongest even bin.
-- **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span "<start>-<stop>", below them
-  "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
+- **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span and the vertical axis,
+  "<start>-<stop> <n>dB/ <level of the top row>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
+  "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, of the spectrum the peak marker is on),
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
+- **Box of the FFT cursors:** right below the label, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line

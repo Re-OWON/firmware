@@ -285,7 +285,8 @@ mod fresh_view_tests {
                 spectrum: None,
             },
         );
-        let rows = cursor::readout_rows(&c, Kind::Time, &|_| true);
+        let place = cursor::readout_rows(&c, Kind::Time, &|_| true)
+            .map(|rows| cursor::ReadoutPlace { rows, right: false });
         for focused in [false, true] {
             let img = crate::tests::image(|f| {
                 cursor::draw_stacked(
@@ -295,10 +296,10 @@ mod fresh_view_tests {
                     (&sc, Direct),
                     cursor::Active::Both,
                     focused,
-                    rows,
+                    place,
                 );
             });
-            let a = cursor::readout_area(&c, Kind::Time, &sc, rows).unwrap();
+            let a = cursor::readout_area(&c, Kind::Time, &sc, place).unwrap();
             for y in a.y0..=a.y1 {
                 assert!(
                     (a.x0..=a.x1).all(|x| img.get(x as usize, y as usize) != Code::KEY),

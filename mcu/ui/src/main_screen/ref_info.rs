@@ -1,7 +1,8 @@
 //! The places of the texts on the plot (`left_texts`), and the REF info lines themselves.
 
 use crate::band_work::BandWork;
-use crate::cursor::{self, Cursors};
+use crate::cursor::{self, Cursors, ReadoutPlace};
+use crate::draw::CELL_H;
 use crate::fft_label::{Block, ROW_TOP};
 use crate::measure_view;
 use crate::quantity::{chrome3, timebase_text};
@@ -18,8 +19,8 @@ pub const TEXT_GAP: i32 = 3;
 /// measurements at its bottom. Rows only (no value formatted): the same in every band.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeftTexts {
-    /// First and last row of the cursor readout box; None without cursors.
-    pub readout: Option<(i32, i32)>,
+    /// The cursor readout box; None without cursors.
+    pub readout: Option<ReadoutPlace>,
     /// First row of the first REF info line.
     pub ref_top: i32,
     /// Text lines of the measurements (`measure_view::MeasureView::lines`).
@@ -30,7 +31,8 @@ pub struct LeftTexts {
 /// readout box (`cursor::readout_rows`), the REF info lines from `ROW_TOP` down or below the box
 /// they would hit, and from `meas_bottom` up as many lines of measurements as stay below all of
 /// them (Stats: never the header alone). Above `ROW_TOP` are the letters of the upright cursor
-/// lines and the trigger-time marker.
+/// lines and the trigger-time marker. The box of the FFT cursors stands right below the label,
+/// where it hides no line at the left of the spectrum, unless that costs a line of measurements.
 pub fn left_texts(
     user: &menu::UserSettings,
     cursors: &Cursors,
@@ -52,11 +54,30 @@ pub fn left_texts(
     let above_measures = |readout| stack(Some(readout)).1 < measures_top;
     let kind = cursor::Kind::from_menu(user);
     let readout = cursor::readout_rows(cursors, kind, &above_measures);
+    let block_last = block.map_or(0, Block::last_row);
+    let measure_lines = |last: i32| {
+        let lines = lines.min((meas_bottom - last.max(block_last) - 1) / REF_INFO_PITCH);
+        if user.show() == 2 && lines == 1 { 0 } else { lines }
+    };
     let (ref_top, last) = stack(readout);
-    let free = (meas_bottom - last.max(block.map_or(0, Block::last_row)) - 1) / REF_INFO_PITCH;
-    let lines = lines.min(free);
-    let measure_lines = if user.show() == 2 && lines == 1 { 0 } else { lines };
-    LeftTexts { readout, ref_top, measure_lines }
+    let left = LeftTexts {
+        readout: readout.map(|rows| ReadoutPlace { rows, right: false }),
+        ref_top,
+        measure_lines: measure_lines(last),
+    };
+    if kind == cursor::Kind::Freq && block.is_some() {
+        let first = block_last + 1 + TEXT_GAP;
+        let rows = (first, first + CELL_H * cursor::readout_lines(kind) - 1);
+        let (ref_top, ref_last) = stack(None);
+        if measure_lines(ref_last.max(rows.1)) == left.measure_lines {
+            return LeftTexts {
+                readout: Some(ReadoutPlace { rows, right: true }),
+                ref_top,
+                measure_lines: left.measure_lines,
+            };
+        }
+    }
+    left
 }
 
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing"

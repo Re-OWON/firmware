@@ -126,8 +126,8 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= band_mask(top, block.last_row());
     }
     if old.fft_changes.readout != new.fft_changes.readout {
-        if let Some((first, last)) = left_texts(new).readout {
-            m |= band_mask(first, last);
+        if let Some(place) = left_texts(new).readout {
+            m |= band_mask(place.rows.0, place.rows.1);
         }
     }
     m
