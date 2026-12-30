@@ -4,7 +4,7 @@ To learn the scope, start with [a first signal](first-signal.md).
 
 ## Limits
 
-- The firmware runs on the HDS307S only. It has been installed on one scope so far.
+- The firmware is made for the HDS307S, HDS272(S), HDS242(S), HDS2102(S), HDS310S, HDS2202(S) and HDS3202S. Tried on an HDS307S only.
 - The menus are in English only.
 - Channel 1 and 2 go from 10 mV to 10 V per division at the input, the time base from 5 ns to 1000 s per division.
 

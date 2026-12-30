@@ -1,18 +1,18 @@
-# 50 - LVDS board: design before any code
+# 50 - LVDS board: design
 
 Some other handheld scopes of OWON carry the same FPGA and MCU but an ADC that sends its samples over LVDS lanes
-(update tags ending in `_LS`). This page is the plan for an FPGA image of our own for the first of these boards,
-the one of the HDS2102 models (package name `hds2102_ls`). **The capture part and the set-up buses exist as blocks with
-their own simulation tests; there is no image, and no such scope has been on the desk.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
+(update tags ending in `_LS`). This page is the design of an FPGA image of our own for the first of these boards,
+the one of the HDS2102 models (package name `hds2102_ls`). **The image is built and passes every check of the build, and a release
+has a file for this board, `REOWON-HDS2102-HDS310S.UPP`. Nothing has run on such a scope.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
 Which models these are, their update files, bootloaders and what the original app sends on them:
 [Other OWON devices](../reverse-engineering/devices/index.md) and
 [Firmware of the devices](../reverse-engineering/devices/firmware.md).
 
-**Simulated only.** Three things are not proven on a scope: that PLL0 locks on the clock of K3, how much margin the
+**Open until a scope shows it:** that PLL0 locks on the clock of K3, how much margin the
 lanes have, and which delay setting of the ADC is the right one.
 
-**If you own such a scope and want to test:** there is no image to try yet. What will help is the report file that the
-installer will save; that run writes nothing to the scope. This part of the installer is still being built.
+**If you own such a scope:** make a backup with the [installer](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md) and
+send us its `report.txt` as an [issue on GitHub](https://github.com/Re-OWON/firmware/issues). A backup writes nothing to the scope.
 
 - **Grades:** SEEN = read from the decoded original FPGA image for this board (pad directions, pad settings, clock
   routes). SIMULATED = seen in a simulation of that image. MODEL = seen in a simulation with our own model of the ADC

@@ -4,7 +4,7 @@
 # "strict" ends the build at a link or an anchor that leads nowhere; check-docs-menu.py at a document outside "nav".
 site_name: "Re:OWON firmware"
 site_url: https://re-owon.github.io/firmware/
-site_description: How the replacement firmware for the OWON HDS307S works.
+site_description: How the replacement firmware for the OWON HDS307S and its sister models works.
 copyright: >-
   <a href="https://github.com/Re-OWON/firmware/blob/HEAD/LICENSE">GPL-3.0-or-later</a> ·
   <a href="/firmware/licenses.txt">Licences of the page builder</a>

@@ -1,8 +1,8 @@
-# Replacement firmware for the OWON HDS307S
+# Replacement firmware for OWON handheld oscilloscopes
 
-Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
-application and the FPGA design. Both are built for two boards: the one of the HDS307S, HDS272(S) and HDS242(S), and the one of the HDS2102(S) and
-HDS310S. The firmware has run on an HDS307S only; the build for the HDS2102(S) and HDS310S has only been simulated.
+Sources of a replacement firmware for handheld oscilloscopes of OWON: the MCU application and the FPGA design.
+Both are built for three boards: the one of the HDS307S, HDS272(S) and HDS242(S), the one of the HDS2102(S) and HDS310S, and the
+one of the HDS2202(S) and HDS3202S. Tried on an HDS307S only.
 This tree contains no original firmware and no vendor files; which facts come from studying the original device is listed in
 [docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The FPGA image also needs chip data of the EG4X20, which comes from the vendor's tool and is not published. All paths in the documents are
 relative to this directory.
@@ -32,7 +32,7 @@ The steps for the FPGA; the commands and the table of fork addresses are in
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m scope.emit chip build/emit` | yes |
 | 3 | run the checks: `bash fpga/common/verify/emit_check.sh chip`, `bash fpga/*/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
 | 4 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
-| 5 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` for the HDS307S board, `HDS_BOARD=hds2102_ls bash toolchain/ci/fpga_image.sh DATA_DIR` for the HDS2102 board | yes, with the chip data of step 4 |
+| 5 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` for the HDS307S board, `HDS_BOARD=hds2102_ls` before it for the HDS2102 board, `HDS_BOARD=hds2202_ls` for the HDS2202 board | yes, with the chip data of step 4 |
 
 ## Requirements
 
@@ -60,14 +60,14 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
   ones bring along (pip) are those of the day it was built, and they stay until a pin changes. A container built on a PC can differ there.
 - `firmware` builds the firmware and the bootloader, once for each board; `firmware-checks` has its size, its stack and the tests.
 - `verilog` makes the Verilog from Amaranth, once; `sim` and `image` (synthesis, place and route, bitstream, timing checks) take it.
-  `image` has a job for each board; the one of the HDS2102 board makes its Verilog itself.
+  `image` has a job for each board; those of the HDS2102 and the HDS2202 board make their Verilog themselves.
   It also makes the lists of the `sim` and `faults` jobs from the folders of `fpga/*/verify/`, so a new block needs no change of the workflow.
 - `sim` simulates the design, every time. The long blocks have a job each; the short ones share the job `rest`.
 - `faults` tests the testbenches: it plants faults in the design, and each has to be found. A testbench gets such a job only if its
   checks changed since the run that `fpga/common/verify/damages_passed.txt` names. If none changed, `faults` is skipped, and that counts as passed.
-- `pack` builds the update file of each board, `REOWON-HDS307S-HDS272-HDS242.UPP` and `REOWON-HDS2102-HDS310S.UPP`, and fails if the firmware or the
+- `pack` builds the update file of each board, `REOWON-HDS307S-HDS272-HDS242.UPP`, `REOWON-HDS2102-HDS310S.UPP` and `REOWON-HDS2202-HDS3202S.UPP`, and fails if the firmware or the
   bootloader in one of them is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet:
-  both update files, `manifest.json` and the ELF of the firmware for each board (`docs/developer/firmware-state.md`).
+  the update files, `manifest.json` and the ELF of the firmware for each board (`docs/developer/firmware-state.md`).
 
 A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after
 the merge. It cannot store a new container either: if it changes a pin of the tools, `tools` fails and says so, and a maintainer

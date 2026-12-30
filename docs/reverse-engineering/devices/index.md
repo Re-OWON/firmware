@@ -1,14 +1,14 @@
 # Other OWON devices
 
-Re:OWON runs on one scope, the HDS307S. OWON sells a line of handheld scopes that share parts of its design, and other
+Re:OWON was written on an HDS307S. OWON sells a line of handheld scopes that share parts of its design, and other
 brands sell some of them under their own names. This page says which devices there are, how they group, and for each
 group what is known, what an owner of such a scope would have to read out, and what stays open.
 
-**Can you install it on another scope?** No. Find your row by tag and version in [section 2](#2-devices-and-groups); with a
-read-out ([section 5](#5-what-an-owner-would-read-out)) you can help to change that.
+**Can you install it on another scope?** Yes, on the models in the table of the
+[installation page](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md). The installer refuses every other scope (section 6): find its row by
+tag and version in [section 2](#2-devices-and-groups); with a read-out ([section 5](#5-what-an-owner-would-read-out)) you can help to change that.
 
-**Nothing here was tried on another scope.** Our firmware and our installer refuse every scope but the HDS307S
-(section 6). The comparison rests on OWON's update files, on one flash read-out of one HDS2102S, on published teardowns and on forum reports.
+**Tried on an HDS307S only.** The comparison rests on OWON's update files, on one flash read-out of one HDS2102S, on published teardowns and on forum reports.
 
 - [Firmware of the devices](firmware.md): update files, bootloaders, what the original app does per model.
 - [Boards and FPGA images](boards.md): converters, clocks, FPGA pins, which image fits which board.
@@ -152,9 +152,9 @@ The oscillator beside the FPGA of an HDS2202S is marked 10.000M (SEEN, photo).
 
 | | |
 |---|---|
-| shown without a unit | V4.7.1 and V2.5.1 hold the app of the HDS307S (SEEN). Their FPGA images take the samples over 16 LVDS lanes, 8 bit, 4 samples per channel and main clock at 100 MHz models, 8 at 200 MHz models (SIMULATED), with the capture clock coming from the board. Our image would drive 10 pins that are inputs of the FPGA there (SEEN); that the converter drives them is a GUESS. **It must never be started on such a scope.** The app sends set-up words to the converters, and on 200 MHz tags to a clock chip on a second serial bus (SIMULATED). One HDS2102S read-out: another bootloader than in the HDS307S, the same memory map, display kind U (SEEN). |
-| result | Needs another FPGA image, a bootloader path and a row per tag. A design for the first image exists as a plan only: [LVDS board (design)](../../developer/50-lvds-board.md). Our tool flow cannot build an LVDS image today. |
-| an owner must give | Items 1 to 3 of section 5, and for a first start: the consent to start an untried FPGA image and a way to restore the unit. |
+| shown without a unit | V4.7.1 and V2.5.1 hold the app of the HDS307S (SEEN). Their FPGA images take the samples over 16 LVDS lanes, 8 bit, 4 samples per channel and main clock at 100 MHz models, 8 at 200 MHz models (SIMULATED), with the capture clock coming from the board. The image for the HDS307S would drive 10 pins that are inputs of the FPGA there (SEEN); that the converter drives them is a GUESS. **It must never be started on such a scope.** The app sends set-up words to the converters, and on 200 MHz tags to a clock chip on a second serial bus (SIMULATED). One HDS2102S read-out: another bootloader than in the HDS307S, the same memory map, display kind U (SEEN). |
+| result | Each group has an FPGA image of ours and a release file (section 6). The designs: [LVDS board](../../developer/50-lvds-board.md) for LS-4, [second LVDS board](../../developer/51-lvds-board-2202.md) for LS-8. |
+| an owner can give | Items 1 to 3 of section 5. |
 | open | Whether the clock circuit of the FPGA locks on the board's clock, the timing of 500 Mbit/s and 1 Gbit/s per lane, which lane group is channel 1, what the FPGA answers during the converter start, every analog fact. None of these can be shown without a unit. |
 
 ### 1 MB board: V11.x, HDS320S
@@ -175,20 +175,19 @@ record holds the serial number and the calibration of your scope. Say that you h
 2. A read-out of the unit: a backup of the MCU flash, the check value of the bootloader, the identity record with
    tag, model text, version and the four display bytes (two type bytes, a letter, a voltage), the ID of the FPGA flash and the check value of the FPGA
    image in it. On the models and versions of the first row of section 6 the installer reads this over USB and writes these values
-   to `report.txt`, without the serial number; its start was tried on an HDS307S only. Another model or version needs an SWD probe.
+   to `report.txt`, without the serial number. Another model or version needs an SWD probe.
    The debug header of the HDS307S is in [Board and chips](../board.md), its flash layout in
    [Flash layouts](../flash.md#mcu-flash-512-kb): read all of 0x08000000 to 0x0807FFFF. Whether the header is the same on
    the other models, and whether their flash is protected against reading, is not known. If the probe reports a
    protection, stop there and change nothing.
 3. A photo of the board with its prints and chip markings.
-4. For LS-4 and LS-8 only: the consent of section 4.
 
 ## 6. What keeps our firmware off another device today
 
 | gate | effect |
 |---|---|
 | the installer reads `*IDN?` | goes on only for a model and version of the table `MODELS` in `installer/common/rl_stock.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
-| the installer reads the model tag in the backup | writes our images only to a scope with one of the five `_1` tags of the parallel board |
+| the installer reads the model tag in the backup | each release file names its board, and the installer writes it only to a scope with a tag of that board: the five `_1` tags, the three of LS-4 or the three of LS-8 (`BOARDS` in `installer/common/rl_session.js`) |
 | the installer reads the original FPGA image in the backup | an image that `ORIGINAL_IMAGES` in `installer/common/rl_session.js` does not list for the board: the install stops before the first write and goes on only with a yes of the owner |
 | the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
 | the tag in our file for the original bootloader | `HDS272SE_1`; an original bootloader with another tag refuses it (SIMULATED) |
@@ -196,14 +195,16 @@ record holds the serial number and the calibration of your scope. Say that you h
 
 The rule for LS-4 is three marks together: the model tag (`HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`), the original
 firmware V4.7.1 and the original FPGA image 6B9C037A. For LS-8 they are the tag `HDS2202S_LS`, `HDS2202_LS` or `HDS2202SE_LS`,
-V2.5.1 and 1A8279E0. The installer has no image of ours for any of these tags yet, so it writes nothing to them today.
+V2.5.1 and 1A8279E0. A release has a file for each: `REOWON-HDS2102-HDS310S.UPP` for LS-4, `REOWON-HDS2202-HDS3202S.UPP` for LS-8, and
+`REOWON-HDS307S-HDS272-HDS242.UPP` for the parallel board.
 
 A scope of the LS-4 models with V2 or V3 has no way to our loader over USB: the loader starts only from V4.7.1, and OWON's
 update takes only a file with the same first number of the version. Such a scope needs a read-out by debug probe (section 5)
 before anything can be said about our firmware on it. The installer asks its owner for the model, the version and a photo
 of the board.
 
-Known gaps: behind the gates the model is a constant, so our app would show and do the HDS307S on any unit. The
+Known gaps: the table of models in our app (`mcu/scope-core/src/model.rs`) has the five `_1` tags only. With an `_LS` tag
+the app shows `unknown model` and offers no generator. The
 loader does not hold the ID of the FPGA flash against a known one before it writes an image. An FPGA loads its image
 by itself at power-on, so a wrong image cannot be stopped by the MCU after it was written.
 

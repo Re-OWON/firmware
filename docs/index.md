@@ -1,6 +1,7 @@
 # Re:OWON firmware
 
-Replacement firmware for the OWON HDS307S, a handheld oscilloscope, multimeter and generator.
+Replacement firmware for these handheld oscilloscopes of OWON: HDS307S, HDS272(S), HDS242(S), HDS2102(S), HDS310S, HDS2202(S) and HDS3202S.
+Tried on an HDS307S only.
 
 - **Install it, or go back to the original firmware:** [Installation](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).
 - **User guide:** start with [a first signal](user/first-signal.md). Every key and menu is in

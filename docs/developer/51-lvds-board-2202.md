@@ -1,8 +1,8 @@
 # 51 - The second LVDS board (HDS2202 models)
 
 What the board of the HDS2202 models (`hds2202_ls`) needs on top of the [first LVDS board](50-lvds-board.md).
-**The scope image and the restore image are built and pass every check of the build; the release (step 9 of section 6)
-is not built. Nothing has run on such a scope.** What the first board built is used as it is: the route from K3 into PLL0, the link rows and the start of the
+**The scope image and the restore image are built and pass every check of the build, and a release has a file for this
+board, `REOWON-HDS2202-HDS3202S.UPP`. Nothing has run on such a scope.** What the first board built is used as it is: the route from K3 into PLL0, the link rows and the start of the
 link. The grades are those of page 50.
 
 ## 1. Decisions
@@ -251,10 +251,10 @@ start.
 | 6 | Firmware for board code 2: its line in the board table, one row module for both link boards, the clock chip words (section 5), the ADC words, 125 MSa/s as the highest rate, interleave never set | board table and link start in `mcu/fpgamap/src/`, `mcu/regs/src/` | host test of words and order against the record of the original firmware; the sizes of the HDS307S and HDS2102 firmware do not change |
 | 7 | Rows and link block: 0xE2 [3], the snapshot of 128-bit words with the half chosen at the read side, no fixed word width in `link.py`, the rule for `lane_pad` to `lane_word` | `fpga/scope/link.py`, `fpga/scope/rows_link.py`, `fpga/scope/link_pads.py`, the board's `crossings.py`, page 46 | block tests; the crossing rule finds its planted fault |
 | 8 | Whole chip, 8 seeds | the build host | at least one seed passes the flow with the lane rule of step 1; its pads equal those of the original image; section 7 on the built image |
-| 9 | Release and installer for `hds2202_ls`: package for the tags HDS2202_LS, HDS2202S_LS, HDS2202SE_LS | `installer/`, the release tools | an image of another board is refused; `report.txt` has the section `ADC link` with 0xE1 and 0xEF; the full install is open for these tags with the image of step 8 and the warning text of the first board |
+| 9 | Release and installer for `hds2202_ls`: package for the tags HDS2202_LS, HDS2202S_LS, HDS2202SE_LS | `installer/`, the release tools | an image of another board is refused; `report.txt` has the section `ADC link` with 0xE1 and 0xEF; the full install is open for these tags with the image of step 8 |
 
 Steps 1, 2, 4, 5 and 6 need nothing from each other; 3 follows 2, 7 follows 4; 8 follows 1, 3, 5 and 7; 9 follows 6 and 8. No step waits for
-code of the first board. The first report of an HDS2102 owner is read before this board's image is announced: the two
+code of the first board. The two
 boards share the lock of PLL0 over the K3 route, the pad classes, the levels of the set-up buses and the delay of the
 ADC, and a fault that the report shows is cured on both.
 

@@ -6,7 +6,8 @@ its bytes mean. The structs are in `mcu/fw/src/pass/state.rs`.
 
 **Get the ELF.** Send `*IDN?`: the text after the `+` is the build id, the commit of the build. A
 [release](https://github.com/Re-OWON/firmware/releases) has one ELF for each board, named by the build id and the board: `<build id>-parallel`
-for the HDS307S, HDS272(S) and HDS242(S), `<build id>-hds2102_ls` for the HDS2102(S) and HDS310S. A release with a single update file names its
+for the HDS307S, HDS272(S) and HDS242(S), `<build id>-hds2102_ls` for the HDS2102(S) and HDS310S,
+`<build id>-hds2202_ls` for the HDS2202(S) and HDS3202S. A release with a single update file names its
 ELF by the build id alone; v0.1.1 and older have none. Only the ELF of exactly this build and board fits.
 Two builds of a changed tree have the same id; the length and CRC-32 in the app record (`MEM? 807cff0 10`, docs/17) tell them apart.
 
