@@ -65,7 +65,8 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
 - `sim` simulates the design, every time. The long blocks have a job each; the short ones share the job `rest`.
 - `faults` tests the testbenches: it plants faults in the design, and each has to be found. A testbench gets such a job only if its
   checks changed since the run that `fpga/common/verify/damages_passed.txt` names. If none changed, `faults` is skipped, and that counts as passed.
-- `pack` builds `REOWON.UPP` and fails if its firmware or bootloader is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet.
+- `pack` builds `REOWON.UPP` and fails if its firmware or bootloader is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet:
+  `REOWON.UPP`, `manifest.json` and the ELF of the firmware (`docs/developer/firmware-state.md`).
 
 A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after
 the merge. It cannot store a new container either: if it changes a pin of the tools, `tools` fails and says so, and a maintainer
