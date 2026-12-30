@@ -1,15 +1,16 @@
 //! The label of the spectrum view: one panel at the top right of the trace area. Its head is what
-//! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<start>-<stop> <n>dB/ <top level>"; its
-//! body is what the runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come
-//! from the pure fns of scope_core::fft; the console `FFT?` reply (`query`) prints the same values.
+//! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<n>dB/ <top level>"; its body is what the
+//! runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come from the pure fns
+//! of scope_core::fft; the console `FFT?` reply (`query`) prints the same values, and the ends of
+//! the shown span.
 use crate::cursor::{COL_MIN, Level, PX_PER_DIV};
 use crate::draw::{
     Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_cell, text_width,
 };
-use crate::text::{Text24, Text32};
+use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
-/// 26 bytes: "FFT CH1+2 Hann 2.50kHz/div").
+/// 28 bytes: "FFT CH1+2 Hann 15.625MHz/div").
 pub(crate) type Line = Text32;
 use crate::band_work::BandWork;
 use crate::{Code, Frame, carbon};
@@ -17,11 +18,12 @@ use core::fmt::Write;
 use scope_core::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use scope_core::fft_mcu::FLOOR_CODE;
 use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::numfmt::Cut;
 use scope_core::user::{Probe, ProbeUnit};
 
 /// First row of the label inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
-/// The lines above the body: the title and the shown span.
+/// The lines above the body: the title and the level scale.
 const HEAD_LINES: usize = 2;
 /// First row of the body.
 pub const BODY_TOP: i32 = ROW_TOP + CELL_H * HEAD_LINES as i32;
@@ -173,16 +175,16 @@ pub struct FftLabel {
     pub no_fft: bool,
 }
 
-/// The axis text of a dB or dBV view, " <n>dB/ ": the dB of one division at the row gain every such
+/// The axis text of a dB or dBV view, "<n>dB/ ": the dB of one division at the row gain every such
 /// view has.
 const DB_PER_DIV: &str = {
-    const TEXT: [u8; 7] = {
+    const TEXT: [u8; 6] = {
         // power codes per division x 3.0103 / 64 dB, rounded
         let codes_milli =
             ((crate::cursor::PX_PER_DIV as u64) << 16) * 1000 / Fft::DEFAULT.gain as u64;
         let db = ((codes_milli * 30_103 + 320_000_000) / 640_000_000) as u8;
         assert!(db >= 10 && db < 100);
-        [b' ', b'0' + db / 10, b'0' + db % 10, b'd', b'B', b'/', b' ']
+        [b'0' + db / 10, b'0' + db % 10, b'd', b'B', b'/', b' ']
     };
     match core::str::from_utf8(&TEXT) {
         Ok(text) => text,
@@ -316,7 +318,7 @@ impl FftLabel {
         self.scale(self.marker_channel()).copied()
     }
 
-    /// "FFT CH1 Hann 2.50kHz/div"
+    /// "FFT CH1 Hann 2.5kHz/div"
     pub fn line1<W: Write>(&self, w: &mut W) -> core::fmt::Result {
         let win = match self.window {
             Window::Rect => "Rect",
@@ -332,7 +334,7 @@ impl FftLabel {
         })?;
         w.write_str(win)?;
         w.write_char(' ')?;
-        freq(w, self.micro_hz_per_div / 1000, 3)?;
+        exact(w, self.micro_hz_per_div as i64, -6, "Hz")?;
         w.write_str("/div")
     }
 
@@ -340,7 +342,8 @@ impl FftLabel {
     /// "62.5k", "125m". No line lies beyond half the sample rate: the view ends 10 divisions from
     /// 0 Hz (x1) or at least 12 (`fft_mcu::Fold::columns`).
     fn axis_number<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        exact_freq(w, u64::from(self.first_div + axis_div(i)) * self.micro_hz_per_div, "")
+        let micro_hz = u64::from(self.first_div + axis_div(i)) * self.micro_hz_per_div;
+        exact(w, micro_hz as i64, -6, "")
     }
 
     /// The number of lines below the head: the `Pk` line(s), or the five peak rows and the THD
@@ -376,32 +379,19 @@ impl FftLabel {
         pk_line(w, tag, peak, self.scale(channel))
     }
 
-    /// "0-125kHz" / "31.3kHz-62.5kHz": the shown start-stop span.
-    pub fn range<W: Write>(&self, w: &mut W) -> core::fmt::Result {
-        if self.start_milli == 0 {
-            w.write_char('0')?;
-        } else {
-            freq(w, self.start_milli, 3)?;
-        }
-        w.write_char('-')?;
-        freq(w, self.stop_milli, 3)
-    }
-
-    /// Line 2 of the label: the shown span, then the vertical axis, "0-125kHz 10dB/ 0dB": the dB
-    /// per division and the level of the plot's top line, in whole dB of the unit the marker's
-    /// spectrum reads in; "0-125kHz Lin 0dB" in the linear Unit (the top line alone).
+    /// Line 2 of the label: the vertical axis, "10dB/ 0dB": the dB per division and the level of the
+    /// plot's top line, in whole dB of the unit the marker's spectrum reads in; "Lin 0dB" in the
+    /// linear Unit (the top line alone).
     pub fn line2(&self, w: &mut Line) -> core::fmt::Result {
-        self.range(w)?;
-        w.write_str(if self.linear { " Lin " } else { DB_PER_DIV })?;
+        w.write_str(if self.linear { "Lin " } else { DB_PER_DIV })?;
         // two spectra: the axis is that of the channel with the higher full-scale level
         let channel = match &self.dbv {
             Some([a, b]) if self.both_shown => usize::from(b.off_tenths > a.off_tenths),
             _ => self.marker_channel(),
         };
         let scale = self.scale(channel);
-        let top = on_scale(self.top_tenth_db, scale);
-        scope_core::text::rounded(w, i64::from(top), 1, 0)?;
-        w.write_str(unit_text(scale))
+        let top = i64::from(on_scale(self.top_tenth_db, scale));
+        exact(w, scope_core::num::div_round(top, 10), 0, unit_text(scale))
     }
 
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz>
@@ -544,34 +534,29 @@ pub(crate) fn freq_level<W: Write>(
     w.write_str(unit_text(scale))
 }
 
-/// `v` mHz with `digits` significant digits (rounded) and a lower-case SI prefix on Hz:
-/// "2.50kHz", "1.000kHz", "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
-fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
-    signed_freq(w, mhz(v), digits)
+/// `v` x 10^`base_exp` `unit` in full, without a zero at the end of its decimals: "50k", "62.5kHz",
+/// "15.625M", "-14dB".
+fn exact<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
+    let digits = crate::text::significant(v.unsigned_abs()).checked_ilog10().map_or(1, |n| n + 1);
+    si(w, v, base_exp, unit, &STYLE.with_digits(digits as u8))
 }
 
-/// `v` uHz in full, without a zero at the end of its decimals: "50k", "62.5k", "15.625M" + `unit`.
-fn exact_freq<W: Write>(w: &mut W, v: u64, unit: &str) -> core::fmt::Result {
-    use crate::text::{PREFIX_LOWER, SiStyle, si, significant};
-    use scope_core::numfmt::Cut;
-    const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
-    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
-    let digits = significant(v).checked_ilog10().map_or(1, |n| n + 1);
-    si(w, v as i64, -6, unit, &STYLE.with_digits(digits as u8))
-}
+/// The numbers of the label: rounded, a lower-case SI prefix, 0 as "0Hz".
+const STYLE: SiStyle = SiStyle::new(
+    Cut { digits: 0, round: true, full_int: Some(3), lo: -1, hi: 2 },
+    &PREFIX_LOWER,
+    crate::text::ZeroStyle::Bare,
+);
 
 /// The largest frequency an i64 holds is far above every sample rate.
 fn mhz(v: u64) -> i64 {
     v.min(i64::MAX as u64) as i64
 }
 
-/// `freq` of a frequency or a difference of two.
-fn signed_freq<W: Write>(w: &mut W, v: i64, digits: u32) -> core::fmt::Result {
-    use crate::text::{PREFIX_LOWER, SiStyle, si};
-    use scope_core::numfmt::Cut;
-    const CUT: Cut = Cut { digits: 0, round: true, full_int: Some(3), lo: -1, hi: 2 };
-    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
-    si(w, v, -3, "Hz", &STYLE.with_digits(digits as u8))
+/// A frequency or a difference of two, `v` mHz, with `digits` significant digits (rounded):
+/// "1.000kHz", "62.50MHz"; below 1 Hz in mHz.
+fn signed_freq<W: Write>(w: &mut W, v: i64, digits: u8) -> core::fmt::Result {
+    si(w, v, -3, "Hz", &STYLE.with_digits(digits))
 }
 
 /// mHz as "<Hz>.<3 decimals>" (`FFT?` only: the shared `rounded`, no digit writer of its own).
@@ -631,7 +616,7 @@ pub struct LabelText {
     block: Option<Block>,
     /// The numbers of the frequency axis; empty while no spectrum is shown.
     axis: [Line; AXIS_NUMBERS],
-    /// The title, the shown span, then the body lines; a line the block does not have is empty.
+    /// The title, the level scale, then the body lines; a line the block does not have is empty.
     lines: [Line; MAX_LINES],
     width: i32,
     /// The colour of the rows of the peak table: the one of the spectrum it is read from.
@@ -1287,11 +1272,11 @@ mod tests {
     fn line1_hz_per_div_three_timebases_two_zooms() {
         let cases = [
             (Tb::Ns5, Depth::K4, 0u8, "FFT CH1 Hann 12.5MHz/div"),
-            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.50MHz/div"),
+            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.5MHz/div"),
             (Tb::Ms1, Depth::K4, 0, "FFT CH1 Hann 12.5kHz/div"),
-            (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.50kHz/div"),
+            (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.5kHz/div"),
             (Tb::Ms1, Depth::K32, 0, "FFT CH1 Hann 125kHz/div"),
-            (Tb::Ms1, Depth::K32, 2, "FFT CH1 Hann 25.0kHz/div"),
+            (Tb::Ms1, Depth::K32, 2, "FFT CH1 Hann 25kHz/div"),
         ];
         for (tb, depth, zoom, want) in cases {
             let l = lab(tb, depth, zoom, 0, FLOOR_CODE);
@@ -1313,7 +1298,8 @@ mod tests {
         );
     }
 
-    /// Every number of the axis is the exact frequency of its grid line, at every sample rate, zoom
+    /// Every number of the axis is the exact frequency of its grid line, the step in the title that
+    /// of one division, at every sample rate, zoom
     /// and left edge, at most half the sample rate, in 7 glyphs, 6 pixels from the next one.
     #[test]
     fn axis_numbers_are_exact_and_apart() {
@@ -1327,8 +1313,13 @@ mod tests {
                     let f = Fft { on: true, zoom, start_bin, size, ..Fft::default() };
                     let l = FftLabel::new(&f, rate, None).unwrap();
                     let mut end = 0;
-                    for (i, number) in text_of(Some(&l)).axis.iter().enumerate() {
-                        let text = number.as_str();
+                    let title = line(|t| l.line1(t));
+                    let step = title.strip_prefix("FFT CH1 Hann ").unwrap();
+                    let step = step.strip_suffix("Hz/div").unwrap();
+                    let texts = text_of(Some(&l));
+                    let numbers = texts.axis.iter().map(|n| n.as_str());
+                    let divs = (0..AXIS_NUMBERS).map(|i| l.first_div + axis_div(i));
+                    for (i, (text, div)) in numbers.zip(divs).chain([(step, 1)]).enumerate() {
                         let at = std::format!("{text} rate {rate} zoom {zoom} start {start_bin}");
                         let digits = text.trim_end_matches(['m', 'k', 'M']);
                         let exp = match &text[digits.len()..] {
@@ -1342,9 +1333,15 @@ mod tests {
                         let shown = std::format!("{whole}{part}").parse::<u128>().unwrap()
                             * 10u128.pow(exp - part.len() as u32);
                         // in uHz: divisions x rate in mSa/s x 1000 / (20 x zoom factor)
-                        let div = u128::from(l.first_div) + 2 * (i as u128 + 1);
                         let scale = 20 * u128::from(factor);
-                        assert_eq!(shown * scale, div * u128::from(rate) * 1000, "{at}");
+                        assert_eq!(
+                            shown * scale,
+                            u128::from(div) * u128::from(rate) * 1000,
+                            "{at}"
+                        );
+                        if i == AXIS_NUMBERS {
+                            continue; // the step in the title
+                        }
                         assert!(2 * shown <= u128::from(rate) * 1000, "{at}");
                         let x = 25 * axis_div(i) as i32 - text_width(text) / 2;
                         assert!(x - end >= 6, "{at}");
@@ -1355,18 +1352,6 @@ mod tests {
             }
         }
         assert!(n > 10_000);
-    }
-
-    #[test]
-    fn range_text_start_stop() {
-        let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
-        assert_eq!(s(|t| l.range(t)), "0-125kHz");
-        let l = lab(Tb::Ms1, Depth::K4, 2, 0, FLOOR_CODE);
-        assert_eq!(s(|t| l.range(t)), "0-30.0kHz");
-        let rate = 250_000_000;
-        let f = Fft { on: true, zoom: 2, start_bin: 1024, size: fft::Size::K8, ..Fft::default() };
-        let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
-        assert_eq!(s(|t| l.range(t)), "30.0kHz-60.0kHz");
     }
 
     /// The axis text of line 2: without it a user cannot tell 10 dB/div from 20, nor where 0 dB
@@ -1380,26 +1365,26 @@ mod tests {
         let rows = row(1700) - row(1700 - 1276);
         let per_div = (60 * 25 + rows / 2) / rows;
         assert!((rows * per_div - 60 * 25).abs() <= per_div, "{rows} rows, {per_div} dB/div");
-        assert_eq!(line(|t| l(&f).line2(t)), std::format!("0-125kHz {per_div}dB/ 0dB"));
+        assert_eq!(line(|t| l(&f).line2(t)), std::format!("{per_div}dB/ 0dB"));
         let up = Fft { ref_code: f.ref_code + 21, ..f };
-        assert_eq!(line(|t| l(&up).line2(t)), std::format!("0-125kHz {per_div}dB/ 1dB"));
+        assert_eq!(line(|t| l(&up).line2(t)), std::format!("{per_div}dB/ 1dB"));
         let level = l(&f).top_tenth_db;
         assert_eq!(FftLabel { top_tenth_db: level, ..l(&up) }, l(&f), "only the level differs");
         let down = Fft { ref_code: f.ref_code - 3 * 21, ..f };
-        assert_eq!(line(|t| l(&down).line2(t)), std::format!("0-125kHz {per_div}dB/ -3dB"));
+        assert_eq!(line(|t| l(&down).line2(t)), std::format!("{per_div}dB/ -3dB"));
         // dBV: the top line in the unit the peaks read in, rounded to whole dB
         let mut dbv = l(&Fft { unit: Unit::DbV, ..f });
         dbv.set_dbv([LevelScale { off_tenths: -138, unit: ProbeUnit::V }; 2]);
-        assert_eq!(line(|t| dbv.line2(t)), std::format!("0-125kHz {per_div}dB/ -14dBV"));
+        assert_eq!(line(|t| dbv.line2(t)), std::format!("{per_div}dB/ -14dBV"));
         // two spectra at two V/div: the top line is the higher of the two full-scale levels
         let mut both = dbv;
         both.both_shown = true;
         both.dbv =
             Some([-138, -78].map(|off_tenths| LevelScale { off_tenths, unit: ProbeUnit::V }));
-        assert_eq!(line(|t| both.line2(t)), std::format!("0-125kHz {per_div}dB/ -8dBV"));
+        assert_eq!(line(|t| both.line2(t)), std::format!("{per_div}dB/ -8dBV"));
         // linear: the top line is the reference, no dB step
         let lin = f.with_unit(Unit::Linear);
-        assert_eq!(line(|t| l(&lin).line2(t)), "0-125kHz Lin 0dB");
+        assert_eq!(line(|t| l(&lin).line2(t)), "Lin 0dB");
     }
 
     #[test]
@@ -1456,8 +1441,8 @@ mod tests {
         let on = render(Some(&l));
         let off = render(None);
         assert!(ink(&on, Area { y1: ROW_TOP + 11, ..LABEL_AREA }) > 40, "line 1 ink");
-        let range = Area { y0: ROW_TOP + 12, y1: BODY_TOP - 1, ..LABEL_AREA };
-        assert!(ink(&on, range) > 30, "range ink");
+        let scale = Area { y0: ROW_TOP + 12, y1: BODY_TOP - 1, ..LABEL_AREA };
+        assert!(ink(&on, scale) > 30, "level scale ink");
         assert!(ink(&on, Area { y0: BODY_TOP, ..LABEL_AREA }) > 30, "peak ink");
         assert_eq!(ink(&off, LABEL_AREA), 0);
         // nothing outside the rows of the label, nothing outside the trace area
@@ -1539,9 +1524,8 @@ mod tests {
         }
     }
 
-    /// The text is no wider than the widest title (148 px, the block's width of the one-spectrum
-    /// label); the narrowest title (123 px, a Hz/div title of a slow time base) is 8 px narrower
-    /// than the text, which widens that block by as much.
+    /// The text is no wider than the widest title, so it stays in the width a one-spectrum label can
+    /// have; beside a narrower title it widens the block.
     #[test]
     fn no_fft_text_is_no_wider_than_the_widest_title() {
         let mut widest = 0;
@@ -1579,7 +1563,7 @@ mod tests {
     #[test]
     fn a_wider_body_redraws_the_head() {
         let mut labels = Tb::ALL.into_iter().map(|tb| lab(tb, Depth::K4, 0, 100, -64));
-        let title_px = |l: &FftLabel| text_width(&s(|t| l.line1(t)));
+        let title_px = |l: &FftLabel| text_width(&line(|t| l.line1(t)));
         let l = labels.find(|l| title_px(l) < text_width(NO_FFT_TEXT)).unwrap();
         let mut t = text_of(Some(&l));
         assert_eq!(t.set(Some(&FftLabel { no_fft: true, ..l })), Some(LabelPart::All));
@@ -1649,9 +1633,9 @@ mod tests {
     /// Goldens of the three fft_label number formats, recorded from the code as it stands.
     #[test]
     fn freq_milli_tenths_golden() {
-        let f = |v: u64, digits: u32| {
+        let f = |v: i64, digits: u8| {
             let mut t = Text24::new();
-            freq(&mut t, v, digits).unwrap();
+            signed_freq(&mut t, v, digits).unwrap();
             std::string::String::from(t.as_str())
         };
         assert_eq!(f(0, 3), "0Hz");
