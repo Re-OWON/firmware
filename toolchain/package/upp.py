@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unpack / repack OWON HDS200/HDS300 "UpgradePack" (.upp) firmware files.
 
-Format (see ../docs/02-update-package.md):
+Format:
   - whole file is obfuscated: plain = (enc - KEY[i % 8]) & 0xff
   - 0x00  u32 LE  CRC32 of plain[4:]
   - 0x04  version string, e.g. "V8.8.2"
@@ -85,7 +85,7 @@ def stock_package(app):
 
 def cmd_info(a):
     """Header + section table as JSON; exit 1 when the header CRC fails = not an update package (decode() accepts any
-    bytes, so a raw bitstream also "parses"; preflash_sta.sh tells package from raw image by this exit code)."""
+    bytes, so a raw bitstream also "parses"; the timing gate tells package from raw image by this exit code)."""
     plain = decode(open(a.upp, "rb").read())
     hdr = parse(plain)
     print(json.dumps(hdr, indent=2))
@@ -106,7 +106,7 @@ def cmd_unpack(a):
     json.dump(hdr, open(os.path.join(a.outdir, "header.json"), "w"), indent=2)
     print(json.dumps(hdr, indent=2))
     if not hdr["crc32_ok"] or not all(s["crc32_ok"] for s in hdr["sections"]):
-        # the files are written (to look at a damaged package), but the exit code says it is none: preflash_sta.sh must not judge it
+        # the files are written (to look at a damaged package), but the exit code says it is none: the timing gate must not judge it
         sys.exit("upp.py unpack: WARNING: CRC mismatch (header or section): not a good update package")
 
 

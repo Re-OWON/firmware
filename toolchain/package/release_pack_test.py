@@ -15,8 +15,10 @@ import tomllib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release_pack  # noqa: E402
 import boot_own_images  # noqa: E402  (release_pack.py puts ../flash on the path)
+import loader_start  # noqa: E402
 import package  # noqa: E402
 import update_file  # noqa: E402
+import upp  # noqa: E402
 
 HEAD = "c" * 64                                    # the id of a commit in a SHA-256 repository
 rng = random.Random(1224)
@@ -112,22 +114,38 @@ class Fixture:
         return fails(want, self.release) and not os.path.lexists(os.path.join(self.tmp, "out"))
 
 
+def is_loader_package(scope, loader):
+    """The original bootloader takes `scope` on an HDS307S with V8.8.2 or older V8 and leaves the FPGA flash alone; the app section starts `loader`."""
+    plain = upp.decode(scope)
+    head, code = upp.parse(plain), struct.pack("<%dI" % len(loader_start.START_CODE), *loader_start.START_CODE)
+    (section,), app = head["sections"], plain[0xC8:]
+    stack, reset = struct.unpack_from("<II", app)
+    same = [head["crc32_ok"], section["crc32_ok"], (section["type"], section["offset"], section["size"]) == (1, 0xC8, 0x10000),
+            struct.unpack_from("<I4xII", plain, 0x20) == (0, 0, 0), (head["model"], head["version"]) == ("HDS272SE_1", "V8.8.2"),
+            app == code + loader + b"\xFF" * (0x10000 - len(code) - len(loader)), len(code) <= 128, stack == 0x20002000,
+            reset % 2 == 1 and 0x0800C808 <= reset < 0x0800C800 + len(code)]
+    print("  %s    Scope.upp is an update of the original bootloader with the start code and the loader %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
+    return all(same)
+
+
 def writes_the_release(f):
-    """REOWON.UPP and manifest.json, nothing else; the manifest has what the workflow reads and the measures of every part."""
+    """REOWON.UPP, Scope.upp and manifest.json, nothing else; the manifest has what the workflow reads and the measures of every part."""
     manifest = f.release("good")
     out = os.path.join(f.tmp, "good")
-    with open(os.path.join(out, "manifest.json")) as text, open(os.path.join(out, "REOWON.UPP"), "rb") as file:
-        written, blob = json.load(text), file.read()
+    with open(os.path.join(out, "manifest.json")) as text, open(os.path.join(out, "REOWON.UPP"), "rb") as file, \
+            open(os.path.join(out, "Scope.upp"), "rb") as update:
+        written, blob, scope = json.load(text), file.read(), update.read()
     parts = {"loader": f.pinned["loader"], "bootloader": f.images["bootloader"], "app": f.images["app"], "fpga": f.fpga, "restore": f.pinned["restore"]}
     with open(os.path.join(boot_own_images.MCU, "Cargo.toml"), "rb") as cargo_toml:
         version = tomllib.load(cargo_toml)["workspace"]["package"]["version"]
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
-    same = [sorted(os.listdir(out)) == ["REOWON.UPP", "manifest.json"], written == manifest, update_file.parse(blob) == pack_of(parts),
+    same = [sorted(os.listdir(out)) == ["REOWON.UPP", "Scope.upp", "manifest.json"], written == manifest, update_file.parse(blob) == pack_of(parts),
             written["version"] == version, written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]),
             written["fpga"] == {"id": "1234", "map_rev": 7}, written["tools"]["nextpnr"] == "8520994n3",
-            written["file"] == {"name": "REOWON.UPP", **measure(blob)}, written["parts"] == {name: measure(data) for name, data in parts.items()}]
+            written["file"] == {"name": "REOWON.UPP", **measure(blob)}, written["loader_package"] == {"name": "Scope.upp", **measure(scope)},
+            written["parts"] == {name: measure(data) for name, data in parts.items()}]
     print("  %s    the release holds the five parts and the manifest measures them %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
-    return all(same) and fails(["exists already"], f.release, "good")
+    return all(same) and is_loader_package(scope, f.pinned["loader"]) and fails(["exists already"], f.release, "good")
 
 
 def refuses_before_the_build(f):

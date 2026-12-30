@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Builds a release: REOWON.UPP and manifest.json from one committed tree.
+"""Builds a release: REOWON.UPP, Scope.upp and manifest.json from one committed tree.
 
   release_pack.py OUT_DIR BUNDLE [CHECKED]
 
-OUT_DIR   a new directory; gets the two files only after every check passed
+OUT_DIR   a new directory; gets the three files only after every check passed
 BUNDLE    the directory of an FPGA image build: fpga.bin and stamp.txt
 CHECKED   a directory with release/hds307s-fw and boot/hds307s-boot, the ELF files whose size, stack and tests were checked (the
           artifact `firmware` of check.yml): the app and the bootloader built here have to be the same bytes
@@ -11,7 +11,8 @@ Last line: VERDICT release BUILT | VERDICT release FAIL: <reason>. Exit 0 = BUIL
 
 REOWON.UPP (update_file.py) holds five parts: bootloader and app, built here from the checked-out commit; the FPGA image of BUNDLE; the RAM loader
 and the restore image, which are the files toolchain/flash/{loader,restore}_image.bin, because those bytes passed a check on an instrument.
-manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and length and sha256 of each part and of the file.
+Scope.upp is the same RAM loader as an update of the original bootloader (upp.py), with the start code of loader_start.py in front.
+manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and length and sha256 of each part and of both files.
 Refused, each with its own message: an uncommitted tree, an app compiled for another register map than the FPGA image, a loader or restore image
 that is not the one of its .pin, a part that holds a path of the build host, an app or a bootloader that is not the one of CHECKED."""
 import hashlib
@@ -26,13 +27,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "flash"))
 import boot_own_images  # noqa: E402
+import loader_start  # noqa: E402
 import package  # noqa: E402
 import update_file  # noqa: E402
+import upp  # noqa: E402
 from flashmap import APP_BASE  # noqa: E402
 
 TOOLCHAIN = os.path.dirname(HERE)
 FLASH = os.path.join(TOOLCHAIN, "flash")           # {loader,restore}_image.{bin,pin}
 FILE = "REOWON.UPP"
+LOADER_PACKAGE = "Scope.upp"                       # the one name the original bootloader looks for
 BUILD_FAULTS = (AssertionError, OSError, ValueError, subprocess.CalledProcessError, package.BuildError, boot_own_images.Refused)
 
 
@@ -136,16 +140,27 @@ def build_parts(work, bundle, loader, restore, checked=None):
     return pack, facts
 
 
+def loader_package(loader):
+    """The bytes of Scope.upp with the image `loader`."""
+    try:
+        return upp.encode(upp.stock_package(loader_start.app_section(loader)))
+    except ValueError as e:
+        raise ReleaseError(f"{LOADER_PACKAGE}: {e}") from None
+
+
 def write_release(out, pack, facts):
-    """OUT must not exist; REOWON.UPP of `pack` and manifest.json (`facts`, then length + sha256 of each part and of the file)."""
+    """OUT must not exist; REOWON.UPP and Scope.upp of `pack` and manifest.json (`facts`, then length + sha256 of each part and of both files)."""
     blob = update_file.build(pack)
     if update_file.parse(blob) != pack:
         raise ReleaseError(f"{FILE} does not read back")
+    scope = loader_package(pack.loader)
     measure = lambda data: {"length": len(data), "sha256": sha(data)}
-    manifest = {**facts, "parts": {name: measure(data) for name, data in parts_of(pack).items()}, "file": {"name": FILE, **measure(blob)}}
+    manifest = {**facts, "parts": {name: measure(data) for name, data in parts_of(pack).items()}, "file": {"name": FILE, **measure(blob)},
+                "loader_package": {"name": LOADER_PACKAGE, **measure(scope)}}
     os.makedirs(out)
-    with open(os.path.join(out, FILE), "wb") as f:
-        f.write(blob)
+    for name, data in ((FILE, blob), (LOADER_PACKAGE, scope)):
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(data)
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
     return manifest
@@ -176,6 +191,7 @@ def main(args):
     if len(args) == 3:
         print("bootloader and app are the checked ones")
     print(f"wrote {args[0]}: {FILE} {manifest['file']['length']} B: " + ", ".join(f"{n} {m['length']} B" for n, m in manifest["parts"].items()))
+    print(f"wrote {args[0]}: {LOADER_PACKAGE} {manifest['loader_package']['length']} B")
     print("VERDICT release BUILT")
     return 0
 
