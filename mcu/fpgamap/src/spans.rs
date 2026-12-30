@@ -464,7 +464,10 @@ pub fn display_lanes<B: crate::Bus>(
 
 /// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) of `win` into
 /// `buf`, with the samples `record` of the record only (`window::pop_source`).
-#[inline(always)]
+// one copy for the channels' and the Math read
+#[inline(never)]
+// hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))]
 fn read_source<B: crate::Bus>(
     bus: &mut B,
     single: bool,
@@ -562,7 +565,7 @@ fn held_skip(
 /// The phase of one lane of the aligned `read` (written samples `record`) from its source points
 /// `x`. The trigger lane (`edge` Some) finds the crossing and stores its skip; the other lane takes
 /// the stored one. A held record keeps the place of its trace (`trig_align::HeldTrace`).
-#[inline(always)]
+#[inline(never)] // one copy for its callers, once per lane and read
 fn lane_phase(
     x: &[i8],
     read: &DisplayRead,
