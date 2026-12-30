@@ -57,8 +57,8 @@ Board groups, named after the path from the converter to the FPGA:
 
 - **P8**: two 8-bit sample buses, single-ended, clock from the FPGA. The HDS307S.
 - **P8-old**: the same FPGA pins in older FPGA images of the 40 and 70 MHz models.
-- **L9**: LVDS converter of the first 100 MHz models (tag `_1`).
-- **L16**: 16 LVDS lanes, clock from the board (tag `_LS`), 100 and 200 MHz.
+- **LVDS9**: LVDS converter of the first 100 MHz models (tag `_1`).
+- **LVDS16**: 16 LVDS lanes, clock from the board (tag `_LS`), 100 and 200 MHz.
 - **M1**: the later board with 1 MB flash and another memory map.
 
 | devices | tag | versions of OWON's files | FPGA image | group | strongest evidence |
@@ -72,9 +72,9 @@ Board groups, named after the path from the converter to the FPGA:
 | the same on V3.3 and V4.6 | `_1` tags | V3.3.3, V4.6.1 | E2D087CB, A60655C3 | P8-old | SEEN: the same but one display line (data enable) is unused there |
 | HDS272S, HDS242S on V1.7 | `HDS272S`, `HDS242S` (no ending) | V1.7.0, V1.7.0zz | 65C83F62 | P8-old | SEEN: as V3.3; other input register mode; one MCU analog channel differs |
 | the same models on V7.x | not known | none | not known | P8-old (GUESS) | SAID: 512 KB MCU, board V2.1, V7.1.1 |
-| HDS2102S, HDS2102 with tag `_1` | `HDS2102S_1`, `HDS2102_1` | V1.4.1, V1.5.1 | 65393868, 52D0CDF5 | L9 | SEEN: converter marked HAD1511 and DAC904E on a teardown photo; own FPGA images with a pin-out of their own |
-| HDS2102S, HDS2102, HDS310S with tag `_LS`; Hanmatek HO102S | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | V2.0.4, V4.7.1 | 13B04F4A, 6B9C037A | L16 | SEEN: V4.7.1 holds the app of the HDS307S and its own FPGA image with 16 LVDS inputs. SAID: EG4X20BG256, a converter marked "LINSI" |
-| HDS2202S, HDS2202, HDS3202S | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | V2.5.1 | 1A8279E0 | L16 | SEEN on photos: EG4X20BG256, converter LS08D1500, GD32F303VET6. SEEN: the app of the HDS307S, own FPGA image with 16 LVDS inputs. SAID: a clock chip 8V97051 |
+| HDS2102S, HDS2102 with tag `_1` | `HDS2102S_1`, `HDS2102_1` | V1.4.1, V1.5.1 | 65393868, 52D0CDF5 | LVDS9 | SEEN: converter marked HAD1511 and DAC904E on a teardown photo; own FPGA images with a pin-out of their own |
+| HDS2102S, HDS2102, HDS310S with tag `_LS`; Hanmatek HO102S | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | V2.0.4, V4.7.1 | 13B04F4A, 6B9C037A | LVDS16 | SEEN: V4.7.1 holds the app of the HDS307S and its own FPGA image with 16 LVDS inputs. SAID: EG4X20BG256, a converter marked "LINSI" |
+| HDS2202S, HDS2202, HDS3202S | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | V2.5.1 | 1A8279E0 | LVDS16 | SEEN on photos: EG4X20BG256, converter LS08D1500, GD32F303VET6. SEEN: the app of the HDS307S, own FPGA image with 16 LVDS inputs. SAID: a clock chip 8V97051 |
 | HDS320S on V6.1.0 | `HDS2202SE_LSc` (SAID) | none at hand | none in the file (SAID) | M1 (GUESS) | SAID: a file with the app only, 1 MB layout. Nobody has opened one in public |
 | HDS242S and others on V11.x | not known | none at hand | not known | M1 | SAID: 1 MB flash, 96 KB RAM, app at 0x0800D000, identity at 0x080FD000 |
 | Victor VC240S | not known | none | not known | OPEN | SAID: board "MB V3.3.2", like an HDS242 board |
@@ -82,7 +82,7 @@ Board groups, named after the path from the converter to the FPGA:
 | Voltcraft DSO-2072H | not known | none | not known | OPEN | GUESS from equal figures in a shop |
 | HDS241, HDS271 (one channel), HDS2102A | not known | none | not known | OPEN | SEEN on OWON's pages only: 24000 counts and one channel; the same PC program as the HDS200 |
 
-The HDS310S and the HDS3202S stand in the L16 rows because OWON's files for them carry the tags `HDS2102SE_LS`
+The HDS310S and the HDS3202S stand in the LVDS16 rows because OWON's files for them carry the tags `HDS2102SE_LS`
 and `HDS2202SE_LS`. That their boards equal those of the HDS2102S and HDS2202S is not shown. Against a forum claim,
 the HDS310S file is not the HDS2202S file: the app is the same, the FPGA image is not (SEEN).
 
@@ -132,15 +132,15 @@ photo).
 | an owner must give | A read-out over SWD. No other way in is known. |
 | open | **Deferred until one such unit has been read over SWD.** The bootloader of these units refuses a file with another first version number, so OWON's V8.8.2 does not go on. The original apps before V8.8.2 lack the command that our installer starts through ([firmware](firmware.md#6-the-start-from-ram)). A way that erases the original firmware before a backup exists is not offered. Also open: what hangs on PC3, the bootloader, the converter type, the charger. |
 
-### L9: HDS2102S, HDS2102 with tag `_1`
+### LVDS9: HDS2102S, HDS2102 with tag `_1`
 
 | | |
 |---|---|
-| shown without a unit | Own FPGA images with a pin-out of their own: LVDS inputs on other pins than L16. Our image would drive 5 pins that are converter inputs to the FPGA there (SEEN). The app of these versions knows no `_LS` and sets up the converter over a serial bus (SEEN). |
-| result | Needs an FPGA image of its own, and not the one of L16. |
+| shown without a unit | Own FPGA images with a pin-out of their own: LVDS inputs on other pins than LVDS16. Our image would drive 5 pins that are converter inputs to the FPGA there (SEEN). The app of these versions knows no `_LS` and sets up the converter over a serial bus (SEEN). |
+| result | Needs an FPGA image of its own, and not the one of LVDS16. |
 | open | Everything a unit shows: bootloader, clock source, front-end parts. No design work is planned for it. |
 
-### L16: HDS2102(S), HDS310S, HO102S, HDS2202(S), HDS3202S
+### LVDS16: HDS2102(S), HDS310S, HO102S, HDS2202(S), HDS3202S
 
 | | |
 |---|---|
@@ -166,7 +166,7 @@ In this order, per model. Nothing in it writes to the scope.
    tag, model text, version and the four display bytes, the ID of the FPGA flash and the check value of the FPGA
    image in it. Today this needs SWD: our loader starts only on an HDS307S with V8.8.2.
 3. A photo of the board with its prints and chip markings.
-4. For L16 only: the consent of section 4.
+4. For LVDS16 only: the consent of section 4.
 
 ## 6. What keeps our firmware off another device today
 
