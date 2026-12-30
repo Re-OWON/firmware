@@ -2,7 +2,7 @@
 # While checks.sh prints this hash for a block, its fault test job on GitHub does not start. One line per block, written
 # by hand after a PASS with every damage: <block> <hash of its CHECKS line> <the run>
 compose e8e4b074c5aa GitHub run 52724134206, every damage caught
-facade 12bfa4926f77 run s7_facade_ni23, every damage caught
+facade 1665d6f6e730 run s7_facade_dmg8, every damage caught
 fectl be79e18ed912 GitHub run 52724134206, every damage caught
 frontend 56552f4d8b3b GitHub run 52724134206, every damage caught
 gen 167273a072e4 GitHub run 52724134206, every damage caught
@@ -13,7 +13,7 @@ readout 058edc0e0973 GitHub run 52724134206, every damage caught
 record_capture 9886d107c5b5 GitHub run 52724134206, every damage caught
 record_writer 0592a0839ad4 GitHub run 52724134206, every damage caught
 restore 47132045cf3f GitHub run 52724134206, every damage caught
-setup_bus 143e1a4ea922 run of the worktree lvds-setup-bus on the build host, every damage caught
+setup_bus 9d77b4773d9f run s7_setup_bus_dmg8, every damage caught
 slot_manager 8209cd81f923 GitHub run 52724134206, every damage caught
 stats 167498fea9c7 run s7_stats_cls1, every damage caught
 trig_align b0d6d532a1c4 GitHub run 52724134206, every damage caught
