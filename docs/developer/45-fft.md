@@ -85,6 +85,9 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   the two full-scale levels. The bottom line has none, nor has the Unit Linear. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
   6 rows) or a number at a peak; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over
   an upright cursor line, both are cut for the 12 rows. With Peaks off no tips are known: a number can hide one.
+- The frequency of the left edge (first division x frequency per division) stands under the top level with its unit, as it stands among levels, in a
+  zoomed view only: at x1 the edge is 0 Hz. Where it would hide a tip or a number at a peak it stands right above the second level (`left_lowest`), else it is
+  left out. A cursor box at the left covers both places.
 - Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
   peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
   stand on the one before it goes right beside that. It may stand on a trace or on another peak. A number that would come below its tip (of

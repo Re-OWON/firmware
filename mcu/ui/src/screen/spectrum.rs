@@ -3,7 +3,7 @@
 use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
-use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line, left_top};
+use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line, left_lowest, left_top};
 use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
@@ -118,20 +118,24 @@ impl SpectrumTexts {
     }
 
     /// The numbers at the left edge: one that would hide a tip of the table or the number of a
-    /// peak is left out. A tip above `ROW_TOP` counts there (`tips`), a row below the top cell.
+    /// peak stands in its lowest place (`left_lowest`) or is left out. A tip above `ROW_TOP` counts
+    /// there (`tips`), a row below the top cell. Of a number that is not in its first place all
+    /// places are drawn again: the pass before may have it in another one.
     #[inline(always)] // one caller
     fn place_left(&mut self, tips: &Tips) {
         for i in 0..LEFT_NUMBERS {
-            let top = left_top(i);
-            let cell = self.label.left_cell(i, top);
-            let free = tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
-                let Some((x, y)) = tip else { return true };
-                let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
-                !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+            let (first, lowest) = (left_top(i), left_lowest(i));
+            let place = [first, lowest].into_iter().find(|&top| {
+                let cell = self.label.left_cell(i, top);
+                tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
+                    let Some((x, y)) = tip else { return true };
+                    let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
+                    !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+                })
             });
-            self.label.left[i] = free.then_some(top);
-            if !free {
-                self.changes.rank_bands |= crate::band_mask(top, cell.y1);
+            self.label.left[i] = place;
+            if place != Some(first) {
+                self.changes.rank_bands |= crate::band_mask(first, lowest + CELL_H - 1);
             }
         }
     }

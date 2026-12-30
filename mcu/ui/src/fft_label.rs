@@ -12,7 +12,7 @@ use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
 mod axis;
 use axis::AXIS_NUMBERS;
 pub use axis::draw_axis;
-pub(crate) use axis::{AXIS_LAST, AXIS_TOP, LEFT_NUMBERS, left_top};
+pub(crate) use axis::{AXIS_LAST, AXIS_TOP, LEFT_NUMBERS, left_lowest, left_top};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
 /// 28 bytes: "FFT CH1+2 Hann 15.625MHz/div").
@@ -179,6 +179,8 @@ pub struct FftLabel {
     pub micro_hz_per_div: u64,
     /// Divisions from 0 Hz to the left edge of the plot.
     pub first_div: u32,
+    /// The view shows a part of the spectrum (`Fft::zoom`): the left edge has a number.
+    pub zoomed: bool,
     /// The ends of the shown spectrum in mHz (`fft::range_milli_hz`).
     pub start_milli: u64,
     pub stop_milli: u64,
@@ -252,6 +254,7 @@ impl FftLabel {
             window: f.window,
             micro_hz_per_div: fft::micro_hz_per_div(f, rate_milli_sps),
             first_div: fft::columns(f).first_div(),
+            zoomed: f.zoom != 0,
             start_milli,
             stop_milli,
             // 0 dBFS stands on the top grid line at the default reference
@@ -761,7 +764,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
 
 #[cfg(test)]
 mod tests {
-    use super::axis::axis_div;
+    use super::axis::{LEVELS, axis_div};
     use super::*;
     use crate::draw::{Area, KEY_AREA, rect};
     use scope_core::acq::AcqMode;
@@ -1340,7 +1343,8 @@ mod tests {
 
     /// Every number of the axis is the exact frequency of its grid line, the step in the title that
     /// of one division, at every sample rate, zoom
-    /// and left edge, at most half the sample rate, in 7 glyphs, 6 pixels from the next one.
+    /// and left edge, at most half the sample rate, in 7 glyphs, 6 pixels from the next one. In a
+    /// zoomed view the left edge has its frequency too.
     #[test]
     fn axis_numbers_are_exact_and_apart() {
         let rates = scope_core::acq::RATE_DIV.iter().filter(|&&div| div != 0);
@@ -1360,7 +1364,11 @@ mod tests {
                     let numbers = texts.axis.iter().map(|n| n.as_str());
                     let numbers = numbers.take(AXIS_NUMBERS);
                     let divs = (0..AXIS_NUMBERS).map(|i| l.first_div + axis_div(i));
-                    for (i, (text, div)) in numbers.zip(divs).chain([(step, 1)]).enumerate() {
+                    let edge = texts.axis[AXIS_NUMBERS + LEVELS].as_str().strip_suffix("Hz");
+                    assert_eq!(edge.is_some(), zoom > 0, "rate {rate} zoom {zoom}");
+                    let edge = edge.map(|text| (text, l.first_div));
+                    let others = [(step, 1)].into_iter().chain(edge);
+                    for (i, (text, div)) in numbers.zip(divs).chain(others).enumerate() {
                         let at = std::format!("{text} rate {rate} zoom {zoom} start {start_bin}");
                         let digits = text.trim_end_matches(['m', 'k', 'M']);
                         let exp = match &text[digits.len()..] {
@@ -1380,8 +1388,8 @@ mod tests {
                             u128::from(div) * u128::from(rate) * 1000,
                             "{at}"
                         );
-                        if i == AXIS_NUMBERS {
-                            continue; // the step in the title
+                        if i >= AXIS_NUMBERS {
+                            continue; // the step in the title, the left edge
                         }
                         assert!(2 * shown <= u128::from(rate) * 1000, "{at}");
                         let x = 25 * axis_div(i) as i32 - text_width(text) / 2;
@@ -1429,7 +1437,7 @@ mod tests {
     }
 
     /// The numbers at the left edge from the top line down.
-    fn levels(l: &FftLabel) -> [Option<i32>; LEFT_NUMBERS] {
+    fn levels(l: &FftLabel) -> [Option<i32>; LEVELS] {
         let texts = text_of(Some(l));
         core::array::from_fn(|i| texts.axis[AXIS_NUMBERS + i].as_str().parse().ok())
     }
@@ -1469,7 +1477,7 @@ mod tests {
         // linear: the top line is the reference, no dB step
         let lin = f.with_unit(Unit::Linear);
         assert_eq!(line(|t| l(&lin).line2(t)), "Lin 0dB");
-        assert_eq!(levels(&l(&lin)), [None; LEFT_NUMBERS]);
+        assert_eq!(levels(&l(&lin)), [None; LEVELS]);
     }
 
     #[test]

@@ -2081,6 +2081,36 @@ fn the_number_of_a_peak_moves_with_its_tip() {
     assert_eq!(ink(55, 90), number("12"), "both numbers in full");
 }
 
+/// The frequency of the left edge gives way to a peak beside it: a part of it that stays on the
+/// screen at the place it left is read as another frequency.
+#[test]
+fn the_frequency_of_the_left_edge_leaves_nothing_at_its_old_place() {
+    use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
+    let o = own();
+    let cfg = Fft { on: true, peaks: true, zoom: 3, start_bin: 1024, ..Default::default() };
+    let shown = |level: i16| {
+        let mut cols = [0i16; fft_mcu::COLUMNS];
+        cols[10] = level;
+        let mut t = Trace::new();
+        let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+        let table = Some(fft_peaks::ShownPeaks::of(&[t, Trace::new()], &cfg, &o.shown, [0; 2]));
+        fft_texts(&o.shown, &FftShown { cfg: Some(cfg), table, ..FftShown::default() })
+    };
+    let number = fft_label::LEFT_NUMBERS - 1;
+    let places = [fft_label::left_top(number), fft_label::left_lowest(number)];
+    // the first and the second place, and none
+    let texts = [Some(places[0]), Some(places[1]), None].map(|place| {
+        let at_place = |t: &SpectrumTexts| t.label().left[number] == place;
+        let level = (500..1700).step_by(20).map(shown).find(|t| at_place(t));
+        level.unwrap_or_else(|| panic!("no level gives {place:?}"))
+    });
+    for (old, new) in texts.iter().flat_map(|a| texts.iter().map(move |b| (a, b))) {
+        let at = |fft: &'static _| Screen { fft, ..view(&o, Page::Scope, Overlay::None) };
+        assert_dirty_covers("left edge", &at(old), false, &at(new), false);
+    }
+}
+
 /// A number below the box, or pushed aside by others, is read as that of the line it stands at.
 #[test]
 fn a_number_stands_at_its_tip_or_not_at_all() {

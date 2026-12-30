@@ -1,5 +1,5 @@
-//! The numbers on the grid lines of the spectrum: the frequencies in the top row, the levels at the
-//! left edge of the plot.
+//! The numbers on the grid lines of the spectrum: the frequencies in the top row, the levels and
+//! the frequency of the edge at the left edge of the plot.
 use super::{DB_PER_DIV, FftLabel, LabelText, ROW_TOP, exact};
 use crate::cursor::{COL_MIN, PX_PER_DIV};
 use crate::draw::{Area, CELL_H, KEY_AREA, text_cell, text_width};
@@ -15,36 +15,52 @@ pub(super) const fn axis_div(i: usize) -> u32 {
     2 * (i as u32 + 1)
 }
 /// The last row of the lowest number of the axes.
-pub(crate) const AXIS_LAST: i32 = left_top(LEFT_NUMBERS - 1) + CELL_H - 1;
-/// The numbers at the left edge of the plot: the levels of the top line and of every
-/// `LEVEL_DIVS`th one under it but the bottom line, which the noise floor covers.
-pub(crate) const LEFT_NUMBERS: usize = 4;
+pub(crate) const AXIS_LAST: i32 = left_top(LEVELS - 1) + CELL_H - 1;
+/// The numbers at the left edge of the plot: the `LEVELS`, then the frequency of the edge.
+pub(crate) const LEFT_NUMBERS: usize = LEVELS + 1;
+/// The levels of the top line and of every `LEVEL_DIVS`th one under it but the bottom line, which
+/// the noise floor covers.
+pub(super) const LEVELS: usize = 4;
 const LEVEL_DIVS: i32 = 2;
 /// Their first column: the line of 0 Hz, three columns wide, stays in view left of them.
 const LEFT_X: i32 = COL_MIN + 3;
 
 /// The top row of the cell of number `i` at the left edge: centred on its grid line, that of the
-/// top line below the frame.
+/// top line below the frame, the frequency under it.
 pub(crate) const fn left_top(i: usize) -> i32 {
+    if i == LEVELS {
+        return ROW_TOP;
+    }
     let line = KEY_AREA.y0 + PX_PER_DIV * LEVEL_DIVS * i as i32;
     if line - CELL_H / 2 < AXIS_TOP { AXIS_TOP } else { line - CELL_H / 2 }
 }
 
+/// The top row of the lowest place of number `i` at the left edge: the frequency has a second one,
+/// right above the second level.
+pub(crate) const fn left_lowest(i: usize) -> i32 {
+    if i == LEVELS { left_top(1) - CELL_H } else { left_top(i) }
+}
+const _: () = assert!(left_lowest(LEVELS) > left_top(LEVELS));
+
 impl FftLabel {
     /// Number `i` of the axes (`AXIS_NUMBERS`, then `LEFT_NUMBERS`): the exact frequency of its
     /// grid line (`axis_div`), "100k", "62.5k", "125m", or the level of its line, "-20"; none in
-    /// the linear Unit, whose rows are no dB steps. No line lies beyond half the sample rate: the
-    /// view ends 10 divisions from 0 Hz (x1) or at least 12 (`fft_mcu::Fold::columns`).
+    /// the linear Unit, whose rows are no dB steps. That of the left edge has its unit, "500Hz", as
+    /// it stands among levels; none at x1, where the edge is 0 Hz. No line lies beyond half the
+    /// sample rate: the view ends 10 divisions from 0 Hz (x1) or at least 12
+    /// (`fft_mcu::Fold::columns`).
     pub(super) fn axis_number<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        let Some(level) = i.checked_sub(AXIS_NUMBERS) else {
-            let micro_hz = u64::from(self.first_div + axis_div(i)) * self.micro_hz_per_div;
-            return exact(w, micro_hz as i64, -6, "");
+        let (div, unit) = match i.checked_sub(AXIS_NUMBERS) {
+            None => (axis_div(i), ""),
+            Some(LEVELS) if self.zoomed => (0, "Hz"),
+            Some(level) if level < LEVELS && !self.linear => {
+                let below = level as i64 * i64::from(LEVEL_DIVS) * i64::from(DB_PER_DIV);
+                return exact(w, self.top_db() - below, 0, "");
+            }
+            Some(_) => return Ok(()),
         };
-        if self.linear {
-            return Ok(());
-        }
-        let below = level as i64 * i64::from(LEVEL_DIVS) * i64::from(DB_PER_DIV);
-        exact(w, self.top_db() - below, 0, "")
+        let micro_hz = u64::from(self.first_div + div) * self.micro_hz_per_div;
+        exact(w, micro_hz as i64, -6, unit)
     }
 }
 
