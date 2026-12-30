@@ -1,5 +1,5 @@
-# The site of this repository on GitHub Pages: the documentation (docs/mkdocs.yml), and beside it REOWON.UPP and manifest.json
-# of the newest release, which the installer page loads. Without a release the two files are not there.
+# The site of this repository on GitHub Pages: the documentation (docs/mkdocs.yml), and beside it the newest release, which the
+# installer page loads: manifest.json and the update file of each board that it lists. Without a release these files are not there.
 # A pull request only builds the documentation, so that a broken link shows there.
 name: Pages
 on:
@@ -24,7 +24,7 @@ jobs:
           "$RUNNER_TEMP/docs/bin/pip" install --quiet -r docs/requirements-docs.txt
           "$RUNNER_TEMP/docs/bin/python" scripts/check-docs-menu.py
           PYTHONPATH=scripts "$RUNNER_TEMP/docs/bin/zensical" build --clean -f docs/mkdocs.yml
-      - name: Put the newest release into the site and compare it with its manifest
+      - name: Put the newest release into the site and compare each file with its row in the manifest
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,10 +32,16 @@ jobs:
         run: |
           release=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
           if [ -z "$release" ]; then echo "No release yet: the site goes out without its files."; exit 0; fi
-          gh release download "$release" --dir docs/site --pattern REOWON.UPP --pattern manifest.json
           cd docs/site
-          test "$(stat -c %s REOWON.UPP)" = "$(jq .file.length manifest.json)"
-          echo "$(jq -r .file.sha256 manifest.json)  REOWON.UPP" | sha256sum --check --strict
+          gh release download "$release" --pattern manifest.json
+          files=$(jq -er '.files[] | "\(.length) \(.sha256) \(.name)"' manifest.json)
+          mapfile -t rows <<< "$files"
+          for row in "${rows[@]}"; do
+            read -r length sha256 name <<< "$row"
+            gh release download "$release" --pattern "$name"
+            test "$(stat -c %s "$name")" = "$length"
+            echo "$sha256  $name" | sha256sum --check --strict
+          done
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
         if: github.event_name != 'pull_request'
         with:

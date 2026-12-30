@@ -6,11 +6,11 @@
 #        chipdata/ (the delay tables of eg4_timing.py), SHA256SUMS of both (its own sha256 has to be
 #        chipdata of image.pin), PRJEAGLE_TAG (the prjeagle that made them, must be the pinned one).
 #        Tools: toolchain/ext/yosys-<tag>, toolchain/ext/nextpnr-eg4 (the row of forks.tsv that the recipe names, else the default
-#        row), $PRJEAGLE, $AMARANTH_PY.
+#        row; its chip database is made from the chip data if it is not there), $PRJEAGLE, $AMARANTH_PY.
 # HDS_VERILOG (environment): the Verilog that fpga/scope/emit_store.py made of these sources for this board; pnr.sh then makes none.
 # Checks what pnr.sh checks, then image_gates of toolchain/package/image_gates.sh.
 # Writes fpga/build/image_gates (their records), fpga/build/pnr, the image and its stamp.txt in runs/s7pnr_s<seed>/ there (log: fpga/build/fpga_image.log).
-# Last line: VERDICT fpga_image BUILT <sha256 of fpga.bin> | FAIL <step: pin, data, tables, verilog, build, checks>.
+# Last line: VERDICT fpga_image BUILT <sha256 of fpga.bin> | FAIL <step: pin, data, tables, verilog, chipdb, build, checks>.
 # Exit: 0 = BUILT, 1 = FAIL, 2 = usage.
 set -u
 PIN=toolchain/package/image.pin
@@ -62,6 +62,11 @@ DBN=$(fork_get "$FORK" dbn) || { echo "nextpnr '$FORK' of $PIN is no row of fork
 [ -z "${HDS_VERILOG:-}" ] || HDS_BOARD=$BOARD python3 -I fpga/scope/emit_store.py check "$HDS_VERILOG" || verdict FAIL verilog
 mkdir -p fpga/build || verdict FAIL build
 rc=0
+if [ ! -d "toolchain/ext/nextpnr-eg4/snap/$DBN" ]; then
+  BIN=$(fork_get "$FORK" bin) || verdict FAIL pin
+  sh toolchain/nextpnr_eg4/fork_chipdb.sh "${BIN#fk}" > fpga/build/fpga_image.log 2>&1 || rc=$?
+  cat fpga/build/fpga_image.log; [ $rc = 0 ] || verdict FAIL chipdb
+fi
 PNR_NO_STOCK_REF=1 HDS_BOARD=$BOARD HDS_BUILD=$BUILD HDS_IMAGE=$KIND PNR_FORK=$FORK \
   bash fpga/common/flow/pnr.sh "$SEED" > fpga/build/fpga_image.log 2>&1 || rc=$?
 echo "board $BOARD, nextpnr $FORK, seed $SEED: pnr.sh rc $rc"; grep 'PNR .*\(FAILED\|refused\)' fpga/build/fpga_image.log

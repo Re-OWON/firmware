@@ -1,16 +1,19 @@
 # Everything that checks, builds and releases the firmware. A pull request and the merge run the same jobs, in
 # the order of the real flow: a job waits for the one whose files it takes. Only `pack` waits for more: firmware-checks, sim
-# and faults are its gates. It takes the FPGA image of `image`, and the firmware and the bootloader of `firmware` to compare them
-# with the ones it builds itself: REOWON.UPP holds the bytes that were checked, or `pack` fails.
+# and faults are its gates. It takes the FPGA images of `image`, and the firmware and the bootloader of `firmware` to compare them
+# with the ones it builds itself: the update files hold the bytes that were checked, or `pack` fails.
 #   tools -> scripts (source checks)
 #         -> firmware -> firmware-checks ------------------------------+
 #         -> verilog -> sim, faults -----------------------------------+-> pack -> all-checks -> publish
 #                    -> image (synthesis, place and route, bitstream) -+
-# `tools` names the container that holds every tool of the other jobs, and builds it only if a pin changed.
+# `tools` names the container that holds every tool of the other jobs, and builds it only if a pin changed. It also lists the
+# boards of a release: `firmware`, `firmware-checks` and `image` run once for each of them, side by side, and `pack` puts all of
+# them into one release, an update file for each board. A new board needs a row in RELEASE_FILES (installer/common/rl_session.js)
+# and a recipe in toolchain/package/image.pin, and no change here.
 # On main, `publish` then releases a version that has no tag yet:
 # a release is the merge of a pull request that raises `version` in mcu/Cargo.toml.
-# A pull request from a fork gets no key of the chip data, so it has no FPGA image and no REOWON.UPP.
-# A run by hand builds the FPGA image and REOWON.UPP with each of the given seeds and publishes nothing.
+# A pull request from a fork gets no key of the chip data, so it has no FPGA image and no update file.
+# A run by hand builds the FPGA image of the HDS307S and the update files with each of the given seeds and publishes nothing.
 name: Check
 on:
   push:
@@ -20,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       seeds:
-        description: Seeds of the FPGA image as a JSON list, for example [4, 7]
+        description: Seeds of the FPGA image of the HDS307S as a JSON list, for example [4, 7]. Every other board keeps the seed of image.pin, because an image of it with another seed has no pad record.
         required: true
 permissions:
   contents: read
@@ -43,10 +46,17 @@ jobs:
       packages: write
     outputs:
       image: ${{ steps.store.outputs.image || steps.look.outputs.image }}
+      boards: ${{ steps.boards.outputs.boards }}
+      images: ${{ steps.boards.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+      - name: List the boards
+        id: boards
+        env:
+          SEEDS: ${{ inputs.seeds }}
+        run: python3 -I toolchain/ci/board_jobs.py "$SEEDS" | tee -a "$GITHUB_OUTPUT"
       - name: Look for the container of these pins
         id: look
         env:   # the token of a pull request from a fork may not write packages
@@ -88,11 +98,17 @@ jobs:
           echo "::error title=Tools container::The container is stored, but it is private. Set the package firmware-tools to public in its settings, then run this again."
           exit 1
   firmware:
-    name: Firmware - build
+    name: Firmware - build, ${{ matrix.board }}
     needs: tools
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.tools.outputs.boards) }}
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
     timeout-minutes: 30
+    env:
+      HDS_BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -108,24 +124,30 @@ jobs:
           [ "$found" = 1 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: firmware
+          name: firmware-${{ matrix.name }}
           path: |
             mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
             mcu/target/thumbv7em-none-eabihf/boot/hds307s-boot
           if-no-files-found: error
   firmware-checks:
-    name: Firmware - tests, size and stack
+    name: Firmware - tests, size and stack, ${{ matrix.board }}
     needs: [tools, firmware]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.tools.outputs.boards) }}
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
     timeout-minutes: 30
+    env:
+      HDS_BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
-          name: firmware
+          name: firmware-${{ matrix.name }}
           path: mcu/target/thumbv7em-none-eabihf   # the parent of the two paths of the artifact
       - name: Size and stack
         run: sh toolchain/flash/stack_frames.sh
@@ -133,6 +155,11 @@ jobs:
         run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw
       - name: Tests of the firmware's boot and loop
         run: cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu -p hds307s-fw
+      - name: Tests of the serial ADC   # only a board with that ADC can run them
+        run: |
+          has=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.has_link)')
+          echo "has_link: $has"
+          [ "$has" = False ] || (cd mcu && cargo test --locked --target x86_64-unknown-linux-gnu -p hds307s-fw adc_link -- --ignored)
       - name: Tests of the screen renderer
         run: cd mcu/host && cargo test --locked
   # The Verilog of the FPGA design, made once from the Amaranth sources: every simulation and the image take this one.
@@ -235,13 +262,13 @@ jobs:
   # The FPGA image from its sources. Only this job sees the key of the chip data; nothing of that data is kept or shown.
   # Its checks (image_gates.sh) are no job of their own: they read the routed design and the chip database, both made from that data.
   image:
-    name: FPGA image - synthesis, place and route, bitstream
+    name: FPGA image - synthesis, place and route, bitstream, ${{ matrix.board }}${{ matrix.seed && format(' seed {0}', matrix.seed) }}
     needs: [tools, verilog]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        seed: ${{ fromJSON(inputs.seeds || '[""]') }}   # "" = the seed of image.pin
+        include: ${{ fromJSON(needs.tools.outputs.images) }}
     runs-on: ubuntu-26.04
     container: ${{ needs.tools.outputs.image }}
     timeout-minutes: 60
@@ -260,31 +287,28 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hosts"
           git clone --quiet --depth 1 git@github.com:Re-OWON/chipdb-eg4.git "$RUNNER_TEMP/chipdb"
           cd "$RUNNER_TEMP/chipdb" && sha256sum --quiet --check --strict SHA256SUMS
-      - name: Make the chip database of nextpnr
-        run: |
-          mkdir -p toolchain/ext && ln -s /opt/tools/ext/* toolchain/ext/   # where the scripts look for yosys and nextpnr
-          PRJEAGLE_DB=$RUNNER_TEMP/chipdb/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh
+      - name: Link the tools   # where the scripts look for yosys and nextpnr
+        run: mkdir -p toolchain/ext && ln -s /opt/tools/ext/* toolchain/ext/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: verilog
           path: /tmp/verilog
       - name: Build the image
         env:
-          HDS_VERILOG: /tmp/verilog
-          SEED: ${{ matrix.seed }}
-        run: |
-          [ -n "$SEED" ] || unset SEED   # then image.pin gives it
-          bash toolchain/ci/fpga_image.sh "$RUNNER_TEMP/chipdb"
+          HDS_BOARD: ${{ matrix.board }}
+          HDS_VERILOG: ${{ matrix.verilog }}   # empty: the store has nothing for this board, and the script makes it
+          SEED: ${{ matrix.seed }}   # empty: the seed of image.pin
+        run: bash toolchain/ci/fpga_image.sh "$RUNNER_TEMP/chipdb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: fpga-image${{ matrix.seed && format('-seed{0}', matrix.seed) }}
+          name: fpga-image-${{ matrix.name }}-${{ matrix.seed && format('seed{0}', matrix.seed) || 'pinned' }}
           path: |
             fpga/build/pnr/runs/*/fpga.bin
             fpga/build/pnr/runs/*/stamp.txt
           if-no-files-found: error
-  # REOWON.UPP and its manifest.json from the sources and the image.
+  # The update file of each board and their manifest.json, from the sources and the images.
   pack:
-    name: Pack REOWON.UPP
+    name: Pack the update files${{ matrix.seed && format(', seed {0}', matrix.seed) }}
     needs: [tools, verilog, firmware-checks, sim, faults, image]
     # Without a status function such as cancelled(), GitHub skips a job as soon as one job before it was skipped.
     if: >-
@@ -304,16 +328,26 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
-          name: fpga-image${{ matrix.seed && format('-seed{0}', matrix.seed) }}
-          path: /tmp/bundle
+          pattern: fpga-image-*
+          path: /tmp/images
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
-          name: firmware
-          path: /tmp/checked
-      - name: Build REOWON.UPP   # the artifact of the image holds the directory of the one image run
-        run: python3 -I toolchain/package/release_pack.py /tmp/release /tmp/bundle/* /tmp/checked
-      - name: Add the ELF of the app   # its name is the build id, the part of the version in *IDN? after the +
-        run: cp /tmp/checked/release/hds307s-fw "/tmp/release/$(jq -er '.app_build | split("+")[1]' /tmp/release/manifest.json)"
+          pattern: firmware-*
+          path: /tmp/artifacts
+      # Each artifact is a directory with its name. That of an image holds the directory of the one image run; an image with the seed
+      # of this job stands for the one of image.pin. release_pack.py refuses a board without an image or with two.
+      - name: Build the update files
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          shopt -s nullglob
+          mkdir /tmp/checked
+          for d in /tmp/artifacts/firmware-*; do mv "$d" "/tmp/checked/${d##*/firmware-}"; done
+          python3 -I toolchain/package/release_pack.py --checked /tmp/checked /tmp/release /tmp/images/*-pinned/* /tmp/images/*-seed"$SEED"/*
+      - name: Add the ELF of each app   # BUILD-BOARD: BUILD is the part of the version in *IDN? after the +
+        run: |
+          build=$(jq -er '.app_build | split("+")[1]' /tmp/release/manifest.json)
+          for d in /tmp/checked/*; do cp "$d/release/hds307s-fw" "/tmp/release/$build-${d##*/}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: release${{ matrix.seed && format('-seed{0}', matrix.seed) }}
@@ -358,6 +392,8 @@ jobs:
           test "$(jq -r .commit manifest.json)" = "$GITHUB_SHA"
           found=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[].ref | select(. == \"refs/tags/$tag\")")
           if [ -n "$found" ]; then echo "no new version: $tag exists"; exit 0; fi
-          elf=$(jq -er '.app_build | split("+")[1]' manifest.json)
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --latest --generate-notes REOWON.UPP manifest.json "$elf"
+          # the update file and the ELF of each board
+          names=$(jq -er '(.app_build | split("+")[1]) as $build | .files[] | .name, "\($build)-\(.board)"' manifest.json)
+          mapfile -t files <<< "$names"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --latest --generate-notes manifest.json "${files[@]}"
           gh workflow run pages.yml --ref main
