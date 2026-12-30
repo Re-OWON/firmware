@@ -47,6 +47,11 @@ impl Fold {
         (c << log2_span).div_ceil(COLUMNS)
     }
 
+    /// The column of bin `bin`, counted as in `first_bin`.
+    pub(crate) fn column(bin: u16, log2_span: u32) -> usize {
+        (usize::from(bin) * COLUMNS) >> log2_span
+    }
+
     /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B -
     /// span.
     pub fn clamped_start(self, n: u32) -> u16 {

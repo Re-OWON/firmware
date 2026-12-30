@@ -108,10 +108,36 @@ fn zoomed_view_places_rows_in_the_shown_span() {
     // zoom x4 from bin 1024: the span is 2048 bins, column 100 starts at its bin 683
     let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
     let (a, b) = fft::range_milli_hz(&f, RATE);
-    let p = build(&trace(&[(100, -600)], -3000), &f, RATE);
+    let mut t = trace(&[(100, -600)], -3000);
+    t.keep_lines(&[0; COLUMNS], &f);
+    let p = build(&t, &f, RATE);
     assert_eq!(p.row(0, a, b).unwrap().milli_hz, fft::bin_milli_hz(1024 + 683, RATE, f.points()));
     let whole = fft::range_milli_hz(&fft(), RATE);
     assert!(a > whole.0 && b < whole.1, "the zoomed span lies inside the whole one");
+}
+
+/// The trace of the last run under a view the user has just turned (its next run waits for a
+/// trigger): a peak keeps its own line where the span has the same width, and with another width
+/// its row stays in its column.
+#[test]
+fn a_turned_view_gives_no_peak_the_line_of_another() {
+    let view = |zoom, start_bin| Fft { zoom, start_bin, ..fft() };
+    // from bin 0 column 0 is the DC lobe; from bin 1024 it is the strongest peak
+    let mut t = trace(&[(0, -20), (100, -600), (200, -900)], -3000);
+    let mut lines = [0; COLUMNS];
+    (lines[100], lines[200]) = (3, 5);
+    t.keep_lines(&lines, &view(2, 0));
+    let row = |f: &Fft, n| {
+        let (a, b) = fft::range_milli_hz(f, RATE);
+        build(&t, f, RATE).row(n, a, b).expect("a peak").milli_hz
+    };
+    let moved = view(2, 1024);
+    let bin = |b| fft::bin_milli_hz(b, RATE, moved.points());
+    assert_eq!([row(&moved, 1), row(&moved, 2)], [bin(1024 + 683 + 3), bin(1024 + 1366 + 5)]);
+    let narrow = view(3, 1024);
+    let (a, b) = fft::range_milli_hz(&narrow, RATE);
+    let table = build(&t, &narrow, RATE);
+    assert!([0, 100, 200].iter().all(|&c| table.in_column(c, a, b).is_some()), "{table:?}");
 }
 
 #[test]
