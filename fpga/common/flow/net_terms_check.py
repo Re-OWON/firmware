@@ -15,6 +15,8 @@ import re
 import sys
 import tempfile
 
+from net_terms_fakes import bitless_cases
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # what is read of a run directory
 RUN_FILES = {"synth": "synth.json", "routed": "routed.json", "decoded": "tiles/decoded.json", "bram": "dump/bram"}
@@ -39,8 +41,7 @@ NO_TERM = [
     ("PAD", "BALL", None, "ball = placement of the pad cell, the tile of the BEL itself; no config bit (pad_table_check.py checks the ball table)"),
     ("PLL", "FIN", None, "input frequency in MHz: timing information of nextpnr, no bit"),
     ("PLL", "FEEDBK_PATH", None, "feedback source: the routed arc ARCVAL(FBCLK,..) carries it (pll_post.py rule 1), no PROPERTY"),
-    ("PLL", "REFCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE, a value other than 1 has no entry and FAILs until the encoding is known"),
-    ("PLL", "FBCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE (same as REFCLK_DIV)"),
+    ("PLL", "(REFCLK|FBCLK)_DIV", "1", "divider 1 = field 0 (PLL_FIELD), leaves no bit"),
     ("PLL", r"(STDBY|SYNC|CLKC\d)_ENABLE", "DISABLE", "the bit means ENABLE (pll_matrix MC1_STDBY, MC1_ENABLE_SYNC, MC1_ENCLK_<n>); DISABLE = clear"),
     ("MULT", "SRMODE", "SYNC", "the bit means ASYNC (dsp MC1_ASYN); SYNC = bit clear"),
     ("PAD", "PULLMODE", "PULLUP", "in no db expression: NONE, PULLDOWN and KEEPER each set a bit (iol USR_PD, USR_PU_N), pull-up = both "
@@ -65,11 +66,16 @@ VALUE_ALIAS = {
     # s9: 15 pad cells MODE=BIDIR, decode IOL MODE,BI (16 terms, one more is a MODE=BI cell)
     ("PAD", "MODE", "BIDIR"): "BI",
 }
-# numeric PLL parameters: decode = SELECTOR(PLL,<NAME>,<bit>) with value + offset as bit set;
-# HYPOTHESIS: the offsets seen on both PLL tiles hold; a third differing value would disprove it.
-# Not read from the bitgen. No entry = offset 0.
-PLL_SEL_OFFSET = {"DIV": -1, "FPHASE": 5, "ICP_CURRENT": -1}
-PLL_SEL_NAMES = r"CLKC\d_(CPHASE|DIV|FPHASE)|FREQ_LOCK_ACCURACY|GMC_GAIN|GMC_TEST|ICP_CURRENT|KVCO|LPF_CAPACITOR|LPF_RESISTOR"
+# numeric PLL parameters: name -> (offset, field bits). The decode holds SELECTOR(PLL,<NAME>,<bit>) for
+# every set bit of the field (value + offset) mod 2^bits; no entry = the value itself. Widths and bit order:
+# bits/pll_matrix.json of the chip database, one table for all four PLL tiles (tilegrid.json). It has bits
+# 0 to 6 of every divider (MC1_REF_DIV_<n>, MC1_FBK_DIV_<n>), whose values are 1 to 128, and bits 0 to 2 of
+# a fine phase (MC1_PHIC<k>_<n>), values 0 to 7. Offsets: prjeagle, bitgen.py and its inverse verilog.py.
+# HYPOTHESIS: the fine phases 1 and 3 to 7 follow the offset seen in images of the vendor tool with the
+# phases 0 (field 5) and 2 (field 7); an image of that tool with another phase in its source would prove it.
+PLL_FIELD = {"DIV": (-1, 7), "FPHASE": (5, 3), "ICP_CURRENT": (-1, 5)}
+PLL_SEL_NAMES = (r"(CLKC\d|REFCLK|FBCLK)_DIV|CLKC\d_(CPHASE|FPHASE)|FREQ_LOCK_ACCURACY|GMC_GAIN|GMC_TEST|ICP_CURRENT|KVCO"
+                 r"|LPF_CAPACITOR|LPF_RESISTOR")
 MULT_CTRL = {"cea": "CEAMUX", "ceb": "CEBMUX", "cepd": "CEPDMUX", "rstan": "RSTANMUX", "rstbn": "RSTBNMUX",
              "rstpdn": "RSTPDNMUX", "signeda": "SIGNEDAMUX", "signedb": "SIGNEDBMUX"}
 BRAM_CTRL = {"cea": "CEAMUX", "ceb": "CEBMUX", "wea": "WEAMUX", "web": "WEBMUX", "ocea": "OCEAMUX", "oceb": "OCEBMUX",
@@ -81,6 +87,12 @@ def nv(v):
     -> decimal."""
     v = v.strip() if isinstance(v, str) else str(v)
     return str(int(v, 2)) if re.fullmatch("[01]{32}", v) else v
+
+
+def pll_field(name, value):
+    """(field that the bits must hold, rule in words) of a numeric PLL parameter."""
+    off, bits = PLL_FIELD.get(re.sub(r"^\w+_(?=DIV$|FPHASE$)", "", name), (0, None))
+    return (value + off, "value") if bits is None else ((value + off) % (1 << bits), "(value %+d) mod %d" % (off, 1 << bits))
 
 
 def cells_of(netlist):
@@ -186,13 +198,13 @@ def check_params(synth, routed, dec, out):
                 stat[(kind, "shared")] += 1
                 continue
             if kind == "PLL" and re.fullmatch(PLL_SEL_NAMES, k):
-                off = PLL_SEL_OFFSET.get(k.split("_", 1)[-1] if k.startswith("CLKC") else k, 0)
+                want, rule = pll_field(k, int(v))
                 bits = sel.get(k, set())
                 enc = sum(1 << i for i in bits)
-                if enc == int(v) + off:
-                    stat[(kind, "matched")] += 1
+                if enc == want:
+                    stat[(kind, "listed" if no_term(kind, k, v) else "matched")] += 1
                 else:
-                    out.append("FAIL %s %s %s=%s: SELECTOR bits %s = %d, expected %d (value %+d)" % (kind, name, k, v, sorted(bits), enc, int(v) + off, off))
+                    out.append("FAIL %s %s %s=%s: SELECTOR bits %s = %d, expected %d = %s" % (kind, name, k, v, sorted(bits), enc, want, rule))
                 continue
             got = props.get("%s.%s" % (b, k), set())
             want = VALUE_ALIAS.get((kind, k, v), v)
@@ -536,59 +548,6 @@ def run_dir_cases():
             print("--- selftest: %s (expect %s)" % (label, "PASS" if want else "FAIL"))
             res.append((label, check(*load(run), quiet=True), want))
     return res
-
-
-def bitless_cases():
-    """Entries of NO_TERM and SHARED_BIT that a real decode needs, each with the damage it must not
-    hide: [(label, change of (cells of synth, cells of routed, decode), wanted)]."""
-    mult, pad = "u_core.gen.source.mul_source", "dac_d9"
-
-    def pullup(term):
-        def change(sy, ro, de):
-            ro[pad]["parameters"]["PULLMODE"] = "PULLUP"
-            if not term:
-                de["iol4_b_x30y0"]["terms"].remove("PROPERTY(IOL0.PULLMODE,NONE)")
-        return change
-
-    def shared(find, new):
-        def change(sy, ro, de):
-            tile = next(t for t in de.values() if any(find in x for x in t["terms"]))
-            i = next(i for i, x in enumerate(tile["terms"]) if find in x)
-            old = tile["terms"].pop(i)
-            if new:
-                tile["terms"].append(old.replace(find, new))
-        return change
-
-    def pad_as(par, *terms):
-        def change(sy, ro, de):
-            ro[pad]["parameters"].update(par)
-            tile = de["iol4_b_x30y0"]
-            tile["terms"] = [t for t in tile["terms"] if not re.search(r"\.(%s)," % "|".join(par), t)] + ["PROPERTY(IOL0.%s)" % t for t in terms]
-        return change
-
-    slow, lvds = dict(IOTYPE="LVCMOS33", DRIVE="4", SLEWRATE="SLOW"), dict(IOTYPE="LVDS33", PULLMODE="NONE")
-    return [
-        ("LVDS pad PULLMODE=NONE, no pull term in the bits", pad_as(lvds, "IOTYPE,LVDS25", "IOTYPE,LVDS33"), True),
-        ("damage: LVDS pad PULLMODE=NONE, a pull bit is set", pad_as(lvds, "IOTYPE,LVDS25", "IOTYPE,LVDS33", "PULLMODE,PULLDOWN"), False),
-        ("damage: single-ended pad PULLMODE=NONE, no pull term in the bits", shared("PULLMODE,NONE", None), False),
-        ("PLL output DISABLE, its bit is clear",
-         lambda sy, ro, de: [c["u_clocks.pll3"]["parameters"].update(CLKC1_ENABLE="DISABLE") for c in (sy, ro)], True),
-        ("damage: PLL output DISABLE, the bits enable it",
-         lambda sy, ro, de: [c["u_clocks.pll3"]["parameters"].update(CLKC1_ENABLE="DISABLE") for c in (sy, ro)]
-         + [de["pll_m_x0y71"]["terms"].append("PROPERTY(PLL.CLKC1_ENABLE,ENABLE)")], False),
-        ("pad LVCMOS33 4 mA SLOW, the bits print LVCMOS25 4 mA", pad_as(slow, "IOTYPE,LVCMOS25", "DRIVE,4"), True),
-        ("damage: pad LVCMOS33 4 mA SLOW, a slew bit is set", pad_as(slow, "IOTYPE,LVCMOS25", "DRIVE,4", "SLEWRATE,MED"), False),
-        ("damage: pad LVCMOS33 8 mA SLOW, the bits print LVCMOS25 4 mA", pad_as(dict(slow, DRIVE="8"), "IOTYPE,LVCMOS25", "DRIVE,4"), False),
-        ("pad PULLMODE=PULLUP, no pull term in the bits", pullup(False), True),
-        ("damage: pad PULLMODE=PULLUP, the bits say NONE", pullup(True), False),
-        ("damage: multiplier SRMODE=SYNC, the bits say ASYNC",
-         lambda sy, ro, de: de["mult_x16y0"]["terms"].append("PROPERTY(MULT18_3.SRMODE,ASYNC)"), False),
-        ("damage: multiplier asks SRMODE=ASYNC, no term in the bits",
-         lambda sy, ro, de: [c[mult]["parameters"].update(SRMODE="ASYNC") for c in (sy, ro)], False),
-        ("damage: block RAM DP8K + READBACK=OFF, the bit of both lost", shared("READBACK,OFF", None), False),
-        ("damage: block RAM DP8K, the bits say PDPW8K", shared("READBACK,OFF", "MODE,PDPW8K"), False),
-        ("damage: block RAM PDPW8K, only READBACK=OFF in the bits", shared("MODE,PDPW8K", "READBACK,OFF"), False),
-    ]
 
 
 def no_bram_cases(synth, routed, dec):

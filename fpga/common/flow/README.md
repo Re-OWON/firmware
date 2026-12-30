@@ -196,7 +196,7 @@ address bits scrambled the LCD of every rebuilt image).
     prefix EMB<n> / EMB32K<n> / MULT18_<n> / PLL / IOL<n>), every parameter must have
       - a decoded PROPERTY(<block>.<NAME>,<VALUE>) of the same value, or
       - for the numeric PLL parameters, SELECTOR(PLL,<NAME>,<bit>) terms whose bit set is the value in the db encoding
-        (PLL_SEL_OFFSET), or
+        (PLL_FIELD), or
       - an entry in NO_TERM (parameter without a bit, with its reason; a decoded term of another value still FAILs), or in
         VALUE_ALIAS (decoded spelling differs), or
       - a term of SHARED_BIT: two parameters set the same bit and the decode names one of them; neither term = FAIL.
