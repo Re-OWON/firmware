@@ -12,7 +12,7 @@ import re
 # the modules whose structs the table names: the blocks, the pad layer (packed rows), iface.py
 # (Commands). A struct in a module that is not listed is refused by the table ("no module has a
 # struct")
-STRUCT_MODULES = ("compose", "fectl", "frontend", "gen", "iface", "pads", "readout", "record_capture", "stats", "trigger",
+STRUCT_MODULES = ("compose", "fectl", "frontend", "gen", "iface", "link", "pads", "readout", "record_capture", "stats", "trigger",
                   "trigser", "xy")
 
 

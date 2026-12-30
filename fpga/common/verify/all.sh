@@ -6,7 +6,7 @@
 # `ALL PASS n/n synth=not-run`. Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/common/verify/all.sh [BLOCK...]
 # Logs: fpga/build/verify_<block>.log
-[ $# -gt 0 ] || set -- model frontend trigger trig_align port_rules slot_manager record_writer record_capture prefetch readout stats xy compose gen fectl lvds_capture setup_bus facade chip restore
+[ $# -gt 0 ] || set -- model frontend trigger trig_align port_rules slot_manager record_writer record_capture prefetch readout stats xy compose gen fectl lvds_capture setup_bus link facade chip restore
 mkdir -p fpga/build; failed=0; unsynth=
 bash fpga/common/verify/selftests.sh | tee fpga/build/verify_selftests.log | grep '^BAD\|^VERDICT'; selftests=${PIPESTATUS[0]}
 for b in "$@"; do

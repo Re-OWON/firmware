@@ -14,8 +14,10 @@ from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out, connect
 
 from .iface import *
+from boards import BOARD
 from common.eg4 import keep_reg
 from .noreset import holds
+from .link import LinkStatus
 from .frontend import FrontEnd
 from .trigger import Trigger, TrigSweep, TrigTypeRow
 from .record_capture import RecordCapture
@@ -81,7 +83,9 @@ class Top(wiring.Component):
                           # shared core timebase: core clock count since the release of the core
                           # from reset (0 while it is held), counted here (trigger, stats); out to
                           # the unit test bank, which reads it as its `core` clock row (testbank.py)
-                          "timebase": Out(TIME_BITS)})
+                          "timebase": Out(TIME_BITS),
+                          # link.py stands beside the core: its write stream and its status record
+                          **({"link_writes": Out(WStream), "link_status": In(LinkStatus)} if BOARD.has_link else {})})
 
     def elaborate(self, platform):
         m = Module()
@@ -186,6 +190,10 @@ class Top(wiring.Component):
         connect(m, b.facade.wstream, b.fectl.wstream)    # display words
         connect(m, b.readout.fifo, b.facade.record_fifo)
         connect(m, b.compose.shot_fifo, b.facade.shot_fifo)
+
+        if BOARD.has_link:
+            connect(m, b.facade.wstream, wiring.flipped(self.link_writes))
+            m.d.comb += b.facade.link_status.eq(self.link_status)
 
         # to the pad layer (chip.py)
         m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings)]

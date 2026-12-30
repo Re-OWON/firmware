@@ -1,0 +1,109 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# link_reset 0 from power-up
+link.py	dict(link_reset=1, 	dict(link_reset=0, 	main	power-up reset R5 D6 R7 P7
+
+# R5 follows link_reset instead of its inverse
+link.py	self.link_run.eq(~ctl.link_reset)	self.link_run.eq(ctl.link_reset)	main	power-up reset R5 D6 R7 P7
+
+# the capture part does not see link_reset
+link.py	capture.link_reset.eq(ctl.link_reset)	capture.link_reset.eq(0)	main	held in reset
+
+# balls D6 and R7 swapped
+link.py	setup.level_d6.eq(ctl.level_d6), setup.level_r7.eq(ctl.level_r7)	setup.level_d6.eq(ctl.level_r7), setup.level_r7.eq(ctl.level_d6)	main	link_ctl D6
+
+# P7 follows R7
+link.py	setup.level_p7.eq(ctl.level_p7)	setup.level_p7.eq(ctl.level_r7)	main	link_ctl P7
+
+# a row is written without a bus write
+link.py	stream_word(self.wstream, ADDR[name])	self.wstream.addr == ADDR[name]	main	link_ctl without a write
+
+# the address is compared without its top bits
+link.py	stream_word(self.wstream, ADDR[name])	self.wstream.valid & (self.wstream.addr[:5] == (ADDR[name] & 31))	main	link_ctl other rows
+
+# the strobe of the kept word does nothing
+link.py	row_written("cmd_lane_snap")	0	main	snap word
+
+# the word is kept without a strobe
+link.py	row_written("cmd_lane_snap")	1	main	snap kept
+
+# lane_pick has no effect
+link.py	capture.lane_pick.eq(pick)	capture.lane_pick.eq(0)	main	lane_pick sample
+
+# no swap of the groups
+link.py	capture.lane_pick.eq(pick)	capture.lane_pick.eq(pick.sample)	main	lane_pick sample
+
+# the clear of the lane check does nothing
+link.py	row_written("cmd_lane_clear")	0	main	lane_align after the clear
+
+# lane check of group B on the row of group A
+link.py	self.status.lane_align_a.eq(capture.lane_align_a)	self.status.lane_align_a.eq(capture.lane_align_b)	main	lane_align_a late lane 5
+
+# lane check of group A on the row of group B
+link.py	self.status.lane_align_b.eq(capture.lane_align_b)	self.status.lane_align_b.eq(capture.lane_align_a)	main	lane_align_b late lanes 1 and 7
+
+# slip and lock_lost swapped
+link.py	self.status.lock_lost, self.status.slip)	self.status.slip, self.status.lock_lost)	main	slip
+
+# slip not shown
+rows_link.py	("slip", 2)	("slip", 5)	main	slip
+
+# no word on S24
+link.py	s24_start.eq(s24_written)	s24_start.eq(0)	main	S24 busy
+
+# the word is sent before its high half is loaded
+link.py	setup.s24_start.eq(s24_start)	setup.s24_start.eq(s24_written)	main	S24 word
+
+# top bit of the S24 word missing
+link.py	Cat(s24_lo, s24_hi.word_hi)	Cat(s24_lo, s24_hi.word_hi[:7])	main	S24 word
+
+# select bits swapped
+link.py	setup.s24_select.eq(s24_hi.select)	setup.s24_select.eq(s24_hi.select[::-1])	main	S24 lines
+
+# halves of the S32 word swapped
+link.py	Cat(s32_lo, s32_hi)	Cat(s32_hi, s32_lo)	main	S32 word
+
+# busy of S32 not shown
+link.py	self.status.s32_busy.eq(setup.s32_busy)	self.status.s32_busy.eq(0)	main	S32 busy
+
+# a write to S32 also starts S24
+link.py	s24_start.eq(s24_written)	s24_start.eq(s24_written | s32_written)	main	S32 busy
+
+# link_reset stops the clock of the ADC
+link.py	self.awake.eq(~asleep)	self.awake.eq(~asleep & ~ctl.link_reset)	main	ADC clock in link_reset
+
+# sleep does not stop the clock of the ADC
+link.py	self.awake.eq(~asleep)	self.awake.eq(1)	main	ADC clock follows sleep
+
+# the words of the kept word in reverse order
+link.py	Cat(capture.lane_snap)	Cat(*capture.lane_snap[::-1])	main	snap word
+
+# the write of the low half sends the word
+link.py	s24_start.eq(s24_written)	s24_start.eq(stream_word(self.wstream, ADDR["setup24_lo"]) | s24_written)	main	setup24_lo sends nothing
+
+# the registers take the wrong bits of the word
+link.py	Cat(register).eq(self.wstream.data)	Cat(register).eq(self.wstream.data >> 4)	main	link_ctl reset
+
+# R7 follows P7
+link.py	setup.level_r7.eq(ctl.level_r7)	setup.level_r7.eq(ctl.level_p7)	main	link_ctl R7
+
+# the lock of PLL0 does not arrive
+link.py	capture.pll0_lock.eq(self.pll0_lock)	capture.pll0_lock.eq(0)	main	link up
+
+# lock_lost on another bit
+rows_link.py	("lock_lost", 1)	("lock_lost", 6)	main	lock lost
+
+# both channels get the samples of `a`
+link.py	self.adc.b.eq(capture.adc.b)	self.adc.b.eq(capture.adc.a)	main	lane_pick pair
+
+# the lane check is cleared all the time
+link.py	row_written("cmd_lane_clear")	1	main	lane_align_a stays
+
+# the lines of the set-up buses inverted
+link.py	.eq(getattr(setup, line))	.eq(~getattr(setup, line))	main	power-up bus lines
+
+# the write of the low half sends the S32 word
+link.py	s32_start.eq(s32_written)	s32_start.eq(stream_word(self.wstream, ADDR["setup32_lo"]) | s32_written)	main	setup32_lo sends nothing
+
+# the registers keep their value in the reset of the core
+link.py	name=name, init=init)	name=name, init=init, reset_less=True)	main	core reset

@@ -109,6 +109,7 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0xC0-0xCF | compose | screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0xD0-0xD7 | xy | XY plot |
 | 0xD8-0xDF | unit_tdc | unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, unit image) |
+| 0xE0-0xEF | link | only on a board with a serial link to the ADC: docs/developer/50-lvds-board.md, section 5 |
 | 0xF0-0xFB | stats | snapshot strobe + per-channel rows |
 | 0xFC-0xFF | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight; display setup word 0xFC |
 <!-- regmap_v3 table windows end -->

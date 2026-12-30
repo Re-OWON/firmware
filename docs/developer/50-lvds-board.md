@@ -221,8 +221,9 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 | 0xED | lane_align_a | R | lane check of group A (section 2). [7:0] mask, stays: bit k = lane k XOR lane 0 changed between two samples since the last clear; bit 0 reads 0. [8] lane 0 toggled since the last clear (stays). Reads 0 while `link_reset` = 1 or K3 has no clock |
 | 0xEE | lane_align_b | R | the same for group B |
 
-Free in the window: 0xEF. The three lane rows 0xE3, 0xED and 0xEE are not in the [register map](46-register-map.md)
-yet; no window owns 0xE0 to 0xEF there, so the addresses are free. The masks are built on `lane_word` and read on
+Free in the window: 0xEF. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
+[register map](46-register-map.md) names only the window. The strobes 0xE3 and 0xE8 take any word. A write reaches
+the block over the write stream of the facade. Ball R5 is the inverse of `link_reset`. The masks are built on `lane_word` and read on
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
 
 Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5),

@@ -10,6 +10,7 @@ from .fectl import FectlSettings
 from .frontend import FrontendSettings
 from .gen import GenSettings
 from .iface import TopSettings
+from .link import LinkStatus
 from .readout import ReadoutSettings, ReadoutStatus
 from .record_capture import RecorderSettings, RecorderStatus
 from .stats import StatsStatus
@@ -20,7 +21,7 @@ from .xy import XySettings
 SETTINGS = {"compose": ComposeSettings, "fectl": FectlSettings, "frontend": FrontendSettings, "gen": GenSettings,
             "readout": ReadoutSettings, "recorder": RecorderSettings, "top": TopSettings, "trigger": TriggerSettings,
             "xy": XySettings}
-STATUS = {"compose": ComposeStatus, "readout": ReadoutStatus, "recorder": RecorderStatus, "stats": StatsStatus,
+STATUS = {"compose": ComposeStatus, "link": LinkStatus, "readout": ReadoutStatus, "recorder": RecorderStatus, "stats": StatsStatus,
           "trigger": TriggerStatus}
 
 def status_fields(block):

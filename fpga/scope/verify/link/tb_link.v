@@ -1,0 +1,166 @@
+// link (registers, capture part and set-up buses of the LVDS board) bench: the emitted `link`
+// written over its stream by row address, its seven read rows as 16-bit words (emit.py packs the
+// status record as the facade does). Addresses and bits: docs/developer/50-lvds-board.md, "Rows added
+// to interface v3". Timing of the crossing: lvds_capture bench; of the frames: setup_bus bench.
+// Lanes: a fixed word (`fixed`), or sample i of the ADC (4 per lane clock)
+//   RAMP     group A = i, group B = i ^ 55h
+//   PATTERN  all lanes turn over together every fifth sample; lanes `late` carry it one sample late
+`timescale 1ns/1ps
+
+// keeps the last frame: a bit per rising clock edge while a select line is low
+module frame_receiver #(parameter LINES = 1) (input data, input clock, input [LINES-1:0] select_n);
+  reg [31:0] shift = 0, word = 0;
+  reg [LINES-1:0] lines = 0;          // 1 = this line was low
+  integer frames = 0;
+  wire idle = &select_n;
+  reg opened = 0;                     // the first edge to idle is the start of the simulation
+  always @(negedge idle) begin opened = 1; shift = 0; #1 lines = ~select_n; end
+  always @(posedge clock) if (!idle) shift = {shift[30:0], data};
+  always @(posedge idle) if (opened) begin word = shift; frames = frames + 1; end
+endmodule
+
+module tb_link;
+  localparam FIXED = 0, RAMP = 1, PATTERN = 2;
+  reg clk = 0, lane_clk = 0, adc_clk = 0;
+  real lane_half = 4.0;
+  initial begin #2; forever #4 clk = ~clk; end            // core 125 MHz, first edge after 6 ns
+  initial begin #5; forever #(lane_half) lane_clk = ~lane_clk; end
+  initial begin #3; forever #4 adc_clk = ~adc_clk; end
+
+  // ---- the pad registers
+  integer i = 0, mode = FIXED, n, s;
+  reg [15:0] late = 0;
+  reg [63:0] fixed = 0, lanes = 0, next;
+  function lane_bit(input integer lane, input integer at);
+    reg [7:0] value;
+    begin
+      value = mode == RAMP ? (lane < 8 ? at : at ^ 8'h55) : ((at / 5) % 2 ? 8'hc5 : 8'h3a);
+      lane_bit = value[lane % 8];
+    end
+  endfunction
+  always @(posedge lane_clk) begin
+    for (n = 0; n < 16; n = n + 1) for (s = 0; s < 4; s = s + 1)
+      next[4 * n + s] = lane_bit(n, 1000 + i + s - late[n]);
+    lanes <= mode == FIXED ? fixed : next;
+    i <= i + 4;
+  end
+
+  // ---- the block
+  reg rst = 0, valid = 0, lock = 0, sleep = 0;
+  reg [7:0] addr = 0;
+  reg [15:0] data = 0;
+  wire [111:0] rows;
+  wire [7:0] a, b;
+  wire link_reset, link_run, t4, p5, t5, p6, e8, d8, e7, d6, r7, p7, awake;
+  link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk), .lane_word_rst(1'b0),
+    .adc_out_clk(adc_clk), .adc_out_rst(1'b0),
+    .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
+    .adc__a(a), .adc__b(b), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
+    .link_reset(link_reset), .link_run(link_run),
+    .s24_data(t4), .s24_clock(p5), .s24_select_n({p6, t5}),
+    .s32_data(e8), .s32_clock(d8), .s32_select_n(e7),
+    .line_d6(d6), .line_r7(r7), .line_p7(p7), .awake(awake));
+  frame_receiver #(.LINES(2)) s24(.data(t4), .clock(p5), .select_n({p6, t5}));
+  frame_receiver #(.LINES(1)) s32(.data(e8), .clock(d8), .select_n(e7));
+  wire [15:0] status = rows[15:0], align_a = rows[95:80], align_b = rows[111:96];     // 0xE1, 0xED, 0xEE
+  wire [63:0] snap = rows[79:16];                         // 0xEC (top) to 0xE9
+  wire [4:0] pins = {link_reset, link_run, d6, r7, p7};
+
+  integer ok = 0, bad = 0, k, pick_bad, pair_bad;
+  task check(input [383:0] what, input [63:0] got, input [63:0] exp);
+    if (got === exp) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD %0s got %h exp %h", what, got, exp); end
+  endtask
+  task clocks(input integer count); repeat (count) @(negedge clk); endtask
+  // as the facade: valid for one clock, address and data stand until the next write
+  task write(input [7:0] row, input [15:0] word);
+    begin @(negedge clk); addr = row; data = word; valid = 1; @(negedge clk); valid = 0; clocks(8); end
+  endtask
+  // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1)
+  task watch_ramp(input [2:0] pick);
+    begin
+      write(8'hE2, pick); clocks(8); pick_bad = 0; pair_bad = 0;
+      repeat (300) begin
+        @(negedge clk);
+        if ((pick[2] ? b[1:0] : a[1:0]) !== pick[1:0]) pick_bad = pick_bad + 1;
+        if (a !== (b ^ 8'h55)) pair_bad = pair_bad + 1;
+      end
+    end
+  endtask
+
+  initial begin #1_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
+
+  initial begin
+    // ---- power-up: before the first clock edge
+    #1; check("power-up reset R5 D6 R7 P7", pins, 5'b10111);
+    check("power-up bus lines", {t4, p5, p6, t5, e8, d8, e7}, 7'b0011001);
+    check("ADC clock in link_reset", awake, 1);
+    fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(40);
+    check("held in reset", status, 1); check("held in reset", {a, b}, 0); check("held in reset", snap, 0);
+
+    // ---- 0xE0, each bit alone; only the write of this row changes it
+    write(8'hE0, 16'hFFF0); check("link_ctl reset", pins, 5'b01000);
+    write(8'hE0, 1); check("link_ctl reset", pins, 5'b10000);
+    write(8'hE0, 2); check("link_ctl D6", pins, 5'b01100);
+    write(8'hE0, 4); check("link_ctl R7", pins, 5'b01010);
+    write(8'hE0, 8); check("link_ctl P7", pins, 5'b01001);
+    write(8'hEF, 7); write(8'hC0, 7); write(8'h60, 7); check("link_ctl other rows", pins, 5'b01001);
+    @(negedge clk) addr = 8'hE0; data = 7; clocks(8); check("link_ctl without a write", pins, 5'b01001);
+    write(8'hE0, 16'hE); clocks(60); check("link up", status, 1);
+
+    // ---- 0xE8, 0xE9 to 0xEC: the word is kept until the next strobe
+    check("snap kept", snap, 0);
+    write(8'hE8, 0); check("snap word", snap, 64'hFEDC_BA98_7654_3210);
+    fixed = 64'h0123_4567_89AB_CDEF; clocks(40); check("snap kept", snap, 64'hFEDC_BA98_7654_3210);
+    write(8'hE8, 16'hFFFF); check("snap word", snap, 64'h0123_4567_89AB_CDEF);
+
+    // ---- 0xE2
+    mode = RAMP; clocks(20);
+    for (k = 0; k < 8; k = k + 1) begin
+      watch_ramp(k); check("lane_pick sample", pick_bad, 0); check("lane_pick pair", pair_bad, 0);
+    end
+    write(8'hE2, 0);
+
+    // ---- 0xE3, 0xED, 0xEE: lane 5 of A and lanes 1 and 7 of B late
+    mode = PATTERN; late = 16'h8220; clocks(20); write(8'hE3, 0); clocks(60);
+    check("lane_align_a late lane 5", align_a, 16'h0120);
+    check("lane_align_b late lanes 1 and 7", align_b, 16'h0182);
+    late = 0; clocks(60); check("lane_align_a stays", align_a, 16'h0120);
+    write(8'hE3, 0); clocks(60); check("lane_align after the clear", align_a, 16'h0100);
+    check("lane_align after the clear", align_b, 16'h0100);
+
+    // ---- 0xE1: slip, then the lock; both stay until link_reset
+    check("link up", status, 1);
+    lane_half = 3.9; clocks(400); lane_half = 4.0; clocks(60); check("slip", status, 16'h5);
+    write(8'hE0, 16'hF); clocks(20); check("held in reset", status, 1);
+    check("held in reset", {a, b, align_a, align_b}, 0);
+    write(8'hE0, 16'hE); clocks(60); check("link up", status, 1);
+    lock = 0; clocks(20); check("lock lost", status, 16'h2); lock = 1; clocks(60);
+    check("lock lost", status, 16'h3);
+
+    // ---- 0xE4, 0xE5: S24. The low half alone sends nothing
+    write(8'hE4, 16'h8421); clocks(300); check("setup24_lo sends nothing", {s24.frames, status[4:3]}, 0);
+    write(8'hE5, 16'h01B7); check("S24 busy", status[4:3], 2'b01);
+    write(8'hE4, 16'h7BDE); wait (!status[3]);            // the next low half, inside the frame
+    check("S24 word", s24.word, 24'hB78421); check("S24 lines", s24.lines, 2'b01);
+    write(8'hE5, 16'h0248); wait (!status[3]);
+    check("S24 word", s24.word, 24'h487BDE); check("S24 lines", s24.lines, 2'b10);
+
+    // ---- 0xE6, 0xE7: S32, and a frame of S24 beside it
+    write(8'hE6, 16'h1234); clocks(300); check("setup32_lo sends nothing", {s32.frames, status[4:3]}, 0);
+    write(8'hE7, 16'hA5C3); check("S32 busy", status[4:3], 2'b10);
+    write(8'hE5, 16'h0329); wait (!status[3] && !status[4]);
+    check("S32 word", s32.word, 32'hA5C31234); check("S24 lines", s24.lines, 2'b11);
+
+    // ---- J6 / K5: 0xB9 bit 0 alone
+    write(8'hE0, 16'hF); check("ADC clock in link_reset", awake, 1);
+    sleep = 1; clocks(6); check("ADC clock follows sleep", awake, 0);
+    sleep = 0; clocks(6); check("ADC clock follows sleep", awake, 1);
+
+    // ---- the reset of the core puts link_ctl back
+    write(8'hE0, 0); rst = 1; clocks(4); rst = 0; clocks(4); check("core reset", pins, 5'b10111);
+
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
+    $finish;
+  end
+endmodule

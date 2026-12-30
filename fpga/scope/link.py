@@ -4,12 +4,17 @@
 # status record. Only a board with BOARD.has_link has it. `sync` is the core clock with the reset of
 # the core; `lane_word` and `adc_out` have no reset. Pads, PLL0 and clock buffers are outside.
 # Verification: fpga/scope/verify/link/.
-from amaranth.hdl import Module
+from amaranth.hdl import Cat, Module, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from .iface import AdcIn, WStream
-from .lvds_capture import WORD
+from common.cdc import cross_flag
+from .iface import AdcIn, WStream, stream_word
+from .lvds_capture import LvdsCapture, WORD
+from .regmap_v3 import ADDR
+from .setup_bus import SetupBus
+
+assert WORD == 64          # width of lane_snap: the register table reads it from this text
 
 
 class LinkStatus(data.Struct):
@@ -19,12 +24,34 @@ class LinkStatus(data.Struct):
     slip: 1                 # stays until link_reset
     s24_busy: 1
     s32_busy: 1
-    lane_snap: WORD
+    lane_snap: 64
     lane_align_a: 9
     lane_align_b: 9
 
 
+class LinkCtlRow(data.Struct):
+    """row 0xE0; 0b1111 from power-up"""
+    link_reset: 1
+    level_d6: 1
+    level_r7: 1
+    level_p7: 1
+
+
+class LanePickRow(data.Struct):
+    """row 0xE2"""
+    sample: 2               # which of the 4 samples of a word goes to the core
+    swap: 1                 # 1 = group B on `a`, group A on `b`
+
+
+class Setup24HiRow(data.Struct):
+    """row 0xE5"""
+    word_hi: 8
+    select: 2               # bit 0 = T5, bit 1 = P6: 1 = low during the frame
+
+
 class Link(wiring.Component):
+    """The registers of the write rows are here, not in the facade: the rows come over the write
+    stream (rows_link.py). The write of a high row of a set-up bus sends the word."""
     def __init__(self):
         super().__init__({
             # ---- core side, domain sync (= core)
@@ -47,9 +74,69 @@ class Link(wiring.Component):
             "line_d6": Out(1, init=1),
             "line_r7": Out(1, init=1),
             "line_p7": Out(1, init=1),
-            # ---- domain adc_out, a register: d1 of the output registers of J6 and K5 (d0 = 0)
+            # ---- domain adc_out, the inverse of a register: d1 of the output registers of J6 and K5 (d0 = 0)
             "awake": Out(1),
         })
 
     def elaborate(self, platform):
-        return Module()
+        m = Module()
+        m.submodules.capture = capture = LvdsCapture()
+        m.submodules.setup = setup = SetupBus()
+
+        # ---- write rows. The address compare ends in a register per row; the word stands still on
+        # the stream until the next bus write, so it is loaded one clock later
+        def row_written(name):
+            written = Signal(name=name + "_written")
+            m.d.sync += written.eq(stream_word(self.wstream, ADDR[name]))
+            return written
+
+        def row_register(name, shape, init):
+            register, written = Signal(shape, name=name, init=init), row_written(name)
+            with m.If(written):
+                m.d.sync += Cat(register).eq(self.wstream.data)
+            return register, written
+
+        ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_d6=1, level_r7=1, level_p7=1))
+        pick, _ = row_register("lane_pick", LanePickRow, {})
+        s24_lo, _ = row_register("setup24_lo", 16, 0)
+        s24_hi, s24_written = row_register("setup24_hi", Setup24HiRow, {})
+        s32_lo, _ = row_register("setup32_lo", 16, 0)
+        s32_hi, s32_written = row_register("setup32_hi", 16, 0)
+        # one clock after the high row is loaded, the word is complete
+        s24_start = Signal()
+        s32_start = Signal()
+        m.d.sync += [s24_start.eq(s24_written), s32_start.eq(s32_written)]
+
+        m.d.comb += [
+            # ---- capture part
+            capture.lanes.eq(self.lanes),
+            capture.pll0_lock.eq(self.pll0_lock),
+            capture.link_reset.eq(ctl.link_reset),
+            capture.lane_pick.eq(pick),
+            capture.cmd_lane_clear.eq(row_written("cmd_lane_clear")),
+            capture.cmd_lane_snap.eq(row_written("cmd_lane_snap")),
+            self.adc.a.eq(capture.adc.a), self.adc.b.eq(capture.adc.b),
+            self.link_reset.eq(ctl.link_reset),
+            self.link_run.eq(~ctl.link_reset),
+            # ---- set-up buses and level lines
+            setup.s24_word.eq(Cat(s24_lo, s24_hi.word_hi)), setup.s24_select.eq(s24_hi.select),
+            setup.s24_start.eq(s24_start),
+            setup.s32_word.eq(Cat(s32_lo, s32_hi)), setup.s32_start.eq(s32_start),
+            setup.level_d6.eq(ctl.level_d6), setup.level_r7.eq(ctl.level_r7), setup.level_p7.eq(ctl.level_p7),
+            *(getattr(self, line).eq(getattr(setup, line)) for line in (
+                "s24_data", "s24_clock", "s24_select_n", "s32_data", "s32_clock", "s32_select_n",
+                "line_d6", "line_r7", "line_p7")),
+            # ---- status record
+            Cat(self.status.pll0_locked, self.status.lock_lost, self.status.slip).eq(capture.link_status),
+            self.status.s24_busy.eq(setup.s24_busy), self.status.s32_busy.eq(setup.s32_busy),
+            self.status.lane_snap.eq(Cat(capture.lane_snap)),
+            self.status.lane_align_a.eq(capture.lane_align_a),
+            self.status.lane_align_b.eq(capture.lane_align_b),
+        ]
+
+        # ---- the clock of the ADC, on from power-up; link_reset does not stop it, because the
+        # clock of the link is made from it
+        asleep = Signal(name="adc_asleep")
+        cross_flag(m, self.sleep_adc, asleep, "adc_out", name="adc_sleep_sync")
+        m.d.comb += self.awake.eq(~asleep)
+        return m
