@@ -1077,16 +1077,18 @@ fn setup_k32_round_trip() {
 }
 
 /// Deep-depth byte 13 value 3 = K64, round trip with one channel on; loaded with two channels on it
-/// becomes 32K.
+/// becomes 32K, and on the HDS2202, which has no 64K, always.
 #[test]
 fn setup_k64_one_channel_only() {
+    let hds2202 = option_env!("HDS_BOARD") == Some("hds2202_ls");
+    let one_channel = if hds2202 { Depth::K32 } else { Depth::K64 };
     let mut s = Setup::default();
     s.ch[1].on = false;
     s.depth = Depth::K64;
     let mut b = [0u8; SETUP_LEN];
     encode_setup(&s, &mut b);
     assert_eq!(b[13], 3);
-    assert_eq!(decode_setup(&b).map(|d| d.depth), Some(Depth::K64));
+    assert_eq!(decode_setup(&b).map(|d| d.depth), Some(one_channel));
     b[6] = 1; // CH2 on
     assert_eq!(decode_setup(&b).map(|d| d.depth), Some(Depth::K32));
 }
