@@ -457,8 +457,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                     frame,
                     user.measures(),
                     v.meas_stats,
-                    view.unit,
-                    view.edge_limit_ps,
+                    &view,
                     work,
                 ),
             }

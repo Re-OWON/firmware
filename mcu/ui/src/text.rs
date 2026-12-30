@@ -95,14 +95,19 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
     si(w, v, base_exp, unit, &ENG)
 }
 
-/// A limit as `eng` writes it, without the zeros at its end: "1.6μs", "800ns" (`v` has at least 4
-/// digits, so `eng` writes a point).
-pub fn eng_limit<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
-    let mut number = Text24::new();
-    let prefix = si_number(&mut number, v, base_exp, &ENG)?;
-    w.write_str(number.as_str().trim_end_matches('0').trim_end_matches('.'))?;
-    w.write_str(prefix)?;
-    w.write_str(unit)
+/// `eng` of a `v` with one or two significant digits (`significant`), without zeros after them:
+/// "1.6μs", "800ns".
+pub fn eng_short<W: Write>(w: &mut W, v: u64, base_exp: i32, unit: &str) -> core::fmt::Result {
+    const STYLES: [SiStyle; 2] = [ENG.with_digits(1), ENG.with_digits(2)];
+    si(w, v as i64, base_exp, unit, &STYLES[usize::from(significant(v) >= 10)])
+}
+
+/// `v` without the zeros at its end (0 stays 0).
+pub const fn significant(mut v: u64) -> u64 {
+    while v != 0 && v.is_multiple_of(10) {
+        v /= 10;
+    }
+    v
 }
 
 /// The cursor / measure readout style of `eng`: the look's micro.
