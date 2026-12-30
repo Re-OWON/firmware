@@ -2,7 +2,6 @@
 
 use crate::band_work::BandWork;
 use crate::cursor::{self, Cursors, ReadoutPlace};
-use crate::draw::CELL_H;
 use crate::fft_label::{Block, ROW_TOP};
 use crate::measure_view;
 use crate::quantity::{chrome3, timebase_text};
@@ -32,8 +31,9 @@ pub struct LeftTexts {
 /// readout box (`cursor::readout_rows`), the REF info lines from `ROW_TOP` down or below the box
 /// they would hit, and from `meas_bottom` up as many lines of measurements as stay below all of
 /// them (Stats: never the header alone). Above `ROW_TOP` are the letters of the upright cursor
-/// lines and the trigger-time marker. The box of the FFT cursors stands right below the label,
-/// where it hides no line at the left of the spectrum, unless that costs a line of measurements.
+/// lines and the trigger-time marker. The box of the FFT cursors stands at the label
+/// (`Block::readout_rows`), where it hides no line at the left of the spectrum, unless that costs a
+/// line of measurements. Measurements of one column end left of the label and may stand beside it.
 pub fn left_texts(
     user: &menu::UserSettings,
     cursors: &Cursors,
@@ -49,7 +49,8 @@ pub fn left_texts(
         let ref_last = if ref_rows > 0 { ref_top + ref_rows - 1 } else { 0 };
         (ref_top, readout.map_or(0, |(_, last)| last).max(ref_last))
     };
-    let lines = measure_view::text_lines(user.show(), user.measures_shown().count_ones());
+    let types = user.measures_shown().count_ones();
+    let lines = measure_view::text_lines(user.show(), types);
     // one row stays free above the measurements
     let measures_top = meas_bottom - lines.min(measure_view::COLUMN_LINES) * REF_INFO_PITCH;
     let above_measures = |readout| stack(Some(readout)).1 < measures_top;
@@ -57,7 +58,8 @@ pub fn left_texts(
     // the numbers of the frequency axis stand above the label of a spectrum
     let volt_top = if block.is_some_and(|b| b != Block::MATH) { ROW_TOP } else { cursor::VOLT_TOP };
     let readout = cursor::readout_rows(cursors, kind, volt_top, &above_measures);
-    let block_last = block.map_or(0, Block::last_row);
+    let one_column = user.show() != 2 && types <= measure_view::COLUMN_LINES as u32;
+    let block_last = block.filter(|_| !one_column).map_or(0, Block::last_row);
     let measure_lines = |last: i32| {
         let lines = lines.min((meas_bottom - last.max(block_last) - 1) / REF_INFO_PITCH);
         if user.show() == 2 && lines == 1 { 0 } else { lines }
@@ -68,9 +70,8 @@ pub fn left_texts(
         ref_top,
         measure_lines: measure_lines(last),
     };
-    if kind == cursor::Kind::Freq && block.is_some() {
-        let first = block_last + 1 + TEXT_GAP;
-        let rows = (first, first + CELL_H * cursor::readout_lines(kind) - 1);
+    if let (cursor::Kind::Freq, Some(block)) = (kind, block) {
+        let rows = block.readout_rows();
         let (ref_top, ref_last) = stack(None);
         if measure_lines(ref_last.max(rows.1)) == left.measure_lines {
             return LeftTexts {

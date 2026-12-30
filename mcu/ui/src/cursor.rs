@@ -323,7 +323,7 @@ pub(crate) fn readout_area(
 
 /// Lines of the readout box: Time A, B, delta, 1/delta; Volt and FFT A, B, delta (what
 /// `readouts` fills; none for no cursors).
-pub fn readout_lines(kind: Kind) -> i32 {
+pub const fn readout_lines(kind: Kind) -> i32 {
     match kind {
         Kind::None => 0,
         Kind::Volt(_) | Kind::Freq => 3,

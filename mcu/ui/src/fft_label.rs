@@ -1,11 +1,11 @@
-//! The label of the spectrum view: one panel at the top right of the trace area. Its head is what
+//! The label of the spectrum view: one panel at the right of the trace area. Its head is what
 //! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<n>dB/ <top level>"; its body is what the
 //! runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come from the pure fns
 //! of scope_core::fft; the console `FFT?` reply (`query`) prints the same values, and the ends of
 //! the shown span.
 use crate::cursor::{COL_MIN, Kind, Level, PX_PER_DIV, Reading, readout_lines};
 use crate::draw::{
-    CELL_BASE, CELL_H, TEXT_END, label_block, panel, slot_text, text_cell, text_width,
+    Area, CELL_BASE, CELL_H, TEXT_END, label_block, panel, slot_text, text_cell, text_width,
 };
 use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
 
@@ -31,26 +31,31 @@ pub const BODY_TOP: i32 = ROW_TOP + CELL_H * HEAD_LINES as i32;
 /// The rows (first, last) of the `Pk` lines: the body of a CH1+CH2 view.
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const PK_ROWS: (i32, i32) = (BODY_TOP, Block::fft(2).last_row());
-/// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
-/// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).
-const fn base(line: i32) -> i32 {
-    ROW_TOP + CELL_H * line + CELL_BASE
-}
-/// The label block at the top right of the trace area (from ROW_TOP down): its lines set its last
-/// row, the one source for the label's background, the FFT cursors' readout box below it
-/// (main_screen::left_texts) and the screen's text rows.
+/// The label block at the right of the trace area: its first row and its lines, `CELL_H` rows each
+/// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2). The one source for the label's
+/// background, the readout box of the FFT cursors (main_screen::left_texts) and the screen's text
+/// rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Block {
+    first: u8,
     lines: u8,
 }
 
 impl Block {
     /// The span3 Math label, the only one of one line.
-    pub const MATH: Block = Block { lines: 1 };
+    pub const MATH: Block = Block { first: ROW_TOP as u8, lines: 1 };
+    /// The last row a block below `ROW_TOP` and a readout box reach: an open menu hides the next.
+    const LOWEST: i32 = crate::menu::BAR_TOP - 2;
 
-    /// The FFT label: the head and `body` lines (`FftLabel::body_len`).
+    /// The FFT label at its first place: the head and `body` lines (`FftLabel::body_len`).
     pub const fn fft(body: usize) -> Block {
-        Block { lines: (HEAD_LINES + body) as u8 }
+        Block { first: ROW_TOP as u8, lines: (HEAD_LINES + body) as u8 }
+    }
+
+    /// The block with its first row at `first` or at the nearest one from `ROW_TOP` to `LOWEST`.
+    pub(crate) fn at(self, first: i32) -> Block {
+        let lowest = Block::LOWEST + 1 - CELL_H * i32::from(self.lines);
+        Block { first: first.clamp(ROW_TOP, lowest) as u8, ..self }
     }
 
     /// The block of the shown labels: the FFT label's `fft` (`LabelText::block`), else the Math
@@ -60,11 +65,36 @@ impl Block {
         fft.or(math.then_some(Block::MATH))
     }
 
-    /// The block's last row (inclusive): one `CELL_H`-row text line per label line below ROW_TOP.
+    pub const fn first_row(self) -> i32 {
+        self.first as i32
+    }
+
+    /// The first row of the body.
+    pub(crate) const fn body_row(self) -> i32 {
+        self.first_row() + CELL_H * HEAD_LINES as i32
+    }
+
+    /// The block's last row (inclusive).
     pub const fn last_row(self) -> i32 {
-        ROW_TOP + CELL_H * self.lines as i32 - 1
+        self.first_row() + CELL_H * self.lines as i32 - 1
+    }
+
+    /// The first and the last row of the readout box of the FFT cursors: right below the block; at
+    /// `ROW_TOP`, above the block, where it would end below `LOWEST`.
+    pub(crate) fn readout_rows(self) -> (i32, i32) {
+        let below = self.last_row() + 1 + TEXT_GAP;
+        let first = if below + READOUT_ROWS - 1 > Block::LOWEST { ROW_TOP } else { below };
+        (first, first + READOUT_ROWS - 1)
     }
 }
+
+/// The rows of the readout box of the FFT cursors.
+const READOUT_ROWS: i32 = CELL_H * readout_lines(Kind::Freq);
+/// First row of a block that has the readout box above it.
+pub(crate) const BELOW_READOUT: i32 = ROW_TOP + READOUT_ROWS + TEXT_GAP;
+// the largest block at `ROW_TOP` has room for the readout below it
+const _: () =
+    assert!(ROW_TOP + CELL_H * MAX_LINES as i32 + TEXT_GAP + READOUT_ROWS <= Block::LOWEST);
 
 /// The spectrum the title of the label names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -574,14 +604,14 @@ pub fn draw_math(
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
     let _ = work.format(|| crate::main_screen::math_scale_text(&mut a, u, level));
-    label_block(f, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
+    label_block(f, (ROW_TOP, bottom), ROW_TOP + CELL_BASE, (&[], &[a.as_str()]), MATH_INK);
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
 /// The most lines of the peak table: the rows of one spectrum and the THD, or the rows of two.
-const TABLE_LINES: usize = 2 * ROWS_OF_TWO;
+pub(crate) const TABLE_LINES: usize = 2 * ROWS_OF_TWO;
 const _: () = assert!(TABLE_LINES == fft_peaks::ROWS + 1);
 /// The lines of the largest block.
 const MAX_LINES: usize = HEAD_LINES + TABLE_LINES;
@@ -620,7 +650,7 @@ pub enum LabelPart {
     /// Every row from `AXIS_TOP` down: the axis, the head, the block or the width of the panel is
     /// another.
     All,
-    /// The rows from `BODY_TOP` down.
+    /// The rows of the body.
     Body,
 }
 
@@ -631,7 +661,8 @@ impl LabelText {
 
     /// Become the text of `l`; returns the part to draw again, None = nothing.
     pub fn set(&mut self, l: Option<&FftLabel>) -> Option<LabelPart> {
-        let block = l.map(|l| Block::fft(l.body_len()));
+        let first = self.block.map_or(ROW_TOP, Block::first_row);
+        let block = l.map(|l| Block::fft(l.body_len()).at(first));
         let (mut head, mut body) = (self.block != block, false);
         self.block = block;
         if let Some(l) = l {
@@ -663,10 +694,17 @@ impl LabelText {
         if head { Some(LabelPart::All) } else { body.then_some(LabelPart::Body) }
     }
 
-    /// The first column of the box and the first row below it and the cursor readout (`readout`).
-    pub(crate) fn corner(&self, readout: bool) -> Option<(i32, i32)> {
-        let box_rows = if readout { TEXT_GAP + CELL_H * readout_lines(Kind::Freq) } else { 0 };
-        Some((TEXT_END - self.width - 1, self.block?.last_row() + 1 + box_rows))
+    /// Stand at `first` or at the nearest row that is a place of the block.
+    pub(crate) fn put(&mut self, first: i32) {
+        self.block = self.block.map(|b| b.at(first));
+    }
+
+    /// The places of the box at `block` and of the cursor readout, `readout` columns wide (0 =
+    /// none: an empty place).
+    pub(crate) fn places(&self, block: Block, readout: i32) -> [Area; 2] {
+        let area = |w: i32, (y0, y1)| Area { x0: TEXT_END - w - 1, x1: TEXT_END + 1, y0, y1 };
+        let rows = if readout > 0 { block.readout_rows() } else { (0, -1) };
+        [area(self.width, (block.first_row(), block.last_row())), area(readout, rows)]
     }
 }
 
@@ -695,9 +733,9 @@ pub fn draw_axis(f: &mut Frame, t: &LabelText, free: impl Fn((i32, i32)) -> bool
     }
 }
 
-/// Draw the label (top right of the trace area) and the numbers of its table at the peaks; nothing
-/// with the FFT off. The head is white, the
-/// peak table has the colour of the spectrum it is read from.
+/// Draw the label (at the right of the trace area) and the numbers of its table at the peaks;
+/// nothing with the FFT off. The head is white, the peak table has the colour of the spectrum it is
+/// read from.
 /// In a row of the peak table the level (the last word) ends at the right edge, the number and the
 /// frequency start at the left edge: all digits have one width, so the frequencies stand in one
 /// column.
@@ -709,7 +747,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
         let (number, _) = crate::text::split(t.lines[line].as_str(), 1);
         text_cell(f, number, x, top, t.inks[line], Code::BLACK);
     }
-    let rows = (ROW_TOP, block.last_row());
+    let rows = (block.first_row(), block.last_row());
     if !f.rows_hit(rows.0, rows.1) {
         return;
     }
@@ -722,7 +760,8 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
             Some(space) if ink != Code::WHITE => space + 1,
             _ => 0,
         };
-        slot_text(f, crate::text::split(line, level), x, TEXT_END, base(i as i32), ink);
+        let base = rows.0 + CELL_H * i as i32 + CELL_BASE;
+        slot_text(f, crate::text::split(line, level), x, TEXT_END, base, ink);
     }
 }
 
@@ -930,8 +969,8 @@ mod tests {
             let (front, level) = row.rsplit_once(' ').unwrap();
             let level_x = TEXT_END - text_width(level);
             let want = crate::tests::image(|b| {
-                crate::draw::text(b, front, left, base(2 + i as i32), ink);
-                crate::draw::text(b, level, level_x, base(2 + i as i32), ink);
+                crate::draw::text(b, front, left, BODY_TOP + CELL_H * i as i32 + CELL_BASE, ink);
+                crate::draw::text(b, level, level_x, BODY_TOP + CELL_H * i as i32 + CELL_BASE, ink);
             });
             let top = BODY_TOP + CELL_H * i as i32;
             for (x, y) in (top..top + CELL_H).flat_map(|y| (left..TEXT_END).map(move |x| (x, y))) {

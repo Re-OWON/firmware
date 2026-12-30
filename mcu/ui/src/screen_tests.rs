@@ -1232,7 +1232,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let bottom = screen::meas_bottom(v.menu);
     let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
     if let Some(block) = block {
-        rows.push((fft_label::ROW_TOP, block.last_row()));
+        rows.push((block.first_row(), block.last_row()));
     }
     rows.extend(places.readout.map(|place| place.rows));
     // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
@@ -2081,6 +2081,52 @@ fn the_number_of_a_peak_moves_with_its_tip() {
         n
     };
     assert_eq!(ink(55, 90), number("12"), "both numbers in full");
+}
+
+/// The box stands over the peaks the user reads, or jumps from pass to pass as their levels waver.
+#[test]
+fn the_box_leaves_the_listed_tips_free_and_stands_still() {
+    use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
+    let o = own();
+    let cfg = Fft { on: true, peaks: true, ..Default::default() };
+    let level = cursor::Level::Db(-60);
+    let reading = cursor::Reading {
+        milli_hz: 1_000_000,
+        level,
+        channel: None,
+        ink: carbon::CH1,
+        scale: None,
+    };
+    for cursors in [None, Some([reading; 2])] {
+        let mut texts = SpectrumTexts::default();
+        let mut blocks = std::vec::Vec::new();
+        for waver in [0, 20, -20, 10] {
+            // two peaks left of the box, two under its first place
+            let mut cols = [0i16; fft_mcu::COLUMNS];
+            (cols[40], cols[80]) = (2000, 1000);
+            (cols[200], cols[280]) = (1500 + waver, 1400 - waver);
+            let mut t = Trace::new();
+            let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+            t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+            let table = fft_peaks::ShownPeaks::of(&[t, Trace::new()], &cfg, &o.shown, [0; 2]);
+            let fft =
+                FftShown { cfg: Some(cfg), table: Some(table), cursors, ..FftShown::default() };
+            texts.update(&o.shown, [Probe::X1; 2], &fft);
+            let block = texts.label().block().unwrap();
+            let readout = if cursors.is_some() { 90 } else { 0 };
+            let places = texts.label().places(block, readout);
+            for (column, tip) in table.table.tips() {
+                let x = cursor::COL_MIN + column as i32;
+                let y = cursor::ROW_MIN + i32::from(tip.unwrap());
+                assert!(places.iter().all(|p| !p.contains(x, y)), "tip {x}, {y}: {places:?}");
+                let first = fft_label::ROW_TOP;
+                let behind = (first..first + block.last_row() - block.first_row()).contains(&y);
+                assert!(behind || ![200, 280].contains(&column), "row {y}: not at the first place");
+            }
+            blocks.push(block);
+        }
+        assert!(blocks.iter().all(|&b| b == blocks[0]), "{blocks:?}");
+    }
 }
 
 /// The fw's one bool (`FftShown::no_fft`) is an input of the label: a change redraws, the label

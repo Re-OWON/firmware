@@ -120,13 +120,13 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
 fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::band_mask;
     let mut m = 0;
-    let label_top = if old.fft_changes.label != new.fft_changes.label {
-        Some(fft_label::AXIS_TOP)
-    } else {
-        (old.fft_changes.body != new.fft_changes.body).then_some(fft_label::BODY_TOP)
-    };
-    if let (Some(top), Some(block)) = (label_top, new.fft_block) {
-        m |= band_mask(top, block.last_row());
+    // both have the same block, else every band is drawn
+    if let Some(block) = new.fft_block {
+        if old.fft_changes.label != new.fft_changes.label {
+            m |= band_mask(fft_label::AXIS_TOP, block.last_row());
+        } else if old.fft_changes.body != new.fft_changes.body {
+            m |= band_mask(block.body_row(), block.last_row());
+        }
     }
     if old.fft_changes.ranks != new.fft_changes.ranks {
         m |= old.fft_changes.rank_bands | new.fft_changes.rank_bands;

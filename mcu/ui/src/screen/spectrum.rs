@@ -2,7 +2,7 @@
 //! lines on the spectrum, made before the bands of a pass, drawn by each of them.
 use super::*;
 use crate::Code;
-use crate::draw::CELL_H;
+use crate::draw::{CELL_H, text_width};
 use crate::fft_label::{LabelPart, LabelText, Line};
 use scope_core::fft_mcu::COLUMNS;
 
@@ -17,6 +17,9 @@ pub struct SpectrumTexts {
     readout: [Line; 3],
     changes: Changes,
 }
+
+/// `SpectrumTexts::tips`.
+type Tips = [Option<(i32, i32)>; fft_label::TABLE_LINES];
 
 /// How often each part of the picture changed, for the comparison of two passes (`Drawn`); the
 /// counts of two `SpectrumTexts` do not compare.
@@ -39,7 +42,11 @@ impl SpectrumTexts {
     #[inline(never)] // its own stack frame, beside the pass's `Screen`
     pub fn update(&mut self, shown: &Setup, probe: [Probe; 2], fft: &FftShown) {
         let inputs = LabelInputs::new(shown, probe, fft);
-        if self.inputs != inputs {
+        let same = match (&self.inputs, &inputs) {
+            (Some(old), Some(new)) => old.is(new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if !same {
             self.renew(inputs);
         }
     }
@@ -53,6 +60,11 @@ impl SpectrumTexts {
     }
 
     fn renew(&mut self, inputs: Option<LabelInputs>) {
+        if let (Some(old), Some(new)) = (&self.inputs, &inputs) {
+            if !old.same_settings(new) {
+                self.label.put(fft_label::ROW_TOP);
+            }
+        }
         self.inputs = inputs;
         let label = self.inputs.as_ref().and_then(fft_label_of);
         let count = match self.label.set(label.as_ref()) {
@@ -63,10 +75,61 @@ impl SpectrumTexts {
         if let Some(count) = count {
             *count = count.wrapping_add(1);
         }
-        self.place_ranks();
-        let Some(lines) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };
-        self.readout = cursor::spectrum_readouts(lines);
-        self.changes.readout = self.changes.readout.wrapping_add(1);
+        let mut width = 0;
+        if let Some(lines) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) {
+            self.readout = cursor::spectrum_readouts(lines);
+            self.changes.readout = self.changes.readout.wrapping_add(1);
+            width = self.readout.iter().map(|l| text_width(l.as_str())).max().unwrap_or(0);
+        }
+        self.place_box(width);
+        self.place_ranks(width);
+    }
+
+    /// The column and the row of the tip of each line of the table; None = no tip in the plot.
+    #[inline(never)] // two callers
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn tips(&self) -> Tips {
+        let mut tips = Tips::default();
+        if let Some(LabelInputs { table: Some(t), no_fft: false, .. }) = &self.inputs {
+            for (slot, (column, tip)) in tips.iter_mut().zip(t.table.tips()) {
+                let place =
+                    |tip| (cursor::COL_MIN + column as i32, cursor::ROW_MIN + i32::from(tip));
+                *slot = tip.map(place);
+            }
+        }
+        tips
+    }
+
+    /// Move the box where it and the cursor readout (`readout` columns wide) hide the fewest listed
+    /// tips: to the top or one text row below a tip. It moves only if that shows a tip more, so it
+    /// stands still while the levels of a signal waver; other settings bring it back to the top.
+    #[inline(never)] // its own frame, only with changed inputs
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn place_box(&mut self, readout: i32) {
+        let Some(block) = self.label.block() else { return };
+        /// Rows of a tip that show: its colour is seen, and a level that wavers stays in view.
+        const TIP_ROWS: i32 = 6;
+        let tips = self.tips();
+        // how many tips are hidden with the first row at `first`, and the first row
+        let at = |first: i32| {
+            let below_readout = readout > 0 && first > fft_label::ROW_TOP;
+            let low = if below_readout { fft_label::BELOW_READOUT } else { fft_label::ROW_TOP };
+            let block = block.at(first.max(low));
+            let places = self.label.places(block, readout);
+            let mut hidden = 0;
+            for &(x, y) in tips.iter().flatten() {
+                for p in &places {
+                    hidden += i32::from(x >= p.x0 && y + TIP_ROWS > p.y0 && y <= p.y1);
+                }
+            }
+            (hidden, block.first_row())
+        };
+        let now = at(block.first_row());
+        let mut best = at(fft_label::ROW_TOP);
+        for &(_, tip) in tips.iter().flatten() {
+            best = best.min(at(tip + CELL_H));
+        }
+        self.label.put(if best.0 < now.0 { best.1 } else { now.1 });
     }
 
     /// Place the numbers of the table's lines at their peaks, from left to right: above the tip; a
@@ -74,27 +137,28 @@ impl SpectrumTexts {
     /// one that would stand on the number before it goes right beside that.
     #[inline(never)] // its own frame, only with changed inputs
     #[cfg_attr(target_os = "none", optimize(size))]
-    fn place_ranks(&mut self) {
+    fn place_ranks(&mut self, readout: i32) {
         self.label.ranks = Default::default();
         self.changes.ranks = self.changes.ranks.wrapping_add(1);
         self.changes.rank_bands = 0;
-        let Some(LabelInputs { table: Some(t), no_fft: false, cursors, .. }) = &self.inputs else {
-            return;
-        };
-        let Some((box_x, below)) = self.label.corner(cursors.is_some()) else { return };
+        let mut bands = 0;
+        let Some(block) = self.label.block() else { return };
+        let places = self.label.places(block, readout);
+        let mut ranks = self.label.ranks;
+        let tips = self.tips();
         const W: i32 = crate::face::FACE_S.width_bound("1"); // of every digit
         let mut before = (0, 0);
         for col in 0..COLUMNS {
-            for (rank, (column, tip)) in self.label.ranks.iter_mut().zip(t.table.tips()) {
-                if column != col {
+            for (rank, &tip) in ranks.iter_mut().zip(&tips) {
+                let Some((x, tip)) = tip.filter(|t| t.0 == cursor::COL_MIN + col as i32) else {
                     continue;
-                }
-                let Some(tip) = tip else { continue };
-                let x = cursor::COL_MIN + col as i32;
-                let above = cursor::ROW_MIN + i32::from(tip) - CELL_H;
+                };
+                let above = tip - CELL_H;
                 let mut top = above.max(fft_label::ROW_TOP);
-                if x + W > box_x {
-                    top = top.max(below);
+                for place in &places {
+                    if x + W > place.x0 && top <= place.y1 && top + CELL_H > place.y0 {
+                        top = place.y1 + 1;
+                    }
                 }
                 let mut x0 = if top == above { x + 2 - W / 2 } else { x + 3 };
                 if x0 < before.0 + W && (top - before.1).abs() < CELL_H {
@@ -102,9 +166,11 @@ impl SpectrumTexts {
                 }
                 before = (x0, top);
                 *rank = Some(before);
-                self.changes.rank_bands |= crate::band_mask(top, top + CELL_H - 1);
+                bands |= crate::band_mask(top, top + CELL_H - 1);
             }
         }
+        self.label.ranks = ranks;
+        self.changes.rank_bands = bands;
     }
 
     /// The view's config; None = the FFT has never been set.
@@ -172,6 +238,27 @@ pub struct LabelInputs {
 }
 
 impl LabelInputs {
+    /// The user changed none of them from `self` to `new`: only a run did.
+    #[inline(never)] // only with changed inputs
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn same_settings(&self, new: &LabelInputs) -> bool {
+        let runs = LabelInputs {
+            peak: new.peak,
+            lanes: new.lanes,
+            table: new.table,
+            no_fft: new.no_fft,
+            cursors: new.cursors,
+            ..*self
+        };
+        runs.is(new)
+    }
+
+    /// `==`, one copy for its two callers.
+    #[inline(never)]
+    fn is(&self, other: &LabelInputs) -> bool {
+        self == other
+    }
+
     /// The label's inputs at the shown setup and probes; None = the FFT has never been set: no
     /// label.
     pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
