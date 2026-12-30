@@ -68,7 +68,7 @@ entries name the tool that is missing here.
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `stats/` | streaming stats (frequency counters and signal extremes of both channels) | `verify.sh` | long run |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | long run |
-| `lvds_capture/` | capture part of the LVDS boards: lanes to `AdcIn` at eight phases and 100 ppm apart, lane clock stopped, lane check, snapshot | `verify.sh` | long run |
+| `lvds_capture/` | capture part of the LVDS boards: lanes to `AdcIn` at eight phases and 100 ppm apart, lane clock stopped, lane check, snapshot; one case with the words from 16 models of the lane pads | `verify.sh` | long run |
 | `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | long run |
 | `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | long run |
