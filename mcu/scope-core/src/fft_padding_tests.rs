@@ -157,11 +157,11 @@ fn finish(run: &mut Run, arena: &mut [[i16; 2]; M]) -> Lines {
 fn run_of(e: &[i16], samples: usize, win: Window) -> (Run, Box<[[i16; 2]; M]>) {
     let mut arena = Box::new([[0i16; 2]; M]);
     let x = &mut arena.as_flattened_mut()[..e.len()];
-    x.copy_from_slice(e);
+    x.iter_mut().zip(e).for_each(|(x, &e)| *x = e << 7);
     let mut run = new_run(win, samples);
     run.exp = 0;
     run.sum_w = match win {
-        Window::Rect => apply_window_rect(x) / e.len() as i64 * samples as i64,
+        Window::Rect => 32768 * samples as i64,
         Window::Hann => apply_window_hann(x),
         Window::FlatTop => apply_window_flattop(x),
     };

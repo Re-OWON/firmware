@@ -121,9 +121,9 @@ pub(crate) const fn cos_q(j: usize) -> i32 {
 /// y (cos - j sin) for a point y = [re, im] and Q15 c, s (|c|, |s| <= 32768): [shr(re c + im s,
 /// 15), shr(im c - re s, 15)]. Both sums are one packed 16-bit dot product (re / im and c / s as
 /// the halfwords of a word) when c and s fit i16; +32768 does not (W^0 and W^-j: the plain
-/// products).
+/// products). `add` [re, im] (Q15) goes on the sums before their one rounding.
 #[inline(always)]
-fn rotate(y: [i16; 2], c: i32, s: i32) -> [i16; 2] {
+fn rotate(y: [i16; 2], c: i32, s: i32, add: [i32; 2]) -> [i16; 2] {
     let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
     let (tr, ti) = if c == 32768 || s == 32768 {
         (yr * c + yi * s, yi * c - yr * s)
@@ -132,7 +132,7 @@ fn rotate(y: [i16; 2], c: i32, s: i32) -> [i16; 2] {
         let (yw, ww) = (pack(yr, yi), pack(c, s));
         (smuad(yw, ww), smusdx(ww, yw))
     };
-    [shr(tr, 15) as i16, shr(ti, 15) as i16]
+    [shr(tr + add[0], 15) as i16, shr(ti + add[1], 15) as i16]
 }
 
 /// Arm SMUAD: a.lo b.lo + a.hi b.hi (signed halfwords).
@@ -180,7 +180,10 @@ use stages::{
     FRAC, GROUP, ROW_TW, Twiddle, column_shifts, column_store, fused_stages_column,
     fused_stages_row, radix4_point_sums, row_stages_tail, shr,
 };
-use window::{apply_window_flattop, apply_window_hann, apply_window_rect, dif4_add, fold2_add};
+use window::{
+    ReadOneDc, apply_window_flattop, apply_window_hann, dif4_add, fold2_add, less_mean,
+    less_windowed_mean,
+};
 
 #[cfg(test)]
 use bins::{PF_MANT, pf_enc};
@@ -268,21 +271,10 @@ pub struct Run {
     fold_shift: u8,
     /// A 16K view of the 8K take (a record too short for the 16K one): 8K bin k is view bin 2k.
     half_bins: bool,
-    /// Samples of the record in the 8K take: 8192, or a shorter record (`pad_short`).
+    /// Samples of the record in the 8K take: 8192, or a shorter record (zeros follow it).
     samples: u16,
-}
-
-/// The arena `x` of the 8K take of a record shorter than it: the record's `samples` codes from
-/// element 0 on, less their rounded mean, and zeros after them. DC of a padded record has side
-/// lobes in every bin, which would stand beside a small tone as lines. |code - mean| <= 255, so
-/// that 128 x it fits the elements.
-fn pad_short(x: &mut [i16], samples: usize) {
-    let (record, rest) = x.split_at_mut(samples);
-    rest.fill(0);
-    let n = samples as i32;
-    let sum: i32 = record.iter().map(|&v| i32::from(v)).sum();
-    let mean = (sum + n / 2).div_euclid(n) as i16; // of i8 codes
-    record.iter_mut().for_each(|v| *v -= mean);
+    /// 16K: the mean read 0 took off its bins, for those of read 1 (1/128 code).
+    mean_q7: i16,
 }
 
 impl Run {
@@ -314,6 +306,7 @@ impl Run {
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
             half_bins: size == FftSize::K8 && shown == Size::K16,
             samples,
+            mean_q7: 0,
         }
     }
 
@@ -418,6 +411,8 @@ impl Run {
         }
     }
 
+    /// The step before the FFT: the mean of the record comes off (it is the position of the trace on
+    /// the screen, which would stand as a line at 0 Hz) and what the load left open of the window.
     fn pre(&mut self, read: u8, arena: &mut [[i16; 2]; M]) {
         self.exp = 0;
         match self.size {
@@ -425,27 +420,31 @@ impl Run {
                 // One window per loop and each mirror pair n, N - n from one weight. A short record
                 // stands in the shortest power of two that holds it.
                 let samples = usize::from(self.samples);
-                let x = arena.as_flattened_mut();
-                if samples < x.len() {
-                    pad_short(x, samples);
-                }
-                let x = &mut x[..samples.next_power_of_two()];
+                let (record, rest) = arena.as_flattened_mut().split_at_mut(samples);
+                let points = samples.next_power_of_two();
+                less_mean(record, points, self.win);
+                rest.fill(0);
+                let x = &mut arena.as_flattened_mut()[..points];
                 self.sum_w = match self.win {
                     // the record alone: its level is over its own samples
-                    Window::Rect => apply_window_rect(&mut x[..samples]),
+                    Window::Rect => 32768 * samples as i64,
                     Window::Hann => apply_window_hann(x),
                     Window::FlatTop => apply_window_flattop(x),
                 };
             }
             // Read 0: the load windowed the folded record (`fold2_add`).
-            FftSize::K16 if read == 0 => {}
+            FftSize::K16 if read == 0 => {
+                (self.mean_q7, self.exp) = less_windowed_mean(arena.as_flattened_mut(), self.win);
+            }
             FftSize::K16 => {
                 // Read 1: y W_16384^m, W = cos - j sin; |y| <= 16384 sqrt 2: rotated components fit
                 // i16. The angle m stays in the first quadrant: cos = T[QUARTER - m], sin = T[m]
                 // (test pre_twiddles_equal_cos_sin).
                 const _: () = assert!(M == QUARTER);
+                let dc = ReadOneDc::new(self.mean_q7, self.win);
                 for (m, p) in arena.iter_mut().enumerate() {
-                    *p = rotate(*p, i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
+                    let (c, s) = (i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
+                    *p = rotate(*p, c, s, dc.at(m));
                 }
             }
         }

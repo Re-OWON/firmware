@@ -4,7 +4,7 @@
 use core::ops::Range;
 
 use super::stages::shr;
-use super::{QN, QUARTER, SIN_Q, cos_q};
+use super::{QN, QUARTER, SIN_Q, cos_q, sin_q};
 use crate::fft::Window;
 use crate::meas_stream::code;
 
@@ -36,7 +36,111 @@ pub(super) fn flattop_weight(j: usize) -> i32 {
     (acc >> 16) + ((acc >> 15) & 1)
 }
 
-/// The 8K window step in place: x[n] = shr(w[n] x[n], 8) over the whole record (N = x.len() >= 2, a
+/// sum / n, rounded.
+fn mean_of(sum: i32, n: i32) -> i32 {
+    (sum + n / 2).div_euclid(n)
+}
+
+/// The 8K record `x` of i8 codes -> 128 (code - mean): the mean as the window over `n` points
+/// weighs the record, in 1/128 code. The plain mean of a record that ends inside a period of the
+/// signal is not what the window sees, and a mean rounded to a code leaves up to 1/2 code: both
+/// draw a line at 0 Hz. |128 (code - mean)| <= 32640.
+#[inline(never)]
+pub(super) fn less_mean(x: &mut [i16], n: usize, win: Window) {
+    let dj = QN / n;
+    let (mut sum, mut sum_w) = (0i32, 0);
+    let mut buf = [32768i32; FLATTOP_BLOCK];
+    for (b, block) in x.chunks(FLATTOP_BLOCK).enumerate() {
+        let j = b * FLATTOP_BLOCK * dj;
+        match win {
+            Window::Rect => {}
+            Window::Hann => {
+                buf.iter_mut().enumerate().for_each(|(i, w)| *w = (32768 - cos_q(j + i * dj)) >> 1);
+            }
+            Window::FlatTop => flattop_weights(j, dj, &mut buf),
+        }
+        for (&v, &w) in block.iter().zip(&buf) {
+            // Q9 weights: 8192 of them times a code stay below 2^30 (wrapping: `Run::compute` is
+            // defined for every step order, where the elements may be no codes)
+            sum = (w >> 6).wrapping_mul(i32::from(v)).wrapping_add(sum);
+            sum_w += w >> 6;
+        }
+    }
+    let mean = mean_of(sum, sum_w >> 7).clamp(-128 << 7, 127 << 7);
+    x.iter_mut().for_each(|v| *v = ((i32::from(*v) << 7) - mean) as i16);
+}
+
+/// 16K read 0: the mean of the record as its window sees it, taken off the folded record `z`
+/// (`fold2_add`, 128 w code). The pops stream through the window, so the plain mean is not known;
+/// this one differs from it only by tones inside the DC main lobe. The mean's own share of z[m] is
+/// mean (w[m] + w[m + 8192]): Rect 2, Hann 1, FlatTop 2 (a0 + a2 cos 2t + a4 cos 4t), t = 2 pi m /
+/// 16384. Returns the mean (1/128 code) and the block exponent of z: the Rect fold is halved (its
+/// elements are even), or two full weights less the mean leave i16.
+pub(super) fn less_windowed_mean(z: &mut [i16], win: Window) -> (i16, i32) {
+    let sum: i32 = z.iter().map(|&v| i32::from(v)).sum();
+    let mean = |sum_w: i32| mean_of(sum, sum_w).clamp(-128 << 7, 127 << 7);
+    // sum w = 16384, 8192 and 16384 a0
+    match win {
+        Window::Rect => {
+            let mean = mean(16384);
+            z.iter_mut().for_each(|v| *v = ((i32::from(*v) >> 1) - mean) as i16);
+            (mean as i16, 1)
+        }
+        Window::Hann => {
+            let mean = mean(8192);
+            z.iter_mut().for_each(|v| *v = (i32::from(*v) - mean) as i16);
+            (mean as i16, 0)
+        }
+        Window::FlatTop => {
+            let mean = mean((FLATTOP_Q16[0] >> 2) as i32);
+            let a = |k: usize| FLATTOP_Q16[k] as i32;
+            for (m, v) in z.iter_mut().enumerate() {
+                // Q15 of half the weight pair: inside FLATTOP_FITS_I32
+                let w = (a(0) * 32768 + a(2) * cos_q(2 * m) + a(4) * cos_q(4 * m)) >> 16;
+                *v = (i32::from(*v) - shr(w * mean, 14)) as i16;
+            }
+            (mean as i16, 0)
+        }
+    }
+}
+
+/// What takes the mean off the points of the 16K read 1 (`dif4_add`, 32 w code) once they are
+/// rotated by e^(-jt), t = 2 pi m / 16384, in Q15. Of a constant the quarters' sum leaves only the
+/// window's terms cos t and cos 3t: Hann -1, FlatTop -2 a1 - 2 a3 e^(-4jt), Rect nothing.
+#[derive(Clone, Copy)]
+pub(super) struct ReadOneDc {
+    constant: i32,
+    /// The amplitude of e^(-4jt), 0 without that term.
+    fourth: i32,
+}
+
+impl ReadOneDc {
+    pub(super) fn new(mean_q7: i16, win: Window) -> Self {
+        let mean = i32::from(mean_q7);
+        let (constant, fourth) = match win {
+            Window::Rect => (0, 0),
+            Window::Hann => (mean << 13, 0),
+            Window::FlatTop => (
+                (FLATTOP_Q16[1] as i32 * mean) >> 2,
+                // Q2: with the cosine's Q15 and shr 2 it is Q15
+                shr(FLATTOP_Q16[3] as i32 * mean, 15),
+            ),
+        };
+        Self { constant, fourth }
+    }
+
+    /// [re, im] for the point `m`.
+    #[inline(always)]
+    pub(super) fn at(self, m: usize) -> [i32; 2] {
+        if self.fourth == 0 {
+            return [self.constant, 0];
+        }
+        let term = |v: i32| (self.fourth * v) >> 2;
+        [self.constant + term(cos_q(4 * m)), -term(sin_q(4 * m))]
+    }
+}
+
+/// The 8K window step in place: x[n] = shr(w[n] x[n], 15) over the whole record (N = x.len() >= 2, a
 /// power of two, w[N - n] == w[n]); returns sum w as an i32 (N <= 16384 weights of |w| <= 32768 +
 /// 1). n = 0 and n = N / 2 (weights `w0`, `wh`) have no mirror partner; `pairs` gets the two halves
 /// of x and runs the pairs n, N - n (n = 1..N / 2) with `window_pairs`: one weight serves two
@@ -49,24 +153,9 @@ pub(super) fn window_in_place(
     pairs: impl FnOnce(&mut [i16], &mut [i16]) -> i32,
 ) -> i64 {
     let (lo, hi) = x.split_at_mut(x.len() / 2);
-    lo[0] = shr(w0 * i32::from(lo[0]), 8) as i16;
-    hi[0] = shr(wh * i32::from(hi[0]), 8) as i16;
+    lo[0] = shr(w0 * i32::from(lo[0]), 15) as i16;
+    hi[0] = shr(wh * i32::from(hi[0]), 15) as i16;
     i64::from(w0 + wh + pairs(lo, hi))
-}
-
-/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample
-/// (test rect_window_equals_samples).
-#[inline(always)]
-pub(super) fn apply_window_rect(x: &mut [i16]) -> i64 {
-    // four samples per step: less loop control
-    let (blocks, rest) = x.as_chunks_mut::<4>();
-    for [a, b, c, d] in blocks {
-        (*a, *b, *c, *d) = (*a << 7, *b << 7, *c << 7, *d << 7);
-    }
-    for v in rest {
-        *v <<= 7;
-    }
-    32768 * x.len() as i64
 }
 
 /// `window_in_place` with the Hann weights w[n] = (32768 - cos(2 pi n / N)) >> 1; N = x.len() a
@@ -102,8 +191,8 @@ pub(super) fn window_pairs(
     let mut sum = 0;
     for n in run.start.max(1)..run.end.min(half) {
         let wn = w(n);
-        lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
-        hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
+        lo[n] = shr(wn * i32::from(lo[n]), 15) as i16;
+        hi[half - n] = shr(wn * i32::from(hi[half - n]), 15) as i16;
         sum += 2 * wn;
     }
     sum

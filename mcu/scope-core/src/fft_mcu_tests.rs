@@ -527,15 +527,6 @@ fn pair_pf_within_lsbs_of_exact() {
     assert_eq!(pair_pf([0, 0], [0, 0], Twiddle::below_half(2 * 77)), (0, 0));
 }
 
-/// The Rect window = (x << 7) as i16 per sample, for every i16 and an odd tail.
-#[test]
-fn rect_window_equals_samples() {
-    let mut x: Vec<i16> = (i16::MIN..=i16::MAX).chain([-256, 255, 1, -1, 300]).collect();
-    let want: Vec<i16> = x.iter().map(|&v| (i32::from(v) << 7) as i16).collect();
-    assert_eq!(apply_window_rect(&mut x), 32768 * want.len() as i64);
-    assert_eq!(x, want);
-}
-
 /// pair_rows = pair_pf with the reference twiddle of each bin, for every row r = 1..GROUP (random
 /// scratch rows).
 #[test]
@@ -1556,8 +1547,9 @@ fn rotate_packed_equals_plain() {
         ys.extend((0..8).map(|_| [(next() as i16) % edge, (next() as i16) % edge]));
         for y in ys {
             let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
-            let want = [shr(yr * c + yi * s, 15) as i16, shr(yi * c - yr * s, 15) as i16];
-            assert_eq!(rotate(y, c, s), want, "j {j} y {y:?}");
+            let [a, b] = [next(), next()].map(|r| r as i32 >> 3);
+            let want = [shr(yr * c + yi * s + a, 15) as i16, shr(yi * c - yr * s + b, 15) as i16];
+            assert_eq!(rotate(y, c, s, [a, b]), want, "j {j} y {y:?}");
         }
     }
 }
@@ -1677,10 +1669,10 @@ fn apply_window_per_sample(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let mut sum = 0i64;
     for n in 0..=n_len / 2 {
         let wn = w(n);
-        x[n] = shr(wn * i32::from(x[n]), 8) as i16;
+        x[n] = shr(wn * i32::from(x[n]), 15) as i16;
         sum += i64::from(wn);
         if n != 0 && n != n_len / 2 {
-            x[n_len - n] = shr(wn * i32::from(x[n_len - n]), 8) as i16;
+            x[n_len - n] = shr(wn * i32::from(x[n_len - n]), 15) as i16;
             sum += i64::from(wn);
         }
     }
@@ -1688,14 +1680,14 @@ fn apply_window_per_sample(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
 }
 
 /// Apply_window (pair walk, i32 sum) == the reference per-sample form, every window, N = 4..16384,
-/// codes over the full i8 range (the 8K arena holds codes).
+/// 128 x codes over the full i8 range (what `less_mean` makes of a record of mean 0).
 #[test]
 fn apply_window_equals_per_sample() {
     let mut next = rng(0x5eed_f00d_1234_5678);
     for win in WINDOWS {
         for log2_n in 2..=14 {
             let n_len = 1usize << log2_n;
-            let mut tested: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
+            let mut tested: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8) << 7).collect();
             let mut reference = tested.clone();
             let (sn, so) = (
                 {
@@ -1710,13 +1702,12 @@ fn apply_window_equals_per_sample() {
             // the per-window forms of `pre` (FlatTop: flattop_weights_equal_weight), on any i16 too
             for any in [false, true] {
                 let mut tested: Vec<i16> = (0..n_len)
-                    .map(|_| if any { next() as i16 } else { i16::from(next() as i8) })
+                    .map(|_| if any { next() as i16 } else { i16::from(next() as i8) << 7 })
                     .collect();
                 let mut reference = tested.clone();
                 let sn = match win {
-                    Window::Rect => apply_window_rect(&mut tested),
                     Window::Hann => apply_window_hann(&mut tested),
-                    Window::FlatTop => continue,
+                    Window::Rect | Window::FlatTop => continue,
                 };
                 let so = apply_window_per_sample(&mut reference, |n| weight(win, n, n_len));
                 assert!(tested == reference && sn == so, "{win:?} N {n_len} own form");
@@ -2119,4 +2110,41 @@ fn load_and_window_bits_are_pinned() {
         }
     }
     assert!(got == PINNED_LOADS, "{got:#018x?}");
+}
+
+/// A trace moved up or down keeps its spectrum: a square at 0 and 50 or 50.4 codes lower has the
+/// same first column (the line at 0 Hz) and the same floor, within one row of the default view.
+/// Else a position on the screen reads as a signal at 0 Hz.
+#[test]
+fn the_position_of_a_trace_is_not_in_its_spectrum() {
+    const ROW_CODES: i32 = 9; // 10 dB per division of 25 rows
+    const BOTTOM: i32 = -1692; // dBFS code of the lowest row
+    for size in SIZES {
+        for win in WINDOWS {
+            let n = n_of(size);
+            let at = |low_by: f64| {
+                let mut next = rng(77);
+                let codes: Vec<i8> = (0..n)
+                    .map(|i| {
+                        let square = if (i / 125) % 2 == 0 { 25.0 } else { -25.0 };
+                        let noise = (next() >> 11) as f64 / (1u64 << 53) as f64 * 3.0 - 1.5;
+                        (square + noise - low_by).round() as i8
+                    })
+                    .collect();
+                let s = run(size, win, &codes);
+                let row = |c: i32| c.max(BOTTOM);
+                let mean = s.cols.iter().map(|&c| row(i32::from(c))).sum::<i32>() / COLUMNS as i32;
+                (row(i32::from(s.cols[0])), mean)
+            };
+            let (first, floor) = at(0.0);
+            // a part of a code changes the noise of the ADC steps: there the first column alone counts
+            for (low_by, floor_slack) in [(50.0, ROW_CODES), (50.4, i32::MAX)] {
+                let (f, m) = at(low_by);
+                assert!(
+                    (f - first).abs() <= ROW_CODES && (m - floor).abs() <= floor_slack,
+                    "{size:?} {win:?} {low_by} lower: column 0 {f} vs {first}, mean {m} vs {floor}"
+                );
+            }
+        }
+    }
 }
