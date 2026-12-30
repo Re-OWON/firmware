@@ -190,7 +190,7 @@ record holds the serial number and the calibration of your scope. Say that you h
 | the installer reads the model tag in the backup | each release file names its board, and the installer writes it only to a scope with a tag of that board: the five `_1` tags, the three of LS-4 or the three of LS-8 (`BOARDS` in `installer/common/rl_session.js`) |
 | the installer reads the original FPGA image in the backup | an image that `ORIGINAL_IMAGES` in `installer/common/rl_session.js` does not list for the board: the install stops before the first write and goes on only with a yes of the owner |
 | the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
-| the tag in our file for the original bootloader | `HDS272SE_1`; an original bootloader with another tag refuses it (SIMULATED) |
+| the model tag in an update file for the original bootloader | such a file is made for one tag, and an original bootloader with another tag refuses it (SIMULATED); a release has none today |
 | the identity record | read-only for the loader |
 
 The rule for LS-4 is three marks together: the model tag (`HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`), the original
