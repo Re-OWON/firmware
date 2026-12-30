@@ -118,6 +118,9 @@ LANE_0 = ((0,), 'lvds_capture.py lane_check(): bit k = lane k against lane 0, so
 BOARD_ALLOW = {'hds2102_ls': {'u_core.fectl.board__adc_mux': NO_PIN, 'u_core.fectl.board__adc_clk0_inv': NO_PIN}}
 BOARD_CONST_BITS = {'hds2102_ls': {'u_link.capture.' + reg: LANE_0 for reg in (
     'check_a_sync.stage0', 'check_a_sync.stage1', 'check_b_sync.stage0', 'check_b_sync.stage1', 'lane_align_a', 'lane_align_b')}}
+BOARD_CONST_BITS['hds2102_ls']['u_core.facade.rd_group_0'] = (
+    lambda build: tuple(i for i in rd0_constant(build) if i != 8),
+    'as above; bit 8 is also the board code 1 in image_kind [15:8] (boards/hds2102_ls/__init__.py), so it is never constant')
 
 
 def of_board(common, own, env):
@@ -720,6 +723,9 @@ def rd0_selftest(expect):
     rd0_case('build f4fb, bit 2 (set by a status row) stuck as well: fails', 0xf4fb, (2, 8, 9, 11), False)
     rd0_case('build f4fb, bit 12 (1 in the word) reported constant: fails', 0xf4fb, (8, 9, 11, 12), False)
     rd0_case('build f4fb, bit 8 lost its constant: fails', 0xf4fb, (9, 11), False)
+    rd0 = {'u_core.facade.rd_group_0': BOARD_CONST_BITS['hds2102_ls']['u_core.facade.rd_group_0']}
+    rd0_case('board code 1, build ac04 (lvds_trial3), bit 8 not constant: passes', 0xac04, (5, 7, 9, 12, 14), True)
+    rd0_case('board code 1, build ac04, bit 8 constant: fails', 0xac04, (5, 7, 8, 9, 12, 14), False)
     face = "reg [15:0] rd_group_0 = 16'h0000;\nassign \\$47 = x ? 16'hf4fb : 16'h0000;\n"
     expect('init: build word f4fb in the emit: taken', build_word(face, {'HDS_BUILD': 'f4fb'}) == (0xf4fb, []))
     expect('init: build word 1234 not in the emit: BUILD WORD fails', build_word(face, {'HDS_BUILD': '1234'})[1][0].startswith('BUILD WORD'))
