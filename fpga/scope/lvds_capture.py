@@ -305,7 +305,7 @@ class LvdsCapture(wiring.Component):
         m.domains += ClockDomain("lane_pad_fall", clk_edge="neg", reset_less=True)
         m.d.comb += ClockSignal("lane_pad_fall").eq(ClockSignal("lane_pad"))
         word_turn = Signal()
-        turn_seen, turn_before = Signal(), Signal()
+        turn_seen, turn_before = Signal(name="turn_seen"), Signal(name="turn_before")
         near_common = Signal()           # 1 from the falling edge before a common rising edge
         load_pair = Signal()
         pad_before = Signal(WORD)

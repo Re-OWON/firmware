@@ -22,9 +22,10 @@ NO_DESIGN = ('verify', 'flow')
 # path of `scope`
 NO_IMPORT = {'boards': ('common', 'scope', 'restore'), 'common': ('scope', 'restore'), 'restore': ('scope',), 'scope': ('restore',)}
 NO_SCOPE_PATH = ('common', 'restore')
-# the files that hold the construct today (a new file in a list needs a reason in the commit)
+# the files that hold the construct today (a new file in a list needs a reason in the commit).
+# lvds_capture.py makes the falling edge of `lane_pad` a domain beside its only user: no new clock net
 CORE_DOMAINS = ('sync', 'core')       # the core clock: `sync` in a block, `core` beside the core
-CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'netlist.py', 'pads.py', 'testbank.py', 'top.py')
+CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'lvds_capture.py', 'netlist.py', 'pads.py', 'testbank.py', 'top.py')
 # the files that USE a domain other than the core one, in the forms of domain_uses(), each
 # with its reason in the file: helpers with the domain as a parameter (cdc, eg4), the makers
 # of the domains and of their clock and reset signals (chip, top), the reset generator in
