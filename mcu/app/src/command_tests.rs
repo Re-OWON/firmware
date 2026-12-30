@@ -423,6 +423,43 @@ fn channel_on_off_key_and_scpi_write_the_same() {
     }
 }
 
+/// A script that asks for its types gets exactly these or an error, never six others.
+#[test]
+fn measurement_items_set_the_list_and_answer_in_type_order() {
+    let mut u = Unit::boot();
+    assert_eq!(u.scpi(":MEASurement:ITEMs?"), "NONE");
+    u.scpi(":MEASurement:ITEMs RMS,PKPK,FREQuency,PKPK");
+    assert_eq!(u.scpi(":MEASurement:ITEMs?"), "FREQuency,PKPK,RMS");
+    let six = "FREQuency,MIN,MAX,RTime,DELay,PFACtor";
+    assert_eq!(u.scpi(&format!(":MEAS:ITEM {six};:MEAS:ITEM?")), six);
+    u.scpi(":MEASurement:ITEMs FREQ,PER,VAMP,MIN,MAX,PKPK,RMS");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("-108,"));
+    assert_eq!(u.scpi(":MEASurement:ITEMs?"), six);
+    u.scpi(":MEASurement:ITEMs NONE");
+    assert_eq!(u.scpi(":MEASurement:ITEMs?"), "NONE");
+    assert_eq!(u.scpi(":SYSTem:ERRor?"), "0,\"No error\"");
+}
+
+/// The types and the panel of a message reach the App, with Show left on All before.
+#[test]
+fn measurement_items_by_key_and_scpi_show_the_same() {
+    let (mut k, mut s) = (Unit::boot(), Unit::boot());
+    for u in [&mut k, &mut s] {
+        // Auto > Show: On, Stats, All, Off (Off keeps the panel)
+        for key in [Key::Measure, Key::F1, Key::F1, Key::F1, Key::F1, Key::F1] {
+            u.key(key);
+        }
+        assert_eq!(u.app.settings.show(), 0);
+    }
+    // the Type list: Freq, then four types down to Pk-pk
+    for key in [Key::F3, Key::F3, Key::Down, Key::Down, Key::Down, Key::Down, Key::F3] {
+        k.key(key);
+    }
+    s.scpi(":MEASurement:ITEMs FREQuency,PKPK;:MEASurement:DISPlay ON");
+    assert_eq!((s.app.settings.show(), s.app.settings.measures()), (1, 0b10_0001));
+    assert_eq!(*k.app.settings, *s.app.settings);
+}
+
 #[test]
 fn run_stop_key_and_scpi_write_the_same() {
     let (mut k, mut s) = (Unit::boot(), Unit::boot());

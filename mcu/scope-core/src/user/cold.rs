@@ -89,6 +89,12 @@ impl UserSettings {
         *self = next;
     }
 
+    /// `set_measures`, and the Show panel lists the chosen types; Off stays Off.
+    pub fn choose_measures(&mut self, mask: u32) {
+        self.set_measures(mask);
+        self.panel = Panel::Chosen;
+    }
+
     /// The choices that a Setup from outside the menu carries (`:ACQuire:SEGMents`, `*RST`, a
     /// recall): the next menu apply keeps them.
     pub fn follow_setup(&mut self, s: &Setup) {

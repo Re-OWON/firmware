@@ -360,6 +360,13 @@ impl<'v> Remote<'v> {
         self.stage_choices(next)
     }
 
+    /// The types the screen shows (`UserSettings::choose_measures`).
+    pub(super) fn choose_measures(&mut self, types: u32) -> Result<(), Error> {
+        let mut next = *self.settings();
+        next.choose_measures(types);
+        self.stage_choices(next)
+    }
+
     /// Generator settings: this message's staged ones, else the App's with the calibrated limit
     /// (`gen_cal`, also before the first GEN entry, so a remote set in OSC mode or after ':MODe AG'
     /// clamps at the unit's limit).
@@ -476,10 +483,11 @@ impl<'v> Remote<'v> {
         let was = self.settings();
         let tags = [
             (next.stored_decode() != was.stored_decode()).then_some(Op::Decode),
+            (!next.same_measures(was)).then_some(Op::Measures),
             (all || !next.same_menu(was)).then_some(Op::Menu),
             (all || u != self.user()).then_some(Op::User),
         ];
-        if tags == [None; 3] {
+        if tags == [None; 4] {
             return Ok(());
         }
         self.pending.stage(tags, next, u)
@@ -582,7 +590,7 @@ impl Common for Remote<'_> {
     fn reset(&mut self) {
         // The reset replaces the message's changes so far: an empty queue holds all of it, so no
         // push below can fail. What they set of the kept choices is in `next`.
-        const _: () = assert!(PENDING > 6);
+        const _: () = assert!(PENDING > 7);
         let mut next = *self.settings();
         next.reset();
         let mut gen = GenSettings::default();

@@ -40,6 +40,8 @@ pub(super) mod change {
     /// The Measure > Decode options change (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw:
     /// `Command::SetDecode`).
     pub const DECODE: u16 = 1 << 10;
+    /// The measurement types change (`:MEASurement:ITEMs`; fw: `Command::ChooseMeasures`).
+    pub const MEASURES: u16 = 1 << 11;
 }
 
 /// The `change` bit of an op.
@@ -55,6 +57,7 @@ fn change_bit(op: &Op) -> u16 {
         Op::GenTrig => change::GEN_TRIG,
         Op::Segment(_) => change::SEGMENT,
         Op::Decode => change::DECODE,
+        Op::Measures => change::MEASURES,
     }
 }
 

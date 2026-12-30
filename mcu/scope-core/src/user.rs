@@ -518,6 +518,11 @@ impl UserSettings {
         self.values[Setting::MeasuresHigh as usize] = (m >> u16::BITS) as u8;
     }
 
+    /// Equal chosen types and Show panel.
+    pub fn same_measures(&self, other: &Self) -> bool {
+        self.measures() == other.measures() && self.panel == other.panel
+    }
+
     /// The Math option (chan_math::MATH_OPTIONS index, 0 = Off).
     pub fn math(&self) -> u8 {
         self.math

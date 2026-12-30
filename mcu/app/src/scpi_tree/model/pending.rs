@@ -34,12 +34,14 @@ pub enum Op {
     Segment(u8),
     /// The staged Measure > Decode options (Command::SetDecode).
     Decode,
+    /// The staged measurement types (Command::ChooseMeasures).
+    Measures,
 }
 
 impl Op {
     /// A state op: its end state does not depend on its order against the other state ops.
     fn is_state(&self) -> bool {
-        matches!(self, Op::Menu | Op::User | Op::Gen | Op::Decode)
+        matches!(self, Op::Menu | Op::User | Op::Gen | Op::Decode | Op::Measures)
     }
 
     fn same_kind(&self, other: &Op) -> bool {
@@ -47,7 +49,7 @@ impl Op {
     }
 }
 
-/// Ops one message may queue after the state-op merge (a whole *RST = 6, and a self-calibration
+/// Ops one message may queue after the state-op merge (a whole *RST = 7, and a self-calibration
 /// asked before it).
 pub const PENDING: usize = 12;
 
@@ -66,9 +68,9 @@ pub struct Pending {
     /// A *RST ran in this message: the measurements and DATALEN of the message start are void.
     pub(in crate::scpi_tree) reset: bool,
     /// The user's choices with this message's changes, a copy of the App's record: the menu values,
-    /// the Decode options and the runtime options the rules between them read. Valid while a Menu,
-    /// Decode or User op is queued. The apply takes the values and the Decode options only: the App
-    /// keeps its own runtime options.
+    /// the Decode options, the measurement types and the runtime options the rules between them
+    /// read. Valid while a Menu, Decode, Measures or User op is queued. The apply takes the values,
+    /// the Decode options and the types only: the App keeps its own runtime options.
     settings: UserSettings,
     pub(super) user: Setup,
     pub(super) gen: GenSettings,
@@ -107,7 +109,7 @@ impl Pending {
     pub(super) fn settings(&self) -> Option<&UserSettings> {
         self.ops()
             .iter()
-            .any(|o| matches!(o, Op::Menu | Op::User | Op::Decode))
+            .any(|o| matches!(o, Op::Menu | Op::User | Op::Decode | Op::Measures))
             .then_some(&self.settings)
     }
 
@@ -124,6 +126,11 @@ impl Pending {
     /// The staged Decode options (valid while an `Op::Decode` is queued).
     pub fn decode(&self) -> DecodeOptions {
         self.settings.decode()
+    }
+
+    /// The staged measurement types (valid while an `Op::Measures` is queued).
+    pub fn measures(&self) -> u32 {
+        self.settings.measures()
     }
 
     /// A *RST ran in this message: the App's runtime options go to their defaults too
@@ -171,7 +178,7 @@ impl Pending {
     /// them takes none.
     pub(super) fn stage(
         &mut self,
-        tags: [Option<Op>; 3],
+        tags: [Option<Op>; 4],
         settings: &UserSettings,
         user: &Setup,
     ) -> Result<(), Error> {

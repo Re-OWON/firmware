@@ -1,10 +1,12 @@
-//! Measurement nodes: `:MEASurement:CHn` and `:MEASurement:MATH` items and their queries.
+//! Measurement nodes: the values of `:MEASurement:CHn` and `:MEASurement:MATH`, and the types the
+//! screen shows.
 
 use super::{Instrument, OFF_ON, Remote, TreeItem, sci};
 use crate::readout_view::{math_value, source_update};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::measure::{self, Kind, Source, Value};
+use scope_core::user::SHOWN_MAX;
 use scpi::{Call, Error, Node, Response};
 use ui::menu::Setting;
 
@@ -52,42 +54,87 @@ pub(super) fn meas_query(
     Ok(())
 }
 
+/// The words of the measurement types, in `Kind::ALL` order.
+const TYPE_WORDS: [&str; Kind::COUNT] = [
+    "FREQuency",
+    "PERiod",
+    "VAMP",
+    "MIN",
+    "MAX",
+    "PKPK",
+    "AVERage",
+    "RMS",
+    "RTime",
+    "FTime",
+    "PWIDth",
+    "NWIDth",
+    "GAIN",
+    "PHASe",
+    "DELay",
+    "PDUTy",
+    "APParent",
+    "PFACtor",
+];
+/// The `:MEASurement:ITEMs` word of an empty list.
+const NO_TYPE: &str = "NONE";
+/// `:MEASurement:SOURce` (menu Source options).
+const MEASURE_SOURCE: &[&str] = &["CH1", "CH2", "MATH"];
+
+/// `:MEASurement:ITEMs <type>{,<type>}|NONE`: the types on the screen, at most `SHOWN_MAX`
+/// different ones (-108).
+pub(super) fn items_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+    let first = call.params;
+    if call.params.choice(&[NO_TYPE]).is_ok() {
+        call.params.done()?;
+        return i.choose_measures(0);
+    }
+    call.params = first;
+    let mut types = 0u32;
+    loop {
+        types |= 1 << call.params.choice(&TYPE_WORDS)?;
+        if types.count_ones() > SHOWN_MAX {
+            return Err(Error::PARAMETER_NOT_ALLOWED);
+        }
+        if call.params.done().is_ok() {
+            return i.choose_measures(types);
+        }
+    }
+}
+
+pub(super) fn items_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    let types = i.settings().measures();
+    if types == 0 {
+        out.write_str(NO_TYPE)?;
+    }
+    for (n, (k, _)) in measure::chosen(types).enumerate() {
+        if n > 0 {
+            out.write_str(",")?;
+        }
+        out.write_str(TYPE_WORDS[k])?;
+    }
+    Ok(())
+}
+
 macro_rules! meas_nodes {
-    ($c:expr) => {
-        [
-            item!("MAX", TreeItem::Measure($c, Kind::Max)),
-            item!("MIN", TreeItem::Measure($c, Kind::Min)),
-            item!("PKPK", TreeItem::Measure($c, Kind::PkPk)),
-            item!("VAMP", TreeItem::Measure($c, Kind::Amp)),
-            item!("AVERage", TreeItem::Measure($c, Kind::Mean)),
-            item!("PERiod", TreeItem::Measure($c, Kind::Period)),
-            item!("FREQuency", TreeItem::Measure($c, Kind::Freq)),
-            item!("RTime", TreeItem::Measure($c, Kind::Rise)),
-            item!("FTime", TreeItem::Measure($c, Kind::Fall)),
-            item!("PWIDth", TreeItem::Measure($c, Kind::PosWidth)),
-            item!("NWIDth", TreeItem::Measure($c, Kind::NegWidth)),
-            item!("RMS", TreeItem::Measure($c, Kind::Rms)),
-            item!("GAIN", TreeItem::Measure($c, Kind::Gain)),
-            item!("PHASe", TreeItem::Measure($c, Kind::Phase)),
-            item!("DELay", TreeItem::Measure($c, Kind::Delay)),
-            item!("PDUTy", TreeItem::Measure($c, Kind::Duty)),
-        ]
+    ($source:expr, $($kind:ident)*) => {
+        [$(item!(TYPE_WORDS[Kind::$kind.index()], TreeItem::Measure($source, Kind::$kind))),*]
+    };
+    ($channel:expr) => {
+        meas_nodes!(
+            $channel,
+            Max Min PkPk Amp Mean Period Freq Rise Fall PosWidth NegWidth Rms Gain Phase Delay Duty
+        )
     };
 }
 static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(Source::CH1);
 static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(Source::CH2);
-static MEAS_MATH: [Node<Instrument>; 8] = [
-    item!("MAX", TreeItem::Measure(Source::Math, Kind::Max)),
-    item!("MIN", TreeItem::Measure(Source::Math, Kind::Min)),
-    item!("PKPK", TreeItem::Measure(Source::Math, Kind::PkPk)),
-    item!("VAMP", TreeItem::Measure(Source::Math, Kind::Amp)),
-    item!("AVERage", TreeItem::Measure(Source::Math, Kind::Mean)),
-    item!("RMS", TreeItem::Measure(Source::Math, Kind::Rms)),
-    item!("APParent", TreeItem::Measure(Source::Math, Kind::Apparent)),
-    item!("PFACtor", TreeItem::Measure(Source::Math, Kind::PowerFactor)),
-];
-pub(super) static MEASUREMENT: [Node<Instrument>; 4] = [
+static MEAS_MATH: [Node<Instrument>; 8] =
+    meas_nodes!(Source::Math, Max Min PkPk Amp Mean Rms Apparent PowerFactor);
+pub(super) static MEASUREMENT: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", MeasureOn, OFF_ON),
+    menu_node!("SOURce", MeasureSource, MEASURE_SOURCE),
+    node!("ITEMs", Some(items_s), Some(items_q)),
     branch!("CH1", &MEAS_CH1),
     branch!("CH2", &MEAS_CH2),
     branch!("MATH", &MEAS_MATH),

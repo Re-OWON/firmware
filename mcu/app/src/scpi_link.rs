@@ -88,6 +88,9 @@ pub fn apply_ops<P: Ports>(
             Op::Decode => {
                 let _ = app.apply(Command::SetDecode(p.decode()), ports);
             }
+            Op::Measures => {
+                let _ = app.apply(Command::ChooseMeasures(p.measures()), ports);
+            }
             Op::Segment(k) => {
                 let e = app.apply(Command::SelectSegment { k }, ports).err();
                 done.failed = done.failed.or(e);

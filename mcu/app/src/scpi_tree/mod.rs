@@ -271,6 +271,8 @@ impl Item<Instrument> for TreeItem {
 /// - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' ('0.00V' for 0).
 /// - MEASurement:CHn:`<item>` '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the
 ///   pair items are CH2 vs CH1 under either CHn); no value = 9.91e37 (SCPI NaN).
+/// - MEASurement:ITEMs = the chosen types as `measure::TYPE_WORDS` writes them, comma-separated in
+///   that order whatever the order of the set, NONE for an empty list.
 /// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
 ///   ohm. FUNCtion* = the instrument's generator setting (GEN menu).
 /// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it

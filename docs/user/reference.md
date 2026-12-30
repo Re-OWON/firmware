@@ -226,6 +226,7 @@ print(os.read(scope, 4096).decode())
 | `:HORizontal:SCALe 2e-4` | 200 μs per division |
 | `:TRIGger:STATus?` | the text at the top left |
 | `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy` |
+| `:MEASurement:ITEMs FREQuency,PKPK` | the values on the screen, at most six, or `NONE`; `:MEASurement:DISPlay ON` shows them, `:MEASurement:SOURce` takes `CH1`, `CH2`, `MATH`. The words: `FREQuency`, `PERiod`, `VAMP`, `MIN`, `MAX`, `PKPK`, `AVERage`, `RMS`, `RTime`, `FTime`, `PWIDth`, `NWIDth`, `GAIN`, `PHASe`, `DELay`, `PDUTy`, `APParent`, `PFACtor` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
 | `:CHANnel ON` | generator output on |
 

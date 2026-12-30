@@ -52,6 +52,9 @@ pub enum Command<'a> {
     /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them
     /// when it draws / decodes.
     SetDecode(scope_core::decode::menu::DecodeOptions),
+    /// SCPI measurement types (`Op::Measures`): the readout shows these
+    /// (`UserSettings::choose_measures`).
+    ChooseMeasures(u32),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these
@@ -455,6 +458,10 @@ impl App {
             }
             Command::SetDecode(d) => {
                 self.settings.set_decode(d);
+                Ok(true)
+            }
+            Command::ChooseMeasures(types) => {
+                self.settings.choose_measures(types);
                 Ok(true)
             }
             Command::Mode(next) => {
