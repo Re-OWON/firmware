@@ -7,7 +7,7 @@ use usb_disk::Disk;
 #[test]
 fn restore_table_without_a_drive_leaves_the_pc_disk_as_it_was() {
     let block: &'static mut [u8; SECTOR_SIZE] = Box::leak(Box::new([0u8; SECTOR_SIZE]));
-    let mut disk = Disk::new(block);
+    let mut disk = Disk::new(block, "HDS307S");
     let port = gpio::host_port_a();
     disk.arm_table_guard(None); // as after the boot: no replug due
     assert!(!disk.unit_attention && !disk.replug_due());

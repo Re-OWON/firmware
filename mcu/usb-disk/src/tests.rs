@@ -32,7 +32,7 @@ struct Rig {
 
 impl Rig {
     fn new(image: &[u8]) -> Rig {
-        let disk = Disk::new(Box::leak(Box::new([0; SECTOR])));
+        let disk = Disk::new(Box::leak(Box::new([0; SECTOR])), "HDS307S");
         let mut r = Rig { ram: MemDisk::new(image.to_vec()), disk };
         r.arm(image);
         r
@@ -266,12 +266,19 @@ fn a_failed_write_counts_as_a_change_of_the_drive() {
 
 /// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and
 /// product 16 bytes in ASCII, padded with spaces (SPC-2 T10 vendor identification at 8..16, product
-/// identification at 16..32, revision at 32..36).
+/// identification at 16..32, revision at 32..36). The PC shows them as the name of the drive.
 #[test]
-fn inquiry_names_fill_their_fields() {
-    assert_eq!(INQUIRY.len(), 36);
-    assert_eq!(INQUIRY[4] as usize, INQUIRY.len() - 5);
-    assert_eq!(&INQUIRY[8..16], b"Re:OWON ");
-    assert_eq!(&INQUIRY[16..32], b"HDS307S         ");
-    assert!(INQUIRY[8..36].iter().all(|b| (0x20..0x7F).contains(b)));
+fn inquiry_names_the_model_and_fills_its_fields() {
+    let fields = [
+        ("HDS307S", b"HDS307S         "),
+        ("unknown model", b"unknown model   "),
+        ("a name of 17 char", b"a name of 17 cha"),
+    ];
+    for (product, field) in fields {
+        let data = inquiry(product);
+        assert_eq!(data[4] as usize, data.len() - 5);
+        assert_eq!(&data[8..16], b"Re:OWON ");
+        assert_eq!(&data[16..32], field);
+        assert_eq!(&data[32..], b"0.1 ");
+    }
 }

@@ -58,13 +58,29 @@ pub fn calibration() -> &'static [u8; CALIB_LEN] {
     return &HOST_AREA;
 }
 
-/// Host test double: the made-up master record with zeros behind it, on a scope with a display of
-/// type 1.
+/// The tag and the name of the top model on the board of this build.
+#[cfg(test)]
+pub(crate) const HOST_MODEL: (&str, &str) = match option_env!("HDS_BOARD") {
+    Some(board) => match board.as_bytes() {
+        b"hds2102_ls" => ("HDS2102SE_LS", "HDS310S"),
+        b"hds2202_ls" => ("HDS2202SE_LS", "HDS3202S"),
+        _ => ("HDS272SE_1", "HDS307S"),
+    },
+    None => ("HDS272SE_1", "HDS307S"),
+};
+
+/// Host test double: the made-up master record with zeros behind it, on a scope of `HOST_MODEL`
+/// with a display of type 1.
 #[cfg(test)]
 const HOST_AREA: [u8; CALIB_LEN] = {
     let (mut a, mut i) = ([0; CALIB_LEN], 0);
     while i < MASTER_LEN {
         a[i] = crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT + i];
+        i += 1;
+    }
+    i = 0;
+    while i < HOST_MODEL.0.len() {
+        a[0x3C + i] = HOST_MODEL.0.as_bytes()[i];
         i += 1;
     }
     a[0x7C] = 1;

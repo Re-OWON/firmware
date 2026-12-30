@@ -63,7 +63,7 @@ impl Pc {
         let (peripheral, bus) = allocator(VARIANT);
         let drive =
             Scsi::new(bus, PACKET as u16, 0, &mut Box::leak(Box::new([0u8; 512]))[..]).unwrap();
-        let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])));
+        let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])), "HDS307S");
         if unprotected {
             disk.serve_unprotected();
         } else {

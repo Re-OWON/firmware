@@ -40,7 +40,7 @@ impl Rig {
         let mut r = Rig {
             flash: drive_flash::host::flash(clock::host::clock()),
             port: gpio::host_port_a(),
-            disk: Disk::new(block),
+            disk: Disk::new(block, "HDS307S"),
         };
         r.arm(image);
         r

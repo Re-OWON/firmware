@@ -90,7 +90,13 @@ fn identify_gives_the_name_and_model_the_tag() {
         ("HDS242S_1", "HDS242S"),
         ("HDS272_1", "HDS272"),
         ("HDS272S_1", "HDS272S"),
-        ("HDS2102S_LS", "unknown model"),
+        ("HDS2102_LS", "HDS2102"),
+        ("HDS2102S_LS", "HDS2102S"),
+        ("HDS2102SE_LS", "HDS310S"),
+        ("HDS2202_LS", "HDS2202"),
+        ("HDS2202S_LS", "HDS2202S"),
+        ("HDS2202SE_LS", "HDS3202S"),
+        ("HDS2102S_1", "unknown model"),
     ] {
         b.i = crate::scpi_tree::Instrument::new("v1", scope_core::model::Model::of_tag(tag), "1");
         assert_eq!(b.run(":MODel?"), tag);

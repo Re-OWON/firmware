@@ -1,5 +1,5 @@
 //! Which model this scope is: its tag from the identity area of the internal flash
-//! (`fe::MASTER_ADDR`) and the table of the models on this board. Read only.
+//! (`fe::MASTER_ADDR`) and the tables of the models, one per board. Read only.
 
 use core::num::NonZeroU8;
 
@@ -56,13 +56,26 @@ const fn row(
     Profile { tag, name, generator, cap_top }
 }
 
-/// The models on this board.
-static PROFILES: [Profile; 5] = [
+/// The models on the board of the HDS307S. An image runs on its own board only, so the firmware
+/// names the table of its board and holds no other.
+pub const HDS307S_BOARD: &[Profile] = &[
     row(("HDS242_1", "HDS242"), None, CapTop::Mf2),
     row(("HDS242S_1", "HDS242S"), GEN_25, CapTop::Mf2),
     row(("HDS272_1", "HDS272"), None, CapTop::Mf2),
     row(("HDS272S_1", "HDS272S"), GEN_25, CapTop::Mf2),
     row(("HDS272SE_1", "HDS307S"), GEN_30, CapTop::Mf20),
+];
+/// The models on the board `regs::board::HDS2102_LS`.
+pub const HDS2102_LS_BOARD: &[Profile] = &[
+    row(("HDS2102_LS", "HDS2102"), None, CapTop::Mf2),
+    row(("HDS2102S_LS", "HDS2102S"), GEN_25, CapTop::Mf2),
+    row(("HDS2102SE_LS", "HDS310S"), GEN_30, CapTop::Mf20),
+];
+/// The models on the board `regs::board::HDS2202_LS`.
+pub const HDS2202_LS_BOARD: &[Profile] = &[
+    row(("HDS2202_LS", "HDS2202"), None, CapTop::Mf2),
+    row(("HDS2202S_LS", "HDS2202S"), GEN_25, CapTop::Mf2),
+    row(("HDS2202SE_LS", "HDS3202S"), GEN_30, CapTop::Mf20),
 ];
 
 /// A tag that is not in the table: nothing is offered that the scope may not have.
@@ -77,15 +90,20 @@ pub struct Model {
 }
 
 impl Model {
-    /// The model of the identity area `area` (its first `N` bytes).
-    pub fn of<const N: usize>(area: &'static [u8; N]) -> Model {
+    /// The model of the identity area `area` (its first `N` bytes) among those of a board.
+    pub fn of<const N: usize>(area: &'static [u8; N], board: &'static [Profile]) -> Model {
         const { assert!(N >= TAG_FIELD.end, "the area holds the whole field") };
-        Model::of_tag(tag_in(&area[TAG_FIELD]))
+        Model::with(tag_in(&area[TAG_FIELD]), board.iter())
     }
 
-    /// The model with the tag `tag`.
+    /// The model with the tag `tag` on any board: for tools and tests, which run without one.
     pub fn of_tag(tag: &'static str) -> Model {
-        Model { tag, profile: PROFILES.iter().find(|p| p.tag == tag).unwrap_or(&UNKNOWN) }
+        let boards = [HDS307S_BOARD, HDS2102_LS_BOARD, HDS2202_LS_BOARD];
+        Model::with(tag, boards.into_iter().flatten())
+    }
+
+    fn with(tag: &'static str, mut rows: impl Iterator<Item = &'static Profile>) -> Model {
+        Model { tag, profile: rows.find(|p| p.tag == tag).unwrap_or(&UNKNOWN) }
     }
 }
 
@@ -105,45 +123,58 @@ fn tag_in(field: &[u8]) -> &str {
 mod tests {
     use super::*;
 
-    fn model(tag: &[u8]) -> Model {
+    fn model(tag: &[u8], board: &'static [Profile]) -> Model {
         let mut area = [0; 0x100];
         area[0x3C..][..tag.len()].copy_from_slice(tag);
         area[0x50..0x57].copy_from_slice(b"HDS307S"); // the next field
-        Model::of(std::boxed::Box::leak(std::boxed::Box::new(area)))
+        Model::of(std::boxed::Box::leak(std::boxed::Box::new(area)), board)
     }
 
+    const BOARDS: [&[Profile]; 3] = [HDS307S_BOARD, HDS2102_LS_BOARD, HDS2202_LS_BOARD];
+
     /// A wrong row gives a scope the name of another model, a generator it does not have or the
-    /// out-of-specification warning at the wrong frequency.
+    /// out-of-specification warning at the wrong frequency. A tag of another board is unknown.
     #[test]
-    fn each_tag_gives_its_own_model() {
-        for (tag, name, spec_mhz, cap_top) in [
-            ("HDS242_1", "HDS242", None, CapTop::Mf2),
-            ("HDS242S_1", "HDS242S", Some(25), CapTop::Mf2),
-            ("HDS272_1", "HDS272", None, CapTop::Mf2),
-            ("HDS272S_1", "HDS272S", Some(25), CapTop::Mf2),
-            ("HDS272SE_1", "HDS307S", Some(30), CapTop::Mf20),
+    fn each_tag_gives_its_own_model_on_its_own_board_only() {
+        for (home, tag, name, spec_mhz, cap_top) in [
+            (0, "HDS242_1", "HDS242", None, CapTop::Mf2),
+            (0, "HDS242S_1", "HDS242S", Some(25), CapTop::Mf2),
+            (0, "HDS272_1", "HDS272", None, CapTop::Mf2),
+            (0, "HDS272S_1", "HDS272S", Some(25), CapTop::Mf2),
+            (0, "HDS272SE_1", "HDS307S", Some(30), CapTop::Mf20),
+            (1, "HDS2102_LS", "HDS2102", None, CapTop::Mf2),
+            (1, "HDS2102S_LS", "HDS2102S", Some(25), CapTop::Mf2),
+            (1, "HDS2102SE_LS", "HDS310S", Some(30), CapTop::Mf20),
+            (2, "HDS2202_LS", "HDS2202", None, CapTop::Mf2),
+            (2, "HDS2202S_LS", "HDS2202S", Some(25), CapTop::Mf2),
+            (2, "HDS2202SE_LS", "HDS3202S", Some(30), CapTop::Mf20),
         ] {
-            let m = model(tag.as_bytes());
-            let p = m.profile;
-            assert_eq!((m.tag, p.name), (tag, name));
-            assert_eq!(p.generator.map(|g| g.spec_mhz.get()), spec_mhz, "{tag}");
-            assert_eq!(p.cap_top, cap_top, "{tag}");
+            for (i, board) in BOARDS.into_iter().enumerate() {
+                let m = model(tag.as_bytes(), board);
+                let p = m.profile;
+                let got = (p.name, p.generator.map(|g| g.spec_mhz.get()), p.cap_top);
+                let unknown = ("unknown model", None, CapTop::Mf2);
+                let want = if i == home { (name, spec_mhz, cap_top) } else { unknown };
+                assert_eq!((m.tag, got), (tag, want), "on board {i}");
+            }
         }
     }
 
-    /// The record of a scope with another board, or a damaged one, must not offer a generator.
+    /// A damaged record, or one of a board without an image, must not offer a generator.
     #[test]
     fn a_tag_outside_the_table_is_an_unknown_model_without_a_generator() {
         for (field, tag) in [
-            (&b"HDS2102S_LS"[..], "HDS2102S_LS"),
+            (&b"HDS2102S_1"[..], "HDS2102S_1"),
             (b"HDS272S", "HDS272S"),
             (b"", "-"),
             (&[0xFF; 20], "-"),
             (b"HDS,\"1", "-"),
         ] {
-            let m = model(field);
-            assert_eq!((m.tag, m.profile.name), (tag, "unknown model"));
-            assert_eq!(m.profile.generator, None);
+            for board in BOARDS {
+                let m = model(field, board);
+                assert_eq!((m.tag, m.profile.name), (tag, "unknown model"));
+                assert_eq!(m.profile.generator, None);
+            }
         }
     }
 }

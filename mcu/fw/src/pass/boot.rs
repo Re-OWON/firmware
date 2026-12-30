@@ -133,7 +133,7 @@ pub(crate) fn init_usb(
                         .serial_number(serial)])
                     .unwrap()
                     .build(),
-                disk: usb_disk::Disk::new(msc_block),
+                disk: usb_disk::Disk::new(msc_block, instrument::model().profile.name),
                 scpi: scpi::ScpiSession::new(instrument::engine()),
                 instrument: instrument::new(serial),
                 buffer: [0u8; 64],

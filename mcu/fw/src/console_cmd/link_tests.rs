@@ -47,7 +47,7 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     assert!(reply.starts_with("ID Re:OWON "), "{reply:?}");
     assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
     assert_eq!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
-    assert!(h.line("*IDN?").contains("HDS307S"));
+    assert!(h.line("*IDN?").contains("OWON,"));
 }
 
 /// The PC reads one serial number, that of the identity area, as `*IDN?` and as the serial string
@@ -56,7 +56,10 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
 fn fwhost_idn_and_the_usb_serial_string_are_the_serial_of_the_identity_area() {
     let mut h = Harness::boot(drive_with(&[]));
     let reply = h.line("*IDN?");
-    assert!(reply.starts_with("OWON,HDS307S,12345678,Re:OWON-"), "{reply:?}");
+    // "unknown model" here: the image has the table of another board
+    let model = crate::acquire::generator::HOST_MODEL.1;
+    let start = format!("OWON,{model},12345678,Re:OWON-");
+    assert!(reply.starts_with(&start), "{reply:?}");
     assert_eq!(crate::usb::host::get_string(3), Handshake::Ack);
     let mut descriptor = vec![18, 3];
     descriptor.extend("12345678".encode_utf16().flat_map(u16::to_le_bytes));
@@ -117,5 +120,5 @@ fn a_waiting_query_resumes_with_the_rest_of_its_message() {
     }
     let reply = h.line("ID?");
     let at = |text: &str| reply.find(text).unwrap_or_else(|| panic!("no {text:?} in {reply:?}"));
-    assert!(at("HDS307S") < at("NOTE ") && at("NOTE ") < at("ID Re:OWON"), "{reply:?}");
+    assert!(at("OWON,") < at("NOTE ") && at("NOTE ") < at("ID Re:OWON"), "{reply:?}");
 }

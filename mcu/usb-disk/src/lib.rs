@@ -73,7 +73,8 @@ const SENSE_NO_MEDIUM: Sense = Sense { key: 0x02, asc: 0x3A };
 /// (`Disk::mount`): while the mount is stale every PC WRITE fails with this sense.
 const SENSE_MEDIUM_CHANGED: Sense = Sense { key: 0x06, asc: 0x28 };
 
-pub const INQUIRY: [u8; 36] = [
+/// The INQUIRY data without the product.
+const INQUIRY: [u8; 36] = [
     0x00, // direct-access block device
     0x80, // removable
     0x04, // SPC-2
@@ -81,10 +82,17 @@ pub const INQUIRY: [u8; 36] = [
     31,   // additional length
     0x00, 0x00, 0x00, //
     b'R', b'e', b':', b'O', b'W', b'O', b'N', b' ', // vendor (8)
-    b'H', b'D', b'S', b'3', b'0', b'7', b'S', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ',
+    b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ',
     b' ', // product (16)
     b'0', b'.', b'1', b' ', // revision (4)
 ];
+
+/// The INQUIRY data with `product`, which is cut at the end of its field.
+fn inquiry(product: &str) -> [u8; 36] {
+    let mut data = INQUIRY;
+    data[16..32].iter_mut().zip(product.bytes()).for_each(|(to, from)| *to = from);
+    data
+}
 
 /// `Drive::pending` bits for `Disk::after_access`.
 pub const CHANGED: u8 = 1;
@@ -97,6 +105,8 @@ type CmdResult = Result<(), TransportError<BulkOnlyError>>;
 pub struct Disk<'b> {
     /// One block: read cache / write assembly buffer (a static: the stack guard is 1 KB).
     block: &'b mut Sector,
+    /// The name of this scope's model: the PC shows it as the name of the drive.
+    product: &'static str,
     /// Block number held in `block` for reads (None after a write or an error).
     cached: Option<u32>,
     /// Bytes moved in the current READ/WRITE command.
@@ -141,9 +151,10 @@ pub struct Disk<'b> {
 
 impl<'b> Disk<'b> {
     #[inline]
-    pub fn new(block: &'b mut Sector) -> Self {
+    pub fn new(block: &'b mut Sector, product: &'static str) -> Self {
         Disk {
             block,
+            product,
             cached: None,
             done: 0,
             sense: SENSE_NONE,
@@ -415,7 +426,7 @@ impl<'b> Disk<'b> {
                 if evpd {
                     return self.fail(cmd, SENSE_INVALID_FIELD);
                 }
-                self.reply(cmd, &INQUIRY, alloc_len as usize)
+                self.reply(cmd, &inquiry(self.product), alloc_len as usize)
             }
             ScsiCommand::ModeSense6 { alloc_len, .. } => {
                 // mode data length 3, medium type 0, no write protect, no block descriptors
@@ -492,7 +503,7 @@ impl<'b> Disk<'b> {
     fn handle_no_medium<B: UsbBus>(&mut self, cmd: ScsiCmd<'_, '_, B>) -> CmdResult {
         match cmd.kind {
             ScsiCommand::Inquiry { evpd: false, alloc_len, .. } => {
-                self.reply(cmd, &INQUIRY, alloc_len as usize)
+                self.reply(cmd, &inquiry(self.product), alloc_len as usize)
             }
             _ => self.fail(cmd, SENSE_NO_MEDIUM),
         }

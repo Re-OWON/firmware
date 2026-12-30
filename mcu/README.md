@@ -335,5 +335,5 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
   `stack_frames.sh`, which also checks the stack total: the rule of 4096 B unused stack above). `main` is exempt: it is the bottom
   frame, entered with the whole stack free. The stack lies below the statics: an overflow never reaches them.
-- Device-facing names: USB product string "HDS307S" (manufacturer "Re:OWON") and `*IDN?` = `OWON,HDS307S,<serial>,Re:OWON-<version>`
-  are product names; host tools match them.
+- Device-facing names: the USB product string, the product name of the USB disk (manufacturer "Re:OWON") and the second field of `*IDN?` =
+  `OWON,HDS307S,<serial>,Re:OWON-<version>` are the name of the model (`mcu/scope-core/src/model.rs`); host tools match them.
