@@ -1,6 +1,6 @@
 //! `--gen`: the generator screen from keys, the `GENUI` line and the `NOTE?` reply.
 use crate::render;
-use crate::screens::{path_err, write_565, write_png};
+use crate::screens::{put_png, write_565};
 use std::path::Path;
 
 /// The `GENUI` line that the unit tools build from the scope's memory, as the state it names.
@@ -80,7 +80,7 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) -> Result<(), String> {
         }
     });
     let png = format!("{prefix}.png");
-    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
+    put_png(&f, Path::new(&png))?;
     // The USB plug + battery are live power state no GEN read-back carries (USB
     // plug on external power = 107 px): 0 in the .565 like the key pixels
     let in_power = |x: usize, y: usize| ui::rects::POWER_ICONS.contains(x as i32, y as i32);

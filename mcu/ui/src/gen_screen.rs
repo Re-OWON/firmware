@@ -422,10 +422,9 @@ impl GenUi {
         }
     }
 
-    /// The note a GEN step the limit cut short raises (the one rule of the fw key path and of the
-    /// host's GEN pictures): amplitude past the load limit, offset past the level limit, frequency
-    /// / period past the shape's top or the lowest frequency, a step that did not move. At most one
-    /// applies.
+    /// The note a GEN step the limit cut short raises: amplitude past the load limit, offset past
+    /// the level limit, frequency / period past the shape's top or the lowest frequency, a step
+    /// that did not move. At most one applies.
     pub fn limit_message<'a>(&self, s: &'a GenSettings) -> Option<crate::note::Message<'a>> {
         use crate::note::Message;
         Some(if let Some((max_mv, ohm)) = self.limit_refused(s) {

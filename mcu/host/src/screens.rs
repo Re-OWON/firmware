@@ -215,20 +215,6 @@ pub(crate) fn png_rgb(
     Ok(())
 }
 
-/// The picture as an RGB PNG, enlarged `scale` times (nearest neighbour; 1 = as it is, the pixel
-/// grid stays visible when enlarged). The colour key (code 0) is drawn as a dark checker.
-pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Result<()> {
-    let mut data = Vec::with_capacity(WIDTH * HEIGHT * scale * scale * 3);
-    for y in 0..HEIGHT * scale {
-        for x in 0..WIDTH * scale {
-            let (sx, sy) = (x / scale, y / scale);
-            let key = if (sx / 8 + sy / 8) % 2 == 0 { [24, 24, 24] } else { [40, 40, 40] };
-            data.extend_from_slice(&code_rgb(frame.get(sx, sy), key));
-        }
-    }
-    png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
-}
-
 /// The error text of a failed operation on `path`: `<path>: <error>`.
 pub(crate) fn path_err<E: std::fmt::Display>(path: &Path) -> impl Fn(E) -> String + '_ {
     move |e| format!("{}: {e}", path.display())
@@ -239,9 +225,16 @@ pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// `write_png` with the path in the error text.
+/// The picture as an RGB PNG. The colour key (code 0) is drawn as a dark checker.
 pub(crate) fn put_png(frame: &Image, path: &Path) -> Result<(), String> {
-    write_png(frame, path, 1).map_err(|e| format!("{}: {e}", path.display()))
+    let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let key = if (x / 8 + y / 8) % 2 == 0 { [24, 24, 24] } else { [40, 40, 40] };
+            data.extend_from_slice(&code_rgb(frame.get(x, y), key));
+        }
+    }
+    png_rgb(path, (WIDTH, HEIGHT), &data).map_err(path_err(path))
 }
 
 /// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for

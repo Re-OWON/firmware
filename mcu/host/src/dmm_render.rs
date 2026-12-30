@@ -1,6 +1,6 @@
 //! `--dmm`: the DMM screen of hex frames.
 use crate::render;
-use crate::screens::{path_err, write_png};
+use crate::screens::put_png;
 use std::path::Path;
 
 /// The note whose text is `text`: every text the DMM page draws is one of the `Note`s.
@@ -59,7 +59,7 @@ pub(crate) fn dmm_render(prefix: &str, operands: &[String]) -> Result<(), String
     let d = dmm_session_after(operands)?;
     let f = render(|b| ui::dmm_screen::draw(b, &ui::dmm_screen::view(&d)));
     let png = format!("{prefix}.png");
-    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
+    put_png(&f, Path::new(&png))?;
     println!("{:?}", d.shown());
     // soft keys as drawn (c4: Input '-' outside voltage / current), one parseable line
     let labels: Vec<String> = ui::dmm_screen::soft_key_labels(&d)

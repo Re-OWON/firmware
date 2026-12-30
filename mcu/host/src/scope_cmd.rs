@@ -1,7 +1,7 @@
 //! `--scope`: the scope screen from `SETUP?` replies, raw records and `SET` operands.
 use crate::render;
 use crate::scope_reply::{AboutNote, Held, ScopeState, Ui3, scope_state};
-use crate::screens::{path_err, write_565, write_png};
+use crate::screens::{put_png, write_565};
 use scope_core::focus::Focus;
 use std::path::Path;
 use ui::Image;
@@ -108,7 +108,7 @@ fn scope_render(
     let mut replay = replay_held(&mut state);
     let f = draw_scope(&state, &mut replay, focus);
     let png = format!("{prefix}.png");
-    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
+    put_png(&f, Path::new(&png))?;
     let boxes = mask_boxes(&state, &replay.menu);
     let (keyed, masked) = write_masked_565(prefix, &f, &boxes)?;
     println!("SCOPE keyed={keyed} masked={masked} running={} held={}", state.running, state.held);
