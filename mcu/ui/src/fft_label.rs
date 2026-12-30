@@ -379,9 +379,9 @@ impl FftLabel {
         pk_line(w, tag, peak, self.scale(channel))
     }
 
-    /// Line 2 of the label: the vertical axis, "10dB/ 0dB": the dB per division and the level of the
-    /// plot's top line, in whole dB of the unit the marker's spectrum reads in; "Lin 0dB" in the
-    /// linear Unit (the top line alone).
+    /// Line 2 of the label: the vertical axis, "10dB/ 0dB": the dB per division and the level of
+    /// the plot's top line, in whole dB of the unit the marker's spectrum reads in; "Lin 0dB" in
+    /// the linear Unit (the top line alone).
     pub fn line2(&self, w: &mut Line) -> core::fmt::Result {
         w.write_str(if self.linear { "Lin " } else { DB_PER_DIV })?;
         // two spectra: the axis is that of the channel with the higher full-scale level
@@ -1524,8 +1524,8 @@ mod tests {
         }
     }
 
-    /// The text is no wider than the widest title, so it stays in the width a one-spectrum label can
-    /// have; beside a narrower title it widens the block.
+    /// The text is no wider than the widest title, so it stays in the width a one-spectrum label
+    /// can have; beside a narrower title it widens the block.
     #[test]
     fn no_fft_text_is_no_wider_than_the_widest_title() {
         let mut widest = 0;
