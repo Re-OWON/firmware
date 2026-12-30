@@ -1,7 +1,7 @@
 //! The texts of the spectrum view (`SpectrumTexts`): the FFT label and the readout of the cursor
 //! lines on the spectrum, made before the bands of a pass, drawn by each of them.
 use super::*;
-use crate::fft_label::{LabelText, Line, renew};
+use crate::fft_label::{LabelPart, LabelText, Line, renew};
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
 /// repeat pass after pass, and only changed ones build the label (u64 divisions) and its lines.
@@ -19,7 +19,10 @@ pub struct SpectrumTexts {
 /// counts of two `SpectrumTexts` do not compare.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Changes {
+    /// `LabelPart::All`.
     pub(super) label: u32,
+    /// `LabelPart::Body`.
+    pub(super) body: u32,
     pub(super) readout: u32,
 }
 
@@ -44,8 +47,13 @@ impl SpectrumTexts {
     fn renew(&mut self, inputs: Option<LabelInputs>) {
         self.inputs = inputs;
         let label = self.inputs.as_ref().and_then(fft_label_of);
-        if self.label.set(label.as_ref()) {
-            self.changes.label = self.changes.label.wrapping_add(1);
+        let count = match self.label.set(label.as_ref()) {
+            Some(LabelPart::All) => Some(&mut self.changes.label),
+            Some(LabelPart::Body) => Some(&mut self.changes.body),
+            None => None,
+        };
+        if let Some(count) = count {
+            *count = count.wrapping_add(1);
         }
         let scale = label.as_ref().and_then(|l| l.marker_scale());
         let Some(readings) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };

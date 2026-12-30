@@ -117,10 +117,13 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
 fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::band_mask;
     let mut m = 0;
-    if old.fft_changes.label != new.fft_changes.label {
-        if let Some(block) = new.fft_block {
-            m |= band_mask(fft_label::ROW_TOP, block.last_row());
-        }
+    let label_top = if old.fft_changes.label != new.fft_changes.label {
+        Some(fft_label::ROW_TOP)
+    } else {
+        (old.fft_changes.body != new.fft_changes.body).then_some(fft_label::BODY_TOP)
+    };
+    if let (Some(top), Some(block)) = (label_top, new.fft_block) {
+        m |= band_mask(top, block.last_row());
     }
     if old.fft_changes.readout != new.fft_changes.readout {
         if let Some((first, last)) = left_texts(new).readout {

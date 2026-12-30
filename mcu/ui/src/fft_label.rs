@@ -570,30 +570,43 @@ pub struct LabelText {
     width: i32,
 }
 
+/// The part of the label a change is seen in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelPart {
+    /// Every row: the head, the block or the width of the panel is another.
+    All,
+    /// The rows from `BODY_TOP` down.
+    Body,
+}
+
 impl LabelText {
     pub fn block(&self) -> Option<Block> {
         self.block
     }
 
-    /// Become the text of `l`; true = it is drawn otherwise than before.
-    pub fn set(&mut self, l: Option<&FftLabel>) -> bool {
+    /// Become the text of `l`; returns the part to draw again, None = it is drawn as before.
+    pub fn set(&mut self, l: Option<&FftLabel>) -> Option<LabelPart> {
         let block = l.map(Block::of_fft);
-        let mut changed = self.block != block;
+        let (mut head, mut body) = (self.block != block, false);
         self.block = block;
-        let Some(l) = l else { return changed };
-        self.width = 0;
-        for (i, slot) in self.lines.iter_mut().enumerate() {
-            let mut line = Line::new();
-            let _ = match i {
-                0 => l.line1(&mut line),
-                1 => l.range(&mut line),
-                _ if i - HEAD_LINES < l.body_len() => l.body_line(i - HEAD_LINES, &mut line),
-                _ => Ok(()),
-            };
-            self.width = self.width.max(text_width(line.as_str()));
-            changed |= renew(slot, line);
+        if let Some(l) = l {
+            let mut width = 0;
+            for (i, slot) in self.lines.iter_mut().enumerate() {
+                let mut line = Line::new();
+                let _ = match i {
+                    0 => l.line1(&mut line),
+                    1 => l.range(&mut line),
+                    _ if i - HEAD_LINES < l.body_len() => l.body_line(i - HEAD_LINES, &mut line),
+                    _ => Ok(()),
+                };
+                width = width.max(text_width(line.as_str()));
+                let part = if i < HEAD_LINES { &mut head } else { &mut body };
+                *part |= renew(slot, line);
+            }
+            head |= self.width != width;
+            self.width = width;
         }
-        changed
+        if head { Some(LabelPart::All) } else { body.then_some(LabelPart::Body) }
     }
 }
 
@@ -1344,6 +1357,17 @@ mod tests {
         let w = text_width(NO_FFT_TEXT);
         assert_eq!(w, 131);
         assert!(w <= widest, "text {w} px, widest title {widest} px");
+    }
+
+    /// A body text wider than the title makes the panel wider: marked as a change of the body alone,
+    /// the rows of the head would keep the old panel edge.
+    #[test]
+    fn a_wider_body_redraws_the_head() {
+        let mut labels = Tb::ALL.into_iter().map(|tb| lab(tb, Depth::K4, 0, 100, -64));
+        let title_px = |l: &FftLabel| text_width(&s(|t| l.line1(t)));
+        let l = labels.find(|l| title_px(l) < text_width(NO_FFT_TEXT)).unwrap();
+        let mut t = text_of(Some(&l));
+        assert_eq!(t.set(Some(&FftLabel { no_fft: true, ..l })), Some(LabelPart::All));
     }
 
     /// Drawn: the flag writes the text in the body line, one line high, for the peak table as for

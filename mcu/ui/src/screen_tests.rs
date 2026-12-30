@@ -1930,8 +1930,9 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     assert_eq!(screen::dirty(&a, &at(-61)), want);
 }
 
-/// Another peak value, peak table or start bin marks the rows it is drawn on, not the screen; a
-/// label of another height moves the cursor readout box and marks every band.
+/// Another peak value or peak table marks the rows of the body, another start bin those of the
+/// label, not the screen; a label of another height moves the cursor readout box and marks every
+/// band.
 #[test]
 fn dirty_fft_label_change_marks_its_rows() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
@@ -1964,8 +1965,9 @@ fn dirty_fft_label_change_marks_its_rows() {
     };
     let a = at(table(100));
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    let label = |block: fft_label::Block| rows((fft_label::ROW_TOP, block.last_row()));
-    assert_eq!(screen::dirty(&a, &at(table(200))), label(fft_label::Block::FftPeaks));
+    let label = |top: i32, block: fft_label::Block| rows((top, block.last_row()));
+    let table_rows = label(fft_label::BODY_TOP, fft_label::Block::FftPeaks);
+    assert_eq!(screen::dirty(&a, &at(table(200))), table_rows);
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 
     let one = |start_bin, code| Screen {
@@ -1979,9 +1981,12 @@ fn dirty_fft_label_change_marks_its_rows() {
         ),
         ..view(&o, Page::Scope, Overlay::None)
     };
-    for (what, new) in [("peak", one(0, 1000)), ("start bin", one(500, 3000))] {
+    for (what, new, top) in [
+        ("peak", one(0, 1000), fft_label::BODY_TOP),
+        ("start bin", one(500, 3000), fft_label::ROW_TOP),
+    ] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
-        assert_eq!(dirty, label(fft_label::Block::Fft), "{what}");
+        assert_eq!(dirty, label(top, fft_label::Block::Fft), "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
     }
 }
