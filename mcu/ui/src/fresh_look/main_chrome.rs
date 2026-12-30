@@ -248,12 +248,12 @@ fn zero_markers(f: &mut Frame, v: &MainView) {
     let mut marks = [mark(ROW_CENTRE, "M", crate::fft_label::MATH_INK); 3];
     let mut n = 0;
     for (k, ch) in v.ch.iter().enumerate() {
-        if ch.on {
+        if ch.on && v.plot.has_trace(k) {
             marks[n] = mark(ch.zero_row, ch.tag, IDENT[k]);
             n += 1;
         }
     }
-    let marks = &mut marks[..n + usize::from(v.math_shown)];
+    let marks = &mut marks[..n + usize::from(v.plot == crate::main_screen::Plot::TracesMath)];
     for i in [1, 2, 1] {
         if i < marks.len() && marks[i].zero_row < marks[i - 1].zero_row {
             marks.swap(i, i - 1);
@@ -559,8 +559,10 @@ pub fn draw(f: &mut Frame, v: &MainView) {
         top_strip(f, v);
     }
     zero_markers(f, v);
-    level_marker(f, v.trig_level_row);
-    if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
+    if v.plot.is_time() {
+        level_marker(f, v.trig_level_row);
+    }
+    if v.plot.is_time() && v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
         triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {

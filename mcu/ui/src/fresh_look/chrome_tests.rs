@@ -888,7 +888,7 @@ fn near_zero_markers_stack_both_tabs() {
     let centre = crate::cursor::ROW_CENTRE;
     for (a, b) in [(0, 0), (-8, 6), (-4, -14), (3, 20), (95, 95), (-95, 12)] {
         let mut v = zero_pair_view(centre + a, centre + b, [true, true]);
-        v.math_shown = true;
+        v.plot = crate::main_screen::Plot::TracesMath;
         let img = image(|f| draw(f, &v));
         let mut marks = [(a, carbon::CH1), (b, carbon::CH2), (0, crate::fft_label::MATH_INK)];
         marks.sort_by_key(|m| m.0);

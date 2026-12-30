@@ -62,7 +62,7 @@ fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
     };
     let c = Cursors::default();
     let work = crate::band_work::Direct;
-    let place = readout_rows(&c, kind, &|_| true)
+    let place = readout_rows(&c, kind, crate::cursor::VOLT_TOP, &|_| true)
         .map(|rows| crate::cursor::ReadoutPlace { rows, right: false });
     draw_stacked(f, &c, kind, (&scale, work), Active::Both, false, place);
 }

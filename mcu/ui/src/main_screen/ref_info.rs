@@ -53,7 +53,9 @@ pub fn left_texts(
     let measures_top = meas_bottom - lines.min(measure_view::COLUMN_LINES) * REF_INFO_PITCH;
     let above_measures = |readout| stack(Some(readout)).1 < measures_top;
     let kind = cursor::Kind::from_menu(user);
-    let readout = cursor::readout_rows(cursors, kind, &above_measures);
+    // the numbers of the frequency axis stand above the label of a spectrum
+    let volt_top = if block.is_some_and(|b| b != Block::Math) { ROW_TOP } else { cursor::VOLT_TOP };
+    let readout = cursor::readout_rows(cursors, kind, volt_top, &above_measures);
     let block_last = block.map_or(0, Block::last_row);
     let measure_lines = |last: i32| {
         let lines = lines.min((meas_bottom - last.max(block_last) - 1) / REF_INFO_PITCH);

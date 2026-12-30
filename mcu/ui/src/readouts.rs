@@ -46,6 +46,17 @@ pub fn draw_counter(f: &mut Frame, ch: ChannelId, milli_hz: Option<u64>, work: i
     label_block(f, COUNTER_ROWS, COUNTER_ROWS.0 + CELL_BASE, (&[], &[t.as_str()]), code);
 }
 
+/// The first column the readouts at the right of `COUNTER_ROWS` can reach: the counter's slot, left
+/// of it the Mask counts of up to ten million records.
+pub(crate) fn counter_row_start(counter: bool, mask: bool) -> i32 {
+    const MASK_W: i32 = crate::face::FACE_S.width_bound("Mask 9999999/9999999");
+    match (mask, counter) {
+        (true, _) => TEXT_END - COUNTER_SLOT_W - MASK_W - 1,
+        (false, true) => TEXT_END - COUNTER_SLOT_W,
+        (false, false) => TEXT_END,
+    }
+}
+
 /// The Hold = Mask readout "Mask <failed>/<tested>" on the counter's row (`COUNTER_ROWS`),
 /// right-aligned ending 15 characters left of the right edge (the counter's lines are <= 14
 /// characters), green while nothing failed, red after.

@@ -2,8 +2,10 @@
 //! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<start>-<stop> <n>dB/ <top level>"; its
 //! body is what the runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come
 //! from the pure fns of scope_core::fft; the console `FFT?` reply (`query`) prints the same values.
-use crate::cursor::Level;
-use crate::draw::{Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_width};
+use crate::cursor::{COL_MIN, Level, PX_PER_DIV};
+use crate::draw::{
+    Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_cell, text_width,
+};
 use crate::text::{Text24, Text32};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
@@ -147,8 +149,11 @@ fn unit_text(scale: Option<&LevelScale>) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FftLabel {
     pub window: Window,
-    /// Frequencies in mHz (scope_core::fft).
-    pub hz_per_div_milli: u64,
+    /// The exact frequency of one division in uHz (`fft::micro_hz_per_div`).
+    pub micro_hz_per_div: u64,
+    /// Divisions from 0 Hz to the left edge of the plot.
+    pub first_div: u32,
+    /// The ends of the shown spectrum in mHz (`fft::range_milli_hz`).
     pub start_milli: u64,
     pub stop_milli: u64,
     /// The level at the top row of the plot, in tenths of a dBFS.
@@ -220,7 +225,8 @@ impl FftLabel {
         };
         Some(FftLabel {
             window: f.window,
-            hz_per_div_milli: fft::hz_per_div_milli(f, rate_milli_sps),
+            micro_hz_per_div: fft::micro_hz_per_div(f, rate_milli_sps),
+            first_div: fft::columns(f).first_div(),
             start_milli,
             stop_milli,
             // 0 dBFS stands at the top row at the default reference
@@ -326,8 +332,15 @@ impl FftLabel {
         })?;
         w.write_str(win)?;
         w.write_char(' ')?;
-        freq(w, self.hz_per_div_milli, 3)?;
+        freq(w, self.micro_hz_per_div / 1000, 3)?;
         w.write_str("/div")
+    }
+
+    /// Number `i` of the frequency axis: the exact frequency of its grid line (`axis_div`), "100k",
+    /// "62.5k", "125m". No line lies beyond half the sample rate: the view ends 10 divisions from
+    /// 0 Hz (x1) or at least 12 (`fft_mcu::Fold::columns`).
+    fn axis_number<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
+        exact_freq(w, u64::from(self.first_div + axis_div(i)) * self.micro_hz_per_div, "")
     }
 
     /// The number of lines below the head: the `Pk` line(s), or the five peak rows and the THD
@@ -417,7 +430,7 @@ impl FftLabel {
     /// `query` without the cursor lines.
     fn query_view(&self, w: &mut dyn Write) -> core::fmt::Result {
         w.write_str("FFT hz_per_div ")?;
-        milli(w, self.hz_per_div_milli)?;
+        scope_core::text::rounded(w, self.micro_hz_per_div as i64, 6, 3)?;
         w.write_str(" start_hz ")?;
         milli(w, self.start_milli)?;
         w.write_str(" stop_hz ")?;
@@ -537,6 +550,16 @@ fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     signed_freq(w, mhz(v), digits)
 }
 
+/// `v` uHz in full, without a zero at the end of its decimals: "50k", "62.5k", "15.625M" + `unit`.
+fn exact_freq<W: Write>(w: &mut W, v: u64, unit: &str) -> core::fmt::Result {
+    use crate::text::{PREFIX_LOWER, SiStyle, si, significant};
+    use scope_core::numfmt::Cut;
+    const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
+    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
+    let digits = significant(v).checked_ilog10().map_or(1, |n| n + 1);
+    si(w, v as i64, -6, unit, &STYLE.with_digits(digits as u8))
+}
+
 /// The largest frequency an i64 holds is far above every sample rate.
 fn mhz(v: u64) -> i64 {
     v.min(i64::MAX as u64) as i64
@@ -590,6 +613,15 @@ pub const MATH_INK: Code = carbon::ORANGE;
 /// The lines of the largest block: head, peak rows, THD.
 const MAX_LINES: usize = HEAD_LINES + fft_peaks::ROWS + 1;
 
+/// The numbers of the frequency axis: at every second grid line, as one is wider than a division.
+const AXIS_NUMBERS: usize = 5;
+/// The top row of their cells: the last text line above the label.
+pub(crate) const AXIS_TOP: i32 = ROW_TOP - CELL_H;
+/// The division from the left edge of the plot whose grid line number `i` stands on.
+const fn axis_div(i: usize) -> u32 {
+    2 * (i as u32 + 1)
+}
+
 /// The label as the bands draw it: its lines and the width of their panel, made when what the label
 /// shows changes (`screen::SpectrumTexts`).
 #[derive(Default)]
@@ -597,6 +629,8 @@ const MAX_LINES: usize = HEAD_LINES + fft_peaks::ROWS + 1;
 pub struct LabelText {
     /// None = no label.
     block: Option<Block>,
+    /// The numbers of the frequency axis; empty while no spectrum is shown.
+    axis: [Line; AXIS_NUMBERS],
     /// The title, the shown span, then the body lines; a line the block does not have is empty.
     lines: [Line; MAX_LINES],
     width: i32,
@@ -607,7 +641,8 @@ pub struct LabelText {
 /// The part of the label a change is seen in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelPart {
-    /// Every row: the head, the block or the width of the panel is another.
+    /// Every row from `AXIS_TOP` down: the axis, the head, the block or the width of the panel is
+    /// another.
     All,
     /// The rows from `BODY_TOP` down.
     Body,
@@ -627,6 +662,13 @@ impl LabelText {
             if let Body::Table(s, _) = l.body {
                 body |= self.table_ink != s.ink();
                 self.table_ink = s.ink();
+            }
+            for (i, slot) in self.axis.iter_mut().enumerate() {
+                let mut number = Line::new();
+                if !l.no_fft {
+                    let _ = l.axis_number(i, &mut number);
+                }
+                head |= renew(slot, number);
             }
             let mut width = 0;
             for (i, slot) in self.lines.iter_mut().enumerate() {
@@ -649,10 +691,28 @@ impl LabelText {
 }
 
 /// Put `line` into `slot`; true = it reads otherwise than what was there.
+#[inline(never)] // two callers, one of them in a loop: flash
 pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
     let changed = slot.as_str() != line.as_str();
     *slot = line;
     changed
+}
+
+/// Draw the numbers of the frequency axis, each centred on its grid line, on black: a grid or
+/// cursor line through a digit makes it another one. A number whose columns (first, last) are not `free`
+/// is left out: a part of it would be another frequency.
+pub fn draw_axis(f: &mut Frame, t: &LabelText, free: impl Fn((i32, i32)) -> bool) {
+    if t.block.is_none() || !f.rows_hit(AXIS_TOP, AXIS_TOP + CELL_H - 1) {
+        return;
+    }
+    for (i, number) in t.axis.iter().map(|n| n.as_str()).enumerate() {
+        let line = COL_MIN + PX_PER_DIV * axis_div(i) as i32;
+        let w = text_width(number);
+        let x = line - w / 2;
+        if w > 0 && free((x, x + w - 1)) {
+            text_cell(f, number, x, AXIS_TOP, carbon::GREY1, Code::BLACK);
+        }
+    }
 }
 
 /// Draw the label (top right of the trace area); nothing with the FFT off. The head is white, the
@@ -684,6 +744,7 @@ mod tests {
     use crate::draw::KEY_AREA;
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
+    use scope_core::fft_mcu;
     use scope_core::timebase::Tb;
     extern crate std;
     use scope_core::acq::{Acq, Depth};
@@ -1250,6 +1311,50 @@ mod tests {
             s(|t| FftLabel::new(&Fft { on: true, ..f }, rate, pk(0, FLOOR_CODE)).unwrap().line1(t)),
             "FFT CH2 Rect 12.5kHz/div"
         );
+    }
+
+    /// Every number of the axis is the exact frequency of its grid line, at every sample rate, zoom
+    /// and left edge, at most half the sample rate, in 7 glyphs, 6 pixels from the next one.
+    #[test]
+    fn axis_numbers_are_exact_and_apart() {
+        let rates = scope_core::acq::RATE_DIV.iter().filter(|&&div| div != 0);
+        let rates = rates.map(|&div| 125_000_000_000 / u64::from(div)).chain([250_000_000_000]);
+        let mut n = 0;
+        for rate in rates {
+            for (zoom, factor) in (0u8..).zip(fft_mcu::ZOOMS) {
+                for start_bin in (0..8192).step_by(64) {
+                    let size = fft::Size::K16;
+                    let f = Fft { on: true, zoom, start_bin, size, ..Fft::default() };
+                    let l = FftLabel::new(&f, rate, None).unwrap();
+                    let mut end = 0;
+                    for (i, number) in text_of(Some(&l)).axis.iter().enumerate() {
+                        let text = number.as_str();
+                        let at = std::format!("{text} rate {rate} zoom {zoom} start {start_bin}");
+                        let digits = text.trim_end_matches(['m', 'k', 'M']);
+                        let exp = match &text[digits.len()..] {
+                            "m" => 3,
+                            "" => 6,
+                            "k" => 9,
+                            _ => 12,
+                        };
+                        let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
+                        assert!(!part.ends_with('0') && text.len() <= 7, "{at}");
+                        let shown = std::format!("{whole}{part}").parse::<u128>().unwrap()
+                            * 10u128.pow(exp - part.len() as u32);
+                        // in uHz: divisions x rate in mSa/s x 1000 / (20 x zoom factor)
+                        let div = u128::from(l.first_div) + 2 * (i as u128 + 1);
+                        let scale = 20 * u128::from(factor);
+                        assert_eq!(shown * scale, div * u128::from(rate) * 1000, "{at}");
+                        assert!(2 * shown <= u128::from(rate) * 1000, "{at}");
+                        let x = 25 * axis_div(i) as i32 - text_width(text) / 2;
+                        assert!(x - end >= 6, "{at}");
+                        end = x + text_width(text);
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert!(n > 10_000);
     }
 
     #[test]

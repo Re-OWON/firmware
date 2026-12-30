@@ -515,10 +515,10 @@ pub fn columns(f: &Fft) -> Columns {
     Fold { start: f.start_bin, zoom: f.zoom }.columns_of(f.points())
 }
 
-/// Frequency per screen division in mHz: sample rate / (20 x zoom factor), rounded.
-pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
-    let half = u64::from(columns(f).half_rate_div());
-    (rate_milli_sps + half) / (2 * half)
+/// Frequency per screen division in uHz: sample rate / (20 x zoom factor), exact at every rate of
+/// whole mSa/s.
+pub fn micro_hz_per_div(f: &Fft, rate_milli_sps: u64) -> u64 {
+    500 * rate_milli_sps / u64::from(columns(f).half_rate_div())
 }
 
 /// (start, stop) frequency of the shown spectrum in mHz: of the plot's left and right edge, the
@@ -1032,17 +1032,17 @@ mod tests {
             let (f0, r0) = at(tb, depth, 0);
             assert_eq!(r0, rate, "tb {tb:?} {depth:?}");
             // zoom 0: 20 divisions of the sample rate; zoom 2 (x5): 100
-            assert_eq!(hz_per_div_milli(&f0, r0), r0 / 20, "zoom 0 tb {tb:?}");
+            assert_eq!(micro_hz_per_div(&f0, r0), r0 * 50, "zoom 0 tb {tb:?}");
             assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 2), "zoom 0 range tb {tb:?}");
             let (f2, r2) = at(tb, depth, 2);
-            assert_eq!(hz_per_div_milli(&f2, r2), r2 / 100, "zoom 2 tb {tb:?}");
+            assert_eq!(micro_hz_per_div(&f2, r2), r2 * 10, "zoom 2 tb {tb:?}");
             assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 100 * 12), "zoom 2 range tb {tb:?}");
         }
         // literals: 250 kSa/s zoom 0 = 12.5 kHz/div; zoom 2 = 2.5 kHz/div, range 0..30 kHz
         let (f, r) = at(Tb::Ms1, Depth::K4, 0);
-        assert_eq!(hz_per_div_milli(&f, r), 12_500_000);
+        assert_eq!(micro_hz_per_div(&f, r), 12_500_000_000);
         let (f, r) = at(Tb::Ms1, Depth::K4, 2);
-        assert_eq!(hz_per_div_milli(&f, r), 2_500_000);
+        assert_eq!(micro_hz_per_div(&f, r), 2_500_000_000);
         assert_eq!(range_milli_hz(&f, r), (0, 30_000_000));
     }
 

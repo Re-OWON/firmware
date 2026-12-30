@@ -79,6 +79,8 @@ pub struct Drawn {
     ets: scope_core::hold::EtsState,
     /// The AC trigger reference (None = DC trigger: the marker follows the channel position).
     trig_mean: Option<i32>,
+    /// The markers of the plot follow it.
+    plot: main_screen::Plot,
     /// The FFT label's block (None = no label): the texts of the left side are placed by it.
     fft_block: Option<fft_label::Block>,
     /// Every FFT run may change the texts of the spectrum view.
@@ -118,7 +120,7 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::band_mask;
     let mut m = 0;
     let label_top = if old.fft_changes.label != new.fft_changes.label {
-        Some(fft_label::ROW_TOP)
+        Some(fft_label::AXIS_TOP)
     } else {
         (old.fft_changes.body != new.fft_changes.body).then_some(fft_label::BODY_TOP)
     };
@@ -189,6 +191,7 @@ impl Drawn {
             triggered: v.triggered,
             ets: v.ets,
             trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel().index()]),
+            plot: v.fft.plot(user.math() != 0),
             fft_block: v.fft.label().block(),
             fft_changes: v.fft.changes(),
             decode: (
@@ -263,6 +266,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         || old.tb != new.tb
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
+        || old.plot != new.plot
         || old.fft_block != new.fft_block
         || old.refs != new.refs
         || old.user != new.user

@@ -66,8 +66,8 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::TextBlocks::ALL,
     );
     // The look's status cells over an open menu (above the tray)
-    let math_shown = screen::math_label(user, shown, v.fft.is_on()).is_some();
-    let live = main_screen::MainView { menu_open: menu.is_open(), math_shown, ..live };
+    let plot = v.fft.plot(user.math() != 0);
+    let live = main_screen::MainView { menu_open: menu.is_open(), plot, ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
@@ -75,6 +75,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let bottom = screen::meas_bottom(menu);
     let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
     fft_label::draw(frame, v.fft.label());
+    fft_label::draw_axis(frame, v.fft.label(), |cols| {
+        cols.1 < crate::readouts::counter_row_start(screen::counter_on(user), v.mask.is_some())
+            && cursor::clear_of_lines(cursors, cursor_kind, cols)
+    });
     fft_label::draw_math(
         frame,
         scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -2020,7 +2024,7 @@ fn dirty_fft_label_change_marks_its_rows() {
     };
     for (what, new, top) in [
         ("peak", one(0, 1000), fft_label::BODY_TOP),
-        ("start bin", one(500, 3000), fft_label::ROW_TOP),
+        ("start bin", one(500, 3000), fft_label::AXIS_TOP),
     ] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
         assert_eq!(dirty, label(top, fft_label::Block::Fft), "{what}");

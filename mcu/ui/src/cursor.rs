@@ -207,6 +207,8 @@ pub fn colour(kind: Kind) -> Code {
     }
 }
 
+const LINE_NAMES: [&str; 2] = ["A", "B"];
+
 /// Rows of a line's end label: a capital letter of the text face (8 rows, no descenders) and one
 /// free pixel round it.
 const LABEL_ROWS: i32 = 10;
@@ -221,6 +223,22 @@ fn label_width(name: &str) -> i32 {
     text_width(name) + 2
 }
 
+/// First column of the end label `name` of the upright line at column `p`: right of it, left of it
+/// at the right frame.
+fn upright_label_x(p: i32, name: &str) -> i32 {
+    let w = label_width(name);
+    if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }
+}
+
+/// No upright line of `kind` nor its end label is in the columns (first, last).
+pub(crate) fn clear_of_lines(c: &Cursors, kind: Kind, (first, last): (i32, i32)) -> bool {
+    !kind.upright()
+        || c.cols.into_iter().zip(LINE_NAMES).all(|(p, name)| {
+            let x = upright_label_x(p, name);
+            last < p.min(x) || p.max(x + label_width(name) - 1) < first
+        })
+}
+
 /// The end label `name` of a line, black on a cell in the line's `colour`; the cell starts at
 /// column `x`, row `top`.
 fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, colour: Code) {
@@ -230,17 +248,19 @@ fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, colour: Code) {
 }
 
 /// First row of the box of the voltage lines where no line is near: it uses the rows above
-/// `fft_label::ROW_TOP`, which hold letters only with upright lines.
-const VOLT_TOP: i32 = ROW_MIN + 2;
+/// `fft_label::ROW_TOP`, which hold letters only with upright lines and the numbers of the
+/// frequency axis.
+pub const VOLT_TOP: i32 = ROW_MIN + 2;
 
 /// First and last row of the readout box, from the kind and the lines, no value formatted; None for
 /// no cursors. Upright lines: from `fft_label::ROW_TOP` down (above it: their letters). Voltage
-/// lines: the first of `VOLT_TOP`, right below the upper line and right below the lower one that
+/// lines: the first of `volt_top` (`VOLT_TOP`, `ROW_TOP` below a frequency axis), right below the upper line and right below the lower one that
 /// keeps `LINE_CLEAR_ROWS` clear of both lines; without such a place that is `free` too it stands
-/// at `VOLT_TOP`, over a line or its letter.
+/// at `volt_top`, over a line or its letter.
 pub fn readout_rows(
     c: &Cursors,
     kind: Kind,
+    volt_top: i32,
     free: &dyn Fn((i32, i32)) -> bool,
 ) -> Option<(i32, i32)> {
     let at = |top: i32| (top, top + 12 * readout_lines(kind) - 1);
@@ -254,7 +274,7 @@ pub fn readout_rows(
     let ends_above = |rows: (i32, i32), line: i32| rows.1 < line - LINE_CLEAR_ROWS;
     let below = |line: i32| at(line + LINE_CLEAR_ROWS + 1);
     let next = if ends_above(below(upper), lower) { below(upper) } else { below(lower) };
-    Some(if ends_above(at(VOLT_TOP), upper) || !free(next) { at(VOLT_TOP) } else { next })
+    Some(if ends_above(at(volt_top), upper) || !free(next) { at(volt_top) } else { next })
 }
 
 /// Where the readout box stands (`main_screen::left_texts`).
@@ -339,10 +359,9 @@ pub fn draw_stacked(
         }
         // end label: right of the line's top end (left of it at the right frame), above the line's
         // left end (below it at the top frame)
-        let name = ["A", "B"][i];
+        let name = LINE_NAMES[i];
         let (x, top) = if upright {
-            let w = label_width(name);
-            (if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }, ROW_MIN)
+            (upright_label_x(p, name), ROW_MIN)
         } else {
             (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
         };
@@ -428,7 +447,7 @@ pub(crate) mod tests {
 
     /// The rows of the readout box where nothing else takes them.
     fn rows(c: &Cursors, kind: Kind) -> Option<ReadoutPlace> {
-        readout_rows(c, kind, &|_| true).map(|rows| ReadoutPlace { rows, right: false })
+        readout_rows(c, kind, VOLT_TOP, &|_| true).map(|rows| ReadoutPlace { rows, right: false })
     }
 
     #[test]
@@ -958,7 +977,7 @@ pub(crate) mod tests {
             ([60, 118], 165, 22),
         ] {
             let c = Cursors { rows: lines, ..Cursors::default() };
-            let got = readout_rows(&c, CH2_V, &|(_, last)| last < end);
+            let got = readout_rows(&c, CH2_V, VOLT_TOP, &|(_, last)| last < end);
             assert_eq!(got, Some((want, want + 35)), "lines {lines:?} free above {end}");
         }
     }

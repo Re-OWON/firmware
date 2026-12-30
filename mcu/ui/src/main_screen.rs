@@ -94,8 +94,8 @@ pub struct MainView<'a> {
     /// The top bar's power symbol (USB plug, battery bars, bolt, low-battery marks).
     pub power: PowerShown,
     pub ch: [ChannelView<'a>; 2],
-    /// The Math trace is on the screen: its zero marker "M" stands at the screen centre.
-    pub math_shown: bool,
+    /// What the plot shows: which markers have a meaning on it.
+    pub plot: Plot,
     /// The knob focus: the selected channel box (`selected`); HOR: the `M:` and `T:` boxes, TRIG:
     /// the trigger box and the `T:` box are drawn as the selected box (light grey, black text).
     pub focus: Focus,
@@ -120,6 +120,32 @@ pub struct MainView<'a> {
     /// A menu is open (the status cells then draw above the menu tray, `menu_cells`, and leave row
     /// 221 to the tray). `live` sets false, `screen::draw` the menu's state.
     pub menu_open: bool,
+}
+
+/// What the plot shows. The zero markers and the trigger's level and time belong to time traces: in
+/// a spectrum a row is a level and a column a frequency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plot {
+    /// The time traces of the channels.
+    Traces,
+    /// The same and the Math trace: its zero marker "M" stands at the screen centre.
+    TracesMath,
+    /// The spectra of both channels.
+    Spectra,
+    /// One spectrum beside the time trace of CH1.
+    SpectrumCh1,
+}
+
+impl Plot {
+    /// The time trace of channel `c` can be there: its zero marker shows while the channel is on.
+    pub fn has_trace(self, c: usize) -> bool {
+        self.is_time() || (self == Plot::SpectrumCh1 && c == 0)
+    }
+
+    /// The trigger's level and time markers show.
+    pub fn is_time(self) -> bool {
+        matches!(self, Plot::Traces | Plot::TracesMath)
+    }
 }
 
 impl MainView<'_> {
@@ -169,7 +195,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
             zero_row: 169,
         },
     ],
-    math_shown: false,
+    plot: Plot::Traces,
     focus: Focus::Channel(scope_core::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
     trig_source: ChannelId::Ch1,
@@ -542,7 +568,7 @@ pub(crate) fn live_through<'a>(
         running: inp.running,
         timebase: t.timebase.view(),
         ch: [channel(0, t.scale[0].view()), channel(1, t.scale[1].view())],
-        math_shown: false,
+        plot: Plot::Traces,
         sample_rate: t.rate.as_str(),
         trig_source: inp.trig_source,
         trig_label: t.trig_label.as_str(),

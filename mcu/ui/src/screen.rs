@@ -361,8 +361,16 @@ fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork)
     let mut text = main_screen::LiveText::new();
     let mut live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame), work);
     live.menu_open = v.menu.is_open();
-    live.math_shown = v.user.math() != 0 && !v.fft.is_on();
+    live.plot = v.fft.plot(v.user.math() != 0);
     main_screen::draw(frame, &live);
+}
+
+/// The numbers of the frequency axis that no cursor line and no readout of their row meets.
+fn draw_frequency_axis(frame: &mut Frame, v: &Screen<'_>) {
+    fft_label::draw_axis(frame, v.fft.label(), |cols| {
+        cols.1 < readouts::counter_row_start(counter_on(v.user), v.mask.is_some())
+            && cursor::clear_of_lines(v.cursors, cursor::Kind::from_menu(v.user), cols)
+    });
 }
 
 /// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the
@@ -430,6 +438,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             // The label block and the range text (top right) lie over the cursor lines: a line
             // through a digit makes it another one
             fft_label::draw(frame, v.fft.label());
+            draw_frequency_axis(frame, v);
             fft_label::draw_math(
                 frame,
                 scope_core::chan_math::MATH_OPTIONS[user.math() as usize],

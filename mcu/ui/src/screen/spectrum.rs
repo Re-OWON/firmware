@@ -75,6 +75,18 @@ impl SpectrumTexts {
         self.cfg().is_some_and(|f| f.on)
     }
 
+    /// What the plot shows; `math` = the Math trace is chosen. A record that can have no FFT keeps
+    /// the time traces.
+    pub(crate) fn plot(&self, math: bool) -> main_screen::Plot {
+        use main_screen::Plot;
+        match self.inputs.as_ref().filter(|i| i.view.on) {
+            None if math => Plot::TracesMath,
+            Some(i) if !i.no_fft && i.view.source.is_both() => Plot::Spectra,
+            Some(i) if !i.no_fft => Plot::SpectrumCh1,
+            _ => Plot::Traces,
+        }
+    }
+
     pub fn label(&self) -> &LabelText {
         &self.label
     }

@@ -95,7 +95,7 @@ fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
             let (_, of_k16) = held_view(Depth::S8K, &k16);
             let rate = s.acq().derive().rate_milli_sps();
             assert_eq!(fft::range_milli_hz(&k16, rate), fft::range_milli_hz(&k8, rate), "{at}");
-            assert_eq!(fft::hz_per_div_milli(&k16, rate), fft::hz_per_div_milli(&k8, rate), "{at}");
+            assert_eq!(fft::micro_hz_per_div(&k16, rate), fft::micro_hz_per_div(&k8, rate), "{at}");
             let (a, b) = (of_k8.fft().unwrap(), of_k16.fft().unwrap());
             assert_eq!((a.summary.take, a.cols), (b.summary.take, b.cols), "{at}");
             assert_eq!(b.summary.peak_bin, 2 * a.summary.peak_bin, "{at}");

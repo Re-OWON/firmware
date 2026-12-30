@@ -285,7 +285,7 @@ mod fresh_view_tests {
                 spectrum: None,
             },
         );
-        let place = cursor::readout_rows(&c, Kind::Time, &|_| true)
+        let place = cursor::readout_rows(&c, Kind::Time, cursor::VOLT_TOP, &|_| true)
             .map(|rows| cursor::ReadoutPlace { rows, right: false });
         for focused in [false, true] {
             let img = crate::tests::image(|f| {
