@@ -5,7 +5,7 @@ Reads the rows CROSSINGS of the board package (fpga/boards/<board>/crossings.py,
 clock names that pll_post.py found (sta_domains.json) and the routed netlist. The pads of PAD_CLOCKS
 (same file of the board) must be on the clock named there. Prints three lines:
 "clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found, a pad
-on another clock or a row EDGE_OF_ONE_PLL whose clocks are no such pair: a line CROSS_SPECS FAIL on
+on another clock or a row EDGE_BETWEEN or FALLING_EDGE whose clocks are no such pair: a line CROSS_SPECS FAIL on
 stderr, exit 1, no output (exit 2 = usage)."""
 import json
 import os
@@ -62,8 +62,10 @@ def spec(row, launch, capture):
     """the argument of cross_bound.py for one row"""
     if row.rule == crossing.TWO_PERIODS:
         rule = "%.6g" % (1000 / clock_table.DOMAIN_MHZ[row.capture])
-    elif row.rule == crossing.EDGE_OF_ONE_PLL:
-        rule = "edge%.6g~%.6g" % clock_table.edge_window(row.launch, row.capture)
+    elif row.rule == crossing.EDGE_BETWEEN:
+        rule = "between%.6g~%.6g" % clock_table.edge_window(row.launch, row.capture)
+    elif row.rule == crossing.FALLING_EDGE:
+        rule = "fall%.6g~%.6g" % clock_table.edge_window(row.capture, row.launch)
     else:
         rule = SYNC.get(row.rule) or "%.6g" % (row.rule / 2)         # cross_bound.py allows 2 periods
     count = "" if row.paths is None else "/%d" % row.paths

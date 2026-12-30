@@ -24,15 +24,21 @@ The pairs are the rows of `fpga/boards/<board>/crossings.py`; cross_specs.py wri
   LAUNCH=CAPTURE:sync+   as sync, but a pair without a path = FAIL: for a pair the design always has (LCD=CORE: the
                          request flags of cdc.py cross_flag), so a cut or empty analysis text is no PASS.
   LAUNCH=CAPTURE:reset   no path but those that end in the reset pins named after @.
-  LAUNCH=CAPTURE:edgeT~D both clocks are outputs of one PLL, the capture period a whole number of launch periods T (ns),
-                         and the edges of the two are D ns apart, in a direction that is not known (row EDGE_OF_ONE_PLL;
-                         T and D from the PLL numbers, edge_window in fpga/common/clock_table.py). No synchronizer: a
-                         value is taken at the capture edge after its launch edge. Per end point, from the CROSS line
-                         and the delay file (third argument): `delta` + the difference between the latest and the
-                         earliest arrival of its clock + its setup time <= T - D, and `min delta` - that difference -
-                         its hold time >= D. A pair without a path, an end point without a setup or hold time in the
-                         delay file, one at the falling edge and a line without `min delta` = FAIL. Not in it: the
-                         jitter of the PLL and a difference between its outputs beside the phase numbers.
+  LAUNCH=CAPTURE:betweenT~D   both clocks are outputs of one PLL, the capture period a whole number of launch periods
+                         T (ns), and the edges that belong together are D ns apart, in a direction that is not known (row
+                         EDGE_BETWEEN; T and D from the PLL numbers, edge_window in fpga/common/clock_table.py). No
+                         synchronizer: the data change at an edge of the launch clock between two edges of the capture
+                         clock, T - D from each. They come straight from a register whose clock enable is made on the
+                         launch clock: without one it changes at the common edges too = FAIL. That the enable is 1 at the
+                         right edge is shown by the bench of the block (fpga/scope/verify/lvds_capture), not here.
+  LAUNCH=CAPTURE:fallT~D the same clocks the other way (row FALLING_EDGE): from the slow clock to the falling edge of the
+                         fast one, whose period is T; T / 2 - D on each side. An end point at the rising edge = FAIL.
+                         For both, with side = T - D or T / 2 - D and the delay file (third argument): `delta` + the
+                         difference between the latest and the earliest arrival of the capture clock + the setup time
+                         <= side, and `min delta` - that difference - the hold time >= -side. A pair without a path, an
+                         end point without a setup or hold time in the delay file and a line without `min delta` = FAIL.
+                         Not in it: the jitter of the PLL, its duty cycle (the falling edge) and a difference between its
+                         outputs beside the phase numbers.
   .../COUNT              behind a rule: exactly COUNT end points are listed, those at named reset pins not counted.
   ...@NAME,NAME          behind a rule or COUNT: paths may also end in the reset pin of these cells: the pad register of
                          a port, or `pll` = the PLL that makes the capture clock. Each named reset pin must be driven from

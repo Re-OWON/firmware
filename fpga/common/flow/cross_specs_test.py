@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Test of the crossing table of each board (fpga/boards/<board>/crossings.py) through cross_specs.py
-and cross_bound.py: what the HDS307S asks, that a clock without a net and a DAC pad on another clock
-fail on every board, that the LVDS board refuses a slow bit, a lost path, another number of end points and a reset that does not
-come from the core, and that the HDS2202 board refuses a pad word that reaches the word clock too late,
-too early or not at all. Texts are made up; the CROSS line has the shape that prjeagle.sta.analyze prints,
-the netlist that of prjeagle.verilog. Usage: python3 -I fpga/common/flow/cross_specs_test.py; last
-line cross_specs_test: PASS|FAIL (exit 1)"""
+and cross_bound.py: what the HDS307S asks; a clock without a net and a DAC pad on another clock fail
+on every board; the LVDS board refuses a slow bit, a lost path, another number of end points and a
+reset not from the core; the HDS2202 board refuses a pair of pad words or a turn bit too late, too
+early, lost or at the wrong edge, and a pair without its clock enable. Texts are made up in the shape
+that prjeagle.sta.analyze and prjeagle.verilog print. Usage: python3 -I
+fpga/common/flow/cross_specs_test.py; last line cross_specs_test: PASS|FAIL (exit 1)"""
 import json
 import os
 import subprocess
@@ -38,7 +38,7 @@ DAC = "".join(cell("EG_PHY_PAD", "p_" + n, opad=n, osclk="c_core") for n in DAC_
 
 
 def lvds_netlist(pad_clock="c_word"):
-    """the chip of hds2102_ls; with pad_clock c_pad that of hds2202_ls, whose pad words go into `pair`"""
+    """the chip of hds2102_ls; with pad_clock c_pad that of hds2202_ls, whose pad words go through `pair` into the word"""
     text = cell("EG_PHY_MSLICE", "link_ctl", clk="c_core", q="link_reset") + cell("EG_PHY_MSLICE", "sleep", clk="c_core", q="asleep") \
         + cell("EG_PHY_MSLICE", "req", clk="c_core", q="request") + stages("far", "request", "c_word") \
         + cell("EG_PHY_MSLICE", "row", clk="c_lcd", q="shown") + stages("near", "shown", "c_core") \
@@ -46,8 +46,11 @@ def lvds_netlist(pad_clock="c_word"):
         + cell("EG_PHY_GCLK", "g", clki="word_pre", clko="c_word") + cell("EG_PHY_MSLICE", "other", clk="c_lcd", q="lcd_bit")
     text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.INRSTMUX("RST"))', ipad=n, clk=pad_clock, isclk="c_fast", rst="link_reset") for n in LANES)
     if pad_clock != "c_word":
-        return "module chip (input x);\n" + text + DAC + cell("EG_PHY_MSLICE", "before", clk=pad_clock, q="pad_word") \
-            + cell("EG_PHY_MSLICE", "pair", clk="c_word", mi="pad_word", q="paired") + "endmodule\n"
+        return "module chip (input x);\n" + text + DAC + cell("EG_PHY_MSLICE", "load", clk=pad_clock, mi="near", q="load_pair") \
+            + cell("EG_PHY_MSLICE", "pair", clk=pad_clock, ce="load_pair", mi="pad_word", q="paired") \
+            + "".join(cell("EG_PHY_MSLICE", "word%d" % n, clk="c_word", mi="paired", q="w%d" % n) for n in range(PAIR_BITS)) \
+            + cell("EG_PHY_MSLICE", "turn", clk="c_word", q="word_turn") \
+            + cell("EG_PHY_MSLICE", "seen", ' #(.CLKMUX("INV"))', clk=pad_clock, mi="word_turn", q="turn_seen") + "endmodule\n"
     text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.OUTRSTMUX("RST"))', opad=n, osclk="c_adc", rst="asleep") for n in ("adc_clk0", "adc_clk1"))
     return "module chip (input x);\n" + text + DAC + "endmodule\n"
 
@@ -57,17 +60,21 @@ def path(launch, capture, instance, pin, net, delay, early=0.1):
         launch, capture, instance, pin, net, delay, early)
 
 
-# hds2202_ls: the pad words have 4 ns less the 0.5 ns of phase between the two clocks, and 0.5 ns to
-# stay. `pair` has 0.3 ns of setup, 0.1 ns of hold and a clock that arrives within 0.1 ns.
-PAIR_TIMES = '  (CELL\n    (CELLTYPE "EG_PHY_MSLICE")\n    (INSTANCE pair)\n      (PORT clk (900:950:1000))\n' \
-    '      (SETUP mi[0] (posedge clk) (200:250:300))\n      (HOLD mi[0] (posedge clk) (100:100:100))\n  )\n'
+# hds2202_ls: `pair` has 4 ns less the 0.5 ns of phase between the two clocks on each side of the edge
+# of the word clock, the turn bit 2 ns less that phase on each side of the falling edge. The end points
+# have 0.3 ns of setup, 0.1 ns of hold and a clock that arrives within 0.1 ns.
+PAIR_BITS = 128
+PAIR_TIMES = "".join('  (CELL\n    (CELLTYPE "EG_PHY_MSLICE")\n    (INSTANCE %s)\n      (PORT clk (900:950:1000))\n'
+                     '      (SETUP mi[0] (posedge clk) (200:250:300))\n      (HOLD mi[0] (posedge clk) (100:100:100))\n  )\n' % name
+                     for name in ("seen", *("word%d" % n for n in range(PAIR_BITS))))
 
 
-def pad_paths(latest=3.1, earliest=0.7, pair=True):
+def pad_paths(latest=3.1, earliest=-3.3, bits=PAIR_BITS, net="paired", turn=(1.0, -1.2), edge=" neg"):
     text = "".join(path("c_word", "c_core", "w%d" % n, "mi[0]", "n%d" % n, 3) for n in range(21))
     text += path("c_core", "c_lcd", "l", "mi[0]", "h", 100) + path("c_lcd", "c_core", "near", "mi[0]", "shown", 50)
     text += path("c_core", "c_pad", "p_lane_a0", "rst", "link_reset", 12) + path("c_core", "c_word", "far", "mi[0]", "request", 30)
-    return text + (path("c_pad", "c_word", "pair", "mi[0]", "pad_word", latest, earliest) if pair else "")
+    text += "".join(path("c_pad", "c_word", "word%d" % n, "mi[0]", net, latest, earliest) for n in range(bits))
+    return text + (path("c_word", "c_pad", "seen", "mi[0]", "word_turn", *turn).replace("  min delta", edge + "  min delta") if turn else "")
 
 
 def lvds_paths(slowest=7.9, ends=21, request=True):
@@ -159,14 +166,28 @@ def main():
                 ("PLL0 without a reset", good.replace(".reset(link_reset), ", ""), lvds_paths(), "FAIL c_core -> c_word: no net at the reset pin of pll")):
             rc, text = bound(tmp, netlist, paths)
             judge("hds2102_ls: " + name, rc == (0 if "PASS" in want else 1) and want in text, (rc, text))
-        for name, paths, times, want in (
-                ("all good", pad_paths(), PAIR_TIMES, "CROSS_BOUND PASS"),
-                ("a pad word 0.1 ns too late", pad_paths(latest=3.2), PAIR_TIMES, "FAIL c_pad -> c_word: too late, 3.600 ns > 3.500 ns"),
-                ("a pad word 0.1 ns too early", pad_paths(earliest=0.6), PAIR_TIMES, "FAIL c_pad -> c_word: too early, 0.400 ns < 0.500 ns"),
-                ("no path of the pad words", pad_paths(pair=False), PAIR_TIMES, "FAIL c_pad -> c_word: no path"),
-                ("an end point without a hold time", pad_paths(), PAIR_TIMES.replace("(HOLD", "(WIDTH"),
+        enable, moved = ".ce(load_pair)", paired.replace(".mi(near), .q(load_pair)", ".mi(near), .q(gone)")
+        for name, netlist, paths, times, want in (
+                ("all good", paired, pad_paths(), PAIR_TIMES, "CROSS_BOUND PASS"),
+                ("a pair 0.1 ns too late", paired, pad_paths(latest=3.2), PAIR_TIMES, "FAIL c_pad -> c_word: too late, 3.600 ns > 3.500 ns"),
+                ("a pair 0.1 ns too early", paired, pad_paths(earliest=-3.4), PAIR_TIMES, "FAIL c_pad -> c_word: too early, -3.600 ns < -3.500 ns"),
+                ("no path of the pair", paired, pad_paths(bits=0), PAIR_TIMES, "FAIL c_pad -> c_word: no path"),
+                ("a bit of the pair less", paired, pad_paths(bits=127), PAIR_TIMES, "FAIL c_pad -> c_word: 127 paths, 128 expected"),
+                ("a pad word straight into the word", paired.replace(enable + ", ", ""), pad_paths(), PAIR_TIMES,
+                 "FAIL c_pad -> c_word: register pair loads at every edge of c_pad"),
+                ("an enable that is switched off", paired.replace("EG_PHY_MSLICE pair (", 'EG_PHY_MSLICE #(\n    .CEMUX("1"))\n  pair ('),
+                 pad_paths(), PAIR_TIMES, "FAIL c_pad -> c_word: register pair loads at every edge of c_pad"),
+                ("an enable from another clock", paired.replace(enable, ".ce(word_turn)"), pad_paths(), PAIR_TIMES,
+                 "FAIL c_pad -> c_word: clock enable of pair (net word_turn) does not come from c_pad"),
+                ("an enable without a register", moved, pad_paths(), PAIR_TIMES, "does not come from c_pad"),
+                ("logic behind the pair", paired, pad_paths(net="made"), PAIR_TIMES, "FAIL c_pad -> c_word: data net made is not a register output"),
+                ("the turn bit 0.1 ns too late", paired, pad_paths(turn=(1.2, -1.3)), PAIR_TIMES, "FAIL c_word -> c_pad: too late, 1.600 ns > 1.500 ns"),
+                ("the turn bit 0.1 ns too early", paired, pad_paths(turn=(1.0, -1.4)), PAIR_TIMES, "FAIL c_word -> c_pad: too early, -1.600 ns < -1.500 ns"),
+                ("the turn bit at the rising edge", paired, pad_paths(edge=""), PAIR_TIMES, "FAIL c_word -> c_pad: takes its data at the rising edge"),
+                ("no path of the turn bit", paired, pad_paths(turn=None), PAIR_TIMES, "FAIL c_word -> c_pad: no path"),
+                ("an end point without a hold time", paired, pad_paths(), PAIR_TIMES.replace("(HOLD", "(WIDTH"),
                  "FAIL c_pad -> c_word: no hold time in the delay file")):
-            rc, text = bound(tmp, paired, paths, "hds2202_ls", times)
+            rc, text = bound(tmp, netlist, paths, "hds2202_ls", times)
             judge("hds2202_ls: " + name, rc == (0 if "PASS" in want else 1) and want in text, (rc, text))
     print("cross_specs_test: %s" % ("FAIL" if bad else "PASS"))
     return 1 if bad else 0

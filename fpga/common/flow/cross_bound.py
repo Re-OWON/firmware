@@ -2,7 +2,7 @@
 """Bound of the clock crossings on a routed design: the handover, pulse and flag cells of the design
 package (common.cdc) rely on it. Input: the --cross text of prjeagle.sta.analyze, the netlist and the
 delay file it ran on, and one spec per pair, LAUNCH=CAPTURE:RULE[/COUNT][@NAME,...] (cross_specs.py
-makes them); the delay file is read for a rule `edge` only:
+makes them); the delay file is read for the rules `between` and `fall` only:
     python3 fpga/common/flow/cross_bound.py cross.txt hds.v dec.sdf CORE=LCD:154 LCD=CORE:sync
 Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL (exit 1 = FAIL, 2 =
 usage). The rules, COUNT, the reset pins @NAME and what is not judged: flow/README.md."""
@@ -17,20 +17,22 @@ from pad_only_clocks import CLOCK_PINS, PORT_PINS
 
 LINE = re.compile(r"^CROSS (\S+) -> (\S+)\s+(\S+)\s+(\S+)\s+d (\S+) .*? delta (-?[\d.]+)( neg)?(?:\s+min delta (\S+))?")
 NUMBER = r"\d+(?:\.\d+)?"
-SPEC = re.compile(r"([^=:]+)=([^=:]+):(sync\+?|reset|edge%s~%s|%s)(?:/(\d+))?(?:@([\w,]+))?$" % (NUMBER, NUMBER, NUMBER))
+SPEC = re.compile(r"([^=:]+)=([^=:]+):(sync\+?|reset|(?:between|fall)%s~%s|%s)(?:/(\d+))?(?:@([\w,]+))?$" % (NUMBER, NUMBER, NUMBER))
 PAD = re.compile(r"\n  EG_PHY_PAD\s*#\(([^;]*?)\)\s+(\S+) \(")
 # reset switches of a pad cell for the registers of its directions; "0" = the reset pin does nothing
 RESET_SWITCH = re.compile(r'\.(?:IN|OUT)RSTMUX\("(\w+)"\)')
+# a slice whose registers load at every clock edge, whatever is at its enable pin
+ALWAYS_LOADED = re.compile(r'\n  EG_PHY_[LM]SLICE\s*#\([^;]*?\.CEMUX\("[01]"\)[^;]*?\)\s+(\S+) \(')
+EDGE_RULES = ("between", "fall")
 
 
 class Pair(NamedTuple):
     launch: str
     capture: str
-    rule: str                # sync, sync+, reset, edge or "" (limit)
-    limit: float | None      # ns; of an edge pair the period of the launch clock
+    rule: str                # sync, sync+, reset, between, fall or "" (limit)
+    limit: float | None      # ns; of between and fall what each side of the capture edge has
     count: int | None        # end points beside the reset pins
     resets: tuple            # ports of pad registers, "pll" = the PLL of the capture clock
-    apart: float = 0.0       # edge pair: ns between the edges of the two clocks, direction unknown
 
     def __str__(self):
         return "%s -> %s" % (self.launch, self.capture)
@@ -53,10 +55,11 @@ def read_spec(text):
     if not hit:
         sys.exit("cross_bound.py: spec %r is not LAUNCH=CAPTURE:RULE[/COUNT][@NAME,...]" % text)
     launch, capture, rule, count, names = hit.groups()
-    if rule.startswith("edge"):
-        period, apart = rule[4:].split("~")
-        return Pair(launch, capture, "edge", float(period), None if count is None else int(count),
-                    tuple(names.split(",")) if names else (), float(apart))
+    for kind in EDGE_RULES:
+        if rule.startswith(kind):
+            period, apart = map(float, rule[len(kind):].split("~"))
+            return Pair(launch, capture, kind, (period if kind == "between" else period / 2) - apart,
+                        None if count is None else int(count), tuple(names.split(",")) if names else ())
     timed = rule[0].isdigit()
     return Pair(launch, capture, "" if timed else rule, 2 * float(rule) if timed else None,
                 None if count is None else int(count), tuple(names.split(",")) if names else ())
@@ -68,6 +71,7 @@ class Netlist:
         self.loads, self.drivers = collections.defaultdict(list), {}     # drivers: register outputs
         self.outputs = {}                                                # any other cell output
         self.reset_switches = {name: RESET_SWITCH.findall(settings) for settings, name in PAD.findall(text)}
+        self.always_loaded = set(ALWAYS_LOADED.findall(text))
         for name, (_kind, pins) in self.cells.items():
             for pin, net in pins.items():
                 if pin.startswith("q["):
@@ -91,6 +95,17 @@ class Netlist:
                 return "output %s also loads %s.%s, not a register input on %s" % (
                     out, name, load_pin, clock)
         return ""
+
+    def held_problem(self, path, clock):
+        """"" when the data come straight from a register whose clock enable is made on `clock`, so it
+        can leave out the edges that both clocks have, else why not"""
+        if path.net not in self.drivers:
+            return "data net %s is not a register output" % path.net
+        name = self.drivers[path.net][0]
+        enable = self.cells[name][1].get("ce[0]")
+        if enable is None or name in self.always_loaded:
+            return "register %s loads at every edge of %s" % (name, clock)
+        return "" if self.launched_by(enable, clock, set()) else "clock enable of %s (net %s) does not come from %s" % (name, enable, clock)
 
     def reset_pin(self, name, clock):
         """(instance, reset pin) of the pad of a port, or of the PLL that makes `clock`; None without
@@ -151,7 +166,7 @@ class Arrival(NamedTuple):
 
 
 class EdgeTimes:
-    """Setup and hold of the end points of an edge pair, from the delay file. A CROSS line has neither
+    """Setup and hold of the end points of the rules `between` and `fall`, from the delay file. A CROSS line has neither
     the setup nor the hold time of its end point, and it takes the capture clock at its latest for
     `delta` and at its earliest for `min delta`: the opposite corner is the bad one for each, so the
     difference of the two clock arrivals is taken off both."""
@@ -169,8 +184,11 @@ class EdgeTimes:
             return None, "no %s time in the delay file" % ("setup" if clock is None else "hold")
         if netlist.cells[path.instance][1].get(clock) != pair.capture or clock not in routes:
             return None, "its setup time is not against a routed pin %s on %s" % (clock, pair.capture)
-        if path.falling:
-            return None, "takes its data at the falling edge"
+        if path.falling != (pair.rule == "fall"):
+            return None, "takes its data at the %s edge" % ("falling" if path.falling else "rising")
+        held = netlist.held_problem(path, pair.launch) if pair.rule == "between" else ""
+        if held:
+            return None, held
         if path.early != path.early:
             return None, "no earliest arrival in the analysis text"
         spread = (routes[clock][1] - routes[clock][0]) / 1000
@@ -178,9 +196,9 @@ class EdgeTimes:
 
 
 def judge_edge(pair, paths, netlist, times):
-    """(line of the pair, faults): the data of a launch edge are there before the next edge of the
-    launch clock that the capture clock has too, and those of that edge are not there yet"""
-    late, early = pair.limit - pair.apart, pair.apart
+    """(line of the pair, faults): the data change at least `limit` before the edge that takes
+    them and at least `limit` after the one before it"""
+    late, early = pair.limit, -pair.limit
     found, faults = [], []
     for path in paths:
         arrival, why = times.arrival(pair, path, netlist)
@@ -206,9 +224,9 @@ def judge(pair, paths, netlist, source, times):
     note = ", resets %s" % " ".join(pair.resets) if pair.resets else ""
     if pair.count is not None and len(paths) != pair.count:
         faults.append("FAIL %s: %d paths, %d expected in %s" % (pair, len(paths), pair.count, source))
-    if not paths and pair.rule in ("", "sync+", "edge"):
+    if not paths and pair.rule in ("", "sync+", *EDGE_RULES):
         faults.append("FAIL %s: no path in %s" % (pair, source))
-    if pair.rule == "edge":
+    if pair.rule in EDGE_RULES:
         line, found = judge_edge(pair, paths, netlist, times()) if paths else (None, [])
         return line and line + note, faults + found
     if pair.rule == "reset":

@@ -34,9 +34,9 @@ DAMAGES = {"hds307s": [
 # and its lane registers are in the domain `lane_pad`
 DAMAGES["hds2202_ls"] = [row[:4] + (row[4].replace("snap (core) <- lane_word", "snap (core) <- lane_pad"),)
                          for row in DAMAGES["hds2102_ls"][1:]] + [
-    ("the word store takes the pad word of the lane registers twice and not the one before it", "lvds_capture.py",
-     "arriving = Cat(pad_before, self.lanes)", "arriving = Cat(self.lanes, self.lanes)",
-     "sources changed: /u_link/capture/store_write__data reads /u_pads/$23,"),
+    ("the word store takes the later pad word straight from the lane registers and not from `pair`", "lvds_capture.py",
+     "return pair\n", "return Cat(pair[:WORD], self.lanes)\n",
+     "sources changed: /u_link/capture/store_write__data reads /u_link/capture/pair[63:0],/u_pads/$23,"),
 ]
 
 # Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
