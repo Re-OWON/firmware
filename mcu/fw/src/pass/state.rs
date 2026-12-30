@@ -93,8 +93,8 @@ impl<'a> Store<'a> {
     }
 
     /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC
-    /// block (`usb.disk`). Out of line: one copy for all callers. Each of them runs on an event or in
-    /// a pass with file work, never in every pass.
+    /// block (`usb.disk`). Out of line, one copy: the callers run on an event or in a pass with
+    /// file work.
     #[inline(never)]
     pub(crate) fn drive<'b>(
         self,
