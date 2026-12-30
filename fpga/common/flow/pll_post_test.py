@@ -170,11 +170,8 @@ def references(place):
         "x40y0": ("pll3", pll_terms("REFCLK_11") + off3[0], off3[1], pad, "gnd"),
         "x0y0": ("pll0", pll0()[1] + off0[0], off0[1], "pll3", "fabric")}))}
     own = pll_ref_cmp.REFERENCE.plls["u_clocks.pll0"].image
-    if own:                                  # PLL0 is in this file alone
-        source_file, files = refs["stock_factory"]
-        refs = {"stock_factory": (source_file, decode({
-            "x40y0": ("pll3", pll_terms("REFCLK_11") + off3[0], off3[1], pad, "gnd")})),
-                "stock_" + own.sha256[:8]: (own.path.removeprefix("toolchain/ext/"), files)}
+    if own:
+        refs["stock_" + own.sha256[:8]] = (own.path.removeprefix("toolchain/ext/"), refs["stock_factory"][1])
     refs["g4p_T7_x40y0"] = ("simtest/g4p_T7_x40y0/t.bin",
                             decode({"x40y0": ("pll3", pll_terms("REFCLK_11"), [], pad, "gnd")}))
     if place == "arm":
