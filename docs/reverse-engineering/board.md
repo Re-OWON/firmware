@@ -7,6 +7,9 @@ No schematic of the HDS307S is public. The column "found by" says how a fact was
   differ, and so may a later batch.
 - **open**: not proven.
 
+How the other handheld scopes of OWON differ from this board, and what is known of them:
+[Other OWON devices](devices/index.md).
+
 | part | what it is | found by | sure |
 |---|---|---|---|
 | MCU | GigaDevice GD32F303, Cortex-M4F, up to 120 MHz, 512 KB flash, 64 KB RAM | teardown; density register read over SWD | yes |

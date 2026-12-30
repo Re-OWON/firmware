@@ -4,6 +4,9 @@ Some scopes of the same maker carry the same FPGA and MCU but an ADC that sends 
 (models with a name ending in `_LS`). This page is the plan for an FPGA image of our own for the first of these boards,
 the one of the HDS2102 models (package name `hds2102_ls`). **Nothing of it is built, and no such scope has been on the
 desk.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
+Which models these are, their update files, bootloaders and what the original app sends on them:
+[Other OWON devices](../reverse-engineering/devices/index.md) and
+[Firmware of the devices](../reverse-engineering/devices/firmware.md).
 
 - **Grades:** SEEN = read from the decoded image of the maker for this board (pad directions, pad settings, clock
   routes). SIMULATED = seen in a simulation of that image. HYPOTHESIS = not proven. OPEN = not known; the line says what

@@ -103,6 +103,10 @@ nav:
       - Screen and menus: reverse-engineering/screen.md
       - USB and SCPI: reverse-engineering/usb-scpi.md
       - Starting our code on the original firmware: reverse-engineering/stock-ram-launch.md
+      - Other devices:
+          - Devices and groups: reverse-engineering/devices/index.md
+          - Firmware of the devices: reverse-engineering/devices/firmware.md
+          - Boards and FPGA images: reverse-engineering/devices/boards.md
       - Where the facts come from: reverse-engineering/PROVENANCE.md
   - Glossary: GLOSSARY.md
   - Licences: THIRD-PARTY.md
