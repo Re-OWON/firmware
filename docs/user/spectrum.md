@@ -16,8 +16,8 @@ one line; further lines are distortion or something that leaks into the signal.
 
 - For higher frequencies choose a shorter time per division, for low ones a longer time.
 - Left and Right move along the frequencies, Up and Down move the level. The grey numbers at the left edge are the levels
-  of their grid lines in dB, or in the unit the label names, as in `dBV 10dB/div`. A number that would hide the tip or the number
-  of a peak of the table is left out, and so is one where a cursor letter or another text stands. The trace runs behind the numbers.
+  of their grid lines in dB, or in the unit the label names, as in `dBV 10dB/div`. A number that would hide the tip
+  of a peak of the table, or touch its number, is left out, and so is one where a cursor letter or another text stands. The trace runs behind the numbers.
 - The first number of the top row is the frequency of the left edge: `0Hz`, or another one after Left and Right.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
@@ -29,8 +29,9 @@ one line; further lines are distortion or something that leaks into the signal.
   The number of its row stands at the tip of each peak, in the colour of the channel, beside the peak where the numbers of
   the axis are above it. Where the table would hide such a peak, it stands lower. A peak it still hides has no
   number in the spectrum, nor has one that stands so close to others that there is no room at its tip.
-- With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. A level below
-  the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
+  Where both channels have the peak of one number at the same place, they share one white number above the higher tip.
+- With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Without
+  the table the lines CH1 and CH2 give the highest line of each. A level below the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.

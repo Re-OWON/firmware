@@ -2088,9 +2088,9 @@ fn a_level_of_the_left_edge_leaves_nothing_at_its_place() {
     use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
     let o = own();
     let cfg = Fft { on: true, peaks: true, zoom: 3, start_bin: 1024, ..Default::default() };
-    let shown = |level: i16| {
+    let shown = |column: usize, level: i16| {
         let mut cols = [0i16; fft_mcu::COLUMNS];
-        cols[10] = level;
+        cols[column] = level;
         let mut t = Trace::new();
         let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
         t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
@@ -2098,7 +2098,7 @@ fn a_level_of_the_left_edge_leaves_nothing_at_its_place() {
         fft_texts(&o.shown, &FftShown { cfg: Some(cfg), table, ..FftShown::default() })
     };
     let texts = [true, false].map(|stands| {
-        let mut levels = (500..1700).step_by(20).map(shown);
+        let mut levels = (500..1700).step_by(20).map(|level| shown(10, level));
         let level = levels.find(|t| t.label().left[0] == stands);
         level.unwrap_or_else(|| panic!("no level gives {stands}"))
     });
@@ -2106,6 +2106,21 @@ fn a_level_of_the_left_edge_leaves_nothing_at_its_place() {
         let at = |fft: &'static _| Screen { fft, ..view(&o, Page::Scope, Overlay::None) };
         assert_dirty_covers("left edge", &at(old), false, &at(new), false);
     }
+    // nor does the number of a peak follow the last digit of a level: "-10" and "1" read as -101
+    let mut beside = 0;
+    for (column, level) in (10..30).flat_map(|c| (500..1700).step_by(20).map(move |l| (c, l))) {
+        let texts = shown(column, level);
+        let label = texts.label();
+        let Some((x0, top)) = label.ranks[0] else { continue };
+        for i in (0..fft_label::LEFT_NUMBERS).filter(|&i| label.left[i]) {
+            let cell = label.left_cell(i);
+            if top <= cell.y1 && top + crate::draw::CELL_H > cell.y0 {
+                beside += 1;
+                assert!(x0 - cell.x1 > main_screen::TEXT_GAP, "column {column}: {x0}, {cell:?}");
+            }
+        }
+    }
+    assert!(beside > 0);
 }
 
 /// A number below the box, or pushed aside by others, is read as that of the line it stands at.
@@ -2120,19 +2135,22 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
     let cases = [
         // cut off at the top; the box leaves the second free, but not the third too
         (ch1, [(200, 2000), (220, 1700), (260, 1000)], 2),
-        // a few columns apart on both channels: the last two have no room beside their tips
-        (both, [(60, 1000), (65, 990), (70, 980)], 4),
+        // a few columns apart, on CH2 one further: one has no room beside its tip
+        (both, [(60, 1000), (65, 990), (70, 980)], 5),
     ];
     for (source, peaks, numbers) in cases {
         let cfg = Fft { on: true, peaks: true, source, ..Default::default() };
-        let mut cols = [0i16; fft_mcu::COLUMNS];
-        for (column, code) in peaks {
-            cols[column] = code;
-        }
-        let mut t = Trace::new();
-        let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
-        t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
-        let table = fft_peaks::ShownPeaks::of(&[t.clone(), t], &cfg, &o.shown, [0; 2]);
+        let traces = [0, 1].map(|further| {
+            let mut cols = [0i16; fft_mcu::COLUMNS];
+            for (column, code) in peaks {
+                cols[column + further] = code;
+            }
+            let mut t = Trace::new();
+            let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+            t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+            t
+        });
+        let table = fft_peaks::ShownPeaks::of(&traces, &cfg, &o.shown, [0; 2]);
         let fft = FftShown { cfg: Some(cfg), table: Some(table), ..FftShown::default() };
         let mut texts = SpectrumTexts::default();
         texts.update(&o.shown, [Probe::X1; 2], &fft);
@@ -2149,6 +2167,61 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
             assert!(!panel.contains(x, y), "{x}, {y}: a hidden tip");
         }
         assert_eq!(shown, numbers, "{peaks:?}: {panel:?} {:?}", label.ranks);
+    }
+}
+
+/// A square wave on both channels: two equal numbers side by side at each line are read as "11",
+/// "22".
+#[test]
+fn two_spectra_share_the_number_of_a_common_peak() {
+    use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
+    let mut o = own();
+    o.shown.ch[1].on = true;
+    let source = scope_core::fft::Source::Both { next_ch2: false };
+    let cfg = Fft { on: true, peaks: true, marker: false, source, ..Default::default() };
+    let trace = |peaks: &[(usize, i16)]| {
+        let mut cols = [0i16; fft_mcu::COLUMNS];
+        peaks.iter().for_each(|&(column, code)| cols[column] = code);
+        let mut t = Trace::new();
+        let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+        t
+    };
+    for apart in [0, 1] {
+        // the first peak is higher on CH1, the second on CH2, the third on CH2 alone
+        let ch1 = trace(&[(40, 1500), (80, 1200)]);
+        let ch2 = trace(&[(40 + apart, 1400), (80 + apart, 1300), (120, 1100)]);
+        let table = fft_peaks::ShownPeaks::of(&[ch1, ch2], &cfg, &o.shown, [0; 2]);
+        let tips: std::vec::Vec<_> =
+            table.table.tips().map(|(_, y)| cursor::ROW_MIN + i32::from(y.unwrap())).collect();
+        assert_eq!(tips.len(), 5);
+        let lanes = [Some(scope_core::fft::Peak { bin: 100, code: -64, fine: 0 }); 2];
+        let fft = FftShown { cfg: Some(cfg), table: Some(table), lanes, ..FftShown::default() };
+        let v = Screen { fft: fft_texts(&o.shown, &fft), ..view(&o, Page::Scope, Overlay::None) };
+        let ranks = v.fft.label().ranks;
+        let img = render(|f| screen::draw(f, &v, false));
+        // the inks of the cell of line i's number
+        let inks = |i: usize| {
+            let (x0, top) = ranks[i].unwrap();
+            [Code::WHITE, carbon::CH1, carbon::CH2].map(|ink| {
+                (top..top + crate::draw::CELL_H)
+                    .flat_map(|y| (x0..x0 + 6).map(move |x| (x as usize, y as usize)))
+                    .any(|(x, y)| img.get(x, y) == ink)
+            })
+        };
+        for (first, second) in [(0, 2), (1, 3)] {
+            if apart == 0 {
+                assert_eq!(ranks[first], ranks[second], "one number");
+                let higher = tips[first].min(tips[second]);
+                assert_eq!(ranks[first].unwrap().1, higher - crate::draw::CELL_H);
+                assert_eq!(inks(first), [true, false, false], "of no channel");
+            } else {
+                assert_ne!(ranks[first], ranks[second], "a number each");
+                assert_eq!(inks(first), [false, true, false]);
+                assert_eq!(inks(second), [false, false, true]);
+            }
+        }
+        assert_eq!(inks(4), [false, false, true], "CH2's third peak is its own");
     }
 }
 

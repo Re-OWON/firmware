@@ -4,6 +4,7 @@ use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
 use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line};
+use crate::main_screen::TEXT_GAP;
 use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
@@ -117,16 +118,18 @@ impl SpectrumTexts {
         self.place_left(&tips);
     }
 
-    /// The levels at the left edge: one that would hide a tip of the table or the number of a peak
-    /// is left out. Its rows are drawn again: the pass before may have it.
+    /// The levels at the left edge: one that would hide a tip of the table, or hide or touch the
+    /// number of a peak ("-10" and "1" read as -101), is left out. Its rows are drawn
+    /// again: the pass before may have it.
     #[inline(always)] // one caller
     fn place_left(&mut self, tips: &Tips) {
         for i in 0..LEFT_NUMBERS {
             let cell = self.label.left_cell(i);
             let clear = tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
                 let Some((x, y)) = tip else { return true };
-                let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
-                !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+                let (x0, x1, top) =
+                    rank.map_or((x, x, y), |(x0, top)| (x0 - TEXT_GAP, x0 + DIGIT_W - 1, top));
+                !cell.meets(Area { x0, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
             });
             self.label.left[i] = clear;
             if !clear {
@@ -173,15 +176,28 @@ impl SpectrumTexts {
     /// number that has the axis numbers or the box there stands under them, right of the spike;
     /// one that would stand on the number before it goes right beside that. A number that would
     /// then stand below its tip or more than a text row beside it has no place: it would be read
-    /// as the number of another line.
+    /// as the number of another line. Two spectra with a peak of one number in one column share it,
+    /// above the higher tip (`fft_label::draw`: white).
     #[inline(always)] // one caller
     fn place_ranks(&mut self, places: [Area; 2], tips: &Tips) {
+        let Some(LabelInputs { table: Some(shown), .. }) = &self.inputs else { return };
+        let ranks = &mut self.label.ranks;
+        let first_len = shown.table.first_len();
         let mut before = (0, 0);
         for col in 0..COLUMNS {
-            for (rank, &tip) in self.label.ranks.iter_mut().zip(tips) {
-                let Some((x, tip)) = tip.filter(|t| t.0 == cursor::COL_MIN + col as i32) else {
-                    continue;
-                };
+            for i in 0..ranks.len() {
+                let here = |t: &(i32, i32)| t.0 == cursor::COL_MIN + col as i32;
+                let Some((x, mut tip)) = tips[i].filter(here) else { continue };
+                if ranks[i].is_some() {
+                    continue; // placed with the peak of the first spectrum
+                }
+                // the peak of the second spectrum with this number; one spectrum has no two peaks
+                // in a column
+                let twin = i + first_len;
+                let shared = tips.get(twin).copied().flatten().filter(here);
+                if let Some((_, second)) = shared {
+                    tip = tip.min(second);
+                }
                 let above = tip - CELL_H;
                 let mut top = above.max(fft_label::ROW_TOP);
                 let mut x0;
@@ -198,7 +214,10 @@ impl SpectrumTexts {
                     continue;
                 }
                 before = (x0, top);
-                *rank = Some(before);
+                ranks[i] = Some(before);
+                if shared.is_some() {
+                    ranks[twin] = Some(before);
+                }
                 self.changes.rank_bands |= crate::band_mask(top, top + CELL_H - 1);
             }
         }

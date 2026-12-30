@@ -335,24 +335,23 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
 /// How far each lane of the view `f` of the setup `s` is drawn lower, in power codes: in dBV the
 /// spectra stand on the axis of `dbv_top_tenths`, with CH1+CH2 both on that of the channel with the
 /// higher full-scale level (V/div and probe factor `probe`), so equal voltages have equal height.
-/// 0 in another Unit, of Math (no volt scale) and of a lane without a spectrum.
+/// 0 in another Unit and of Math (no volt scale); a lane without a spectrum has the value of the
+/// other.
 #[inline(never)] // once per finished frame: size over speed
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn lanes_lower(f: &Fft, s: &Setup, probe: [u16; 2]) -> [u16; 2] {
-    if f.unit != Unit::DbV {
-        return [0; 2];
-    }
-    // the channel of each lane
     let lanes = match f.source {
-        Source::Math => [None; 2],
-        Source::Ch1 => [Some(0), None],
-        Source::Ch2 => [Some(1), None],
-        Source::Both { .. } => [0, 1].map(|c| s.ch[c].on.then_some(c)),
+        _ if f.unit != Unit::DbV => return [0; 2],
+        Source::Math => return [0; 2],
+        Source::Both { .. } if s.ch[0].on && s.ch[1].on => [0, 1],
+        Source::Both { .. } if s.ch[1].on => [1; 2],
+        Source::Ch2 => [1; 2],
+        _ => [0; 2],
     };
-    let level = lanes.map(|c| c.map(|c: usize| level_offset_tenths(s.ch[c].range, probe[c])));
-    let Some(highest) = level[0].max(level[1]) else { return [0; 2] };
+    let level = lanes.map(|c: usize| level_offset_tenths(s.ch[c].range, probe[c]));
+    let top = dbv_top_tenths(level[0].max(level[1]));
     // 64 codes per 3.0103 dB = 2177 / 1024 codes per tenth of a dB
-    level.map(|l| l.map_or(0, |l| (((dbv_top_tenths(highest) - l) * 2177) >> 10) as u16))
+    level.map(|l| (((top - l) * 2177) >> 10) as u16)
 }
 
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own
@@ -623,11 +622,11 @@ mod tests {
                     let top = dbv_top_tenths(highest);
                     assert!(top % 100 == 0 && (0..100).contains(&(top - highest)), "{highest}");
                     let lower = lanes_lower(&f, &s, probe);
-                    let lanes =
-                        [[Some(level[0]), None], [Some(level[1]), None], level.map(Some)][i];
+                    // a view of one spectrum draws it from the first lane
+                    let lanes = [&level[..1], &level[1..], &level[..]][i];
                     for (lower, level) in lower.into_iter().zip(lanes) {
                         let tenths = f64::from(lower) * 30.103 / 64.0;
-                        let want = level.map_or(0.0, |l| f64::from(top - l));
+                        let want = f64::from(top - level);
                         assert!(
                             (tenths - want).abs() < 0.6,
                             "{source:?} {a} {b} {probe:?}: {tenths} {want}"

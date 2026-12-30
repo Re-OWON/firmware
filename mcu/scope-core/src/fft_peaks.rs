@@ -112,6 +112,12 @@ impl PeakTable {
         (0..MAX_ROWS).filter(|&n| self.rows[n].is_some()).nth(i)
     }
 
+    /// The peaks of the first of two spectra: line `i` of the first and line `i` + this of the
+    /// second have one number.
+    pub fn first_len(&self) -> usize {
+        self.rows[..ROWS_OF_TWO].iter().flatten().count()
+    }
+
     /// Become the table of two spectra: the strongest `ROWS_OF_TWO` of this one, then those of
     /// `second` (of the same view) from row `ROWS_OF_TWO` on.
     pub fn join(&mut self, second: &PeakTable) {

@@ -351,29 +351,37 @@ impl FftLabel {
         }
     }
 
-    /// The ink of line `i` of the label: a row of the peak table has the one of its spectrum.
+    /// The ink of line `i` of the label: a row of the peak table and a line of two spectra have the
+    /// one of their spectrum.
     fn ink(&self, i: usize) -> Code {
         match &self.body {
             Body::Table(s, t) if i >= HEAD_LINES && !self.no_fft => match s {
                 Spectrum::Both if t.filled(i - HEAD_LINES) >= Some(ROWS_OF_TWO) => carbon::CH2,
                 _ => s.ink(),
             },
+            Body::Both(_) if i >= HEAD_LINES && !self.no_fft => {
+                if i == HEAD_LINES {
+                    carbon::CH1
+                } else {
+                    carbon::CH2
+                }
+            }
             _ => Code::WHITE,
         }
     }
 
     /// Line `i` (< `body_len`) below the head. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
-    /// peak; "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" per peak,
+    /// peak; "CH1 " / "CH2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" per peak,
     /// then "THD 0.35%". Of two spectra the peaks of CH1, then those of CH2, each from 1 on. The
-    /// table's right column is what follows the last space (`draw`).
+    /// right column is what follows the last space (`draw`).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
         if self.no_fft {
             return w.write_str(NO_FFT_TEXT);
         }
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
-            Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
-            Body::Both([_, p]) => ("Pk2 ", *p, 1),
+            Body::Both([p, _]) if i == 0 => ("CH1 ", *p, 0),
+            Body::Both([_, p]) => ("CH2 ", *p, 1),
             Body::Table(s, t) => {
                 let Some(n) = t.filled(i) else {
                     return t.thd_centi().map_or(Ok(()), |centi| thd_text(w, centi));
@@ -736,9 +744,9 @@ pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
 }
 
 /// Draw the label (at the right of the trace area) and the numbers of its table at the peaks;
-/// nothing with the FFT off. The head is white, the peak table has the colour of the spectrum it is
-/// read from.
-/// In a row of the peak table the level (the last word) ends at the right edge, the number and the
+/// nothing with the FFT off. The head is white, the peak table and the lines of two spectra have
+/// the colour of the spectrum they are read from; a number two spectra share is white.
+/// In a coloured line the level (the last word) ends at the right edge, the number and the
 /// frequency start at the left edge: all digits have one width, so the frequencies stand in one
 /// column.
 pub fn draw(f: &mut Frame, t: &LabelText) {
@@ -747,7 +755,10 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
         let Some((x, top)) = *rank else { continue };
         let line = HEAD_LINES + i;
         let (number, _) = crate::text::split(t.lines[line].as_str(), 1);
-        text_cell(f, number, x, top, t.inks[line], Code::BLACK);
+        // over that of the other spectrum
+        let shared = t.ranks[..i].contains(rank);
+        let ink = if shared { Code::WHITE } else { t.inks[line] };
+        text_cell(f, number, x, top, ink, Code::BLACK);
     }
     let rows = (block.first_row(), block.last_row());
     if !f.rows_hit(rows.0, rows.1) {
@@ -757,7 +768,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
     panel(f, rows, (x, TEXT_END));
     for (i, line) in t.lines.iter().map(|l| l.as_str()).enumerate() {
         let ink = t.inks[i];
-        // only the rows of a peak table have another ink than the head
+        // only the lines that name a spectrum by their ink have another one than the head
         let level = match line.rfind(' ') {
             Some(space) if ink != Code::WHITE => space + 1,
             _ => 0,
@@ -861,7 +872,7 @@ mod tests {
         l.body_line(1, &mut c).unwrap();
         l.query(&mut q, None).unwrap();
         assert!(a.starts_with("FFT CH1+2 "), "{a}");
-        assert!(b.starts_with("Pk1 ") && c.starts_with("Pk2 "), "{b} / {c}");
+        assert!(b.starts_with("CH1 ") && c.starts_with("CH2 "), "{b} / {c}");
         let Body::Both([Some(ch1), Some(ch2)]) = l.body else { panic!("{l:?}") };
         assert!(ch1.milli_hz < ch2.milli_hz);
         assert!(

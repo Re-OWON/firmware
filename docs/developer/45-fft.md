@@ -83,12 +83,12 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   peak table and the CH1+CH2 turn do not restart.
 - Numbers at the left edge: the level of grid lines 1, 3, 5 and 7 from the top in whole dB of the unit line 2 of the label names; the top line has none, as it would stand
   among the frequencies, nor has the bottom line, nor the Unit Linear. In dBV they are multiples of 10 at the default reference. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
-  6 rows) or a number at a peak; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over
+  6 rows), or hide or touch a number at a peak; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over
   an upright cursor line, both are cut for the 12 rows. With Peaks off no tips are known: a number can hide one.
 - Frequencies in the top row: of the left edge ("0Hz" at 0 Hz) and of every second grid line. Where the number of the left edge leaves no room, the one beside it is left out (`LabelText::set`).
 - Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
   peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
-  stand on the one before it goes right beside that. It may stand on a trace or on another peak. A number that would come below its tip (of
+  stand on the one before it goes right beside that. Peaks of both channels with the same number in one column share it: one white number above the higher tip. It may stand on a trace or on another peak. A number that would come below its tip (of
   one cut off at the top: below the axis numbers), as under the label that hides the tip, or more than a text row beside it is not drawn.
 - **dB rows:** y = clamp(((code - ref) x gain) >> 16, -101, 99), 200 rows from -100 (8 divisions of 25 rows); -101 (`fft_view::BELOW`) = below the range. The
   reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 935: 0 dBFS (code 1792) on the top grid line (row 100, one above the last drawn row), 10 dB
@@ -114,7 +114,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   `SHADOWF?` and the rows of the table but that of the run's peak keep the level of the bin.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the vertical axis,
   "<n>dB/div", in dBV "dBV <n>dB/div" (Unit Linear: "Lin <level of the top grid line>"), below them
-  "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
+  "Pk <f> <dB>dB", with CH1+CH2 "CH1 .." and "CH2 ..", or the peak table; these two in the colour of the spectrum they are read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, each on the scale of the channel it reads; with CH1+CH2 `cur_a_ch` and
   `cur_b_ch` 1 or 2 name that channel),
