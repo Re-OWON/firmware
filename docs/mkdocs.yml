@@ -87,6 +87,7 @@ nav:
           - Relays, buzzer and display bus: developer/40-fectl.md
           - Chip top: developer/43-top.md
           - Test image: developer/44-unittest.md
+          - LVDS board (design): developer/50-lvds-board.md
       - Flash and start-up:
           - MCU flash and bootloader: developer/17-dualboot-mcu.md
           - FPGA configuration flash: developer/18-fpga-multiboot.md
