@@ -21,8 +21,8 @@ RESTORE = ["clock c_lcd=6.49351", "cross --cross c_in=c_lcd", "specs c_in=c_lcd:
 LANES = ["lane_%s%d" % (g, k) for g in "ab" for k in range(8)]
 
 
-def cell(kind, name, **pins):
-    return "  %s %s (%s);\n" % (kind, name, ", ".join(".%s(%s)" % p for p in pins.items()))
+def cell(kind, name, settings="", **pins):
+    return "  %s%s %s (%s);\n" % (kind, settings, name, ", ".join(".%s(%s)" % p for p in pins.items()))
 
 
 def stages(name, source, clock):
@@ -36,8 +36,8 @@ def lvds_netlist():
         + cell("EG_PHY_MSLICE", "row", clk="c_lcd", q="shown") + stages("near", "shown", "c_core") \
         + cell("EG_PHY_MSLICE", "osc", clk="c_in", q="tick") + cell("EG_PHY_PLL", "pll1", reset="link_reset", clkc="word_pre") \
         + cell("EG_PHY_GCLK", "g", clki="word_pre", clko="c_word") + cell("EG_PHY_MSLICE", "other", clk="c_lcd", q="lcd_bit")
-    text += "".join(cell("EG_PHY_PAD", "p_" + n, ipad=n, clk="c_word", rst="link_reset") for n in LANES)
-    text += "".join(cell("EG_PHY_PAD", "p_" + n, opad=n, clk="c_adc", rst="asleep") for n in ("adc_clk0", "adc_clk1"))
+    text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.INRSTMUX("RST"))', ipad=n, clk="c_word", isclk="c_fast", rst="link_reset") for n in LANES)
+    text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.OUTRSTMUX("RST"))', opad=n, osclk="c_adc", rst="asleep") for n in ("adc_clk0", "adc_clk1"))
     return "module chip (input x);\n" + text + "endmodule\n"
 
 
@@ -88,6 +88,7 @@ def main():
             bad.append(name)
 
     good, reset = lvds_netlist(), ".rst(link_reset)"
+    first, second = (".opad(adc_clk%d), .osclk(c_adc)" % n for n in (0, 1))
     plain = "module chip (input x);\n" + "".join(cell("EG_PHY_MSLICE", "r" + c, clk=c, q="q" + c) for c in ("c_core", "c_lcd", "c_ps", "c_in"))
     with tempfile.TemporaryDirectory() as tmp:
         got = specs(tmp, "hds307s", NAMES["hds307s"], plain)
@@ -100,6 +101,14 @@ def main():
                 judge("%s without the name %s fails" % (board, name), got[0] == 1 and not got[1] and "(%s)" % name in got[2], got)
                 got = specs(tmp, board, NAMES[board], netlist.replace("(%s)" % nets[-1], "(gone)"))
                 judge("%s without the net of %s fails" % (board, name), got[0] == 1 and not got[1], got)
+        for name, old, new, want in (
+                ("a clock output with two clocks", first, first + ", .clk(c_word)", "pad of adc_clk0 has the clocks c_adc c_word, one clock expected"),
+                ("a clock output without a clock", second, ".opad(adc_clk1)", "pad of adc_clk1 has no clock, one clock expected"),
+                ("a clock output without a pad", second, ".opad(gone), .osclk(c_adc)", "port adc_clk1: 0 pads in the routed design"),
+                ("clock outputs on two clocks", second, ".opad(adc_clk1), .osclk(c_fast)",
+                 "pads on different clocks: adc_clk0 on c_adc, adc_clk1 on c_fast")):
+            got = specs(tmp, "hds2102_ls", NAMES["hds2102_ls"], good.replace(old, new))
+            judge("hds2102_ls: %s fails" % name, good.count(old) == 1 and got[0] == 1 and not got[1] and want in got[2], got)
         for name, netlist, paths, want in (
                 ("all good", good, lvds_paths(), "CROSS_BOUND PASS"),
                 ("a bit after 8 ns", good, lvds_paths(slowest=8.1), "FAIL c_word -> c_core: 8.100 ns > 8.0 ns"),
@@ -109,6 +118,12 @@ def main():
                 ("a path to another pin", good, lvds_paths() + path("c_core", "c_adc", "p_adc_clk0", "do[0]", "asleep", 1),
                  "FAIL c_core -> c_adc: p_adc_clk0.do[0]"),
                 ("a lane reset by the display", good.replace(reset, ".rst(lcd_bit)", 1), lvds_paths(), "FAIL c_core -> c_word: reset of lane_a0"),
+                ("a lane on another word clock", good.replace(".clk(c_word), .isclk", ".clk(c_lcd), .isclk", 1), lvds_paths(),
+                 "FAIL c_core -> c_word: pad of lane_a0 has the clocks c_fast c_lcd, not c_word"),
+                ("a clock output with its reset off", good.replace('OUTRSTMUX("RST")', 'OUTRSTMUX("0")', 1), lvds_paths(),
+                 "FAIL c_core -> c_adc: pad of adc_clk0 has its reset switch at 0, not at RST"),
+                ("a clock output without a reset net", good.replace(".rst(asleep)", ".rst(1'b0)", 1), lvds_paths(),
+                 "FAIL c_core -> c_adc: no net at the reset pin of adc_clk0"),
                 ("PLL0 without a reset", good.replace(".reset(link_reset), ", ""), lvds_paths(), "FAIL c_core -> c_word: no net at the reset pin of pll")):
             rc, text = bound(tmp, netlist, paths)
             judge("hds2102_ls: " + name, rc == (0 if "PASS" in want else 1) and want in text, (rc, text))

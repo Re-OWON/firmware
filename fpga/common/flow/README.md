@@ -28,7 +28,9 @@ The pairs are the rows of `fpga/boards/<board>/crossings.py`; cross_specs.py wri
   ...@NAME,NAME          behind a rule or COUNT: paths may also end in the reset pin of these cells: the pad register of
                          a port, or `pll` = the PLL that makes the capture clock. Each named reset pin must be driven from
                          a register of the launch clock. This is read from the netlist, because the analysis lists no
-                         path to the reset of a PLL. The delay to a reset pin has no bound.
+                         path to the reset of a PLL. The delay to a reset pin has no bound. A pad must also have the
+                         capture clock on one of its clock pins and its reset switch (INRSTMUX, OUTRSTMUX) at RST:
+                         with the switch at 0 the reset net ends at the pad and does nothing.
 Paths out of a LUT RAM: the analysis starts a path at the output of a register, a block RAM, a multiplier or a pad
 register. The read output of a LUT RAM is logic from the read address for it, so a path from the WRITE clock is not
 listed. On the LVDS board these are the 64 bits from the word store (`lane_word`) to `word_core` (`core`): the design has 85
@@ -50,8 +52,9 @@ Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL
 
 The rows CROSSINGS of the board package as arguments: the clock and the `--cross` pairs for prjeagle.sta.analyze, the
 specs for cross_bound.py. The clock names are those of sta_domains.json that occur in the netlist. A clock whose only
-loads are pads has no name there; for a pair of rule `reset` the clock net is read at the named pads. A clock that is not
-found ends it with exit 1, and the seed fails. The restore image has one pair on every board: the oscillator clock to `lcd`.
+loads are pads has no name there; for a pair of rule `reset` the clock net is read at the named pads (CLOCK_PINS in
+pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, two pads on different clocks and a clock
+that is not found end it with exit 1, and the seed fails. The restore image has one pair on every board: the oscillator clock to `lcd`.
 
 ### gclk_from_nl.py
 

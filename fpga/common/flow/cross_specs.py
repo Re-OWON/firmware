@@ -14,6 +14,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..")]
 from boards import BOARD, NAME, crossing  # noqa: E402
 from common import clock_table  # noqa: E402
 from nwe_hold import read_netlist  # noqa: E402
+from pad_only_clocks import CLOCK_PINS, PORT_PINS  # noqa: E402
 
 # the restore image has no PLL0 and no core clock, on any board
 RESTORE_CROSSINGS = (crossing.Crossing("ref", "lcd", crossing.FIRST_STAGE_REQUIRED),)
@@ -32,11 +33,18 @@ def report_name(domain):
 def pad_clock(cells, ports):
     """the one clock net of the pad registers of these ports: a clock without a register in the
     fabric has no name in sta_domains.json"""
-    nets = {pins.get("clk[0]") for kind, pins in cells.values() if kind == "EG_PHY_PAD"
-            and {pins.get(p) for p in ("ipad[0]", "opad[0]", "bpad[0]")} & set(ports)}
-    if len(nets) != 1 or None in nets:
-        raise Missing("pads %s: clock nets %s, one expected" % (" ".join(ports), sorted(map(str, nets))))
-    return nets.pop()
+    clocks = {}
+    for port in ports:
+        pads = [pins for kind, pins in cells.values() if kind == "EG_PHY_PAD" and port in map(pins.get, PORT_PINS)]
+        if len(pads) != 1:
+            raise Missing("port %s: %d pads in the routed design, one expected" % (port, len(pads)))
+        nets = sorted({pads[0][pin] for pin in CLOCK_PINS if pin in pads[0]})
+        if len(nets) != 1:
+            raise Missing("pad of %s has %s, one clock expected" % (port, "the clocks " + " ".join(nets) if nets else "no clock"))
+        clocks[port] = nets[0]
+    if len(set(clocks.values())) != 1:
+        raise Missing("pads on different clocks: %s" % ", ".join("%s on %s" % item for item in clocks.items()))
+    return clocks[ports[0]]
 
 
 def spec(row, launch, capture):

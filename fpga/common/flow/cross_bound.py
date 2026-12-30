@@ -11,10 +11,13 @@ import sys
 from typing import NamedTuple
 
 from nwe_hold import read_netlist
+from pad_only_clocks import CLOCK_PINS, PORT_PINS
 
 LINE = re.compile(r"^CROSS (\S+) -> (\S+)\s+(\S+)\s+(\S+)\s+d (\S+) .*? delta (-?[\d.]+)")
 SPEC = re.compile(r"([^=:]+)=([^=:]+):(sync\+?|reset|\d+(?:\.\d+)?)(?:/(\d+))?(?:@([\w,]+))?$")
-PAD_PINS = ("ipad[0]", "opad[0]", "bpad[0]")
+PAD = re.compile(r"\n  EG_PHY_PAD\s*#\(([^;]*?)\)\s+(\S+) \(")
+# reset switches of a pad cell for the registers of its directions; "0" = the reset pin does nothing
+RESET_SWITCH = re.compile(r'\.(?:IN|OUT)RSTMUX\("(\w+)"\)')
 
 
 class Pair(NamedTuple):
@@ -54,6 +57,7 @@ class Netlist:
         self.text, self.cells = text, read_netlist(text)
         self.loads, self.drivers = collections.defaultdict(list), {}     # drivers: register outputs
         self.outputs = {}                                                # any other cell output
+        self.reset_switches = {name: RESET_SWITCH.findall(settings) for settings, name in PAD.findall(text)}
         for name, (_kind, pins) in self.cells.items():
             for pin, net in pins.items():
                 if pin.startswith("q["):
@@ -86,7 +90,7 @@ class Netlist:
             if source and self.cells[source][0] == "EG_PHY_GCLK":
                 source, _ = self.outputs.get(self.cells[source][1].get("clki[0]"), (None, None))
             return (source, "reset[0]") if source and self.cells[source][0] == "EG_PHY_PLL" else None
-        pads = [n for n, (kind, pins) in self.cells.items() if kind == "EG_PHY_PAD" and name in (pins.get(p) for p in PAD_PINS)]
+        pads = [n for n, (kind, pins) in self.cells.items() if kind == "EG_PHY_PAD" and name in map(pins.get, PORT_PINS)]
         return (pads[0], "rst[0]") if len(pads) == 1 else None
 
     def launched_by(self, net, clock, seen):
@@ -102,9 +106,19 @@ class Netlist:
                    for pin, source in self.cells[name][1].items())
 
 
+def pad_problem(pair, netlist, instance):
+    """"" when the pad has a register on the capture clock that obeys its reset pin, else why not"""
+    pins = netlist.cells[instance][1]
+    clocks = [pins[p] for p in CLOCK_PINS if p in pins]
+    if pair.capture not in clocks:
+        return "has the clocks %s, not %s" % (" ".join(clocks) or "none", pair.capture)
+    switches = netlist.reset_switches.get(instance, [])
+    return "" if switches and set(switches) == {"RST"} else "has its reset switch at %s, not at RST" % (" ".join(switches) or "none")
+
+
 def judge_resets(pair, netlist):
     """(reset pins the pair may end in, faults): each named one is there and reset by the launch
-    clock. Read from the netlist, because the analysis lists no path to the reset of a PLL."""
+    clock, a pad on the capture clock and with its reset switched on. Read from the netlist, because the analysis lists no path to the reset of a PLL."""
     pins, faults = set(), []
     for name in pair.resets:
         found = netlist.reset_pin(name, pair.capture)
@@ -113,6 +127,8 @@ def judge_resets(pair, netlist):
             faults.append("FAIL %s: no %s of %s in the netlist" % (pair, "net at the reset pin" if found else "cell", name))
         elif not netlist.launched_by(net, pair.launch, set()):
             faults.append("FAIL %s: reset of %s (net %s) does not come from %s" % (pair, name, net, pair.launch))
+        elif name != "pll" and pad_problem(pair, netlist, found[0]):
+            faults.append("FAIL %s: pad of %s %s" % (pair, name, pad_problem(pair, netlist, found[0])))
         else:
             pins.add(found)
     return pins, faults

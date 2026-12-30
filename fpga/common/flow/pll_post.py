@@ -2,7 +2,7 @@
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
 hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META [restore]
 (META = eg4x20_meta.json of the run's chip database; restore = the clock list of the restore image). Reads the decode, hds.v, dec.sdf and fpga.bin of
-RUN_DIR; writes sta.txt, sta.tsv, newfail.txt, sta_domains.json, sta_loads.json,
+RUN_DIR; writes sta.txt, sta.tsv, io.txt (a clock without an endpoint), newfail.txt, sta_domains.json, sta_loads.json,
 gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
 is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
 nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
@@ -22,6 +22,7 @@ import pll_run  # noqa: E402  (puts the pinned prjeagle on the path)
 from pll_run import ARM_FUNC, ARM_PAD, CTL_NAMES, NL, SITE_K, Report, Run, Void  # noqa: E402
 import ioclk_kinds  # noqa: E402
 import noreg_loads  # noqa: E402
+import pad_only_clocks  # noqa: E402
 import pll_ref_cmp  # noqa: E402
 from boards import BOARD  # noqa: E402  (stdlib only)
 from common import clock_table  # noqa: E402
@@ -331,17 +332,55 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
             clocks.names["clk_in"], clocks.loads["clk_in"] = [net], len(re.findall(r"\(%s\)" % net, hds)) - 1
 
 
-def analyze(run, clocks):
-    """static timing of the decoded netlist: writes sta.txt and sta.tsv, returns both texts"""
+def analyzer(run, report):
+    """(command, database) of prjeagle.sta.analyze with the inputs of flow_seed.sh: the checkout PRJ_NEW
+    (tables.sh) in place of the pinned one, and the bank voltages in pins.adc of the run"""
     database = prjeagle_env.setup()          # also puts the pinned prjeagle on PYTHONPATH
+    checkout, voltages = os.environ.get("PRJ_NEW"), run.path("pins.adc")
+    if checkout:
+        if not os.path.isdir(os.path.join(checkout, "prjeagle")):
+            raise Void("no prjeagle in PRJ_NEW=%s" % checkout)
+        os.environ["PYTHONPATH"] = os.path.abspath(checkout)
+    adc = ["--adc", voltages] if os.path.exists(voltages) else []
+    if checkout and not adc:
+        report.line("PLL INFO no pins.adc in the run: bank voltages from the decoded bits")
+    return ["python3", "-m", "prjeagle.sta.analyze", "--db", database], adc
+
+
+def pad_report(run, command, adc):
+    """the pad paths of the decoded netlist: writes io.txt, returns its text"""
+    args = command + [run.path("hds.v"), run.path("dec.sdf")] + adc + ["--io", "."]
+    with open(run.path("io.txt"), "w") as f:
+        if subprocess.call(args, stdout=f, stderr=subprocess.STDOUT):
+            raise Void("prjeagle.sta.analyze --io rc != 0 (%s)" % run.path("io.txt"))
+    return open(run.path("io.txt")).read()
+
+
+def without_endpoint(run, report, clocks, hds, domains, tool):
+    """a domain without an endpoint passes only as a clock of pad registers; it leaves the domain lists,
+    which name the clocks with registers in the fabric"""
+    pads = pad_report(run, *tool) if domains else ""
+    for domain in domains:
+        lines, faults = pad_only_clocks.judge(hds, domain, clocks.names[domain], pads)
+        if faults:
+            report.fail("PNR VOID: 0 %s endpoints in the decoded STA (names %s)" % (domain, clocks.names[domain]))
+        else:
+            del clocks.names[domain], clocks.loads[domain]
+        for fault in faults:
+            report.fail("PNR VOID: " + fault)
+        for line in lines:
+            report.line(line)
+
+
+def analyze(run, clocks, command, adc):
+    """static timing of the decoded netlist: writes sta.txt and sta.tsv, returns both texts"""
     # the analyzer does not follow data through a global buffer and skips the loads of a PLL lock
     with open(run.path("gclk_through.txt"), "w") as f:
         if subprocess.call(["python3", TIMING + "/timing/gclk_through.py", run.path("hds.v"), run.path("hds_thru.v")],
                            stdout=f, stderr=subprocess.STDOUT):
             verdicts = [x.strip() for x in open(run.path("gclk_through.txt")) if x.startswith(("ASYNC FAIL", "GCLK VOID"))]
             raise Void("gclk_through.py: %s (%s)" % ((verdicts or ["no verdict line"])[0], run.path("gclk_through.txt")))
-    args = ["python3", "-m", "prjeagle.sta.analyze", "--db", database, run.path("hds_thru.v"), run.path("dec.sdf"),
-            "--tsv", run.path("sta.tsv")]
+    args = command + [run.path("hds_thru.v"), run.path("dec.sdf")] + adc + ["--tsv", run.path("sta.tsv")]
     for c in clocks.args:
         args += ["--clock", c]
     with open(run.path("sta.txt"), "w") as f:
@@ -379,20 +418,21 @@ def static_timing(run, report):
     hds, clocks = open(run.path("hds.v")).read(), Clocks()
     pll_clocks(run, report, clocks)
     pad_clocks(run, report, clocks, hds, bus_clocks(report, clocks, hds))
-    json.dump(clocks.names, open(run.path("sta_domains.json"), "w"))
-    json.dump(clocks.loads, open(run.path("sta_loads.json"), "w"))
-    text, table = analyze(run, clocks)
+    tool = analyzer(run, report)
+    text, table = analyze(run, clocks, *tool)
     for net in clocks.idle:                  # a load that the count missed shows up as an endpoint
         if "\t%s\t" % net in table:
             report.fail("PNR VOID: pad clock %s counted as refclk-only but has STA endpoints" % net)
-    for domain, nets in clocks.names.items():
-        if not any("\t%s\t" % net in table for net in nets):
-            report.fail("PNR VOID: 0 %s endpoints in the decoded STA (names %s)" % (domain, nets))
+    judged = len(clocks.names)
+    without_endpoint(run, report, clocks, hds, [domain for domain, nets in clocks.names.items()
+                                                if not any("\t%s\t" % net in table for net in nets)], tool)
+    json.dump(clocks.names, open(run.path("sta_domains.json"), "w"))
+    json.dump(clocks.loads, open(run.path("sta_loads.json"), "w"))
     for line in text.splitlines():
         if " MHz (T " in line:               # one per clock
             report.line(line.rstrip()[:200])
     report.line("newfail: " + failing_endpoints(table, run.path("newfail.txt")))
-    return len(clocks.names)
+    return judged
 
 
 RULES = [pll_reference, plls_placed, pll_sites, control_pins, pll_bits_explained, io_register_clocks, outputs_constrained,

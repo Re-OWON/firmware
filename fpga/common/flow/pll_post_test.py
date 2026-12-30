@@ -19,6 +19,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "../../.."))
 os.chdir(ROOT)                               # the modules take their paths from hds307s/
+os.environ.pop("PRJ_NEW", None)              # the cases choose the checkout themselves
 os.environ["PRJEAGLE_DB"] = "no database, the analyzer is replaced"
 sys.path.insert(0, HERE)
 import pll_post  # noqa: E402
@@ -35,6 +36,11 @@ STOCK_FILE = b"stand-in for the factory image"
 PLACES = {"y0": ("x40y0", "pll3", "REFCLK_11", []), "y71": ("x0y71", "pll1", "PIO2PLL_4", [235]),
           "arm": ("x40y71", "pll2", "REFCLK_10", [236])}
 G4P_ARM = [236, 244, 245]                    # raw bits of the direct pad input at x40y71
+# two lines of a pad report of the routed test design fpga/boards/lvds_pads, with the net of this run
+PAD_LINES = (
+    "   1 OUT lvds_clk_out0  opad from pll0_clkc_1 (output register)                      arrival    4.500 ns\n"
+    "IOREG IN lvds_lane0     pad_iol4_r_x40y2_0 clk pll0_clkc_1 edges rise+fall vccio 2.5 adc data 1.050..1.370 "
+    "clk 1.788..2.099 setup -0.170 hold 0.207 -> window at clock root: setup -0.588 hold 1.256\n")
 ONLY_STOCK = "comparison not run: toolchain/ext/stock307/fpga.bin"
 bad = []
 
@@ -177,6 +183,9 @@ def analyzer(command, **options):
     recorded sta.tsv / sta.txt)"""
     if "prjeagle.sta.analyze" not in command:
         return subprocess.run(command, **{"stdout": subprocess.DEVNULL, **options}).returncode
+    if "--io" in command:
+        options["stdout"].write(PAD_LINES)
+        return 0
     clocks = [command[i + 1].split("=") for i, a in enumerate(command) if a == "--clock"]
     idle = "gclk_%s " % T7_NET in open(command[command.index("--db") + 2]).read()
     clocks = [c for c in clocks if not (idle and c[0] == T7_NET)]
@@ -367,6 +376,8 @@ def rules():
     case("write strobe without loads", ("PNR VOID: bus clock exmc_nwe",),
          damage=replace("hds.v", ".clk(" + NWE_NET, ".clk(other"))
     bus_pin_of_a_pll()
+    clock_of_pads_only()
+    tables_of_the_run()
     case("decode of another image", ("PNR VOID: decode not of",),
          damage=replace("fpga.bin", "image", "other"))
     case("raw record differs from the factory image", ("raw PLL record differing bits",),
@@ -398,6 +409,57 @@ def bus_pin_of_a_pll():
          damage=replace("hds.v", slice_clock, reference))
     case("bus pin feeds a PLL and a data input", ("PNR VOID: bus clock exmc_nwe",), call=no_endpoint,
          forbid=(idle,), damage=replace("hds.v", slice_clock, reference + ";\n  EG_PHY_LSLICE x1y1_s2 (.a(%s))" % NWE_NET))
+
+
+def clock_of_pads_only():
+    """a clock without an endpoint passes only if it feeds pad registers alone and each has its line in
+    the pad report; the domain leaves sta_domains.json, whose names need endpoints"""
+    nets = ("pll0_clkc_1", "clk_cap125_ps")
+
+    def no_endpoint(command, **options):
+        rc = analyzer(command, **options)
+        if "--tsv" in command:
+            path = command[command.index("--tsv") + 1]
+            rows = open(path).read().splitlines(True)
+            write(path, "".join(row for row in rows if row.split("\t")[1] not in nets))
+        return rc
+
+    def loads(*cells):
+        return replace("hds.v", "\nendmodule", "".join("\n  %s;" % c for c in cells) + "\nendmodule")
+    lane = "EG_PHY_PAD #(\n    .IDDRMODE(\"DDRX2\"))\n  pad_iol4_r_x40y2_0 (.ipad(lvds_lane0), .isclk(pll0_clkc_1))"
+    clock = "EG_PHY_PAD pad_iol4_r_x40y41_2 (.opad(lvds_clk_out0), .osclk(pll0_clkc_1))"
+    register = "EG_PHY_MSLICE x5y5_s0 (.clk(pll0_clkc_1))"
+    other = "EG_PHY_PAD pad_iol4_r_x40y50_2 (.opad(lvds_clk_out1), .osclk(pll0_clkc_1))"
+    shown, none = "2 loads, all clock pins of pad registers", "PNR VOID: 0 cap125 endpoints"
+    case("a clock of pad registers only", (shown, "1 input windows, 1 outputs", "NOT JUDGED"), rc=0,
+         forbid=(" FAIL", "VOID"), call=no_endpoint, damage=loads(lane, clock))
+    case("a fabric register without an endpoint on it", (none, "1 of 3 loads are no clock pin of a pad register "
+         "(first: EG_PHY_MSLICE x5y5_s0.clk[0])"), forbid=(shown,), call=no_endpoint, damage=loads(lane, clock, register))
+    case("a pad register without its line", (none, "pad register pad_iol4_r_x40y50_2.osclk[0] (clock pll0_clkc_1) has no line"),
+         forbid=(shown,), call=no_endpoint, damage=loads(lane, clock, other))
+    case("a clock net without a load", (none, "has no load in hds.v"), call=no_endpoint)
+
+
+def tables_of_the_run():
+    """the analyzer gets the checkout PRJ_NEW and the bank voltages of the run, as in flow_seed.sh; with
+    others the report shows delays that the image was not built with"""
+    def wants(checkout, adc):
+        def call(command, **options):
+            if "prjeagle.sta.analyze" in command:
+                first = os.environ["PYTHONPATH"].split(os.pathsep)[0]
+                if first != checkout or [a for a in command if a.endswith("pins.adc")] != adc(command):
+                    return 1
+            return analyzer(command, **options)
+        return call
+    pinned = os.environ["PRJEAGLE"]
+    case("pinned prjeagle, no pins.adc", ("PLL_POST PASS",), rc=0, call=wants(pinned, lambda c: []))
+    with tempfile.TemporaryDirectory() as checkout:
+        os.environ["PRJ_NEW"] = checkout
+        case("PRJ_NEW without a prjeagle", ("PNR VOID: no prjeagle in PRJ_NEW=",))
+        os.symlink(pinned + "/prjeagle", checkout + "/prjeagle")
+        case("PRJ_NEW and pins.adc", ("PLL_POST PASS",), rc=0, damage=lambda run: write(run + "/pins.adc", ""),
+             call=wants(checkout, lambda c: [c[c.index("--adc") + 1]] if "--adc" in c else ["missing"]))
+        del os.environ["PRJ_NEW"]
 
 
 def reset_from(net, driver, name="nl/nets.json"):
