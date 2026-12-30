@@ -1,6 +1,6 @@
 # Expected rows that only the board hds2102_ls has: the link to its ADC. Form and use: rows.tsv.
 name	kind	width	signed	apply	sinks	fields	addr
-link_ctl	W	4	0	-	link.:0:0:0	link_reset:0:1 unused:1:1 level_r7:2:1 level_p7:3:1	0xe0
+link_ctl	W	4	0	-	link.:0:0:0	link_reset:0:1 level_r5:1:1 level_r7:2:1 level_p7:3:1	0xe0
 link_status	R	16	0	-	link.pll0_locked:0:0:1 link.lock_lost:0:1:1 link.slip:0:2:1 link.s24_busy:0:3:1 link.s32_busy:0:4:1	-	0xe1
 lane_pick	W	3	0	-	link.:0:0:0	sample:0:2 swap:2:1	0xe2
 cmd_lane_clear	W	16	0	-	link.:0:0:0	-	0xe3
@@ -15,3 +15,4 @@ lane_snap_2	R	16	0	-	link.lane_snap:2:0:64	-	0xeb
 lane_snap_3	R	16	0	-	link.lane_snap:3:0:64	-	0xec
 lane_align_a	R	16	0	-	link.lane_align_a:0:0:9	-	0xed
 lane_align_b	R	16	0	-	link.lane_align_b:0:0:9	-	0xee
+link_rate	R	16	1	-	link.link_rate:0:0:16	-	0xef
