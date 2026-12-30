@@ -957,8 +957,9 @@ fn the_left_edge_is_an_even_division_inside_the_spectrum() {
     assert_eq!((k1.half_rate_div(), k4.columns_of(4096).half_rate_div()), (20, 50));
 }
 
-/// Fold: zoomed / shifted views incl. the start limit and the zoom limit: columns vs fft_ref::fold within floor_tol above -60 dB, peak =
-/// the f64 strongest bin of the span outside the DC lobe (within floor_tol).
+/// Fold: zoomed / shifted views incl. the start limit and the zoom limit: columns vs fft_ref::fold
+/// within floor_tol above -60 dB, peak = the f64 strongest bin of the span outside the DC lobe
+/// (within floor_tol).
 #[test]
 fn fold_columns_and_peak() {
     for size in SIZES {

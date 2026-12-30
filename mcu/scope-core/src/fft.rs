@@ -269,8 +269,8 @@ pub struct Fft {
     pub avg_k: u8,
     /// A change between dB and dBV is no trace restart.
     pub unit: Unit,
-    /// The bin near the left edge (13 bit, below N / 2; shown is the division `fft_mcu::Fold::columns`
-    /// gives).
+    /// The bin near the left edge (13 bit, below N / 2); shown is the even division nearest to it
+    /// (`fft_mcu::Fold::columns`).
     pub start_bin: u16,
     /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the
     /// top row (fft_view::row).

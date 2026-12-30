@@ -154,8 +154,8 @@ impl Trace {
         &self.peak_lines[..usize::from(self.peak_rows)]
     }
 
-    /// The bin of a peak in column `c` of `view`. The view may have turned since the last run and have other peaks: one without a kept line in its
-    /// column has the middle bin of the column.
+    /// The bin of a peak in column `c` of `view`. The view may have turned since the last run and
+    /// have other peaks: one without a kept line in its column has the middle bin of the column.
     pub(crate) fn peak_line(&self, c: usize, view: Columns) -> u16 {
         let mut kept = self.kept_lines().iter().copied();
         kept.find(|&line| view.column(line) == Some(c))

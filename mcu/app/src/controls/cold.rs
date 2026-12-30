@@ -93,7 +93,8 @@ pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64, held: Option<&HeldRecord>
 
 /// One arrow press in the FFT focus: Up / Down = the reference level up / down (one `FFT_REF_STEP`
 /// x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency up / down by
-/// `FFT_PAN_DIVS` x `step_mult(repeat)`, only with zoom > x1 (`Columns::panned`). true = `f` changed.
+/// `FFT_PAN_DIVS` x `step_mult(repeat)`, only with zoom > x1 (`Columns::panned`).
+/// true = `f` changed.
 #[inline(never)]
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     let was = *f;
