@@ -508,6 +508,7 @@ impl UserSettings {
     /// Replace the chosen measurement types (a Type list check, loaded or recalled settings): bits
     /// past `MEASURE_KINDS` are dropped and at most `SHOWN_MAX` types stay (lowest bits first), as
     /// Add/Delete would allow.
+    #[inline(never)] // one copy for the menu, a command and a load
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn set_measures(&mut self, mask: u32) {
         let mut m = mask & ((1 << MEASURE_KINDS) - 1);
