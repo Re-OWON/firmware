@@ -17,8 +17,8 @@ python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $R/tiles/decoded.json $O/hds
   --iop $IOPATH_JSON --checks $CHECKS_JSON -o $O/dec.sdf --clktree $O/clk.json > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
 # the one line that differs for a good run is (DESIGN "<netlist file>"): the seed's SDF is written from hds_<run>.v, this one from hds_thru.v
 # (the gclk_through.py output); the arcs and every other line are compared
-nodesign() { grep -v '^ *(DESIGN ' $1; }
-cmp -s <(nodesign $O/dec.sdf) <(nodesign $R/dec.sdf) && echo "dec.sdf SAME as the seed's (DESIGN line ignored)" || echo "dec.sdf DIFFERS from the seed's"
+nodesign() { grep -v '^ *(DESIGN ' $1 | sha256sum; }
+[ "$(nodesign $O/dec.sdf)" = "$(nodesign $R/dec.sdf)" ] && echo "dec.sdf SAME as the seed's (DESIGN line ignored)" || echo "dec.sdf DIFFERS from the seed's"
 # the decoded clock names depend on the site of the PLL, and a clock missing from the list leaves its endpoints unjudged:
 # the list is the one pll_post.py wrote for this run ("<net> @ <MHz> MHz" in its sta.txt)
 C=$(sed -n 's/^\([^ ]*\) @ \([0-9.]*\) MHz (T .*/--clock \1=\2/p' $R/sta.txt | tr '\n' ' ')
