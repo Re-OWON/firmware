@@ -276,6 +276,16 @@ def check_listed(include_text, map2_text):
     return [n for n in listed_names(include_text) if n not in cold]
 
 
+def folded_names(icf_text):
+    """Input sections that the linker removed as identical to another one (its --print-icf-sections output)."""
+    return set(re.findall(r'^\s+removing identical section .*:\((\S+)\)$', icf_text, re.M))
+
+
+def drop_names(include_text, names):
+    """cold_auto.x text without the lines of `names`."""
+    return ''.join(ln for ln in include_text.splitlines(True) if not set(listed_names(ln)) & set(names))
+
+
 # --------------------------------------------------------------------------------------------- link
 
 def expand_args(args):
@@ -321,6 +331,28 @@ def run(cmd, log, quiet_ok=False):
     return r.returncode
 
 
+def second_pass(p2, work, text, quiet_ok=False):
+    """Links with `text` as cold_auto.x. Returns (exit code of the linker, listed names that are not in COLD_OUT)."""
+    with open(os.path.join(work, 'p2', INCLUDE_NAME), 'w') as f:
+        f.write(text)
+    shutil.copyfile(os.path.join(work, 'p2', INCLUDE_NAME), os.path.join(work, INCLUDE_NAME))
+    rc = run(p2, os.path.join(work, 'pass2.log'), quiet_ok)
+    if rc:
+        return rc, []
+    with open(os.path.join(work, 'pass2.map')) as f:
+        return 0, check_listed(text, f.read())
+
+
+def folded_when_moved(p2, work, bad):
+    """The names of `bad` that the linker reports as folded into an identical section: pass 2 again, its report in icf.log."""
+    log = os.path.join(work, 'icf.log')
+    if run(p2 + ['--print-icf-sections'], log, quiet_ok=True):
+        return []
+    with open(log, encoding='utf-8', errors='replace') as f:
+        folded = folded_names(f.read())
+    return [n for n in bad if n in folded]
+
+
 def link(argv):
     """Why: memory.x fills the hot zone (.rodata_fast, zero-wait flash) by name pattern. Anonymous literals (`.rodata..Lanon.<hash>.N`) and
     LLVM-outlined code (`.text.OUTLINED_FUNCTION_N`) carry no module in their names and change with every source edit, so no hand-kept
@@ -331,7 +363,10 @@ def link(argv):
       pass 2: the unchanged link line with cold_auto.x = one `*(<exact name>)` per moved section (memory.x INCLUDEs it as the first
          statement of the .text_fmt_slow block) and `-Map` into <out>.linkcold/pass2.map; FAIL (exit 1, output removed) when a listed
          name is not an input section of .text_fmt_slow in pass 2.
-    Same objects in both passes, so the list always fits the build. A link whose pass-1 map has no .text_fmt_slow output section gets
+    Same objects in both passes, so the list fits the build, but for one case: the linker folds identical sections (--icf) only inside
+    one output section. A listed literal with a twin that memory.x puts into .text_fmt_slow by name is folded into it in pass 2, and its
+    name is gone. Such a name (the linker reports it, `folded_when_moved`) leaves the list and pass 2 runs again: the literal stays in
+    the fast block. Any other name without a section fails the link. A link whose pass-1 map has no .text_fmt_slow output section gets
     pass 2 with an empty cold_auto.x (plain link). Kept in <out>.linkcold/ beside the two maps: cold_auto.x, summary.txt (byte census)."""
     args = expand_args(argv)
     if args[:1] != ['-flavor']:
@@ -375,19 +410,20 @@ def link(argv):
                              % (len(hot_unres), hex(u[0]) if u[0] is not None else '?', u[1], u[2]))
     else:
         text, summary = head, ['no %s output section: plain link' % COLD_OUT]
-    with open(os.path.join(work, 'p2', INCLUDE_NAME), 'w') as f:
-        f.write(text)
-    shutil.copyfile(os.path.join(work, 'p2', INCLUDE_NAME), os.path.join(work, INCLUDE_NAME))
-    with open(os.path.join(work, 'summary.txt'), 'w') as f:
-        f.write('\n'.join(summary) + '\n')
     # pass 2: the rustc link line unchanged (+ the generated fragment's dir first, + a map for the
     # check)
     p2 = [lld] + args[:2] + ['-L', os.path.join(work, 'p2')] + args[2:] + ['-Map', os.path.join(work, 'pass2.map')]
-    rc = run(p2, os.path.join(work, 'pass2.log'))
+    rc, bad = second_pass(p2, work, text)
+    folded = folded_when_moved(p2, work, bad) if bad else []
+    if folded:
+        text = drop_names(text, folded)
+        summary.append('identical to a section of %s, so not moved: %d sections: %s' % (COLD_OUT, len(folded), ' '.join(folded)))
+        # the same line but for the list: its warnings are out already
+        rc, bad = second_pass(p2, work, text, quiet_ok=True)
+    with open(os.path.join(work, 'summary.txt'), 'w') as f:
+        f.write('\n'.join(summary) + '\n')
     if rc:
         return rc
-    with open(os.path.join(work, 'pass2.map')) as f:
-        bad = check_listed(text, f.read())
     if bad:
         os.remove(out)
         sys.stderr.write('link_cold.py: FAIL %d listed name(s) of %s match no input section of %s in pass 2: %s\n'
