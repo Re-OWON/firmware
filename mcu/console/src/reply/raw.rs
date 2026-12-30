@@ -111,12 +111,18 @@ pub fn rec_of<'a>(out: &'a mut Line) -> Rec<'a> {
     Rec(out)
 }
 
+/// Writes `%<tag>`. Out of line: every record starts with this one call.
+#[inline(never)]
+fn start<'a>(out: &'a mut Line, tag: &str) -> Rec<'a> {
+    let _ = out.put(MARK);
+    let _ = out.put(tag.as_bytes());
+    Rec(out)
+}
+
 /// The record `%<tag>` with the tokens `f` writes, ended with the line end.
 pub fn rec<'a>(tag: &'a str, f: impl FnOnce(&mut Rec) + 'a) -> impl ReplyText + 'a {
     line(move |out| {
-        let _ = out.put(MARK);
-        let _ = out.put(tag.as_bytes());
-        f(&mut Rec(out));
+        f(&mut start(out, tag));
     })
 }
 
