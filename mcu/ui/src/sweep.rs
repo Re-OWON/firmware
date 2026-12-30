@@ -121,10 +121,9 @@ pub struct SweepStats<E> {
     /// Slowest band since boot or LOOP CLEAR: its time, its index.
     pub max_band_us: u32,
     pub max_band: u8,
-    /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps (LOOP SWEEP?
-    /// 'deferred').
+    /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps.
     pub deferred_total: u32,
-    /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR (LOOP SWEEP? 'full').
+    /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR.
     pub full_sweeps: u32,
     /// The last of them: us from its first pending pass (deferred passes included) to its end (LOOP
     /// SWEEP? 'wall'); `last_us` counts only the passes that drew.
@@ -278,7 +277,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         (self.stats.max_band_us, self.stats.max_band) = (0, 0);
     }
 
-    /// The costs of the shown page's bands (us; LOOP BANDS?).
+    /// The costs of the shown page's bands (us).
     pub fn band_us(&self) -> &[u16; BANDS] {
         &self.page_band_us[usize::from(self.page)]
     }
@@ -359,7 +358,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         } else {
             self.next
         };
-        // the first pass with a request waiting starts the wall time (LOOP SWEEP? 'wall')
+        // the first pass with a request waiting starts the wall time
         if self.wall_start.is_none() {
             self.wall_start = Some((io.clock)());
         }
@@ -1111,7 +1110,7 @@ mod tests {
         );
     }
 
-    /// `band_us` (LOOP BANDS?) holds each band's own cost from its last drawn pass; a band the last
+    /// `band_us` holds each band's own cost from its last drawn pass; a band the last
     /// sweep did not redraw keeps the older value.
     #[test]
     fn band_costs_are_recorded_per_band() {
@@ -1618,7 +1617,7 @@ mod tests {
         assert_eq!(
             (sweep.stats.max_band, sweep.stats.max_band_us),
             (1, 4_500),
-            "LOOP SWEEP? names the heavy band"
+            "the statistics name the heavy band"
         );
         // the rest of that sweep is not measured yet: estimated by the 4.5 ms band, 1 band each
         // (500 + 4500 > 3000)

@@ -49,7 +49,7 @@ pub struct EventCounts {
     /// Bit 0 (record done) sightings: one per pass that read it set, wrapping (the host reads it
     /// before and after an action and judges 'a record finished' by the count rising; the register
     /// bit itself is cleared by `poll` within one pass, so `REG? 15` almost never shows it). Not
-    /// shown in `LOOP?` (no room): `LOOP EV?`.
+    /// shown in `LOOP?` (no room); read by `MEM?`.
     pub record_done: u32,
     /// The fifo underrun sightings by the read-out holder at that poll (slot = `Holder as usize`,
     /// `BY_NONE` = nobody held). The poll runs once per main-loop pass, so a holder here held

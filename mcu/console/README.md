@@ -93,19 +93,11 @@ unit tools (not published) does both for a test script.
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
 | `MEM? <hex addr> <hex len>` | 1 to 90 (hex) bytes of the MCU's RAM or program flash, read in one main-loop pass; the bounds are the `_chip_` symbols of `mcu/fw/memory.x`; the stack guard at the RAM base is refused, a read there would fault | `MEM <hex addr> <hex len> <hex bytes>`; `ERR MEM range` for any other range or length |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
-| `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
-| `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload, 20 = decode read | `%STEPS` `STEPS <21 x us>`, `%NS` `NS <21 x n>` |
-| `LOOP SUMS?` | summed time per step tag; `rd` / `cons` = FIFO reads / their consumers of the measure step | `%SUMS` `SUMS <21 x ms> \| rd <ms> cons <ms>` |
-| `LOOP SWEEP?` | band sweeps of the screen | `%SWEEP` `loop_stat.rs` `sweep` |
-| `LOOP BANDS?` | cost of each band at its last draw, 0 = not drawn on this page; `LOOP CLEAR` keeps it | `%BANDS` `BANDS <30 x us>` |
-| `LOOP EV?` | passes that saw 'record done'. The loop clears that event bit: a record finished when n rises between two reads. `LOOP CLEAR` keeps it | `%EV` `EV rec <n>` |
-| `LOOP READY?` | waits from a take write to READY, the first take of a run apart from its re-windows; a timed-out wait is not counted | `%READY` `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>` |
 | `LOOP CLEAR` | starts the statistics again; the stack reserve stays | `LOOP CLEARED` |
 | `XE` | the next band push reads a reserved address: the DMA error path must recover | `XE armed: the next band push reads a reserved address` |
 | `SCREEN <n>` | draws a test screen until the next live redraw | `%SCREEN` `SCREEN <n> <name> words <n> us <us>` |
 | `NOTE?` | note line of the page that is up | `NOTE <tag\|-> <text\|->` |
 | `FOCUS?` | what the arrow keys act on | `FOCUS <CH1\|CH2\|HOR\|TRIG\|CURSOR\|FFT>` |
-| `GENUI?` | the GEN page's own state, for `uirender --gen` | `keys.rs` `gen_ui` |
 | `REF?` | shown REF waveforms, stored slots | `refs.rs` `query` |
 | `CALIB?` | `SYSTEM/CALIB.BIN` against the factory calibration record in the internal flash (the bytes behind the record do not count) | `CALIB <state>[: <why>]` |
 | `SHOT?`, `SHOT? <us>` | compares the glass with the drawn frame, key pixels left out; us = wait between two reads | `%SHOT` `screen.rs` `shot`, or `ERR SHOT? busy` |
@@ -139,7 +131,6 @@ unit tools (not published) does both for a test script.
 | `SHADOW LOOP END` | the run in flight finishes, then the loop is off | `SHADOW LOOP end` |
 | `SHADOW LOOP?` | counters of the loop; `waiting` = takes without a trigger event, not failed ones | `%SLOOP` `take_run.rs` `loop_status` |
 | `DECODE?` | the decode job and its first entries | `%DECODE` `held.rs` `decode_status` |
-| `MASK?` | Hold mode, Mask counts | `%MASK` `held.rs` `mask_status` |
 | `ETS?` | ETS bins, fed and rejected records | `%ETS` `held.rs` `ets_status` |
 | `SHADOW?` | the last run; a finished one is compared with the glass | `SHADOW <idle\|running\|waiting\|stale>`, `SHADOW failed <why>`, or `%SHCMP` `take_run.rs` `compare` |
 | `SHADOWM? <ch>` | raw measure results of the newest finished run | `%SHM` `take_run.rs` `meas`, or `SHADOWM <ch> -` |

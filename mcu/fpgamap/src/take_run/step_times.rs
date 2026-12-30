@@ -1,4 +1,4 @@
-//! Where the time of a run's steps goes, for `LOOP READY?` and `LOOP SUMS?`: counted with the
+//! Where the time of a run's steps goes, read by `MEM?`: counted with the
 //! feature `debug-cmds` and in tests only, empty in every other build.
 
 /// The free-running cycle counter of the counts; reads as 0 where nothing counts.
@@ -88,14 +88,14 @@ impl StepTimes {
     }
 }
 
-#[cfg(any(test, feature = "debug-cmds"))]
+#[cfg(test)]
 impl super::TakeRunner<'_> {
-    /// `LOOP SUMS?`: (burst wait, consumer) cycles of the Measure pops.
+    /// (burst wait, consumer) cycles of the Measure pops.
     pub fn meas_split_cycles(&self) -> (u64, u64) {
         self.res.times.measure
     }
 
-    /// `LOOP READY?`: the READY waits (first take, re-windows).
+    /// The READY waits (first take, re-windows).
     pub fn ready_cycles(&self) -> [ReadyKind; 2] {
         [self.res.times.first, self.res.times.rewin]
     }

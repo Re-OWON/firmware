@@ -1,8 +1,8 @@
 //! The replies of the `LoopCmd` commands (the list is the enum `LoopCmd`, `command.rs`): raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
-use super::raw::{Rec, put_words, rec, words};
+use super::raw::{rec, words};
+use crate::ReplyText;
 use crate::loop_stat::LoopStat;
-use crate::{Line, ReplyText};
 use fpgamap::events::{BY_SLOTS, EventCounts};
 
 /// Largest count `LOOP?` prints per event counter (5 digits: the reply line is nearly full,
@@ -85,89 +85,6 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
         ]);
         r.ws(&underrun_by_shown(v.events));
     })
-}
-
-/// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` /
-/// `BINS <passes per bin>` / `BANDS <us per band>`).
-pub fn numbers<'a, T: Copy + Into<u32>>(label: &'a str, values: &'a [T]) -> impl ReplyText + 'a {
-    rec(label, move |r| words_of(r, &mut values.iter().map(|&n| n.into())))
-}
-
-/// The one copy of the word loop of `numbers`, whatever the element type.
-#[inline(never)]
-fn words_of(r: &mut Rec, values: &mut dyn Iterator<Item = u32>) {
-    values.for_each(|n| r.w(n));
-}
-
-/// `%EV <n>` (raw record; host text `EV rec <n>`): the record-done sightings of the events register
-/// poll (`EventCounts::record_done`, u32 wrapping).
-pub fn events_rec(n: u32) -> impl ReplyText {
-    move |out: &mut Line| put_words(out, "EV", &[n])
-}
-
-/// `%READY <first us lo> <hi> <n> <max> <rewin us lo> <hi> <n> <max>` (raw record; host text
-/// `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>`): per take kind (first,
-/// re-window) = (summed us, waits, max us).
-pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> impl ReplyText {
-    move |out: &mut Line| {
-        put_words(
-            out,
-            "READY",
-            &[
-                first.0 as u32,
-                (first.0 >> 32) as u32,
-                first.1,
-                first.2,
-                rewin.0 as u32,
-                (rewin.0 >> 32) as u32,
-                rewin.1,
-                rewin.2,
-            ],
-        );
-    }
-}
-
-/// `%SUMS <rd> <cons> <ms per step tag> ...` (raw record; host text
-/// `SUMS <ms per step tag> | rd <ms> cons <ms>`): `sum_us` in us (sent in ms), `rd` / `cons`
-/// already in ms; each one word, capped at u32::MAX (49 days).
-pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
-    rec("SUMS", move |r| {
-        let mut word = |ms: u64| r.w(ms.min(u64::from(u32::MAX)) as u32);
-        word(rd_ms);
-        word(cons_ms);
-        sum_us.iter().for_each(|us| word(us / 1000));
-    })
-}
-
-/// `%SWEEP <maxsw> <slowest> <band> <band us> <deferred> <full> <wall>` (raw record; host text
-/// `SWEEP maxsw <us> slowest <us> band <index> <us> deferred <n> full <n> wall <us>`). band = the
-/// slowest band since LOOP CLEAR; deferred = the total of passes that waited with a band pending,
-/// over all bands and sweeps (the fw cap of 8 passes in a row is per band, so a 30-band sweep adds
-/// up to 240), full = sweeps completed with all 30 bands, wall = first pending pass to the end of
-/// the last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band that
-/// waited. `deferred_full_wall` = (deferred, full, wall us).
-pub fn sweep(
-    maxsw_us: u32,
-    slowest_us: u32,
-    band: u8,
-    band_us: u32,
-    deferred_full_wall: (u32, u32, u32),
-) -> impl ReplyText {
-    move |out: &mut Line| {
-        put_words(
-            out,
-            "SWEEP",
-            &words![
-                maxsw_us,
-                slowest_us,
-                band,
-                band_us,
-                deferred_full_wall.0,
-                deferred_full_wall.1,
-                deferred_full_wall.2,
-            ],
-        );
-    }
 }
 
 #[cfg(test)]
@@ -285,56 +202,5 @@ mod tests {
         // every field at its widest (0x8000_0000 = "-80000000") fits LINE_CAP: the `ev` tail is not
         // cut
         text(loop_status(&status(0x8000_0000, &passes(0x8000_0000, BINS - 2))));
-    }
-
-    #[test]
-    fn number_lists() {
-        assert_eq!(text(numbers("STEPS", &[1u32, 22, 333])), "%STEPS 1 16 14d\r\n");
-        assert_eq!(text(numbers("BINS", &[0u32; 12])), "%BINS 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
-        text(numbers("STEPS", &[0x7fff_ffffu32; 20]));
-        text(numbers("NS", &[0x7fff_ffffu32; 20]));
-        text(numbers("BINS", &[0x7fff_ffffu32; 12]));
-        assert_eq!(text(numbers("BANDS", &[0u16, 7, 65535])), "%BANDS 0 7 ffff\r\n");
-        text(numbers("BANDS", &[u16::MAX; 30]));
-    }
-
-    #[test]
-    fn events_rec_record() {
-        assert_eq!(text(events_rec(0)), "%EV 0\r\n");
-        assert_eq!(text(events_rec(u32::MAX)), "%EV -1\r\n");
-    }
-
-    #[test]
-    fn sweep_record() {
-        assert_eq!(
-            text(sweep(4512, 6001, 7, 3900, (2, 5, 61_500))),
-            "%SWEEP 11a0 1771 7 f3c 2 5 f03c\r\n"
-        );
-        text(sweep(
-            0x7fff_ffff,
-            0x7fff_ffff,
-            u8::MAX,
-            0x7fff_ffff,
-            (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff),
-        ));
-    }
-
-    #[test]
-    fn ready_record() {
-        assert_eq!(
-            text(ready((1_200_000, 300, 7900), (0, 0, 0))),
-            "%READY 124f80 0 12c 1edc 0 0 0 0\r\n"
-        );
-        assert_eq!(
-            text(ready((u64::MAX, u32::MAX, u32::MAX), (1 << 32, 1, 2))),
-            "%READY -1 -1 -1 -1 0 1 1 2\r\n"
-        );
-    }
-
-    #[test]
-    fn sums_record() {
-        assert_eq!(text(sums(&[1500, 999, 2_000_000], 12, 34)), "%SUMS c 22 1 0 7d0\r\n");
-        assert_eq!(text(sums(&[u64::MAX], u64::MAX, 1 << 32)), "%SUMS -1 -1 -1\r\n");
-        text(sums(&[0x7fff_ffff * 1000; 20], 0x7fff_ffff, 0x7fff_ffff)); // the longest record fits
     }
 }

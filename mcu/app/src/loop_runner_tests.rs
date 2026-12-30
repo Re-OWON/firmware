@@ -758,7 +758,7 @@ fn step_stats_record() {
 }
 
 impl StepStats {
-    /// The mean a host computes from `LOOP SUMS?` / `LOOP NS?`.
+    /// The mean a host computes from the summed time and the passes.
     fn mean_us(&self, tag: usize) -> u32 {
         (self.step_sum_us[tag] / u64::from(self.step_n[tag])) as u32
     }

@@ -1,16 +1,6 @@
-//! Status replies of the jobs on the held record: `MASK?`, `ETS?` and `DECODE?`, as raw records.
+//! Status replies of the jobs on the held record: `ETS?` and `DECODE?`, as raw records.
 use super::raw::{self, words};
 use crate::ReplyText;
-
-/// `MASK?` as the record `%MASK <mode> <tested> <failed> <onfail stop 1 / count 0>`: `MASK mode
-/// <Normal|Average|Persist|Envelope|Mask> tested <n> failed <n> onfail <Count|Stop>` (the counts of
-/// the last Mask run, kept after Mask is left; scope-core hold::Hold::mask_counts).
-pub fn mask_status(mode: &str, tested: u32, failed: u32, stop: bool) -> impl ReplyText + '_ {
-    raw::rec("MASK", move |r| {
-        r.tok(mode);
-        r.ws(&words![tested, failed, stop]);
-    })
-}
 
 /// `ETS?` as the record `%ETS <state> <filled> <total> <fed> <rejected> <hist>...` (one word per
 /// entry): `ETS state <off|fill|lock|timeout> bins <filled>/<total> fed <n> rejected <n> hist <h0>
@@ -123,12 +113,6 @@ mod tests {
             text(ets_status("off", 0, 0, 0, 0, &[0; 20])),
             "%ETS off 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
         );
-    }
-
-    #[test]
-    fn mask_status_text() {
-        assert_eq!(text(mask_status("Mask", 120, 3, true)), "%MASK Mask 78 3 1\r\n");
-        assert_eq!(text(mask_status("Normal", 0, 0, false)), "%MASK Normal 0 0 0\r\n");
     }
 
     use scope_core::decode::list::{Entry, Fault, Kind};

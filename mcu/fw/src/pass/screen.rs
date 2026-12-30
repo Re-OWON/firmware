@@ -33,8 +33,8 @@ const PASS_TARGET_US: u32 = 4_500;
 /// (band estimate + their lightest pass load <= PASS_TARGET_US, `ui::sweep::Sweep::step_in_pass`; a
 /// light pass older than that does not hold a band); a band none of them can hold draws at once.
 /// The cap of 8 (per band: passes in a row) bounds the wait of a band that light passes keep
-/// renewing: a sweep ends within (bands) x (8 + 1) passes at the worst. LOOP SWEEP? shows the total
-/// of deferred passes over all bands and sweeps since LOOP CLEAR (deferred,
+/// renewing: a sweep ends within (bands) x (8 + 1) passes at the worst. The sweep statistics
+/// hold the total of deferred passes over all bands and sweeps since LOOP CLEAR (deferred,
 /// `Sweep::deferred_total`), the full sweeps and the wall time of the last one.
 const SWEEP_MAX_DEFERRED: u16 = 8;
 /// The sweep's limit within a pass (ui::sweep::Sweep::step_in_pass).

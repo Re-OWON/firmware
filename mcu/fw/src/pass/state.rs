@@ -417,7 +417,7 @@ pub(crate) struct PowerState {
 }
 
 /// Pass time owner: the scheduler's step costs, and the diagnostics of the pass times (LOOP?) and
-/// take-run step times (LOOP STEPS? / SUMS?).
+/// take-run step times.
 pub(crate) struct DiagState {
     /// Steers which take-run step still runs in a pass; private to the passes, so no console
     /// command (LOOP CLEAR) reaches it.
@@ -425,11 +425,11 @@ pub(crate) struct DiagState {
     pub(crate) loop_stat: console::loop_stat::LoopStat,
     pub(in crate::pass) loop_prev: u32,
     pub(in crate::pass) pass_sh_us: u32,
-    /// take-run step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
+    /// take-run step times per step tag (LOOP? slowest step + tag, the values per tag by MEM?)
     pub(crate) steps: app::diag::StepStats,
     pub(crate) max_pass_sh_us: u32,
     /// Sweep time (`UiState::pass_sw_us`) of the slowest pass (latched next to `max_pass_sh_us`:
-    /// LOOP SWEEP? 'maxsw') and the slowest sweep time of any pass since LOOP CLEAR ('slowest').
+    /// read by MEM?) and the slowest sweep time of any pass since LOOP CLEAR.
     pub(crate) max_pass_sw_us: u32,
     pub(crate) max_sw_us: u32,
     pub(in crate::pass) defer_run_us: u32,

@@ -184,14 +184,6 @@ grammar! {
         },
         // Loop
         LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
-        LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),
-        LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
-        LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
-        LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
-        LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
-        LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
-        LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
-        LOOP_READY: exact(b"LOOP READY?") => Action::Loop(LoopCmd::Ready),
         LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::Clear),
         // Screen
         XE: exact(b"XE") => Action::Screen(ScreenCmd::PushFault),
@@ -199,7 +191,6 @@ grammar! {
             Action::Screen(ScreenCmd::TestScreen(n as usize)),
         NOTE: exact(b"NOTE?") => Action::Screen(ScreenCmd::NoteQuery),
         FOCUS: exact(b"FOCUS?") => Action::Screen(ScreenCmd::FocusQuery),
-        GENUI: exact(b"GENUI?") => Action::Screen(ScreenCmd::GenUiQuery),
         REF: exact(b"REF?") => Action::Screen(ScreenCmd::RefQuery),
         CALIB: exact(b"CALIB?") => Action::Screen(ScreenCmd::CalibQuery),
         SHOT: exact(b"SHOT?") => Action::Screen(ScreenCmd::Shot(0)),
@@ -265,7 +256,6 @@ grammar! {
         SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::TakeRun(TakeRunCmd::LoopEnd),
         SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::TakeRun(TakeRunCmd::LoopQuery),
         DECODE: exact(b"DECODE?") => Action::Held(HeldCmd::Decode),
-        MASK: exact(b"MASK?") => Action::Held(HeldCmd::Mask),
         ETS: exact(b"ETS?") => Action::Held(HeldCmd::Ets),
         SHADOW_LOOP_FFT: rest(
             b"SHADOW LOOP FFT ",

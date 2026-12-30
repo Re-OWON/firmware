@@ -2139,7 +2139,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
     }
 }
 
-/// Unit diagnosis (16K FFT rate run: LOOP NS tags 10..17 = 2 per run, tag 18 = 0):
+/// Unit diagnosis (16K FFT rate run: passes of the tags 10..17 = 2 per run, tag 18 = 0):
 /// the b7 fftrate row sends `FFT 1`, `FFT 0` (console fft_view_store -> `set_fft_view`, `on` is a
 /// restarts key) and then `SHADOW LOOP FFT 16 1 HANN` with the view off. The view restart of
 /// `FFT 0` must not stay set (no result with a view consumes it): loop runs after it keep / defer
@@ -2938,7 +2938,7 @@ fn ready_clock() -> u32 {
     READY_CLOCK.load(core::sync::atomic::Ordering::Relaxed)
 }
 
-/// LOOP READY?: the run's first take (CMD_TAKE) and its re-windows (CMD_REWINDOW) are counted
+/// `ready_cycles`: the run's first take (CMD_TAKE) and its re-windows (CMD_REWINDOW) are counted
 /// apart. The model's READY is immediate, the clock advances 100 cycles between a take write and
 /// its READY poll (+300 for the second poll of the take of a re-window so the kinds differ), the
 /// first wait 100.
@@ -2998,7 +2998,7 @@ fn ready_waits_count_per_take_kind() {
     assert_eq!(sh.ready_cycles(), [ReadyKind::default(); 2]);
 }
 
-/// LOOP READY? of a deep record stopped before its trigger: the window is placed again from the
+/// `ready_cycles` of a deep record stopped before its trigger: the window is placed again from the
 /// end, and the second READY wait of the first take is that re-window's, not another first take.
 #[test]
 fn ready_of_an_untriggered_record_counts_one_first_take() {

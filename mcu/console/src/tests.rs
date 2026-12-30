@@ -92,9 +92,6 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
         );
     }
     assert!(matches!(line(c, b"LOOP?", end), Action::Loop(LoopCmd::Stat)));
-    assert!(matches!(line(c, b"LOOP BINS?", end), Action::Loop(LoopCmd::Bins)));
-    assert!(matches!(line(c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::Steps)));
-    assert!(matches!(line(c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
     assert!(matches!(
         line(c, b"RDUMP? 1 H", end),
         Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Header })
@@ -159,11 +156,6 @@ fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     ] {
         assert!(matches!(line(c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
     }
-    assert!(matches!(line(c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
-    assert!(matches!(line(c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
-    assert!(matches!(line(c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
-    assert!(matches!(line(c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
-    assert!(matches!(line(c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
     assert!(matches!(line(c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
     assert!(matches!(line(c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
     assert!(matches!(line(c, b"SHOT?", end), Action::Screen(ScreenCmd::Shot(0))));
@@ -421,7 +413,6 @@ fn shadow_depth_fft_and_loop_words(c: &mut Console, end: u8) {
     ));
     assert!(matches!(line(c, b"SHADOW LOOP?", end), Action::TakeRun(TakeRunCmd::LoopQuery)));
     assert!(matches!(line(c, b"DECODE?", end), Action::Held(HeldCmd::Decode)));
-    assert!(matches!(line(c, b"MASK?", end), Action::Held(HeldCmd::Mask)));
     assert!(matches!(line(c, b"ETS?", end), Action::Held(HeldCmd::Ets)));
     assert!(matches!(line(c, b"SHADOW LOOP END", end), Action::TakeRun(TakeRunCmd::LoopEnd)));
     assert!(matches!(line(c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
@@ -481,7 +472,7 @@ fn shadow_row_take_and_front_end_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"FE?", end), Action::Selfcal(SelfcalCmd::FeQuery)));
 }
 
-/// SETUP?, SLOT CLR, PHASE, REF, NOTE, FOCUS, GENUI, REG and GENZ.
+/// SETUP?, SLOT CLR, PHASE, REF, NOTE, FOCUS, REG and GENZ.
 fn setup_slot_note_phase_register_and_gen_trim_words(c: &mut Console, end: u8) {
     for (word, part) in [
         (&b"SETUP?"[..], SetupPart::User),
@@ -503,8 +494,6 @@ fn setup_slot_note_phase_register_and_gen_trim_words(c: &mut Console, end: u8) {
     assert!(!matches!(line(c, b"NOTE", end), Action::Screen(ScreenCmd::NoteQuery)));
     assert!(matches!(line(c, b"FOCUS?", end), Action::Screen(ScreenCmd::FocusQuery)));
     assert!(!matches!(line(c, b"FOCUS", end), Action::Screen(ScreenCmd::FocusQuery)));
-    assert!(matches!(line(c, b"GENUI?", end), Action::Screen(ScreenCmd::GenUiQuery)));
-    assert!(!matches!(line(c, b"GENUI", end), Action::Screen(ScreenCmd::GenUiQuery)));
     assert!(matches!(line(c, b"REF", end), Action::Reply(_)));
     assert!(matches!(line(c, b"PHASE SCAN", end), Action::Selfcal(SelfcalCmd::PhaseScan)));
     assert!(matches!(line(c, b"PHASE LOG? 3", end), Action::Selfcal(SelfcalCmd::PhaseLog(3))));

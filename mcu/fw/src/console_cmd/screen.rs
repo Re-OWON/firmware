@@ -95,7 +95,6 @@ pub(super) fn console_screen(
         ScreenCmd::Pixels(start) => pixels_query(out, hw, start),
         ScreenCmd::NoteQuery => note_query(out, crate::pass::notes::shown_note(ui, acq)),
         ScreenCmd::FocusQuery => focus_query(out, &ui.menu, acq.app.settings()),
-        ScreenCmd::GenUiQuery => out.say(console::reply::keys::gen_ui(&acq.app.gen_ui().state())),
         ScreenCmd::RefQuery => {
             // REF: shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
             pending.loop_exempt = true;

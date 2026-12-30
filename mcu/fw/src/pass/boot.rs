@@ -353,8 +353,8 @@ pub(crate) fn init_diag(
                 pass_sh_us: 0,
                 step_costs: app::take_loop::StepCosts::new(),
                 // per step tag (fpgamap::take_run::StepTag) since LOOP CLEAR:
-                // slowest step (LOOP STEPS?), passes (LOOP NS?: where a take run's wall time goes),
-                // summed time (LOOP SUMS?, us); the slowest step overall + its tag (LOOP?)
+                // slowest step, passes (where a take run's wall time goes),
+                // summed time (us); the slowest step overall + its tag (LOOP?)
                 steps: app::diag::StepStats::new(),
                 max_pass_sh_us: 0,
                 max_pass_sw_us: 0,

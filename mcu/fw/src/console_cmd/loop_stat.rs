@@ -1,7 +1,6 @@
 //! Console domain handler: main-loop pass statistics (LOOP*) (cold: mcu/README.md, flash
 //! placement). The reply text is `console::reply::loop_stat` (plain values in, text pinned by the
 //! host tests there).
-use crate::clock;
 use crate::pass::state::{AcqState, DiagState, UiState};
 use crate::{dma, stack_guard, usb};
 use console::reply::loop_stat as reply;
@@ -44,8 +43,7 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     }));
 }
 
-/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / READY? /
-/// BINS? / SWEEP? / BANDS?, LOOP CLEAR).
+/// Console lines of the main-loop pass statistics (LOOP?, LOOP CLEAR).
 #[inline(never)]
 pub(super) fn console_loop(
     out: &mut Line,
@@ -56,41 +54,6 @@ pub(super) fn console_loop(
 ) {
     match cmd {
         LoopCmd::Stat => loop_status_reply(out, ui, diag),
-        LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_max_us)),
-        LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
-        LoopCmd::Sums => {
-            let (rd, cons) = acq.take_run.meas_split_cycles();
-            let per_ms = u64::from(clock::CYCLES_PER_MS);
-            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms));
-        }
-        LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
-        LoopCmd::Sweep => {
-            out.say(reply::sweep(
-                diag.max_pass_sw_us,
-                diag.max_sw_us,
-                ui.sweep.stats().max_band,
-                ui.sweep.stats().max_band_us,
-                (
-                    ui.sweep.stats().deferred_total,
-                    ui.sweep.stats().full_sweeps,
-                    ui.sweep.stats().last_wall_us,
-                ),
-            ));
-        }
-        LoopCmd::Ready => {
-            // cycles -> us (CYCLES_PER_MS / 1000 cycles per us)
-            let us = |k: fpgamap::take_run::ReadyKind| {
-                (
-                    k.sum_cyc / u64::from(clock::CYCLES_PER_MS / 1000),
-                    k.n,
-                    k.max_cyc / (clock::CYCLES_PER_MS / 1000),
-                )
-            };
-            let [first, rewin] = acq.take_run.ready_cycles();
-            out.say(reply::ready(us(first), us(rewin)));
-        }
-        LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),
-        LoopCmd::Bands => out.say(reply::numbers("BANDS", ui.sweep.band_us())),
         LoopCmd::Clear => {
             diag.clear_statistics();
             // The sweep diagnostics restart with the pass statistics
@@ -99,6 +62,6 @@ pub(super) fn console_loop(
             ui.sweep.clear_deferred();
             acq.take_run.clear_step_times();
             out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
-        } // no parser of this build makes these (console/Cargo.toml)
+        }
     }
 }

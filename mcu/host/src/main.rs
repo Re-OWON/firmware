@@ -127,16 +127,16 @@ const OPTIONS: [Opt; 15] = [
     // GEN screen check: uirender --gen <out_prefix> [KEY]... -> the GEN screen after the keys (in
     // order) from the fw's power-up GenUi: <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per
     // pixel, key pixels = 0) + the Gen setting.
-    // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit
+    // `GENUI=<GENUI line>` (one argument, made by the unit tools) = the page state the unit
     // reads back (selected row, alternate fields, window, digit cursors, output note), taken where
     // it stands. `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes
-    // "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does not carry them);
+    // "Max 2.500 Vpp at 50 Ohm".., the scope key note; that line does not carry them);
     // drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN
     // page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
         help: "the GEN screen after keys: <out_prefix>.png and .565",
-        operands: "<out_prefix> [KEY | GENUI=<GENUI? reply> | NOTE=<NOTE? reply>]...",
+        operands: "<out_prefix> [KEY | GENUI=<GENUI line> | NOTE=<NOTE? reply>]...",
         required: 1,
         tail: true,
         run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),

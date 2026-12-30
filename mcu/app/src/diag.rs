@@ -9,12 +9,12 @@ use fpgamap::take_run::StepTag;
 /// `_stack_end`..`_stack_start` with it.
 pub const PAINT: u32 = 0xCCCC_CCCC;
 
-/// Entries of the statistics per step tag (LOOP STEPS / NS / SUMS).
+/// Entries of the statistics per step tag (`StepStats`).
 pub const STEP_TAGS: usize = StepTag::COUNT;
 
 /// TakeRunner step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span
-/// upload), read by `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS`
-/// (count), `LOOP SUMS` (sum). Display only: the scheduler decides with its own estimate
+/// upload), read by `LOOP?` (slowest step + its tag) and from memory (`MEM?`: max, count and sum
+/// per tag). Display only: the scheduler decides with its own estimate
 /// (take_loop::StepCosts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepStats {

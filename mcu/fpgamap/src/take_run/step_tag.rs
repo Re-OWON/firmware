@@ -3,7 +3,7 @@
 
 use scope_core::take::{ComputeStep, FFT_COMPUTE_STEPS};
 
-/// A step of the take-run, with its number in `LOOP?`, `LOOP STEPS?`, `LOOP NS?` and `LOOP SUMS?`
+/// A step of the take-run, with its number in `LOOP?` and in the statistics per tag
 /// (1 and 6 have no step).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]

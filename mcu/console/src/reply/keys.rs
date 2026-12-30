@@ -84,38 +84,6 @@ pub fn focus(name: &str) -> impl ReplyText + '_ {
     })
 }
 
-/// `GENUI?`: the GEN page's own state (`ui::gen_screen::GenUiState`):
-/// `GENUI sel <row> alt <bits> sc <first row> dg <digit per Field, comma-separated>`
-/// `md <hex byte x4> nt <note|->` (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has
-/// spaces, it runs to the line end).
-pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
-    line(move |out| {
-        let _ = write!(
-            out,
-            "GENUI sel {} alt {} sc {} dg ",
-            u32::from(st.sel),
-            u32::from(st.alt),
-            u32::from(st.scroll)
-        );
-        for (i, d) in st.digit.iter().enumerate() {
-            let _ = write!(out, "{}{}", if i == 0 { "" } else { "," }, i32::from(*d));
-        }
-        let m = st.mdig;
-        let _ = write!(
-            out,
-            " md {:02x},{:02x},{:02x},{:02x} nt {}",
-            u32::from(m[0]),
-            u32::from(m[1]),
-            u32::from(m[2]),
-            u32::from(m[3]),
-            match st.note.text() {
-                "" => "-",
-                t => t,
-            }
-        );
-    })
-}
-
 /// How an `ACQ` start ended (fw acquire::Outcome).
 pub enum AcqOutcome {
     Started { tb: Tb },
@@ -559,43 +527,6 @@ mod tests {
         // tag, spaces kept
         assert_eq!(text(note("", Some("Log started"))), "NOTE - Log started\r\n");
         assert_eq!(text(focus("CH2")), "FOCUS CH2\r\n");
-    }
-
-    #[test]
-    fn gen_ui_text_and_worst_case() {
-        let g = ui::gen_screen::GenUi::new();
-        assert_eq!(
-            text(gen_ui(&g.state())),
-            "GENUI sel 0 alt 0 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt -\r\n"
-        );
-        let mut st = g.state();
-        st.sel = 3;
-        st.alt = 0x05;
-        st.note = ui::gen_screen::GenNote::NoCal;
-        assert_eq!(
-            text(gen_ui(&st)),
-            "GENUI sel 3 alt 5 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n"
-        );
-        // every number at its widest: 3 + 3 + 3 digits, 14 x "-128" with commas, 4 x "ff"
-        let numbers = "GENUI sel 255 alt 255 sc 255 dg ".len()
-            + scope_core::gen_settings::FIELDS * "-128,".len()
-            - 1
-            + " md ff,ff,ff,ff nt ".len();
-        let note_room = LINE_CAP - numbers - "\r\n".len();
-        for note in ui::gen_screen::GenNote::ALL {
-            let worst = ui::gen_screen::GenUiState {
-                sel: 255,
-                alt: 255,
-                scroll: 255,
-                digit: [i8::MIN; scope_core::gen_settings::FIELDS],
-                mdig: [255; 4],
-                note,
-            };
-            let t = text(gen_ui(&worst));
-            let shown = note.text().len().max("-".len());
-            assert_eq!(t.len(), numbers + shown + "\r\n".len(), "{t}");
-            assert!(shown < note_room && !t.contains('~'), "{t}");
-        }
     }
 
     #[test]

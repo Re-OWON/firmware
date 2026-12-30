@@ -106,22 +106,6 @@ pub enum ProbeCmd {
 pub enum LoopCmd {
     /// `LOOP?`: pass times, stack reserve, sweep and FPGA event counts.
     Stat,
-    /// `LOOP BINS?`: the pass-time histogram.
-    Bins,
-    /// `LOOP STEPS?`: the slowest take-run poll per step tag.
-    Steps,
-    /// `LOOP NS?`: take-run passes per step tag.
-    Ns,
-    /// `LOOP SUMS?`: summed take-run time per step tag.
-    Sums,
-    /// `LOOP SWEEP?`: the band sweeps of the screen.
-    Sweep,
-    /// `LOOP BANDS?`: the cost of each band at its last draw.
-    Bands,
-    /// `LOOP EV?`: passes that saw the 'record done' event.
-    Ev,
-    /// `LOOP READY?`: the READY waits of the take-run takes.
-    Ready,
     /// `LOOP CLEAR`: starts the statistics again.
     Clear,
 }
@@ -144,8 +128,6 @@ pub enum ScreenCmd {
     NoteQuery,
     /// `FOCUS?`: what the arrow keys act on.
     FocusQuery,
-    /// `GENUI?`: the GEN page's own state, for the host render.
-    GenUiQuery,
     /// `REF?`: the shown REF waveforms and the stored slots.
     RefQuery,
     /// `CALIB?`: the factory calibration's copy on the drive against the internal flash.
@@ -253,8 +235,6 @@ pub enum TakeRunCmd {
 pub enum HeldCmd {
     /// `DECODE?`: the decode job.
     Decode,
-    /// `MASK?`: the Hold mode and the Mask counts.
-    Mask,
     /// `ETS?`: the state of the ETS acquisition.
     Ets,
 }

@@ -21,7 +21,7 @@ fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }
 
 [features]
-# the take loop keeps the result of a console SHADOW run (take_loop.rs) and the time sums per step tag of LOOP SUMS? (diag.rs);
+# the take loop keeps the result of a console SHADOW run (take_loop.rs) and the time sums per step tag (diag.rs);
 # hds307s-fw forwards its own debug-cmds
 debug-cmds = ["fpgamap/debug-cmds"]
 

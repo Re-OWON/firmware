@@ -456,7 +456,7 @@ impl Harness {
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery /
     /// AutosetQuery, device.rs
     /// `console_device` DmmRead, screen.rs `console_screen` NoteQuery /
-    /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
+    /// CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
     /// SCAN; a line the editor answers itself).
     fn routed(&mut self, text: &str) {
@@ -468,12 +468,7 @@ impl Harness {
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery)
             | Action::Device(DeviceCmd::DmmRead)
-            | Action::Screen(
-                ScreenCmd::NoteQuery
-                | ScreenCmd::GenUiQuery
-                | ScreenCmd::CalibQuery
-                | ScreenCmd::Shot(_),
-            )
+            | Action::Screen(ScreenCmd::NoteQuery | ScreenCmd::CalibQuery | ScreenCmd::Shot(_))
             | Action::Flash(FlashCmd::Spi1Id | FlashCmd::Spi1Crc { .. } | FlashCmd::Reload(_))
             | Action::Probe(console::ProbeCmd::FpgaRead)
             | Action::Selfcal(
@@ -491,7 +486,7 @@ impl Harness {
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GENUI? NOTE? CALIB? SHOT? S1ID? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? NOTE? CALIB? SHOT? S1ID? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
             ),
         }
     }
@@ -524,12 +519,7 @@ fn type_row_at_arb0(h: &mut Harness) {
     }
     assert!(arb(gen_shape(h)), "F1 did not reach an Arb-kind shape");
     for _ in 0..12 {
-        let r = h.line("GENUI?");
-        let sel: i32 = r
-            .split_whitespace()
-            .nth(2)
-            .and_then(|v| v.parse().ok())
-            .unwrap_or_else(|| panic!("GENUI? {r:?}"));
+        let sel = h.s.acq.app.gen_ui().state().sel;
         if sel == 3 {
             break;
         }
@@ -545,8 +535,8 @@ fn type_row_at_arb0(h: &mut Harness) {
 }
 
 /// The typekey walk of the unit's ETS / generator script (`row_typekey`): a sine on, KEY MODE x2
-/// to the GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until
-/// ARB0, then 27 F2 presses. Returns the shape after each.
+/// to the GEN screen, F1 until an Arb-kind shape, F4 / F3 until the Type row (3) is
+/// selected, F2 until ARB0, then 27 F2 presses. Returns the shape after each.
 fn typekey_walk(h: &mut Harness) -> Vec<Shape> {
     type_row_at_arb0(h);
     (0..27)

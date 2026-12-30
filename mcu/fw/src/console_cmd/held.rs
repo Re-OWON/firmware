@@ -1,4 +1,4 @@
-//! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?` (cold:
+//! Console domain handler: the Hold / decode query lines `DECODE?`, `ETS?` (cold:
 //! mcu/README.md, flash placement). The reply texts are `console::reply::held`.
 use crate::Hw;
 use crate::pass::state::AcqState;
@@ -10,7 +10,6 @@ use console::{HeldCmd, Line};
 pub(super) fn console_held(out: &mut Line, cmd: HeldCmd, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
     match cmd {
         HeldCmd::Decode => decode_query_reply(out, hw, acq, ms),
-        HeldCmd::Mask => mask_query_reply(out, acq),
         HeldCmd::Ets => ets_query_reply(out, acq),
     }
 }
@@ -45,18 +44,6 @@ fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) 
         proto: o.protocol,
         first: &entries[..entries.len().min(16)],
     }));
-}
-
-/// `MASK?`: the menu's Hold mode (as the fw reads it at every take-run start) and the mask counts.
-fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
-    let counts = acq.take_run.hold().mask_counts();
-    let u = acq.app.settings();
-    out.say(reply::mask_status(
-        scope_core::hold::HOLD_OPTIONS[u.hold() as usize],
-        counts.tested,
-        counts.failed,
-        u.on_fail_stop(),
-    ));
 }
 
 /// `ETS?`: the Hold's ETS facts (scope-core hold_ets.rs `Hold::ets_report`).

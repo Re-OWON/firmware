@@ -602,7 +602,7 @@ impl<'a> TakeRunner<'a> {
 
     /// `arena` = the fw's arena static: the TakeRunner is its only user (the REF words borrow it
     /// through `ref_arena`). `bufs` = the fw's TakeRunBufs static, likewise only the TakeRunner's.
-    /// `cycles` = a free-running cycle counter (`LOOP READY?`, `LOOP SUMS?`): the fw's clock, a
+    /// `cycles` = a free-running cycle counter (for `step_times`): the fw's clock, a
     /// model's `|| 0`.
     pub fn new(
         arena: &'a mut Arena,

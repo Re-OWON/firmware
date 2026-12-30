@@ -108,7 +108,7 @@ pub enum GenEvent {
     Output(bool),
 }
 
-/// The GEN page's own state, the part the page draws (console `GENUI?` reply, uirender --gen
+/// The GEN page's own state, the part the page draws (for the host render, uirender --gen
 /// `GENUI=`; `digit` is indexed by `Field`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenUiState {
@@ -216,7 +216,7 @@ impl GenUi {
         if t == i64::from(s.arb()) { wrap(t + sign) } else { t }
     }
 
-    /// What the GEN page draws from this state (console `GENUI?` reply, uirender --gen `GENUI=`):
+    /// What the GEN page draws from this state (uirender --gen `GENUI=`):
     /// the selection, the alternate-field bits, the window, the digit cursors and the output note.
     /// The limit notes of the last key (`refused`) are not in it: the fw shows them on the note
     /// line (`NOTE?`), not on this page.
@@ -224,7 +224,7 @@ impl GenUi {
         self.st
     }
 
-    /// The state `st` (a host render of a read-back `GENUI?` reply); the limit notes of the last
+    /// The state `st` (a host render of a read-back state); the limit notes of the last
     /// key are cleared.
     pub fn set_state(&mut self, st: &GenUiState) {
         *self = GenUi { st: *st, ..GenUi::new() };
