@@ -1,6 +1,6 @@
 # Row type of the clock crossings that a board asks of its routed design (crossings.py of the board
 # package). common/flow/cross_specs.py turns the rows into arguments of the timing analysis and of
-# common/flow/cross_bound.py, which judges them. Standard library only.
+# common/flow/cross_bound.py, which judges them; ram_ns is for common/flow/ram_paths.py. Standard library only.
 from typing import NamedTuple
 
 TWO_PERIODS = "two_periods"              # every path arrives within 2 periods of the capture clock
@@ -19,3 +19,5 @@ class Crossing(NamedTuple):
     rule: object                         # one of the rules above, or the longest delay in ns
     paths: int | None = None             # how many end points the analysis lists, resets not counted
     resets: tuple = ()                   # ports whose pad register `launch` resets, or CAPTURE_PLL
+    ram_ns: float | None = None          # longest delay in ns from the write clock of a LUT RAM to
+    #                                      the register behind its read output; None = no such RAM

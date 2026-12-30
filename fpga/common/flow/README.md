@@ -37,8 +37,7 @@ listed. On the LVDS board these are the 64 bits from the word store (`lane_word`
 end points in that pair, the analysis lists 21 (4 Gray bits, 16 found bits, 1 answer). The 64 have 16 ns: a word is
 read two core clocks after it was written, or later (`fpga/scope/lvds_capture.py`). Their last part, from the store to
 `word_core`, is also the last part of the path from the read address, which the setup result of the core clock holds
-within one period of 8 ns. The other 8 ns are left for the write itself and the difference of the two clock trees.
-No check of the flow times that part.
+within one period of 8 ns. ram_paths.py times the whole path from the write clock.
 Not judged here: the route between the flip-flops of one synchronizer. Both have the receiving clock, so it is a path
 inside that clock and must arrive within one period of it: the clock constraints made from clock_table.py, which cover
 every clock, and the setup result of the static timing analysis of the same routed design (sta.tsv there).
@@ -56,6 +55,25 @@ loads are pads has no name there; for a pair of rule `reset` the clock net is re
 pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, two pads on different clocks and a clock
 that is not found end it with exit 1, and the seed fails. So does a pad of PAD_CLOCKS (same file of the board: `dac_clk`
 and the 14 DAC data pads, on `core`) on another clock. The restore image has one pair on every board: the oscillator clock to `lcd`.
+
+### ram_paths.py
+
+The paths write clock -> read output -> capture register of every LUT RAM. The write slice (MODE RAMW) and the slices it
+writes (MODE DPRAM) are found by the net `dpram_wclk` between them. The delay is the difference of the clock trees (a later
+capture tree gives no credit), the arc from the write clock out of the timing library of the chip database (0.748 ns), the
+slowest read arc of the bit, and the routes, logic and setup time of dec.sdf. HYPOTHESIS: the output `q` of the library
+arc is the read output `f`, or lies in front of the read multiplexer; the read arc on top covers both.
+
+| Write and capture clock | Limit |
+|---|---|
+| the same clock | one period, the core clock at its sign-off period (clock_table.py) |
+| two clocks with a row in the crossings of the board that has `ram_ns` | that value; the row also asks that such a RAM exists |
+| any other pair | none, and the pair fails |
+
+A read bit without a capture register, a write side without a read side, a register on the falling edge, a missing delay and
+a chip without a LUT RAM fail too (the restore image may have none). A bit of the colour table goes from the core clock to
+the pixel clock and has no `ram_ns` yet, so a chip with that table fails. Called by hand, not by pnr.sh:
+    python3 fpga/common/flow/ram_paths.py DB sta_domains.json hds.v dec.sdf [restore]
 
 ### lane_windows.py
 
@@ -251,3 +269,8 @@ file is in the repo); do not rename a token without rewriting the .src files the
 
 Bus timing of the MCU pads. The data sheet (GD32F303xB Rev 1.1, table 4-40) asks for the read data 32.2 ns before NOE
 rises; NOE rises 117 ns after its fall, so data at 84.5 ns would still do. The limit of the check is 75 ns (DATA_MAX).
+Write data: the core takes it 32 ns or more after NWE fell. The MCU puts it out at about that fall and its documents name
+no largest delay. The limit for the way from the pad to the register is 16 ns, half of the 32, the rest is for the MCU.
+Reload trigger (two registers clocked by NWE): the pins stand 41.7 ns before NWE rises, the limit of path and setup time is
+20 ns. The delay of NWE to these registers would help and is not counted. HYPOTHESIS: the MCU needs no more than the
+other half in both cases; the delay from NWE to the data at the pins of the scope, measured, would prove it.

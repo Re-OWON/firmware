@@ -78,8 +78,8 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 
 - The clock analysis has no pad path. `fpga/common/flow/flow_seed.sh` therefore runs the analysis a second time with
   `--io '^exmc_'`, and `bus_io.awk` judges the slowest pad paths: address path + setup <= 25 ns, read data at the pad <= 75 ns
-  after the NOE fall. An image with `BUS_IO FAIL` fails its seed (`pnr.sh`). Two images built before the filter measured
-  8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
+  after the NOE fall, write data path + setup <= 16 ns at the core clock and <= 20 ns at the registers on NWE.
+  An image with `BUS_IO FAIL` fails its seed (`pnr.sh`). Two images built before the filter measured 8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
 - Fastest write that was measured (data setup 6 HCLK, not adopted: full sweep 26736 us against 26755 us at the used 10; the firmware console no
   longer has the commands `DSET` and `XW` that set it): NWE low 41.7 ns, NE0
   low 50 ns. `facade/verify.sh` passes it and the firmware's write at every strobe phase 0..7 ns for each write path

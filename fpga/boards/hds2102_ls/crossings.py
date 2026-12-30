@@ -6,15 +6,18 @@ LANE_PORTS = tuple("lane_%s%d" % (group, k) for group in "ab" for k in range(8))
 
 # End points in `core` of the paths from `lane_word` that the analysis lists. It lists no path from
 # the write clock of a LUT RAM: the 64 bits from the word store to `word_core` are missing in it.
-# What bounds those: common/flow/README.md, cross_bound.py.
+# common/flow/ram_paths.py judges those, against STORE_NS.
 GRAY_BITS, FOUND_BITS, ANSWER_BITS = 4, 16, 1
+# Two core clocks: a word is read two core clocks after it was written, or later, because the write
+# count needs that long to reach the read side (LEAD_START in fpga/scope/lvds_capture.py)
+STORE_NS = 16.0
 
 CROSSINGS = (
     Crossing("core", "lcd", TWO_PERIODS),
     Crossing("lcd", "core", FIRST_STAGE_REQUIRED),
     # 8 ns = one word: the bits of one Gray step arrive less than a word apart, and the found bits
     # less than one core clock after the answer to the clear
-    Crossing("lane_word", "core", 8.0, paths=GRAY_BITS + FOUND_BITS + ANSWER_BITS),
+    Crossing("lane_word", "core", 8.0, paths=GRAY_BITS + FOUND_BITS + ANSWER_BITS, ram_ns=STORE_NS),
     # the one path is clear_request; link_reset holds the lane registers and PLL0
     Crossing("core", "lane_word", FIRST_STAGE_REQUIRED, paths=1, resets=LANE_PORTS + (CAPTURE_PLL,)),
     # the sleep bit stops the two clock outputs by the reset of their pad registers

@@ -60,7 +60,7 @@ CORE_PERIODS_NS = (7.875, 7.75)          # sign-off, place and route (clock_tabl
 # 41.7 ns before it (setup). nwe_hold.py fails at a need above 4.0 ns, about half the bus figure:
 # the stricter gate leaves the other half for the pad and delay model of the analysis.
 # HYPOTHESIS: the pad and delay model of the analysis needs no more than the other half; a hold
-# measured on the unit at the NWE pad would prove it. The read paths of the bus pads are checked
+# measured on the unit at the NWE pad would prove it. That setup and the other bus pads are checked
 # by bus_io.awk, the held-bus paths between clock domains by cross_bound.py.
 BUS_CLOCKS = (("exmc_nwe", 11 * 1000 / 120),)
 

@@ -142,6 +142,10 @@ as a second axis of the search: rows 0xB0 / 0xB1 of our register map (0xD0 / 0xD
 0, writes ignored), and the phases of `lane_fast` and `lane_word` against K3 are constants of the board package. What
 moves is the ADC: its register 0x29 (a word on S24, not a row of the FPGA) holds two delays of 8 steps each.
 
+The flow checks the spread of the lanes after each route: the worst setup and the worst hold over all 16 lanes must
+leave at least two values of the search (0.5 ns if the 8 values cover one lane bit). On the pad test design 1.19 ns of
+2.0 ns are left for the ADC and the board.
+
 Why no stepper beside it:
 
 - A stepper would move what the delay of the ADC moves: the capture clock against all 16 lanes at once. Neither moves

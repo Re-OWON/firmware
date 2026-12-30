@@ -31,6 +31,15 @@ def report_name(domain):
     return "clk_in" if domain == "ref" else clock_table.domain_short_name(domain)
 
 
+def clock_net(domain, domains, netlist):
+    """the net of the clock in the routed design; domains = sta_domains.json"""
+    name = report_name(domain)
+    for candidate in domains.get(name, ()):
+        if "(%s)" % candidate in netlist:
+            return candidate
+    raise Missing("clock %s (%s): no net in the routed design" % (domain, name))
+
+
 def pad_clock(cells, ports):
     """the one clock net of the pad registers of these ports: a clock without a register in the
     fabric has no name in sta_domains.json"""
@@ -63,11 +72,7 @@ def arguments(rows, pad_clocks, domains, netlist):
     cells = read_netlist(netlist)
 
     def net(domain):
-        name = report_name(domain)
-        for candidate in domains.get(name, ()):
-            if "(%s)" % candidate in netlist:
-                return candidate
-        raise Missing("clock %s (%s): no net in the routed design" % (domain, name))
+        return clock_net(domain, domains, netlist)
 
     for domain, ports in pad_clocks.items():
         clock = pad_clock(cells, ports)
