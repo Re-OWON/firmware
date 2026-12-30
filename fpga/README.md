@@ -124,6 +124,7 @@ and `link_pads.py` besides `lane_fast` and `adc_out`.
 | `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/developer/29-generator-design | `fpga/scope/verify/gen/` |
 | `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/scope/verify/fectl/` |
 | `setup_bus.py` | LVDS board only, in no image yet: the senders of the two set-up buses (24 and 32 bits) and three level lines | docs/50, Set-up buses | `fpga/scope/verify/setup_bus/` |
+| `link.py` | LVDS board only, beside the core: registers of the window 0xE0 with `lvds_capture.py` and `setup_bus.py`, on / off of the ADC clock | docs/50 | `fpga/scope/verify/link/` |
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/scope/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/scope/verify/chip/`, `fpga/scope/verify/cosim/` |
 | `scope/chip.py`, `pads.py` | chip top `hds307s_fpga` of the scope: pad registers, image ID, ready and lock-lost rows | docs/43, docs/09 | `fpga/scope/verify/chip/` |
