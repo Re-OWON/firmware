@@ -2,9 +2,10 @@
 """The clock crossings of the board as arguments for the timing analysis and cross_bound.py (pnr.sh).
     python3 fpga/common/flow/cross_specs.py sta_domains.json hds.v [restore]
 Reads the rows CROSSINGS of the board package (fpga/boards/<board>/crossings.py, env HDS_BOARD), the
-clock names that pll_post.py found (sta_domains.json) and the routed netlist. Prints three lines:
-"clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found: a line
-CROSS_SPECS FAIL on stderr, exit 1, no output (exit 2 = usage)."""
+clock names that pll_post.py found (sta_domains.json) and the routed netlist. The pads of PAD_CLOCKS
+(same file of the board) must be on the clock named there. Prints three lines:
+"clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found
+or a pad on another clock: a line CROSS_SPECS FAIL on stderr, exit 1, no output (exit 2 = usage)."""
 import json
 import os
 import sys
@@ -57,8 +58,8 @@ def spec(row, launch, capture):
     return "%s=%s:%s%s%s" % (launch, capture, rule, count, "@" + ",".join(row.resets) if row.resets else "")
 
 
-def arguments(rows, domains, netlist):
-    """the three lines; Missing when a clock has no net in the netlist"""
+def arguments(rows, pad_clocks, domains, netlist):
+    """the three lines; Missing when a clock has no net in the netlist or a pad is on another clock"""
     cells = read_netlist(netlist)
 
     def net(domain):
@@ -68,6 +69,10 @@ def arguments(rows, domains, netlist):
                 return candidate
         raise Missing("clock %s (%s): no net in the routed design" % (domain, name))
 
+    for domain, ports in pad_clocks.items():
+        clock = pad_clock(cells, ports)
+        if clock != net(domain):
+            raise Missing("pads %s to %s on %s, not on %s (%s)" % (ports[0], ports[-1], clock, net(domain), domain))
     pairs = [(net(row.launch), pad_clock(cells, row.resets) if row.rule == crossing.RESET_ONLY else net(row.capture))
              for row in rows]
     timed = "lcd" if rows is RESTORE_CROSSINGS else "core"
@@ -77,15 +82,15 @@ def arguments(rows, domains, netlist):
 
 
 def main(domains_path, netlist_path, restore):
-    rows = BOARD.crossings.CROSSINGS
+    rows, pad_clocks = BOARD.crossings.CROSSINGS, BOARD.crossings.PAD_CLOCKS
     if restore:
         print("PNR check not asked of the restore image: crossings %s (no PLL0, no core clock)" % ", ".join(
             "%s to %s" % (report_name(row.launch), report_name(row.capture)) for row in rows
             if (row.launch, row.capture) not in {r[:2] for r in RESTORE_CROSSINGS}), file=sys.stderr)
-        rows = RESTORE_CROSSINGS
+        rows, pad_clocks = RESTORE_CROSSINGS, {}
     try:
         with open(domains_path) as domains, open(netlist_path) as netlist:
-            print("\n".join(arguments(rows, json.load(domains), netlist.read())))
+            print("\n".join(arguments(rows, pad_clocks, json.load(domains), netlist.read())))
     except (Missing, OSError, ValueError) as e:
         print("CROSS_SPECS FAIL board %s: %s" % (NAME, e), file=sys.stderr)
         return 1

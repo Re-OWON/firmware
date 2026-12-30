@@ -54,7 +54,8 @@ The rows CROSSINGS of the board package as arguments: the clock and the `--cross
 specs for cross_bound.py. The clock names are those of sta_domains.json that occur in the netlist. A clock whose only
 loads are pads has no name there; for a pair of rule `reset` the clock net is read at the named pads (CLOCK_PINS in
 pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, two pads on different clocks and a clock
-that is not found end it with exit 1, and the seed fails. The restore image has one pair on every board: the oscillator clock to `lcd`.
+that is not found end it with exit 1, and the seed fails. So does a pad of PAD_CLOCKS (same file of the board: `dac_clk`
+and the 14 DAC data pads, on `core`) on another clock. The restore image has one pair on every board: the oscillator clock to `lcd`.
 
 ### gclk_from_nl.py
 

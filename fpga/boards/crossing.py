@@ -8,6 +8,9 @@ FIRST_STAGE = "first_stage"              # every path ends in the first stage of
 FIRST_STAGE_REQUIRED = "first_stage_required"            # the same, and there is a path
 RESET_ONLY = "reset_only"                # no path but those to the reset pins named in `resets`
 CAPTURE_PLL = "pll"                      # in `resets`: the PLL that makes the capture clock
+# The DAC takes its data at an edge of dac_clk: all 15 pads run from the clock of the generator. A pad
+# on another clock can pass every Crossing row (core to lcd allows 2 pixel clocks).
+DAC_PADS = ("dac_clk",) + tuple("dac_d%d" % bit for bit in range(14))
 
 
 class Crossing(NamedTuple):

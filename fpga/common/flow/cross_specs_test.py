@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test of the crossing table of each board (fpga/boards/<board>/crossings.py) through cross_specs.py
-and cross_bound.py: what the HDS307S asks, that a clock without a net fails on either board, and that
-the LVDS board refuses a slow bit, a lost path, another number of end points and a reset that does not
+and cross_bound.py: what the HDS307S asks, that a clock without a net and a DAC pad on another clock
+fail on either board, and that the LVDS board refuses a slow bit, a lost path, another number of end points and a reset that does not
 come from the core. Texts are made up; the CROSS line has the shape that prjeagle.sta.analyze prints,
 the netlist that of prjeagle.verilog. Usage: python3 -I fpga/common/flow/cross_specs_test.py; last
 line cross_specs_test: PASS|FAIL (exit 1)"""
@@ -30,6 +30,10 @@ def stages(name, source, clock):
         cell("EG_PHY_MSLICE", name + "s", clk=clock, mi=name + "_0", q=name + "_1")
 
 
+DAC_PORTS = ["dac_clk"] + ["dac_d%d" % bit for bit in range(14)]
+DAC = "".join(cell("EG_PHY_PAD", "p_" + n, opad=n, osclk="c_core") for n in DAC_PORTS)
+
+
 def lvds_netlist():
     text = cell("EG_PHY_MSLICE", "link_ctl", clk="c_core", q="link_reset") + cell("EG_PHY_MSLICE", "sleep", clk="c_core", q="asleep") \
         + cell("EG_PHY_MSLICE", "req", clk="c_core", q="request") + stages("far", "request", "c_word") \
@@ -38,7 +42,7 @@ def lvds_netlist():
         + cell("EG_PHY_GCLK", "g", clki="word_pre", clko="c_word") + cell("EG_PHY_MSLICE", "other", clk="c_lcd", q="lcd_bit")
     text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.INRSTMUX("RST"))', ipad=n, clk="c_word", isclk="c_fast", rst="link_reset") for n in LANES)
     text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.OUTRSTMUX("RST"))', opad=n, osclk="c_adc", rst="asleep") for n in ("adc_clk0", "adc_clk1"))
-    return "module chip (input x);\n" + text + "endmodule\n"
+    return "module chip (input x);\n" + text + DAC + "endmodule\n"
 
 
 def path(launch, capture, instance, pin, net, delay):
@@ -89,13 +93,20 @@ def main():
 
     good, reset = lvds_netlist(), ".rst(link_reset)"
     first, second = (".opad(adc_clk%d), .osclk(c_adc)" % n for n in (0, 1))
-    plain = "module chip (input x);\n" + "".join(cell("EG_PHY_MSLICE", "r" + c, clk=c, q="q" + c) for c in ("c_core", "c_lcd", "c_ps", "c_in"))
+    plain = "module chip (input x);\n" + "".join(cell("EG_PHY_MSLICE", "r" + c, clk=c, q="q" + c) for c in ("c_core", "c_lcd", "c_ps", "c_in")) + DAC
     with tempfile.TemporaryDirectory() as tmp:
         got = specs(tmp, "hds307s", NAMES["hds307s"], plain)
         judge("hds307s asks its pairs", got[:2] == (0, "\n".join(WANT["hds307s"]) + "\n"), got)
         for board, netlist in (("hds307s", plain), ("hds2102_ls", good)):
             got = specs(tmp, board, NAMES[board], netlist, "restore")
             judge("%s restore image" % board, got[:2] == (0, "\n".join(RESTORE) + "\n"), got)
+            for name, ports, want in (("one DAC data pad", DAC_PORTS[-1:], "pads on different clocks: dac_clk on c_core,"),
+                                      ("every DAC pad", DAC_PORTS, "pads dac_clk to dac_d13 on c_lcd, not on c_core (core)")):
+                moved = netlist
+                for port in ports:
+                    moved = moved.replace(".opad(%s), .osclk(c_core)" % port, ".opad(%s), .osclk(c_lcd)" % port)
+                got = specs(tmp, board, NAMES[board], moved)
+                judge("%s: %s on the display clock fails" % (board, name), got[0] == 1 and not got[1] and want in got[2], got)
             for name, nets in NAMES[board].items():
                 got = specs(tmp, board, {k: v for k, v in NAMES[board].items() if k != name}, netlist)
                 judge("%s without the name %s fails" % (board, name), got[0] == 1 and not got[1] and "(%s)" % name in got[2], got)
