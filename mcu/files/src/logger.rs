@@ -74,8 +74,8 @@ pub enum LogSource {
     Scope { mask: u32, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
-    /// The frames of the live decodes after the one of `LiveList::count` `after`.
-    Decode { after: u32 },
+    /// The frames of the live decodes.
+    Decode,
 }
 
 /// Where the decode log stands in the last live list it saw.
@@ -88,12 +88,6 @@ struct Place {
     next: usize,
     /// Rows left out or gone before they were queued, not told in the file yet.
     lost: u32,
-}
-
-impl Place {
-    const fn after(list: u32) -> Place {
-        Place { list, rows: 0, next: 0, lost: 0 }
-    }
 }
 
 /// One text row under construction.
@@ -146,7 +140,7 @@ const DECODE_COLUMNS: &str = ",Bus,Type,Data,Error";
 pub fn header(src: LogSource, interval: usize) -> Row {
     let mut r = Row::new();
     let _ = r.write_str(HEADER_START);
-    if !matches!(src, LogSource::Decode { .. }) {
+    if !matches!(src, LogSource::Decode) {
         let _ = write!(r, " (interval {})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
     }
     match src {
@@ -162,7 +156,7 @@ pub fn header(src: LogSource, interval: usize) -> Row {
         LogSource::Dmm => {
             let _ = r.write_str(DMM_COLUMNS);
         }
-        LogSource::Decode { .. } => {
+        LogSource::Decode => {
             let _ = r.write_str(DECODE_COLUMNS);
         }
     }
@@ -256,7 +250,8 @@ pub struct Logger {
     start_ms: u32,
     next_ms: u32,
     last_flush_ms: u32,
-    decoded: Place,
+    /// None before the first pass after the file is open: the start of a decode log.
+    decoded: Option<Place>,
     /// The file ran full: the log ends LogFull.
     full: bool,
 }
@@ -276,7 +271,7 @@ impl Logger {
             start_ms: 0,
             next_ms: 0,
             last_flush_ms: 0,
-            decoded: Place::after(0),
+            decoded: None,
             full: false,
         }
     }
@@ -306,7 +301,7 @@ impl Logger {
         match self.src {
             LogSource::Scope { mask, .. } => scope_row_max(mask.count_ones() as usize),
             LogSource::Dmm => DMM_ROW_MAX,
-            LogSource::Decode { .. } => DECODE_ROW_MAX,
+            LogSource::Decode => DECODE_ROW_MAX,
         }
     }
 
@@ -330,9 +325,7 @@ impl Logger {
         self.interval_ms = INTERVALS[interval].1;
         (self.start_ms, self.next_ms, self.last_flush_ms) = (ms, ms, ms);
         self.full = false;
-        if let LogSource::Decode { after } = src {
-            self.decoded = Place::after(after);
-        }
+        self.decoded = None;
         let _ = self.writer.push(header(src, interval).bytes());
         Ok(())
     }

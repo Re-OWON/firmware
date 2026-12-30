@@ -51,7 +51,8 @@ pub struct DecodeStatus<'a> {
     pub span: u32,
     /// Decode reads fed whole (the take runs' reads; no own take, so no READY / claim counters).
     pub takes: u32,
-    /// Live decodes finished with a list (wrapping), ms since the last (None = none yet: `-`).
+    /// Live decodes finished with a list (wrapping), the age of the last one's record in ms
+    /// (None = none yet: `-`).
     pub live: u32,
     pub age: Option<u32>,
 }
@@ -59,7 +60,8 @@ pub struct DecodeStatus<'a> {
 /// The record `%DECODE <on> <held> <done> <n> <err> <baud> <input> <proto name> <state> <why> <fed>
 /// <span> <takes> <live> <age set> <age>` then the entries (UART: one word per byte, <= 16; other
 /// protocols: kind | fault << 8 and value per entry, <= 8; the host decoder prints the text: The
-/// tail `live <n> age <ms|->` (live decodes finished, ms since the last) follows `takes`.
+/// tail `live <n> age <ms|->` (live decodes finished, age of the last one's record) follows
+/// `takes`.
 /// `DECODE on|off held <0|1> done <0|1> n <n> err <n> baud <b> input CH1|CH2 first <hex bytes, up
 /// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
 /// <fed>/<span> takes <n>` for UART (the host decoder's text). Another protocol adds

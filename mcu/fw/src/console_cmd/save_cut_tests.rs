@@ -255,7 +255,7 @@ fn a_decode_log_holds_each_frame_once_over_changes_of_view_and_setting() {
     apply(&mut h, Command::SetDecode(decode));
     h.passes(30);
     let _ = decode_record(&mut h, 0x10); // before the log
-    let source = LogSource::Decode { after: h.s.acq.decode.live_stats(0).0 };
+    let source = LogSource::Decode;
     h.s.files.log.start("LOG1.CSV", 0, source, h.ms).unwrap();
 
     // the format, then the parity, two rows after each other: the list stays until the next run
@@ -289,4 +289,80 @@ fn a_decode_log_holds_each_frame_once_over_changes_of_view_and_setting() {
     let lost = [format!("Lost,{},", b.len() - 2)];
     let after = c.iter().map(|v| format!("Data,{v},"));
     assert_eq!(rows, hex.chain(dec).chain(lost).chain(after).collect::<Vec<_>>());
+}
+
+/// Bytes of a burst of the signal below.
+const BURST: [u8; 4] = [0x55, 0xA7, 0x3C, 0xE1];
+const BURST_PERIOD_MS: u32 = 1000;
+
+/// A UART line at 9600 baud, the first start bit of `BURST` at the trigger.
+fn burst_code(t: f64) -> i8 {
+    let bit = (t * 9600.0).floor();
+    let high = bit < 0.0
+        || BURST.get(bit as usize / 10).is_none_or(|byte| match bit as usize % 10 {
+            0 => false,
+            9 => true,
+            n => (byte >> (n - 1)) & 1 == 1,
+        });
+    if high { 50 } else { -50 }
+}
+
+/// A burst ends: its record is finished.
+fn burst(h: &mut Harness) {
+    let fpga = h.s.hw.fpga.ungated();
+    fpga.2.as_mut().unwrap().finish(&fpga.0, burst_code);
+}
+
+/// The passes until the next burst, `ends_ms` = the end of the last one.
+fn until_the_next_burst(h: &mut Harness, ends_ms: &mut u32) {
+    *ends_ms += BURST_PERIOD_MS;
+    while h.ms < *ends_ms {
+        h.passes(1);
+    }
+    burst(h);
+}
+
+/// A burst each second; the log starts by key while the decode of one still runs, and a later
+/// decode is held up too. A record dated by the end of its decode puts its frames that much late:
+/// the user sees a first frame half a second before the second one. The pass that opens the file
+/// and the one of the later hold-up are modelled as long: the drive of the host takes no time.
+#[test]
+fn a_decode_log_gives_each_frame_its_own_time() {
+    const LONG_PASS_MS: u32 = 370;
+    let mut h = Harness::boot_changed(drive_with(&[]), None, fpgamap::regs::MAP_REV_V3, |hw| {
+        hw.fpga.ungated().2 = Some(super::capture_list::Capture::by_hand());
+    });
+    h.line(":TRIGger:SWEep NORMal");
+    h.line(":HORizontal:SCALe 1ms");
+    apply(&mut h, Command::SetDecode(DecodeItem::Decode.put(DEFAULT, 1)));
+    h.passes(30);
+    let mut ends_ms = h.ms;
+    for _ in 0..4 {
+        until_the_next_burst(&mut h, &mut ends_ms); // the first ones set the thresholds
+    }
+    // the record is on hand and its decode runs: key, file open, decode end
+    let done = h.s.acq.decode.live_stats(0).0;
+    h.passes(2);
+    h.s.files.log.start("LOG1.CSV", 0, LogSource::Decode, h.ms).unwrap();
+    h.s.acq.decode.log_starts();
+    h.passes(1);
+    assert_eq!(h.s.acq.decode.live_stats(0).0, done, "the decode ends after the open");
+    h.pass_after(LONG_PASS_MS);
+    for held_up in [false, true, false] {
+        until_the_next_burst(&mut h, &mut ends_ms);
+        h.passes(2);
+        if held_up {
+            h.pass_after(LONG_PASS_MS);
+        }
+    }
+    h.passes(50);
+    end(&mut h, End::Restart);
+
+    let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
+    let first_bytes = text.lines().filter(|r| r.ends_with(",UART,Data,55,"));
+    let times: Vec<f64> =
+        first_bytes.map(|r| r.split(',').next().unwrap().parse().unwrap()).collect();
+    assert_eq!((times.len(), text.lines().count()), (3, 1 + 3 * BURST.len()), "{text}");
+    assert!(times.windows(2).all(|t| (t[1] - t[0] - 1.0).abs() <= 0.02), "{times:?}");
+    assert!((0.0..1.0).contains(&times[0]), "{times:?}");
 }

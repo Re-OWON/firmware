@@ -317,7 +317,7 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
     }
     if a == Act::BaudFind {
         let source = files.log.source();
-        if files.log.logging() && matches!(source, files::logger::LogSource::Decode { .. }) {
+        if files.log.logging() && matches!(source, files::logger::LogSource::Decode) {
             ui.note.show(ms, ui::note::Message::BaudFind(Err(NotFound::DecodeLog)));
             ui.redraw.request();
         } else {

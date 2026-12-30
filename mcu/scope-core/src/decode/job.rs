@@ -307,8 +307,12 @@ pub struct DecodeJob {
     live_granted_ms: Option<u32>,
     /// Live decodes finished with a list (wrapping).
     live_done: u32,
-    /// The time of the last one (None = none yet).
-    live_done_ms: Option<u32>,
+    /// The time the record of the last one was found finished (no meaning before the first one).
+    live_ready_ms: u32,
+    /// The time the record of the granted run was found finished, once `record_dated`: the date of
+    /// what its read decodes.
+    record_ready_ms: u32,
+    record_dated: bool,
     find: Find,
 }
 
@@ -337,7 +341,9 @@ impl DecodeJob {
             idle: None,
             live_granted_ms: None,
             live_done: 0,
-            live_done_ms: None,
+            live_ready_ms: 0,
+            record_ready_ms: 0,
+            record_dated: false,
             find: Find::Off,
         }
     }
@@ -372,10 +378,10 @@ impl DecodeJob {
         }
     }
 
-    /// Live decodes finished with a list since power-up (wrapping) and ms since the last one at
-    /// `ms` (None = none yet).
+    /// Live decodes finished with a list since power-up (wrapping) and the age at `ms` of
+    /// the last one's record (None = none yet).
     pub fn live_stats(&self, ms: u32) -> (u32, Option<u32>) {
-        (self.live_done, self.live_done_ms.map(|done| ms.wrapping_sub(done)))
+        (self.live_done, (self.live_done != 0).then(|| ms.wrapping_sub(self.live_ready_ms)))
     }
 
     /// The reason there is no list now: the last pass's reason for having no key, or `Idle::Rate`
@@ -493,7 +499,21 @@ impl DecodeJob {
             return None;
         }
         self.live_granted_ms = k.live.then_some(ms);
+        self.record_dated = false;
         Some(k.take())
+    }
+
+    /// The run got a READY at `ms`. Its first one dates the record: the later ones are of further
+    /// reads of it.
+    #[inline(never)] // once per READY: not a part of the hot take loop
+    pub fn record_ready(&mut self, ms: u32) {
+        if !self.record_dated {
+            (self.record_ready_ms, self.record_dated) = (ms, true);
+        }
+    }
+
+    pub fn record_ready_ms(&self) -> u32 {
+        self.record_ready_ms
     }
 
     /// A run's decode read of the key begins (its first Pop step): with the thresholds of a read
@@ -536,8 +556,8 @@ impl DecodeJob {
     /// finishes the list (entry indices shifted by `skip`, take::Plan::decode_skip, to window
     /// samples), of a flat record an empty one; a refused config or a flat Range-only read finishes
     /// with no list; any other Range-only read leaves the job in Phase::Range for the next run
-    /// read. `ms` = the pass's time (the live finish time).
-    pub fn run_end(&mut self, ms: u32, skip: u32) {
+    /// read. `ready_ms` = the time the record was found finished.
+    pub fn run_end(&mut self, ready_ms: u32, skip: u32) {
         let Some(k) = self.key else { return };
         if !self.state.reading() {
             return;
@@ -553,7 +573,7 @@ impl DecodeJob {
                 self.finish(Outcome::List);
                 if k.live && self.has_list() {
                     self.live_done = self.live_done.wrapping_add(1);
-                    self.live_done_ms = Some(ms);
+                    self.live_ready_ms = ready_ms;
                 }
             }
             State::Ranging { refused: Some(e) } => self.finish(Outcome::Refused(e)),

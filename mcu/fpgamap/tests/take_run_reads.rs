@@ -42,7 +42,7 @@ impl DecodeSink for Decoded {
     fn pairs(&mut self, pairs: &[[u16; 2]]) {
         self.pairs.extend(pairs.iter().map(|&[a, b]| [a as i8, b as i8]));
     }
-    fn end(&mut self, _: u32, skip: u32) {
+    fn end(&mut self, skip: u32) {
         self.skips.push(skip);
     }
 }

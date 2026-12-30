@@ -16,8 +16,8 @@ pub struct LiveList<'a> {
     /// The first `unsure` entries may be read out of step: the record starts inside a UART frame
     /// and the line was not idle for a frame since.
     pub unsure: usize,
-    /// The time it finished.
-    pub done_ms: u32,
+    /// The time its record was found finished.
+    pub ready_ms: u32,
     /// The live key it is of.
     pub key: Option<Key>,
 }
@@ -61,7 +61,7 @@ impl DecodeJob {
             count: self.live_done,
             entries,
             unsure: if from_start { out_of_step(entries) } else { 0 },
-            done_ms: self.live_done_ms.unwrap_or(0),
+            ready_ms: self.live_ready_ms,
             key,
         }
     }

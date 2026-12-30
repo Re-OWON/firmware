@@ -1627,7 +1627,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         decode_on(&mut h);
         h.passes(2);
-        let source = files::logger::LogSource::Decode { after: 0 };
+        let source = files::logger::LogSource::Decode;
         h.s.files.log.start("LOG1.CSV", 0, source, h.ms).unwrap();
         find(&mut h);
         assert!(!h.s.acq.decode.finds_baud());

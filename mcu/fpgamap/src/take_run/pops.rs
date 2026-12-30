@@ -336,14 +336,14 @@ pub trait DecodeSink {
     /// The decode read's last Pop step ended (all `len` samples fed); `skip` = window samples
     /// before the read's first sample (scope_core::take::Plan::decode_skip, final since the display
     /// take's READY).
-    fn end(&mut self, ms: u32, skip: u32);
+    fn end(&mut self, skip: u32);
 }
 
 impl DecodeSink for () {
     fn begin(&mut self, _: scope_core::take::DecodeTake, _: u32) {}
     fn pops(&mut self, _: &[u16]) {}
     fn pairs(&mut self, _: &[[u16; 2]]) {}
-    fn end(&mut self, _: u32, _: u32) {}
+    fn end(&mut self, _: u32) {}
 }
 
 impl DecodeSink for scope_core::decode::job::DecodeJob {
@@ -358,8 +358,8 @@ impl DecodeSink for scope_core::decode::job::DecodeJob {
         self.feed_pairs(pairs);
     }
     #[inline(never)] // once per read
-    fn end(&mut self, ms: u32, skip: u32) {
-        self.run_end(ms, skip);
+    fn end(&mut self, skip: u32) {
+        self.run_end(self.record_ready_ms(), skip);
     }
 }
 

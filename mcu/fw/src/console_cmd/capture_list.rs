@@ -29,9 +29,11 @@ const ACCESS_NS: u64 = 100;
 const READY_MAX_US: u32 = 1_500_000;
 
 /// A capture that runs behind the harness FPGA: a record of the generator signal ends each time its
-/// samples have had their time; the length and the interval are the rows the fw wrote.
+/// samples have had their time, or when the test says so (`by_hand`); the length and the interval
+/// are the rows the fw wrote.
 pub(crate) struct Capture {
     take: Take,
+    by_hand: bool,
     started: u32,
     seen: u32,
     /// (accesses before it, us of fw time that passed there).
@@ -50,7 +52,8 @@ fn asked(w: &Written) -> Option<(usize, usize, u64)> {
     Some((pre, pre + 1 + post, (reload + 1) * CORE_NS))
 }
 
-fn record(w: &Written) -> Option<Record> {
+/// The record that ends now: `code` = the signal at a time in s from the trigger.
+fn record(w: &Written, code: impl Fn(f64) -> i8) -> Option<Record> {
     let (pre, wanted, interval_ns) = asked(w)?;
     let fmt = match (w.or(addr::PEAK, 0) & 1, w.or(addr::INTERLEAVE, 0) & 1) {
         (1, _) => Fmt::Peak,
@@ -62,18 +65,31 @@ fn record(w: &Written) -> Option<Record> {
     let per = fmt.per_elem();
     let trigger = pre.min(length - 1);
     let samples: Vec<i8> = (0..length * per)
-        .map(|k| {
-            let t = (k as f64 - (trigger * per) as f64) * interval_ns as f64 * 1e-9;
-            (PEAK_CODES * (core::f64::consts::TAU * SIGNAL_HZ * t).sin()).round() as i8
-        })
+        .map(|k| code((k as f64 - (trigger * per) as f64) * interval_ns as f64 * 1e-9))
         .collect();
     Some(Record::new(fmt, n, 0, [&samples, &samples], Some((trigger, 0))))
+}
+
+fn sine(t: f64) -> i8 {
+    (PEAK_CODES * (core::f64::consts::TAU * SIGNAL_HZ * t).sin()).round() as i8
 }
 
 impl Capture {
     fn new() -> Self {
         let now = clock::host::peek();
-        Capture { take: Take::running(), started: now, seen: now, waits: Vec::new() }
+        let take = Take::running();
+        Capture { take, by_hand: false, started: now, seen: now, waits: Vec::new() }
+    }
+
+    /// Without a record until `finish`: a Normal sweep before its trigger.
+    pub(crate) fn by_hand() -> Self {
+        Capture { by_hand: true, ..Self::new() }
+    }
+
+    /// A record of the signal `code` (time in s from the trigger -> code) ends.
+    pub(crate) fn finish(&mut self, bus: &RegFile<Answers>, code: impl Fn(f64) -> i8) {
+        self.take.status |= status::DONE_ANY;
+        self.take.finish(record(bus.written(), code).expect("a capture runs"));
     }
 
     /// Before an access: the fw time since the last one, and the record that ended in it.
@@ -86,11 +102,8 @@ impl Capture {
         }
         let Some((_, elements, interval_ns)) = asked(bus.written()) else { return };
         let ran_us = u64::from(now.wrapping_sub(self.started) / CYCLES_PER_US);
-        if ran_us * 1000 >= elements as u64 * interval_ns {
-            if let Some(r) = record(bus.written()) {
-                self.take.status |= status::DONE_ANY;
-                self.take.finish(r);
-            }
+        if !self.by_hand && ran_us * 1000 >= elements as u64 * interval_ns {
+            self.finish(bus, sine);
             self.started = now;
         }
     }

@@ -171,7 +171,7 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if files.log.logging() && mode != log_mode(source) {
         files.log.stop();
     }
-    if let LogSource::Decode { .. } = source {
+    if let LogSource::Decode = source {
         let setup = acq.app.acq_setup();
         if setup.is_some_and(|s| s.roll()) {
             files.log.stop();

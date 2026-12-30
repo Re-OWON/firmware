@@ -542,7 +542,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             return StepEnd::Failed(Fail::DecodePop);
         }
         if first + u32::from(count) >= plan.decode_len() {
-            decode.end(self.ms, plan.decode_skip());
+            decode.end(plan.decode_skip());
         }
         StepEnd::Finished
     }

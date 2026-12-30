@@ -76,6 +76,7 @@ impl TakeRunPass<'_> {
             let advanced = self.poll();
             if advanced && tag == StepTag::WaitReady {
                 self.finish_stop(true); // the read-out owns a finished record
+                self.acq.decode.record_ready(self.ms);
             }
             advanced
         };

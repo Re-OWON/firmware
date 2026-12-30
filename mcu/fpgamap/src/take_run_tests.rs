@@ -2245,7 +2245,7 @@ impl DecodeSink for DecodeSpy {
     fn pairs(&mut self, pairs: &[[u16; 2]]) {
         self.pairs.extend_from_slice(pairs);
     }
-    fn end(&mut self, _: u32, skip: u32) {
+    fn end(&mut self, skip: u32) {
         assert_eq!(skip, 0);
         self.ends += 1;
     }

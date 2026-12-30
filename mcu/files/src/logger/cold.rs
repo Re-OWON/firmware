@@ -35,31 +35,45 @@ impl Logger {
     /// last live list, of a record of `samples` samples. A list is written once. Its unsure
     /// entries, and the rows of a list that the next one or a setting replaced before they were
     /// queued, are told by a row `Lost`; a full list, which may have left frames of its record out,
-    /// by a row `List full`. The time of a row counts from the start of the log: the finish of the
-    /// decode less the rest of the record after the entry. A row `Lost` has the time of the entry
-    /// that follows it: the frames it tells are older. With no entry left, it and `List full` have
-    /// the time of the list's last entry (an empty list: the finish of the decode), so the column
-    /// never steps back.
+    /// by a row `List full`. The time of a row counts from the start of the log: the time the
+    /// record was found finished less the rest of it after the entry. The log starts in the first
+    /// pass after its file is open: a record that ended while the drive held the loop is found in
+    /// that pass, so it is older. The entries from before the start are left out. A row `Lost` has
+    /// the time of the entry that follows it: the frames it tells are older. With no entry left, it
+    /// and `List full` have the time of the list's last entry (an empty list: the end of the
+    /// record), so the column never steps back.
     #[inline(never)]
     pub fn push_decoded(&mut self, list: &LiveList<'_>, format: Format, samples: u32, ms: u32) {
         let entries = list.entries;
-        let end_ps = i64::from(self.elapsed_ms(list.done_ms)) * 1_000_000_000;
+        let mut at = match self.decoded {
+            Some(at) => at,
+            None if self.writer.in_state(State::Starting) => return,
+            None => {
+                self.start_ms = ms;
+                Place { list: list.count, rows: 0, next: 0, lost: 0 }
+            }
+        };
+        let age_ms = i64::from(ms.wrapping_sub(list.ready_ms));
+        let end_ps = (i64::from(self.elapsed_ms(ms)) - age_ms) * 1_000_000_000;
         let rows = entries.len() + usize::from(entries.len() >= LIVE_ENTRIES);
-        let old = self.decoded;
-        if list.count != old.list || rows < old.rows {
-            let lost = old.lost + (old.rows - old.next + list.unsure) as u32;
-            self.decoded = Place { list: list.count, rows, next: list.unsure, lost };
+        if list.count != at.list || rows < at.rows {
+            let lost = at.lost + (at.rows - at.next + list.unsure) as u32;
+            at = Place { list: list.count, rows, next: list.unsure, lost };
         }
         for _ in 0..DECODE_ROWS_PER_PASS {
-            let Place { rows, next, lost, .. } = self.decoded;
+            let Place { rows, next, lost, .. } = at;
             if lost == 0 && next >= rows {
-                return;
+                break;
             }
             let entry = entries.get(next);
-            let mut r = Row::new();
             let timed = entry.or(entries.last());
-            let from_end_ps = timed.map_or(0, |e| list.from_end_ps(e, samples));
-            let _ = rounded(&mut r, end_ps + from_end_ps, 12, 6);
+            let time_ps = end_ps + timed.map_or(0, |e| list.from_end_ps(e, samples));
+            if time_ps < 0 {
+                (at.lost, at.next) = (0, rows.min(next + 1)); // before the start
+                continue;
+            }
+            let mut r = Row::new();
+            let _ = rounded(&mut r, time_ps, 12, 6);
             let row = if lost > 0 {
                 told(r, "Lost", lost)
             } else if let Some(e) = entry {
@@ -71,13 +85,14 @@ impl Logger {
                 told(r, "List full", LIVE_ENTRIES as u32)
             };
             if !self.queue(&row, ms) {
-                return;
+                break;
             }
             if lost > 0 {
-                self.decoded.lost = 0;
+                at.lost = 0;
             } else {
-                self.decoded.next += 1;
+                at.next += 1;
             }
         }
+        self.decoded = Some(at);
     }
 }

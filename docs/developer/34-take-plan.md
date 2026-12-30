@@ -120,7 +120,7 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
 - **List**: live, the job fills one half of its entry list (2 x 32 entries, `EntryList::begin_half`) and shows the last
   finished half, so the bus row is never blank between two decodes; held, one list of 64.
 - **DECODE?** (console): the existing fields, then `takes <n> live <n> age <ms|->` (`takes` = decode reads ended (`DecodeJob::takes`), `live` = finished
-  live decodes, wrapping, `age` = ms since the last live finish).
+  live decodes, wrapping, `age` = ms since the record of the last one was found finished).
 - Gates: `size_of::<DecodeJob>() <= 900`, feed functions in `.text.slow`, host test of the step list (with `Some`
   decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Done), held lists = the two-phase lists, 16 ms
   runs -> 1 decode per 6-7 runs, 60 ms runs -> every second run, runs of 100 ms or longer -> every run, FFT-carrying runs -> 0; unit rows of the decode check script (not published).

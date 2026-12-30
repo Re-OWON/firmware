@@ -255,10 +255,10 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
     }
 }
 
-/// The source of a decode log that starts now: it holds the lists of the decodes that finish from
-/// here on. Refused with the reason where none would come: the decode has nothing to read, the
-/// record is stopped, or the picture rolls (a roll record shares samples with the one before).
-fn decode_log(acq: &AcqState, ms: u32) -> Result<files::logger::LogSource, dmm::Note> {
+/// The source of a decode log that starts now: it holds the frames from here on. Refused with the
+/// reason where none would come: the decode has nothing to read, the record is stopped, or the
+/// picture rolls (a roll record shares samples with the one before).
+fn decode_log(acq: &AcqState) -> Result<files::logger::LogSource, dmm::Note> {
     use scope_core::decode::job::Idle;
     match acq.decode.idle() {
         Some(Idle::Off) => return Err(dmm::Note::DecodeOff),
@@ -271,7 +271,7 @@ fn decode_log(acq: &AcqState, ms: u32) -> Result<files::logger::LogSource, dmm::
     if acq.app.acq_setup().is_some_and(|s| s.roll()) {
         return Err(dmm::Note::Rolls);
     }
-    Ok(files::logger::LogSource::Decode { after: acq.decode.live_stats(ms).0 })
+    Ok(files::logger::LogSource::Decode)
 }
 
 /// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while
@@ -305,7 +305,7 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
         let u = acq.app.settings();
         let src = match mode {
             Mode::Dmm => Ok(LogSource::Dmm),
-            Mode::Osc if u.file_kind() == ui::menu::FileKind::DecodeLog => decode_log(acq, ms),
+            Mode::Osc if u.file_kind() == ui::menu::FileKind::DecodeLog => decode_log(acq),
             Mode::Osc => Ok(LogSource::Scope {
                 mask: u.measures_shown(),
                 ch: u.measure_source(),
@@ -319,7 +319,7 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
             src.and_then(|src| files.log.start(name, interval, src, ms).map_err(dmm::Note::File));
         match started {
             Ok(()) => {
-                if matches!(files.log.source(), LogSource::Decode { .. }) {
+                if matches!(files.log.source(), LogSource::Decode) {
                     acq.decode.log_starts();
                 }
                 acq.app.set_log_running(true);
