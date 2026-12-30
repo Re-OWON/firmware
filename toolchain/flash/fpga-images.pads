@@ -1,7 +1,12 @@
-# Pad records of the product images of the LVDS board, one after the other: the .pads file that image_pads.sh wrote.
+# Pad records of the product images of the boards with LVDS pairs, one after the other: the .pads file that image_pads.sh wrote.
 # package.py finds one by image_sha256. How to add one: fpga/restore/README.md, "Pad records".
 board=hds2102_ls
 image=product
 image_sha256=cc4177c8c8685a868ce4a281fdf641f6e1990821ac2b69e385df85c6175398dc
 frames_sha256=16341edb2cf2cc9c4d23b7f67affb39ec6897170cd99b1e5d479e4e229c5972a
+date=2026-12-30
+board=hds2202_ls
+image=product
+image_sha256=ad5626370f8e1d833e825e758232d62fb9e7b6aa1dd14f32972a8cecabf59cf8
+frames_sha256=94a324e80a13c3136ac035db092486e8b968e2384f62c1b067a020ee95d99421
 date=2026-12-30
