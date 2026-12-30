@@ -57,6 +57,13 @@ pub mod cold {
         super::div_round(n, d)
     }
 
+    /// `a * b`, held at the ends of i64, as one function: a `saturating_mul` in place is a 128-bit
+    /// product and its checks. Same callers as `div_round`, and the log's row.
+    #[inline(never)]
+    pub fn mul_sat(a: i64, b: i64) -> i64 {
+        a.saturating_mul(b)
+    }
+
     /// `v` limited to `lo`..=`hi` (`lo` <= `hi`), as one function: an `i64::clamp` in place is six
     /// instructions and its limits.
     #[inline(never)]

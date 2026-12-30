@@ -100,7 +100,7 @@ impl SignalLevels {
     pub fn variance(&self) -> u32 {
         let n = u64::from(self.n);
         let sum = self.sum.unsigned_abs();
-        let spread = (n.saturating_mul(self.sq)).saturating_sub(sum.saturating_mul(sum));
+        let spread = (n * self.sq).saturating_sub(sum * sum);
         u32::try_from(spread / n.max(1) / n.max(1)).unwrap_or(u32::MAX)
     }
 

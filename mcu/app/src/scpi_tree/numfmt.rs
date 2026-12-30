@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
-use scope_core::num::cold::div_round;
+use scope_core::num::cold::{div_round, mul_sat};
 use scope_core::num::pow10;
 use scpi::{Dec, Error, cmp_pow10};
 
@@ -41,7 +41,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
 pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Result {
     // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned
     // there too)
-    scope_core::text::rounded(out, div_round(num.saturating_mul(pow10(d) as i64), den), d, d)
+    scope_core::text::rounded(out, div_round(mul_sat(num, pow10(d) as i64), den), d, d)
 }
 
 /// 3 significant digits + SI prefix + unit (trigger level: '12.3mV').

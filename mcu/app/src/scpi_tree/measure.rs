@@ -42,7 +42,7 @@ pub(super) fn meas_query(
         Source::Math => 1, // at the probe tip already
     };
     match v {
-        Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(factor.into()), -6, 4)?,
+        Some(Value::Uv(uv)) => sci(out, scope_core::num::cold::mul_sat(uv, factor.into()), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
         Some(Value::MilliHz(mhz)) => sci(out, mhz.min(i64::MAX as u64) as i64, -3, 4)?,
         Some(Value::Product(n) | Value::NanoVa(n)) => sci(out, n, -9, 4)?,

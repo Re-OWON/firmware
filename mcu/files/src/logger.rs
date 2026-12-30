@@ -178,7 +178,7 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
         Value::PowerFactor(m) => (m, 3, 3),
         Value::NanoVa(n) => (n, 9, 6),
         Value::Uv(u) => match unit {
-            LevelUnit::Probe(p) => (u.saturating_mul(i64::from(p.factor())), 6, 6),
+            LevelUnit::Probe(p) => (scope_core::num::cold::mul_sat(u, i64::from(p.factor())), 6, 6),
             _ => return,
         },
         Value::Product(n) => match unit {

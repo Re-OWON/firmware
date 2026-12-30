@@ -88,7 +88,8 @@ pub fn clamp_level(s: &mut Setup, means: Means) {
 /// marker then stands where the trace triggers.
 pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64, held: Option<&HeldRecord>) {
     let d = HorScale::of(s, held).acq.derive();
-    s.h_pos_ps = (shift_samples(&d, ps) + samples).saturating_mul(d.sample_ps() as i64);
+    s.h_pos_ps =
+        scope_core::num::cold::mul_sat(shift_samples(&d, ps) + samples, d.sample_ps() as i64);
 }
 
 /// One arrow press in the FFT focus: Up / Down = the reference level up / down (one `FFT_REF_STEP`

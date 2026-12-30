@@ -9,7 +9,7 @@ use scope_core::acq::{AcqChoice, AcqMode, TrigKind};
 use scope_core::channel::ChannelId;
 use scope_core::fe::PX_PER_DIV;
 use scope_core::measure::{self, Value};
-use scope_core::num::cold::div_round;
+use scope_core::num::cold::{div_round, mul_sat};
 use scope_core::text::{Signed, rounded, write_dec};
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
@@ -66,7 +66,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     w.write_str(tb.label())?;
     w.write_str("\",\"HOFFSET\":")?;
     let h_offset_px =
-        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb.ns() as i64 * 1000);
+        div_round(mul_sat(setup.h_pos_ps, i64::from(PX_PER_DIV)), tb.ns() as i64 * 1000);
     rounded(w, h_offset_px, 0, 0)?;
     write!(
         w,

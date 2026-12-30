@@ -11,7 +11,7 @@ use scope_core::acq::Sweep;
 use scope_core::channel::ChannelId;
 use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use scope_core::num::cold::limit;
+use scope_core::num::cold::{limit, mul_sat};
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
 use scope_core::user;
@@ -236,8 +236,7 @@ fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     }
     sci(
         out,
-        (i.facts().seg.time_clocks as i64)
-            .saturating_mul(scope_core::acq::TRIG_CLOCK_NS as i64 * 1000),
+        mul_sat(i.facts().seg.time_clocks as i64, scope_core::acq::TRIG_CLOCK_NS as i64 * 1000),
         -12,
         9,
     )?;
