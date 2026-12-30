@@ -6,7 +6,8 @@
 //! recorded with an older FFT core (other pass 1 exponents, radix-4 stages and Q31 products),
 //! checked within a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR
 //! columns more than one step off).
-use scope_core::fft::Window;
+use scope_core::fft::{Fft, Window};
+use scope_core::fft_mcu::COLUMNS;
 
 use std::collections::HashMap;
 
@@ -97,8 +98,13 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             Window::FlatTop => cols.iter_mut().for_each(|c| *c = (*c).max(FLATTOP_OLD_FLOOR)),
             Window::Hann => {}
         }
-        let host = rows::spans_of(&cols, f);
-        let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
+        let (own_spans, own_mark) = &own[name];
+        // a recorded marker on the mean of the record is no peak of the core: the row has none
+        let on_mean = own_mark.parse().is_ok_and(|c: usize| c < mean_spans(f));
+        let host = rows::spans_of(&cols, &Fft { marker: f.marker && !on_mean, ..*f });
+        let (host_judged, own_judged) = (off_the_mean(&host.0, f), off_the_mean(own_spans, f));
+        let own_mark = if on_mean { &host.1 } else { own_mark };
+        let (h, o) = ((&*host_judged, &*host.1), (&*own_judged, &**own_mark));
         // flat top: the recorded level offset is fractional, the core's is whole: one step of
         // rounding
         let equal =
@@ -150,6 +156,20 @@ fn fft_unit_vector_16k_rows() {
     let bad = owns.replacen(&first_cols, &format!("{},{rest}", c0.parse::<i16>().unwrap() + 1), 1);
     let r = std::panic::catch_unwind(|| check_fft_vector("synthetic 16K damaged", &(text + &bad)));
     assert!(r.is_err(), "a changed column must fail the vector");
+}
+
+/// How many spans of the view `f` draw the lines 0 to 4: the recorded ones hold the mean of the
+/// record there, the core takes it off.
+fn mean_spans(f: &Fft) -> usize {
+    let last_line = 4u32.checked_sub(u32::from(f.start_bin));
+    // a span goes from the column before to its own: one more
+    last_line.map_or(0, |l| (l * COLUMNS as u32 / scope_core::fft::span_bins(f)) as usize + 2)
+}
+
+/// `spans` ("top/bottom,..") with 0/0 for the `mean_spans`, which have no judge.
+fn off_the_mean(spans: &str, f: &Fft) -> String {
+    let judged = |(c, span)| if c < mean_spans(f) { "0/0" } else { span };
+    spans.split(',').enumerate().map(judged).collect::<Vec<_>>().join(",")
 }
 
 /// Tolerance of an older-core vector (EXPECT diff), in span steps / columns.
