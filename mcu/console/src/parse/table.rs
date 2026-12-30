@@ -201,6 +201,10 @@ grammar! {
         REG_Q: number_u8(b"REG? ", 0, 255, b"ERR register 0..255") =>
             Action::Probe(ProbeCmd::RegRead(n as u8)),
         REG: rest(b"REG ", b"ERR REG <0..255> <0..65535>") => Action::Probe(reg_write(arg)?),
+        MEM: rest(b"MEM? ", b"ERR MEM <hex addr> <hex len>") => {
+            let (addr, len) = crc_range(arg)?;
+            Action::Probe(ProbeCmd::Memory { addr, len })
+        },
         // Loop
         LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
         LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),

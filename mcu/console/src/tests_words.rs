@@ -96,6 +96,7 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite { register: 255, value: 65535 }),
+    b"MEM? 807cff0 10" => Probe(ProbeCmd::Memory { addr: 0x0807_cff0, len: 16 }),
 };
 
 #[cfg(feature = "debug-cmds")]
@@ -273,6 +274,7 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"RDUMP? 1 R 512", b"ERR RDUMP? <1|2> H|W|R <p>|D <p>"),
     (b"RDUMP? 1 H 0", b"ERR RDUMP? <1|2> H|W|R <p>|D <p>"),
     (b"RTAKE? 1 5", b"ERR RTAKE? <1|2|12> <1..4>"),
+    (b"MEM? 20000400", b"ERR MEM <hex addr> <hex len>"),
     (b"SREAD? 2048 0", b"ERR SREAD? <0..2047> <0..31>"),
     (b"SHADOWF? 10", b"ERR page 0..9"),
     (b"SHADOWS? 30", b"ERR page 0..29"),

@@ -42,6 +42,12 @@ fn guard_size() -> u32 {
     core::ptr::addr_of!(_stack_guard_size) as u32
 }
 
+/// The first address above the guard: the lowest RAM that can be read.
+#[cfg(not(test))]
+pub(crate) fn guard_end() -> u32 {
+    core::ptr::addr_of!(_stack_end) as u32 + guard_size()
+}
+
 /// Host test double (the host link has no memory.x): the `_stack_guard_size` of memory.x, 1024.
 #[cfg(test)]
 fn guard_size() -> u32 {
@@ -81,9 +87,8 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
 /// KB) = a few hundred us, so only on a `LOOP?` query.
 #[cfg(not(test))]
 pub fn stack_free() -> (u32, u32) {
-    let base = core::ptr::addr_of!(_stack_end) as u32;
     let top = stack_top();
-    let low = base + guard_size();
+    let low = guard_end();
     let sp = cortex_m::register::msp::read() & !3;
     let n = (sp.saturating_sub(low) / 4) as usize;
     // SAFETY: [low, sp) is RAM above the guard and below the live stack pointer (unused stack, read

@@ -107,6 +107,9 @@ pub enum ProbeCmd {
     RegRead(u8),
     /// `REG <r> <v>`: one FPGA register write.
     RegWrite { register: u8, value: u16 },
+    /// `MEM? <addr> <len>`: bytes of the RAM or the program flash of the MCU (`reply::bus::memory`
+    /// checks the range).
+    Memory { addr: u32, len: u32 },
 }
 
 /// Main-loop time statistics.

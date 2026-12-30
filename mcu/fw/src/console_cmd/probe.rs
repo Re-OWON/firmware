@@ -1,12 +1,12 @@
-//! Console domain handler: bus probes: FPGA image state, register read / write (cold:
-//! mcu/README.md, flash placement).
+//! Console domain handler: bus probes: FPGA image state, register read / write, memory of the MCU
+//! (cold: mcu/README.md, flash placement).
 use crate::Hw;
 use crate::pass::state::UiState;
 use console::reply::bus as reply;
 use console::{Line, ProbeCmd};
 use fpgamap::Bus as _;
 
-/// Console lines of the bus probes: FPGA image state, register read / write.
+/// Console lines of the bus probes: FPGA image state, register read / write, memory of the MCU.
 #[inline(never)]
 pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiState) {
     match cmd {
@@ -39,10 +39,43 @@ pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiS
             hw.fpga.ungated().write_raw(reg, value);
             out.say(reply::reg(reg, value));
         }
+        #[cfg(feature = "debug-cmds")]
+        ProbeCmd::Memory { addr, len } => {
+            out.say(reply::memory(addr, len, readable_memory(), |a| {
+                // SAFETY: `reply::memory` asks only for addresses inside `readable_memory`: mapped
+                // memory without a read side effect. Volatile: the RAM belongs to other owners.
+                unsafe { (a as *const u8).read_volatile() }
+            }));
+        }
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
-        ProbeCmd::RegRead(_) | ProbeCmd::RegWrite { .. } => {}
+        ProbeCmd::RegRead(_) | ProbeCmd::RegWrite { .. } | ProbeCmd::Memory { .. } => {}
     }
+}
+
+/// What `MEM?` may read: the program flash and the RAM of the chip above the stack guard (a read
+/// of the guard faults).
+#[cfg(all(feature = "debug-cmds", not(test)))]
+fn readable_memory() -> [core::ops::Range<u32>; 2] {
+    unsafe extern "C" {
+        /// memory.x: start of the program flash (static-lifetime: a linker symbol).
+        static _chip_flash_start: u8;
+        /// memory.x: end of the program flash (static-lifetime: a linker symbol).
+        static _chip_flash_end: u8;
+        /// memory.x: end of the RAM (static-lifetime: a linker symbol).
+        static _chip_ram_end: u8;
+    }
+    let at = |symbol: *const u8| symbol as u32;
+    [
+        at(&raw const _chip_flash_start)..at(&raw const _chip_flash_end),
+        crate::stack_guard::guard_end()..at(&raw const _chip_ram_end),
+    ]
+}
+
+/// Host test double (the host link has no memory.x): nothing to read.
+#[cfg(all(feature = "debug-cmds", test))]
+fn readable_memory() -> [core::ops::Range<u32>; 2] {
+    [0..0, 0..0]
 }
 
 /// FPGA? / RELOAD image values (map_rev and build are read on the v3 image id only: 0 / none
