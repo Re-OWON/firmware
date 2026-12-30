@@ -635,7 +635,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
         let mut t = fft_view::Trace::new();
         t.update(r.cols(), cfg.mode, cfg.avg_k, r.peak_dbfs());
         let mut out = [EMPTY; SPAN_COLS];
-        fft_view::view_spans(&t, cfg, &mut out);
+        fft_view::view_spans(&t, cfg, 0, &mut out);
         out
     };
     let (want0, want1) = (want(&cfg0), want(&cfg1));

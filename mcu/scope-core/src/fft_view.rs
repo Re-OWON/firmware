@@ -5,7 +5,9 @@
 
 use core::num::NonZeroU16;
 
-use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
+use crate::fft::{
+    Fft, Mode, Peak, Source, Unit, ZERO_DBFS_CODE, dbv_top_tenths, level_offset_tenths,
+};
 use crate::fft_mcu::{COLUMNS, Columns, LEVELS, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS, ROWS_OF_TWO};
 use crate::setup::Setup;
@@ -275,9 +277,11 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
 }
 
 /// The composite's CH2 spans while the FFT is on (the FFT replaces the CH2 trace): the plot columns
-/// with a bin = `spans` of the trace rows with the marker tick in its column, the columns from half
-/// the sample rate on and those past the plot EMPTY. Returns the marker column.
-pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
+/// with a bin = `spans` of the trace rows, `lower` codes lower (`lanes_lower`), with the marker
+/// tick in its column, the columns from half the sample rate on and those past the plot EMPTY.
+/// Returns the marker column.
+pub fn view_spans(trace: &Trace, f: &Fft, lower: u16, out: &mut [Span]) -> Option<usize> {
+    let f = &Fft { ref_code: f.ref_code + lower, ..*f };
     let y = trace.rows(f);
     let m = marker(&y, trace.peak_column(f).map(|(_, c)| c), f);
     let shown = crate::fft::columns(f).shown();
@@ -328,19 +332,27 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
     (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1)
 }
 
-/// How far each lane of the view `f` of the setup `s` is drawn lower, in power codes: with CH1+CH2
-/// in dBV both spectra stand on one dBV axis, that of the channel with the higher full-scale level
-/// (V/div and probe factor `probe`), so equal voltages have equal height. Else 0.
-#[inline(never)] // two callers, once per finished frame: size over speed
+/// How far each lane of the view `f` of the setup `s` is drawn lower, in power codes: in dBV the
+/// spectra stand on the axis of `dbv_top_tenths`, with CH1+CH2 both on that of the channel with the
+/// higher full-scale level (V/div and probe factor `probe`), so equal voltages have equal height.
+/// 0 in another Unit, of Math (no volt scale) and of a lane without a spectrum.
+#[inline(never)] // once per finished frame: size over speed
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn lanes_lower(f: &Fft, s: &Setup, probe: [u16; 2]) -> [u16; 2] {
-    if !(f.source.is_both() && f.unit == Unit::DbV && s.ch[0].on && s.ch[1].on) {
+    if f.unit != Unit::DbV {
         return [0; 2];
     }
-    let level = [0, 1].map(|i| level_offset_tenths(s.ch[i].range, probe[i]));
-    let highest = level[0].max(level[1]);
+    // the channel of each lane
+    let lanes = match f.source {
+        Source::Math => [None; 2],
+        Source::Ch1 => [Some(0), None],
+        Source::Ch2 => [Some(1), None],
+        Source::Both { .. } => [0, 1].map(|c| s.ch[c].on.then_some(c)),
+    };
+    let level = lanes.map(|c| c.map(|c: usize| level_offset_tenths(s.ch[c].range, probe[c])));
+    let Some(highest) = level[0].max(level[1]) else { return [0; 2] };
     // 64 codes per 3.0103 dB = 2177 / 1024 codes per tenth of a dB
-    level.map(|l| (((highest - l) * 2177) >> 10) as u16)
+    level.map(|l| l.map_or(0, |l| (((dbv_top_tenths(highest) - l) * 2177) >> 10) as u16))
 }
 
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own
@@ -362,8 +374,8 @@ pub fn view_spans_both(
             lane.fill(EMPTY);
             continue;
         }
-        let (marker_here, ref_code) = (f.marker && i == first, f.ref_code + lower[i]);
-        let m = view_spans(&traces[i], &Fft { marker: marker_here, ref_code, ..*f }, lane);
+        let marker_here = f.marker && i == first;
+        let m = view_spans(&traces[i], &Fft { marker: marker_here, ..*f }, lower[i], lane);
         marker = marker.or(m);
     }
     marker
@@ -558,8 +570,8 @@ mod tests {
         assert_eq!(m, Some(10));
         let mut want0 = [EMPTY; crate::spans::SPAN_COLS];
         let mut want1 = [EMPTY; crate::spans::SPAN_COLS];
-        view_spans(&t[0], &f, &mut want0);
-        view_spans(&t[1], &Fft { marker: false, ..f }, &mut want1);
+        view_spans(&t[0], &f, 0, &mut want0);
+        view_spans(&t[1], &Fft { marker: false, ..f }, 0, &mut want1);
         assert!(out[0] == want0 && out[1] == want1);
         assert_ne!(out[0][0], out[1][0]);
         // CH1 off: lane 0 EMPTY, the marker moves to lane 1 (its peak = column 20)
@@ -591,9 +603,47 @@ mod tests {
         trace
     }
 
+    /// In dBV the top grid line stands on a multiple of 10 dBV at every V/div and probe factor,
+    /// alone and beside another channel, less than 10 dB above the higher full-scale level: else
+    /// the numbers at the grid lines are not the levels drawn there.
+    #[test]
+    fn the_grid_lines_of_dbv_are_round() {
+        use crate::fft::dbv_top_tenths;
+        let both = Source::Both { next_ch2: false };
+        for (a, b) in (0..14).flat_map(|a| (0..14).map(move |b| (a, b))) {
+            for (i, source) in [Source::Ch1, Source::Ch2, both].into_iter().enumerate() {
+                for probe in [[1, 1], [10, 1], [1, 100], [1000, 10]] {
+                    let f = Fft { on: true, source, unit: Unit::DbV, ..Fft::default() };
+                    let mut s = Setup::default();
+                    ((s.ch[0].on, s.ch[0].range), (s.ch[1].on, s.ch[1].range)) =
+                        ((true, a), (true, b));
+                    let level =
+                        [level_offset_tenths(a, probe[0]), level_offset_tenths(b, probe[1])];
+                    let highest = [level[0], level[1], level[0].max(level[1])][i];
+                    let top = dbv_top_tenths(highest);
+                    assert!(top % 100 == 0 && (0..100).contains(&(top - highest)), "{highest}");
+                    let lower = lanes_lower(&f, &s, probe);
+                    let lanes =
+                        [[Some(level[0]), None], [Some(level[1]), None], level.map(Some)][i];
+                    for (lower, level) in lower.into_iter().zip(lanes) {
+                        let tenths = f64::from(lower) * 30.103 / 64.0;
+                        let want = level.map_or(0.0, |l| f64::from(top - l));
+                        assert!(
+                            (tenths - want).abs() < 0.6,
+                            "{source:?} {a} {b} {probe:?}: {tenths} {want}"
+                        );
+                    }
+                }
+            }
+        }
+        // Math has no volt scale
+        let math = Fft { source: Source::Math, unit: Unit::DbV, ..Fft::default() };
+        assert_eq!(lanes_lower(&math, &Setup::default(), [1; 2]), [0; 2]);
+    }
+
     /// The same 1 Vpp sine on CH1 at 500 mV/div and on CH2 at 1 V/div or 100 mV/div with a 10X
-    /// probe: in dBV both peaks have one height, as both levels read -9 dBV; the channel with the
-    /// higher full-scale level is drawn as alone. In dB or with one channel off no lane moves.
+    /// probe: in dBV both peaks have one height, as both levels read -9 dBV, on an axis that begins
+    /// at the next 10 dBV above the higher full-scale level. In dB no lane moves.
     #[test]
     fn equal_voltages_have_equal_height_in_dbv() {
         let source = Source::Both { next_ch2: false };
@@ -608,10 +658,7 @@ mod tests {
             let top = |lane: &[Span]| lane[..COLUMNS].iter().map(|s| s.top).max().unwrap();
             let tops = [top(&out[0]), top(&out[1])];
             assert!(tops[0].abs_diff(tops[1]) <= 1, "peak tops {tops:?}");
-            assert_eq!(tops[1], t[1].rows(&dbv).into_iter().max().unwrap());
             assert_eq!(lanes_lower(&Fft { unit: Unit::Db, ..dbv }, &s, probe), [0; 2]);
-            s.ch[1].on = false;
-            assert_eq!(lanes_lower(&dbv, &s, probe), [0; 2]);
         }
     }
 
@@ -737,7 +784,7 @@ mod tests {
         cols[0] = 3000; // DC
         cols[99..102].copy_from_slice(&[2000, 2500, 2000]);
         let mut t = Trace::new();
-        let column = |t: &Trace, f: &Fft| view_spans(t, f, &mut [EMPTY; 320]);
+        let column = |t: &Trace, f: &Fft| view_spans(t, f, 0, &mut [EMPTY; 320]);
         t.update(&cols, Mode::Normal, 0, peak_in(100));
         assert_eq!(column(&t, &f), Some(100));
         assert_eq!(column(&t, &Fft { zoom: 2, start_bin: 4096, ..f }), None);
@@ -754,7 +801,7 @@ mod tests {
         let mut t = Trace::new();
         t.update(&cols, Mode::Normal, 0, peak_in(7));
         let mut out = [EMPTY; 320];
-        assert_eq!(view_spans(&t, &f, &mut out), Some(7));
+        assert_eq!(view_spans(&t, &f, 0, &mut out), Some(7));
         assert_eq!((out[0], out[6]), (Span { top: 0, bottom: 0 }, Span { top: 0, bottom: 0 }));
         assert_eq!(
             (out[7], out[8], out[9]),
@@ -767,10 +814,10 @@ mod tests {
         // zoom x1: half the sample rate is at column 250
         assert!(out[..250].iter().all(|s| *s != EMPTY) && out[250..].iter().all(|s| *s == EMPTY));
         let zoomed = Fft { zoom: 1, start_bin: 8191, ..f };
-        view_spans(&t, &zoomed, &mut out);
+        view_spans(&t, &zoomed, 0, &mut out);
         assert!(out[..300].iter().all(|s| *s != EMPTY) && out[300..].iter().all(|s| *s == EMPTY));
-        view_spans(&t, &f, &mut out);
-        assert_eq!(view_spans(&t, &Fft { marker: false, ..f }, &mut out), None);
+        view_spans(&t, &f, 0, &mut out);
+        assert_eq!(view_spans(&t, &Fft { marker: false, ..f }, 0, &mut out), None);
         assert_eq!(out[7], Span { top: 50, bottom: 0 });
         for g in [
             Fft { marker: false, ..f },
@@ -824,13 +871,13 @@ mod tests {
     fn check_current(captured: Fft, current: Fft) {
         let t = kept_cols();
         let (mut kept, mut fresh) = ([EMPTY; 320], [EMPTY; 320]);
-        let m_kept = view_spans(&t, &drawn_cfg(&captured, Some(&current)), &mut kept);
-        let m_fresh = view_spans(&t, &current, &mut fresh);
+        let m_kept = view_spans(&t, &drawn_cfg(&captured, Some(&current)), 0, &mut kept);
+        let m_fresh = view_spans(&t, &current, 0, &mut fresh);
         assert_eq!(m_kept, m_fresh);
         assert!(kept == fresh, "spans differ from the current-config draw");
         // the premise: the capture's own draw differs (the test can fail)
         let mut old = [EMPTY; 320];
-        let m_old = view_spans(&t, &captured, &mut old);
+        let m_old = view_spans(&t, &captured, 0, &mut old);
         assert!(
             m_old != m_fresh || old != fresh,
             "capture and current draw equal: the field has no visible effect"

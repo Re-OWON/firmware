@@ -531,7 +531,7 @@ impl ViewState {
             let on = [s.ch[0].on, s.ch[1].on];
             fft_view::view_spans_both(traces, &drawn, on, self.lower, frame)
         } else {
-            fft_view::view_spans(&traces[0], &drawn, &mut frame[1])
+            fft_view::view_spans(&traces[0], &drawn, self.lower[0], &mut frame[1])
         };
         marker.map(|column| column as u16) // below SPAN_COLS
     }

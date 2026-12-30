@@ -37,6 +37,14 @@ pub fn level_offset_tenths(range: u8, probe: u16) -> i32 {
         + 200 * (i32::from(probe >= 10) + i32::from(probe >= 100) + i32::from(probe >= 1000))
 }
 
+/// The level of the top grid line at the default reference in the dBV Unit, in tenths of a dBV:
+/// the full-scale level `highest` (`level_offset_tenths`; of two spectra the higher one) up to the
+/// next 10 dBV, so that the grid lines, 10 dB apart, are round and no level leaves the plot at the
+/// top.
+pub const fn dbv_top_tenths(highest: i32) -> i32 {
+    highest + (-highest).rem_euclid(100)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

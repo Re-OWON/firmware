@@ -81,13 +81,11 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
-- Numbers at the left edge: the level of grid lines 0, 2, 4 and 6 from the top in whole dB of the unit line 2 of the label names; two spectra in dBV: the higher of
-  the two full-scale levels. The bottom line has none, nor has the Unit Linear. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
+- Numbers at the left edge: the level of grid lines 1, 3, 5 and 7 from the top in whole dB of the unit line 2 of the label names; the top line has none, as it would stand
+  among the frequencies, nor has the bottom line, nor the Unit Linear. In dBV they are multiples of 10 at the default reference. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
   6 rows) or a number at a peak; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over
   an upright cursor line, both are cut for the 12 rows. With Peaks off no tips are known: a number can hide one.
-- The frequency of the left edge (first division x frequency per division) stands under the top level with its unit, as it stands among levels, in a
-  zoomed view only: at x1 the edge is 0 Hz. Where it would hide a tip or a number at a peak it stands right above the second level (`left_lowest`), else it is
-  left out. A cursor box at the left covers both places.
+- Frequencies in the top row: of the left edge ("0Hz" at 0 Hz) and of every second grid line. Where the number of the left edge leaves no room, the one beside it is left out (`LabelText::set`).
 - Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
   peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
   stand on the one before it goes right beside that. It may stand on a trace or on another peak. A number that would come below its tip (of
@@ -161,7 +159,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   command writes; no take command is needed.
 - **dBV:** dB unit with the label read in dBV: dBFS plus the full-scale level of the channel's V/div and probe factor
   (`level_offset_tenths`, `mcu/scope-core/src/fft/level.rs`); a channel with a current probe reads in dBA (0 dBA = 1 A rms).
-  The scale of the trace stays 10 dB per division. With CH1+CH2 and both channels on, both spectra stand on one dBV axis: the
-  channel with the higher full-scale level is drawn as in dB, the other one lower by the difference of the two levels
-  (`fft_view::lanes_lower`), so equal voltages have equal height. At 500 mV/div beside 1 V/div that is 6 dB; what falls below the
-  bottom row is not drawn. In dB, in Linear and with one channel off no spectrum is moved.
+  The scale of the trace stays 10 dB per division. The top grid line is the next multiple of 10 dBV at or above the full-scale level
+  (`dbv_top_tenths`), with CH1+CH2 and both channels on that of the higher one of the two, and each spectrum is drawn lower by the difference of that
+  line and its own full-scale level (`fft_view::lanes_lower`), less than 10 dB for the higher one: equal voltages have equal height. What
+  falls below the bottom row is not drawn. In dB, in Linear and of Math no spectrum is moved.

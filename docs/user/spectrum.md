@@ -18,8 +18,7 @@ one line; further lines are distortion or something that leaks into the signal.
 - Left and Right move along the frequencies, Up and Down move the level. The grey numbers at the left edge are the levels
   of their grid lines in dB, or in the unit the label names, as in `dBV 10dB/div`. A number that would hide the tip or the number
   of a peak of the table is left out, and so is one where a cursor letter or another text stands. The trace runs behind the numbers.
-- With Zoom the number with `Hz` at the left edge, under the top level, is the frequency of that edge. Beside a high peak it stands
-  lower or is left out; the cursor box hides it when it stands at the left.
+- The first number of the top row is the frequency of the left edge: `0Hz`, or another one after Left and Right.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps

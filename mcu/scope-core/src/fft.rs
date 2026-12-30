@@ -7,7 +7,7 @@ use crate::fft_mcu::{Columns, DIVS_ACROSS, Fold};
 mod cold;
 mod level;
 
-pub use level::level_offset_tenths;
+pub use level::{dbv_top_tenths, level_offset_tenths};
 
 /// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size
 /// the menu uses).

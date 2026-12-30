@@ -99,7 +99,7 @@ pub fn spans_of(cols: &[i16; COLUMNS], f: &Fft) -> (String, String) {
     let largest = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
     update(columns(f).bins(largest).end as u16 - 1);
     let mut out = [Span { top: -128, bottom: 127 }; COLUMNS];
-    let m = view_spans(&trace, f, &mut out);
+    let m = view_spans(&trace, f, 0, &mut out);
     let s: Vec<String> = out.iter().map(|s| format!("{}/{}", s.top, s.bottom)).collect();
     (s.join(","), m.map_or("-".to_string(), |c| c.to_string()))
 }
