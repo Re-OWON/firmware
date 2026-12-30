@@ -335,8 +335,8 @@ const CELL_TEXTS: main_screen::TextBlocks =
     main_screen::TextBlocks { top_bar: false, bottom_bar: true };
 
 /// The look's status cells of an open menu (`main_screen::menu_cells`, `MENU_CELLS`) from the same
-/// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages
-/// (stack frame). `held` = `draw`'s run-and-held state.
+/// live view as the main screen, rebuilt here (stack frame, as `draw_main`). `held` = `draw`'s
+/// run-and-held state.
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     if !main_screen::MENU_CELLS
@@ -348,6 +348,14 @@ fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl Ban
     let mut text = main_screen::LiveText::new();
     let live = scope_live(v, held, &mut text, CELL_TEXTS, work);
     main_screen::menu_cells(frame, &main_screen::MainView { menu_open: true, ..live });
+}
+
+/// The main screen under the texts of the plot. `held` = `draw`'s run-and-held state.
+#[inline(never)] // own stack frame: `draw` keeps no MainView over its later stages
+fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
+    let mut text = main_screen::LiveText::new();
+    let live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame), work);
+    main_screen::draw(frame, &main_screen::MainView { menu_open: v.menu.is_open(), ..live });
 }
 
 /// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the
@@ -393,11 +401,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             draw_menu(frame, v);
         }
         Page::Test(_) | Page::Scope => {
-            let mut text = main_screen::LiveText::new();
             let stopped = v.running && held;
-            let live =
-                scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame), work);
-            main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
+            draw_main(frame, v, stopped, work);
             let cursor_kind = cursor::Kind::from_menu(user);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
             let math_label = math_label(user, shown, v.fft.is_on());

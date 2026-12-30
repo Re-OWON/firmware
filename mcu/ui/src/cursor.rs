@@ -566,7 +566,7 @@ pub(crate) mod tests {
 
     fn render(c: &Cursors, kind: Kind, active: Active) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| {
-            draw_stacked(b, c, kind, (&scale(), Direct), active, false, rows(c, kind))
+            draw_stacked(b, c, kind, (&scale(), Direct), active, false, rows(c, kind));
         })
     }
 

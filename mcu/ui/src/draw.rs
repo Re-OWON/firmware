@@ -220,7 +220,7 @@ mod fresh_view_tests {
         }
         // Stats: line 2 of each type has three cells (avg / min / max)
         let img = crate::tests::image(|f| {
-            mv::draw_stats(f, &MeasureView { lines: 6, ..v }, &st, 200, Direct)
+            mv::draw_stats(f, &MeasureView { lines: 6, ..v }, &st, 200, Direct);
         });
         let top = 201 - 6 * CELL_H;
         for i in 0..3 {

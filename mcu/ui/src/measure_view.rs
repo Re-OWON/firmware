@@ -924,7 +924,7 @@ mod tests {
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200, crate::band_work::Direct))),
             fnv(&crate::tests::image(|b| {
-                draw_stats(b, &stats, &st, 200, crate::band_work::Direct)
+                draw_stats(b, &stats, &st, 200, crate::band_work::Direct);
             })),
             fnv(&crate::tests::image(|b| draw(b, &all, 200, crate::band_work::Direct))),
         ];
