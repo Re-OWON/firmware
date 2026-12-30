@@ -20,8 +20,8 @@ assert WORD == 64          # width of lane_snap: the register table reads it fro
 class LinkStatus(data.Struct):
     """what the read rows 0xE1, 0xE9 to 0xEC, 0xED and 0xEE show (rows_link.py)"""
     pll0_locked: 1          # now
-    lock_lost: 1            # stays until link_reset
-    slip: 1                 # stays until link_reset
+    lock_lost: 1            # stays until link_reset or cmd_lane_clear
+    slip: 1                 # stays until link_reset or cmd_lane_clear
     s24_busy: 1
     s32_busy: 1
     lane_snap: 64
@@ -30,9 +30,9 @@ class LinkStatus(data.Struct):
 
 
 class LinkCtlRow(data.Struct):
-    """row 0xE0; the used bits are 1 from power-up"""
+    """row 0xE0; every bit is 1 from power-up"""
     link_reset: 1
-    unused: 1
+    level_r5: 1
     level_r7: 1
     level_p7: 1
 
@@ -64,7 +64,7 @@ class Link(wiring.Component):
             "pll0_lock": In(1),                  # no clock: lock output of PLL0
             "link_reset": Out(1, init=1),        # sync, a register: reset of PLL0 and of the lane pads
             # ---- pads, sync, each a register or the inverse of one
-            "link_run": Out(1),                  # ball R5 = not link_reset, 0 from power-up
+            "line_r5": Out(1, init=1),           # its level bit, as R7 and P7
             "s24_data": Out(1),                  # T4
             "s24_clock": Out(1),                 # P5
             "s24_select_n": Out(2, init=0b11),   # bit 0 = T5, bit 1 = P6
@@ -95,7 +95,9 @@ class Link(wiring.Component):
                 m.d.sync += Cat(register).eq(self.wstream.data)
             return register, written
 
-        ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_r7=1, level_p7=1))
+        # HYPOTHESIS: 1 on ball R5 does not hold the ADC in reset; its level on a running board, or in a
+        # simulation of the original FPGA image after its start, would prove it
+        ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_r5=1, level_r7=1, level_p7=1))
         pick, _ = row_register("lane_pick", LanePickRow, {})
         s24_lo, _ = row_register("setup24_lo", 16, 0)
         s24_hi, s24_written = row_register("setup24_hi", Setup24HiRow, {})
@@ -116,7 +118,7 @@ class Link(wiring.Component):
             capture.cmd_lane_snap.eq(row_written("cmd_lane_snap")),
             self.adc.a.eq(capture.adc.a), self.adc.b.eq(capture.adc.b),
             self.link_reset.eq(ctl.link_reset),
-            self.link_run.eq(~ctl.link_reset),
+            self.line_r5.eq(ctl.level_r5),
             # ---- set-up buses and level lines
             setup.s24_word.eq(Cat(s24_lo, s24_hi.word_hi)), setup.s24_select.eq(s24_hi.select),
             setup.s24_start.eq(s24_start),

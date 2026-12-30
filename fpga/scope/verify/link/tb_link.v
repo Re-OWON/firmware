@@ -21,6 +21,7 @@ endmodule
 
 module tb_link;
   localparam FIXED = 0, RAMP = 1, PATTERN = 2;
+  localparam SETTLE = 2048 + 60;                          // core clocks from the lock to the link
   reg clk = 0, lane_clk = 0, adc_clk = 0;
   real lane_half = 4.0;
   initial begin #2; forever #4 clk = ~clk; end            // core 125 MHz, first edge after 6 ns
@@ -51,12 +52,12 @@ module tb_link;
   reg [15:0] data = 0;
   wire [111:0] rows;
   wire [7:0] a, b;
-  wire link_reset, link_run, t4, p5, t5, p6, e8, d8, e7, r7, p7, awake;
+  wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, awake;
   link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk), .lane_word_rst(1'b0),
     .adc_out_clk(adc_clk), .adc_out_rst(1'b0),
     .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
     .adc__a(a), .adc__b(b), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
-    .link_reset(link_reset), .link_run(link_run),
+    .link_reset(link_reset), .line_r5(r5),
     .s24_data(t4), .s24_clock(p5), .s24_select_n({p6, t5}),
     .s32_data(e8), .s32_clock(d8), .s32_select_n(e7),
     .line_r7(r7), .line_p7(p7), .awake(awake));
@@ -64,7 +65,7 @@ module tb_link;
   frame_receiver #(.LINES(1)) s32(.data(e8), .clock(d8), .select_n(e7));
   wire [15:0] status = rows[15:0], align_a = rows[95:80], align_b = rows[111:96];     // 0xE1, 0xED, 0xEE
   wire [63:0] snap = rows[79:16];                         // 0xEC (top) to 0xE9
-  wire [3:0] pins = {link_reset, link_run, r7, p7};
+  wire [3:0] pins = {link_reset, r5, r7, p7};
 
   integer ok = 0, bad = 0, k, pick_bad, pair_bad;
   task check(input [383:0] what, input [63:0] got, input [63:0] exp);
@@ -92,21 +93,21 @@ module tb_link;
 
   initial begin
     // ---- power-up: before the first clock edge
-    #1; check("power-up reset R5 R7 P7", pins, 4'b1011);
+    #1; check("power-up reset R5 R7 P7", pins, 4'b1111);
     check("power-up bus lines", {t4, p5, p6, t5, e8, d8, e7}, 7'b0011001);
     check("ADC clock in link_reset", awake, 1);
-    fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(40);
+    fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(SETTLE);
     check("held in reset", status, 1); check("held in reset", {a, b}, 0); check("held in reset", snap, 0);
 
     // ---- 0xE0, each bit alone; only the write of this row changes it
-    write(8'hE0, 16'hFFF0); check("link_ctl reset", pins, 4'b0100);
+    write(8'hE0, 16'hFFF0); check("link_ctl all 0", pins, 4'b0000);
     write(8'hE0, 1); check("link_ctl reset", pins, 4'b1000);
-    write(8'hE0, 2); check("link_ctl unused bit", pins, 4'b0100);
-    write(8'hE0, 4); check("link_ctl R7", pins, 4'b0110);
-    write(8'hE0, 8); check("link_ctl P7", pins, 4'b0101);
-    write(8'hEF, 7); write(8'hC0, 7); write(8'h60, 7); check("link_ctl other rows", pins, 4'b0101);
-    @(negedge clk) addr = 8'hE0; data = 7; clocks(8); check("link_ctl without a write", pins, 4'b0101);
-    write(8'hE0, 16'hE); clocks(60); check("link up", status, 1);
+    write(8'hE0, 2); check("link_ctl R5", pins, 4'b0100);
+    write(8'hE0, 4); check("link_ctl R7", pins, 4'b0010);
+    write(8'hE0, 8); check("link_ctl P7", pins, 4'b0001);
+    write(8'hEF, 7); write(8'hC0, 7); write(8'h60, 7); check("link_ctl other rows", pins, 4'b0001);
+    @(negedge clk) addr = 8'hE0; data = 7; clocks(8); check("link_ctl without a write", pins, 4'b0001);
+    write(8'hE0, 16'hE); check("link_ctl reset", pins, 4'b0111); clocks(SETTLE); check("link up", status, 1);
 
     // ---- 0xE8, 0xE9 to 0xEC: the word is kept until the next strobe
     check("snap kept", snap, 0);
@@ -134,8 +135,8 @@ module tb_link;
     lane_half = 3.9; clocks(400); lane_half = 4.0; clocks(60); check("slip", status, 16'h5);
     write(8'hE0, 16'hF); clocks(20); check("held in reset", status, 1);
     check("held in reset", {a, b, align_a, align_b}, 0);
-    write(8'hE0, 16'hE); clocks(60); check("link up", status, 1);
-    lock = 0; clocks(20); check("lock lost", status, 16'h2); lock = 1; clocks(60);
+    write(8'hE0, 16'hE); clocks(SETTLE); check("link up", status, 1);
+    lock = 0; clocks(20); check("lock lost", status, 16'h2); lock = 1; clocks(SETTLE);
     check("lock lost", status, 16'h3);
 
     // ---- 0xE4, 0xE5: S24. The low half alone sends nothing
@@ -158,7 +159,7 @@ module tb_link;
     sleep = 0; clocks(6); check("ADC clock follows sleep", awake, 1);
 
     // ---- the reset of the core puts link_ctl back
-    write(8'hE0, 0); rst = 1; clocks(4); rst = 0; clocks(4); check("core reset", pins, 4'b1011);
+    write(8'hE0, 0); rst = 1; clocks(4); rst = 0; clocks(4); check("core reset", pins, 4'b1111);
 
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;

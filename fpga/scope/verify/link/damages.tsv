@@ -3,14 +3,17 @@
 # link_reset 0 from power-up
 link.py	dict(link_reset=1, 	dict(link_reset=0, 	main	power-up reset R5 R7 P7
 
-# R5 follows link_reset instead of its inverse
-link.py	self.link_run.eq(~ctl.link_reset)	self.link_run.eq(ctl.link_reset)	main	power-up reset R5 R7 P7
+# the release of link_reset moves R5
+link.py	self.line_r5.eq(ctl.level_r5)	self.line_r5.eq(~ctl.link_reset)	main	link_ctl all 0
+
+# R5 low from power-up
+link.py	level_r5=1, 	level_r5=0, 	main	power-up reset R5 R7 P7
 
 # the capture part does not see link_reset
 link.py	capture.link_reset.eq(ctl.link_reset)	capture.link_reset.eq(0)	main	held in reset
 
-# ball R7 takes the unused bit
-link.py	setup.level_r7.eq(ctl.level_r7)	setup.level_r7.eq(ctl.unused)	main	link_ctl unused bit
+# R7 follows R5
+link.py	setup.level_r7.eq(ctl.level_r7)	setup.level_r7.eq(ctl.level_r5)	main	link_ctl R5
 
 # P7 follows R7
 link.py	setup.level_p7.eq(ctl.level_p7)	setup.level_p7.eq(ctl.level_r7)	main	link_ctl P7
