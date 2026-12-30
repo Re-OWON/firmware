@@ -168,25 +168,24 @@ fn smusdx(a: u32, b: u32) -> i32 {
 
 mod bins;
 mod fine;
+mod mean;
 mod stages;
 mod window;
 
 use bins::{
-    PF_MANT, code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_point, pair_rows, pf_dec,
-    pf_enc_point, pf_log2_parts, rev6, slot_get, slot_put,
+    code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
+    pf_log2_parts, rev6, slot_get, slot_put,
 };
 use fine::EvenLines;
+use mean::MEAN_SHARE_FLATTOP;
 use stages::{
     FRAC, GROUP, ROW_TW, Twiddle, column_shifts, column_store, fused_stages_column,
     fused_stages_row, radix4_point_sums, row_stages_tail, shr,
 };
-use window::{
-    MEAN_SHARE_FLATTOP, apply_window_flattop, apply_window_hann, apply_window_rect, dif4_add,
-    fold2_add, mean_shares,
-};
+use window::{apply_window_flattop, apply_window_hann, apply_window_rect, dif4_add, fold2_add};
 
 #[cfg(test)]
-use bins::pf_enc;
+use bins::{PF_MANT, pf_enc};
 #[cfg(test)]
 use stages::{FUSED, column_load, column_peak, fused_stages, q31, shr64};
 #[cfg(test)]
@@ -629,47 +628,6 @@ impl Run {
         if r < MEAN_SHARE_FLATTOP.len() {
             self.less_mean(r, g, &gc, real, arena);
         }
-    }
-
-    /// The mean of the record comes off the lines 0..=4, so that the position of a trace is not in
-    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` of the read (`pass2_pair`). A
-    /// constant under the window has these lines only and line 0 is its size (`mean_shares`); all
-    /// are real, so that a mirrored output takes the same share. Not for a record in half the take
-    /// or less: its window is cut, `pad_short` has taken its mean in whole codes.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
-    fn less_mean(
-        &mut self,
-        r: usize,
-        g: &[[i32; 2]; GROUP],
-        gc: &[[i32; 2]; GROUP],
-        real: bool,
-        arena: &mut [[i16; 2]; M],
-    ) {
-        if self.size == FftSize::K8 && self.samples <= FftSize::K8.n() / 2 {
-            return;
-        }
-        let (z, zm) = (g[0], if r == 0 { g[0] } else { gc[GROUP - 1] });
-        // the line, its output, its point, and the bits its read is coarser than that of line 0
-        let (line, output, point, coarser) = match (real, r) {
-            (true, _) => (r << u8::from(self.size == FftSize::K16), r, pair_point(z, zm, r), 0),
-            (false, 0) => (1, 0, z, LOAD_SHIFT_16K_READ1 - LOAD_SHIFT_8K),
-            (false, 1) => (3, M - 1, zm, LOAD_SHIFT_16K_READ1 - LOAD_SHIFT_8K),
-            (false, _) => return,
-        };
-        let Some(&share) = mean_shares(self.win).get(line) else { return };
-        // both reads at the block exponent 0, the largest there is (kmax <= 2 FRAC): a level of
-        // -130 dBFS is still whole steps
-        let down = (-self.exp).clamp(0, 2 * FRAC as i16) as u32;
-        let [re, im] = point.map(|v| v >> down);
-        if line == 0 {
-            self.line0 = re;
-        }
-        let of_mean = (i64::from(self.line0) * i64::from(share)) >> (16 + coarser);
-        let e = pf_enc_point([re + of_mean as i32, im]);
-        // back in the power scale of the read's other slots
-        let e = if e == 0 { 0 } else { e + (2 * down << PF_MANT) };
-        slot_put(&mut arena[line_slot(output)], e);
     }
 
     /// Fold the pass 2 bin powers of read `read` into the view columns and the peak. 8K: bins k;

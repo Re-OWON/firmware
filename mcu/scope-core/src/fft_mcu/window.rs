@@ -24,29 +24,6 @@ const _: () = assert!(
         < 1 << 31
 );
 
-/// -W[k] / W[0] in Q16 of a window's own spectrum W, k = 0 to its last line: the share of the line
-/// at 0 Hz that takes the mean of a record off line k. The weights a0 - a1 cos + a2 cos 2 - ... have
-/// W[0] = N a0 and W[k] = (-1)^k N a_k / 2.
-pub(super) fn mean_shares(win: Window) -> &'static [i32] {
-    match win {
-        Window::Rect => &MEAN_SHARE_FLATTOP[..1],
-        Window::Hann => &[-65536, 32768],
-        Window::FlatTop => &MEAN_SHARE_FLATTOP,
-    }
-}
-
-pub(super) static MEAN_SHARE_FLATTOP: [i32; 5] = {
-    let a = FLATTOP_Q16;
-    let half = a[0] / 2;
-    [
-        -65536,
-        (((a[1] << 15) + half) / a[0]) as i32,
-        -(((a[2] << 15) + half) / a[0]) as i32,
-        (((a[3] << 15) + half) / a[0]) as i32,
-        -(((a[4] << 15) + half) / a[0]) as i32,
-    ]
-};
-
 /// The FlatTop weight at the table angle j.
 #[inline(always)]
 pub(super) fn flattop_weight(j: usize) -> i32 {
