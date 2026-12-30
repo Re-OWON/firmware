@@ -4,7 +4,6 @@ use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
 use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line};
-use crate::main_screen::TEXT_GAP;
 use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
@@ -21,6 +20,10 @@ pub struct SpectrumTexts {
 
 /// Rows of a tip that show: its colour is seen, and a level that wavers stays in view.
 const TIP_ROWS: i32 = 6;
+
+/// Columns kept free between a level at the left edge and the number of a peak right of it: nearer,
+/// "-10" and "1" are read as -101.
+const LEVEL_GAP: i32 = 6;
 
 /// The width of every digit.
 const DIGIT_W: i32 = crate::face::FACE_S.width_bound("1");
@@ -114,24 +117,24 @@ impl SpectrumTexts {
         let tips = self.tips();
         let block = self.free_place(block, &tips, readout);
         self.label.put(block);
-        self.place_ranks(self.label.places(block, readout), &tips);
-        self.place_left(&tips);
+        let ends = core::array::from_fn(|i| self.label.left_cell(i).x1);
+        self.place_ranks(self.label.places(block, readout), &ends, &tips);
+        self.place_left(&ends, &tips);
     }
 
-    /// The levels at the left edge: one that would hide a tip of the table, or hide or touch the
-    /// number of a peak ("-10" and "1" read as -101), is left out. Its rows are drawn
-    /// again: the pass before may have it.
+    /// The levels at the left edge: one that would hide a tip of the table or the number of a peak,
+    /// or stand between the two, is left out. Its rows are drawn again: the pass before may
+    /// have it.
     #[inline(always)] // one caller
-    fn place_left(&mut self, tips: &Tips) {
-        for i in 0..LEFT_NUMBERS {
-            let cell = self.label.left_cell(i);
+    fn place_left(&mut self, ends: &[i32; LEFT_NUMBERS], tips: &Tips) {
+        for (i, (&end, left)) in ends.iter().zip(&mut self.label.left).enumerate() {
+            let cell = fft_label::level_cell(i, end);
             let clear = tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
                 let Some((x, y)) = tip else { return true };
-                let (x0, x1, top) =
-                    rank.map_or((x, x, y), |(x0, top)| (x0 - TEXT_GAP, x0 + DIGIT_W - 1, top));
-                !cell.meets(Area { x0, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+                let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
+                !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
             });
-            self.label.left[i] = clear;
+            *left = clear;
             if !clear {
                 self.changes.rank_bands |= crate::band_mask(cell.y0, cell.y1);
             }
@@ -175,12 +178,14 @@ impl SpectrumTexts {
     /// Place the numbers of the table's lines at their peaks, from left to right: above the tip and
     /// right of it, so that neither the spike nor a cursor line on it runs through the number; a
     /// number that has the axis numbers or the box there stands under them; one that would stand
-    /// on the number before it goes right beside that. A number that would then stand below its
+    /// on the number before it goes right beside that, and one of a tip right of a level at the
+    /// left edge keeps `LEVEL_GAP` from it. A number that would then stand below its
     /// tip or more than a text row beside it has no place: it would be read as the number of
     /// another line. Nor has one that would cut the spike of a listed peak. Two spectra with a
     /// peak of one number in one column share it, above the higher tip (`fft_label::draw`: white).
+    /// `ends` = the last columns of the levels.
     #[inline(always)] // one caller
-    fn place_ranks(&mut self, places: [Area; 2], tips: &Tips) {
+    fn place_ranks(&mut self, places: [Area; 2], ends: &[i32; LEFT_NUMBERS], tips: &Tips) {
         let Some(LabelInputs { table: Some(shown), .. }) = &self.inputs else { return };
         let ranks = &mut self.label.ranks;
         let first_len = shown.table.first_len();
@@ -205,6 +210,13 @@ impl SpectrumTexts {
                     x0 = x + 3;
                     if x0 < before.0 + DIGIT_W && (top - before.1).abs() < CELL_H {
                         x0 = before.0 + DIGIT_W;
+                    }
+                    for (i, &end) in ends.iter().enumerate() {
+                        let level = fft_label::level_cell(i, end);
+                        // the linear Unit has no levels: empty cells
+                        if (level.x0..x).contains(&level.x1) && (top - level.y0).abs() < CELL_H {
+                            x0 = x0.max(level.x1 + 1 + LEVEL_GAP);
+                        }
                     }
                     let hit = |p: &&Area| x0 + DIGIT_W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
                     let Some(place) = places.iter().find(hit) else { break };

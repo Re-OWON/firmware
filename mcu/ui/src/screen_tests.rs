@@ -2109,21 +2109,27 @@ fn a_level_of_the_left_edge_leaves_nothing_at_its_place() {
         let at = |fft: &'static _| Screen { fft, ..view(&o, Page::Scope, Overlay::None) };
         assert_dirty_covers("left edge", &at(old), false, &at(new), false);
     }
-    // nor does the number of a peak follow the last digit of a level: "-10" and "1" read as -101
-    let mut beside = 0;
+    // nor does the number of a peak follow the last digit of a level: "-10" and "1" read as -101;
+    // that of a tip right of the level moves away, and the level stays
+    let (mut beside, mut moved) = (0, 0);
     for (column, level) in (10..30).flat_map(|c| (500..1700).step_by(20).map(move |l| (c, l))) {
         let texts = shown(column, level);
         let label = texts.label();
         let Some((x0, top)) = label.ranks[0] else { continue };
-        for i in (0..fft_label::LEFT_NUMBERS).filter(|&i| label.left[i]) {
+        let tip = cursor::COL_MIN + column as i32;
+        for i in 0..fft_label::LEFT_NUMBERS {
             let cell = label.left_cell(i);
             if top <= cell.y1 && top + crate::draw::CELL_H > cell.y0 {
-                beside += 1;
-                assert!(x0 - cell.x1 > main_screen::TEXT_GAP, "column {column}: {x0}, {cell:?}");
+                assert_eq!(label.left[i], tip > cell.x1, "column {column}: {x0}, {cell:?}");
+                if label.left[i] {
+                    beside += 1;
+                    moved += i32::from(x0 > tip + 3);
+                    assert_eq!(x0, (tip + 3).max(cell.x1 + 7), "column {column}: {cell:?}");
+                }
             }
         }
     }
-    assert!(beside > 0);
+    assert!(beside > moved && moved > 0, "{beside}, {moved}");
 }
 
 /// A number below the box, or pushed aside by others, is read as that of the line it stands at.

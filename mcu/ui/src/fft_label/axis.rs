@@ -63,8 +63,13 @@ impl FftLabel {
 impl LabelText {
     /// The cell of level `i` at the left edge.
     pub(crate) fn left_cell(&self, i: usize) -> Area {
-        number_cell(self.axis[AXIS_NUMBERS + i].as_str(), LEFT_X, left_top(i))
+        level_cell(i, LEFT_X + text_width(self.axis[AXIS_NUMBERS + i].as_str()) - 1)
     }
+}
+
+/// The cell of level `i` that ends in column `x1`.
+pub(crate) const fn level_cell(i: usize, x1: i32) -> Area {
+    Area { x0: LEFT_X, x1, y0: left_top(i), y1: left_top(i) + CELL_H - 1 }
 }
 
 /// The cell of the number `text` from column `x0` and row `top` on.

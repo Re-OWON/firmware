@@ -11,7 +11,7 @@ use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
 
 mod axis;
 pub use axis::draw_axis;
-pub(crate) use axis::{AXIS_LAST, AXIS_TOP, LEFT_NUMBERS};
+pub(crate) use axis::{AXIS_LAST, AXIS_TOP, LEFT_NUMBERS, level_cell};
 use axis::{AXIS_NUMBERS, axis_x};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
