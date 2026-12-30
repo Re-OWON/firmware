@@ -5,12 +5,12 @@ of V8.8.2 does for each model tag. Devices and groups: [Other devices](index.md)
 [Boards and FPGA images](boards.md).
 
 Grades as on the [overview](index.md#grades): SEEN = read in a file, SIMULATED = shown by a run in an emulator,
-SAID, GUESS, OPEN. Nothing was tried on another scope. Parts are named by the CRC-32 that the update file stores for
+SAID, GUESS, OPEN. Parts are named by the CRC-32 that the update file stores for
 them. No code of OWON is listed here; addresses are given only where a design of our own needs them.
 
 ## 1. Update files
 
-31 files were at hand, 30 distinct. They hold 12 distinct FPGA images and 10 distinct apps (SEEN). Every check value
+30 different files were at hand, and a second copy of one (HDS272S V8.8.2). They hold 12 distinct FPGA images and 10 distinct apps (SEEN). Every check value
 in them is right.
 
 - A file is a header of 0xC8 bytes, the FPGA image, then the app. No file has bytes after the app.
@@ -23,7 +23,9 @@ in them is right.
 - Two files carry another tag than their name says: the HDS307S file has `HDS272SE_1`, the file named HDS272S V8.8.2
   has `HDS272S_1`. A tag without an ending (`HDS242S`, `HDS272S`) exists only at V1.7.0.
 - "zz" is part of OWON's version text (`V1.7.0zz`, `V5.6.2zz`), not of a file name. Both parts of the HDS242S
-  V1.7.0zz file equal those of HDS272S V1.7.0. What "zz" means is OPEN.
+  V1.7.0zz file equal those of HDS272S V1.7.0. A version text that ends in `z` makes the
+  two bootloaders that were read skip the version compare ([section 2](#what-an-update-file-must-pass)). Why OWON
+  shipped such files is OPEN.
 
 | version | tags of the files | file size | FPGA image | app |
 |---|---|---|---|---|
@@ -41,14 +43,14 @@ in them is right.
 | V4.7.1 | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | 1,201,321 | 6B9C037A | 42DB5015 |
 | V2.5.1 | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | 1,201,321 | 1A8279E0 | 42DB5015 |
 
-- **One app for three version lines.** The app 42DB5015 is the same bytes in all 12 files of V8.8.2, V4.7.1 and
+- **One app for three version lines.** The app 42DB5015 is the same bytes in all 11 files of V8.8.2, V4.7.1 and
   V2.5.1 (SEEN, SHA-256). What differs between these lines is the FPGA image.
-- The app 1565742D goes with two FPGA images (V3.3.3 and V5.6.3), which fits "first number = board line" (GUESS). The
+- The app 1565742D goes with two FPGA images (V3.3.3 and V5.6.3), which fits "first number = board line" (SAID). The
   FPGA image 2B7C123F goes with two apps; they differ in 47 bytes of one function, the gain trim.
 - Not obtained: six files of OWON's download page (40 and 70 MHz, V3.3.3 to V6.1.0, see above), any V7 or V11
   file, the HDS320S file (SAID: 643,912 bytes, app only), a file of the HO52.
 - Where the files came from: 22 from OWON's file server, one was the HDS307S file, eight from forum posts
-  (V1.4.1, both V1.7.0, V5.6.2zz, V5.6.3, HDS272S V8.8.2 and one more copy of V1.5.1).
+  (V1.4.1, V1.5.1 for the HDS2102S, both V1.7.0, V5.6.2zz, V5.6.3, HDS272S V8.8.2 twice).
 
 SHA-256 of the parts, to tell a file at hand:
 
@@ -86,7 +88,7 @@ SHA-256 of the parts, to tell a file at hand:
 |---|---|
 | All 10 apps, and the app V3.0.1 of the read-out unit, are linked at 0x0800C800 and start at 0x0800C945. Found three ways that agree: text pointers, the write of the vector table address, the vectors and the start-up table. | SEEN |
 | All use one RAM block of 64 KB from 0x20000000 and fill it to between 65,000 and 65,496 bytes. The first stack word is the end of the used RAM, a result of the link, not a chip size. | SEEN |
-| The MCU of these units has 64 KB RAM and no more. | GUESS from the files; read from the unit only for the HDS307S |
+| How much RAM the MCU of a unit has does not follow from this. | OPEN; 64 KB read from the unit on the HDS307S |
 
 ### The FPGA images as files
 
@@ -97,7 +99,7 @@ in a shorter file.
 | file size | images | header kind | extra frame writes before the full write | memory blocks |
 |---|---|---|---|---|
 | 742,437 | 62732C27, 6B9C037A, 1A8279E0, 13B04F4A, 52D0CDF5, 65393868 | A: one more command, security bit clear | 14 writes, 17 frames | 92 |
-| 741,631 | 65C83F62, E2D087CB | B | 8 writes, 13 frames | 94 |
+| 741,631 | 65C83F62, E2D087CB | B: without that command, security bit set | 8 writes, 13 frames | 94 |
 | 739,307 | 2B7C123F, A60655C3, ABEE3D3F, AD27BB6C | B | 8 writes, 13 frames | 92 |
 
 - The three sizes come from these counts alone; the differences add up to the byte (SEEN).
@@ -108,7 +110,7 @@ in a shorter file.
 
 ## 2. Bootloaders
 
-Two bootloaders were read: ours (HDS307S, V8.8.2) and the one of the read-out HDS2102S (tag `HDS2102S_LS`, app
+Two bootloaders of OWON were read: the one of the HDS307S (V8.8.2) and the one of the read-out HDS2102S (tag `HDS2102S_LS`, app
 V3.0.1). Which other units carry which bootloader is OPEN for every model.
 
 | | HDS307S | HDS2102S read-out | grade |
@@ -116,7 +118,7 @@ V3.0.1). Which other units carry which bootloader is OPEN for every model.
 | CRC-32 of the first 0x8004 bytes | D859BAE6 | DD1252DB | SEEN |
 | used bytes | 0x8004 | 0x7FD0 | SEEN |
 | first stack word, start address | 0x2000FA68, 0x08000145 | the same | SEEN |
-| app base, status page, identity record | 0x0800C800, 0x0807D000, 0x0807D800 | the same, all fields at the same offsets | SEEN |
+| app base, status page, identity record ([what they hold](../flash.md#mcu-flash-512-kb)) | 0x0800C800, 0x0807D000, 0x0807D800 | the same, all fields at the same offsets | SEEN |
 | family text, company text | `HDS200`, `OWON` | the same | SEEN |
 | model text | `HDS307S` | `HDS2102S` | SEEN |
 | display bytes of the record | type 1 | no type, letter U | SEEN |
@@ -126,8 +128,8 @@ words), the rest is moved by 0x34 bytes: file system, both flash drivers, the fl
 instruction by instruction with every branch target and constant).
 
 The check that differs: if the third word of the status page holds a number inside certain ranges, the bootloader
-writes it as text into the serial number field of the identity record. Ours accepts five ranges, the other three
-narrower ones that lie inside ours, so ours is the later build (GUESS). The word is erased in both units, so the
+writes it as text into the serial number field of the identity record. That of the HDS307S accepts five ranges, the other
+three narrower ones that lie inside them, so that of the HDS307S is the later build (GUESS). The word is erased in both units, so the
 check does nothing there (SEEN; the behaviour SIMULATED). It is not a model or downgrade check.
 
 ### What an update file must pass
@@ -160,12 +162,12 @@ Neither the model text nor a board number is read. So "not older" is too weak: a
   with V3.0.1. The first number is the board line (SAID), so a forced file is no proposal.
 - SAID by owners: units on V8.0.1, V8.1.0 and V8.6.4 took OWON's V8.8.2.
 
-### Our loader on the other bootloader
+### The Re:OWON loader on the bootloader of the HDS2102S
 
 It would write nothing (SEEN in our source; not run against the read-out). The installer stops at `*IDN?`. If it did
-not, the loader finds neither our bootloader nor the known original one, takes the layout as unknown and keeps every
+not, the loader finds neither the Re:OWON bootloader nor the original one of the HDS307S, takes the layout as unknown and keeps every
 area read-only. The check value is the one check of the loader that stops it: the app base and the erased page before
-it are as in ours. A second known bootloader would need its own check value over its own length.
+it are as in the HDS307S. A second known bootloader would need its own check value over its own length.
 
 ### The app of the read-out unit
 
@@ -213,7 +215,8 @@ What differs between the apps (SEEN; that hardware is the reason is a GUESS in e
   the first 100 MHz converter, path B the converter of the `_LS` boards. V2.0.4 is the only app that takes path B
   without a tag test (GUESS: built for that converter only).
 - **Key scan.** V2.0.4, V6.1.0 and V3.0.1 share the scan function of 42DB5015; the seven others have an older one.
-- **Gain trim.** The same code from V1.5.1 on; four earlier apps differ.
+- **Gain trim.** The same code from V1.5.1 on. Before it there are four other forms: V1.7.0; V4.6.1 and V5.6.2; V1.4.1; V5.6.3 and
+  V5.7.1.
 - V3.0.1 is the first app with the 1 GSa/s setting.
 
 Descent (GUESS from the shares of equal functions; version numbers count per product line, not in time): V1.7.0,
@@ -240,17 +243,18 @@ The kind is read from the identity record, not from the tag (SEEN).
 - Our firmware sends for the letters U and Z what the original app sends (SIMULATED run against our host test).
 - For any other letter ours sends nothing. The FPGA image of the HDS307S cannot carry the six words: it sends only
   the upper half of each (SIMULATED). So on an HDS307S OWON's app does not set up such a panel either. That such
-  a panel needs the words is a GUESS. How each FPGA image sends these words: [boards](boards.md).
+  a panel needs the words is a GUESS. How each FPGA image sends these words: [boards](boards.md#7-display-port).
 
 ## 5. What the app does per tag
 
-The app 42DB5015 holds no model name. It tests patterns of the tag, in 174 places (SEEN, counted in the binary).
+The app 42DB5015 holds no model name. 174 places depend on the model: 171 test the tag, 3 the display letter
+(SEEN, counted in the binary). Characters are counted from 1.
 
 | test | true for | places | carries |
 |---|---|---|---|
 | `10` at characters 5, 6 | HDS2102, both `_1` and `_LS` | 34 | acquisition |
 | `20` there | HDS2202 | 23 | acquisition, fastest time bases |
-| `-` and `5` | no tag of the files (GUESS: HDS25) | 8 | limits, no bandwidth item |
+| `-` at character 5 and `5` at character 7, as in `HDS2-25` | no tag of the files (GUESS: HDS25) | 8 | limits, no bandwidth item |
 | `4`, `5`, `7` at character 5 | HDS242, HDS252 (HO52), HDS272 | 3 each | frequency limit, gain trim path |
 | `S` before the `_` | every S and SE tag | 4 | generator |
 | `E` anywhere | SE tags | 21 | generator top, meter, limits |
@@ -272,23 +276,27 @@ look tag dependent are the same for every tag. No test switches the meter off.
 | generator rest values at on and off | set | set | set | not set | not set | SEEN |
 | meter | top range capped | full ranges | capped | capped, full with `E` | capped, full with `E` | SEEN |
 | counter limit, one channel / both | `4`: 48 / 24 MHz; `7`: 84 / 42 MHz | 96 / 48 MHz | 120 / 60 MHz | 120 MHz | 240 MHz | SEEN |
-| samples per clock | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | up to 8 (1 GSa/s) | SEEN |
+| samples per clock the code can set | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | up to 8 (1 GSa/s) | SEEN |
 | fastest time bases | common | common | own start | own start | also 1 ns and 2 ns | SEEN |
 | range table (relay, gain code) | first | first | first | second, channel bits swapped | third, swapped | SEEN |
 | bandwidth limit bit | plain | plain | plain | inverted | inverted | SEEN, SIMULATED |
 | gain trim | two FPGA registers | the same | the same, other cells | six serial words per channel | six serial words per channel | SEEN, SIMULATED |
 | offset calibration | limits 10 to 30000 | the same | the same | the same | the same | SEEN |
 | converter set-up | none | none | serial words, also per range | serial words by the other writer | the same, more words | SEEN |
-| clock phase | one value, two FPGA registers | the same | not written at load | serial words | serial words, and the two registers | SEEN, SIMULATED |
+| clock phase | one value, FPGA registers 0xD0 and 0xD1 | the same | not written at load | two delays inside the converter, by serial words | the same, and 0xD0, 0xD1 | SEEN, SIMULATED |
 
-- A tag with `-5`: generator top 10 MHz, counter limit 30 MHz, bandwidth setting not stored.
+- Samples per clock on the HDS307S: 1 with two channels, 2 with one. The value 4 belongs to 500 MSa/s, which the HDS307S does
+  not use; the register has only 2 bits in its FPGA image.
+- Clock phase: 0xD0 holds the value, a write of 0xD1 applies it. The boot writes 0xD1 for `_LS` tags too, and 0xD0 for
+  HDS2202, but no such register was found in the FPGA images of these boards ([registers](boards.md#5-registers)).
+- A tag like `HDS2-25`: generator top 10 MHz, counter limit 30 MHz, bandwidth setting not stored.
 - A tag without ending: other sign and limits in the offset calibration.
 - The 40 and 70 MHz `_1` tags differ from the HDS307S in no acquisition register. They differ in the generator,
   the meter, the counter limit and menus.
 
 ### A boot per tag
 
-The app was booted in an emulator once per tag, with the flash of our unit and only the tag changed, to the main
+The app was booted in an emulator once per tag, with the flash of an HDS307S and only the tag changed, to the main
 loop, with default settings. All rows SIMULATED. Each boot ran twice with equal logs.
 
 | tags | boot |
@@ -296,12 +304,12 @@ loop, with default settings. All rows SIMULATED. Each boot ran twice with equal 
 | `HDS272SE_1`, `HDS272S_1`, `HDS272_1`, `HDS242S_1`, `HDS242_1` | A: all five write exactly the same FPGA registers, serial words and MCU pins |
 | `HDS2102_LS`, `HDS2102S_LS`, `HDS2102SE_LS` | B |
 | `HDS2202_LS`, `HDS2202S_LS`, `HDS2202SE_LS` | C |
-| `HDS320S_1` (a tag that was assumed; no file) | D |
+| `HDS320S_1` (assumed for this run; the tag that owners report for the HDS320S is `HDS2202SE_LSc`) | D |
 
 | step | A | B | C | D |
 |---|---|---|---|---|
-| words on the second serial bus (GUESS: clock chip) | none | none | 8 words of 32 bits, sent twice | as C |
-| words to the clock phase register pair | none | 6 | 6 | none |
+| words on the second serial bus (clock chip 8V97051) | none | none | 8 words of 32 bits, sent twice | as C |
+| words to register 0xF9 (link reset and two control lines) | none | 6 | 6 | none |
 | converter set-up words | none | 32 | 32, four differ from B | 11 others, one converter only |
 | bandwidth limit register | 0 | all ones | all ones | 0 |
 | gain trim | two registers | 12 serial words | 12 serial words | two registers |
@@ -314,9 +322,9 @@ loop, with default settings. All rows SIMULATED. Each boot ran twice with equal 
 - `*IDN?` answers the model text of the record, not the tag. `:MODel?` answers the tag.
 - The set-up words are given as counts and places. Their values and most of their meaning are not published here.
 - **The record decides how the converters start.** With the record of the read-out HDS2102S, the boot sends the 12
-  gain words only. The set-up comes with a later start: 6 words to the clock phase pair and 38 converter words per
-  pass, then a wait on one FPGA register. If that register answers 0 there is one pass, else five; 54 or 206 words
-  in all. One byte of the record selects this way; our unit has the other value. GUESS: the later start aligns the
+  gain words only. The set-up comes with a later start. One pass is 6 words to 0xF9 and 38 converter words, then a wait
+  on one FPGA register; if that register answers 0 there is one pass, else five. After the last pass 16 converter words
+  follow once: 4 that switch the test pattern off and the 12 gain words. That makes 54 or 206 converter words. One byte of the record selects this way; the HDS307S has the other value. GUESS: the later start aligns the
   converter clock with a test pattern and the register reports the result. What a real FPGA answers is OPEN.
 - Limits of the runs: no acquisition, no key, no change of time base or range, no saved settings. Every tag but
   one ran on the calibration record of an HDS307S, so trim values are not those of such a unit. The boot waits on
@@ -342,8 +350,8 @@ Our installer starts its loader from RAM through one service command of the orig
 - The start is proven on a unit only for the HDS307S with V8.8.2. The installer accepts no other answer to `*IDN?`.
 - V4.7.1 and V2.5.1 are the same app bytes, so the addresses that the start uses are the same there. Whether the
   start works on such a unit is not shown, and our FPGA image must not follow it there.
-- An older unit cannot simply take OWON's V8.8.2 first: its bootloader refuses another tag and another first
-  version number (section 2). SAID: units on V8.0 to V8.6 took it.
+- An older unit can probably not take OWON's V8.8.2 first: the two bootloaders that were read refuse another first
+  version number (section 2). That the ones of older units do so too is a GUESS; none was read.
 - For the nine older apps there is nothing to start through. A way in would need SWD.
 
 In the emulator the app 42DB5015 starts and takes the download command (SIMULATED). The copy to RAM and the jump
@@ -354,5 +362,4 @@ have not run there, and the older apps have not been started in it: the emulator
 - Model and tag are constants: the USB names, the About page, `*IDN?`, `:MODel?` and the tag in the screen data.
   The tag of the record is read in one place, for `_LS`, for the bandwidth bit.
 - The generator range, the meter ranges, the counter limit and the menus are those of the HDS307S.
-- For the display kinds see section 4.
 - The gates that stop an install elsewhere: [overview](index.md#6-what-keeps-our-firmware-off-another-device-today).
