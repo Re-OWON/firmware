@@ -718,7 +718,11 @@ mod tests {
         assert_eq!(on_board(BOARD_CODE), ImageState::Match);
         assert_eq!(on_board(BOARD_CODE + 1), ImageState::Mismatch, "an image of another board");
         assert_eq!(on_board(0xFF), ImageState::Mismatch);
-        assert_eq!((BOARD_CODE, pack(BOARD_CODE, PRODUCT)), (0, 1), "HDS307S: the word of old images");
+        assert_eq!(
+            (BOARD_CODE, pack(BOARD_CODE, PRODUCT)),
+            (0, 1),
+            "HDS307S: the word of old images"
+        );
         assert_eq!(
             [ImageState::Match, ImageState::Mismatch, ImageState::Missing].map(ImageState::name),
             ["match", "mismatch", "missing"]

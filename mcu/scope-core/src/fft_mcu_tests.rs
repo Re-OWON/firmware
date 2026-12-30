@@ -1211,7 +1211,7 @@ fn pops_of_tones(n: usize, tones: &[(f64, f64, f64)]) -> Vec<u16> {
         let turn = 2.0 * PI * i as f64 / n as f64;
         tones.iter().map(|&(line, amp, phase)| amp * (turn * line + phase).sin()).sum::<f64>()
     };
-    (0..n).map(|i| sample(i).round().clamp(-128.0, 127.0) as i8 as i16 as u16).collect()
+    (0..n).map(|i| i16::from(sample(i).round().clamp(-128.0, 127.0) as i8) as u16).collect()
 }
 
 /// A tone between two lines reads its own level in the label and in the peak table, not that of the

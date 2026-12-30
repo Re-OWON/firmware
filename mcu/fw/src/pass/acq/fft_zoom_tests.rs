@@ -23,7 +23,7 @@ fn spectra(h: &mut Harness, ms: &mut u32, period: usize, count: u32) {
     let mut fresh = 0;
     for _ in 0..4 * count {
         *ms += 1000;
-        let carries = loop_run(&mut h.s.acq, &mut model_of(&setup, sine), &setup, *ms);
+        let carries = loop_run(h.s.acq, &mut model_of(&setup, sine), &setup, *ms);
         fresh += u32::from(carries.expect("the run starts"));
         if fresh == count {
             return;

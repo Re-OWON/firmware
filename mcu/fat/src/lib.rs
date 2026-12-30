@@ -384,7 +384,7 @@ impl Volume {
             return Ok((i < self.root_entries).then(|| self.root + i * ENTRY as u32));
         };
         let per = self.cluster_bytes() / ENTRY as u32;
-        if i > 0 && i % per == 0 {
+        if i > 0 && i.is_multiple_of(per) {
             *c = self.fat_next(disk, *c)?;
             if *c == walk.mark {
                 return Ok(None); // cycle: every slot of it has been visited

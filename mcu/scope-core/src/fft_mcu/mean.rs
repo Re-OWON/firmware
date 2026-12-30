@@ -68,7 +68,7 @@ impl Run {
         let of_mean = (i64::from(self.line0) * i64::from(share)) >> (16 + coarser);
         let e = pf_enc_point([re + of_mean as i32, im]);
         // back in the power scale of the read's other slots
-        let e = if e == 0 { 0 } else { e + (2 * down << PF_MANT) };
+        let e = if e == 0 { 0 } else { e + ((2 * down) << PF_MANT) };
         slot_put(&mut arena[line_slot(output)], e);
     }
 }
