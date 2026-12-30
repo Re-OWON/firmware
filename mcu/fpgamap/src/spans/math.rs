@@ -130,23 +130,24 @@ fn display_math_interp<B: Bus>(
     // on); then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
     let start = scope_core::window::take_window(win).first() - i32::from(lead);
-    let unwritten = (part.samples(acq).lo as i32 - start).clamp(0, i32::from(lead)) as u16;
+    let record = part.samples(acq);
+    let unwritten = (record.lo as i32 - start).clamp(0, i32::from(lead)) as u16;
     crate::window::pop_points(bus, false, unwritten, |_| {});
     crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
         if let Some(f) = lpf.as_mut() {
             f.step(a, b);
         }
     });
-    let record = part.samples(acq);
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     let aligned = aligned_ratio(win, count);
     let skip = match aligned {
         Some(r) => {
             read_source(bus, false, win, record, count, &mut buf);
             let x = &buf[(align.lane & 1) as usize][..count as usize];
-            lane_phase(x, read, r, align.edge, align).skip
+            lane_phase(x, read, record, r, align.edge, align).skip
         }
-        None => held_skip(read, align.held).unwrap_or_else(|| trig_align::nominal_skip(win, ratio)),
+        None => held_skip(read, record, align.held)
+            .unwrap_or_else(|| trig_align::nominal_skip(win, ratio)),
     };
     // the columns outside the record move with the trace
     traces.set_mask(part.mask_at(acq, win, skip));

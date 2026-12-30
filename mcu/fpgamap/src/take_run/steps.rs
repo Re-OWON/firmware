@@ -402,7 +402,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let total = plan.measure_pops();
         let range = first as usize..(first + count) as usize;
         let state = &mut self.bufs.meas[lane.half()];
-        let of_fft = plan.replays_fft_codes(lane);
+        // a replayed lane has kept codes or, with an FFT in the plan, the FFT input codes
+        let of_fft = !plan.codes_in_arena();
+        debug_assert_eq!(of_fft, plan.replays_fft_codes(lane), "a replay reads one of the two");
         if of_fft {
             let Some(codes) = fft_input_codes(self.arena, plan, *deferred, lane, self.res)
                 .and_then(|c| c.get(range))

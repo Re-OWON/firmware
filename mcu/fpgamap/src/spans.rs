@@ -409,13 +409,14 @@ pub fn display_lanes<B: crate::Bus>(
     let ChannelLanes { on, out, y } = lanes;
     let n = win.win_len;
     let style = Style::of(win.mode);
+    let record = part.samples(acq);
     let Some(ratio) = aligned_ratio(win, count) else {
-        let skip = held_skip(read, align.held);
+        let skip = held_skip(read, record, align.held);
         let mask = skip.map_or_else(|| part.mask(acq, win), |skip| part.mask_at(acq, win, skip));
         let [o0, o1] = out;
         let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, n, mask));
         let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, n, mask));
-        crate::window::window_points(bus, single, win, part.samples(acq), count, skip, |[a, b]| {
+        crate::window::window_points(bus, single, win, record, count, skip, |[a, b]| {
             if let Some(c) = ca.as_mut() {
                 c.push(a);
             }
@@ -426,7 +427,6 @@ pub fn display_lanes<B: crate::Bus>(
         return;
     };
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
-    let record = part.samples(acq);
     read_source(bus, single, win, record, count, &mut buf);
     // the pops before the first and after the last sample of the record are held copies: no ETS bin
     // takes them
@@ -441,7 +441,7 @@ pub fn display_lanes<B: crate::Bus>(
         }
         let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
-        let phase = lane_phase(x, read, ratio, edge, align);
+        let phase = lane_phase(x, read, record, ratio, edge, align);
         // the columns outside the record move with the trace
         let mask = part.mask_at(acq, win, phase.skip);
         let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, n, mask);
@@ -549,27 +549,32 @@ pub(crate) fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Opt
 
 /// The skip of a held record in an INTERP window of more samples than `aligned_ratio` takes: no
 /// crossing is looked for, that of the record holds if it is known. None = the nominal start.
+/// `record` = the written samples of the read's record (`Partial::samples`).
 #[inline(always)]
-fn held_skip(read: &DisplayRead, held: Option<trig_align::HeldTrace>) -> Option<u16> {
-    let DisplayRead { win, acq, part } = *read;
-    held?.known_skip(win, acq, part.samples(acq))
+fn held_skip(
+    read: &DisplayRead,
+    record: scope_core::window::Samples,
+    held: Option<trig_align::HeldTrace>,
+) -> Option<u16> {
+    held?.known_skip(read.win, read.acq, record)
 }
 
-/// The phase of one lane of the aligned `read` from its source points `x`. The trigger lane (`edge`
-/// Some) finds the crossing and stores its skip; the other lane takes the stored one. A held record
-/// keeps the place of its trace (`trig_align::HeldTrace`).
+/// The phase of one lane of the aligned `read` (written samples `record`) from its source points
+/// `x`. The trigger lane (`edge` Some) finds the crossing and stores its skip; the other lane takes
+/// the stored one. A held record keeps the place of its trace (`trig_align::HeldTrace`).
 #[inline(always)]
 fn lane_phase(
     x: &[i8],
     read: &DisplayRead,
+    record: scope_core::window::Samples,
     ratio: u16,
     edge: Option<trig_align::Edge>,
     align: &mut Align,
 ) -> scope_core::hold::EtsPhase {
-    let DisplayRead { win, acq, part } = *read;
+    let DisplayRead { win, acq, .. } = *read;
     let Align { skip, held, .. } = align;
     let mut placed = |found: u16| match held {
-        Some(trace) => trace.skip(found, win, acq, part.samples(acq), ratio),
+        Some(trace) => trace.skip(found, win, acq, record, ratio),
         None => found,
     };
     match edge {
