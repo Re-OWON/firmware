@@ -8,12 +8,17 @@ from amaranth.hdl import Cat, Module, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
+from boards import BOARD
+from common.clock_table import DOMAIN_MHZ
 from .iface import AdcIn, WStream, stream_word
-from .lvds_capture import LvdsCapture, WORD
+from .lvds_capture import LvdsCapture, SAMPLES, WORD
 from .regmap_v3 import ADDR
 from .setup_bus import SetupBus
 
-assert WORD == 64          # width of lane_snap: the register table reads it from this text
+
+def samples_per_word():
+    """samples per lane in one clock of `lane_word`: SAMPLES in each clock of the lane pads"""
+    return SAMPLES * round(DOMAIN_MHZ[BOARD.clock_params.LANE_PAD_DOMAIN] / DOMAIN_MHZ["lane_word"])
 
 
 class LinkStatus(data.Struct):
@@ -23,7 +28,7 @@ class LinkStatus(data.Struct):
     slip: 1                 # stays until link_reset or cmd_lane_clear
     s24_busy: 1
     s32_busy: 1
-    lane_snap: 64
+    lane_snap: 64           # one pad word (WORD of lvds_capture.py) on every board
     lane_align_a: 9
     lane_align_b: 9
     link_rate: 16           # unsigned, 0 = no clock on `lane_word`
@@ -38,11 +43,19 @@ class LinkCtlRow(data.Struct):
 
 
 class LanePickRow(data.Struct):
-    """row 0xE2"""
+    """row 0xE2 of a board with 4 samples a word"""
     sample: 2               # which of the 4 samples of a word goes to the core
     swap: 1                 # 1 = group B on `a`, group A on `b`
     unused: 1
     snap_word: 3            # which word of the snapshot 0xE9 to 0xEC show, 0 = the first in time
+
+
+class LanePickPairedRow(data.Struct):
+    """row 0xE2 of a board with 8 samples a word"""
+    unused: 2               # the drift step of the capture part owns the place of the sample
+    swap: 1                 # as in LanePickRow
+    snap_half: 1            # which pad word of the snapshot word 0xE9 to 0xEC show, 0 = the earlier one
+    snap_word: 3            # as in LanePickRow
 
 
 class Setup24HiRow(data.Struct):
@@ -63,7 +76,7 @@ class Link(wiring.Component):
             "solo": In(2),                       # the core's GenPins.adc_mux, see LvdsCapture
             "sleep_adc": In(1),                  # row 0xB9 bit 0 (Top.top_settings.sleep), 1 = clock on J6 / K5 off
             # ---- PLL0 and the lane pads
-            "lanes": In(WORD),                   # domain lane_word: lane n in bits 4n+3:4n, bit 4n first in time
+            "lanes": In(WORD),                   # clock of the lane pads: lane n in bits 4n+3:4n, bit 4n first in time
             "pll0_lock": In(1),                  # no clock: lock output of PLL0
             "link_reset": Out(1, init=1),        # sync, a register: reset of PLL0 and of the lane pads
             # ---- pads, sync, each a register or the inverse of one
@@ -81,7 +94,7 @@ class Link(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        m.submodules.capture = capture = LvdsCapture()
+        m.submodules.capture = capture = LvdsCapture(samples_per_word())
         m.submodules.setup = setup = SetupBus()
 
         # ---- write rows. The address compare ends in a register per row; the word is registered
@@ -103,7 +116,7 @@ class Link(wiring.Component):
         # HYPOTHESIS: 1 on ball R5 does not hold the ADC in reset; its level on a running board, or in a
         # simulation of the original FPGA image after its start, would prove it
         ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_r5=1, level_r7=1, level_p7=1))
-        pick, _ = row_register("lane_pick", LanePickRow, {})
+        pick, _ = row_register("lane_pick", LanePickPairedRow if capture.paired else LanePickRow, {})
         s24_lo, _ = row_register("setup24_lo", 16, 0)
         s24_hi, s24_written = row_register("setup24_hi", Setup24HiRow, {})
         s32_lo, _ = row_register("setup32_lo", 16, 0)
@@ -118,7 +131,8 @@ class Link(wiring.Component):
             capture.lanes.eq(self.lanes),
             capture.pll0_lock.eq(self.pll0_lock),
             capture.link_reset.eq(ctl.link_reset),
-            capture.lane_pick.eq(Cat(pick.sample, pick.swap)), capture.snap_word.eq(pick.snap_word),
+            capture.lane_pick.eq(Cat(pick.unused, pick.swap, pick.snap_half) if capture.paired else Cat(pick.sample, pick.swap)),
+            capture.snap_word.eq(pick.snap_word),
             capture.solo.eq(self.solo),
             capture.cmd_lane_clear.eq(row_written("cmd_lane_clear")),
             capture.cmd_lane_snap.eq(row_written("cmd_lane_snap")),
