@@ -5,12 +5,15 @@
 Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference) and the pin list of the board; needs
 PRJEAGLE_DB (toolchain/prjeagle_env.sh). A site is every bit whose meaning in the chip database names the IO logic cell of
 the pad or one of its clock switches; an LVDS pair has two sites. Prints one row per site and one line per differing bit.
+Every other IO site of the chip (sites_outside) must not drive its pad and must have no IO register in the built image; one
+that differs from the reference gets a line and is no fault for that.
 Three differences count as explained: a clock switch names another global IO clock line than the reference (router's choice);
 the reset mode SRMODE of a pad that has no IO register in either image (it changes nothing at the ball); the output register
 of the DAC data pads (dac_register_bits), which must be there. Without a fault every compared bit is flipped once in the
 built image; each flip must be a fault, except one that only makes one of the first two differences (counted apart). The
-copies of register_copies must be faults too.
-Exit code 0 = no unexplained bit, 1 = a bit differs or a flip was missed, 2 = usage or a wrong reference."""
+copies of register_copies and a copy with an output at a site outside of the pin list must be faults too.
+Exit code 0 = no fault, 1 = a bit differs, a site outside of the list is in use or a damage was missed, 2 = usage or a
+wrong reference."""
 import csv
 import hashlib
 import os
@@ -34,13 +37,17 @@ def check_reference(data):
     return sha
 
 
+def site_of(pad, side_xy):
+    """(x, y, index of the IO logic cell) of a pad name of the chip, None = no IO pad"""
+    name = re.fullmatch(r"P([LRTB])(\d+)([A-D])", pad.upper())
+    return name and (*side_xy[name[1].lower()](int(name[2])), "ABCD".index(name[3]))
+
+
 def sites(board, side_xy):
     """(label, net, x, y, index of the IO logic cell) of every pin; the second leg of a pair is the next cell of the tile"""
     table = board.pins.pad_table()
     for r in csv.DictReader(open(board.pins_csv)):
-        side, n, letter = re.fullmatch(r"P([LRTB])(\d+)([A-D])", r["pad"]).groups()
-        x, y = side_xy[side.lower()](int(n))
-        k = "ABCD".index(letter)
+        x, y, k = site_of(r["pad"], side_xy)
         yield r["ball"], r["net"], x, y, k
         if table[r["net"]]["IOTYPE"].startswith("LVDS"):
             yield r["ball"] + " second leg", r["net"], x, y, k + 1
@@ -60,6 +67,14 @@ def site_bits(db, positions, x, y, k):
     raise SystemExit("pad_bits: no tile with IOL%d at x%dy%d" % (k, x, y))
 
 
+def sites_outside(db, listed):
+    """(tile name, x, y, index of the IO logic cell) of every IO site of the chip that is not in `listed`, a set of (x, y, k)"""
+    for tile, t in db.tiles.items():
+        if t["type"].startswith("iol"):
+            cells = {int(k) for e in db.bits[t["type"]] for v in e["data"].values() for k in re.findall(r"IOL(\d)\.", v)}
+            yield from ((tile, t["x"], t["y"], k) for k in sorted(cells) if (t["x"], t["y"], k) not in listed)
+
+
 def switch_input(switch, bits, image):
     """the input that a clock switch selects: the one whose set of bits is exactly the set bits of the switch; "" = none
     set, None = no such input"""
@@ -77,10 +92,27 @@ def bit_value(image, bit):
     return image[f * FRAME_BYTES + p // 8] >> (7 - p % 8) & 1
 
 
+def flipped(image, bits):
+    """a copy of the image with these bits inverted"""
+    out = bytearray(image)
+    for _, _, f, p in bits:
+        out[f * FRAME_BYTES + p // 8] ^= 0x80 >> p % 8
+    return out
+
+
+def register_use(bits):
+    """the bits of a site that are set only when the pad uses an IO register"""
+    return [b for b in bits if any(t in b[0] for t in REGISTER_TERMS) and IDLE_LATCH not in b[0]]
+
+
+def output_use(k, bits):
+    """the bits of a site that an output or a bidirectional pad can set, and a plain input cannot"""
+    return [b for b in bits if "PROPERTY(IOL%d.MODE,OUT)" % k in b[0]]
+
+
 def idle_reset_bits(k, bits, images):
     """the bits of the reset mode of a pad that uses no IO register in any of the images"""
-    register = [b for b in bits if any(t in b[0] for t in REGISTER_TERMS) and IDLE_LATCH not in b[0]]
-    if any(bit_value(image, b) for b in register for image in images):
+    if any(bit_value(image, b) for b in register_use(bits) for image in images):
         return []
     return [b for b in bits if b[0] == "PROPERTY(IOL%d.SRMODE,ASYNC)" % k]
 
@@ -138,6 +170,22 @@ def compare(all_sites, ours, reference, report):
     return faults, explained
 
 
+def compare_outside(outside, ours, reference, report):
+    """(sites that differ from the reference, sites in use in the built image = faults) of the sites outside of the list"""
+    differ = faults = 0
+    for label, tile, k, bits in outside:
+        on = [[b for b in bits if bit_value(image, b)] for image in (ours, reference)]
+        used = [what for what, use in (("output", output_use(k, bits)), ("IO register", register_use(bits)))
+                if any(b in use for b in on[0])]
+        differ += on[0] != on[1]
+        faults += bool(used)
+        if used or on[0] != on[1]:
+            names = [" ".join(b[1] for b in image) or "nothing" for image in on]
+            report("outside of the pin list: %s %s IOL%d: ours %s; reference %s%s"
+                   % (label, tile, k, *names, used and "; FAULT, %s in the built image" % " and ".join(used) or ""))
+    return differ, faults
+
+
 def missed_flips(all_sites, ours, reference):
     """(flips tried, flips to another clock line, flips of an idle reset mode, flips missed): each compared bit of the
     built image inverted alone; only the sites with that bit are compared, the others had no fault before"""
@@ -149,9 +197,7 @@ def missed_flips(all_sites, ours, reference):
     switch_bits = {b[2:] for s in all_sites for b in s[3] if "CLKSWI" in b[0]}
     reset_bits = {b[2:] for _, _, k, bits, _ in all_sites for b in idle_reset_bits(k, bits, (ours, reference))}
     for (f, p), its_sites in sorted(sites_of.items()):
-        damaged = bytearray(ours)
-        damaged[f * FRAME_BYTES + p // 8] ^= 0x80 >> p % 8
-        if not compare(its_sites, damaged, reference, lambda line: None)[0]:
+        if not compare(its_sites, flipped(ours, [(None, None, f, p)]), reference, lambda line: None)[0]:
             if (f, p) in switch_bits:
                 clock_line += 1
             elif (f, p) in reset_bits:
@@ -161,22 +207,14 @@ def missed_flips(all_sites, ours, reference):
     return len(sites_of), clock_line, reset_mode, missed
 
 
-def register_copies(all_sites, ours, reference):
+def register_copies(all_sites, ours):
     """(what is wrong, site, damaged copy of the built image): at every DAC data pad the register is missing or has the 4:1
-    mode; at every other pad without a register the register of a DAC data pad is set"""
-    def copy(bits, value):
-        image = bytearray(ours)
-        for _, _, f, p in bits:
-            image[f * FRAME_BYTES + p // 8] = image[f * FRAME_BYTES + p // 8] & ~(0x80 >> p % 8) | value * (0x80 >> p % 8)
-        return image
+    mode"""
     for site in all_sites:
         label, _, k, bits, dac_register = site
-        register = [b for b in bits if b[1] in register_names(k)]
         if dac_register:
-            yield label + " without its register", site, copy(register, 0)
-            yield label + " with a 4:1 register", site, copy([b for b in bits if b[1] == "MC1_OX4_%d" % k], 1)
-        elif not any(bit_value(reference, b) for b in register):
-            yield label + " with a register", site, copy(register, 1)
+            yield label + " without its register", site, flipped(ours, dac_register)
+            yield label + " with a 4:1 register", site, flipped(ours, [b for b in bits if b[1] == "MC1_OX4_%d" % k])
 
 
 def main():
@@ -193,7 +231,7 @@ def main():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
     from boards import BOARD
     from prjeagle import chipdb, unpack_ref
-    from prjeagle.padtable import SIDE_XY
+    from prjeagle.padtable import SIDE_XY, load_pads
     assert chipdb.FRAME_BITS == 8 * FRAME_BYTES
     ours = open(sys.argv[1], "rb").read()
     if len(ours) != len(reference):
@@ -201,26 +239,36 @@ def main():
     db = chipdb.Database(os.environ["PRJEAGLE_DB"])
     positions = unpack_ref.tile_bit_positions(db, chipdb.DEFAULT_LAYOUT)
     all_sites = []
-    for label, net, x, y, k in sites(BOARD, SIDE_XY):
+    pins = list(sites(BOARD, SIDE_XY))
+    for label, net, x, y, k in pins:
         tile, bits = site_bits(db, positions, x, y, k)
         all_sites.append((label, tile, k, bits, dac_register_bits(net, k, bits)))
     dac_pads = [len(s[4]) for s in all_sites if s[4]]
     assert dac_pads in ([], 14 * [5]), "DAC data pads and their register bits: %s" % dac_pads
+    balls = {site_of(p["pad"], SIDE_XY): p["ball"] for p in load_pads(os.path.join(os.environ["PRJEAGLE_DB"], "arch.txt"))}
+    outside = [(balls.get((x, y, k), "-"), tile, k, site_bits(db, positions, x, y, k)[1])
+               for tile, x, y, k in sites_outside(db, {pin[2:] for pin in pins})]
     count = len({b[2:] for s in all_sites for b in s[3]})
     faults, explained = compare(all_sites, ours, reference, print)
-    if faults:
-        print("PAD_BITS FAIL %d bits of %d, reference sha256 %s" % (faults, count, sha))
+    differ, in_use = compare_outside(outside, ours, reference, print)
+    print("sites outside of the pin list: %d, %d differ from the reference, %d in use" % (len(outside), differ, in_use))
+    if faults or in_use:
+        print("PAD_BITS FAIL %d bits of %d, %d sites outside of the pin list in use, reference sha256 %s" % (faults, count, in_use, sha))
         return 1
     tried, clock_line, reset_mode, missed = missed_flips(all_sites, ours, reference)
     print("flipped bits: %d tried, %d refused, %d only name another global IO clock line, "
           "%d only change an idle reset mode, %d missed"
           % (tried, tried - clock_line - reset_mode - missed, clock_line, reset_mode, missed))
     copies = [(what, compare([site], image, reference, lambda line: None)[0])
-              for what, site, image in register_copies(all_sites, ours, reference)]
+              for what, site, image in register_copies(all_sites, ours)]
+    label, tile, k, bits = outside[0]
+    output = flipped(ours, output_use(k, bits))
+    copies.append(("output at %s %s IOL%d, outside of the pin list" % (label, tile, k),
+                   compare_outside(outside, output, reference, lambda line: None)[1]))
     for what in [what for what, found in copies if not found]:
         print("    missed: " + what)
         missed += 1
-    print("damaged registers: %d copies, %d of them at %d DAC data pads" % (len(copies), 2 * len(dac_pads), len(dac_pads)))
+    print("damaged copies: %d, two for each of %d DAC data pads and an output outside of the pin list" % (len(copies), len(dac_pads)))
     print("PAD_BITS %s %d sites, %d bits, %d equal, %d explained, reference sha256 %s"
           % ("FAIL" if missed else "PASS", len(all_sites), count, count - explained, explained, sha))
     return 1 if missed else 0
