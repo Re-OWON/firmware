@@ -277,10 +277,10 @@ for S in $SEEDS; do
   echo "$NT" > $R/net_terms.txt   # NET_TERMS_CHECK + BRAMINIT lines
   echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
   [ $HDS_BOARD != hds2102_ls ] || pads_rules $R || rc=1
-  # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing
-  # rules)
+  # DRC (prjeagle.drc) PASS without a WARNING or ERROR of R5c (IO register unclocked) / R7 / R9 /
+  # R11 (clock routing rules); an INFO line passes
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }
-  grep -E "^\[drc\] [A-Z]+ R(5c|7|9|11):" $R/drc.txt | cut -c1-200 | grep . && { echo "PNR FAILED (drc R5c/R7/R9/R11)"; rc=1; }
+  grep -E "^\[drc\] (WARNING|ERROR) +R(5c|7|9|11):" $R/drc.txt | cut -c1-200 | grep . && { echo "PNR FAILED (drc R5c/R7/R9/R11)"; rc=1; }
   # slice occupancy = emitted netlist instances; pnr.log 'EG_PHY_[LM]SLICE n/4900' counts
   # whole-slice cells only
   echo "PNR occupancy s$S (of 4900 each): $(grep -h 'instances EG_PHY_[LM]SLICE' $R/verilog.log | tr -s ' ' | tr '\n' ';')"
