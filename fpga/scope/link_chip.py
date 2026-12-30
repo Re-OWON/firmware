@@ -30,7 +30,7 @@ class LinkChip(Chip):
         connect(m, link.adc, core.adc)
         connect(m, core.link_writes, link.wstream)
         m.d.comb += [
-            core.link_status.eq(link.status), link.sleep_adc.eq(core.top_settings.sleep.sleep_adc),
+            core.link_status.eq(link.status), link.sleep_adc.eq(pads.sleep.sleep_adc),
             clocks.link_clk.eq(self.pins["link_clk"]), clocks.link_reset.eq(link.link_reset),
             link.pll0_lock.eq(clocks.lock[1]), link.lanes.eq(pads.lanes),
             pads.link_reset.eq(link.link_reset), pads.awake.eq(link.awake),
