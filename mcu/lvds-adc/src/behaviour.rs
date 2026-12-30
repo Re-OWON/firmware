@@ -27,7 +27,7 @@ const fn assumed(what: &'static str, settled_by: &'static str) -> Behaviour {
     Behaviour { what, grade: Grade::Hypothesis { settled_by } }
 }
 
-pub const BEHAVIOURS: [Behaviour; 23] = [
+pub const BEHAVIOURS: [Behaviour; 24] = [
     row(
         "a lane is one bit of the samples of one group, balls and weights as in LANES",
         Grade::Seen,
@@ -86,6 +86,10 @@ pub const BEHAVIOURS: [Behaviour; 23] = [
         "no K3 before every register of the clock chip was written, in any order, once is enough; \
          then at once, without a lock time; values are not judged and later words stop nothing",
         "K3 on an instrument while the words come",
+    ),
+    assumed(
+        "with the clock chip a sample takes 1 ns (parameter), whatever its words say",
+        "`link_rate` on an instrument",
     ),
     assumed(
         "reset and power-down of the ADC leave the clock chip as it is",

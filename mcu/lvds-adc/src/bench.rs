@@ -1,6 +1,6 @@
 //! The ADC and a design on one time line.
 use crate::adc::{InputLevels, LvdsAdc, Outputs, SampleClock};
-use crate::board::{CAPTURE_CLOCK, LANES, SAMPLE_CLOCKS, SetupBall};
+use crate::board::{CAPTURE_CLOCK, ClockChipBall, LANES, SAMPLE_CLOCKS, SetupBall};
 use model_library::{Ball, Design};
 use std::format;
 use std::string::String;
@@ -12,8 +12,10 @@ pub struct Bench<D, S> {
     pub adc: LvdsAdc<S>,
     now_ps: u64,
     setup: [Ball; 7],
-    /// None = the ADC runs on its own oscillator.
+    /// None = the ADC does not run on a clock of the FPGA.
     sample_clocks: Option<[Ball; 2]>,
+    /// None = the board has no clock chip.
+    clock_chip: Option<[Ball; 3]>,
     capture_clock: Ball,
     lanes: [Ball; 16],
     /// As last set at the design.
@@ -41,9 +43,16 @@ impl<D: Design, S: Fn(u64) -> [u8; 2]> Bench<D, S> {
         let setup = balls(&mut design, SetupBall::ALL.map(SetupBall::name))?;
         let sample_clocks = match adc.sample_clock() {
             SampleClock::FromFpga(_) => Some(balls(&mut design, SAMPLE_CLOCKS)?),
-            SampleClock::Own { .. } => None,
+            SampleClock::Own { .. } | SampleClock::ClockChip { .. } => None,
         };
-        for &input in setup.iter().chain(sample_clocks.iter().flatten()) {
+        let clock_chip = match adc.sample_clock() {
+            SampleClock::ClockChip { .. } => {
+                Some(balls(&mut design, ClockChipBall::ALL.map(ClockChipBall::name))?)
+            }
+            SampleClock::FromFpga(_) | SampleClock::Own { .. } => None,
+        };
+        let clocks = sample_clocks.iter().flatten().chain(clock_chip.iter().flatten());
+        for &input in setup.iter().chain(clocks) {
             design.watch(input);
         }
         let capture_clock = ball(&mut design, CAPTURE_CLOCK)?;
@@ -52,7 +61,17 @@ impl<D: Design, S: Fn(u64) -> [u8; 2]> Bench<D, S> {
             design.set(output, false);
         }
         let out = Outputs::default();
-        Ok(Bench { design, adc, now_ps: 0, setup, sample_clocks, capture_clock, lanes, out })
+        Ok(Bench {
+            design,
+            adc,
+            now_ps: 0,
+            setup,
+            sample_clocks,
+            clock_chip,
+            capture_clock,
+            lanes,
+            out,
+        })
     }
 
     pub fn now_ps(&self) -> u64 {
@@ -78,6 +97,10 @@ impl<D: Design, S: Fn(u64) -> [u8; 2]> Bench<D, S> {
 
     fn exchange(&mut self) {
         let design = &mut self.design;
+        if let Some(clock_chip) = self.clock_chip {
+            let levels = clock_chip.map(|ball| design.get(ball));
+            self.adc.clock_chip_pins(self.now_ps, levels);
+        }
         let inputs = InputLevels {
             setup: self.setup.map(|ball| design.get(ball)),
             sample_clocks: self

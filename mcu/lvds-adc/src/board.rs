@@ -10,6 +10,11 @@ pub const CAPTURE_CLOCK: &str = "K3";
 /// The clock outputs of the FPGA to the ADC.
 pub const SAMPLE_CLOCKS: [&str; 2] = ["J6", "K5"];
 
+/// The time of a sample on the HDS2202 board, in femtoseconds: 1 GSa/s per channel, so K3 = 500 MHz
+/// and 1 Gbit/s per lane. A constant of the board: the words of its clock chip give 1000 / 26 of a
+/// reference. HYPOTHESIS: the reference is 26 MHz; `link_rate` on an instrument.
+pub const HDS2202_SAMPLE_FS: u64 = 1_000_000;
+
 /// Index into `LANES`, always below 16.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lane(u8);

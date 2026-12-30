@@ -35,8 +35,8 @@ pub use behaviour::{BEHAVIOURS, Behaviour, Grade};
 pub use bench::Bench;
 #[cfg(not(target_os = "none"))]
 pub use board::{
-    CAPTURE_CLOCK, ClockChipBall, ClockChipLevels, Half, LANES, Lane, SAMPLE_CLOCKS, SetupBall,
-    SetupLevels,
+    CAPTURE_CLOCK, ClockChipBall, ClockChipLevels, HDS2202_SAMPLE_FS, Half, LANES, Lane,
+    SAMPLE_CLOCKS, SetupBall, SetupLevels,
 };
 #[cfg(not(target_os = "none"))]
 pub use clock_chip::ClockWord;

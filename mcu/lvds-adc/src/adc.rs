@@ -1,6 +1,6 @@
 //! The ADC at its balls: levels in, levels out, both with their time.
-use crate::board::SetupLevels;
-use crate::samples::LaneStream;
+use crate::board::{ClockChipLevels, SetupLevels};
+use crate::samples::{LaneStream, WordSamples};
 use crate::setup::SetupPort;
 use std::collections::VecDeque;
 
@@ -17,6 +17,9 @@ pub enum SampleClock {
     FromFpga(SampleOn),
     /// An oscillator of the board: femtoseconds per sample, so that 1 ppm of 1 ns can be set.
     Own { sample_fs: u64 },
+    /// The clock chip of the HDS2202 board, `sample_fs` as for `Own`: it runs only after its set-up
+    /// words on S32.
+    ClockChip { sample_fs: u64 },
 }
 
 /// The levels at the inputs of the ADC. `sample_clocks` = J6, K5.
@@ -33,7 +36,7 @@ pub struct Outputs {
     pub lanes: u16,
 }
 
-/// The oscillator of the board while the ADC runs.
+/// The oscillator or clock chip of the board while the ADC runs.
 #[derive(Clone, Copy, Debug)]
 struct OwnClock {
     start_ps: u64,
@@ -65,12 +68,23 @@ pub struct LvdsAdc<S> {
 }
 
 impl<S: Fn(u64) -> [u8; 2]> LvdsAdc<S> {
+    /// The ADC of the board HDS2202: 8 samples per lane in a word of the FPGA, the clock from the
+    /// clock chip. `sample_fs` is `HDS2202_SAMPLE_FS`, or a value beside it for a drift.
+    pub fn hds2202(sample_fs: u64, lane_delay_ps: u64, source: S) -> Self {
+        let stream = LaneStream::new(source, WordSamples::Eight);
+        LvdsAdc::new(SampleClock::ClockChip { sample_fs }, lane_delay_ps, stream)
+    }
+
     pub fn new(clock: SampleClock, lane_delay_ps: u64, stream: LaneStream<S>) -> Self {
+        let setup = match clock {
+            SampleClock::ClockChip { .. } => SetupPort::with_clock_chip(),
+            SampleClock::FromFpga(_) | SampleClock::Own { .. } => SetupPort::default(),
+        };
         LvdsAdc {
             clock,
             lane_delay_ps,
             stream,
-            setup: SetupPort::default(),
+            setup,
             samples: 0,
             own: None,
             clock_levels: None,
@@ -97,6 +111,11 @@ impl<S: Fn(u64) -> [u8; 2]> LvdsAdc<S> {
         lanes.into_iter().chain(self.own.map(|own| own.next_ps())).min()
     }
 
+    /// The levels of S32 from `now_ps` on. Call it at each change, before `update` for that time.
+    pub fn clock_chip_pins(&mut self, now_ps: u64, levels: ClockChipLevels) {
+        self.setup.clock_chip_pins(now_ps, levels);
+    }
+
     /// The input levels from `now_ps` on; gives the outputs at that time. Call it at each change
     /// of an input and at each `next_event_ps`.
     pub fn update(&mut self, now_ps: u64, inputs: &InputLevels) -> Outputs {
@@ -119,7 +138,7 @@ impl<S: Fn(u64) -> [u8; 2]> LvdsAdc<S> {
                     self.sample(now_ps);
                 }
             }
-            SampleClock::Own { sample_fs } => {
+            SampleClock::Own { sample_fs } | SampleClock::ClockChip { sample_fs } => {
                 let start = OwnClock { start_ps: now_ps, samples: 0, sample_fs };
                 let mut own = self.own.unwrap_or(start);
                 while own.next_ps() <= now_ps {
