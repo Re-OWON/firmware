@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Clock crossings of the emitted chip: every flip-flop fed from a flip-flop of another clock domain
 must be a flip-flop of a synchroniser cell of the design package (common.cdc) or a row of
-cdc_cross.tsv (every board) or cdc_cross_<board>.tsv with its reason. HDS_BOARD = the board of the
-chip (fpga/boards/__init__.py): its top module and its clock domains.
+cdc_cross.tsv (every board), cdc_cross_link.tsv (the boards with a serial link to the ADC) or
+cdc_cross_<board>.tsv with its reason. HDS_BOARD = the board of the chip (fpga/boards/__init__.py):
+its top module and its clock domains.
     python3 -I cdc_cross_check.py CHIP.v [TABLE ...]    exit 0 = PASS, 1 = FAIL
     AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest    damaged trees
 How the Verilog text is read and what is not judged: chip/README.md."""
@@ -43,7 +44,8 @@ ASYNC = "async"
 ASYNC_PINS = {"EG_PHY_PLL": ("extlock", "psdone")}
 # clock tree / async control: no data flow judged but the outputs of ASYNC_PINS
 NO_DATA = {"EG_PHY_GCLK", "EG_PHY_PLL", "EG_LOGIC_MBOOT"}
-TABLES = [os.path.join(HERE, name) for name in ("cdc_cross.tsv", "cdc_cross_%s.tsv" % NAME)]
+TABLES = [os.path.join(HERE, name) for name in
+          ("cdc_cross.tsv", *(["cdc_cross_link.tsv"] if BOARD.has_link else []), "cdc_cross_%s.tsv" % NAME)]
 # clock net -> its domain, as the tables name it
 DOMAIN_OF_NET = {net: domain for domain, net in {**BOARD.clock_params.DOMAIN_CLOCK, **BOARD.clock_params.LINK_CLOCK}.items()}
 

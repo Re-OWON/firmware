@@ -34,7 +34,8 @@ CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'netlist.py', 'pads.py', 'testbank
 # the ADC clock pads (link_pads), the table of the clock crossings of a board, no logic (crossings),
 # the domains that a block emitted alone gets from outside (netlist)
 DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'link.py', 'link_pads.py', 'lvds_capture.py', 'multiboot.py',
-                    'netlist.py', 'pads.py', 'testbank.py', 'top.py', 'hds2102_ls/crossings.py', 'hds307s/crossings.py')
+                    'netlist.py', 'pads.py', 'testbank.py', 'top.py', 'hds2102_ls/crossings.py', 'hds2202_ls/crossings.py',
+                    'hds307s/crossings.py')
 # `domain="comb"` (a memory port read) and `m.d.comb` name no clock
 NO_CLOCK = ('comb',)
 # Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through the eg4

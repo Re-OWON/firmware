@@ -10,7 +10,7 @@ with a serial link to the ADC (`HDS_BOARD=hds2102_ls`, variant `link`).
 | `tb_rows.py` | every row of the register table, in clock steps |
 | `tb_v3.py` | runs `tb_rows.py`, then the bus timing on a nanosecond time base |
 | `rows.tsv` | the expected register table: the rows every board has |
-| `rows_<board>.tsv` | the rows only that board has |
+| `rows_<board>.tsv` | the rows only that board has; `hds2202_ls` has those of `hds2102_ls` |
 | `sim_dff.py` | simulation model of the flip-flop cell the facade instantiates |
 
 ## Expected table

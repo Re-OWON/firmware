@@ -30,6 +30,8 @@ DAMAGES = {"hds307s": [
      "link_up.eq(settled & ~quiet[-1])", "link_up.eq(settled & self.pll0_lock & ~quiet[-1])",
      "without a cdc.py cell and without a row: /u_link/capture/link_up (core) <- async"),
 ]}
+# the first case damages the clock pads of the ADC, which this board has not
+DAMAGES["hds2202_ls"] = DAMAGES["hds2102_ls"][1:]
 
 # Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
 # `assign \$n  = a <= 2'h2;` as in the compose lcd statements, a synchroniser module as

@@ -25,10 +25,11 @@ from scope import facade as facade_mod
 assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_reg: check the cell model"
 sim_dff.install(eg4)
 
-# the rows of every board, and those that only the board of this run has
-MAP_FILES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), f) for f in ("rows.tsv", "rows_%s.tsv" % BOARD_NAME)]
-# what the firmware expects in image_kind [15:8] of an image for the board
-BOARD_CODE = {"hds307s": 0, "hds2102_ls": 1}[BOARD_NAME]
+# board of this run -> (what the firmware expects in image_kind [15:8] of an image for the board, the
+# file with the rows that not every board has)
+BOARD_CODE, BOARD_ROWS = {"hds307s": (0, "rows_hds307s.tsv"), "hds2102_ls": (1, "rows_hds2102_ls.tsv"),
+                          "hds2202_ls": (2, "rows_hds2102_ls.tsv")}[BOARD_NAME]
+MAP_FILES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), f) for f in ("rows.tsv", BOARD_ROWS)]
 COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields", "addr")
 BUILD = 0xBEEF
 # status field the facade holds from 3 clocks after a write of seg_sel

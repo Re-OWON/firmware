@@ -1,4 +1,4 @@
-# Expected rows that only the board hds2102_ls has: the link to its ADC. Form and use: rows.tsv.
+# Expected rows that only the boards hds2102_ls and hds2202_ls have: the link to the ADC. Form and use: rows.tsv.
 name	kind	width	signed	apply	sinks	fields	addr
 link_ctl	W	4	0	-	link.:0:0:0	link_reset:0:1 level_r5:1:1 level_r7:2:1 level_p7:3:1	0xe0
 link_status	R	16	0	-	link.pll0_locked:0:0:1 link.lock_lost:0:1:1 link.slip:0:2:1 link.s24_busy:0:3:1 link.s32_busy:0:4:1	-	0xe1

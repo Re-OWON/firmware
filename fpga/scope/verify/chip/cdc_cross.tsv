@@ -1,6 +1,7 @@
 # Crossings of the emitted chip that are not made by a synchroniser cell of cdc.py with one bit
 # copied straight from a register of the other domain (checked by cdc_cross_check.py): the rows that
-# hold on every board. Those of one board are in cdc_cross_<board>.tsv, in the same columns.
+# hold on every board. Those of the boards with a serial link to the ADC are in
+# cdc_cross_link.tsv, those of one board in cdc_cross_<board>.tsv, in the same columns.
 # Columns (TAB separated): sink net (path in the emitted chip), domain of the sink, domains of the
 # sources, source registers (the bits read where not every bit: reg[b], reg[hi:lo]), reason. Every
 # row must match a crossing, source registers included (exact), else the check fails.

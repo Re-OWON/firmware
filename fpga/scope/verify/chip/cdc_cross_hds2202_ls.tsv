@@ -1,0 +1,5 @@
+# Crossings of the chip of the HDS2202 board (docs/developer/51-lvds-board-2202.md) beside those of
+# cdc_cross.tsv (columns: see there; several sinks with commas between them = one row for each) and
+# cdc_cross_link.tsv. The check fails on the lanes from lane_pad to lane_word until the capture block
+# (fpga/scope/lvds_capture.py) pairs two pad words into one.
+/u_pads/pad_iol4_r_x40y2_0,/u_pads/pad_iol4_r_x40y11_2,/u_pads/pad_iol4_r_x40y17_2,/u_pads/pad_iol4_r_x40y14_2,/u_pads/pad_iol4_r_x40y20_0,/u_pads/pad_iol4_r_x40y23_0,/u_pads/pad_iol4_r_x40y35_2,/u_pads/pad_iol4_r_x40y29_0,/u_pads/pad_iol4_r_x40y32_2,/u_pads/pad_iol4_r_x40y44_2,/u_pads/pad_iol4_r_x40y47_2,/u_pads/pad_iol4_r_x40y53_2,/u_pads/pad_iol4_r_x40y53_0,/u_pads/pad_iol4_r_x40y59_0,/u_pads/pad_iol4_r_x40y65_2,/u_pads/pad_iol4_r_x40y71_2	lane_pad	core	/u_link/link_ctl[0]	asynchronous reset of the 16 lane registers = link_reset, which holds PLL0 in reset too. At any time of the release: AdcIn is 0 until the lock of PLL0 is settled (link_up, lvds_capture.py), and the lane check is cleared once per round trip while the link is down

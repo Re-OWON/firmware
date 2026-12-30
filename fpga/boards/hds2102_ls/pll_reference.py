@@ -7,16 +7,17 @@ from ..pll_reference_rows import OffOutput, PadInput, PinForm, PllReference, Ref
 _LOAD_REG = PinForm("open", "const gnd", "left open, as on the board HDS307S, whose PLLs lock so")
 _NO_STEP = PinForm("const gnd", "open", "tied to 0: no phase stepper on this board")
 
+PIXEL_PHASE = Setting(
+    ("-SELECTOR(PLL,CLKC2_CPHASE,0)", "-SELECTOR(PLL,CLKC2_CPHASE,2)", "-SELECTOR(PLL,CLKC2_CPHASE,5)",
+     "+SELECTOR(PLL,CLKC2_CPHASE,1)", "+SELECTOR(PLL,CLKC2_CPHASE,4)", "+SELECTOR(PLL,CLKC2_FPHASE,1)",
+     "+SELECTOR(PLL,CLKC2_FPHASE,2)"), (66, 67, 69, 70, 71, 163, 179),
+    "decision 6: phase 18 / 2, the reference has 37 / 4")
 PLL3 = base.PLL3._replace(
     off=(),
     settings=(
         Setting(("-SELECTOR(PLL,CLKC1_FPHASE,1)",), (166,),
                 "decision 5: fine phase 0, the reference has 2"),
-        Setting(("-SELECTOR(PLL,CLKC2_CPHASE,0)", "-SELECTOR(PLL,CLKC2_CPHASE,2)",
-                 "-SELECTOR(PLL,CLKC2_CPHASE,5)", "+SELECTOR(PLL,CLKC2_CPHASE,1)",
-                 "+SELECTOR(PLL,CLKC2_CPHASE,4)", "+SELECTOR(PLL,CLKC2_FPHASE,1)",
-                 "+SELECTOR(PLL,CLKC2_FPHASE,2)"), (66, 67, 69, 70, 71, 163, 179),
-                "decision 6: phase 18 / 2, the reference has 37 / 4")),
+        PIXEL_PHASE),
     pins={"load_reg": _LOAD_REG})
 
 PLL0 = ReferencePll(

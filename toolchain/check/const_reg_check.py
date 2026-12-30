@@ -122,6 +122,12 @@ BOARD_CONST_BITS['hds2102_ls']['u_core.facade.rd_group_0'] = (
     lambda build: tuple(i for i in rd0_constant(build) if i != 8),
     'as above; bit 8 is also the board code 1 in image_kind [15:8] (boards/hds2102_ls/__init__.py), so it is never constant')
 
+# the HDS2202 board: the same pins and link block, board code 2 = bit 9
+BOARD_ALLOW['hds2202_ls'] = BOARD_ALLOW['hds2102_ls']
+BOARD_CONST_BITS['hds2202_ls'] = {**BOARD_CONST_BITS['hds2102_ls'], 'u_core.facade.rd_group_0': (
+    lambda build: tuple(i for i in rd0_constant(build) if i != 9),
+    'as above; bit 9 is also the board code 2 in image_kind [15:8] (boards/hds2202_ls/__init__.py), so it is never constant')}
+
 
 def of_board(common, own, env):
     """the list of the board that the environment names (HDS_BOARD, as boards/__init__.py reads it)"""
