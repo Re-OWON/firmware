@@ -223,6 +223,9 @@ Which values are good belongs to the FPGA image. The firmware takes the first de
 - `cmd_lane_clear` clears both masks and both bits; `link_reset` = 1 does the same. Only words after the clear count.
 - Good = both masks 0 and both toggle bits 1, read 1 ms after the clear with the test pattern on.
 
+The original image has a pattern check too, register 0x3C: with a good pattern it falls from 3 to 0 after 0.54 s, with a
+wrong bit or a late lane it stays 3 (SIMULATED on 6B9C037A). Our image has no such register; the masks answer after 1 ms.
+
 The check needs pattern bytes that are complements in all 8 bits (0x3A and 0xC5, for example): then all lanes turn
 over together and keep their XOR. A lane whose bit is equal in both bytes never turns while lane 0 does, so its mask
 bit would read 1 on a good link; with lane 0 the toggle bit would stay 0. The check itself holds no constant of the pattern. It names the lane that is off and sees a lane that is one sample late. It does not see the same shift on
