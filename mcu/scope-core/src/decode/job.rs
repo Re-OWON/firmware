@@ -289,9 +289,8 @@ pub struct DecodeJob {
     at: u32,
     /// The current read's levels: of the input lane ([0]), or of lane A, lane B (two lanes).
     range: [Range; 2],
-    /// The thresholds of the last read that came to its end, for the next one of the same key
-    /// (live: of the key without its record generation). None = no such read, a flat one, or a read
-    /// under way.
+    /// The thresholds of the last whole read that was not flat, for the next one of the same key
+    /// (live: of the key without its record generation). None = no such read.
     thresholds: Option<[Threshold; 2]>,
     dec: Decoder,
     /// The one result list, filled by `dec`.
@@ -446,9 +445,8 @@ impl DecodeJob {
     /// nothing (no key, an empty window, a held key already Done, or live within LIVE_PERIOD_MS of
     /// the start of the run that was granted the last live read, or live and the run `yields`: the
     /// take loop leaves it to the FFT take). A key change restarts the job (its first read = Range
-    /// only); a live key whose only change is the record generation keeps the last run read's
-    /// thresholds, if that read came to its end. The fw drops the read from a run carrying the FFT
-    /// take (fpgamap TakeRunner::start_decoding).
+    /// only); a live key whose only change is the record generation keeps the thresholds. The fw
+    /// drops the read from a run carrying the FFT take (fpgamap TakeRunner::start_decoding).
     pub fn run_take(&mut self, want: Option<Key>, ms: u32, yields: bool) -> Option<DecodeTake> {
         if want != self.key {
             let carry =
@@ -490,22 +488,20 @@ impl DecodeJob {
         Some(k.take())
     }
 
-    /// A run's decode read of the key begins (its first Pop step): with the last run read's
-    /// thresholds it decodes (Phase::Decode) and collects this record's Range in the same feed,
-    /// else it collects the Range only (Phase::Range: the first read after a key change, or a flat
-    /// last record). `take` = the read's take::Config::decode: a read that is not the key's
-    /// (`Key::take`) is dropped; `skip` = the read's samples skipped at its start
-    /// (take::Plan::decode_skip: the valid part starts later), as `run_end`'s.
+    /// A run's decode read of the key begins (its first Pop step): with the thresholds of a read
+    /// before it decodes (Phase::Decode) and collects this record's Range in the same feed, else it
+    /// collects the Range only (Phase::Range: no read since the key change had a swing). `take` =
+    /// the read's take::Config::decode: a read that is not the key's (`Key::take`) is dropped;
+    /// `skip` = the read's samples skipped at its start (take::Plan::decode_skip: the valid part
+    /// starts later), as `run_end`'s.
     pub fn run_begin(&mut self, take: DecodeTake, skip: u32) {
         let Some(k) = self.key else { return };
         // a read that is not the key's (started before a key change) feeds nothing
         if k.take() != take {
             return;
         }
-        // taken, not copied: a read that is aborted leaves no thresholds for the next one
-        let th = self.thresholds.take();
         (self.range, self.at) = ([Range::new(); 2], 0);
-        match th.map(|th| self.decoder(&k, th)) {
+        match self.thresholds.map(|th| self.decoder(&k, th)) {
             Some(Ok(d)) => {
                 (self.dec, self.state) = (d, State::Decoding);
                 if k.starts_inside(skip) {
@@ -528,17 +524,18 @@ impl DecodeJob {
     }
 
     /// The run's decode read ended (all its samples fed): its Range gives the next read's
-    /// thresholds; a decoding read finishes the list (entry indices shifted by `skip`,
-    /// take::Plan::decode_skip, to window samples), a refused config or a flat record finishes with
-    /// no list, a Range-only read leaves the job in Phase::Range for the next run read.
-    /// `ms` = the pass's time (the live finish time).
+    /// thresholds, a flat one leaves them (a quiet bus between two bursts). A decoding read
+    /// finishes the list (entry indices shifted by `skip`, take::Plan::decode_skip, to window
+    /// samples), of a flat record an empty one; a refused config or a flat Range-only read finishes
+    /// with no list; any other Range-only read leaves the job in Phase::Range for the next run
+    /// read. `ms` = the pass's time (the live finish time).
     pub fn run_end(&mut self, ms: u32, skip: u32) {
         let Some(k) = self.key else { return };
         if !self.state.reading() {
             return;
         }
         self.takes = self.takes.wrapping_add(1);
-        self.thresholds = self.range_thresholds(k.lanes() == Lanes::Both);
+        self.thresholds = self.range_thresholds(k.lanes() == Lanes::Both).or(self.thresholds);
         match self.state {
             State::Decoding => {
                 self.dec.finish(&mut self.list);
@@ -1559,6 +1556,20 @@ mod tests {
         let k = case_key(20, DecodeItem::Parity.put(o, 1), RATE, n, true);
         j.run_take(Some(k), 0, false);
         assert!(j.entries().0.is_empty());
+        // records without a frame between the bursts (Auto sweep, a quiet bus): every burst after
+        // the first lists its frames, a flat record nothing
+        let flat = vec![[lvl(true); 2]; n];
+        let mut j = DecodeJob::new();
+        for gen in 1..9u32 {
+            let burst = gen % 2 == 1;
+            let k = case_key(gen, o, RATE, n, true);
+            assert!(run_read(&mut j, k, if burst { &rec } else { &flat }));
+            let listed = if burst && gen > 1 { &want[..LIVE_ENTRIES] } else { &[] };
+            assert_eq!(j.entries().0, listed, "record {gen}");
+        }
+        // other options start without the thresholds of the old ones: a Range-only read again
+        assert!(run_read(&mut j, case_key(9, DecodeItem::Parity.put(o, 1), RATE, n, true), &rec));
+        assert_eq!((j.phase(), j.entries().0.len()), (Phase::Range, 0));
     }
 
     /// The redraw stamp (the bus row's 3 bands, ui::screen::Drawn) moves whenever `entries()`
@@ -2071,7 +2082,7 @@ mod tests {
     }
 
     /// A live record whose read was aborted part way: what the read collected is no record, so the
-    /// next record's read takes no thresholds from it. The list shown stays until a read decodes.
+    /// next record's read takes no thresholds from it but those of the last whole record.
     #[test]
     fn an_aborted_live_read_gives_no_thresholds() {
         let rec = line(6100);
@@ -2108,7 +2119,7 @@ mod tests {
             read(&mut j, gen);
             assert_eq!(j.entries().0, good, "record {gen}");
         }
-        assert_eq!(j.live_stats(0).0, 3, "records 2, 5 and 6 are decoded");
+        assert_eq!(j.live_stats(0).0, 4, "records 2, 4, 5 and 6 are decoded");
     }
 
     /// Samples of a read that come after its key changed (another record, or no key) go nowhere:

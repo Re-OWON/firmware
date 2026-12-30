@@ -98,12 +98,12 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
   read's first Pop, `feed_*` per chunk, `run_end` after the last); the decoders (`decode_uart/can/lin/i2c/spi`, `.text.slow`,
   chunk-independent) are fed in one pass over the samples. There is no separate decode take any more: `pass_decode`,
   `decode_take.rs`, `Holder::Decode`, the `dec` events and the DECODE_READY_US counters are gone.
-- **Thresholds = the previous read's**: one read decodes with the thresholds of the PREVIOUS decode read's Range (`Range` of
-  the lane(s): min / max of all its samples) and collects its own Range in the same feed. The first read after a key change is
-  Range only (no list yet). So the bus row of a record decoded in a live run uses the threshold of the run before (same key
-  without the record generation, `Key::same_but_gen`: the thresholds carry over from run to run). Held: read 1 = Range only,
-  read 2 = decode; then no read until the key changes (the two-phase decode of the record; the job is Done and the run
-  carries no decode read).
+- **Thresholds = the last read's with a swing**: one read decodes with the thresholds of the Range (`Range` of the lane(s):
+  min / max of all its samples) of a read before it and collects its own Range in the same feed. The thresholds are those of
+  the last whole read that was not flat: a flat record (Auto sweep, no frame) lists nothing and leaves them, so the next burst
+  is decoded, and an aborted read changes nothing. A key change clears them: the first read after it is Range only (no list
+  yet). Live, a new record generation is no key change (`Key::same_but_gen`). Held: read 1 = Range only, read 2 = decode; then
+  no read until the key changes (the two-phase decode of the record; the job is Done and the run carries no decode read).
 - **Key** (`decode_job::want`): decode on, the input channel(s) recorded, loop not held, a setup. The job restarts on a key
   change (record generation unless live, decode setting except Format, shown window, sample rate, RUN / held). Reasons without
   a key (DECODE? `why`): off, hold (DMM / GEN screen shown), nosetup, **peak** (PEAK = min / max pairs: no decode, the row
