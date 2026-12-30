@@ -136,10 +136,15 @@ fabric can clock registers at 250 MHz has one support: the original image writes
 **Drift.** Today `lead` leaving its range restarts the crossing: a jump of 2 or 3 words, here 16 or 24 ns. At a
 difference of 40 ppm (GUESS, two usual oscillators) that comes every few hundred microseconds, so `slip` would always be
 set. Instead the read position gets the sample as its lowest digit: while `lead` is off its middle, the position moves
-by one extra sample (or one less) at most once in 256 clocks. That follows up to 488 ppm (calculated). A jump is
-then 1 ns and comes about every 25 us at 40 ppm. The step is a design on paper: its bench (section 6) is the first
-proof. It holds only if the reference of the clock chip is 26 MHz (GUESS): with 25 MHz the rates differ by 3.8 %,
-no step follows that, and `link_rate` shows it at the first read.
+by one extra sample (or one less) at most once in 256 clocks. That follows up to 488 ppm (calculated). The core
+sees the place of the ADC only in whole words (the write count), so nothing moves until a word of drift has passed:
+then 8 single steps of 1 ns follow, 256 clocks (2 us) apart, at 40 ppm about every 25,000 clocks (200 us). In between
+the time base runs at the rate of the core, so it is off by up to a word and a little: the bench shows a span of
+9.7 ns with the ADC 40 ppm fast and 7.7 ns with it slow. The first board has the same cause with 4 samples a word and
+no step: with two clocks of different rate its error grows to 2 or 3 words, 16 or 24 ns, before the restart. The
+bench (section 6) runs: 28 steps in 100,000 clocks at 40 ppm, none of them more than one sample, and `slip` at
+600 ppm. The step helps only if the reference of the clock chip is 26 MHz (GUESS): with 25 MHz the rates differ by
+3.8 %, no step follows that, and `link_rate` shows it at the first read.
 
 **One channel on.** On the first board `solo` gives two samples of one group in a clock, s and s + 2. Here the second
 one would be s + 4, which lies in the next word for the upper half of the positions, and the drift step moves s all
