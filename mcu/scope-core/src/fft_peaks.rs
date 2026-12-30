@@ -140,28 +140,49 @@ impl Peaks {
 
 /// The peaks of trace `t` at view `f`.
 #[inline(never)] // one copy: the trace update and the table
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
     let first_col =
         first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), t.dc_bins(f) as u32);
-    let code = |c: usize| t.code(c);
-    let min_code = (0..COLUMNS).map(code).min().unwrap_or(0);
-    let top = (first_col..COLUMNS).map(code).max().unwrap_or(0);
+    let (mut min_code, mut top) = (i32::MAX, 0);
+    for c in 0..COLUMNS {
+        let v = t.code(c);
+        min_code = min_code.min(v);
+        if c >= first_col {
+            top = top.max(v);
+        }
+    }
     let floor = (top - WINDOW_CODES).max(min_code + NOISE_CODES);
-    let is_max = |c: usize| {
-        let v = code(c);
-        v >= floor
-            // DC columns (before `first_col`) take no part: a higher DC skirt hides no tone
-            && (c == first_col || v > code(c - 1))
-            // equal columns are one top or, with a higher one after them, a shoulder
-            && (c + 1..COLUMNS).map(code).find(|&l| l != v).is_none_or(|l| v > l)
-    };
+    // One walk from the right finds the tops (this runs in every pass): a column higher than its
+    // left neighbour, and the first different level on its right is lower. DC columns (before
+    // `first_col`) take no part: a higher DC skirt hides no tone. Two tops never touch.
+    let mut tops = [0u16; COLUMNS / 2];
+    let (mut n, mut right, mut falls) = (0, -1, false);
+    for c in (first_col..COLUMNS).rev() {
+        let v = t.code(c);
+        if v != right {
+            if v < right && falls && right >= floor {
+                tops[n] = c as u16 + 1;
+                n += 1;
+            }
+            falls = v > right;
+            right = v;
+        }
+    }
+    if falls && right >= floor {
+        tops[n] = first_col as u16;
+        n += 1;
+    }
     let mut out = Peaks { cols: [0; ROWS], n: 0, floor };
     while out.n < ROWS {
-        let best = (first_col..COLUMNS)
-            .filter(|&c| is_max(c) && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP))
-            .max_by_key(|&c| (code(c), core::cmp::Reverse(c)));
+        // from the right: of equal levels the leftmost stays
+        let (mut best, mut level) = (None, floor);
+        for c in tops[..n].iter().map(|&c| usize::from(c)) {
+            let v = t.code(c);
+            if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP) {
+                (best, level) = (Some(c), v);
+            }
+        }
         let Some(c) = best else { break };
         out.cols[out.n] = c;
         out.n += 1;
