@@ -100,6 +100,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         ch: src,
         values: v.meas_values.of(src),
         unit: user.level_unit(),
+        edge_limit_ps: scope_core::measure::edge_limit_ps(shown),
         lines: places.measure_lines,
     };
     measure_view::draw(frame, &mv, bottom, Direct);

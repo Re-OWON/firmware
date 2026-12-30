@@ -86,6 +86,13 @@ pub fn interval_ps(s: Sums, rate_milli_sps: u64) -> Option<u64> {
     sub_steps_ps(s.mean()?, rate_milli_sps)
 }
 
+/// Rise and Fall are times of an edge from this one on (ps): two sample intervals of a record of
+/// `setup`. A shorter one tells where the samples lie on the edge, not how long the edge is; the
+/// screen shows it as "<" and this limit.
+pub fn edge_limit_ps(setup: &crate::setup::Setup) -> u64 {
+    2 * setup.acq().derive().sample_ps()
+}
+
 /// Milli-codes relative to the trace position -> uV at `vdiv_uv` per division.
 pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
     milli_code * vdiv_uv as i64 / (i64::from(crate::fe::PX_PER_DIV) * 1000)

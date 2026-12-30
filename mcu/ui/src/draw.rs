@@ -194,6 +194,7 @@ mod fresh_view_tests {
             ch: scope_core::measure::Source::CH2,
             values: Some(&vals),
             unit: scope_core::measure::LevelUnit::Probe(scope_core::user::Probe::X1),
+            edge_limit_ps: 0,
             lines: 3,
         };
         let x0 = crate::cursor::LEFT_TEXT_X;

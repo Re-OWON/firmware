@@ -443,6 +443,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
                 values: v.meas_values.of(src),
                 unit: user.level_unit(),
+                edge_limit_ps: scope_core::measure::edge_limit_ps(shown),
                 lines: places.measure_lines,
             };
             match user.show() {
@@ -456,7 +457,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                     frame,
                     user.measures(),
                     v.meas_stats,
-                    user.level_unit(),
+                    view.unit,
+                    view.edge_limit_ps,
                     work,
                 ),
             }

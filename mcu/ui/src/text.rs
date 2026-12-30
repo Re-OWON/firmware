@@ -95,6 +95,16 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
     si(w, v, base_exp, unit, &ENG)
 }
 
+/// A limit as `eng` writes it, without the zeros at its end: "1.6μs", "800ns" (`v` has at least 4
+/// digits, so `eng` writes a point).
+pub fn eng_limit<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
+    let mut number = Text24::new();
+    let prefix = si_number(&mut number, v, base_exp, &ENG)?;
+    w.write_str(number.as_str().trim_end_matches('0').trim_end_matches('.'))?;
+    w.write_str(prefix)?;
+    w.write_str(unit)
+}
+
 /// The cursor / measure readout style of `eng`: the look's micro.
 const ENG: SiStyle = SiStyle::new(
     Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
