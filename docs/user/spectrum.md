@@ -28,6 +28,8 @@ Vpp and the other measurements use the whole record.
 
 1. With the FFT on press Measure, F2 (Cursor), then F1 (Type) until it reads FFT.
 2. Choose A with F2 and move it with Left and Right. Then choose B with F3 and move it.
+3. Or press Down: the cursor goes to the strongest peak, with each further press to the next weaker one. Up goes back to
+   the next stronger.
 
 A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
 same values as its row in the table of Peaks. A level below the lowest the picture can show reads `<` and that lowest
