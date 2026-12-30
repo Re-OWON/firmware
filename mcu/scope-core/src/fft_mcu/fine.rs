@@ -210,7 +210,8 @@ impl Run {
             // The one of the two columns that may be a peak: two peaks never touch. It is the
             // higher one, the left one of equal ones. With both beside DC the left one is in the
             // lobe.
-            let at = [2 * pair, 2 * pair + 1].map(|c| Self::column_line(view, dc, &lines.in_column, c));
+            let at =
+                [2 * pair, 2 * pair + 1].map(|c| Self::column_line(view, dc, &lines.in_column, c));
             let [left, right] = at.map(|line| self.levels[line.index]);
             let is_right = right > left || at[0].index == at[1].index;
             let c = 2 * pair + usize::from(is_right);
@@ -248,9 +249,10 @@ impl Run {
             lines.beside[2 * pair] = fine as u8;
             lines.beside[2 * pair + 1] = tone.rise + RIGHT * u8::from(is_right);
             // The peak of the run is its strongest tone, the lowest one of equal ones: the first
-            // row of the peak table. A column with lines of the DC lobe alone has none.
+            // row of the peak table. A column with lines of the DC lobe alone has none, and the
+            // level of the lobe tells nothing of the line beside it.
             let of_tone = level + i32::from(tone.rise);
-            if bin >= dc && of_tone > top {
+            if bin >= dc && of_tone > top && level >= i32::from(clear) {
                 top = of_tone;
                 // 1 code = 2^10 of the Q16 level
                 self.peak = Some(Strongest { bin: bin as u16, fine, level: level << 10 });

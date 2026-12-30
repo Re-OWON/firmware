@@ -106,7 +106,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 ## 6. Peak and labels
 - **Peak:** per run, the strongest tone of the displayed span outside the DC main lobe (§2), the lowest one of equal ones; none = bin 0 / `FLOOR_CODE`.
   "Pk", the marker and row 1 of the table are this one peak. With average and max hold "Pk" and the marker stay with the last run, row 1 is the strongest of the drawn trace.
-  Where no tone is known (nothing above the noise threshold of the table, a record of fewer than 8192 samples) it is the strongest bin. Frequency =
+  Where no tone is known (nothing above the noise threshold of the table, a record of fewer than 8192 samples) it is the strongest bin outside the lobe, also with a strong hum of less than a cycle in the lobe. Frequency =
   (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
   amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
   It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples, and with 16384 points for an odd bin without the strongest even one of its column beside it.

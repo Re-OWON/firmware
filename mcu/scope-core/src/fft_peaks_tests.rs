@@ -850,3 +850,32 @@ fn a_square_misses_no_harmonic_between_listed_ones() {
     }
     assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(6)]);
 }
+
+/// DC, noise and a hum of less than one cycle in the record, which is in the DC lobe alone: "Pk" is
+/// the strongest line outside the lobe, not a weaker one beside it. Without the hum no line is a
+/// row; with it the skirt beside the lobe may be one.
+#[test]
+fn dc_and_noise_have_the_strongest_line_as_peak_and_no_row() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for size in [Size::K16, Size::K8, Size::K4, Size::K2, Size::K1] {
+        for (window, zoom) in WINDOWS.map(|w| [0, 1, 2, 3].map(|z| (w, z))).concat() {
+            for (noise, hum) in (0..8).map(|n| (n, [0.0, 0.1, 0.2, 0.3][n as usize % 4])) {
+                let f = Fft { window, size, zoom, ..fft() };
+                let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+                let pops = raised(&record_with_noise(noise, &[(0.3 * line, hum)]), 75);
+                let t = trace_of(&f, &pops, Trace::new());
+                let view = fft::columns(&f);
+                let clear = (0..COLUMNS).filter(|&c| view.first_bin(c) >= t.dc_bins(&f));
+                let top = clear.chain([BESIDE_DC]).map(|c| t.code(c)).max().unwrap();
+                let at = view.column(t.peak().unwrap().bin).unwrap();
+                let peak = t.code(if view.first_bin(at) < t.dc_bins(&f) { BESIDE_DC } else { at });
+                let rows = build(&t, &f, RATE).len();
+                if peak != top || (hum == 0.0 && rows != 0) {
+                    wrong.push((size, window, zoom, hum, peak - top, rows));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
