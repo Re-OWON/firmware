@@ -1,15 +1,12 @@
-//! The slow side of the ADC: set-up bus, reset and power-down.
-use crate::board::{Half, SetupBall, SetupLevels};
+//! The slow side of the ADC: set-up bus, reset, power-down, and the clock chip of the boards that
+//! have one.
+use crate::board::{ClockChipBall, ClockChipLevels, Half, SetupBall, SetupLevels};
+use crate::clock_chip::{ClockChip, ClockFrame};
+use crate::frame::{BusLevels, Frame, FrameReceiver};
 use crate::record::{Event, Record, What};
 use crate::words::{Delays, Meaning, PatternSwitch, SetupWord};
 
 const WORD_BITS: u32 = 24;
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Frame {
-    shift: u32,
-    bits: u32,
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Registers {
@@ -23,15 +20,38 @@ struct Registers {
 #[derive(Clone, Debug, Default)]
 pub struct SetupPort {
     levels: Option<SetupLevels>,
-    /// Index = `Half as usize`, as for `registers`. None = no frame runs.
-    frames: [Option<Frame>; 2],
+    /// Index = `Half as usize`, as for `registers`.
+    receivers: [FrameReceiver; 2],
     registers: [Registers; 2],
     restart_needed: bool,
+    /// None = the board has none.
+    clock_chip: Option<ClockChip>,
     running: bool,
     record: Record,
 }
 
 impl SetupPort {
+    /// A board with the clock chip on S32; `default()` is one without it.
+    pub fn with_clock_chip() -> Self {
+        SetupPort { clock_chip: Some(ClockChip::default()), ..SetupPort::default() }
+    }
+
+    /// The levels of S32 from `at_ps` on, called as `pins`. Without a clock chip nothing takes them.
+    pub fn clock_chip_pins(&mut self, at_ps: u64, now: ClockChipLevels) {
+        let Some(chip) = &mut self.clock_chip else { return };
+        let (before, frame) = chip.pins(now);
+        for ball in ClockChipBall::ALL {
+            if before.is_none_or(|before| ball.of(&before) != ball.of(&now)) {
+                self.log(at_ps, What::ClockChipPin(ball, ball.of(&now)));
+            }
+        }
+        match frame {
+            Some(ClockFrame::Word(word)) => self.log(at_ps, What::ClockChipWord(word)),
+            Some(ClockFrame::Bad(bits)) => self.log(at_ps, What::BadClockChipFrame(bits)),
+            None => {}
+        }
+    }
+
     /// The levels of the slow balls from `at_ps` on. Call it at each change; bits are taken with
     /// the levels that stood before the clock edge.
     pub fn pins(&mut self, at_ps: u64, now: SetupLevels) {
@@ -47,12 +67,27 @@ impl SetupPort {
         }
         if let Some(before) = before {
             for half in Half::BOTH {
-                self.frame_step(at_ps, half, &before, &now);
+                let bus = |levels: &SetupLevels| BusLevels {
+                    select_n: half.select().of(levels),
+                    clock: SetupBall::Clock.of(levels),
+                    data: SetupBall::Data.of(levels),
+                };
+                let ended = self.receivers[half as usize].step(bus(&before), bus(&now));
+                if let Some(frame) = ended {
+                    self.frame_end(at_ps, half, frame, SetupBall::ResetN.of(&now));
+                }
             }
         }
-        let running = SetupBall::ResetN.of(&now)
-            && !SetupBall::PowerDownR7.of(&now)
-            && !SetupBall::PowerDownP7.of(&now);
+        self.run_or_stop(at_ps);
+    }
+
+    fn run_or_stop(&mut self, at_ps: u64) {
+        let adc_on = self.levels.is_some_and(|levels| {
+            SetupBall::ResetN.of(&levels)
+                && !SetupBall::PowerDownR7.of(&levels)
+                && !SetupBall::PowerDownP7.of(&levels)
+        });
+        let running = adc_on;
         if running != self.running {
             self.running = running;
             self.log(at_ps, What::LanesRun(running));
@@ -84,33 +119,11 @@ impl SetupPort {
         self.record.0.push(Event { at_ps, what });
     }
 
-    fn frame_step(&mut self, at_ps: u64, half: Half, before: &SetupLevels, now: &SetupLevels) {
-        let frame = &mut self.frames[half as usize];
-        let (selected, selects) = (!half.select().of(before), !half.select().of(now));
-        if !selected && selects {
-            *frame = Some(Frame::default());
-        }
-        if !selected {
-            return;
-        }
-        if let (Some(frame), false, true) =
-            (frame.as_mut(), SetupBall::Clock.of(before), SetupBall::Clock.of(now))
-        {
-            frame.shift = frame.shift << 1 | u32::from(SetupBall::Data.of(before));
-            frame.bits += 1;
-        }
-        if !selects {
-            if let Some(frame) = frame.take() {
-                self.frame_end(at_ps, half, frame, SetupBall::ResetN.of(now));
-            }
-        }
-    }
-
     fn frame_end(&mut self, at_ps: u64, half: Half, frame: Frame, out_of_reset: bool) {
         if frame.bits != WORD_BITS {
             return self.log(at_ps, What::BadFrame(half, frame.bits));
         }
-        let [_, address, high, low] = frame.shift.to_be_bytes();
+        let [_, address, high, low] = frame.word.to_be_bytes();
         let word = SetupWord { address, value: u16::from_be_bytes([high, low]) };
         if !out_of_reset {
             return self.log(at_ps, What::WordInReset(half, word));

@@ -1,4 +1,4 @@
-//! The LVDS ADC of the LVDS board as a program at the balls of the FPGA. It never knows which
+//! The LVDS ADC of the LVDS boards as a program at the balls of the FPGA. It never knows which
 //! design it faces. What it does and how well each part is known: `BEHAVIOURS`. A set-up word
 //! without a known meaning is recorded as UNKNOWN and changes nothing. Host only: on the target
 //! this crate is empty. See `mcu/lvds-adc/README.md`.
@@ -13,6 +13,10 @@ mod behaviour;
 mod bench;
 #[cfg(not(target_os = "none"))]
 mod board;
+#[cfg(not(target_os = "none"))]
+mod clock_chip;
+#[cfg(not(target_os = "none"))]
+mod frame;
 #[cfg(not(target_os = "none"))]
 mod mcu;
 #[cfg(not(target_os = "none"))]
@@ -30,7 +34,12 @@ pub use behaviour::{BEHAVIOURS, Behaviour, Grade};
 #[cfg(not(target_os = "none"))]
 pub use bench::Bench;
 #[cfg(not(target_os = "none"))]
-pub use board::{CAPTURE_CLOCK, Half, LANES, Lane, SAMPLE_CLOCKS, SetupBall, SetupLevels};
+pub use board::{
+    CAPTURE_CLOCK, ClockChipBall, ClockChipLevels, Half, LANES, Lane, SAMPLE_CLOCKS, SetupBall,
+    SetupLevels,
+};
+#[cfg(not(target_os = "none"))]
+pub use clock_chip::ClockWord;
 #[cfg(not(target_os = "none"))]
 pub use mcu::McuBus;
 #[cfg(not(target_os = "none"))]

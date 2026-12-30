@@ -82,3 +82,30 @@ impl SetupBall {
         levels[self as usize]
     }
 }
+
+/// The outputs of the FPGA to the clock chip of the HDS2202 board, bus S32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClockChipBall {
+    Data,
+    Clock,
+    Select,
+}
+
+/// The levels of S32, index = `ClockChipBall as usize`.
+pub type ClockChipLevels = [bool; 3];
+
+impl ClockChipBall {
+    /// In the order of the enum.
+    pub const ALL: [ClockChipBall; 3] =
+        [ClockChipBall::Data, ClockChipBall::Clock, ClockChipBall::Select];
+    pub fn name(self) -> &'static str {
+        match self {
+            ClockChipBall::Data => "E8",
+            ClockChipBall::Clock => "D8",
+            ClockChipBall::Select => "E7",
+        }
+    }
+    pub(crate) fn of(self, levels: &ClockChipLevels) -> bool {
+        levels[self as usize]
+    }
+}

@@ -27,7 +27,7 @@ const fn assumed(what: &'static str, settled_by: &'static str) -> Behaviour {
     Behaviour { what, grade: Grade::Hypothesis { settled_by } }
 }
 
-pub const BEHAVIOURS: [Behaviour; 18] = [
+pub const BEHAVIOURS: [Behaviour; 21] = [
     row(
         "a lane is one bit of the samples of one group, balls and weights as in LANES",
         Grade::Seen,
@@ -73,4 +73,13 @@ pub const BEHAVIOURS: [Behaviour; 18] = [
     ),
     assumed("R7 or P7 high powers the chip down, the registers stay", "the data sheet"),
     assumed("in reset or power-down K3 stands still and the lanes are 0", "K3 on an instrument"),
+    row(
+        "clock chip frame: E7 low, 32 bits, high bit first, taken at the rising edge of D8",
+        Grade::Simulated,
+    ),
+    row("the low three bits of a clock chip word name its register", Grade::Seen),
+    assumed(
+        "a clock chip frame with another number of clocks is no word",
+        "a frame of 31 bits on an instrument",
+    ),
 ];
