@@ -42,7 +42,7 @@ link. The grades are those of page 50.
   period only for the RAMs, the FIFO and the multiplier: none for a clock net, the PLL input or the 1:4 register. No
   data sheet of the chip family is in the repository, so its figures for the global clock and the 1:4 input register
   are not read. The only support is that the original image uses the same path. At 500 MHz only the pad registers may
-  run; at 250 MHz only the pads and the 64 flip-flops of section 3.
+  run; at 250 MHz only the pads and the 196 flip-flops of section 3.
 
 ### Lane window at 1 Gbit/s
 
@@ -128,24 +128,32 @@ Two pad words make the 8 samples of a 125 MHz clock, the earlier word first (SIM
 | `slip` | only for a drift that the pick cannot follow |
 | `link_rate` (0xEF, R) | as on the first board: words of `lane_word` in 32,768 core clocks. `lane_word` stays 125 MHz, so 32,768 = the same rate and the 16 bits fit. 0 = no clock, one count = 31 ppm |
 
-**Pairing.** `lane_pad` (250 MHz) and `lane_word` (125 MHz) are two outputs of PLL0 on two global clock buffers. The
-128 bits go from one to the other without a store: a transfer between two clocks of one PLL, taken at the edge of
-`lane_word` after the edge of `lane_pad` that launched them. The board's `crossings.py` has the row for it
-(`EDGE_OF_ONE_PLL`), and `fpga/common/flow/cross_bound.py` judges every end point after place and route. The numbers
-come from PLL0: the launch period is 4 ns, and output C1 has fine phase 4 = 0.5 ns against C2. Which of the two clocks
-that makes the late one is not proven, so the rule takes both directions: the data are there at most 3.5 ns after the
-launch edge, setup time and the spread of the capture clock included, and the old data stay at least 0.5 ns, hold time
-and that spread included. A pad word that is too late, one that is too early and a missing path each fail the test of
-the flow. Not in the rule: the jitter of PLL0 and a difference between its two outputs beside the phase numbers.
+**Pairing.** `lane_pad` (250 MHz) and `lane_word` (125 MHz) are two outputs of PLL0 on two global clock buffers. Every
+second edge of `lane_pad` is one of `lane_word`, 0.5 ns apart: output C1 has fine phase 4 against C2. Which of the two
+clocks that makes the late one is not proven, so nothing crosses at such a common edge, and no store lies between:
 
-Place and route does not hold this path to a number. The router's timing analysis gives a period only to paths inside
-one clock net; a path between two clock nets has slack = minus its delay, and its weight is its delay over the longest
-delay of the same pair of clocks. So the longest pad word path is shortened like a critical path of the design, with no
-limit behind it, and nothing makes a short path longer: the hold repair of the router works inside one clock net only.
-A seed whose routed paths miss either limit stops at the check above. The hold side is the one without help: if
-seeds fail there, the cure is in the capture part (data that change only at the `lane_pad` edge between two edges of
-`lane_word` have 3.5 ns on both sides), not in the flow. That the
+| Step | Clock | Room on each side |
+|---|---|---|
+| `word_turn` changes at every edge | `lane_word` | |
+| `turn_seen` takes it, `turn_before` keeps the one before, `near_common` = the two differ | falling edge of `lane_pad` | 2 ns - 0.5 ns = 1.5 ns |
+| `load_pair` takes `near_common` | `lane_pad` | half a clock, 2 ns, inside one clock |
+| `pair` (128 bits) takes the last two pad words, only with `load_pair`: at the edge between two edges of `lane_word` | `lane_pad` | |
+| the word register takes `pair` | `lane_word` | 4 ns - 0.5 ns = 3.5 ns |
+
+The edge is found again in every word, so there is no state that could keep a wrong one after a clock that stopped. These
+are 196 flip-flops at 250 MHz: 64 for the pad word before, 128 for `pair`, and the four single bits. That the
 fabric can clock registers at 250 MHz has one support: the original image writes small memories on this clock (SEEN).
+
+The board's `crossings.py` has a row for each direction (`EDGE_BETWEEN`, 128 paths; `FALLING_EDGE`, one path), and
+`fpga/common/flow/cross_bound.py` judges every end point after place and route: setup time and the spread of the capture
+clock included the data change at least the room above before the edge that takes them, and hold time and that spread
+included at least that much after the edge before. It also fails a bit that does not come straight from a register with
+a clock enable made on `lane_pad`, and a turn bit taken at the rising edge. The half clock from `near_common` to `load_pair`
+is a path inside `lane_pad`: the setup result of the timing analysis (`sta.txt`) gives it 2 ns. Not in the rule: the jitter
+of PLL0, its duty cycle, which moves the falling edge, and a difference between its two outputs beside the phase numbers.
+
+Place and route does not hold the two crossings to a number: the router's timing analysis gives a period only to paths
+inside one clock net. A seed whose routed paths miss a limit stops at the check above.
 
 **Drift.** Today `lead` leaving its range restarts the crossing: a jump of 2 or 3 words, here 16 or 24 ns. At a
 difference of 40 ppm (GUESS, two usual oscillators) that comes every few hundred microseconds, so `slip` would always be
