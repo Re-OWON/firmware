@@ -52,7 +52,7 @@ impl Menu {
         } else if measures.count_ones() < crate::measure_view::SHOWN_MAX {
             u.set_measures(measures | bit);
             if u.get(Setting::MeasureOn) == 0 {
-                u.set(Setting::MeasureOn, 1);
+                u.set_show(1); // On = the ticked types, whatever Show was before Off
                 event = Event::Set(Setting::MeasureOn, 1);
             }
         } else {

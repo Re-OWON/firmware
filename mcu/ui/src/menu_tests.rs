@@ -559,12 +559,13 @@ fn measure_show_cycles_off_on_stats_all() {
 }
 
 /// Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves on; at
-/// most six; the first check sets Measure On; Up / Down move; Return closes only the popup.
+/// most six; the first check sets Show to On, also when Show came to Off by way of All; Up / Down
+/// move; Return closes only the popup.
 #[test]
 fn measure_type_list_checks_up_to_six() {
     use Key::*;
     let mut m = Menu::new();
-    press(&mut m, &[Measure, F1]);
+    press(&mut m, &[Measure, F1, F1, F1, F1, F1]); // Show: On, Stats, All, Off
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert!(m.list_open(), "the first press opens the list and checks nothing");
     assert_eq!((m.measures(), m.get(Setting::MeasureOn), m.get(Setting::MeasureType)), (0, 0, 0));
