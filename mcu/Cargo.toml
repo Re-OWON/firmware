@@ -6,7 +6,7 @@ members = ["app", "boot", "console", "crc32", "dmm", "drivers", "dump-collect", 
 
 # One version, edition and publish flag for every member (each member says `version.workspace = true` and so on).
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 publish = false
 

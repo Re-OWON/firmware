@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dmm",
  "fat",
@@ -57,7 +57,7 @@ checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "console"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "app",
  "fpga-model",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "crc32"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "critical-section"
@@ -124,14 +124,14 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "dmm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "scope-core",
 ]
 
 [[package]]
 name = "drivers"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cortex-m",
  "crc32",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "dump-collect"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "fpgamap",
  "scope-core",
@@ -194,14 +194,14 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "fat"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
 ]
 
 [[package]]
 name = "files"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
  "dmm",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "fpga-cosim"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "model-library",
  "regs",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "fpga-model"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "recorded",
  "regs",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "fpgamap"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
  "fpga-model",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "hds307s-boot"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "console",
  "cortex-m",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "hds307s-fw"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "app",
  "console",
@@ -335,18 +335,18 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "lvds-adc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "model-library",
 ]
 
 [[package]]
 name = "memloops"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "memmove"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "micromath"
@@ -356,7 +356,7 @@ checksum = "0b8215034f6bc076597465737e237afa33ca92c0f16c76647268a6953a4b7fcf"
 
 [[package]]
 name = "model-library"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "nb"
@@ -428,11 +428,11 @@ dependencies = [
 
 [[package]]
 name = "recorded"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "regs"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "rustc_version"
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "scope-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
  "libm",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "scpi"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "semver"
@@ -474,7 +474,7 @@ checksum = "388a1df253eca08550bef6c72392cfe7c30914bf41df5269b68cbd6ff8f570a3"
 
 [[package]]
 name = "settings"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
  "fat",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crc32",
  "dmm",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "usb-disk"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "fat",
  "usb-device",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "usbd"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "critical-section",
  "usb-device",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "usbmsc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "num_enum",
  "usb-device",
@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "usbtmc"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "vcell"
