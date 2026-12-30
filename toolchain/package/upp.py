@@ -35,10 +35,10 @@ STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the ap
 # Board of BOARDS -> the version text of its Scope.upp. The original bootloader takes a file whose first number is that of the scope and whose other
 # two are not lower than those of the scope: the last version the vendor gave out for the board.
 UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1", "hds2202_ls": "V2.5.1"}
-# The boards of BOARDS for which a release holds a Scope.upp of ours: none today. A board comes in here when both conditions hold:
-#  1 the RAM loader has a recorded run on a scope of that board: `tried: true` in MODELS of installer/common/rl_stock.js. scope_upp_boards asks for it,
-#    so a tree that names a board here needs that file: the published tree does not have it yet;
-#  2 row UPP-RESCUE-PIN is done: a new loader image with its pin, and one read run of it on a scope. It is open, so "parallel" is not here either.
+# The boards of BOARDS for which a release holds a Scope.upp of ours: none today. A board comes in here when these conditions hold:
+#  1 the RAM loader has a recorded run on a scope of that board: `tried: true` in MODELS of installer/common/rl_stock.js. scope_upp_boards asks for it;
+#  2 row UPP-RESCUE-PIN is done: a new loader image with its pin, and one read run of it on a scope. It is open, so "parallel" is not here either;
+#  3 the job `publish` of check.yml uploads the files of `loader_packages` in manifest.json too: today it takes `files` alone.
 SCOPE_UPP_BOARDS = ()
 
 
