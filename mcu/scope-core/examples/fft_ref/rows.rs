@@ -1,8 +1,9 @@
 //! The rows of the example `fft_ref`: their text forms, the firmware's own spectrum of a record and
 //! the spans of a trace. Also a module of `mcu/fpgamap/tests/unit_vectors.rs`.
-use scope_core::fft::{Fft, Mode, Peak, Unit, Window, columns};
-use scope_core::fft_mcu::{COLUMNS, Fold, Run, Spectrum};
-use scope_core::fft_view::{Trace, view_spans};
+use super::reference::{DB_PER_CODE, bin_db, fold};
+use scope_core::fft::{Fft, Mode, Peak, Unit, Window, ZERO_DBFS_CODE, columns};
+use scope_core::fft_mcu::{COLUMNS, FLOOR_CODE, Fold, Run, Spectrum};
+use scope_core::fft_view::{CODE_MAX, Trace, view_spans};
 use scope_core::spans::Span;
 use scope_core::take::{ComputeStep, FftSize};
 
@@ -53,6 +54,16 @@ pub fn parse_row(t: &[&str]) -> (Window, Fft) {
         ..Fft::default()
     };
     (win, f)
+}
+
+/// The columns of the f64 reference spectrum in power codes.
+pub fn reference_cols(codes: &[i8], win: Window, f: &Fft) -> [i16; COLUMNS] {
+    let zero = f64::from(ZERO_DBFS_CODE);
+    let bins: Vec<f64> = bin_db(codes, win).iter().map(|db| db / DB_PER_CODE + zero).collect();
+    let start = usize::from(f.start_bin) & (bins.len() - 1);
+    let cols = fold(&bins, start, u32::from(f.zoom.min(3)));
+    let code = |c: usize| cols[c].round().clamp(f64::from(FLOOR_CODE), f64::from(CODE_MAX)) as i16;
+    std::array::from_fn(code)
 }
 
 /// The firmware's own columns, in the call order of `mcu/fpgamap/src/take_run`: 64-pop loads, then

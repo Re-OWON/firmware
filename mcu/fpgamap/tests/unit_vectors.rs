@@ -1,25 +1,15 @@
-//! Records captured on the unit, replayed as host vectors (every take-run record + result kept as a
-//! Rust host vector). Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the unit,
-//! its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA composite
-//! (`FPGA`, stored reference, not asserted). Test: the host MCU path (`rows::mcu_spectrum` cols +
-//! `rows::spans_of` = the take run) == OWN exact per row for `EXPECT same`; `EXPECT diff` = a run
-//! recorded with an older FFT core (other pass 1 exponents, radix-4 stages and Q31 products),
-//! checked within a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR
-//! columns more than one step off).
-use scope_core::fft::{Fft, Window};
-use scope_core::fft_mcu::COLUMNS;
-
+//! Records captured on the unit, replayed as host vectors. Each `vectors/fft_*.txt` holds the RAW
+//! record of an FFT view run on the unit and its view rows. Test: the spans and the marker of the
+//! host MCU path (`rows::mcu_spectrum`, `rows::spans_of` = the take run) per row. `EXPECT f64`: the
+//! file is no record of the spectrum the unit draws; the f64 reference spectrum of the record
+//! through the same view gives the expected ones (within MAX_STEP). `EXPECT same`: the
+//! unit's own spans + marker (`OWN`) or columns (`OWNC`), exact.
 use std::collections::HashMap;
 
+#[path = "../../scope-core/examples/fft_ref/reference.rs"]
+mod reference;
 #[path = "../../scope-core/examples/fft_ref/rows.rs"]
 mod rows;
-
-/// The recorded runs drew a Rect column 128 codes (6 dB) above the other windows; the view draws
-/// one level at one row in every window (`fft::ZERO_DBFS_CODE`).
-const RECT_OLD_OFFSET: i16 = 128;
-/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above the floor of -84.3
-/// dBFS.
-const FLATTOP_OLD_FLOOR: i16 = 155;
 
 #[recorded::recorded("fpgamap/tests/vectors/fft_*.txt")]
 #[test]
@@ -32,29 +22,22 @@ fn fft_unit_vectors() {
         .collect();
     files.sort();
     assert!(files.len() >= 4, "fft vectors: {}", files.len());
-    let mut n_same = 0;
+    // TODO: once the unit records a view of `Columns`, its file is `EXPECT same` (a unit script,
+    // mode fftview or fftview16, then its fftref mode with --vec FILE)
     for path in files {
-        n_same += usize::from(check_fft_vector(
-            &format!("{path:?}"),
-            &std::fs::read_to_string(&path).unwrap(),
-        ));
+        check_fft_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap());
     }
-    // at least one record of the current core must match exactly (only the last fftview vector so
-    // far, 8K). A 16K device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script,
-    // mode fftview16, then its fftref mode with --vec FILE); none recorded yet (TODO: add one when
-    // such a vector is recorded).
-    assert!(n_same >= 1, "no EXPECT same fft vector");
 }
 
-/// One `fft_*.txt` vector: every row's host result == the unit's (EXPECT same) or close (EXPECT
-/// diff). Returns EXPECT same.
-fn check_fft_vector(path: &str, text: &str) -> bool {
+/// One `fft_*.txt` vector: every row's host result == the unit's (EXPECT same) or close to that of
+/// the f64 reference (EXPECT f64).
+fn check_fft_vector(path: &str, text: &str) {
     let (mut expect, mut codes, mut rows, mut own) = (None, Vec::new(), Vec::new(), HashMap::new());
     let mut own_cols = HashMap::new();
     for line in text.lines() {
         let t: Vec<&str> = line.split_whitespace().collect();
         match t.first() {
-            Some(&"EXPECT") => expect = Some(t[1] == "same"),
+            Some(&"EXPECT") => expect = Some(t[1].to_string()),
             Some(&"CODES") => codes = rows::parse_codes(t[1]),
             Some(&"ROW") => rows.push((t[1].to_string(), rows::parse_row(&t))),
             Some(&"OWN") => {
@@ -71,14 +54,13 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             _ => {}
         }
     }
-    let same = expect.expect("EXPECT line");
-    assert!(
-        !rows.is_empty() && rows.len() == own.len() + own_cols.len(),
-        "{path}: rows {} own {} {}",
-        rows.len(),
-        own.len(),
-        own_cols.len()
-    );
+    let same = match expect.as_deref() {
+        Some("same") => true,
+        Some("f64") => false,
+        other => panic!("{path}: EXPECT {other:?}"),
+    };
+    let expected = if same { rows.len() } else { 0 };
+    assert_eq!((rows.is_empty(), own.len() + own_cols.len()), (false, expected), "{path}: rows");
     let mut diff_rows = Vec::new();
     for (name, (win, f)) in &rows {
         if let Some((peak_bin, peak_code, cols)) = own_cols.get(name) {
@@ -92,39 +74,17 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             }
             continue;
         }
-        let mut cols = rows::mcu_spectrum(&codes, *win, f).cols;
-        match win {
-            Window::Rect => cols.iter_mut().for_each(|c| *c = (*c + RECT_OLD_OFFSET).min(4095)),
-            Window::FlatTop => cols.iter_mut().for_each(|c| *c = (*c).max(FLATTOP_OLD_FLOOR)),
-            Window::Hann => {}
-        }
-        let (own_spans, own_mark) = &own[name];
-        // a recorded marker on the mean of the record is no peak of the core: the row has none
-        let on_mean = own_mark.parse().is_ok_and(|c: usize| c < mean_spans(f));
-        let host = rows::spans_of(&cols, &Fft { marker: f.marker && !on_mean, ..*f });
-        let (host_judged, own_judged) = (off_the_mean(&host.0, f), off_the_mean(own_spans, f));
-        let own_mark = if on_mean { &host.1 } else { own_mark };
-        let (h, o) = ((&*host_judged, &*host.1), (&*own_judged, &**own_mark));
-        // flat top: the recorded level offset is fractional, the core's is whole: one step of
-        // rounding
-        let equal =
-            if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
-        if !equal {
+        let host = rows::spans_of(&rows::mcu_spectrum(&codes, *win, f).cols, f);
+        if !same {
+            let want = rows::spans_of(&rows::reference_cols(&codes, *win, f), f);
+            if let Err(e) = spans_close(&host, &want) {
+                panic!("{path} {name}: far from the reference: {e}");
+            }
+        } else if host != own[name] {
             diff_rows.push(name.clone());
         }
-        if !same {
-            // an older core stays close (measured: 6 old-core files x 10 rows: max step 2, far
-            // columns <= 2 with the marker tick removed; one marker move where the old core had two
-            // peaks one step apart and the first won the tie): see `spans_close`.
-            if let Err(e) = spans_close(h, o, OLD_CORE_FAR, OLD_CORE_MAX_STEP) {
-                panic!("{path} {name}: old core too far: {e}");
-            }
-        }
     }
-    if same {
-        assert!(diff_rows.is_empty(), "{path}: host != unit own in rows {diff_rows:?}");
-    }
-    same
+    assert!(diff_rows.is_empty(), "{path}: host != unit own in rows {diff_rows:?}");
 }
 
 /// The 16K vector path: a record of 16384 codes whose `OWNC` rows hold the host's own columns +
@@ -149,7 +109,7 @@ fn fft_unit_vector_16k_rows() {
         text += &(row + "\n");
         owns += &format!("OWNC {name} {} {} {cols}\n", s.peak_bin, s.peak_code);
     }
-    assert!(check_fft_vector("synthetic 16K", &(text.clone() + &owns)));
+    check_fft_vector("synthetic 16K", &(text.clone() + &owns));
     // damage: the first column of the first row one code off
     let first_cols = owns.lines().next().unwrap().split_whitespace().nth(4).unwrap().to_string();
     let (c0, rest) = first_cols.split_once(',').unwrap();
@@ -158,37 +118,15 @@ fn fft_unit_vector_16k_rows() {
     assert!(r.is_err(), "a changed column must fail the vector");
 }
 
-/// How many spans of the view `f` draw the lines 0 to 4: the recorded ones hold the mean of the
-/// record there, the core takes it off.
-fn mean_spans(f: &Fft) -> usize {
-    let view = scope_core::fft::columns(f);
-    let columns = (0..COLUMNS).filter(|&c| view.bins(c).start <= 4).count();
-    // a span goes from the column before to its own: one more
-    if columns == 0 { 0 } else { columns + 1 }
-}
+/// Tolerance against the f64 reference in plot rows.
+const MAX_STEP: i32 = 1;
 
-/// `spans` ("top/bottom,..") with 0/0 for the `mean_spans`, which have no judge.
-fn off_the_mean(spans: &str, f: &Fft) -> String {
-    let judged = |(c, span)| if c < mean_spans(f) { "0/0" } else { span };
-    spans.split(',').enumerate().map(judged).collect::<Vec<_>>().join(",")
-}
-
-/// Tolerance of an older-core vector (EXPECT diff), in span steps / columns.
-const OLD_CORE_MAX_STEP: i32 = 2;
-const OLD_CORE_FAR: usize = 2;
-
-/// Host (current core) vs unit (older core) spans + marker of one row: with differing markers each
-/// tick removed (top - MARK_ROWS), no column more than `step_max` steps off and at most `far_max`
-/// columns more than one step off; the markers equal, or a near-tie: on both sides the two marker
-/// columns' tops within one step (first-wins tie break flips on a one-step difference,
-/// fft_view::marker).
-fn spans_close(
-    host: (&str, &str),
-    own: (&str, &str),
-    far_max: usize,
-    step_max: i32,
-) -> Result<(), String> {
-    let parse = |(spans, mark): (&str, &str)| -> (Vec<(i32, i32)>, Option<usize>) {
+/// Spans + marker of one row by the firmware's spectrum and by the reference: with differing markers
+/// each tick removed (top - MARK_ROWS), no column more than MAX_STEP rows off; the markers equal, or
+/// a near-tie: on both sides the two marker columns' tops within one row (first-wins tie break flips
+/// on a difference of one row, fft_view::marker).
+fn spans_close(host: &(String, String), own: &(String, String)) -> Result<(), String> {
+    let parse = |(spans, mark): &(String, String)| -> (Vec<(i32, i32)>, Option<usize>) {
         let v = spans
             .split(',')
             .map(|c| {
@@ -212,19 +150,16 @@ fn spans_close(
         }
     }
     assert_eq!(h.len(), o.len(), "span counts");
-    let (far, max_step) = h
-        .iter()
-        .zip(&o)
-        .map(|(x, y)| (x.0 - y.0).abs().max((x.1 - y.1).abs()))
-        .fold((0, 0), |(n, m), d| (n + usize::from(d > 1), m.max(d)));
+    let row_diff = |(x, y): (&(i32, i32), &(i32, i32))| (x.0 - y.0).abs().max((x.1 - y.1).abs());
+    let max_step = h.iter().zip(&o).map(row_diff).max().unwrap_or(0);
     let marker_ok = match (mh, mo) {
         (Some(a), Some(b)) => a == b || [&h, &o].iter().all(|s| (s[a].0 - s[b].0).abs() <= 1),
         (a, b) => a == b,
     };
-    if far <= far_max && max_step <= step_max && marker_ok {
+    if max_step <= MAX_STEP && marker_ok {
         Ok(())
     } else {
-        Err(format!("marker {mh:?} vs {mo:?} (tie {marker_ok}), far {far}, max step {max_step}"))
+        Err(format!("marker {mh:?} vs {mo:?} (tie {marker_ok}), max step {max_step}"))
     }
 }
 

@@ -7,17 +7,9 @@
 mod reference;
 mod rows;
 
-use reference::{DB_PER_CODE, bin_db, fold};
-use rows::{mcu_spectrum, parse_codes, parse_row, spans_of};
-use scope_core::fft::{Window, ZERO_DBFS_CODE};
-use scope_core::fft_mcu::{COLUMNS, FLOOR_CODE};
-use scope_core::fft_view::CODE_MAX;
+use rows::{mcu_spectrum, parse_codes, parse_row, reference_cols, spans_of};
+use scope_core::fft_mcu::COLUMNS;
 use std::io::BufRead;
-
-/// The power code per bin 0..N/2 (`bin_db` from the code of 0 dBFS on, unrounded).
-fn bin_codes(codes: &[i8], win: Window) -> Vec<f64> {
-    bin_db(codes, win).iter().map(|db| db / DB_PER_CODE + f64::from(ZERO_DBFS_CODE)).collect()
-}
 
 /// stdout per row, from the reference spectrum and from the firmware's own (`mcu_spectrum`), both
 /// through the firmware's display path: `REF` / `MCU <name> <t>/<b>,...` (300 columns, code rows as
@@ -35,14 +27,7 @@ fn main() {
             }
             Some(&"ROW") => {
                 let (win, f) = parse_row(&t);
-                let refc = fold(
-                    &bin_codes(&codes, win),
-                    (f.start_bin & (codes.len() as u16 / 2 - 1)) as usize,
-                    u32::from(f.zoom.min(3)),
-                );
-                let refc: [i16; COLUMNS] = std::array::from_fn(|c| {
-                    refc[c].round().clamp(f64::from(FLOOR_CODE), f64::from(CODE_MAX)) as i16
-                });
+                let refc = reference_cols(&codes, win, &f);
                 let mcu = mcu_spectrum(&codes, win, &f);
                 let mcuc = mcu.cols;
                 let (s, m) = spans_of(&refc, &f);

@@ -8,7 +8,7 @@ block and no FFT register. The view draws into the CH2 span lanes of the compose
   are read, `FftTake`, `FftSize`), `mcu/scope-core/src/fft/level.rs` (dBV of full scale per V/div and probe); labels and `FFT?` text in `mcu/ui/src/fft_label.rs`.
 - **Verification:** host tests of `mcu/scope-core` (`mcu/scope-core/src/fft_mcu_tests.rs`, `mcu/scope-core/src/fft_peaks_tests.rs`, tests inside
   `mcu/scope-core/src/fft_view.rs` and `mcu/scope-core/src/fft.rs`), against an f64 reference (`mcu/scope-core/examples/fft_ref/reference.rs`).
-  The recorded unit vectors (`mcu/fpgamap/tests/unit_vectors.rs`) do not judge lines 0 to 4, as the recordings hold the mean there; a new recording from the scope brings that check back.
+  The unit vectors (`mcu/fpgamap/tests/unit_vectors.rs`) hold records of the scope, but their expected spans come from the f64 reference with the same columns: they are no longer a record of what the scope draws, until new ones are recorded.
 - **Registers:** none. The view settings live in the firmware (`Fft`); nothing of the FFT is written to the FPGA.
 
 ## 1. Input
