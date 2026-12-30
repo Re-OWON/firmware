@@ -22,6 +22,13 @@ PINS = tuple((net, d) for net, d in base.PINS if net.startswith(_SHARED_PREFIX) 
     + tuple((net, "i") for net in LVDS_INPUTS) + tuple((net, "o") for net in LVDS_OUTPUTS + OUTPUTS_25 + OUTPUTS_18)
 NET_COUNT = 122   # entries of PINS
 
+# Balls that the board drives, so they have to stay inputs: both legs of the LVDS pairs from the ADC,
+# the oscillator, the bus (docs/reverse-engineering/devices/board-pins.md, column 6B9C037A).
+INPUT_BALLS = frozenset((
+    "D14 D16 E13 E15 F13 F14 G14 H13 D11 D12 E11 T3 T7 P10 R11 T10 "         # single-ended
+    "B2 C1 J3 K2 M2 E2 N3 P2 R2 C3 L3 B3 D3 F2 H2 G3 H4 K3 "                  # positive legs
+    "A2 B1 C2 J1 K1 L1 G1 P1 R1 D1 E1 H1 M1 A3 J4 N1 F1 H3").split())         # negative legs
+
 # pads with an IO register
 SRMODE_ASYNC = frozenset(LANE_NETS + LVDS_OUTPUTS + ("dac_clk",) + tuple("dac_d%d" % i for i in range(14)))
 

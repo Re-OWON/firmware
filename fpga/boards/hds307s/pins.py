@@ -28,6 +28,12 @@ PINS = (
 )
 NET_COUNT = 113   # entries of PINS
 
+# Balls that the board drives, so they have to stay inputs: ADC data, oscillator, bus
+# (docs/reverse-engineering/devices/board-pins.md, column 62732C27)
+INPUT_BALLS = frozenset((
+    "D14 D16 E13 E15 F13 F14 G14 H13 D11 D12 E11 T3 T7 P10 R11 T10 "
+    "A2 B1 C2 J1 K1 L1 B2 C1 J3 K2 M2 D1 E1 H1 A3 H2").split())
+
 # PAD TABLE: the one source of every pad electrical setting of the 113 nets. pins_elec.py writes
 # IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB /
 # EG_PHY_PAD cells) and the whole row incl. SRMODE into pads.json (bitstream generator option

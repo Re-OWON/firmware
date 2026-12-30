@@ -7,6 +7,7 @@ from importlib import metadata
 from amaranth.back import verilog
 
 from boards import BOARD
+from .ball_check import driven_inputs
 from .clock_table import sdc
 from .port_check import constant_pins, foreign_ports, undriven
 
@@ -74,6 +75,7 @@ def refuse_undriven(target, text, module, part):
 def chip_text(chip, source):
     """(Verilog, output pins on a constant) of a chip top with the pins of pins.py as its ports; which
     pins may be constant is the rule of the image. source = the file that defines the chip"""
+    refuse("chip", "pins that drive a ball which has to be an input (INPUT_BALLS of the board)", driven_inputs(BOARD))
     text = verilog_text("chip", chip, CHIP_MODULE, chip.ports())
     refuse_undriven("chip", text, CHIP_MODULE, chip)
     refuse("chip", "ports that are no pin (a clock domain that %s does not define?)" % source,
