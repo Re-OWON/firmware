@@ -161,7 +161,8 @@ fn save_picture(h: &mut Harness) {
     std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
 }
 
-const PULSE_LINE: &str = "GEN PULS 100000 2000 0 DUTY=500 RISE=20";
+const PULSE_LINE: &str =
+    ":FUNC PULS;:FUNC:LOAD 50;FREQ 100000;AMPL 2;OFFS 0;DTYC 500;RIS 20ns;:CHAN ON";
 const EDGE_TIME_BASE_LINE: &str = ":HORizontal:SCALe 5e-9";
 /// The plot column of the trigger point at horizontal position 0.
 const TRIGGER_COLUMN: f64 = (SPAN_COLS / 2) as f64;

@@ -150,45 +150,37 @@ impl Acquire {
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         g: Option<&scope_core::gen::Gen>,
-    ) -> Result<Option<scope_core::gen::GenRegs>, GenError> {
+    ) -> Result<(), GenError> {
         // the pass syncs the modulation rows to the new output state
         self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
+        // the calibration first: without it nothing changes (the live setting stays the output's)
+        if g.is_some() && self.gen_cal().is_none() {
+            return Err(GenError::NoCalibration);
+        }
         // A file slot is never rendered here (`gen::Upload::render` builds built-in tables only):
         // the pass loads the file (`arb_link`); the live setting and the output stay until the load
-        // ends. The registers are the settings' own.
-        if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
-            let regs = scope_core::gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
-            self.fw.generator.arb.request(g.shape.file_slot().unwrap_or(1));
-            return Ok(Some(regs));
+        // ends
+        if let Some(slot) = g.and_then(|g| g.shape.file_slot()) {
+            self.fw.generator.arb.request(slot);
+            return Ok(());
         }
-        // the calibration first: without it nothing changes (the live setting stays the output's)
-        let regs = match g {
-            Some(g) => {
-                Some(scope_core::gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g))
-            }
-            None => None,
-        };
         self.fw.generator.arb.output_off(); // a running load or render ends (the pass aborts it)
         self.fw.generator.live = g.copied();
-        match regs {
+        if g.is_some() {
             // A built-in table is fed over the next passes (`arb_requests`:
             // `ArbLoad::render_start`, `render_poll` slices, then `arb_finish`: point 0, the
             // settings, the output on), not written in one blocking call
-            Some(regs) => {
-                self.fw.generator.arb.render();
-                Ok(Some(regs))
-            }
-            None => {
-                let Some(master) = self.master() else {
-                    gen::stop(&mut bus); // the output stops even without a master record
-                    return Err(GenError::NoCalibration);
-                };
-                gen::off(&mut bus, &master.gen_off);
-                Ok(None)
-            }
+            self.fw.generator.arb.render();
+            return Ok(());
         }
+        let Some(master) = self.master() else {
+            gen::stop(&mut bus); // the output stops even without a master record
+            return Err(GenError::NoCalibration);
+        };
+        gen::off(&mut bus, &master.gen_off);
+        Ok(())
     }
 
     /// A running generator to a setting with the same table (scope_core::gen::same_table): settings
@@ -203,9 +195,8 @@ impl Acquire {
         scope_check(&mut bus)?;
         // the calibration first: without it the live setting stays the output's
         let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
-        // a retune is the same table (`same_table`): the live shape stays (the console's Bits
-        // pattern plays under a screen state holding a sine; a built-in table render in progress
-        // feeds the live shape)
+        // a retune is the same table (`same_table`): the live shape stays (a built-in table
+        // render in progress feeds it)
         let live = match self.fw.generator.live {
             Some(live) => scope_core::gen::Gen { shape: live.shape, ..*g },
             None => *g,

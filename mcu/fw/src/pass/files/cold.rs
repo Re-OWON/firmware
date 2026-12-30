@@ -317,7 +317,7 @@ pub(super) fn arb_revert(
             acq.acquire.retune_gen(fpga, &g).map(drop)
         }
         (RevertWrite::Settings, false, None) => Ok(()),
-        _ => acq.acquire.set_gen(fpga, on.then_some(&g)).map(drop),
+        _ => acq.acquire.set_gen(fpga, on.then_some(&g)),
     };
     if let Err(why) = written {
         render_failed(acq, fpga, ui, why);

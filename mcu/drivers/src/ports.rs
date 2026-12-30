@@ -198,13 +198,6 @@ impl RunLight {
     pub fn set(&self, port: &PortB, light: Light) {
         port.set_level(RUN_LIGHT, (light == Light::Green) == GREEN_LEVEL);
     }
-
-    /// The driven level (output latch) and the 4-bit mode field of the pin, as the port has them.
-    pub fn pin(&self, port: &PortB) -> (bool, u8) {
-        let latch = port.regs.octl.read().bits() >> RUN_LIGHT & 1;
-        let mode = port.regs.ctl1.read().bits() >> ((RUN_LIGHT - 8) * 4) & 0xF;
-        (latch != 0, mode as u8)
-    }
 }
 
 /// RCU: the clock enables the loop switches at run time.

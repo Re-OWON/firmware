@@ -102,7 +102,9 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
   min / max of all its samples) of a read before it and collects its own Range in the same feed. The thresholds are those of
   the last whole read that was not flat: a flat record (Auto sweep, no frame) lists nothing and leaves them, so the next burst
   is decoded, and an aborted read changes nothing. A key change clears them: the first read after it is Range only (no list
-  yet). Live, a new record generation is no key change (`Key::same_but_gen`). Held: read 1 = Range only, read 2 = decode; then
+  yet). Live, a new record generation is no key change (`Key::same_but_gen`). They are ADC codes, so another V/div, position
+  or other setting of a channel than in the newest finished run clears them too (`loop_reads`, `mcu/fw/src/pass/take_run/hot.rs`);
+  the list shown stays. Held: read 1 = Range only, read 2 = decode; then
   no read until the key changes (the two-phase decode of the record; the job is Done and the run carries no decode read).
 - **Key** (`decode_job::want`): decode on, the input channel(s) recorded, loop not held, a setup. The job restarts on a key
   change (record generation unless live, decode setting except Format, shown window, sample rate, RUN / held). Reasons without

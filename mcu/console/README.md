@@ -5,7 +5,7 @@ are the table below; the fw handlers are in `mcu/fw/src/console_cmd/`.
 
 ## Modules
 
-- `args`: argument parsing (the number parser, names, hex, the argument types of GEN, SHADOW FFT, SCAL SET)
+- `args`: argument parsing (the number parser, names, hex, the argument types of SHADOW FFT, SCAL SET)
 - `command`: the commands, one enum per domain
 - `gate`: whether a console read-back may run now
 - `line`: the reply line buffer and the fixed reply texts
@@ -77,22 +77,18 @@ Every build (rescue set):
 
 From the first `RAMLOAD` on the staging buffer, which is the acquisition memory, belongs to the take, and the scope never returns to the acquisition: the take ends in the loader or, on `RAMLOADX`, the 5 s time-out or a refused `RAMLOADGO`, in a restart as `REBOOT` (files and settings flushed; a running drive transfer is waited for; `RAMLOAD` meanwhile: `ERR RAMLOAD restarting`). During the take the glass keeps its last frame, keys (but the power key), USBTMC and file saves rest, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
 
-Test commands, in builds with `debug-cmds` only:
+Test commands, in builds with `debug-cmds` only. The generator is set and read over SCPI; `set_generator` of the
+unit tools (not published) does both for a test script.
 
 | Command | What it does | Reply |
 |---|---|---|
 | `BAT FORCE <mV>`, `BAT FORCE OFF` | this reading in place of the ADC, for the status slot and the low-battery decision; lost at reset | `BAT FORCE <mV>`, 0 = the ADC again |
 | `KEY?` | keypad word (3ff = idle), key code, presses | `%KEYW` `KEY word <hex3> code <n\|?> presses <n> last <n>` |
-| `LED?` | the light of the Run/Stop key: the driven level of its pin (0 = green, 1 = red), its mode field (2 = push-pull output, 2 MHz), and the time from the entry of `main` to the first red | `LED level <0\|1> mode <n> red <us> us` |
 | `HANG` | watchdog test: the main loop spins without a kick, the reset comes first unless the watchdog is stopped; refused with a debugger | `HANG no kick <ms> ms`, later `HANG SURVIVED` when no reset came; `ERR HANG <why>` or `ERR mass storage transfer in progress` |
 | `DMM?` | multimeter link and last raw frames | `%DMM` `device.rs` `dmm` |
 | `DMMUI?` | hold flag and note line of the DMM screen | `DMMUI hold <0\|1> note "<text>"` |
 | `DMMPWR <0\|1>` | multimeter power line | `DMMPWR OK` or `ERR DMMPWR link closed` |
 | `GENZ <counts>` | generator zero trim, in force at once and stored | `%GENZ` `GENZ <counts> ref <n>` or `GENZ <counts> no master` |
-| `GEN OFF`, `GEN <shape> <Hz> <mVpp> [<offset mV> [<ohm>\|HZ]] [SYM=..] [DUTY=.. RISE=.. FALL=..]` | sets the generator and the GEN screen; `SYM` belongs to RAMP, the other three to PULS | `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`, `GEN not clean image <hex4>`, `GEN busy` |
-| `GEN?` | the generator state; its values are the arguments of `GEN` | `%GEN` `device.rs` `gen_query` |
-| `GEN MOD?`, `GEN MOD OFF`, `GEN MOD SWEEP ..`, `GEN MOD AM ..`, `GEN MOD FM ..`, `GEN MOD BURST ..` | reads / sets the modulation, as SCPI `:FUNCtion:MODulation` | `%GENMOD` `device.rs` `gen_mod`, or `ERR GEN MOD refused ..` |
-| `GEN TRIG` | one burst, as `*TRG`; Burst with the manual start only | `GEN TRIG OK` or `ERR GEN TRIG needs BURST MANUAL, output on` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
 | `MEM? <hex addr> <hex len>` | 1 to 90 (hex) bytes of the MCU's RAM or program flash, read in one main-loop pass; the bounds are the `_chip_` symbols of `mcu/fw/memory.x`; the stack guard at the RAM base is refused, a read there would fault | `MEM <hex addr> <hex len> <hex bytes>`; `ERR MEM range` for any other range or length |

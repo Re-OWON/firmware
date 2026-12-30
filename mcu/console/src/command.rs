@@ -2,7 +2,7 @@
 //! mcu/console/README.md; its grammar: one row of mcu/console/src/parse/table.rs.
 
 use crate::Reply;
-use crate::args::{GenModCmd, RamLoadData};
+use crate::args::RamLoadData;
 use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
@@ -71,8 +71,6 @@ pub enum DeviceCmd {
     BatteryForce(Option<u32>),
     /// `KEY?`: the keypad word and the press counter.
     Keypad,
-    /// `LED?`: the pin of the Run/Stop key's light and when it was first red.
-    RunLight,
     /// `UP?`: time since the start, reset cause, debugger seen.
     Uptime,
     /// `CRASH?`: the last crash record, not erased by the read.
@@ -89,14 +87,6 @@ pub enum DeviceCmd {
     Backlight(u16),
     /// `GENZ <counts>`: generator zero trim, stored.
     GenTrim(i16),
-    /// `GEN <shape> ..` / `GEN OFF` (None): the generator, through the state of the GEN screen.
-    Gen(Option<scope_core::gen::Gen>),
-    /// `GEN?`: the generator state the GEN screen holds.
-    GenQuery,
-    /// `GEN MOD ..` sets the instrument's modulation setting, `GEN MOD?` (None) reads it.
-    GenMod(Option<GenModCmd>),
-    /// `GEN TRIG`: one manual burst trigger, as `*TRG`.
-    GenTrig,
 }
 
 /// FPGA image state, DMA path, register access and bus timing.

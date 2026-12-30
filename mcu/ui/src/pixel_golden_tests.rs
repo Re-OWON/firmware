@@ -491,38 +491,37 @@ fn dmm_cases() -> Vec<Case> {
     reason = "the test appends the golden cases one by one, each with its own check in between; a vec! literal would lose that"
 )]
 fn gen_cases() -> Vec<Case> {
-    use scope_core::gen::{Arb, Gen, Shape};
-    use scope_core::gen_settings::{Kind, ModMode};
-    fn case(name: &str, shape: Shape, f_uhz: u64) -> Case {
+    use crate::fixture::{FILE_3, PULSE_ROWS, generator_on};
+    use scope_core::gen::Shape;
+    use scope_core::gen_settings::{Field, Kind, ModMode};
+    fn case(name: &str, kind: Kind, f_uhz: i64, rows: &[(Field, i64)]) -> Case {
         let mut c = Case::new(format!("generator {name}"));
         c.page = Page::Gen;
-        let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
-        gen_ui.take(gen, Some(&Gen { shape, f_uhz, ..Gen::default() }));
+        c.fx.gen = generator_on(kind, f_uhz, rows);
         c
     }
-    let pulse = Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 };
     let mut out = Vec::new();
-    out.push(case("sine", Shape::Sine, 1_000_000_000));
-    out.push(case("square", Shape::Square { duty: 300 }, 1_000_000_000));
-    out.push(case("ramp", Shape::Ramp { symmetry: 250 }, 1_000_000_000));
-    out.push(case("pulse", pulse, 10_000_000_000));
-    let mut c = case("pulse, rows scrolled", pulse, 10_000_000_000);
+    out.push(case("sine", Kind::Sine, 1_000_000_000, &[]));
+    out.push(case("square", Kind::Square, 1_000_000_000, &[]));
+    out.push(case("ramp", Kind::Ramp, 1_000_000_000, &[(Field::Symmetry, 250)]));
+    out.push(case("pulse", Kind::Pulse, 10_000_000_000, PULSE_ROWS));
+    let mut c = case("pulse, rows scrolled", Kind::Pulse, 10_000_000_000, PULSE_ROWS);
     for _ in 0..6 {
         let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
         gen_ui.key(gen, Key::F4);
     }
     out.push(c);
-    let mut c = case("sine output off", Shape::Sine, 1_000_000_000);
+    let mut c = case("sine output off", Kind::Sine, 1_000_000_000, &[]);
     c.fx.gen.on = false;
     out.push(c);
-    let mut c = case("sine 50 ohm, rows moved", Shape::Sine, 1_000_000_000);
+    let mut c = case("sine 50 ohm, rows moved", Kind::Sine, 1_000_000_000, &[]);
     c.fx.gen.set_high_z(false);
     for _ in 0..8 {
         let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
         gen_ui.key(gen, Key::F4);
     }
     out.push(c);
-    let mut c = case("DC", Shape::Sine, 1_000_000_000);
+    let mut c = case("DC", Kind::Sine, 1_000_000_000, &[]);
     c.fx.gen.set_kind(Kind::Dc);
     out.push(c);
     for (name, mode) in [
@@ -531,20 +530,20 @@ fn gen_cases() -> Vec<Case> {
         ("FM", ModMode::Fm),
         ("burst", ModMode::Burst),
     ] {
-        let mut c = case(&format!("sine {name}"), Shape::Sine, 1_000_000_000);
+        let mut c = case(&format!("sine {name}"), Kind::Sine, 1_000_000_000, &[]);
         c.fx.gen.set_mod_mode(mode);
         out.push(c);
     }
-    out.push(case("ARB built-in", Shape::Arb(Arb::ALL[2]), 1_000_000_000));
-    let mut c = case("ARB file loaded", Shape::File(3), 1_000_000_000);
+    out.push(case("ARB built-in", Kind::Arb, 1_000_000_000, &[(Field::Type, 2)]));
+    let mut c = case("ARB file loaded", Kind::Arb, 1_000_000_000, FILE_3);
     for i in 0..scope_core::gen::TABLE_LEN {
         c.fx.arb_table
             .sample(i, scope_core::gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
     }
     c.fx.arb_table.done(3);
     out.push(c);
-    out.push(case("ARB file not loaded", Shape::File(3), 1_000_000_000));
-    let mut c = case("sine note", Shape::Sine, 1_000_000_000);
+    out.push(case("ARB file not loaded", Kind::Arb, 1_000_000_000, FILE_3));
+    let mut c = case("sine note", Kind::Sine, 1_000_000_000, &[]);
     c.fx.note = crate::note::Note::showing("Amplitude limited to 2.5 Vpp", crate::note::Tone::Hint);
     out.push(c);
     for (name, keys) in [
@@ -553,7 +552,7 @@ fn gen_cases() -> Vec<Case> {
         ("pulse with System menu", &[Key::System][..]),
         ("pulse with System > System page", &[Key::System, Key::F2][..]),
     ] {
-        let mut c = case(name, pulse, 10_000_000_000);
+        let mut c = case(name, Kind::Pulse, 10_000_000_000, PULSE_ROWS);
         for (i, k) in keys.iter().enumerate() {
             let e = c.menu.overlay_key(*k, 10 * i as u32, true);
             assert!(i > 0 || e == crate::menu::Event::Redraw);

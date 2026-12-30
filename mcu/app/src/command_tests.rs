@@ -161,20 +161,13 @@ impl Ports for Engine {
     fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         None
     }
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<scope_core::gen::GenRegs>, GenError> {
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<(), GenError> {
         self.arb.sets.push(g.copied());
         self.bus.write_raw(GEN_ON, 0);
         if let Some(id) = self.arb.refuse {
             return Err(id);
         }
-        // the model's registers: a recognisable word per setting (fw Acquire::set_gen returns
-        // gen::apply's GenRegs)
-        Ok(g.map(|g| scope_core::gen::GenRegs {
-            band_word: g.ampl_mv as u16,
-            band_ref: 7,
-            gain: 9,
-            phase: g.f_uhz,
-        }))
+        Ok(())
     }
     fn retune_gen(&mut self, _g: &Gen) -> Result<(), GenError> {
         self.arb.retunes += 1;
@@ -1264,25 +1257,6 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     assert_eq!(u.engine.correction, stored.unwrap());
 }
 
-#[test]
-fn gen_console_take_and_refusal_go_through_the_app() {
-    let mut u = Unit::boot();
-    let g = u.app.gen_settings().gen();
-    assert!(u.app.gen_take(&mut u.engine, Some(g)).is_ok());
-    assert!(u.app.gen_settings().on);
-    // fw console_gen: the write failed (no generator calibration) -> off with the note
-    let refused = Err(GenError::NoCalibration);
-    let note = crate::command::generator::gen_result(&mut u.app.gen, &mut u.app.gen_ui, refused);
-    assert!(note.is_some());
-    assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note()), (false, "No gen cal"));
-    assert!(u.app.gen_take(&mut u.engine, None).is_ok());
-    assert!(!u.app.gen_settings().on);
-    assert!(
-        u.engine.bus.writes().is_empty(),
-        "GenTake / GenRefused write nothing (the fw writes the generator)"
-    );
-}
-
 /// A built-in table's render whose finish fails (fw pass `render_step`: no calibration record, id
 /// 0; an image without the generator, another id) = the output off in the engine (a `set_gen(None)`
 /// write, the live setting dropped), off on the screen and the note the GEN screen shows for a
@@ -1294,9 +1268,7 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
         (GenError::OtherImage { id: 0xBE }, "Not clean image"),
     ] {
         let mut u = Unit::boot();
-        let g = u.app.gen_settings().gen();
-        assert!(u.app.gen_take(&mut u.engine, Some(g)).is_ok());
-        assert!(u.app.gen_settings().on);
+        u.app.gen.on = true;
         let writes = u.engine.arb.sets.len();
         u.app.gen_render_failed(id, &mut u.engine);
         assert_eq!(
@@ -2019,17 +1991,6 @@ fn gen_edits_while_a_file_load_runs() {
     other.set(Field::Type, 3);
     assert_eq!(u.app.apply(Command::Gen(other), &mut u.engine).err(), None);
     assert_eq!(u.app.gen_settings().arb(), 3);
-    // console GenTake: a setting of the same shape is refused (nothing taken); GEN OFF goes through
-    u.engine.arb.loading = false;
-    gen_next(&mut u, 0);
-    let g = u.app.gen_settings().gen();
-    assert!(u.app.gen_take(&mut u.engine, Some(g)).is_ok());
-    u.engine.arb.loading = true;
-    let snap = *u.app.gen_settings();
-    let r = u.app.gen_take(&mut u.engine, Some(scope_core::gen::Gen { f_uhz: g.f_uhz * 2, ..g }));
-    assert_eq!((r.err(), *u.app.gen_settings()), (Some(scpi::Error::SETTINGS_CONFLICT), snap));
-    assert!(u.app.gen_take(&mut u.engine, None).is_ok());
-    assert!(!u.app.gen_settings().on);
     // the load ended: the edit goes through again
     u.engine.arb.loading = false;
     assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
@@ -2220,61 +2181,18 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.app.settings.seg_choice(), 0);
 }
 
-/// Rule 4: console `GEN` through `App::gen_console` writes what the direct fw path writes
-/// (`App::apply(GenTake)`, then `Acquire::set_gen` with the screen's setting, a refusal
-/// `GenRefused`): same engine calls, same marker writes, same screen state.
+/// A generator switched on while the write is refused (no calibration record) stays off: the screen
+/// shows the note, SCPI gets the error.
 #[test]
-fn gen_console_command_equals_the_old_direct_path() {
-    use scope_core::gen::{Gen, Load, Shape};
-    let g = Gen {
-        shape: Shape::Sine,
-        f_uhz: 2_000_000_000,
-        ampl_mv: 1500,
-        offset_mv: 0,
-        load: Load::HighZ,
-    };
-    for next in [Some(g), Some(Gen { shape: Shape::Bits(3), ..g }), None] {
-        // new: one command
-        let mut n = Unit::boot();
-        let written = n.app.gen_console(&mut n.engine, next);
-        // old: GenTake, then the engine write with the screen's setting (fw console_gen before this
-        // change)
-        let mut o = Unit::boot();
-        assert!(o.app.gen_take(&mut o.engine, next).is_ok());
-        let mut shown = o.app.gen_settings().gen();
-        if let Some(Gen { shape: bits @ Shape::Bits(_), .. }) = next {
-            shown.shape = bits;
-        }
-        let old = o.engine.set_gen(next.as_ref().map(|_| &shown));
-        assert_eq!(written, Ok(old));
-        assert_eq!(n.engine.arb.sets, o.engine.arb.sets);
-        assert_eq!(n.engine.bus.writes(), o.engine.bus.writes());
-        assert_eq!(*n.app.gen_settings(), *o.app.gen_settings());
-        match next {
-            Some(Gen { shape: Shape::Bits(_), .. }) => {
-                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)));
-            }
-            Some(_) => assert_eq!(n.engine.arb.sets, [Some(n.app.gen_settings().gen())]),
-            None => assert_eq!(n.engine.arb.sets, [None]),
-        }
-    }
-    // refused write (no gen cal): the output is off on the screen; the reason is the result
-    let mut r = Unit::boot();
-    r.engine.arb.refuse = Some(GenError::NoCalibration);
-    let written = r.app.gen_console(&mut r.engine, Some(g));
+fn gen_refused_write_leaves_the_output_off_with_the_note() {
+    let mut u = Unit::boot();
+    u.engine.arb.refuse = Some(GenError::NoCalibration);
+    let mut next = *u.app.gen_settings();
+    next.on = true;
+    let result = u.app.apply(Command::Gen(next), &mut u.engine);
     assert_eq!(
-        (written, r.app.gen_settings().on, r.app.gen_ui().note()),
-        (Ok(Err(GenError::NoCalibration)), false, "No gen cal")
-    );
-    // a file load runs and the setting changes the same shape: refused, nothing written
-    let mut b = Unit::boot();
-    assert!(b.app.gen_console(&mut b.engine, Some(g)).is_ok());
-    b.engine.arb.loading = true;
-    let (sets, snap) = (b.engine.arb.sets.len(), *b.app.gen_settings());
-    let e = b.app.gen_console(&mut b.engine, Some(Gen { f_uhz: g.f_uhz * 2, ..g })).err();
-    assert_eq!(
-        (e, b.engine.arb.sets.len(), *b.app.gen_settings()),
-        (Some(scpi::Error::SETTINGS_CONFLICT), sets, snap)
+        (result.err(), u.app.gen_settings().on, u.app.gen_ui().note()),
+        (Some(scpi::Error::EXECUTION), false, "No gen cal")
     );
 }
 
@@ -2373,10 +2291,10 @@ fn settings_setters_match_the_direct_writes() {
     assert_eq!(app.settings().values(), want.values());
 }
 
-/// A failed file selection that came from SCPI (`:FUNCtion FILE<n>` = `Command::Gen`) or the
-/// console (`App::gen_take`) arms no failed-slot step: the next F2 steps from the shown Type.
+/// A failed file selection that came from SCPI (`:FUNCtion FILE<n>` = `Command::Gen`) arms no
+/// failed-slot step: the next F2 steps from the shown Type.
 #[test]
-fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {
+fn gen_type_failed_select_from_scpi_does_not_steer_the_key() {
     use scope_core::gen_settings::Field;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
@@ -2389,16 +2307,6 @@ fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {
     assert_eq!(u.app.gen_settings().arb(), 15);
     assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().arb(), 16, "ARB1 (from the shown 15), not ARB3");
-    // the console: the same through GenTake
-    let mut u = Unit::boot();
-    gen_type_row(&mut u);
-    gen_next(&mut u, 15);
-    let mut next = *u.app.gen_settings();
-    next.set(Field::Type, 17);
-    assert!(u.app.gen_take(&mut u.engine, Some(next.gen())).is_ok());
-    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
-    assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
-    assert_eq!(u.app.gen_settings().arb(), 16);
 }
 
 /// A key failure followed by a GEN page entry: the next F2 steps from the shown Type (the files may

@@ -441,6 +441,14 @@ impl DecodeJob {
         Some([a, if two { self.range[1].threshold()? } else { a }])
     }
 
+    /// The next read collects its Range first. The thresholds are ADC codes: the take loop drops
+    /// them when V/div, the position or another setting of a channel changed. Not a part of the
+    /// `Key`: a new key blanks the running list, and the channels do not fit into the job's RAM
+    /// bound.
+    pub fn drop_thresholds(&mut self) {
+        self.thresholds = None;
+    }
+
     /// The run's decode read for the key now (`want`; None = no key) at `ms`: None = this run reads
     /// nothing (no key, an empty window, a held key already Done, or live within LIVE_PERIOD_MS of
     /// the start of the run that was granted the last live read, or live and the run `yields`: the
@@ -886,7 +894,7 @@ mod tests {
         assert!(j.entries().0.is_empty());
     }
 
-    /// The generator's UART stimulus (decode::patterns PATTERNS[0], GEN BITS0: 16 idle bits, 55 A7
+    /// The generator's UART stimulus (decode::patterns PATTERNS[0]: 16 idle bits, 55 A7
     /// 3C E1 back to back, idle to 96 bits, at 9600 baud) as pops of codes +-50 at `rate`, `n`
     /// samples; and its frames (the first low sample of each start bit, the byte).
     fn gen_bits0(rate: u32, n: usize) -> (Vec<u16>, Vec<(u32, u8)>) {
@@ -932,12 +940,13 @@ mod tests {
     }
 
     /// (Unit run: the window listed 55 1A 0A 55 A7 .. where the record has 55 A7 3C E1 ..): a held
-    /// window whose first sample cuts GEN BITS0's back-to-back frames at any bit (0..9, two sample
-    /// phases) of any of its 4 frames lists exactly the frames starting in the window, at their
-    /// window samples: the read's pre-roll keeps the record's framing (decoding from the window's
-    /// first sample mis-frames up to 3 bytes, decode::uart `window_start_in_burst_misframes`). A
-    /// valid part starting before the window (skip <= pre-roll) lists the same; one starting inside
-    /// it (skip past the pre-roll, on idle line) lists the frames from there.
+    /// window whose first sample cuts PATTERNS[0]'s back-to-back frames at any bit (0..9, two
+    /// sample phases) of any of its 4 frames lists exactly the frames starting in the window, at
+    /// their window samples: the read's pre-roll keeps the record's framing (decoding from the
+    /// window's first sample mis-frames up to 3 bytes, decode::uart
+    /// `window_start_in_burst_misframes`). A valid part starting before the window (skip <=
+    /// pre-roll) lists the same; one starting inside it (skip past the pre-roll, on idle line)
+    /// lists the frames from there.
     #[test]
     fn held_window_cut_inside_a_frame_keeps_the_record_framing() {
         const R: u32 = 50_000; // 50 ms/div 32K: 5.2 samples per bit
@@ -982,7 +991,7 @@ mod tests {
         assert_eq!(cases, 240);
     }
 
-    /// A live (RUN) window whose first sample cuts GEN BITS0's back-to-back frames at any bit
+    /// A live (RUN) window whose first sample cuts PATTERNS[0]'s back-to-back frames at any bit
     /// (0..9, two sample phases) of any of its 4 frames lists no mis-framed byte. 50 kS/s: the
     /// LIVE_PREROLL read (197 bits) reaches the idle before the burst, every frame starting in the
     /// read window is listed (the live half's first LIVE_ENTRIES). 1 MS/s: the pre-roll (9.8 bits)

@@ -229,7 +229,7 @@ mod tests {
         fn set_gen(
             &mut self,
             _g: Option<&scope_core::gen::Gen>,
-        ) -> Result<Option<scope_core::gen::GenRegs>, crate::command::GenError> {
+        ) -> Result<(), crate::command::GenError> {
             unimplemented!()
         }
         fn retune_gen(

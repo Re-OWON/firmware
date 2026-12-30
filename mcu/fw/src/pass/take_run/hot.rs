@@ -51,6 +51,12 @@ pub(crate) fn loop_reads(
 ) -> RunReads {
     let fft = loop_fft_take(acq);
     let yields = fft.is_some() && acq.take_loop.decode_granted;
+    // The decode thresholds of the newest finished run are codes of its channel settings
+    if let (Some(was), Some(now)) = (acq.take_run.shown_setup(), acq.app.acq_setup()) {
+        if was.ch != now.ch {
+            acq.decode.drop_thresholds();
+        }
+    }
     let decode = acq.decode.run_take(want, ms, yields);
     acq.take_loop.decode_granted = decode.is_some();
     RunReads {

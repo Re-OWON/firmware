@@ -272,8 +272,7 @@ impl Item<Instrument> for TreeItem {
 /// - MEASurement:CHn:`<item>` '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the
 ///   pair items are CH2 vs CH1 under either CHn); no value = 9.91e37 (SCPI NaN).
 /// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
-///   ohm. FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test
-///   stimulus bypasses it (console Action::Gen).
+///   ohm. FUNCtion* = the instrument's generator setting (GEN menu).
 /// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it
 ///   (4-byte LE length, no '\n'); see `head_json`, `screen_query`.
 /// - DMM (DMM mode with a running link, else -221 / no frame yet -241): CONFigure RES|DIOD|CONT|CAP

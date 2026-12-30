@@ -1,5 +1,4 @@
 use super::*;
-use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
 use crate::scratch::Scratch;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
@@ -497,15 +496,6 @@ fn scope_cut_and_out_of_range_records_are_errors_not_panics() {
         let (rc, pic) = scope_picture(&format!("e-{}", name.replace(' ', "_")), &ops);
         assert_eq!(rc, 1, "{name}");
         assert!(pic.is_empty(), "{name}: no picture");
-    }
-    // GENMOD: a record, a cut one and an out of range one
-    assert!(genmod_of_reply("%GENMOD 1 2710 3e8 1").is_ok());
-    assert_eq!(
-        genmod_of_reply("%GENMOD 1 2710 3e8 1"),
-        genmod_of_reply("GEN MOD SWEEP stop 10000 time 1000 LOG")
-    );
-    for bad in ["%GENMOD 1 2710 3e8~", "%GENMOD 1 2710", "%GENMOD 7", "%GENMOD 1 2710 3e8 1 5"] {
-        assert!(genmod_of_reply(bad).unwrap_err().contains("GENMOD reply"), "{bad}");
     }
 }
 

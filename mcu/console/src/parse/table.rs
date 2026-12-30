@@ -26,8 +26,6 @@ pub(super) enum Kind {
     Rest = 1,
     /// The line starts with the key; the rest is one decimal number in `lo..=hi`.
     Number = 2,
-    /// The line equals the key (empty argument) or goes on with a space and the argument.
-    Words = 3,
 }
 
 /// The kind sits above the key length in the first byte of a packed row.
@@ -70,10 +68,6 @@ const fn number_u16(key: &'static [u8], lo: u32, hi: u32, err: &'static [u8]) ->
 #[cfg(feature = "debug-cmds")]
 const fn ordinal(key: &'static [u8], hi: u32, err: &'static [u8]) -> Row {
     number_u8(key, 1, hi, err)
-}
-#[cfg(feature = "debug-cmds")]
-const fn words(key: &'static [u8], err: &'static [u8]) -> Row {
-    Row { kind: Kind::Words, key, err, lo: 0, hi: 0 }
 }
 
 /// Makes `ROWS` and `action` of the rows `NAME: <key and argument rule> => <action>`: the `rescue`
@@ -171,7 +165,6 @@ grammar! {
         BAT_FORCE: number(b"BAT FORCE ", 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF") =>
             Action::Device(DeviceCmd::BatteryForce(Some(n))),
         KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keypad),
-        LED: exact(b"LED?") => Action::Device(DeviceCmd::RunLight),
         HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
         DMM: exact(b"DMM?") => Action::Device(DeviceCmd::DmmRead),
         DMMUI: exact(b"DMMUI?") => Action::Device(DeviceCmd::DmmUi),
@@ -179,22 +172,6 @@ grammar! {
             Action::Device(DeviceCmd::DmmPwr(n == 1)),
         GENZ: rest(b"GENZ ", b"ERR GENZ <-4096..4096>") =>
             Action::Device(DeviceCmd::GenTrim(signed(arg, 4096)? as i16)),
-        GEN_OFF: exact(b"GEN OFF") => Action::Device(DeviceCmd::Gen(None)),
-        GEN_Q: exact(b"GEN?") => Action::Device(DeviceCmd::GenQuery),
-        GEN_MOD_Q: exact(b"GEN MOD?") => Action::Device(DeviceCmd::GenMod(None)),
-        GEN_TRIG: exact(b"GEN TRIG") => Action::Device(DeviceCmd::GenTrig),
-        // `GEN MOD` alone or `GEN MOD <args>` (any other `GEN MOD..` goes on to `GEN `)
-        GEN_MOD: words(
-            b"GEN MOD",
-            b"ERR GEN MOD? | GEN MOD OFF | GEN MOD SWEEP <stop Hz> <time ms> [LIN|LOG] | GEN MOD AM \
-              <depth 0.1%> <rate 0.1Hz> | GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> \
-              <period us|MANUAL> | GEN TRIG",
-        ) => Action::Device(DeviceCmd::GenMod(Some(gen_mod_cmd(arg)?))),
-        GEN: rest(
-            b"GEN ",
-            b"ERR GEN OFF | GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8> <Hz[.dddddd]> <mVpp> [<offset \
-              mV> [<ohm>|HZ]] [SYM=<permille>] [DUTY=<permille> RISE=<ns> FALL=<ns>]",
-        ) => Action::Device(DeviceCmd::Gen(Some(gen_args(arg)?))),
         BL: number_u16(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
             Action::Device(DeviceCmd::Backlight(n as u16)),
         // Probe
@@ -407,8 +384,7 @@ impl Iterator for Rows {
         let kind = match head >> KIND_SHIFT {
             0 => Kind::Exact,
             1 => Kind::Rest,
-            2 => Kind::Number,
-            _ => Kind::Words,
+            _ => Kind::Number,
         };
         let key = self.take(usize::from(head & ((1 << KIND_SHIFT) - 1)));
         let mut row = Row { kind, key, err: &[], lo: 0, hi: 0 };
@@ -468,7 +444,7 @@ mod tests {
             let takes = |r: &&Row| match r.kind {
                 Kind::Exact => c.as_bytes() == r.key,
                 // an argument row does not take a word that has an exact row of its own
-                // (`GEN TRIG`)
+                // (`BAT FORCE OFF`)
                 _ => c
                     .as_bytes()
                     .strip_prefix(r.key)

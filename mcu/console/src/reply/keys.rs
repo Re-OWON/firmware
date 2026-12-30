@@ -69,48 +69,6 @@ pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: KeyNote) -> imp
     })
 }
 
-/// How a `GEN` command ended (fw acquire set_gen: `Ok(Some(regs))`, `Ok(None)`, `Err(image id)`; id
-/// 0 = no master).
-pub enum GenOutcome {
-    On {
-        band_word: u16,
-        band_ref: u16,
-        gain: u16,
-        phase: u64,
-    },
-    Off,
-    NoMaster,
-    NotClean {
-        id: u16,
-    },
-    /// An arbitrary-wave file load runs; a setting that only writes settings waits (nothing
-    /// written).
-    Busy,
-}
-
-/// `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`,
-/// `GEN not clean image <hex4>`, `GEN busy`.
-pub fn gen(o: GenOutcome) -> impl ReplyText {
-    move |out: &mut Line| match o {
-        GenOutcome::On { band_word, band_ref, gain, phase } => out.say(line(move |out| {
-            let _ = write!(
-                out,
-                "GEN on band {:04x} ref {} gain {} phase {:012x}",
-                u32::from(band_word),
-                u32::from(band_ref),
-                u32::from(gain),
-                phase
-            );
-        })),
-        GenOutcome::Off => out.say(reply_lit(lit!(b"GEN off"))),
-        GenOutcome::NoMaster => out.say(reply_lit(lit!(b"GEN no master"))),
-        GenOutcome::NotClean { id } => out.say(line(move |out| {
-            let _ = write!(out, "GEN not clean image {:04x}", u32::from(id));
-        })),
-        GenOutcome::Busy => out.say(reply_lit(lit!(b"GEN busy"))),
-    }
-}
-
 /// `NOTE <tag|-> <text|->` (`tag` empty = none).
 pub fn note<'a>(tag: &'a str, text: Option<&'a str>) -> impl ReplyText + 'a {
     line(move |out| {
@@ -593,19 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn gen_note_focus_texts() {
-        let on = GenOutcome::On { band_word: 0xab, band_ref: 7, gain: 1234, phase: 0x1_2345_6789 };
-        assert_eq!(text(gen(on)), "GEN on band 00ab ref 7 gain 1234 phase 000123456789\r\n");
-        assert_eq!(text(gen(GenOutcome::Off)), "GEN off\r\n");
-        assert_eq!(text(gen(GenOutcome::NoMaster)), "GEN no master\r\n");
-        assert_eq!(text(gen(GenOutcome::Busy)), "GEN busy\r\n");
-        assert_eq!(text(gen(GenOutcome::NotClean { id: 0xab })), "GEN not clean image 00ab\r\n");
-        text(gen(GenOutcome::On {
-            band_word: u16::MAX,
-            band_ref: u16::MAX,
-            gain: u16::MAX,
-            phase: u64::MAX,
-        }));
+    fn note_and_focus_texts() {
         assert_eq!(text(note("", None)), "NOTE - -\r\n");
         assert_eq!(text(note("T1", Some("hello"))), "NOTE T1 hello\r\n");
         text(note("TAGTAGTAG", Some(&"x".repeat(44)))); // ui::note::MAX_CHARS = 44

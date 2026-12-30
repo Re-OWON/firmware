@@ -1,7 +1,6 @@
-//! The generator commands of `App`: the settings change that a key, SCPI or the console asked for,
+//! The generator commands of `App`: the settings change that a key or SCPI asked for,
 //! its write to the engine and the screen note of a refused write.
 use super::{App, GenError, Ports};
-use scope_core::gen::{Gen, GenRegs};
 use scope_core::gen_mod::{ModField, ModMode};
 use scope_core::gen_settings::{Field, GenSettings, LoadGate, load_gate, type_fallback};
 use ui::gen_screen::{GenNote, GenUi};
@@ -19,13 +18,13 @@ fn gen_write<P: Ports>(
     let g = now.gen();
     let same = scope_core::gen::same_table(&before.gen(), &g);
     if now.on {
-        if before.on && same { ports.retune_gen(&g) } else { ports.set_gen(Some(&g)).map(|_| ()) }
+        if before.on && same { ports.retune_gen(&g) } else { ports.set_gen(Some(&g)) }
     } else if before.on {
-        ports.set_gen(None).map(|_| ())
+        ports.set_gen(None)
     } else if now.file_slot().is_some() && !same {
-        ports.set_gen(Some(&g)).map(|_| ())
+        ports.set_gen(Some(&g))
     } else if ports.arb_loading() && !same {
-        ports.set_gen(None).map(|_| ())
+        ports.set_gen(None)
     } else {
         Ok(())
     }
@@ -121,48 +120,6 @@ impl TypeCut {
 }
 
 impl App {
-    /// The GEN screen's state takes the console's setting (limits = the generator calibration's),
-    /// so the screen shows what is last set by any path; a file load that runs refuses a settings
-    /// edit.
-    pub(crate) fn gen_take<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        next: Option<Gen>,
-    ) -> Result<(), scpi::Error> {
-        if let Some(c) = ports.gen_cal() {
-            self.gen.set_cal(&c); // the screen limits are the record's, also outside the GEN mode
-        }
-        let (before, ui_before) = (*self.gen, self.gen_ui);
-        self.gen_ui.take(&mut self.gen, next.as_ref());
-        // GEN OFF always goes through (it ends a running load); a setting that only writes settings
-        // waits
-        if next.is_some() && load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse
-        {
-            (*self.gen, self.gen_ui) = (before, ui_before);
-            return Err(scpi::Error::SETTINGS_CONFLICT);
-        }
-        self.gen_edited(&before, false);
-        Ok(())
-    }
-
-    /// Console `GEN`: `gen_take`, then the generator write of what the screen then holds. The
-    /// registers written (None = off) or why the write failed (the output is then off on the screen
-    /// too, with its note); Err = a file load runs, nothing taken or written. Not a `Command`: its
-    /// result is only for this caller.
-    pub fn gen_console<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        next: Option<Gen>,
-    ) -> Result<Result<Option<GenRegs>, GenError>, scpi::Error> {
-        self.gen_take(ports, next)?;
-        let shown = self.gen.gen();
-        let written = ports.set_gen(next.as_ref().map(|_| &shown));
-        if let Err(why) = written {
-            let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
-        }
-        Ok(written)
-    }
-
     /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
     /// refused edit or a failed write.
     pub(super) fn gen_change<P: Ports>(

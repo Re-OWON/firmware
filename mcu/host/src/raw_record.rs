@@ -1,9 +1,8 @@
-//! Raw console records (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`, `%GENMOD ..`, console
-//! reply/raw.rs) as the text the `--scope` / `GENMOD=` parsers read. `SETUP2` / `SETUP3` are read
-//! by the field tables that write them (`table_of_record`); the other word layouts are those of
-//! reply/keys.rs `setup` and reply/device.rs `gen_mod`, and become text. Every malformed record
-//! (cut with `~`, too few or too many words, a word that is no hex number or out of its enum's
-//! range) is an `Err` with a message.
+//! Raw console records (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`, console reply/raw.rs) as the text
+//! the `--scope` parser reads. `SETUP2` / `SETUP3` are read by the field tables that write them
+//! (`table_of_record`); the word layout of `SETUP` is that of reply/keys.rs `setup` and becomes
+//! text. Every malformed record (cut with `~`, too few or too many words, a word that is no hex
+//! number or out of its enum's range) is an `Err` with a message.
 use console::reply::fields::{Fields, of_record};
 use std::fmt::Write;
 
@@ -37,8 +36,7 @@ pub fn text_of_record(line: &str) -> R<String> {
             "SETUP2" => table_text::setup2(tag, r, &mut out),
             #[cfg(test)]
             "SETUP3" => table_text::setup3(tag, r, &mut out),
-            "GENMOD" => genmod(r, &mut out),
-            _ => Err("unknown tag (SETUP SETUP2 SETUP3 GENMOD)".into()),
+            _ => Err("unknown tag (SETUP SETUP2 SETUP3)".into()),
         }?;
         Ok(out)
     })
@@ -130,7 +128,6 @@ const DEPTH: [&str; 6] = ["K4", "K8", "S8K", "S16K", "K32", "K64"]; // fpgamap a
 const SLOPE: [&str; 2] = ["Rising", "Falling"]; // fpgamap acq::Slope
 const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMode
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
-const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
 
 /// `%SETUP <why> <tb run sweep trig lv> <ch1: on range pos> <ch2> <depth hpos(2 words) slope xy
 /// mode tac math> <cpl1 cpl2> <probe1 probe2> <dec show meas msrc cnt> <cur type active a b c d>
@@ -178,39 +175,7 @@ fn setup(r: &mut Rd, o: &mut String) -> R<()> {
     Ok(())
 }
 
-/// `%GENMOD <mode> <values>` (console reply/device.rs `gen_mod`: Sweep stop time log; AM depth
-/// rate; FM dev rate; Burst cycles period manual) as the `GEN MOD ..` reply text.
-fn genmod(r: &mut Rd, o: &mut String) -> R<()> {
-    let mode = r.u32()?;
-    let _ = write!(o, "GEN MOD {}", name(&MOD_WORD, mode, "modulation mode")?);
-    match mode {
-        1 => {
-            let (stop, time, log) = (r.u32()?, r.u32()?, r.u32()?);
-            let _ = write!(o, " stop {stop} time {time} {}", if log != 0 { "LOG" } else { "LIN" });
-        }
-        2 => {
-            let (depth, rate) = (r.u32()?, r.u32()?);
-            let _ = write!(o, " depth {depth} rate {rate}");
-        }
-        3 => {
-            let (dev, rate) = (r.u32()?, r.u32()?);
-            let _ = write!(o, " dev {dev} rate {rate}");
-        }
-        4 => {
-            let (cycles, period, manual) = (r.u32()?, r.u32()?, r.u32()?);
-            if manual != 0 {
-                let _ = write!(o, " cycles {cycles} period MANUAL");
-            } else {
-                let _ = write!(o, " cycles {cycles} period {period}");
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// An operand of `--scope` / `GENMOD=`: a `%` record becomes its text, anything else is the text
-/// itself.
+/// An operand of `--scope`: a `%` record becomes its text, anything else is the text itself.
 pub fn text_of_operand(op: &str) -> Result<String, String> {
     if op.starts_with('%') { text_of_record(op) } else { Ok(op.to_string()) }
 }
@@ -339,9 +304,8 @@ mod table_text {
 
 #[cfg(test)]
 /// The records pinned by the console crate's tests (reply/keys.rs setup_records_and_worst_case,
-/// setup2_records_and_worst_case, setup3_records_and_worst_case; reply/device.rs
-/// gen_mod_text_and_worst_case) and the text form of the same values (the CASES of the PC decoder
-/// `rawrec`).
+/// setup2_records_and_worst_case, setup3_records_and_worst_case) and the text form of the same
+/// values (the CASES of the PC decoder `rawrec`).
 pub const CASES: &[(&str, &str)] = &[
     (
         "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3",
@@ -379,13 +343,6 @@ pub const CASES: &[(&str, &str)] = &[
         "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
         "SETUP3 mp 0 0 255 0 255 0 on 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"x?y\" ar - bx 1 \"a??b?c\"",
     ),
-    ("%GENMOD 0", "GEN MOD OFF"),
-    ("%GENMOD 1 2710 3e8 0", "GEN MOD SWEEP stop 10000 time 1000 LIN"),
-    ("%GENMOD 1 2710 3e8 1", "GEN MOD SWEEP stop 10000 time 1000 LOG"),
-    ("%GENMOD 2 1f4 a", "GEN MOD AM depth 500 rate 10"),
-    ("%GENMOD 3 2710 a", "GEN MOD FM dev 10000 rate 10"),
-    ("%GENMOD 4 5 f4240 0", "GEN MOD BURST cycles 5 period 1000000"),
-    ("%GENMOD 4 5 f4240 1", "GEN MOD BURST cycles 5 period MANUAL"),
 ];
 
 #[cfg(test)]
@@ -439,16 +396,11 @@ mod tests {
             }
         }
         let e = |rec: &str| text_of_record(rec).unwrap_err();
-        // a word out of its enum's range, a token that is no word
+        // a word out of its enum's range
         assert!(e("%SETUP peak f 1 3 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("sweep 3 out of range"));
         assert!(e("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 6 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("depth 6"));
         assert!(e("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 3 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("coupling 3"));
         assert!(e("%SETUP2 7ff ffff ffff ffff ffff ffff -dd0001 -dd0001 -dd0001 -dd0001 ff a 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1").contains("miss reason 10"));
-        assert!(e("%GENMOD 5 1 2").contains("modulation mode 5"));
-        assert!(e("%GENMOD 1 zz 3e8 0").contains("is no word"));
-        assert!(e("%GENMOD 1 100000000 3e8 0").contains("is no word"));
-        assert!(e("%GENMOD 1 -80000001 3e8 0").contains("is no word"));
-        assert!(e("%GENMOD  1").contains("empty token"));
         assert!(e("%SETUP3 99 12345 0  0  0 0").contains("longer than the record"));
         assert!(e("%SETUP3 3 12é 7 product").contains("longer than the record"));
         assert!(e("%LOOP 1").contains("unknown tag"));

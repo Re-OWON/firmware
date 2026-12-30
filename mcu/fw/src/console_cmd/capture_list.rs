@@ -15,7 +15,7 @@ const CYCLES_PER_US: u32 = CYCLES_PER_MS / 1000;
 const CORE_NS: u64 = 8;
 /// The generator signal of the records (`SIGNAL_LINE`).
 pub(crate) const SIGNAL_HZ: f64 = 1000.0;
-pub(crate) const SIGNAL_LINE: &str = "GEN SIN 1000 2000 0";
+pub(crate) const SIGNAL_LINE: &str = ":FUNC SIN;:FUNC:LOAD 50;FREQ 1000;AMPL 2;OFFS 0;:CHAN ON";
 pub(crate) const TIME_BASE_LINE: &str = ":HORizontal:SCALe 1ms";
 /// Peak of the records in codes.
 const PEAK_CODES: f64 = 40.0;

@@ -5,7 +5,7 @@ use super::queue_reply;
 #[cfg(feature = "debug-cmds")]
 use crate::display;
 use crate::pass::state::{
-    AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
+    FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::{Hw, dmm_link, drive_flash};
 use console::reply::device as reply;
@@ -18,7 +18,7 @@ pub(super) const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
 fn transfer_running(out: &mut Line) {
     out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
 }
-/// Console lines of the device: REBOOT, DMM link, uptime, generator trim and registers, backlight,
+/// Console lines of the device: REBOOT, DMM link, uptime, generator trim, backlight,
 /// keypad, battery.
 #[inline(never)]
 pub(super) fn console_device(
@@ -61,26 +61,12 @@ pub(super) fn console_device(
             out.say(reply::gen_trim(counts, acq.acquire.set_gen_trim(&mut hw.fpga, counts)));
         }
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::Gen(a) => console_gen(out, &mut hw.fpga, acq, &mut ui.redraw, a),
-        #[cfg(feature = "debug-cmds")]
-        DeviceCmd::GenQuery => {
-            out.say(reply::gen_query(&acq.app.gen_settings().gen(), acq.app.gen_settings().on));
-        }
-        #[cfg(feature = "debug-cmds")]
-        DeviceCmd::GenMod(cmd) => console_gen_mod(out, &mut hw.fpga, acq, &mut ui.redraw, cmd),
-        #[cfg(feature = "debug-cmds")]
-        DeviceCmd::GenTrig => gen_trigger_reply(out, &mut hw.fpga, acq),
-        #[cfg(feature = "debug-cmds")]
         DeviceCmd::Backlight(duty) => {
             out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)));
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::Keypad => {
             out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code));
-        }
-        #[cfg(feature = "debug-cmds")]
-        DeviceCmd::RunLight => {
-            out.say(reply::run_light(hw.run_light.pin(&hw.gpiob), hw.red_after_us));
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::BatteryForce(f) => {
@@ -90,18 +76,13 @@ pub(super) fn console_device(
         DeviceCmd::Battery => battery_reply(out, hw),
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
-        DeviceCmd::GenTrig
-        | DeviceCmd::Backlight(_)
+        DeviceCmd::Backlight(_)
         | DeviceCmd::Keypad
-        | DeviceCmd::RunLight
         | DeviceCmd::DmmRead
         | DeviceCmd::DmmUi
         | DeviceCmd::DmmPwr(_)
         | DeviceCmd::Hang
         | DeviceCmd::GenTrim(_)
-        | DeviceCmd::Gen(_)
-        | DeviceCmd::GenQuery
-        | DeviceCmd::GenMod(_)
         | DeviceCmd::BatteryForce(_) => {}
     }
 }
@@ -113,16 +94,6 @@ fn dmm_power_reply(out: &mut Line, hw: &mut Hw, on: bool) {
         out.say(console::reply_lit(console::lit!(b"DMMPWR OK")));
     } else {
         out.say(console::reply_lit(console::lit!(b"ERR DMMPWR link closed")));
-    }
-}
-
-/// `GEN TRIG`: one manual burst start.
-#[cfg(feature = "debug-cmds")]
-fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState) {
-    if acq.acquire.modulation_trigger(fpga, acq.app.gen_settings().modulation()) {
-        out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")));
-    } else {
-        out.say(console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on")));
     }
 }
 
@@ -222,33 +193,6 @@ fn battery_reply(out: &mut Line, hw: &Hw) {
     ));
 }
 
-/// `GEN MOD?` = the settings; `GEN MOD <mode>..` sets them as an SCPI set does (the GenMod setters'
-/// clamps, Command::Gen: a running output retunes, the pass then syncs the modulation rows).
-#[cfg(feature = "debug-cmds")]
-#[inline(never)]
-fn console_gen_mod(
-    out: &mut Line,
-    fpga: &mut crate::Fpga,
-    acq: &mut AcqState,
-    redraw: &mut ui::sweep::Redraw,
-    cmd: Option<console::GenModCmd>,
-) {
-    if let Some(c) = cmd {
-        let mut next = *acq.app.gen_settings();
-        let mut m = *next.modulation();
-        c.apply(&mut m, next.f_uhz());
-        next.set_modulation(m);
-        let (app, mut ports) = acq.app_view(&mut *fpga);
-        if app.apply(app::command::Command::Gen(next), &mut ports).is_err() {
-            return out.say(console::reply_lit(console::lit!(
-                b"ERR GEN MOD refused (file load running or generator write failed)"
-            )));
-        }
-        redraw.request(); // the GEN screen shows it at once
-    }
-    out.say(reply::gen_mod(acq.app.gen_settings().modulation()));
-}
-
 /// `HANG`: the spin bound in DWT cycles (25 s at 120 MHz = 3.0e9 < 2^32: one wrapping u32 span, no
 /// wrap ambiguity).
 #[cfg(feature = "debug-cmds")]
@@ -317,38 +261,6 @@ fn link_name(l: dmm::session::Link) -> &'static str {
         Link::Failed => "Failed",
         Link::Running => "Running",
     }
-}
-
-/// Console `GEN`: the setting goes through the GEN screen's state (the GEN screen state), so the
-/// screen shows what was last set by any path, and the generator gets what the screen holds
-/// (clamped to its limits).
-#[inline(never)]
-pub(crate) fn console_gen(
-    out: &mut Line,
-    fpga: &mut impl fpgamap::Bus,
-    acq: &mut AcqState,
-    redraw: &mut ui::sweep::Redraw,
-    g: Option<scope_core::gen::Gen>,
-) {
-    let (app, mut ports) = acq.app_view(&mut *fpga);
-    // the screen takes the setting (limits = the record's), the generator gets what the screen
-    // holds
-    use console::reply::keys::GenOutcome;
-    let Ok(written) = app.gen_console(&mut ports, g) else {
-        return out.say(console::reply::keys::gen(GenOutcome::Busy)); // a file load runs
-    };
-    redraw.request(); // the GEN screen shows it at once
-    out.say(console::reply::keys::gen(match written {
-        Ok(Some(r)) => GenOutcome::On {
-            band_word: r.band_word,
-            band_ref: r.band_ref,
-            gain: r.gain,
-            phase: r.phase,
-        },
-        Ok(None) => GenOutcome::Off,
-        Err(app::command::GenError::NoCalibration) => GenOutcome::NoMaster,
-        Err(app::command::GenError::OtherImage { id }) => GenOutcome::NotClean { id },
-    }));
 }
 
 #[cfg(test)]

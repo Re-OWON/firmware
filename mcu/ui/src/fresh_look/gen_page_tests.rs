@@ -6,6 +6,7 @@ use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
 use crate::face::{self, FACE_M, FACE_S};
+use crate::fixture::{FILE_3, generator_on};
 use crate::gen_screen::page::{
     MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW,
     TRAY_PREV_ROW, VALUE_X, row_rows, value_split,
@@ -138,7 +139,7 @@ fn invented_scroll_marks() {
 #[test]
 fn invented_no_table_note() {
     let mut g = Rig::new();
-    g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
+    g.s = generator_on(Kind::Arb, 1_000_000_000, FILE_3);
     let none = scope_core::gen::TablePreview::new();
     let f = crate::tests::image(|b| draw_with(b, &view(&g.s, &g.ui), &none));
     assert!(
@@ -170,7 +171,7 @@ fn page_is_opaque() {
 fn file_preview_draws_the_loaded_table_or_a_note() {
     use scope_core::gen::{FULL, TABLE_LEN, TablePreview};
     let mut g = Rig::new();
-    g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
+    g.s = generator_on(Kind::Arb, 1_000_000_000, FILE_3);
     let v = view(&g.s, &g.ui);
     let curve = |img: &crate::Image, x: i32| {
         (PREVIEW.y0..=PREVIEW.y1)
@@ -211,7 +212,7 @@ fn file_preview_draws_the_loaded_table_or_a_note() {
         "from the bottom to the top of the curve rows"
     );
     // a built-in shape ignores the table
-    g.take(Some(&Gen::default()));
+    g.set_kind(Kind::Sine);
     let v = view(&g.s, &g.ui);
     let img = crate::tests::image(|f| draw_with(f, &v, &none));
     assert!(

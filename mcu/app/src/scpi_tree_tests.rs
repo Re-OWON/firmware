@@ -520,8 +520,7 @@ fn measurement_pair_and_duty_nodes() {
 }
 
 /// `:FUNCtion FILE1..FILE8` select the file slots (Type ARB1..ARB8 = 16..23) and `:FUNCtion?`
-/// prints FILE<n>; the built-in arbs keep their names (the console's `GEN ARB<n>` = built-in arb
-/// n).
+/// prints FILE<n>; the built-in arbs keep their names.
 #[test]
 fn function_file_slots() {
     let mut b = Bench::new();
@@ -542,8 +541,7 @@ fn function_file_slots() {
 }
 
 /// `:FUNCtion UART / LIN / CAN / BITS2 / BITS4` select the serial test frames (Type 24..28,
-/// frequency = the pattern's table_hz) and `:FUNCtion?` returns the name; the settings are those of
-/// the console's `GEN BITS<p>` with the same values.
+/// frequency = the pattern's table_hz) and `:FUNCtion?` returns the name.
 #[test]
 fn function_serial_frames() {
     let mut b = Bench::new();
@@ -554,7 +552,6 @@ fn function_serial_frames() {
         ("BITS2", 27, 100, 2),
         ("BITS4", 28, 1000, 4),
     ] {
-        let mut line = *b.app.gen;
         b.run(&std::format!(":FUNCtion {name}"));
         assert_eq!(
             (b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()),
@@ -565,8 +562,6 @@ fn function_serial_frames() {
             (scope_core::gen::Shape::Bits(p), hz * 1_000_000)
         );
         assert_eq!(b.run(":FUNCtion?"), name);
-        line.take(&b.app.gen.gen());
-        assert_eq!(line, *b.app.gen, "{name}");
     }
     b.run(":FUNCtion LN");
     assert_eq!((b.app.gen.get(Field::Type), b.run(":FUNCtion?").as_str()), (14, "LN"));
@@ -2691,17 +2686,14 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     b.no_error();
 }
 
-/// The saved generator form restores the shape set over `:FUNCtion` (and the console `GEN`) after a
-/// serial test frame left its Type (console `GEN BITS0`, then `GEN SIN`): a non-Arb shape never
-/// plays the Type, so the stale file / bits Type must not drop the shape at restore.
+/// The saved generator form restores the shape set over `:FUNCtion` after a serial test frame left
+/// its Type (`:FUNCtion UART`, then `SINe`): a non-Arb shape never plays the Type, so the stale
+/// file / bits Type must not drop the shape at restore.
 #[test]
 fn gen_saved_shape_after_bits_type() {
-    use scope_core::gen::{Gen, Shape};
+    use scope_core::gen::Shape;
     let mut b = Bench::new();
-    let bits = Gen { shape: Shape::Bits(0), f_uhz: 100_000_000, ..Gen::default() };
-    assert!(b.app.gen_console(&mut b.ports, Some(bits)).is_ok());
-    let sine = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ..Gen::default() };
-    assert!(b.app.gen_console(&mut b.ports, Some(sine)).is_ok());
+    b.run(":FUNCtion UART;:FUNCtion SINe");
     assert!(
         b.app.gen.get(Field::Type) >= i64::from(scope_core::gen_settings::FILE_FIRST),
         "the bits Type stays under the Sine"
@@ -2717,17 +2709,6 @@ fn gen_saved_shape_after_bits_type() {
         (Kind::Square, Shape::Square { duty: 500 }, 12_345_000_000)
     );
     assert_eq!(g.saved_bytes()[2..], saved[2..], "frequency, levels, load as saved");
-    // the console path: GEN SQU after the bits Type
-    let mut c = Bench::new();
-    assert!(c.app.gen_console(&mut c.ports, Some(bits)).is_ok());
-    let squ = Gen { shape: Shape::Square { duty: 500 }, f_uhz: 12_345_000_000, ..Gen::default() };
-    assert!(c.app.gen_console(&mut c.ports, Some(squ)).is_ok());
-    let mut boot = App::new(Setup::default(), ui::menu::UserSettings::new());
-    assert!(boot.restore_gen(&c.app.gen.saved_bytes(), None));
-    assert_eq!(
-        (boot.gen_settings().kind, boot.gen_settings().f_uhz()),
-        (Kind::Square, 12_345_000_000)
-    );
 }
 
 // ---- :DECode:TYPE / :BAUD / :INPut ----

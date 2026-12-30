@@ -142,7 +142,7 @@ pub struct App {
     /// The user's sweep at the last start or STOP: another one chosen later arms a held record
     /// (`restart_with`).
     pub(crate) armed_sweep: scope_core::acq::Sweep,
-    /// The generator settings: the GEN screen, SCPI and the console read and change these.
+    /// The generator settings: the GEN screen and SCPI read and change these.
     pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,

@@ -11,8 +11,6 @@ use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
-use scope_core::gen::{Gen, Load, Shape};
-#[cfg(feature = "debug-cmds")]
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
@@ -61,7 +59,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"BAT FORCE 1" => Device(DeviceCmd::BatteryForce(Some(1))),
     b"BAT FORCE 5000" => Device(DeviceCmd::BatteryForce(Some(5000))),
     b"KEY?" => Device(DeviceCmd::Keypad),
-    b"LED?" => Device(DeviceCmd::RunLight),
     b"HANG" => Device(DeviceCmd::Hang),
     b"DMM?" => Device(DeviceCmd::DmmRead),
     b"DMMUI?" => Device(DeviceCmd::DmmUi),
@@ -69,30 +66,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"DMMPWR 1" => Device(DeviceCmd::DmmPwr(true)),
     b"GENZ -4096" => Device(DeviceCmd::GenTrim(-4096)),
     b"GENZ 12" => Device(DeviceCmd::GenTrim(12)),
-    b"GEN OFF" => Device(DeviceCmd::Gen(None)),
-    b"GEN?" => Device(DeviceCmd::GenQuery),
-    b"GEN MOD?" => Device(DeviceCmd::GenMod(None)),
-    b"GEN TRIG" => Device(DeviceCmd::GenTrig),
-    b"GEN MOD OFF" => Device(DeviceCmd::GenMod(Some(GenModCmd::Off))),
-    b"GEN MOD SWEEP 5000 200 LOG" => Device(DeviceCmd::GenMod(Some(GenModCmd::Sweep {
-        stop_hz: 5000, time_ms: 200, log: true,
-    }))),
-    b"GEN MOD AM 500 10" => Device(DeviceCmd::GenMod(Some(GenModCmd::Am {
-        depth_pm: 500, rate_dhz: 10,
-    }))),
-    b"GEN MOD FM 100 20" => Device(DeviceCmd::GenMod(Some(GenModCmd::Fm {
-        dev_hz: 100, rate_dhz: 20,
-    }))),
-    b"GEN MOD BURST 3 MANUAL" => Device(DeviceCmd::GenMod(Some(GenModCmd::Burst {
-        cycles: 3, period_us: None,
-    }))),
-    b"GEN SIN 1000.5 2000 -100 HZ" => Device(DeviceCmd::Gen(Some(Gen {
-        shape: Shape::Sine, f_uhz: 1_000_500_000, ampl_mv: 2000, offset_mv: -100, load: Load::HighZ,
-    }))),
-    b"GEN PULS 1000 2000 DUTY=250 RISE=10 FALL=20" => Device(DeviceCmd::Gen(Some(Gen {
-        shape: Shape::Pulse { duty: 250, rise_ns: 10, fall_ns: 20 },
-        f_uhz: 1_000_000_000, ampl_mv: 2000, offset_mv: 0, load: Load::Ohm(50),
-    }))),
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite { register: 255, value: 65535 }),
@@ -216,26 +189,12 @@ const RESCUE_REFUSED: &[Refused] = &[
 ];
 
 #[cfg(feature = "debug-cmds")]
-const GEN_ERR: &[u8] = b"ERR GEN OFF | GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8> \
-<Hz[.dddddd]> <mVpp> [<offset mV> [<ohm>|HZ]] [SYM=<permille>] \
-[DUTY=<permille> RISE=<ns> FALL=<ns>]";
-#[cfg(feature = "debug-cmds")]
-const GEN_MOD_ERR: &[u8] = b"ERR GEN MOD? | GEN MOD OFF | \
-GEN MOD SWEEP <stop Hz> <time ms> [LIN|LOG] | GEN MOD AM <depth 0.1%> <rate 0.1Hz> | \
-GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | GEN TRIG";
-
 #[cfg(feature = "debug-cmds")]
 const DEBUG_REFUSED: &[Refused] = &[
     (b"BAT FORCE 0", b"ERR BAT FORCE <1..5000 mV>|OFF"),
     (b"BAT FORCE 5001", b"ERR BAT FORCE <1..5000 mV>|OFF"),
     (b"DMMPWR 2", b"ERR DMMPWR <0|1>"),
     (b"GENZ 4097", b"ERR GENZ <-4096..4096>"),
-    (b"GEN MOD", GEN_MOD_ERR),
-    (b"GEN MOD ", GEN_MOD_ERR),
-    (b"GEN MOD XX", GEN_MOD_ERR),
-    (b"GEN MODX", GEN_ERR),
-    (b"GEN MOD?X", GEN_ERR),
-    (b"GEN SIN", GEN_ERR),
     (b"REG? 256", b"ERR register 0..255"),
     (b"REG 1", b"ERR REG <0..255> <0..65535>"),
     (b"REG 256 1", b"ERR REG <0..255> <0..65535>"),

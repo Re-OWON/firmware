@@ -74,9 +74,9 @@ pub trait Ports: FftView {
     fn select_segment(&mut self, shown: &Setup, k: u8) -> bool;
     /// The generator calibration's open-circuit limit (None = no calibration).
     fn gen_cal(&self) -> Option<scope_core::gen::GenCal>;
-    /// Generator output: Some = configure and switch on, None = off. Ok carries the written
-    /// registers (None = off); Err = the reason (`gen_result`).
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<scope_core::gen::GenRegs>, GenError>;
+    /// Generator output: Some = configure and switch on, None = off. Err = the reason
+    /// (`gen_result`).
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<(), GenError>;
     /// Generator output on the same table: new frequency / level only.
     fn retune_gen(&mut self, g: &Gen) -> Result<(), GenError>;
     /// An arbitrary-wave file load runs (fw: files::arb `Link::running`). `GenSettings` edits that

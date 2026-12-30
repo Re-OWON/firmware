@@ -23,8 +23,8 @@ default = ["debug-cmds"]  # as in the unit image (hds307s-fw): every command
 #   RAMLOADGO; shared with the rescue program, which has no SCPI), REBOOT, the checks of the FPGA image (S1ID?, S1CRC?, RELOAD [A|B], FPGA?),
 #   and the state a host needs before and after an update (ID?, STAT?, BAT?, UP?, CRASH?);
 # - the test commands = every other command: tests and probes that act on the hardware directly (KEY .., ACQ, SCREEN,
-#   SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GEN* / GENZ / BL, BAT FORCE, KEY?, REG? / REG, MEM?, XE, PIX?,
-#   SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, ...).
+#   SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GENZ, BL, BAT FORCE, KEY?, REG? / REG, MEM?, XE, PIX?,
+#   SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, ...). A test command whose effect an SCPI message gives is not kept.
 # The CDC port, its reply queue and the SAVE lines stay in both builds (the rescue set and the USB descriptor need
 # them). Off (`--no-default-features` on hds307s-fw): a test command gets the unknown-command reply. Every dependent
 # names this crate with default-features = false; hds307s-fw forwards its own debug-cmds.

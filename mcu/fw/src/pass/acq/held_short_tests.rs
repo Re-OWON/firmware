@@ -12,7 +12,7 @@ use scope_core::readout::Holder;
 use scope_core::setup::Setup;
 use scope_core::user::Setting;
 
-type Model = fpga_model::RegFile<fpga_model::Take>;
+pub(super) type Model = fpga_model::RegFile<fpga_model::Take>;
 
 /// The refusal text of a loop start whose take is longer than the record (fpgamap run_start.rs).
 const SHORT: &str = "record shorter than the FFT";
@@ -91,7 +91,7 @@ fn model(setup: &Setup) -> Model {
 
 /// One loop start at `ms` as `loop_start` makes it (the FFT take, the job's decode read) on `m`,
 /// its run and its FFT compute to the end; the start's result.
-fn loop_run(
+pub(super) fn loop_run(
     acq: &mut AcqState,
     m: &mut Model,
     setup: &Setup,

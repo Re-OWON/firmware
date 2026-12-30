@@ -32,7 +32,7 @@ pub mod loop_stat;
 mod parse;
 pub mod reply;
 
-pub use args::{GenModCmd, RamLoadData};
+pub use args::RamLoadData;
 pub use command::*;
 pub use gate::{ReadBack, Refusal};
 pub use line::*;

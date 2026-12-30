@@ -16,7 +16,6 @@ mod cosim;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
-        dead_code,
         unused_imports,
         unused_variables,
         reason = "debug-cmds off: helpers only the dropped debug handlers call"

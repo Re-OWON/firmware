@@ -36,9 +36,6 @@ impl Rig {
     pub(crate) fn key(&mut self, key: Key) -> GenEvent {
         self.ui.key(&mut self.s, key)
     }
-    pub(crate) fn take(&mut self, g: Option<&Gen>) {
-        self.ui.take(&mut self.s, g);
-    }
     pub(crate) fn value_text(&self, f: Field) -> (crate::quantity::QuantityBuf, Option<usize>) {
         self.ui.value_text(&self.s, f)
     }
@@ -375,9 +372,8 @@ fn type_step_up_from_the_unlisted_frames_lands_on_the_first_entry() {
                 g.key(Key::F1);
             }
             g.select(Row::Type);
-            let a = console_gen(Shape::Bits(pattern), 1000, 1000, 0, Load::HighZ);
-            g.take(Some(&a));
-            assert_eq!(g.arb(), at, "the unlisted frame keeps its Type value");
+            g.s.set_arb(at);
+            assert_eq!(g.gen().shape, Shape::Bits(pattern), "the unlisted frame keeps its Type");
             g.select(Row::Type);
             g.key(key);
             assert_eq!(g.arb(), 0, "Type {at} + {key:?}");
@@ -459,110 +455,6 @@ fn scope_keys_are_refused_with_a_note() {
         assert_eq!(g.key(k), GenEvent::Ignored, "{k:?}");
         assert!(!crate::note::scope_key_refused(k), "{k:?}");
     }
-}
-
-/// Console `GEN` (fw console_gen): the GEN screen takes the setting; `Gen` as the console maps its
-/// arguments.
-fn console_gen(shape: Shape, hz: u64, mvpp: u32, offset_mv: i32, load: Load) -> Gen {
-    Gen { shape, f_uhz: hz * 1_000_000, ampl_mv: mvpp, offset_mv, load }
-}
-
-fn console_gen_uhz(shape: Shape, f_uhz: u64, mvpp: u32, offset_mv: i32, load: Load) -> Gen {
-    Gen { shape, f_uhz, ampl_mv: mvpp, offset_mv, load }
-}
-
-#[test]
-fn console_gen_sin_1khz_2vpp_shows_on() {
-    // the unit observation 17:52: GEN SIN 1000 2000 -> the screen showed Output OFF + 1.000 Vpp
-    let mut g = Rig::new();
-    g.take(Some(&console_gen(Shape::Sine, 1000, 2000, 0, Load::Ohm(50))));
-    assert!(g.on);
-    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(0)));
-    assert_eq!(val(&g, Field::Ampl), ("2.000Vpp".into(), Some(0)));
-    assert_eq!(g.gen(), console_gen(Shape::Sine, 1000, 2000, 0, Load::Ohm(50)));
-}
-
-#[test]
-fn console_gen_other_shapes_load_and_off() {
-    let mut g = Rig::new();
-    // another shape / frequency / offset / High Z: the screen = the generator's setting
-    let a = console_gen(Shape::Square { duty: 500 }, 5000, 800, -300, Load::HighZ);
-    g.take(Some(&a));
-    assert!(g.on && g.high_z() && g.kind == Kind::Square);
-    assert_eq!(g.gen(), a);
-    let p = console_gen(
-        Shape::Pulse { duty: 250, rise_ns: 40, fall_ns: 60 },
-        20_000,
-        1000,
-        200,
-        Load::Ohm(75),
-    );
-    g.take(Some(&p));
-    assert!(g.on && !g.high_z() && g.kind == Kind::Pulse);
-    assert_eq!(g.gen(), p);
-    let r = console_gen(Shape::Ramp { symmetry: 500 }, 100, 2400, 0, Load::Ohm(50));
-    g.take(Some(&r));
-    assert_eq!(g.gen(), r);
-    let b = console_gen(Shape::Arb(Arb::ALL[5]), 100, 1000, 0, Load::Ohm(50));
-    g.take(Some(&b));
-    assert_eq!(g.gen(), b);
-    // GEN OFF: output off, the settings stay
-    g.take(None);
-    assert!(!g.on);
-    assert_eq!(g.gen(), b);
-}
-
-#[test]
-fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
-    // What GEN? reads (s.gen()) is what the screen took, fractional Hz and the shape parameters
-    // included
-    let mut g = Rig::new();
-    for want in [
-        console_gen_uhz(Shape::Sine, 1_500_000, 1000, 0, Load::Ohm(50)),
-        console_gen_uhz(Shape::Ramp { symmetry: 250 }, 1_000_001, 1000, 0, Load::HighZ),
-        console_gen_uhz(
-            Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 },
-            12_340_000,
-            1000,
-            -200,
-            Load::Ohm(75),
-        ),
-        console_gen_uhz(Shape::Sine, 30_000_000_000_000, 1000, 0, Load::Ohm(50)),
-    ] {
-        g.take(Some(&want));
-        assert_eq!(g.gen(), want);
-    }
-}
-
-#[test]
-fn console_gen_clamps_to_the_screen_limits() {
-    // 20 Vpp at 50 ohm: the screen's limit (what the generator then gets); a failed earlier write's
-    // note is gone
-    let mut g = Rig::new();
-    g.ui.set_note(GenNote::NoCal);
-    g.take(Some(&console_gen(Shape::Sine, 1000, 20_000, 0, Load::Ohm(50))));
-    assert!(g.on);
-    assert_eq!(g.ui.note(), "");
-    assert_eq!(i64::from(g.gen().ampl_mv), g.get(Field::Ampl));
-    assert_eq!(g.gen().ampl_mv, 2500, "the 50 ohm limit");
-}
-
-#[test]
-fn console_gen_square_ignores_the_screen_pulse_duty() {
-    // The screen's duty of 20 % (Pulse) must not leak into a console GEN square (50 %)
-    let mut g = Rig::new();
-    g.take(Some(&console_gen(
-        Shape::Pulse { duty: 200, rise_ns: 40, fall_ns: 60 },
-        1000,
-        1000,
-        0,
-        Load::HighZ,
-    )));
-    assert_eq!(g.get(Field::Duty), 200);
-    let sq = console_gen(Shape::Square { duty: 500 }, 1000, 1000, 0, Load::HighZ);
-    g.take(Some(&sq));
-    assert_eq!(g.gen().shape, Shape::Square { duty: 500 });
-    assert_eq!(g.gen(), sq);
 }
 
 fn press(g: &mut Rig, key: Key, n: usize) {
@@ -783,9 +675,6 @@ fn type_list_file_slots_and_top_bar() {
         (g.file_slot(), g.gen().shape, view(&g.s, &g.ui).title()),
         (None, Shape::Sine, "Sine")
     );
-    // the console takes a file slot: the Type row follows
-    g.take(Some(&Gen { shape: Shape::File(8), ..Gen::default() }));
-    assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
 }
 
 /// The failed last file slot, then Up: the step past the end wraps to the first entry, which is the

@@ -1,5 +1,5 @@
 //! Bit patterns of the decode test stimulus: one constant table used by both the generator's "bit
-//! pattern" shape (`gen::Shape::Bits`: serial test frame Types, console `GEN BITS<p> ...`) and the
+//! pattern" shape (`gen::Shape::Bits`: serial test frame Types) and the
 //! host decoder tests, so a decoder is checked against exactly what the generator plays. A
 //! `Pattern` is a line-level bit sequence of `nbits` bits with its bit rate; its decoded meaning
 //! (`Meaning`, `MEANINGS[p]`) is read by host tests and the dump example only, so the image holds

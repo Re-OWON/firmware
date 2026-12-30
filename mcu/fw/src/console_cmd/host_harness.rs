@@ -15,6 +15,8 @@ use crate::{
 use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
+use scope_core::gen::{Arb, Shape};
+use scope_core::gen_settings::GenSettings;
 use std::{boxed::Box, format, string::String, vec::Vec};
 use usb_device::device::UsbDeviceState;
 
@@ -182,8 +184,6 @@ fn host_hw(clock: clock::Clock, map_rev: u16) -> Hw {
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
         run_light: ports::RunLight::take(&gpiob, drivers::host::block(), ports::Light::Red),
-        #[cfg(feature = "debug-cmds")]
-        red_after_us: 0,
         gpiob,
         gpioc,
         gpiod: ports::PortD::new(port()),
@@ -455,7 +455,7 @@ impl Harness {
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery /
     /// AutosetQuery, device.rs
-    /// `console_device` Gen / GenQuery / DmmRead, screen.rs `console_screen` NoteQuery /
+    /// `console_device` DmmRead, screen.rs `console_screen` NoteQuery /
     /// GenUiQuery / CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
     /// SCAN; a line the editor answers itself).
@@ -467,7 +467,7 @@ impl Harness {
             Action::None
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery)
-            | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery | DeviceCmd::DmmRead)
+            | Action::Device(DeviceCmd::DmmRead)
             | Action::Screen(
                 ScreenCmd::NoteQuery
                 | ScreenCmd::GenUiQuery
@@ -491,7 +491,7 @@ impl Harness {
             | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1ID? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GENUI? NOTE? CALIB? SHOT? S1ID? S1CRC? RELOAD PHASE <p> SCAL SET SCPI)"
             ),
         }
     }
@@ -501,42 +501,28 @@ impl Harness {
 /// at FILE1). Content = the staircase test file of the files crate's ARB tests.
 const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
-/// The playing shape of `GEN?` as `ARB<n>`, `FILE<n>` or `BITS<n>`.
-fn gen_shape(h: &mut Harness) -> String {
-    // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind
-    // 4 = built-in ARB<n>, 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the
-    // walk tests Arb-kind shapes)
-    let r = h.line("GEN?");
-    let mut f =
-        r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
-    let mut hex = || {
-        f.next()
-            .and_then(|v| u32::from_str_radix(v, 16).ok())
-            .unwrap_or_else(|| panic!("GEN? reply {r:?}"))
-    };
-    let (kind, n) = (hex(), hex());
-    match kind {
-        4 => format!("ARB{n}"),
-        5 => format!("FILE{n}"),
-        6 => format!("BITS{n}"),
-        k => format!("KIND{k}"),
-    }
+/// The generator on: sine, 100 Hz, 2 Vpp, offset 0.
+const GEN_SINE: &str = ":FUNC SIN;:FUNC:FREQ 100;AMPL 2;OFFS 0;:CHAN ON";
+
+/// The shape the generator is set to.
+fn gen_shape(h: &Harness) -> Shape {
+    h.s.acq.app.gen_settings().shape()
 }
 
 /// GEN on, the GEN screen, the Type row selected and stepped to ARB0.
 fn type_row_at_arb0(h: &mut Harness) {
-    let on = h.line("GEN SIN 100 2000 0");
-    assert!(on.starts_with("GEN on"), "{on}");
+    h.line(GEN_SINE);
+    assert!(h.s.acq.app.gen_settings().on);
     h.line("KEY MODE");
     h.line("KEY MODE");
-    let arb = |s: &str| s.starts_with("ARB") || s.starts_with("FILE") || s.starts_with("BITS");
+    let arb = |s: Shape| matches!(s, Shape::Arb(_) | Shape::File(_) | Shape::Bits(_));
     for _ in 0..8 {
-        if arb(&gen_shape(h)) {
+        if arb(gen_shape(h)) {
             break;
         }
         h.line("KEY F1");
     }
-    assert!(arb(&gen_shape(h)), "F1 did not reach an Arb-kind shape");
+    assert!(arb(gen_shape(h)), "F1 did not reach an Arb-kind shape");
     for _ in 0..12 {
         let r = h.line("GENUI?");
         let sel: i32 = r
@@ -550,18 +536,18 @@ fn type_row_at_arb0(h: &mut Harness) {
         h.line(if sel < 3 { "KEY F4" } else { "KEY F3" });
     }
     for _ in 0..40 {
-        if gen_shape(h) == "ARB0" {
+        if gen_shape(h) == Shape::Arb(Arb::ALL[0]) {
             break;
         }
         h.line("KEY F2");
     }
-    assert_eq!(gen_shape(h), "ARB0", "F2 did not reach ARB0");
+    assert_eq!(gen_shape(h), Shape::Arb(Arb::ALL[0]), "F2 did not reach the first Type");
 }
 
-/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2
+/// The typekey walk of the unit's ETS / generator script (`row_typekey`): a sine on, KEY MODE x2
 /// to the GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until
-/// ARB0, then 27 F2 presses with GEN? after each. Returns the 27 shapes.
-pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
+/// ARB0, then 27 F2 presses. Returns the shape after each.
+fn typekey_walk(h: &mut Harness) -> Vec<Shape> {
     type_row_at_arb0(h);
     (0..27)
         .map(|_| {
@@ -691,19 +677,21 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         let walk = typekey_walk(&mut h);
         std::println!("typekey walk: {walk:?}");
-        // GEN? reads the playing shape: a missing file slot reverts it to FILE1 ("No file"), so
+        // A missing file slot reverts the shape to FILE1 ("No file"), so
         // FILE1 reads once for the present slot plus once per missing slot (FILE2..FILE8) on the
         // fixed fw; every other Type reads exactly once and the walk wraps to ARB0 through BITS0 /
         // BITS1 / BITS3. Before the fix (stuck): FILE1 to the end, no BITS, no wrap.
-        let mut steps: Vec<&str> = walk.iter().map(|s| s.as_str()).collect();
+        let mut steps = walk.clone();
         steps.dedup();
-        let want: Vec<String> = (1..=15)
-            .map(|n| format!("ARB{n}"))
-            .chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from))
+        let want: Vec<Shape> = Arb::ALL[1..]
+            .iter()
+            .map(|&a| Shape::Arb(a))
+            .chain([Shape::File(1), Shape::Bits(0), Shape::Bits(1), Shape::Bits(3)])
+            .chain([Shape::Arb(Arb::ALL[0])])
             .collect();
         assert_eq!(steps, want, "Type walk (consecutive repeats folded): {walk:?}");
         assert_eq!(
-            walk.iter().filter(|s| *s == "FILE1").count(),
+            walk.iter().filter(|s| **s == Shape::File(1)).count(),
             8,
             "FILE1 = slot 1 + the 7 missing slots: {walk:?}"
         );
@@ -718,22 +706,22 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         type_row_at_arb0(&mut h);
         for _ in 0..40 {
-            if gen_shape(&mut h) == "FILE1" {
+            if gen_shape(&h) == Shape::File(1) {
                 break;
             }
             h.line("KEY F2");
         }
-        assert_eq!(gen_shape(&mut h), "FILE1", "slot 1 is on the drive");
+        assert_eq!(gen_shape(&h), Shape::File(1), "slot 1 is on the drive");
         h.line("KEY F2");
         h.passes(200);
-        assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
+        assert_eq!(gen_shape(&h), Shape::File(1), "slot 2 is missing: the shown shape stays FILE1");
         // the PC copied ARB2.CSV
         drive_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)]));
         h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
         h.passes(200);
-        assert_eq!(gen_shape(&mut h), "FILE2", "the next Type key reads the copied ARB2.CSV");
+        assert_eq!(gen_shape(&h), Shape::File(2), "the next Type key reads the copied ARB2.CSV");
     }
 
     /// Save > Setting > Save when the PC has deleted NSETUP.BIN: the saver's write fails later, and
@@ -796,7 +784,7 @@ mod tests {
         use fpgamap::regs::{IMAGE_ID, IMAGE_ID_V3, MAP_REV, MAP_REV_V3};
         let foreign_writes = |id: u16, rev: u16| {
             let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
-            h.line("GEN SIN 100 2000 0");
+            h.line(GEN_SINE);
             h.s.files.arb.render_start(&mut h.s.hw.fpga);
             let rows = &mut h.s.hw.fpga.ungated().0.rows;
             rows.answer(IMAGE_ID.addr(), id);
@@ -817,8 +805,8 @@ mod tests {
                 "KEY F1",
                 "KEY F2",
                 "KEY F4",
-                "GEN SIN 200 1000 0",
-                "GEN OFF",
+                ":FUNC:FREQ 200;AMPL 1;:CHAN ON",
+                ":CHAN OFF",
             ] {
                 h.line(l);
             }
@@ -887,17 +875,17 @@ mod tests {
         assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
         assert_eq!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"), "note after the reload");
         // the load does not come back: later passes leave the note and the shape alone
-        let shape = h.line("GEN?");
+        let shape = *h.s.acq.app.gen_settings();
         h.passes(100);
         assert!(
-            !h.s.files.arb.loading() && h.line("GEN?") == shape,
+            !h.s.files.arb.loading() && *h.s.acq.app.gen_settings() == shape,
             "load or shape changed after the reload"
         );
 
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.s.ui.note.clear();
-        h.line("GEN SIN 100 2000 0");
+        h.line(GEN_SINE);
         let s = &mut h.s;
         crate::pass::image::cold::after_reload(
             s.hw,
@@ -913,18 +901,24 @@ mod tests {
         );
     }
 
+    /// The same settings with the output off.
+    fn output_off(mut s: GenSettings) -> GenSettings {
+        s.on = false;
+        s
+    }
+
     /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator
-    /// into the state to test, then the reload and 400 passes, then the same `GEN` line again.
-    /// Returns (`GEN?` before, `GEN?` after the reload, table words written after the reload, the
-    /// last GEN_ON value written after it, a table job still running, table words written by the
-    /// later `GEN` line).
+    /// into the state to test, then the reload and 400 passes, then `GEN_SINE`. Returns (the
+    /// settings before, the settings after the reload, table words written after the reload, the
+    /// last GEN_ON value written after it, a table job still running, table words written by
+    /// `GEN_SINE`).
     fn reload_with_shape(
         before: impl Fn(&mut Harness),
-    ) -> (String, String, usize, Option<u16>, bool, usize) {
+    ) -> (GenSettings, GenSettings, usize, Option<u16>, bool, usize) {
         use fpgamap::regs::addr::{GEN_DATA, GEN_ON};
         let mut h = Harness::boot(drive_with(&[]));
         before(&mut h);
-        let was = h.line("GEN?");
+        let was = *h.s.acq.app.gen_settings();
         h.s.hw.fpga.ungated().0.clear_log();
         let s = &mut h.s;
         crate::pass::image::cold::after_reload(
@@ -939,23 +933,23 @@ mod tests {
         let on = log.writes().iter().rev().find(|w| w.0 == GEN_ON).map(|w| w.1);
         let data = log.writes_to(GEN_DATA);
         let active = h.s.files.arb.active();
-        let now = h.line("GEN?");
+        let now = *h.s.acq.app.gen_settings();
         h.s.hw.fpga.ungated().0.clear_log();
-        h.line("GEN SIN 100 2000 0");
+        h.line(GEN_SINE);
         h.passes(400);
         (was, now, data, on, active, h.s.hw.fpga.ungated().0.writes_to(GEN_DATA))
     }
 
     /// RELOAD during the render of a built-in table: a fresh configuration has the generator off
     /// (`Start::ImageLoaded`), so the render ends with no table word written after the reload;
-    /// Type, frequency and amplitude stay, only the output state reads off; the next `GEN` line
+    /// Type, frequency and amplitude stay, only the output state reads off; the next setting
     /// renders the table again from its first word.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_during_a_table_render_ends_it_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
             assert!(
-                line_until(h, "GEN SIN 100 2000 0", 30, |h| h.s.files.arb.rendering()),
+                line_until(h, GEN_SINE, 30, |h| h.s.files.arb.rendering()),
                 "the render did not start"
             );
         });
@@ -967,19 +961,19 @@ mod tests {
             "{data} {on:?} {active} {again}"
         );
         assert!(
-            was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now,
+            was.on && output_off(was) == now,
             "only the output state differs: {was:?} / {now:?}"
         );
     }
 
     /// RELOAD after the table was written and the output is on: the output is off, no table word is
     /// written (the table of the FPGA is gone with the image and is not needed while off); the next
-    /// `GEN` line writes it whole.
+    /// setting writes it whole.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_after_a_finished_render_leaves_the_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
-            h.line("GEN SIN 100 2000 0");
+            h.line(GEN_SINE);
             h.passes(400);
             assert!(!h.s.files.arb.active(), "the render did not finish");
         });
@@ -991,7 +985,7 @@ mod tests {
             "{data} {on:?} {active} {again}"
         );
         assert!(
-            was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now,
+            was.on && output_off(was) == now,
             "only the output state differs: {was:?} / {now:?}"
         );
     }
@@ -1000,8 +994,8 @@ mod tests {
     #[test]
     fn fwhost_reload_with_the_generator_off_writes_no_table() {
         let (was, now, data, on, active, _) = reload_with_shape(|h| {
-            h.line("GEN SIN 100 2000 0");
-            h.line("GEN OFF");
+            h.line(GEN_SINE);
+            h.line(":CHAN OFF");
         });
         std::println!(
             "generator off: was {was:?} now {now:?} data {data} on {on:?} active {active}"
@@ -1668,7 +1662,8 @@ mod tests {
     fn console_start_shows_the_page(cmd: &str) {
         let mut h = Harness::boot(drive_with(&[]));
         if cmd.starts_with("SCAL GAIN") {
-            assert!(h.line("GEN SIN 1003000 2000 0").starts_with("GEN"), "the generator is on");
+            h.line(":FUNC SIN;:FUNC:FREQ 1003000;AMPL 2;OFFS 0;:CHAN ON");
+            assert!(h.s.acq.app.gen_settings().on);
         }
         assert_page_before_scan(&mut h, cmd, &|h| {
             let reply = h.line(cmd);
@@ -1717,7 +1712,7 @@ mod tests {
     #[test]
     fn fwhost_lost_lock_names_the_generator() {
         let mut h = Harness::boot(drive_with(&[]));
-        h.line("GEN SIN 100 2000 0");
+        h.line(GEN_SINE);
         set_lock_lost(&mut h, 1);
         assert_eq!(second(&mut h).0.as_deref(), Some("FPGA clock fault: restarted, generator off"));
         assert!(!h.s.acq.app.gen_settings().on);

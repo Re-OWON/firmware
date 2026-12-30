@@ -209,7 +209,7 @@ impl GenUi {
     /// The Type value a Type key (`sign` +1 next / Up, -1 Down) selects: one on from `type_base`,
     /// but a step that lands on the shown value (the failed slot lies on the other side) goes on
     /// from the shown value instead (ARB2 failed: Down = built-in 15, not ARB1 again). A step up
-    /// from a console-only frame (past the list's end) wraps to the first entry.
+    /// from an SCPI-only frame (past the list's end) wraps to the first entry.
     fn type_target(&self, s: &GenSettings, sign: i64) -> i64 {
         let wrap = |t: i64| if t >= TYPE_COUNT as i64 { 0 } else { t };
         let t = wrap(i64::from(self.type_base(s)) + sign);
@@ -258,25 +258,6 @@ impl GenUi {
     pub fn set_kind(&mut self, s: &mut GenSettings, k: Kind) {
         s.set_kind(k);
         self.clamp_sel(s);
-    }
-
-    /// The screen takes a setting made elsewhere (console `GEN`): the settings take the shape,
-    /// frequency, levels and load and the output on (`Some`) / off (`None`: the settings stay).
-    /// Clamped to the screen's limits like a key (the limits of the loaded calibration,
-    /// `GenSettings::set_cal`); `s.gen()` is what then goes to the generator (one source of truth).
-    // cold (console only): mcu/README.md, flash placement
-    #[inline(never)]
-    pub fn take(&mut self, s: &mut GenSettings, g: Option<&Gen>) {
-        self.st.note = GenNote::None;
-        self.type_from = 0;
-        self.refused = Clip::None;
-        let Some(g) = g else {
-            s.on = false;
-            return;
-        };
-        s.take(g);
-        self.clamp_sel(s);
-        s.on = true;
     }
 
     pub fn row(&self, s: &GenSettings) -> Row {

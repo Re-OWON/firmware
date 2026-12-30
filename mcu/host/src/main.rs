@@ -124,26 +124,19 @@ const OPTIONS: [Opt; 15] = [
         tail: false,
         run: |a| shot_render(Path::new(&a[0]), Path::new(&a[1])).map(|()| 0),
     },
-    // GEN screen check: uirender --gen <out_prefix> [KEY | GEN=<args>]... -> the GEN screen after
-    // the keys / console GEN commands (in order) from the fw's power-up GenUi: <out_prefix>.png,
-    // <out_prefix>.565 (u16 LE RGB565 per pixel, key pixels = 0) + the Gen setting.
-    // `GEN=SQU,1000,1000,0,HZ` = console `GEN SQU 1000 1000 0 HZ`, `GEN=OFF` = `GEN OFF`; every
-    // form of the fw console GEN parser (console crate) is taken: `GEN=RAMP,1.5,1000,0,HZ,SYM=250`,
-    // `GEN=PULS,10,1000,DUTY=100,RISE=40,FALL=40`.
+    // GEN screen check: uirender --gen <out_prefix> [KEY]... -> the GEN screen after the keys (in
+    // order) from the fw's power-up GenUi: <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per
+    // pixel, key pixels = 0) + the Gen setting.
     // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit
     // reads back (selected row, alternate fields, window, digit cursors, output note), taken where
-    // it stands (put it after the GEN=). `GENMOD=<GEN MOD? reply>` = the modulation settings the
-    // unit reads back (mode and the active mode's values, drawn in the Mod rows), as the raw record
-    // the fw sends (`GENMOD=%GENMOD 1 2710 3e8 0`) or its text
-    // (`GENMOD=GEN MOD SWEEP stop 10000 time 1000 LIN`); put it after the GEN= (the burst period is
-    // judged against the carrier). `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN
-    // limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does not carry them);
+    // it stands. `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes
+    // "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does not carry them);
     // drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN
     // page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
-        help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
-        operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? record or text> | NOTE=<NOTE? reply>]...",
+        help: "the GEN screen after keys: <out_prefix>.png and .565",
+        operands: "<out_prefix> [KEY | GENUI=<GENUI? reply> | NOTE=<NOTE? reply>]...",
         required: 1,
         tail: true,
         run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),

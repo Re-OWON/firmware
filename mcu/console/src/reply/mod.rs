@@ -1,8 +1,8 @@
 //! Console replies as formatters over plain values: the fw handlers in `fw/src/console_cmd/` read
 //! the hardware / app state and hand plain values to these functions. The host tests in each file
 //! pin the text (exact bytes, worst case <= `LINE_CAP`). One file per command domain of the table
-//! in README.md; the generator replies have no file of their own: `GEN?`, `GEN MOD` and `GENZ`
-//! are in device.rs, `GEN` and `GENUI?` in keys.rs.
+//! in README.md; the generator replies have no file of their own: `GENZ` is in device.rs,
+//! `GENUI?` in keys.rs.
 //! A text reply (`write!`) should print `u32` / `i32` values (widen a small number first): each
 //! further integer type it prints can link its own `Display` code (i8 and i16 cost 174 and 228 B of
 //! flash). A record takes the values as they are (`raw::words!`, `Rec::w`).
@@ -67,7 +67,7 @@ pub(crate) fn text(r: impl ReplyText) -> std::string::String {
 #[cfg(test)]
 mod recorded {
     use super::text;
-    use super::{device, flash, keys, screen};
+    use super::{device, flash, screen};
     use fpgamap::image::ImageId;
 
     #[test]
@@ -89,17 +89,6 @@ mod recorded {
         };
         // the record is decoded back to that log line by the host decoder (selftest case)
         assert_eq!(text(device::battery(Ok(b))), "%BAT 1 10db e14 5b6 5b4 5c0 d21 1\r\n");
-        // log "C GEN SIN 1000 2000 0 HZ", answered with the text below
-        let g = keys::GenOutcome::On {
-            band_word: 0x0a8c,
-            band_ref: 6767,
-            gain: 21693,
-            phase: 0x8637bd,
-        };
-        assert_eq!(
-            text(keys::gen(g)),
-            "GEN on band 0a8c ref 6767 gain 21693 phase 0000008637bd\r\n"
-        );
         // log "CDC RELOAD -> RELOAD A id 53c3 map_rev 6 build 5d37 expect 53c3 6 match ACQ started"
         let l = screen::ImageLoaded {
             id: 0x53c3,

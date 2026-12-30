@@ -49,7 +49,6 @@ fn a_bad_text_is_an_error_text_in_the_operand_options() {
     let prefix = scratch("bad-text");
     assert_error(&["--dmm", &prefix, "31", "NOTE=not a text of the page"], "NOTE=not a text");
     assert_error(&["--gen", &prefix, "NOKEY"], "unknown key NOKEY");
-    assert_error(&["--gen", &prefix, "GEN=SQU"], "the console refuses it");
     assert_error(&["--gen", &prefix, "GENUI=not a reply"], "GENUI reply");
     assert_error(&["--gen", &prefix, "NOTE=not a reply"], "NOTE reply");
     assert_error(&["--scope", &prefix, "not a reply"], "SCOPE error");

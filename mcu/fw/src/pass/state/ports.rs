@@ -96,10 +96,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         self.ac.gen_cal()
     }
-    fn set_gen(
-        &mut self,
-        g: Option<&scope_core::gen::Gen>,
-    ) -> Result<Option<scope_core::gen::GenRegs>, app::command::GenError> {
+    fn set_gen(&mut self, g: Option<&scope_core::gen::Gen>) -> Result<(), app::command::GenError> {
         self.ac.set_gen(&mut *self.bus, g)
     }
     fn retune_gen(&mut self, g: &scope_core::gen::Gen) -> Result<(), app::command::GenError> {

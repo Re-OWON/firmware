@@ -1588,29 +1588,27 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     reason = "the test appends the cases one by one, each with its own helper call; a vec! literal would lose that"
 )]
 fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
-    use scope_core::gen::{Arb, Gen, Shape};
-    let with = |shape: Shape, f_uhz: u64| {
+    use crate::fixture::{FILE_3, PULSE_ROWS, generator_on};
+    use scope_core::gen::Shape;
+    use scope_core::gen_settings::{Field, Kind};
+    let with = |kind: Kind, f_uhz: i64, rows: &[(Field, i64)]| {
         let mut o = own();
-        let Own { fx, .. } = &mut o;
-        fx.gen_ui.take(&mut fx.gen, Some(&Gen { shape, f_uhz, ..Gen::default() }));
+        o.fx.gen = generator_on(kind, f_uhz, rows);
         o
     };
     let mut out = std::vec::Vec::new();
-    out.push(("sine", with(Shape::Sine, 1_000_000_000)));
-    out.push(("square", with(Shape::Square { duty: 300 }, 1_000_000_000)));
-    out.push(("ramp", with(Shape::Ramp { symmetry: 250 }, 1_000_000_000)));
-    out.push((
-        "pulse",
-        with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000),
-    ));
-    let mut p = with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000);
+    out.push(("sine", with(Kind::Sine, 1_000_000_000, &[])));
+    out.push(("square", with(Kind::Square, 1_000_000_000, &[])));
+    out.push(("ramp", with(Kind::Ramp, 1_000_000_000, &[(Field::Symmetry, 250)])));
+    out.push(("pulse", with(Kind::Pulse, 10_000_000_000, PULSE_ROWS)));
+    let mut p = with(Kind::Pulse, 10_000_000_000, PULSE_ROWS);
     for _ in 0..6 {
         let Own { fx, .. } = &mut p;
         fx.gen_ui.key(&mut fx.gen, menu::Key::F4);
     }
     out.push(("pulse_scrolled", p));
-    out.push(("arb_builtin", with(Shape::Arb(Arb::ALL[2]), 1_000_000_000)));
-    let mut loaded = with(Shape::File(3), 1_000_000_000);
+    out.push(("arb_builtin", with(Kind::Arb, 1_000_000_000, &[(Field::Type, 2)])));
+    let mut loaded = with(Kind::Arb, 1_000_000_000, FILE_3);
     for i in 0..scope_core::gen::TABLE_LEN {
         loaded
             .arb_table
@@ -1618,10 +1616,9 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     }
     loaded.arb_table.done(3);
     out.push(("arb_loaded", loaded));
-    out.push(("arb_not_loaded", with(Shape::File(3), 1_000_000_000)));
+    out.push(("arb_not_loaded", with(Kind::Arb, 1_000_000_000, FILE_3)));
     for (name, key) in [("menu_save", menu::Key::Save), ("menu_system", menu::Key::System)] {
-        let mut o =
-            with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000);
+        let mut o = with(Kind::Pulse, 10_000_000_000, PULSE_ROWS);
         assert_eq!(o.menu.overlay_key(key, 0, true), menu::Event::Redraw);
         out.push((name, o));
     }
@@ -1694,8 +1691,10 @@ fn gen_bands_outside_the_preview_take_no_samples() {
 /// the table (a Sine's frequency) with none; a file ARB takes none (its table preview is drawn).
 #[test]
 fn gen_preview_cache_takes_no_sample_per_band() {
+    use crate::fixture::{PULSE_ROWS, generator_on};
     use crate::gen_screen::page;
-    use scope_core::gen::{Gen, PREVIEW_COLS, Shape};
+    use scope_core::gen::{PREVIEW_COLS, Shape};
+    use scope_core::gen_settings::{Field, Kind};
     /// Above every row offset (`page::PREVIEW_H` = 60).
     const SENT: u8 = u8::MAX;
     const _: () = assert!((page::PREVIEW_H as u8) < SENT);
@@ -1750,13 +1749,9 @@ fn gen_preview_cache_takes_no_sample_per_band() {
         assert_eq!(written(&o), 0, "{name}: unchanged setting refilled");
     }
     // setting changes: (from, to, refills)
-    let pulse = |f_uhz| Gen {
-        shape: Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 },
-        f_uhz,
-        ..Gen::default()
-    };
-    let sine = |f_uhz| Gen { shape: Shape::Sine, f_uhz, ..Gen::default() };
-    let ramp = Gen { shape: Shape::Ramp { symmetry: 250 }, ..Gen::default() };
+    let pulse = |f_uhz| generator_on(Kind::Pulse, f_uhz, PULSE_ROWS);
+    let sine = |f_uhz| generator_on(Kind::Sine, f_uhz, &[]);
+    let ramp = generator_on(Kind::Ramp, 1_000_000_000, &[(Field::Symmetry, 250)]);
     for (from, to, refill) in [
         (sine(1_000_000_000), sine(5_000_000_000), false),
         (sine(1_000_000_000), ramp, true),
@@ -1765,15 +1760,13 @@ fn gen_preview_cache_takes_no_sample_per_band() {
     ] {
         let mut o = own();
         let Own { fx, .. } = &mut o;
-        fx.gen_ui.take(&mut fx.gen, Some(&from));
-        fx.gen_preview.update(&fx.gen);
-        fx.gen_ui.take(&mut fx.gen, Some(&to));
+        fx.gen_preview.update(&from);
+        fx.gen = to;
         let before = fx.gen_preview;
         fx.gen_preview.update(&fx.gen);
         // the refilled curve is the new setting's: the render equals the uncached one
         let mut fresh = own();
-        let Own { fx: fresh_fx, .. } = &mut fresh;
-        fresh_fx.gen_ui.take(&mut fresh_fx.gen, Some(&to));
+        fresh.fx.gen = to;
         let draw =
             |o: &Own| fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false)));
         assert_eq!(draw(&o), draw(&fresh), "{from:?} -> {to:?}: render");

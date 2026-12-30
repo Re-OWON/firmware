@@ -16,30 +16,6 @@ fn cause(word: u32) -> std::string::String {
     s
 }
 
-/// A `GEN` shape as one number per word (SIN 0, SQU 1, RAMP 2, PULS 3, ARB0.. 4.., BITS0.. 20..,
-/// FILE1.. 32..), then symmetry, duty, rise and fall, the default where the shape has none.
-/// The load of a `GEN` setting in ohm, 0 = High Z (the number the command line carries).
-fn load_ohm(g: &scope_core::gen::Gen) -> u16 {
-    match g.load {
-        scope_core::gen::Load::HighZ => 0,
-        scope_core::gen::Load::Ohm(r) => r,
-    }
-}
-
-fn shape_row(s: scope_core::gen::Shape) -> (u8, u16, u16, u32, u32) {
-    use scope_core::gen::{Arb, Shape};
-    match s {
-        Shape::Sine => (0, 500, 500, 0, 0),
-        Shape::Square { duty } => (1, 500, duty, 0, 0),
-        Shape::Ramp { symmetry } => (2, symmetry, 500, 0, 0),
-        Shape::Pulse { duty, rise_ns, fall_ns } => (3, 500, duty, rise_ns, fall_ns),
-        Shape::Arb(a) => (4 + Arb::ALL.iter().position(|&b| b == a).unwrap() as u8, 500, 500, 0, 0),
-        Shape::Bits(p) => (20 + p, 500, 500, 0, 0),
-        Shape::File(n) => (31 + n, 500, 500, 0, 0),
-        Shape::Dc => panic!("no GEN word gives DC"),
-    }
-}
-
 #[test]
 fn reset_cause_names() {
     assert_eq!(cause(0), "-");
@@ -87,49 +63,6 @@ fn fft_view_source_4_is_both_channels() {
             line(&mut c, b"FFT 1 HANN 4 0 0 0 N 0 0 0 0 3853", end),
             Action::Keys(KeyCmd::FftView(Fft { source: Source::Both { next_ch2: false }, .. }))
         ));
-    }
-}
-
-/// The `GEN` word of `s` as (shape word, Hz, mV amplitude, mV offset, load ohm), `None` when it is
-/// no `GEN` setting.
-fn gen_row(c: &mut Console, s: &[u8], end: u8) -> Option<(u8, u32, u32, i32, u16)> {
-    match line(c, s, end) {
-        Action::Device(DeviceCmd::Gen(Some(g))) => Some((
-            shape_row(g.shape).0,
-            (g.f_uhz / 1_000_000) as u32,
-            g.ampl_mv,
-            g.offset_mv,
-            load_ohm(&g),
-        )),
-        _ => None,
-    }
-}
-
-/// (shape word, micro-Hz, `shape_row` x4, mV offset, load ohm) of a `GEN` word.
-type FullGenRow = (u8, u64, u16, u16, u32, u32, i32, u16);
-
-/// The `GEN` word of `s` with the micro-Hz frequency and every shape parameter (`shape_row`).
-fn gen_full_row(c: &mut Console, s: &[u8], end: u8) -> Option<FullGenRow> {
-    match line(c, s, end) {
-        Action::Device(DeviceCmd::Gen(Some(g))) => Some((
-            shape_row(g.shape).0,
-            g.f_uhz,
-            shape_row(g.shape).1,
-            shape_row(g.shape).2,
-            shape_row(g.shape).3,
-            shape_row(g.shape).4,
-            g.offset_mv,
-            load_ohm(&g),
-        )),
-        _ => None,
-    }
-}
-
-/// The `GEN MOD` / `GEN TRIG` command of `s`, `None` when `s` is no `GenMod` command.
-fn gen_mod_cmd(c: &mut Console, s: &[u8], end: u8) -> Option<Option<GenModCmd>> {
-    match line(c, s, end) {
-        Action::Device(DeviceCmd::GenMod(m)) => Some(m),
-        _ => None,
     }
 }
 
@@ -549,7 +482,7 @@ fn shadow_row_take_and_front_end_words(c: &mut Console, end: u8) {
 }
 
 /// SETUP?, SLOT CLR, PHASE, REF, NOTE, FOCUS, GENUI, REG and GENZ.
-fn setup_slot_note_phase_register_and_gen_load_words(c: &mut Console, end: u8) {
+fn setup_slot_note_phase_register_and_gen_trim_words(c: &mut Console, end: u8) {
     for (word, part) in [
         (&b"SETUP?"[..], SetupPart::User),
         (b"SETUP2?", SetupPart::Overlay),
@@ -594,185 +527,6 @@ fn setup_slot_note_phase_register_and_gen_load_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"GENZ -15", end), Action::Device(DeviceCmd::GenTrim(-15))));
     assert!(matches!(line(c, b"GENZ 4096", end), Action::Device(DeviceCmd::GenTrim(4096))));
     assert!(matches!(line(c, b"GENZ 0", end), Action::Device(DeviceCmd::GenTrim(0))));
-    assert!(matches!(line(c, b"GEN OFF", end), Action::Device(DeviceCmd::Gen(None))));
-    assert!(matches!(line(c, b"GEN?", end), Action::Device(DeviceCmd::GenQuery)));
-    for bad in [&b"GEN?x"[..], b"GEN? ", b"GEN ?", b"gen?"] {
-        assert!(
-            !matches!(line(c, bad, end), Action::Device(DeviceCmd::GenQuery)),
-            "{}",
-            core::str::from_utf8(bad).unwrap()
-        );
-    }
-}
-
-/// GEN <shape> words: the built-in arbs, FILE1..FILE8 and BITS<p> with their limits.
-fn gen_shape_words_and_slot_limits(c: &mut Console, end: u8) {
-    let g = |s: &[u8], c: &mut Console| gen_row(c, s, end);
-    assert_eq!(g(b"GEN SIN 1000 1000 0 HZ", c), Some((0, 1000, 1000, 0, 0)));
-    assert_eq!(g(b"GEN SQU 30000000 500", c), Some((1, 30_000_000, 500, 0, 50)));
-    assert_eq!(g(b"GEN PULS 1 20 -250 1000", c), Some((3, 1, 20, -250, 1000)));
-    assert_eq!(g(b"GEN RAMP 5 100 7 10000", c), Some((2, 5, 100, 7, 10_000)));
-    assert_eq!(g(b"GEN ARB15 5 100", c), Some((19, 5, 100, 0, 50)));
-    assert_eq!((g(b"GEN ARB16 5 100", c), g(b"GEN ARB 5 100", c)), (None, None));
-    // The file slots FILE1..FILE8 (ARB<n> stays the built-in arb n)
-    assert_eq!(g(b"GEN FILE1 5 100", c), Some((32, 5, 100, 0, 50)));
-    assert_eq!(g(b"GEN FILE8 1000 3300 0 HZ", c), Some((39, 1000, 3300, 0, 0)));
-    for bad in [
-        &b"GEN FILE0 5 100"[..],
-        b"GEN FILE9 5 100",
-        b"GEN FILE 5 100",
-        b"GEN FILE-1 5 100",
-        b"GEN FILE10 5 100",
-        b"GEN FILE1x 5 100",
-    ] {
-        assert_eq!(g(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
-    }
-    // decode test bit patterns (hidden stimulus): BITS<p>, p < PATTERNS.len() = 5
-    assert_eq!(g(b"GEN BITS0 100 1000", c), Some((20, 100, 1000, 0, 50)));
-    assert_eq!(g(b"GEN BITS4 1000 3300 0 HZ", c), Some((24, 1000, 3300, 0, 0)));
-    assert_eq!(
-        (g(b"GEN BITS5 100 1000", c), g(b"GEN BITS 100 1000", c), g(b"GEN BITS-1 100 1000", c)),
-        (None, None, None)
-    );
-}
-
-/// GEN with fractional Hz and the SYM / DUTY / RISE / FALL parameters.
-fn gen_fractional_hz_and_shape_parameter_words(c: &mut Console, end: u8) {
-    let g = |s: &[u8], c: &mut Console| gen_row(c, s, end);
-    // Fractional Hz (<= 6 decimals, micro-Hz) and the shape parameters (SYM / DUTY / RISE / FALL)
-    let full = |s: &[u8], c: &mut Console| gen_full_row(c, s, end);
-    assert_eq!(full(b"GEN SIN 1.5 100", c), Some((0, 1_500_000, 500, 500, 0, 0, 0, 50)));
-    assert_eq!(full(b"GEN SIN 1.000001 100 0 HZ", c), Some((0, 1_000_001, 500, 500, 0, 0, 0, 0)));
-    assert_eq!(
-        full(b"GEN SIN 30000000.000000 100", c),
-        Some((0, 30_000_000_000_000, 500, 500, 0, 0, 0, 50))
-    );
-    assert_eq!(full(b"GEN SIN 12.34 100", c), Some((0, 12_340_000, 500, 500, 0, 0, 0, 50)));
-    assert_eq!(
-        full(b"GEN RAMP 5 100 0 50 SYM=250", c),
-        Some((2, 5_000_000, 250, 500, 0, 0, 0, 50))
-    );
-    assert_eq!(full(b"GEN RAMP 5 100 SYM=0", c), Some((2, 5_000_000, 0, 500, 0, 0, 0, 50)));
-    assert_eq!(
-        full(b"GEN PULS 1.5 20 -250 HZ DUTY=300 RISE=40 FALL=100", c),
-        Some((3, 1_500_000, 500, 300, 40, 100, -250, 0))
-    );
-    assert_eq!(full(b"GEN PULS 1 20 0 50 FALL=7", c), Some((3, 1_000_000, 500, 500, 0, 7, 0, 50)));
-    for bad in [
-        &b"GEN SIN 0.999999 1"[..],
-        b"GEN SIN 30000000.000001 1",
-        b"GEN SIN 1.1234567 1",
-        b"GEN SIN 1. 1",
-        b"GEN SIN .5 1",
-        b"GEN SIN 1.5x 1",
-        b"GEN SIN 1,5 1",
-        b"GEN SIN -1 1",
-        b"GEN SIN 1 1 0 HZ SYM=1",
-        b"GEN RAMP 1 1 0 50 DUTY=1",
-        b"GEN RAMP 1 1 SYM=1001",
-        b"GEN RAMP 1 1 SYM=1 SYM=2",
-        b"GEN RAMP 1 1 SYM",
-        b"GEN PULS 1 1 DUTY=1001",
-        b"GEN PULS 1 1 RISE=1000000001",
-        b"GEN PULS 1 1 SYM=1",
-        b"GEN PULS 1 1 DUTY=1 0",
-        b"GEN PULS 1 1 0 50 HZ",
-        b"GEN PULS 1 1 FALL=-1",
-        b"GEN SQU 1 1 0 50 DUTY=500",
-    ] {
-        assert_eq!(full(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
-    }
-    for bad in [
-        &b"GEN TRI 1 1"[..],
-        b"GEN SIN 0 1",
-        b"GEN SIN 30000001 1",
-        b"GEN SIN 1",
-        b"GEN SIN 1 1 0 0",
-        b"GEN SIN 1 1 0 HZ x",
-        b"GEN SIN 1 20001",
-    ] {
-        assert_eq!(g(bad, c), None, "{}", core::str::from_utf8(bad).unwrap());
-    }
-}
-
-/// GEN MOD / GEN TRIG words (integers: AM depth in 0.1 %, rates in 0.1 Hz).
-fn gen_mod_and_trig_words(c: &mut Console, end: u8) {
-    // GEN MOD / GEN TRIG (integers: AM depth in 0.1 %, rates in 0.1 Hz)
-    let m = |s: &[u8], c: &mut Console| gen_mod_cmd(c, s, end);
-    assert_eq!(m(b"GEN MOD?", c), Some(None));
-    assert!(matches!(line(c, b"GEN TRIG", end), Action::Device(DeviceCmd::GenTrig)));
-    assert_eq!(m(b"GEN MOD OFF", c), Some(Some(GenModCmd::Off)));
-    assert_eq!(
-        m(b"GEN MOD SWEEP 5000 2500", c),
-        Some(Some(GenModCmd::Sweep { stop_hz: 5000, time_ms: 2500, log: false }))
-    );
-    assert_eq!(
-        m(b"GEN MOD SWEEP 30000000 1 LIN", c),
-        Some(Some(GenModCmd::Sweep { stop_hz: 30_000_000, time_ms: 1, log: false }))
-    );
-    assert_eq!(
-        m(b"GEN MOD SWEEP 1 100000 LOG", c),
-        Some(Some(GenModCmd::Sweep { stop_hz: 1, time_ms: 100_000, log: true }))
-    );
-    assert_eq!(
-        m(b"GEN MOD AM 500 10", c),
-        Some(Some(GenModCmd::Am { depth_pm: 500, rate_dhz: 10 }))
-    );
-    assert_eq!(m(b"GEN MOD AM 0 1", c), Some(Some(GenModCmd::Am { depth_pm: 0, rate_dhz: 1 })));
-    assert_eq!(
-        m(b"GEN MOD AM 1000 200000", c),
-        Some(Some(GenModCmd::Am { depth_pm: 1000, rate_dhz: 200_000 }))
-    );
-    assert_eq!(
-        m(b"GEN MOD FM 2000 25", c),
-        Some(Some(GenModCmd::Fm { dev_hz: 2000, rate_dhz: 25 }))
-    );
-    assert_eq!(
-        m(b"GEN MOD BURST 3 20000", c),
-        Some(Some(GenModCmd::Burst { cycles: 3, period_us: Some(20_000) }))
-    );
-    assert_eq!(
-        m(b"GEN MOD BURST 65535 MANUAL", c),
-        Some(Some(GenModCmd::Burst { cycles: 65535, period_us: None }))
-    );
-    for bad in [
-        &b"GEN MOD"[..],
-        b"GEN MOD ",
-        b"GEN MOD ON",
-        b"GEN MOD OFF 1",
-        b"GEN MOD?x",
-        b"GEN MOD SWEEP",
-        b"GEN MOD SWEEP 5000",
-        b"GEN MOD SWEEP 0 1000",
-        b"GEN MOD SWEEP 30000001 1000",
-        b"GEN MOD SWEEP 5000 0",
-        b"GEN MOD SWEEP 5000 100001",
-        b"GEN MOD SWEEP 5000 1000 LOGX",
-        b"GEN MOD SWEEP 5000 1000 LIN 1",
-        b"GEN MOD AM 1001 10",
-        b"GEN MOD AM 500 0",
-        b"GEN MOD AM 500 200001",
-        b"GEN MOD AM 500",
-        b"GEN MOD AM 5.5 10",
-        b"GEN MOD AM -1 10",
-        b"GEN MOD FM 0 10",
-        b"GEN MOD FM 1000",
-        b"GEN MOD FM 30000001 10",
-        b"GEN MOD FM 1000 0",
-        b"GEN MOD BURST 0 100",
-        b"GEN MOD BURST 65536 100",
-        b"GEN MOD BURST 3",
-        b"GEN MOD BURST 3 0",
-        b"GEN MOD BURST 3 34359739",
-        b"GEN MOD BURST 3 MANUAL 1",
-        b"GEN TRIG 1",
-    ] {
-        assert!(
-            matches!(line(c, bad, end), Action::Reply(_)),
-            "{}",
-            core::str::from_utf8(bad).unwrap()
-        );
-    }
 }
 
 /// GENZ limits, S1ID? / S1CRC?, RELOAD, SCREEN, KEY and KEY .. HOLD.
@@ -836,10 +590,7 @@ fn every_command_maps_to_its_action() {
         acquire_measure_and_fft_words(&mut c, end);
         shadow_depth_fft_and_loop_words(&mut c, end);
         shadow_row_take_and_front_end_words(&mut c, end);
-        setup_slot_note_phase_register_and_gen_load_words(&mut c, end);
-        gen_shape_words_and_slot_limits(&mut c, end);
-        gen_fractional_hz_and_shape_parameter_words(&mut c, end);
-        gen_mod_and_trig_words(&mut c, end);
+        setup_slot_note_phase_register_and_gen_trim_words(&mut c, end);
         genz_flash_s1_reload_screen_and_key_words(&mut c, end);
     }
     // CR LF: the LF is an empty line = no action
@@ -1408,18 +1159,13 @@ fn fixed_text_replies_are_lit() {
     }
 }
 
-/// The first-match edges of the grammar: a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `,
-/// a bad `SHADOWM?` is an unknown command, the two-part `REG` / `SCAL?` arguments keep their
-/// unsplit tail, double spaces stay empty words where they were.
+/// The first-match edges of the grammar: a bad `SHADOWM?` is an unknown command, the two-part
+/// `REG` / `SCAL?` arguments keep their unsplit tail.
 #[test]
 fn table_first_match_edges() {
     let mut c = Console::new();
     let mut text =
         |l: &[u8]| std::string::String::from_utf8(reply_text(line(&mut c, l, b'\n'))).unwrap();
-    assert!(text(b"GEN MODX").starts_with("ERR GEN OFF | GEN <SIN"));
-    assert!(text(b"GEN MOD XX").starts_with("ERR GEN MOD? | GEN MOD OFF"));
-    assert!(text(b"GEN MOD").starts_with("ERR GEN MOD? | GEN MOD OFF"));
-    assert!(text(b"GEN SIN  1000 2000").starts_with("ERR GEN OFF | GEN <SIN"));
     assert_eq!(text(b"SHADOWM? 3"), "ERR unknown command\r\n");
     assert_eq!(text(b"SHADOWM? 1 stats 2"), "ERR unknown command\r\n");
     assert_eq!(text(b"REG 1 2 3"), "ERR REG <0..255> <0..65535>\r\n");

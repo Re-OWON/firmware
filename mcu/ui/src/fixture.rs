@@ -8,6 +8,8 @@ use crate::main_screen::{
 use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
 use scope_core::channel::ChannelId;
+#[cfg(test)]
+use scope_core::gen_settings::Field;
 use scope_core::setup::Setup;
 
 /// The counter reading of the fixture, 1 kHz.
@@ -99,6 +101,34 @@ impl Fixture {
         }
     }
 }
+
+/// The generator with the output on: shape `kind` at `f_uhz` with the values `rows` of its rows,
+/// the rest at power-up.
+#[cfg(test)]
+pub(crate) fn generator_on(
+    kind: scope_core::gen_settings::Kind,
+    f_uhz: i64,
+    rows: &[(Field, i64)],
+) -> gen_screen::GenSettings {
+    let mut s = gen_screen::GenSettings::new();
+    s.set_kind(kind);
+    s.set(Field::Freq, f_uhz);
+    for &(field, value) in rows {
+        s.set(field, value);
+    }
+    s.on = true;
+    s
+}
+
+/// The rows of a pulse of 40 % duty with a 20 us rise and a 50 us fall.
+#[cfg(test)]
+pub(crate) const PULSE_ROWS: &[(Field, i64)] =
+    &[(Field::Duty, 400), (Field::Rise, 20_000), (Field::Fall, 50_000)];
+
+/// The Type row at the file slot ARB3.
+#[cfg(test)]
+pub(crate) const FILE_3: &[(Field, i64)] =
+    &[(Field::Type, scope_core::gen_settings::FILE_FIRST as i64 + 2)];
 
 /// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.

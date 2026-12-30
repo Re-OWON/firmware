@@ -229,10 +229,6 @@ pub(crate) struct Hw {
     pub(crate) gpiob: ports::PortB,
     /// Red from the start of `main`, from the first main-loop pass on what `pass_light` says.
     pub(crate) run_light: ports::RunLight,
-    /// `LED?`: from the entry of `main` to the first red, at the 120 MHz the bootloader leaves (0
-    /// without a bootloader: the cycle counter stands until `start_counter`).
-    #[cfg(feature = "debug-cmds")]
-    pub(crate) red_after_us: u32,
     pub(crate) gpioc: ports::PortC,
     pub(crate) gpiod: ports::PortD,
     pub(crate) gpioe: ports::PortE,
@@ -286,8 +282,6 @@ pub static HEARTBEAT: AtomicU32 = AtomicU32::new(0);
 #[cfg(not(test))]
 #[entry]
 fn main() -> ! {
-    #[cfg(feature = "debug-cmds")]
-    let entered = cortex_m::peripheral::DWT::cycle_count();
     let dp = pac::Peripherals::take().unwrap();
     let mut cp = cortex_m::Peripherals::take().unwrap();
 
@@ -303,8 +297,6 @@ fn main() -> ! {
     // The light of the Run/Stop key: red = on and starting, also when the start gets stuck.
     let gpiob = ports::PortB::new(dp.GPIOB);
     let run_light = ports::RunLight::take(&gpiob, &dp.RCU, ports::Light::Red);
-    #[cfg(feature = "debug-cmds")]
-    let red_after_us = clock.us_since(entered);
     handover::quiesce(&dp.RCU, &dp.DMA0, &dp.DMA1, &mut cp);
     stack_guard::enable(&mut cp.MPU);
     // Power switch key (PA0) timing uses the DWT cycle counter.
@@ -349,8 +341,6 @@ fn main() -> ! {
         rcu: ports::Rcu::new(dp.RCU),
         gpiob,
         run_light,
-        #[cfg(feature = "debug-cmds")]
-        red_after_us,
         gpioc,
         gpiod,
         gpioe,

@@ -1,6 +1,6 @@
 //! Argument parsing of the console grammar (an argument word matches in either case, `same`): the
 //! one number parser (`dec`, `signed`), name arguments (`channel`, `window`), hex, and the argument
-//! parsers of GEN / GEN MOD, SHADOW FFT, FFT 1 and SCAL SET with their argument types.
+//! parsers of SHADOW FFT, FFT 1 and SCAL SET with their argument types.
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
@@ -42,8 +42,8 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
 }
 
 /// The shared argument reader of the grammar: the words of an argument, split at each space.
-/// `strict` keeps empty words (two spaces = an empty word, which no number or name takes: `GEN`,
-/// `GEN MOD`, `SHADOWM?`); `loose` skips them. One non-generic reader for every multi-word argument
+/// `strict` keeps empty words (two spaces = an empty word, which no number or name takes:
+/// `SHADOWM?`); `loose` skips them. One non-generic reader for every multi-word argument
 /// (a `split` closure at every call site would be one more iterator copy in flash).
 #[derive(Clone)]
 pub(crate) struct Words<'a> {
@@ -96,215 +96,6 @@ impl<'a> Iterator for Words<'a> {
 pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32)> {
     let mut words = Words::strict(s);
     Some((hex(words.next()?)?, hex(words.tail()?)?))
-}
-
-/// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the
-/// period.
-#[cfg(feature = "debug-cmds")]
-pub const GEN_EDGE_NS_MAX: u32 = 1_000_000_000;
-
-/// `<Hz>`: whole Hz with an optional fraction of 1..=6 digits (`1`, `1.5`, `0.000001`) in micro-Hz.
-#[cfg(feature = "debug-cmds")]
-pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
-    let (int, frac) = match s.iter().position(|&b| b == b'.') {
-        Some(i) => (&s[..i], &s[i + 1..]),
-        None => (s, &[][..]),
-    };
-    if frac.len() > 6 || (s.len() != int.len() && frac.is_empty()) {
-        return None;
-    }
-    let f = frac
-        .iter()
-        .try_fold(0u64, |v, &d| d.is_ascii_digit().then(|| v * 10 + u64::from(d - b'0')))?;
-    Some(u64::from(dec(int)?) * 1_000_000 + f * scope_core::num::pow10(6 - frac.len() as u32))
-}
-
-/// `GEN MOD <mode>` arguments. Integers only like `GEN`: AM depth in 0.1 %, modulating rates in 0.1
-/// Hz.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GenModCmd {
-    Off,
-    /// `SWEEP <stop Hz 1..30000000> <time ms 1..100000> [LIN|LOG]`.
-    Sweep {
-        stop_hz: u32,
-        time_ms: u32,
-        log: bool,
-    },
-    /// `AM <depth 0..1000 (0.1 %)> <rate 1..200000 (0.1 Hz)>`.
-    Am {
-        depth_pm: u16,
-        rate_dhz: u32,
-    },
-    /// `FM <deviation Hz 1..30000000> <rate 1..200000 (0.1 Hz)>`.
-    Fm {
-        dev_hz: u32,
-        rate_dhz: u32,
-    },
-    /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start (`GEN TRIG`
-    /// / `*TRG`).
-    Burst {
-        cycles: u16,
-        period_us: Option<u32>,
-    },
-}
-
-impl GenModCmd {
-    /// The settings change a `GEN MOD <mode> ..` makes (the GenMod setters' clamps, as an SCPI set
-    /// does): the one mapping of the fw `console_gen_mod` and the uirender `GENMOD=` read-back.
-    /// `f_uhz` = the carrier (the burst period's lower limit).
-    pub fn apply(self, m: &mut scope_core::gen_settings::GenMod, f_uhz: u64) {
-        use scope_core::gen_settings::ModMode;
-        match self {
-            GenModCmd::Off => m.set_mode(ModMode::Off),
-            GenModCmd::Sweep { stop_hz, time_ms, log } => {
-                m.set_mode(ModMode::Sweep);
-                m.set_stop_hz(stop_hz);
-                m.set_sweep_time_ms(time_ms);
-                m.set_log(log);
-            }
-            GenModCmd::Am { depth_pm, rate_dhz } => {
-                m.set_mode(ModMode::Am);
-                m.set_depth(u32::from(depth_pm));
-                m.set_rate_dhz(rate_dhz);
-            }
-            GenModCmd::Fm { dev_hz, rate_dhz } => {
-                m.set_mode(ModMode::Fm);
-                m.set_dev_hz(dev_hz);
-                m.set_rate_dhz(rate_dhz);
-            }
-            GenModCmd::Burst { cycles, period_us } => {
-                m.set_count(u32::from(cycles), f_uhz);
-                m.set_mode(ModMode::Burst);
-                m.set_manual(period_us.is_none());
-                if let Some(us) = period_us {
-                    m.set_burst_period_us(us, f_uhz);
-                }
-            }
-        }
-    }
-}
-
-#[cfg(feature = "debug-cmds")]
-pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
-    use scope_core::gen_settings as gs;
-    let mut a = Words::strict(s);
-    let rate = |a: &mut Words| a.num(gs::RATE_DHZ_MIN, gs::RATE_DHZ_MAX);
-    let cmd = match a.next()? {
-        l if same(l, lit!(b"OFF")) => GenModCmd::Off,
-        l if same(l, lit!(b"SWEEP")) => {
-            let stop_hz = a.num(1, gs::F2_HZ_MAX)?;
-            let time_ms = a.num(gs::SWEEP_MS_MIN, gs::SWEEP_MS_MAX)?;
-            let log = match a.next() {
-                None => false,
-                Some(l) if same(l, lit!(b"LIN")) => false,
-                Some(l) if same(l, lit!(b"LOG")) => true,
-                Some(_) => return None,
-            };
-            GenModCmd::Sweep { stop_hz, time_ms, log }
-        }
-        l if same(l, lit!(b"AM")) => {
-            let depth_pm = a.num(0, u32::from(gs::DEPTH_MAX))? as u16;
-            GenModCmd::Am { depth_pm, rate_dhz: rate(&mut a)? }
-        }
-        l if same(l, lit!(b"FM")) => {
-            let dev_hz = a.num(1, gs::F2_HZ_MAX)?;
-            GenModCmd::Fm { dev_hz, rate_dhz: rate(&mut a)? }
-        }
-        l if same(l, lit!(b"BURST")) => {
-            let cycles = a.num(1, u32::from(u16::MAX))? as u16;
-            let period_us = match a.next()? {
-                l if same(l, lit!(b"MANUAL")) => None,
-                w => Some(dec(w).filter(|p| (1..=gs::BURST_US_MAX).contains(p))?),
-            };
-            GenModCmd::Burst { cycles, period_us }
-        }
-        _ => return None,
-    };
-    a.end().then_some(cmd)
-}
-
-/// `GEN`: `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
-/// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test pattern p
-/// (`scope_core::decode::patterns::PATTERNS`; not in the usage text); frequency in micro-Hz (`<Hz>`
-/// takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
-#[cfg(feature = "debug-cmds")]
-pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
-    use scope_core::gen::{Gen, Load, Shape};
-    let mut a = Words::strict(s);
-    let mut shape = match a.next()? {
-        l if same(l, lit!(b"SIN")) => Shape::Sine,
-        l if same(l, lit!(b"SQU")) => Shape::Square { duty: 500 },
-        l if same(l, lit!(b"RAMP")) => Shape::Ramp { symmetry: 500 },
-        l if same(l, lit!(b"PULS")) => Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 },
-        l => numbered_shape(l)?,
-    };
-    let f_uhz = dec_uhz(a.next()?).filter(|f| (1_000_000..=30_000_000_000_000).contains(f))?;
-    let mvpp = a.num(0, 20_000)?;
-    let (mut offset_mv, mut load_ohm) = (None, None);
-    let keywords = [lit!(b"SYM"), lit!(b"DUTY"), lit!(b"RISE"), lit!(b"FALL")];
-    let mut taken = [false; 4];
-    for w in a {
-        // positional offset, load; after the first keyword only keywords, each once and only with
-        // the shape that has it
-        let permille = |v: &[u8]| dec(v).filter(|&p| p <= 1000).map(|p| p as u16);
-        let edge_ns = |v: &[u8]| dec(v).filter(|&n| n <= GEN_EDGE_NS_MAX);
-        let (name, val) = match w.iter().position(|&b| b == b'=') {
-            Some(i) => (&w[..i], &w[i + 1..]),
-            None => (w, &[][..]),
-        };
-        if let Some(k) = keywords.iter().position(|&n| same(name, n)) {
-            if core::mem::replace(&mut taken[k], true) {
-                return None;
-            }
-            match &mut shape {
-                Shape::Ramp { symmetry } if k == 0 => *symmetry = permille(val)?,
-                Shape::Pulse { duty, .. } if k == 1 => *duty = permille(val)?,
-                Shape::Pulse { rise_ns, .. } if k == 2 => *rise_ns = edge_ns(val)?,
-                Shape::Pulse { fall_ns, .. } if k == 3 => *fall_ns = edge_ns(val)?,
-                _ => return None,
-            }
-        } else if taken.contains(&true) {
-            return None;
-        } else if offset_mv.is_none() {
-            offset_mv = Some(signed(w, 20_000)?);
-        } else if load_ohm.is_none() {
-            load_ohm = Some(if same(w, lit!(b"HZ")) {
-                0
-            } else {
-                dec(w).filter(|&r| (1..=10_000).contains(&r))? as u16
-            });
-        } else {
-            return None;
-        }
-    }
-    Some(Gen {
-        shape,
-        f_uhz,
-        ampl_mv: mvpp,
-        offset_mv: offset_mv.unwrap_or(0),
-        load: match load_ohm.unwrap_or(50) {
-            0 => Load::HighZ,
-            r => Load::Ohm(r),
-        },
-    })
-}
-
-/// `ARB<0..15>`, `FILE<1..8>` or `BITS<p>`.
-#[cfg(feature = "debug-cmds")]
-fn numbered_shape(w: &[u8]) -> Option<scope_core::gen::Shape> {
-    use scope_core::gen::{Arb, Shape};
-    let (name, n) = w.split_at(w.iter().position(u8::is_ascii_digit)?);
-    let n = dec(n)?;
-    if same(name, lit!(b"ARB")) {
-        Some(Shape::Arb(*Arb::ALL.get(n as usize)?))
-    } else if same(name, lit!(b"FILE")) {
-        (1..=8).contains(&n).then_some(Shape::File(n as u8))
-    } else if same(name, lit!(b"BITS")) {
-        ((n as usize) < scope_core::decode::patterns::PATTERNS.len())
-            .then_some(Shape::Bits(n as u8))
-    } else {
-        None
-    }
 }
 
 /// `<8|16> <1|2> <RECT|HANN|FLAT> [RAW]`.
@@ -571,15 +362,6 @@ mod word_tests {
             lit!(b"SHADOW LOOP FFT 16 2 RECT"),
             lit!(b"SHADOW LOOP END"),
             lit!(b"FFT 1 FLAT 1 0 0 0 M 0 0 0 0 0"),
-            lit!(b"GEN SIN 1000 1000 0 HZ"),
-            lit!(b"GEN RAMP 1000 1000 0 50 SYM=250"),
-            lit!(b"GEN PULS 1000 1000 0 50 DUTY=100 RISE=40 FALL=70"),
-            lit!(b"GEN ARB3 1000 1000"),
-            lit!(b"GEN FILE8 1000 1000"),
-            lit!(b"GEN BITS0 1000 1000"),
-            lit!(b"GEN MOD SWEEP 2000 500 LOG"),
-            lit!(b"GEN MOD BURST 3 MANUAL"),
-            lit!(b"GEN OFF"),
             lit!(b"BAT FORCE OFF"),
             lit!(b"PIX? 12"),
             lit!(b"RDUMP? 1 H"),
@@ -611,51 +393,5 @@ mod word_tests {
     fn a_signed_number_beyond_i32_is_refused() {
         assert_eq!(signed(lit!(b"-5"), 5), Some(-5));
         assert_eq!(signed(lit!(b"4294967295"), u32::MAX), None);
-    }
-}
-
-#[cfg(test)]
-#[cfg(feature = "debug-cmds")]
-mod gen_tests {
-    use super::gen_args;
-    use scope_core::gen::{Arb, Gen, Load, Shape};
-
-    fn args(line: &[u8]) -> Gen {
-        gen_args(line).unwrap()
-    }
-
-    /// The setting the fw `console_gen` and `uirender --gen` share, per shape, keyword field and
-    /// load.
-    #[test]
-    fn gen_maps_each_shape_and_keyword() {
-        let shape = |line: &[u8]| args(line).shape;
-        assert_eq!(shape(lit!(b"SIN 1.5 2000")), Shape::Sine);
-        // SQU has no duty argument
-        assert_eq!(shape(lit!(b"SQU 1.5 2000")), Shape::Square { duty: 500 });
-        assert_eq!(
-            args(lit!(b"RAMP 1.5 2000 -300 50 SYM=250")).shape,
-            Shape::Ramp { symmetry: 250 }
-        );
-        assert_eq!(
-            args(lit!(b"PULS 1.5 2000 -300 50 DUTY=100 RISE=40 FALL=70")).shape,
-            Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 }
-        );
-        assert_eq!(shape(lit!(b"ARB0 1.5 2000")), Shape::Arb(Arb::ALL[0]));
-        assert_eq!(shape(lit!(b"ARB15 1.5 2000")), Shape::Arb(Arb::ALL[15]));
-        assert_eq!(shape(lit!(b"BITS0 1.5 2000")), Shape::Bits(0));
-        assert_eq!(shape(lit!(b"FILE1 1.5 2000")), Shape::File(1));
-        assert_eq!(shape(lit!(b"FILE8 1.5 2000")), Shape::File(8));
-        let g = args(lit!(b"SIN 1.5 2000 -300 50"));
-        assert_eq!(
-            g,
-            Gen {
-                shape: Shape::Sine,
-                f_uhz: 1_500_000,
-                ampl_mv: 2000,
-                offset_mv: -300,
-                load: Load::Ohm(50)
-            }
-        );
-        assert_eq!(args(lit!(b"SIN 1.5 2000 -300 HZ")).load, Load::HighZ);
     }
 }

@@ -394,7 +394,8 @@ under 600 ns can read 0 at 5 and 10 MS/s.
 Decode job (every protocol; one path for RUN and hold): the decoder fed from the take runs'
 decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested in
 `job.rs`. `want` gives the key while the decode is on (RUN too: a live key); a key change
-restarts the job without thresholds, but a live key with only a new record keeps them. A read is
+restarts the job without thresholds, but a live key with only a new record keeps them until a
+setting of a channel changes (V/div, position ..: `DecodeJob::drop_thresholds`). A read is
 the shown window plus a pre-roll (`Key::preroll`, at most `LIVE_PREROLL` live), popped in
 take::TIMING_CHUNK_POPS steps; one pass decodes with the Range thresholds of the last whole read
 that was not flat and collects this read's Range. Held: Range read, decode read, then nothing

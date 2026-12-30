@@ -20,20 +20,18 @@ pub(crate) fn parse_line(line: &[u8]) -> Action<'_> {
     }
     for (name, row) in rows() {
         let Some(rest) = behind(line, row.key) else { continue };
-        let arg = match (row.kind, rest) {
-            (Kind::Rest | Kind::Number, _) | (_, []) => rest,
-            (Kind::Words, [b' ', words @ ..]) => words,
-            _ => continue,
-        };
+        if row.kind == Kind::Exact && !rest.is_empty() {
+            continue;
+        }
         let mut n = 0;
         if row.kind == Kind::Number {
-            match dec(arg) {
+            match dec(rest) {
                 Some(v) if v >= row.lo && v <= row.hi => n = v,
                 _ => return Action::Reply(Reply::Text(row.err)),
             }
         }
         let mut out = Action::None;
-        return match action(name, arg, n, &mut out) {
+        return match action(name, rest, n, &mut out) {
             Some(()) => out,
             None => Action::Reply(Reply::Text(row.err)),
         };
