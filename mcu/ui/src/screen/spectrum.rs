@@ -111,8 +111,9 @@ impl SpectrumTexts {
     }
 
     /// The box where it and the cursor readout hide the fewest listed tips: at the top or, as high
-    /// as that allows, a text row below one of them. It moves only if that shows a tip more, so it stands still while the
-    /// levels of a signal waver; another head brings it back to the top (`LabelText::set`).
+    /// as that allows, a text row below one of them. It moves only if that shows a tip more, so it
+    /// stands still while the levels of a signal waver; another head brings it back to the top
+    /// (`LabelText::set`).
     #[inline(always)] // one caller
     fn free_place(&self, now: Block, tips: &Tips, readout: i32) -> Block {
         /// Rows of a tip that show: its colour is seen, and a level that wavers stays in view.
