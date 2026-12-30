@@ -20,3 +20,4 @@ trig_align b0d6d532a1c4 GitHub run 52724134206, every damage caught
 trigger 1fc1dbbb62d7 GitHub run 52724134206, every damage caught
 xy f59e81922266 GitHub run 52724134206, every damage caught
 chip 5e2f349647f2 run s7_chip_ni23, every damage caught
+chip_lvds a82447ddb16d run s7_chip_lvds_join6, every damage caught
