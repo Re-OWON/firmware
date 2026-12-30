@@ -22,7 +22,7 @@ one line; further lines are distortion or something that leaks into the signal.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.
-Vpp and the other measurements use the whole record.
+Pk-pk and the other measurements use the whole record.
 
 ## Measure between two lines
 

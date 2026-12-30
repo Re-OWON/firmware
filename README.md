@@ -9,7 +9,7 @@ relative to this directory.
 |---|---|---|
 | `fpga/` | the FPGA design in Amaranth (`fpga/scope/`, one module per block; `fpga/restore/`, the restore image; `fpga/common/`, what both use) with its testbenches (`fpga/*/verify/`) | Verilog of the chip; start with `fpga/README.md` |
 | `mcu/` | the MCU application, a Rust workspace (`no_std`, GD32F303) and the host-side screen renderer `mcu/host` | `cd mcu && cargo build --release -p hds307s-fw`; see `mcu/README.md` |
-| `docs/` | developer information, what is known of the scope, glossary, licences | |
+| `docs/` | user guide, developer information, what is known of the scope, glossary, licences | |
 | `toolchain/` | the few tools that the builds above call | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits; `check-docs-menu.py`, and `github_blocks.py`, used when the documentation pages are built | |
 | `docs/mkdocs.yml`, `site_theme/` | settings and look of the documentation pages | `docs/` as web pages: https://re-owon.github.io/firmware/ |
@@ -29,8 +29,8 @@ The steps for the FPGA; the commands and the table of fork addresses are in
 | 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory; `nix-build toolchain/icarus/default.nix` builds those of the container), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | yes: `bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds all four forks at their pins; it needs nix |
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m scope.emit chip build/emit` | yes |
 | 3 | run the checks: `bash fpga/common/verify/emit_check.sh chip`, `bash fpga/*/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
-| 4 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` | yes, with the chip data of step 5 |
-| 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
+| 4 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
+| 5 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` | yes, with the chip data of step 4 |
 
 ## Requirements
 

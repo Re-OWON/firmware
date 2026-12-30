@@ -141,9 +141,9 @@ Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, G
 |---|---|
 | Setting | Target (S1 to S8), Save, Call |
 | Reference | Source, Target (R1 to R4), Display, Save |
-| File | Type (Wave csv, Image bmp, Log csv), File no. (1 to 8), Source, Save |
+| File | Type (Wave csv, Image bmp, Log csv, Decode log), File no. (1 to 8), Source, Save |
 
-With Log csv, Interval (1s, 10s, 60s) takes the place of Source, and Start or Stop that of Save.
+With Log csv, Interval (1s, 10s, 60s) takes the place of Source, and Start or Stop that of Save. Decode log has no Source, and F3 is Start or Stop.
 How the files reach the PC: [saving and the PC](saving.md).
 
 ### System
