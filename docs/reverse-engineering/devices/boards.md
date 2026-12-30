@@ -51,7 +51,7 @@ The same in all twelve (SEEN): the MCU bus (16 data, 8 address, 3 strobe balls),
 | Sample clock | sent by the FPGA (balls F1, H3) | sent by the FPGA as LVDS (balls J6, K5) | not from the FPGA | sent by the FPGA as LVDS (ball F2) | SEEN |
 | Capture clock | the FPGA's own | from the board, LVDS pair K3 / J4 | from the board, pair K3 / J4 | from the board, pair K3 / J4 | SEEN |
 | Rate per channel | 125 MSa/s | 500 MSa/s | 1 GSa/s | not read | HDS307S measured; the others GUESS from the PLL settings |
-| Converter | MXT2088 (teardown of the HDS307S) | not known | LS08D1500, named from a public photo | not known | GUESS for every board but the HDS307S; an image cannot name a chip |
+| Converter | MXT2088 (teardown of the HDS307S) | the LS08D1500 family (GUESS: nearly the same set-up words as LS-8) | Linsi Micro LS08D1500 (SEEN, photo of an HDS2202S) | HAD1511 (SEEN, photo) | in the cells; an image cannot name a chip |
 
 ### Lanes of the two LS groups
 
@@ -87,7 +87,7 @@ Every image uses two of the four PLLs. PLL3 always takes ball T7 as its referenc
 - **Parallel:** the FPGA makes every clock from T7 and sends the sample clock to the converter. PLL0 can step its phase under MCU control (a search for the capture phase); 65C83F62 has no such step (SEEN).
 - **LVDS groups:** the acquisition logic runs on the clock that comes back from the converter side, not on T7. PLL3 keeps the 10 MHz serial clock, the 125 MHz generator clock and the display clock (SEEN).
 - **LS-4:** bit clock of the lanes = the K3 clock, both edges used; word clock = half of it = the main clock; a third clock at a quarter runs a re-timing stage of 179 logic cells (SEEN). 500 Mbit/s per lane with K3 at 250 MHz (GUESS).
-- **LS-8:** bit clock = K3, word clock = K3 / 2, main clock = K3 / 4; 1 Gbit/s per lane with K3 at 500 MHz (GUESS). No LVDS clock output, so the sample clock comes from a chip on the board; a clock chip set up over the bus S32 is a GUESS.
+- **LS-8:** bit clock = K3, word clock = K3 / 2, main clock = K3 / 4; 1 Gbit/s per lane with K3 at 500 MHz (GUESS). No LVDS clock output, so the sample clock comes from the board: a clock chip 8V97051 (Renesas, SEEN on a photo of an HDS2202S), set up over the bus S32. Its words set 1000 / 26 of its reference (SEEN in the words, read with the data sheet). The limits of the chip put that reference between 14.3 and 28.6 MHz, so it is not the 10 MHz of the FPGA; 26 MHz, which gives 1 GHz, is a GUESS.
 - **Sample clock out:** LS-4 on balls J6 and K5, nine-pair on ball F2, all from PLL3 output 1 with divider 1 (SEEN). 500 MHz follows from the dividers (GUESS).
 - **Phase step:** the nine-pair images have no dynamic phase step. The LS images have the PLL setting for it, but no register that drives it: 0xD0 and 0xD1 are absent and the set-up port of PLL0 is tied off (SEEN).
 - **Reset of the link:** bit 0 of 0xF9 holds PLL0 and the 16 lane registers in reset (SEEN, both LS groups); PLL0 locks after its release (SIMULATED, LS-4).

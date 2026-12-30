@@ -55,34 +55,35 @@ The board print of an HDS307S has never been read.
 
 Board groups, named after the path from the converter to the FPGA:
 
-- **P8**: two 8-bit sample buses, single-ended, clock from the FPGA. The HDS307S.
-- **P8-old**: the same FPGA pins in older FPGA images of the 40 and 70 MHz models.
-- **LVDS9**: LVDS converter of the first 100 MHz models (tag `_1`).
-- **LVDS16**: 16 LVDS lanes, clock from the board (tag `_LS`), 100 and 200 MHz.
-- **M1**: the later board with 1 MB flash and another memory map.
+- **Parallel**: two 8-bit sample buses, single-ended, clock from the FPGA. The HDS307S.
+- **Parallel, older image**: the same FPGA pins in older FPGA images of the 40 and 70 MHz models.
+- **Nine-pair**: 9 LVDS pairs, the first 100 MHz models (tag `_1`).
+- **LS-4** and **LS-8**: 16 LVDS lanes, clock from the board (tag `_LS`), 4 samples per channel and main clock at
+  the 100 MHz models, 8 at the 200 MHz models.
+- **1 MB board**: the later board with 1 MB flash and another memory map.
 
 | devices | tag | versions of OWON's files | FPGA image | group | strongest evidence |
 |---|---|---|---|---|---|
-| HDS307S | `HDS272SE_1` | V8.8.2 | 62732C27 | P8 | the reference; own unit |
-| HDS272S, HDS272, HDS242S, HDS242 on V8.x | `HDS272S_1`, `HDS272_1`, `HDS242S_1`, `HDS242_1` | V8.8.2 | 62732C27 | P8 | SEEN: the files hold the app and the FPGA image of the HDS307S, byte for byte; they differ in tag and header check value only |
-| Hanmatek HO52 on V8.x | `HDS252_1` | none at hand | 62732C27 (SAID) | P8 (SAID) | SAID: runs the HDS242 V8.8.2 file under its own tag, answers `OWON,HO52,...`; no generator; battery soldered in |
-| HDS25S, HDS25 | not known | none | not known | P8 (GUESS) | SAID: one HDS25S came with V8.8.2. SEEN: the app has a test that fits a tag like `HDS2-25`; that it is this model is a GUESS |
-| Abestop AT252 | not known | none | not known | P8 (SAID) | SAID: OWON sent a file with tag `HDS272_1`, V8.8.1, for it; the board carries the OWON name |
-| HDS272S, HDS242 line on V5.6 to V6.1 | `_1` tags | V5.6.2zz, V5.6.3, V5.7.1, V6.1.0 | AD27BB6C, 2B7C123F, ABEE3D3F | P8-old | SEEN: every FPGA pin in the same direction as ours |
-| the same on V3.3 and V4.6 | `_1` tags | V3.3.3, V4.6.1 | E2D087CB, A60655C3 | P8-old | SEEN: the same but one display line (data enable) is unused there |
-| HDS272S, HDS242S on V1.7 | `HDS272S`, `HDS242S` (no ending) | V1.7.0, V1.7.0zz | 65C83F62 | P8-old | SEEN: as V3.3; other input register mode; one MCU analog channel differs |
-| the same models on V7.x | not known | none | not known | P8-old (GUESS) | SAID: 512 KB MCU, board V2.1, V7.1.1 |
-| HDS2102S, HDS2102 with tag `_1` | `HDS2102S_1`, `HDS2102_1` | V1.4.1, V1.5.1 | 65393868, 52D0CDF5 | LVDS9 | SEEN: converter marked HAD1511 and DAC904E on a teardown photo; own FPGA images with a pin-out of their own |
-| HDS2102S, HDS2102, HDS310S with tag `_LS`; Hanmatek HO102S | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | V2.0.4, V4.7.1 | 13B04F4A, 6B9C037A | LVDS16 | SEEN: V4.7.1 holds the app of the HDS307S and its own FPGA image with 16 LVDS inputs. SAID: EG4X20BG256, a converter marked "LINSI" |
-| HDS2202S, HDS2202, HDS3202S | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | V2.5.1 | 1A8279E0 | LVDS16 | SEEN on photos: EG4X20BG256, converter LS08D1500, GD32F303VET6. SEEN: the app of the HDS307S, own FPGA image with 16 LVDS inputs. SAID: a clock chip 8V97051 |
-| HDS320S on V6.1.0 | `HDS2202SE_LSc` (SAID) | none at hand | none in the file (SAID) | M1 (GUESS) | SAID: a file with the app only, 1 MB layout. Nobody has opened one in public |
-| HDS242S and others on V11.x | not known | none at hand | not known | M1 | SAID: 1 MB flash, 96 KB RAM, app at 0x0800D000, identity at 0x080FD000 |
+| HDS307S | `HDS272SE_1` | V8.8.2 | 62732C27 | parallel | the reference; own unit |
+| HDS272S, HDS272, HDS242S, HDS242 on V8.x | `HDS272S_1`, `HDS272_1`, `HDS242S_1`, `HDS242_1` | V8.8.2 | 62732C27 | parallel | SEEN: the files hold the app and the FPGA image of the HDS307S, byte for byte; they differ in tag and header check value only |
+| Hanmatek HO52 on V8.x | `HDS252_1` | none at hand | 62732C27 (SAID) | parallel (SAID) | SAID: runs the HDS242 V8.8.2 file under its own tag, answers `OWON,HO52,...`; no generator; battery soldered in |
+| HDS25S, HDS25 | not known | none | not known | parallel (GUESS) | SAID: one HDS25S came with V8.8.2. SEEN: the app has a test that fits a tag like `HDS2-25`; that it is this model is a GUESS |
+| Abestop AT252 | not known | none | not known | parallel (SAID) | SAID: OWON sent a file with tag `HDS272_1`, V8.8.1, for it; the board carries the OWON name |
+| HDS272S, HDS242 line on V5.6 to V6.1 | `_1` tags | V5.6.2zz, V5.6.3, V5.7.1, V6.1.0 | AD27BB6C, 2B7C123F, ABEE3D3F | parallel, older image | SEEN: every FPGA pin in the same direction as ours |
+| the same on V3.3 and V4.6 | `_1` tags | V3.3.3, V4.6.1 | E2D087CB, A60655C3 | parallel, older image | SEEN: the same but one display line (data enable) is unused there |
+| HDS272S, HDS242S on V1.7 | `HDS272S`, `HDS242S` (no ending) | V1.7.0, V1.7.0zz | 65C83F62 | parallel, older image | SEEN: as V3.3; other input register mode; one MCU analog channel differs |
+| the same models on V7.x | not known | none | not known | parallel, older image (GUESS) | SAID: 512 KB MCU, board V2.1, V7.1.1 |
+| HDS2102S, HDS2102 with tag `_1` | `HDS2102S_1`, `HDS2102_1` | V1.4.1, V1.5.1 | 65393868, 52D0CDF5 | nine-pair | SEEN: converter marked HAD1511 and DAC904E on a teardown photo; own FPGA images with a pin-out of their own |
+| HDS2102S, HDS2102, HDS310S with tag `_LS`; Hanmatek HO102S | `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS` | V2.0.4, V4.7.1 | 13B04F4A, 6B9C037A | LS-4 | SEEN: V4.7.1 holds the app of the HDS307S and its own FPGA image with 16 LVDS inputs. SAID: EG4X20BG256, a converter marked "LINSI" |
+| HDS2202S, HDS2202, HDS3202S | `HDS2202S_LS`, `HDS2202_LS`, `HDS2202SE_LS` | V2.5.1 | 1A8279E0 | LS-8 | SEEN on photos: EG4X20BG256, converter LS08D1500, clock chip 8V97051, GD32F303VET6. SEEN: the app of the HDS307S, own FPGA image with 16 LVDS inputs |
+| HDS320S on V6.1.0 | `HDS2202SE_LSc` (SAID) | none at hand | none in the file (SAID) | 1 MB board (GUESS) | SAID: a file with the app only, 1 MB layout. Nobody has opened one in public |
+| HDS242S and others on V11.x | not known | none at hand | not known | 1 MB board | SAID: 1 MB flash, 96 KB RAM, app at 0x0800D000, identity at 0x080FD000 |
 | Victor VC240S | not known | none | not known | OPEN | SAID: board "MB V3.3.2", like an HDS242 board |
 | Multicomp Pro MP720780 to MP720783 | not known | none | not known | OPEN | SAID: one MP720781 is an HDS242S with board V2.0 and V3.0.0 |
 | Voltcraft DSO-2072H | not known | none | not known | OPEN | GUESS from equal figures in a shop |
 | HDS241, HDS271 (one channel), HDS2102A | not known | none | not known | OPEN | SEEN on OWON's pages only: 24000 counts and one channel; the same PC program as the HDS200 |
 
-The HDS310S and the HDS3202S stand in the LVDS16 rows because OWON's files for them carry the tags `HDS2102SE_LS`
+The HDS310S and the HDS3202S stand in the LS-4 and LS-8 rows because OWON's files for them carry the tags `HDS2102SE_LS`
 and `HDS2202SE_LS`. That their boards equal those of the HDS2102S and HDS2202S is not shown. Against a forum claim,
 the HDS310S file is not the HDS2202S file: the app is the same, the FPGA image is not (SEEN).
 
@@ -100,7 +101,7 @@ OWON HDS-N line (Samsung SC32442, Xilinx XC3S400A), Hantek 2D72 (STM32F103, Latt
 | FPGA | EG4X20BG256 | same image (SEEN) | EG4X20BG256 (SEEN, photo); other image | marking not legible; other image | EG4X20BG256 (SAID); other image | EG4X20BG256 (SEEN, photo); other image | OPEN |
 | chip code in the FPGA image | 0x00014C35 | same (SEEN) | same (SEEN) | same (SEEN) | same (SEEN) | same (SEEN) | OPEN |
 | 16 fast inputs of the image | single-ended 1.8 V | same image | same pins (SEEN) | LVDS, other pins (SEEN) | LVDS (SEEN) | LVDS (SEEN) | OPEN |
-| converter | MXT2088 (type likely) | GUESS: same, from the same image | MXT2088 (SAID) | HAD1511 (SEEN, photo) | "LINSI NTAY3" (SAID) | LS08D1500 (SEEN, photo), clock chip 8V97051 (SAID) | OPEN |
+| converter | MXT2088 (type likely) | GUESS: same, from the same image | MXT2088 (SAID) | HAD1511 (SEEN, photo) | "LINSI NTAY3" (SAID) | LS08D1500 and clock chip 8V97051 (SEEN, photo) | OPEN |
 | generator converter | DAC904E (type likely) | S models only | DAC904E (SAID) | DAC904E (SEEN, photo) | OPEN | DAC904E (SEEN, photo) | OPEN |
 | meter chip | marking removed | same protocol in the app (SEEN) | "DM1106EN" (SAID) | same (SAID) | same protocol in the app (SEEN) | same (SAID) | program differs (SAID) |
 | display | 320 x 240, kind "type 1" | kind not known | 320 x 240 (SAID) | "slightly different model" (SAID) | one unit: kind letter U (SEEN) | OPEN | OPEN |
@@ -114,7 +115,7 @@ photo).
 
 ## 4. Per group: shown without a unit, what an owner must give, open
 
-### P8 on V8.x: HDS272S, HDS272, HDS242S, HDS242
+### Parallel, V8.x: HDS272S, HDS272, HDS242S, HDS242
 
 | | |
 |---|---|
@@ -123,7 +124,7 @@ photo).
 | an owner must give | The four read-outs of section 5. |
 | open | The bootloader (only ours is known for this group), the display kind, the parts on a V8 board, any analog fact. |
 
-### P8-old: 40 and 70 MHz models on V1 to V7
+### Parallel, older image: 40 and 70 MHz models on V1 to V7
 
 | | |
 |---|---|
@@ -132,15 +133,15 @@ photo).
 | an owner must give | A read-out over SWD. No other way in is known. |
 | open | **Deferred until one such unit has been read over SWD.** The bootloader of these units refuses a file with another first version number, so OWON's V8.8.2 does not go on. The original apps before V8.8.2 lack the command that our installer starts through ([firmware](firmware.md#6-the-start-from-ram)). A way that erases the original firmware before a backup exists is not offered. Also open: what hangs on PC3, the bootloader, the converter type, the charger. |
 
-### LVDS9: HDS2102S, HDS2102 with tag `_1`
+### Nine-pair: HDS2102S, HDS2102 with tag `_1`
 
 | | |
 |---|---|
-| shown without a unit | Own FPGA images with a pin-out of their own: LVDS inputs on other pins than LVDS16. Our image would drive 5 pins that are converter inputs to the FPGA there (SEEN). The app of these versions knows no `_LS` and sets up the converter over a serial bus (SEEN). |
-| result | Needs an FPGA image of its own, and not the one of LVDS16. |
+| shown without a unit | Own FPGA images with a pin-out of their own: LVDS inputs on other pins than LS-4. Our image would drive 5 pins that are converter inputs to the FPGA there (SEEN). The app of these versions knows no `_LS` and sets up the converter over a serial bus (SEEN). |
+| result | Needs an FPGA image of its own, and not the one of LS-4. |
 | open | Everything a unit shows: bootloader, clock source, front-end parts. No design work is planned for it. |
 
-### LVDS16: HDS2102(S), HDS310S, HO102S, HDS2202(S), HDS3202S
+### LS-4 and LS-8: HDS2102(S), HDS310S, HO102S, HDS2202(S), HDS3202S
 
 | | |
 |---|---|
@@ -149,7 +150,7 @@ photo).
 | an owner must give | The four read-outs of section 5, and for a first start: the consent to start an untried FPGA image and a way to restore the unit. |
 | open | Whether the clock circuit of the FPGA locks on the board's clock, the timing of 500 Mbit/s and 1 Gbit/s per lane, which lane group is channel 1, what the FPGA answers during the converter start, every analog fact. None of these can be shown without a unit. |
 
-### M1: V11.x, HDS320S
+### 1 MB board: V11.x, HDS320S
 
 | | |
 |---|---|
@@ -166,7 +167,7 @@ In this order, per model. Nothing in it writes to the scope.
    tag, model text, version and the four display bytes, the ID of the FPGA flash and the check value of the FPGA
    image in it. Today this needs SWD: our loader starts only on an HDS307S with V8.8.2.
 3. A photo of the board with its prints and chip markings.
-4. For LVDS16 only: the consent of section 4.
+4. For LS-4 and LS-8 only: the consent of section 4.
 
 ## 6. What keeps our firmware off another device today
 

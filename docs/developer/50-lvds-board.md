@@ -82,8 +82,9 @@ lost) counts PLL3 only. Else a board without a capture clock would look like a d
 
 Both clocks of the crossing come from the 10 MHz input on this board (PLL3 sends the ADC clock, the ADC returns the
 capture clock), so they have the same rate and an unknown but fixed phase. HYPOTHESIS until a unit shows `slip` = 0
-over minutes. On the second board the reference of the clock chip is OPEN (board photo); if it is not the 10 MHz
-oscillator, this plan does not hold there and the core has to move to the capture clock.
+over minutes. On the second board the clock chip (8V97051) needs a reference between 14.3 and 28.6 MHz with the
+original set-up words (its data sheet), so it does not run on the 10 MHz: this plan does not hold there, and the core has
+to move to the capture clock. Which frequency the reference has is OPEN (board photo).
 
 No capture phase search: PLL0 has no phase stepper here, rows 0xB0 / 0xB1 are absent (read 0, writes ignored). The
 phases of `lane_fast` and `lane_word` against K3 are constants of the board package.

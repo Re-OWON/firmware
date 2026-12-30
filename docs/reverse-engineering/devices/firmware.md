@@ -324,8 +324,8 @@ loop, with default settings. All rows SIMULATED. Each boot ran twice with equal 
 - The generator set-up at boot is skipped without `S` only on the path with saved settings (SEEN); the run with
   defaults does not show it, because the tag is read later than these tests.
 
-**Pending: sample order of the LVDS images.** Which sample of a main clock comes first on which lane group, and
-which group is channel 1, is being simulated. The result goes to [boards](boards.md).
+The order of the samples in the LVDS images and the lane group of each channel:
+[boards](boards.md#lanes-of-the-two-ls-groups).
 
 ## 6. The start from RAM
 
@@ -346,8 +346,8 @@ Our installer starts its loader from RAM through one service command of the orig
   version number (section 2). SAID: units on V8.0 to V8.6 took it.
 - For the nine older apps there is nothing to start through. A way in would need SWD.
 
-**Pending: the RAM start on the other versions in the emulator.** The runs are in progress; this place takes their
-result.
+In the emulator the app 42DB5015 starts and takes the download command (SIMULATED). The copy to RAM and the jump
+have not run there, and the older apps have not been started in it: the emulator is built for 42DB5015.
 
 ## 7. What our firmware ties to the HDS307S
 

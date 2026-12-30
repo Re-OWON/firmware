@@ -107,6 +107,7 @@ nav:
           - Devices and groups: reverse-engineering/devices/index.md
           - Firmware of the devices: reverse-engineering/devices/firmware.md
           - Boards and FPGA images: reverse-engineering/devices/boards.md
+          - Balls by FPGA image: reverse-engineering/devices/board-pins.md
       - Where the facts come from: reverse-engineering/PROVENANCE.md
   - Glossary: GLOSSARY.md
   - Licences: THIRD-PARTY.md
