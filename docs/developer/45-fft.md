@@ -5,7 +5,7 @@ block and no FFT register. The view draws into the CH2 span lanes of the compose
 
 - **Code:** `mcu/scope-core/src/fft_mcu.rs` (transform, windows, levels, columns, peak), `mcu/scope-core/src/fft_view.rs` (trace state, plot
   rows, spans, marker), `mcu/scope-core/src/fft.rs` (settings `Fft`, menu items), `mcu/scope-core/src/fft_peaks.rs` (peak table, THD), `mcu/scope-core/src/take.rs` (which samples
-  are read, `FftTake`, `FftSize`); labels and `FFT?` text in `mcu/ui/src/fft_label.rs`.
+  are read, `FftTake`, `FftSize`), `mcu/scope-core/src/fft/level.rs` (dBV of full scale per V/div and probe); labels and `FFT?` text in `mcu/ui/src/fft_label.rs`.
 - **Verification:** host tests of `mcu/scope-core` (`mcu/scope-core/src/fft_mcu_tests.rs`, `mcu/scope-core/src/fft_peaks_tests.rs`, tests inside
   `mcu/scope-core/src/fft_view.rs` and `mcu/scope-core/src/fft.rs`), against an f64 reference (`mcu/scope-core/examples/fft_ref/reference.rs`).
 - **Registers:** none. The view settings live in the firmware (`Fft`); nothing of the FFT is written to the FPGA.
@@ -37,6 +37,11 @@ shift by 8 in read 0 and by 10 in read 1 while folding):
 
 The weights come from one Q15 quarter-wave table of a 16384-point period (`weight`, `QN`); the window is symmetric
 (`w[N - n] = w[n]`). The sum of the weights is kept for the level reference (§4).
+
+The mean of the record is taken off the spectrum after the transform (`mcu/scope-core/src/fft_mcu/mean.rs`), so the vertical
+position of a trace and a DC level draw no line at 0 Hz: the line at 0 Hz is the size of the mean, and its share under the window
+(`mean_shares`) goes off lines 0 (Rect), 0-1 (Hann) or 0-4 (Flat top). In a record of at most half the 8192 samples of the take the mean is
+taken off the codes before the window instead, in whole codes (`pad_short`).
 
 ## 3. Transform and scaling
 - **Core:** a 4096-point complex radix-2 decimation-in-frequency FFT in the 16 KB arena (4096 points of two i16),
@@ -109,4 +114,8 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   is off. Switching On moves a console-set size back to 16384. Each item writes the `Fft` field that the console `FFT`
   command writes; no take command is needed.
 - **dBV:** dB unit with the label read in dBV: dBFS plus the full-scale level of the channel's V/div and probe factor
-  (`LevelScale`, `mcu/ui/src/fft_label.rs`); a channel with a current probe reads in dBA (0 dBA = 1 A rms).
+  (`level_offset_tenths`, `mcu/scope-core/src/fft/level.rs`); a channel with a current probe reads in dBA (0 dBA = 1 A rms).
+  The scale of the trace stays 10 dB per division. With CH1+CH2 and both channels on, both spectra stand on one dBV axis: the
+  channel with the higher full-scale level is drawn as in dB, the other one lower by the difference of the two levels
+  (`fft_view::lanes_lower`), so equal voltages have equal height. At 500 mV/div beside 1 V/div that is 6 dB; what falls below the
+  bottom row is drawn on it. In dB, in Linear and with one channel off no spectrum is moved.

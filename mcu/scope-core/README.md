@@ -19,8 +19,9 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
 - `display_id`: which LCD the identity area names, and its lamp curve
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves
-- `fft`, `fft_mcu`, `fft_peaks`, `fft_view`: FFT view setting, MCU run FFT, peak table and THD,
-  the drawn trace
+- `fft`, `fft_mcu`, `fft_peaks`, `fft_view`: FFT view setting and full-scale level in dBV
+  (`fft/level.rs`), MCU run FFT, peak table and THD, the drawn trace and the common dBV axis of two
+  spectra (`lanes_lower`)
 - `file_result`: how a file action ended; `record_view`: the acquisition state the readers of a
   record need; `ref_shown`: REF slot state with the Mask band; `refwave`: REF layer word and slot
   record
@@ -423,6 +424,10 @@ tone within 0.3 dB on average and no column more than 2 dB high (`small_tone_flo
   10)[m + 4096 q] (`dif4_add`, arena = 32 w code); pre = twiddle W_16384^m; 12 stages; post =
   bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record: X[N - n] = conj X[n]), so two reads
   cover the bins.
+
+The mean of the record comes off the lines 0 to 4 in post, before the bins become power codes
+(`fft_mcu/mean.rs`, `less_mean`): a constant under the window has no other lines, and line 0 is its
+size. A record of at most half the 8K take has its mean off the codes before the window (`pad_short`).
 
 Post converts the bins to power codes (1/64 octave of power; `fft::ZERO_DBFS_CODE` = 0 dBFS = a
 full-scale sine on a bin centre; a column without power holds FLOOR_CODE) and folds them into

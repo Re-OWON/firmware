@@ -16,6 +16,8 @@ one line; further lines are distortion or something that leaks into the signal.
 
 - For higher frequencies choose a shorter time per division, for low ones a longer time.
 - Left and Right move along the frequencies, Up and Down move the level. One division up or down is 10 dB.
+- If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
+  samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
   of the sample rate divided by the FFT points; row 1 is finer. With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
   The peaks of the table are orange in the spectrum, except while the Math trace is on or two spectra are shown.
