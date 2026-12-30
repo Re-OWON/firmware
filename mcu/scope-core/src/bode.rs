@@ -125,6 +125,7 @@ fn whole_periods(f_uhz: u64, tb: Tb) -> u64 {
 /// shorter there), so that one has more at the highest.
 // Use: once per sweep point.
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per point of the sweep
 pub fn time_base(f_uhz: u64, now: Tb) -> Tb {
     if now < ROLL_FROM_TB && KEEP_PERIODS.contains(&whole_periods(f_uhz, now)) {
         return now;

@@ -468,6 +468,7 @@ fn flag(b: u8) -> Option<bool> {
 /// The setup in `b`; None when any field is out of its range (the record is then invalid). Not the
 /// exact inverse of `encode_setup`: a 64K depth with another channel count than one loads as 32K
 /// (`scope_core::focus::coerce_depth`).
+#[cfg_attr(target_os = "none", optimize(size))] // at the start and on a recall
 pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     let mut s = Setup::default();
     for i in 0..2 {

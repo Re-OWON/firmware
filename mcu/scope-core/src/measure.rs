@@ -75,6 +75,7 @@ pub fn sub_steps_ps(sub: i64, rate_milli_sps: u64) -> Option<u64> {
 /// Period in ps (>= 2 rising edges in the record), with the resolution of the whole record: the
 /// division by the number of periods comes last, split into quotient and remainder so that a long
 /// record at a slow rate stays in u64.
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub fn period_ps(t: &TimingResult, rate_milli_sps: u64) -> Option<u64> {
     let (span, periods) = t.periods()?;
     let step_ps = PS_MILLI_SPS.checked_div(rate_milli_sps)?;
@@ -169,6 +170,7 @@ impl Update {
     /// The mean of the take and what the running-mean bound adds to it (milli-codes): 0 where the
     /// running mean is not of the signal in the record (`run_mean_is_of_the_record`).
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
         let (Some(rm), Some(period)) = (self.run_mean, self.longest_period_ps(rate_milli_sps))
@@ -198,6 +200,7 @@ impl Update {
         Some(rate_milli_sps.checked_mul(SUB as u64 * periods)? / span)
     }
 
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     pub fn period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
         period_ps(&self.timing?, rate_milli_sps)
     }
@@ -436,6 +439,7 @@ pub fn product_step(per_div: u64) -> i64 {
 /// span (a product 16 div for two full-screen signals): its extremes and, when top or base is at
 /// the limit, its levels and times are None then (`math`: the source is Math, not a channel); its
 /// mean and RMS count the clipped part.
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 fn value_scaled(
     u: &Update,
     rate: u64,

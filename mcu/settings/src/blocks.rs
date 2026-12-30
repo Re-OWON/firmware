@@ -218,6 +218,7 @@ fn put_correction(c: &Correction, on: Option<CalOn>, master: u32, copy: &mut Sec
 /// The correction of a copy with its other parts from the same copy (a part that is not there:
 /// zero, the halves not measured). None: no sound `ENDS`, or measured against another master than
 /// `master` (`master_crc` of this unit).
+#[cfg_attr(target_os = "none", optimize(size))] // at the start alone
 pub(crate) fn get_cal(copy: &Sector, master: u32) -> Option<Correction> {
     let ends = ENDS.get(copy)?.strip_prefix(&master.to_le_bytes())?;
     let mut c = ZERO;

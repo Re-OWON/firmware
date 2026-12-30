@@ -266,6 +266,7 @@ pub fn marker(y: &[i8; COLUMNS], peak: Option<usize>, f: &Fft) -> Option<(usize,
 /// True when `b` restarts the trace state vs `a`: settings bits 0-7 / 9-14 (on, window, source,
 /// size, zoom, mode, average k) or the start bin changed; marker (bit 8), linear (bit 15), ref and
 /// gain do not.
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub fn restarts(a: &Fft, b: &Fft) -> bool {
     // with CH1+CH2 the channel bit is the alternating turn, not a setting (`Source::setting`)
     let key = |f: &Fft| {

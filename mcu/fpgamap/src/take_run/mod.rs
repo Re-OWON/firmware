@@ -745,6 +745,7 @@ impl<'a> TakeRunner<'a> {
     /// drawn now (`fft_view::drawn_cfg`); None = no such run. Valid while a later loop run is
     /// Running (`SHADOWF?` without a page; main loop only).
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // asked by the console alone
     pub fn latest_fft(&self, setup: Option<&Setup>, rec: RecordView) -> Option<LatestFft> {
         self.latest_meas(setup, rec)?;
         self.bufs.latest_fft.filter(|l| l.gen == rec.gen).map(|l| self.as_drawn(l))

@@ -382,6 +382,7 @@ impl Window {
     /// <= hi only for the centred record; a split record's range may lie on one side of 0
     /// (`shift_range`). An INTERP window ends finer than a sample: its first point on the first
     /// sample, its last point on the last one (`trig_align::HeldTrace`).
+    #[cfg_attr(target_os = "none", optimize(size))] // on a pan
     pub fn pan_range_ps(acq: &Acq, tb: Tb) -> (i64, i64) {
         // Window::of centres the window on this record's trigger sample: a shift d = the trigger d
         // right of the centre

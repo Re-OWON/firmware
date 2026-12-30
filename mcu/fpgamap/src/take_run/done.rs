@@ -11,6 +11,7 @@ use cold::{MathLevel, keep_power, measured_power};
 /// the span frame upload. Own frame: the Setup / LatestMeas / Spectrum copies stay out of poll's;
 /// once per run.
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub(super) fn poll_done(
     outcome: &mut Outcome,
     run: &Run,
@@ -180,6 +181,7 @@ fn latest_or_empty<'a>(
 /// The hold mode over the finished frame `cur` of `run` (edited in place: a frame copy here breaks
 /// the 1 KB frame limit). XY draws no spans: no hold. Own frame: keeps poll_done's frame small.
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub(super) fn hold_frame(
     bufs: &mut TakeRunBufs,
     run: &Run,
@@ -254,6 +256,7 @@ pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft
 /// The finished run's FFT summary into `latest_fft`; a run without a finished spectrum (FFT off,
 /// RAW) clears it.
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub(super) fn publish_latest_fft(res: &Results, bufs: &mut TakeRunBufs) {
     bufs.latest_fft = res.fft.as_ref().and_then(FftState::summary);
 }

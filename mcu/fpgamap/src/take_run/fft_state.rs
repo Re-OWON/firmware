@@ -163,6 +163,7 @@ pub(super) struct FftWait {
 /// filtered it by source / window / size); columns always in power-code units (SHADOWF? codes),
 /// fold = start + zoom (start clamped by Fold).
 #[inline(never)] // two callers: one copy
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub(super) fn fft_state(
     asked: fft::FftRequest,
     view: Option<fft::Fft>,
@@ -447,6 +448,7 @@ impl ViewState {
     /// the live CH1+CH2 config turns to the other channel: the next take is that one's.
     /// A result of a view that differs from the live one in a restart key (the user turned the view
     /// during its run) keeps the restart: the next run takes an FFT of the live view.
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     pub(super) fn update(
         &mut self,
         traces: &mut [Trace; 2],
@@ -470,6 +472,7 @@ impl ViewState {
     /// = the CH1 trace and lane 1 the CH2 trace, an off channel's lane EMPTY. Returns the marker
     /// column. `probe` = the probe factors of the channels.
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     pub(super) fn draw(
         &self,
         traces: &[Trace; 2],

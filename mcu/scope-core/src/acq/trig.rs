@@ -422,6 +422,7 @@ impl Trig {
     /// inwards (one wider than the codes is centred on 0 and never met), and the threshold that
     /// arms the other types is clamped to the codes, with less hysteresis. The set level is not
     /// changed by the mean (the clamp is on the placed words only).
+    #[cfg_attr(target_os = "none", optimize(size))] // at a start and at a new mean
     pub fn levels_within(&self, ch: ChannelId, top_code: i16, mean: i16) -> [i16; 2] {
         // a calibration record with a wrong gain can end the samples below the dead band
         let (mean, top) =
@@ -453,6 +454,7 @@ impl Trig {
     /// `regs` with the thresholds of `levels_within`: the source channel's with its own mean
     /// (`means`: the running mean of each channel, CH1 first), the other lane's (`clock_hi`,
     /// `clock_lo`) with the mean of the other channel, which the FPGA adds to that lane's words.
+    #[cfg_attr(target_os = "none", optimize(size))] // at a start and at a new mean
     pub fn regs_within(&self, top_code: i16, means: [i16; 2]) -> TrigRegs {
         let levels = |ch: ChannelId| self.levels_within(ch, top_code, means[ch.index()]);
         let [hi, lo] = levels(self.source);
