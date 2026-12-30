@@ -936,22 +936,22 @@ fn unknown_and_overlong_lines_are_refused_and_the_next_line_parses() {
 #[test]
 fn scpi_line_carries_its_message() {
     let mut c = Console::new();
-    assert!(matches!(line(&mut c, b"SCPI *IDN?", b'\n'), Action::Scpi(b"*IDN?")));
+    assert!(matches!(line(&mut c, b"*IDN?", b'\n'), Action::Scpi(b"*IDN?")));
 }
 
 #[test]
 fn a_waiting_scpi_message_ends_with_the_next_byte_line_or_terminal() {
     let mut c = Console::new();
     assert_eq!(c.waiting_message(), None);
-    line(&mut c, b"SCPI *IDN?", b'\r');
+    line(&mut c, b"*IDN?", b'\r');
     assert_eq!(c.waiting_message(), Some(&b"*IDN?"[..]));
-    c.feed(b'S');
+    c.feed(b':');
     assert_eq!(c.waiting_message(), None);
-    line(&mut c, b"CPI :A?", b'\n');
+    line(&mut c, b"A?", b'\n');
     assert_eq!(c.waiting_message(), Some(&b":A?"[..]));
     c.feed(b'\n');
     assert_eq!(c.waiting_message(), None);
-    line(&mut c, b"SCPI :B?", b'\n');
+    line(&mut c, b":B?", b'\n');
     assert!(c.link(true));
     assert_eq!(c.waiting_message(), None);
 }

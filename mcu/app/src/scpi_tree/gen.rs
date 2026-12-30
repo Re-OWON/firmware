@@ -2,17 +2,20 @@
 
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
-use scope_core::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
+use scope_core::gen_settings::{
+    BITS_FIRST, BITS_PATTERN, Field, GenSettings, Kind, ModField, ModMode,
+};
 use scope_core::text::rounded;
 use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
 
 // `function_q` / `function_s` index FUNCTIONS by Kind (the SHAPES kinds before Arb), SHAPES + the
-// Type value (0..TYPE_COUNT) and the last entry (Dc): the table has exactly those, so no fallback
-// below is reached.
+// Type value (the frames past the Type list's end included) and the last entry (Dc): the table has
+// exactly those, so no fallback below is reached.
 const _: () = assert!(
-    Kind::ALL.len() == SHAPES + 2 && FUNCTIONS.len() == SHAPES + gen_settings::TYPE_COUNT + 1
+    Kind::ALL.len() == SHAPES + 2
+        && FUNCTIONS.len() == SHAPES + BITS_FIRST as usize + BITS_PATTERN.len() + 1
 );
 
 pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -35,9 +38,7 @@ pub(super) fn function_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         } else if k == FUNCTIONS.len() - 1 {
             g.set_kind(Kind::Dc);
         } else {
-            // the Type first: a held serial Type would put its bit rate in the frequency
-            g.set(Field::Type, (k - SHAPES) as i64);
-            g.set_kind(Kind::Arb);
+            g.set_arb((k - SHAPES) as u8);
         }
     })
 }

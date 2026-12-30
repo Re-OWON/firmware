@@ -10,7 +10,6 @@ use console::{Action, Line, ScreenCmd};
 // probe and flash drop their debug arms without it.
 #[cfg(test)]
 mod capture_list;
-#[cfg(feature = "debug-cmds")]
 mod console_scpi;
 #[cfg(all(test, feature = "cosim"))]
 mod cosim;
@@ -71,15 +70,15 @@ mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod take_run;
 use reply_queue::queue_reply;
+use {
+    console_scpi::console_scpi, device::console_device, flash::console_flash, probe::console_probe,
+    ram_loader::console_ram_loader,
+};
 #[cfg(feature = "debug-cmds")]
 use {
-    console_scpi::console_scpi, held::console_held, keys::console_keys, loop_stat::console_loop,
-    pages::console_pages, record::console_record, screen::console_screen, selfcal::console_selfcal,
+    held::console_held, keys::console_keys, loop_stat::console_loop, pages::console_pages,
+    record::console_record, screen::console_screen, selfcal::console_selfcal,
     take_run::console_take_run,
-};
-use {
-    device::console_device, flash::console_flash, probe::console_probe,
-    ram_loader::console_ram_loader,
 };
 
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame
@@ -201,7 +200,7 @@ pub(crate) fn console_dispatch(
             Action::Flash(c) => {
                 console_flash(&mut out, c, hw, w);
             }
-            #[cfg(feature = "debug-cmds")]
+            // SCPI lines: always built, never a debug command.
             Action::Scpi(message) => console_scpi(hw, w.acq, w.ui, w.usb, w.files, message, t),
             // RAM loader (rescue): always built, never a debug command.
             Action::RamLoad(c) => console_ram_loader(&mut out, c, hw, w, power, t),
@@ -214,8 +213,7 @@ pub(crate) fn console_dispatch(
             | Action::TakeRun(_)
             | Action::Held(_)
             | Action::Record(_)
-            | Action::Pages(_)
-            | Action::Scpi(_) => {}
+            | Action::Pages(_) => {}
         }
         queue_reply(w.usb.cdc_tx, out.as_bytes());
     }

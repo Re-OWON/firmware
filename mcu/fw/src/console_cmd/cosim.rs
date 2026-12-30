@@ -96,7 +96,7 @@ fn cosim_sine_of_the_generator_is_triggered_and_measured() {
     simulated(|h| {
         let phase = h.s.acq.acquire.engine.phase();
         std::println!("capture phase {:?}, {:?}", phase.state(), phase.trace());
-        let replies = [SIGNAL_LINE, TIME_BASE_LINE, "SCPI :HORizontal:SCALe?"].map(|l| h.line(l));
+        let replies = [SIGNAL_LINE, TIME_BASE_LINE, ":HORizontal:SCALe?"].map(|l| h.line(l));
         std::println!("{replies:?}");
         let mut left = MEASURED_PASSES_MAX;
         let (setup, runs) = loop {
@@ -162,7 +162,7 @@ fn save_picture(h: &mut Harness) {
 }
 
 const PULSE_LINE: &str = "GEN PULS 100000 2000 0 DUTY=500 RISE=20";
-const EDGE_TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 5e-9";
+const EDGE_TIME_BASE_LINE: &str = ":HORizontal:SCALe 5e-9";
 /// The plot column of the trigger point at horizontal position 0.
 const TRIGGER_COLUMN: f64 = (SPAN_COLS / 2) as f64;
 /// Row of the trigger level 0 V at channel position 0.
@@ -206,9 +206,9 @@ fn cosim_a_fast_edge_is_drawn_at_the_trigger_mark() {
         let replies = [
             PULSE_LINE,
             EDGE_TIME_BASE_LINE,
-            "SCPI :HORizontal:SCALe?",
-            "SCPI :TRIGger:EDGe:LEVel?",
-            "SCPI :CH1:OFFSet?",
+            ":HORizontal:SCALe?",
+            ":TRIGger:EDGe:LEVel?",
+            ":CH1:OFFSet?",
         ]
         .map(|l| h.line(l));
         std::println!("{replies:?}");
@@ -307,24 +307,24 @@ const POLL_PASSES: u32 = 20;
 fn cosim_auto_fits_a_sine_of_20_mvpp() {
     simulated(|h| {
         let replies = [
-            "SCPI :CH1:PROBe 1X",
-            "SCPI :CH2:PROBe 1X",
-            "SCPI :CH1:DISPlay ON",
-            "SCPI :CH2:DISPlay ON",
-            "SCPI :CH1:BANDwidth OFF",
-            "SCPI :CH2:BANDwidth OFF",
-            "SCPI :CH1:SCALe 1",
-            "SCPI :CH2:SCALe 1",
-            "SCPI :HORizontal:SCALe 1e-3",
-            "SCPI :CH1:SCALe?",
-            "SCPI :CH2:SCALe?",
+            ":CH1:PROBe 1X",
+            ":CH2:PROBe 1X",
+            ":CH1:DISPlay ON",
+            ":CH2:DISPlay ON",
+            ":CH1:BANDwidth OFF",
+            ":CH2:BANDwidth OFF",
+            ":CH1:SCALe 1",
+            ":CH2:SCALe 1",
+            ":HORizontal:SCALe 1e-3",
+            ":CH1:SCALe?",
+            ":CH2:SCALe?",
         ]
         .map(|l| h.line(l));
         std::println!("{replies:?}");
         let cal = h.s.acq.acquire.master().expect("a calibration record");
         let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
         model.connect(board(&cal), [SMALL_SINE; 2]).unwrap_or_else(|e| panic!("{e}"));
-        h.line("SCPI :AUToseton");
+        h.line(":AUToseton");
         assert!(h.s.acq.app.autoset().is_some(), "AUTO runs");
         let (start_ms, mut shown) = (h.ms, None);
         while h.s.acq.app.autoset().is_some() {

@@ -1167,7 +1167,7 @@ mod tests {
         type Retry<'a> = (&'a str, &'a dyn Fn(&mut Harness));
         let retries: [Retry; 3] = [
             ("key", &|h| drop(h.line("KEY RUNSTOP"))),
-            ("SCPI", &|h| drop(h.line("SCPI :TRIGger:SWEep NORMal"))),
+            ("SCPI", &|h| drop(h.line(":TRIGger:SWEep NORMal"))),
             ("recall", &recall),
         ];
         for (way, retry) in retries {
@@ -1421,7 +1421,7 @@ mod tests {
     fn fwhost_a_scpi_message_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
         let mut h = with_selfcal();
         assert_page_before_scan(&mut h, "SCPI", &|h| {
-            h.line("SCPI :TRIGger:SWEep NORMal");
+            h.line(":TRIGger:SWEep NORMal");
             assert!(!h.s.acq.app.selfcal().active(), "the message ended the run");
         });
     }
@@ -1995,7 +1995,7 @@ mod tests {
                 reply.extend(packet);
             }
         }
-        let console = h.line("SCPI *IDN?");
+        let console = h.line("*IDN?");
         assert_eq!(reply[..4], [2, 2, !2, 0]);
         let length = u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]]) as usize;
         let text = core::str::from_utf8(&reply[HEADER..HEADER + length]).unwrap();
@@ -2066,7 +2066,7 @@ mod tests {
         h.passes(PASSES_PER_LINE);
         let image = h.line("FPGA?");
         assert!(image.split_whitespace().any(|word| word == "restore"), "{image:?}");
-        let error = h.line("SCPI :SYST:ERR?");
+        let error = h.line(":SYST:ERR?");
         assert_eq!(error.trim(), "-310,\"System error;FPGA image restore, build 1221\"");
         usbtmc_identification(&mut h);
         let block = usb_drive_block(&mut h, 0);
@@ -2153,7 +2153,7 @@ mod tests {
         let half_second = 500 / PASS_MS;
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let before = h.s.files.saver.writes;
-        h.line("SCPI :CH1:COUPling AC");
+        h.line(":CH1:COUPling AC");
         for _ in 0..20 {
             h.s.usb.disk.count_host_write();
             h.passes(half_second);
@@ -2167,11 +2167,11 @@ mod tests {
     /// 4.2); with an image without it (map 4.1) the unit starts with it Off and refuses it.
     #[test]
     fn fwhost_boot_keeps_a_stored_qualifier_only_on_an_image_that_has_it() {
-        const QUERY: &str = "SCPI :TRIGger:QUALifier?";
+        const QUERY: &str = ":TRIGger:QUALifier?";
         let mut h = Harness::boot(drive_with(&[]));
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         assert!(h.line(QUERY).contains("OFF"));
-        h.line("SCPI :TRIGger:QUALifier LOW");
+        h.line(":TRIGger:QUALifier LOW");
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let drive = drive_flash::host::image();
         for (map_rev, kept) in [(0x0402, "LOW"), (0x0401, "OFF")] {
@@ -2179,7 +2179,7 @@ mod tests {
             assert_eq!(h.s.ui.image.id_rev().map_rev, map_rev);
             let reply = h.line(QUERY);
             assert!(reply.contains(kept), "map {map_rev:#06x}: {reply}");
-            h.line("SCPI :TRIGger:QUALifier HIGH");
+            h.line(":TRIGger:QUALifier HIGH");
             let (reply, set) = (h.line(QUERY), if kept == "OFF" { "OFF" } else { "HIGH" });
             assert!(reply.contains(set), "map {map_rev:#06x} after a set: {reply}");
         }

@@ -62,6 +62,7 @@ nav:
       - Generator: user/generator.md
       - Multimeter: user/multimeter.md
       - Saving and the PC: user/saving.md
+      - PC interface: user/pc-interface.md
       - Keys and menus: user/reference.md
   - Developer information:
       - Overview:

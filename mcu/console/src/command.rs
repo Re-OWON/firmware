@@ -37,7 +37,7 @@ pub enum Action<'a> {
     Pages(PageCmd),
     /// Flash chips and FPGA reload (`flash.rs`).
     Flash(FlashCmd),
-    /// `SCPI <message>`: a program message for the SCPI engine that USBTMC uses too
+    /// A line that starts with `*` or `:`: a program message for the SCPI engine, the one of USBTMC
     /// (`fw/src/console_cmd/console_scpi.rs`).
     Scpi(&'a [u8]),
     /// The RAM loader's rescue commands: take a loader image into the staging buffer and start it

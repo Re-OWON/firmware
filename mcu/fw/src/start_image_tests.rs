@@ -98,7 +98,7 @@ fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
         assert_eq!(loads(&mut h), 0);
         assert_eq!(h.s.hw.loaded_image.get(), None, "slot A is not what the FPGA loaded");
         h.attach();
-        let error = h.line("SCPI :SYST:ERR?");
+        let error = h.line(":SYST:ERR?");
         assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
         assert!(h.line("FPGA?").contains("switch the scope off and on"));
     }

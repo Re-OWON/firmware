@@ -39,7 +39,7 @@ fn a_terminal_that_opens_gets_no_reply_of_the_one_before() {
 fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     let mut h = Harness::boot(drive_with(&[]));
     h.terminal(true);
-    h.type_half_line("SCPI :DATA:WAVE:SCREEN:CH1?\nNOTE?\n");
+    h.type_half_line(":DATA:WAVE:SCREEN:CH1?\nNOTE?\n");
     assert_eq!(h.s.usb.scpi.owner(), Some(scpi::Transport::Cdc), "the query waits");
     h.terminal(false);
     h.terminal(true);
@@ -47,7 +47,7 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
     assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
     assert_eq!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
-    assert!(h.line("SCPI *IDN?").contains("HDS307S"));
+    assert!(h.line("*IDN?").contains("HDS307S"));
 }
 
 /// The PC reads one serial number, that of the identity area, as `*IDN?` and as the serial string
@@ -55,7 +55,7 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
 #[test]
 fn fwhost_idn_and_the_usb_serial_string_are_the_serial_of_the_identity_area() {
     let mut h = Harness::boot(drive_with(&[]));
-    let reply = h.line("SCPI *IDN?");
+    let reply = h.line("*IDN?");
     assert!(reply.starts_with("OWON,HDS307S,12345678,Re:OWON-"), "{reply:?}");
     assert_eq!(crate::usb::host::get_string(3), Handshake::Ack);
     let mut descriptor = vec![18, 3];
@@ -107,7 +107,7 @@ fn queue_reply_marks_a_dropped_reply_once() {
 #[test]
 fn a_waiting_query_resumes_with_the_rest_of_its_message() {
     let mut h = Harness::boot(drive_with(&[]));
-    h.type_half_line("SCPI :DATA:WAVE:SCREEN:CH1?;*IDN?\nNOTE?\n");
+    h.type_half_line(":DATA:WAVE:SCREEN:CH1?;*IDN?\nNOTE?\n");
     assert_ne!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
     let mut left = 2000;
     while h.s.usb.scpi.busy() {

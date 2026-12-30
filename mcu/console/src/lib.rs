@@ -5,7 +5,7 @@
 //! row of the table in mcu/console/README.md, its grammar one row of
 //! mcu/console/src/parse/table.rs. "TakeRunner" = the MCU's own analysis of a record (trace spans,
 //! measurements, FFT: mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature
-//! `debug-cmds` (mcu/console/Cargo.toml) only the rescue set parses.
+//! `debug-cmds` (mcu/console/Cargo.toml) only the rescue set and SCPI lines parse.
 
 pub mod resetcause;
 
@@ -44,10 +44,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// one u32 cycle span).
 pub const HANG_MS: u32 = 25_000;
 
-/// Room for the longest accepted line: `RAMLOADW <8 hex offset> <256 hex digits>` is 274 B (a
-/// 256-byte SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer is the
-/// `line` field of `Console`, which the firmware keeps in a static slot (not on the stack):
-/// `RAMLOADW` carries 128 bytes per line.
+/// Room for the longest command line: `RAMLOADW <8 hex offset> <256 hex digits>` is 274 B, 288 B
+/// leaves a margin. A longer line, a SCPI message too, is refused whole. The buffer is the `line`
+/// field of `Console`, which the firmware keeps in a static slot (not on the stack): `RAMLOADW`
+/// carries 128 bytes per line.
 const LINE_MAX: usize = 288;
 
 /// Largest `RAMLOADW` payload (bytes per line).
@@ -70,8 +70,8 @@ pub struct Console {
     line: [u8; LINE_MAX],
     len: usize,
     overflow: bool,
-    /// The program message in `line` when the last byte ended a `SCPI <m>` line.
-    message: Option<core::ops::Range<usize>>,
+    /// The length of the program message in `line` when the last byte ended a SCPI line.
+    message: Option<usize>,
     /// The terminal state seen by the last `link` call: true = open (DTR of the CDC port).
     open: bool,
 }
@@ -102,8 +102,8 @@ impl Console {
             return Action::None;
         }
         let action = parse_line(line);
-        if let Action::Scpi(message) = &action {
-            self.message = Some(len - message.len()..len);
+        if matches!(action, Action::Scpi(_)) {
+            self.message = Some(len);
         }
         action
     }
@@ -111,7 +111,7 @@ impl Console {
     /// The program message of the `Action::Scpi` line, for a query that waits after `feed`
     /// returned: None as soon as another byte is fed or a terminal opens.
     pub fn waiting_message(&self) -> Option<&[u8]> {
-        self.message.clone().map(|m| &self.line[m])
+        self.message.map(|len| &self.line[..len])
     }
 }
 
