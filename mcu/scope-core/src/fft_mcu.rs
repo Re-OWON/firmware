@@ -225,6 +225,9 @@ pub struct Run {
     cols: [i16; COLUMNS],
     /// None until a non-empty bin of the search range; its `fine` stands after the last read.
     peak: Option<Strongest>,
+    /// The power codes the tone of the peak is above its line, after the last read; 0 = on it or
+    /// not known.
+    rise: u8,
     /// 16K: what read 0 leaves for the offset of the peak.
     even: EvenLines,
     fold: Fold,
@@ -276,6 +279,7 @@ impl Run {
             aligned: true,
             cols: [FLOOR_CODE; COLUMNS],
             peak: None,
+            rise: 0,
             even: EvenLines::NONE,
             fold,
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
@@ -356,7 +360,8 @@ impl Run {
         Spectrum { cols: self.cols, peak_bin: peak.bin, peak_code: peak.code }
     }
 
-    /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns.
+    /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns: the level of the
+    /// line, not of the tone (`peak_dbfs`).
     pub fn peak(&self) -> Peak {
         match self.peak {
             Some(p) => Peak { bin: p.bin, code: code_of(p.level), fine: p.fine },
@@ -375,14 +380,23 @@ impl Run {
         (dc_view_bins(self.dc_bins_8k(), self.fold_shift) << u8::from(self.half_bins)) as u8
     }
 
-    /// The peak in dBFS: Spectrum::peak_bin / peak_code without `ZERO_DBFS_CODE`; (0, FLOOR_CODE)
-    /// when every bin is empty. What the FFT label and `FFT?` show.
+    /// The peak in dBFS: Spectrum::peak_bin and the level of its tone, `Run::rise` above that line;
+    /// (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?` show.
     #[inline(never)]
     pub fn peak_dbfs(&self) -> Peak {
         match self.peak {
-            Some(p) => Peak { bin: p.bin, code: code_of(p.level - ZERO_DBFS_Q16), fine: p.fine },
+            Some(p) => Peak {
+                bin: p.bin,
+                code: code_of(p.level - ZERO_DBFS_Q16) + i16::from(self.rise),
+                fine: p.fine,
+            },
             None => Peak::NONE,
         }
+    }
+
+    /// The power codes the tone of `peak` is above its line; 0 = on it or not known.
+    pub(crate) fn peak_rise(&self) -> u8 {
+        self.rise
     }
 
     fn pre(&mut self, read: u8, arena: &mut [[i16; 2]; M]) {

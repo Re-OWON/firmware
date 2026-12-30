@@ -1205,6 +1205,112 @@ fn the_peak_of_a_tone_between_two_lines_is_at_the_tone() {
     assert!(over.is_empty(), "{over:?}");
 }
 
+/// The pops of `tones` (line, amplitude in codes, phase).
+fn pops_of_tones(n: usize, tones: &[(f64, f64, f64)]) -> Vec<u16> {
+    let sample = |i: usize| {
+        let turn = 2.0 * PI * i as f64 / n as f64;
+        tones.iter().map(|&(line, amp, phase)| amp * (turn * line + phase).sin()).sum::<f64>()
+    };
+    (0..n).map(|i| sample(i).round().clamp(-128.0, 127.0) as i8 as i16 as u16).collect()
+}
+
+/// A tone between two lines reads its own level in the label and in the peak table, not that of the
+/// line, which is up to 1.4 dB (Hann) or 3.9 dB (Rect) lower; a held maximum of a tone that moved
+/// never reads more than the tone.
+#[test]
+fn the_level_of_a_tone_between_two_lines_is_that_of_the_tone() {
+    use crate::fft::{Fft, Mode, Size, code_db_tenths};
+    use crate::{fft_peaks, fft_view::Trace};
+    const RATE_MILLI_SPS: u64 = 1_000_000_000;
+    let amp: f64 = 50.0;
+    let true_db = 20.0 * (amp / 128.0).log10();
+    let mut over = Vec::new();
+    for (take, size) in [(FftSize::K8, Size::K8), (FftSize::K16, Size::K16)] {
+        for window in WINDOWS {
+            for mode in [Mode::Normal, Mode::Average, Mode::MaxHold] {
+                let f = Fft { on: true, window, size, mode, ..Fft::default() };
+                let mut trace = Trace::new();
+                for tenth in 0..=5 {
+                    let pops = pops_of_tones(
+                        usize::from(take.n()),
+                        &[(1001.0 + f64::from(tenth) / 10.0, amp, 0.0)],
+                    );
+                    let (run, lines) = run_and_lines(take, window, Fold::default(), &pops);
+                    // the held maximum goes on over the moves of the tone
+                    if mode != Mode::MaxHold {
+                        trace.restart();
+                    }
+                    trace.update_from(&run, &lines, &f);
+                    let (start, stop) = crate::fft::range_milli_hz(&f, RATE_MILLI_SPS);
+                    let table = fft_peaks::build(&trace, &f, RATE_MILLI_SPS);
+                    let row = table.row(0, start, stop).expect("a peak").tenth_db;
+                    let label = code_db_tenths(run.peak_dbfs().code);
+                    let error = [label, row].map(|t| f64::from(t) / 10.0 - true_db);
+                    println!(
+                        "{take:?} {window:?} {mode:?} +0.{tenth} line: label {:+.2} table {:+.2} dB",
+                        error[0], error[1]
+                    );
+                    if error.iter().any(|e| e.abs() > 0.15) {
+                        over.push((take, window, mode, tenth, error));
+                    }
+                }
+            }
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
+}
+
+/// Two tones too close for the window, and a square clipped at full scale: the level of the peak is
+/// not further from its tone than that of its line, neither the largest error over the phases and
+/// offsets nor their mean square.
+#[test]
+fn the_level_of_a_peak_beside_other_lines_is_not_worse_than_its_line() {
+    const N: usize = FftSize::K8.n() as usize;
+    // the errors of the level of the line and of the level shown
+    let errors = |win: Window, pops: &[u16], true_db: f64| {
+        let run = run_whole(FftSize::K8, win, Fold::default(), pops);
+        let line = run.peak().code - crate::fft::ZERO_DBFS_CODE as i16;
+        [line, run.peak_dbfs().code].map(|code| f64::from(code) * DB_PER_CODE - true_db)
+    };
+    let largest = |e: &[[f64; 2]], i: usize| e.iter().map(|e| e[i].abs()).fold(0.0, f64::max);
+    let square_sum = |e: &[[f64; 2]], i: usize| e.iter().map(|e| e[i] * e[i]).sum::<f64>();
+    let mut worse = Vec::new();
+    for win in [Window::Rect, Window::Hann] {
+        for (apart, second) in [1.5, 2.5, 4.5].into_iter().flat_map(|a| [(a, 0.9), (a, 0.5)]) {
+            let mut e = Vec::new();
+            for offset in [-0.4, -0.2, 0.0, 0.2, 0.4] {
+                for phase in 0..8 {
+                    let phase = f64::from(phase) * PI / 4.0;
+                    let line = 1001.0 + offset;
+                    let tones = [(line, 60.0, 0.0), (line + apart, 60.0 * second, phase)];
+                    e.push(errors(
+                        win,
+                        &pops_of_tones(N, &tones),
+                        20.0 * (60.0f64 / 128.0).log10(),
+                    ));
+                }
+            }
+            let (line, shown) = (largest(&e, 0), largest(&e, 1));
+            let rms = [0, 1].map(|i| (square_sum(&e, i) / e.len() as f64).sqrt());
+            println!(
+                "{win:?} {apart} lines apart, {second}: largest {line:.2} -> {shown:.2} dB, rms {:.2} -> {:.2} dB",
+                rms[0], rms[1]
+            );
+            if shown > line + 0.05 || rms[1] > rms[0] + 0.05 {
+                worse.push((win, apart, second));
+            }
+        }
+        for tenth in 0..=5 {
+            // clipped to -128 / 127 but for the few samples of its edges
+            let square = pops_of_tones(N, &[(101.0 + f64::from(tenth) / 10.0, 1e6, 0.0)]);
+            let e = errors(win, &square, 20.0 * (4.0 / PI * 127.5 / 128.0).log10());
+            println!("{win:?} square +0.{tenth} line: {:+.2} -> {:+.2} dB", e[0], e[1]);
+            assert!(e[1].abs() < 0.15, "{win:?} square +0.{tenth} line: {e:?}");
+        }
+    }
+    assert!(worse.is_empty(), "{worse:?}");
+}
+
 /// With a strong tone on an even line elsewhere, the lines kept from read 0 are not beside the
 /// peak: it reads its line, not an offset from the lines of the other tone.
 #[test]

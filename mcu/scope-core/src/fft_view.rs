@@ -49,6 +49,8 @@ pub struct Trace {
     peak_bin: u16,
     peak_code: i16,
     peak_fine: i8,
+    /// `Run::peak_rise` of that run.
+    peak_rise: u8,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
     /// The lines of the peak table's rows in the last run: bin numbers, in `peak_rows` rows.
@@ -71,6 +73,7 @@ impl Trace {
             peak_bin: NO_PEAK,
             peak_code: 0,
             peak_fine: 0,
+            peak_rise: 0,
             dc_lobe: 0,
             peak_lines: [0; ROWS],
             peak_rows: 0,
@@ -106,6 +109,16 @@ impl Trace {
         }
     }
 
+    /// The dBFS code of the tone of the last run's peak, whose line has the level `line` in this
+    /// trace of mode `mode`.
+    pub(crate) fn tone_code(&self, line: i32, mode: Mode) -> i32 {
+        match mode {
+            // the held level may be of a run with the tone on its line
+            Mode::MaxHold => line.max(i32::from(self.peak_code)),
+            Mode::Normal | Mode::Average => line + i32::from(self.peak_rise),
+        }
+    }
+
     /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
     /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16). `peak` = the
     /// run's (bin, dBFS code) (`Run::peak_dbfs`; the code is FLOOR_CODE with no bin above the
@@ -133,6 +146,7 @@ impl Trace {
     /// `f`; `lines` = those the run computed.
     pub fn update_from(&mut self, run: &Run, lines: &Lines, f: &Fft) {
         self.update(run.cols(), f.mode, f.avg_k, run.peak_dbfs());
+        self.peak_rise = run.peak_rise();
         self.dc_lobe = run.dc_lobe();
         self.keep_lines(lines, f);
     }
@@ -283,8 +297,8 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 }
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
-/// of one key draw the same record the same way. dBV (its effect on the trace is `lanes_lower`), the
-/// CH1+CH2 turn and the peak table are not in it: `peak_columns` go out of the held picture.
+/// of one key draw the same record the same way. dBV (its effect on the trace is `lanes_lower`),
+/// the CH1+CH2 turn and the peak table are not in it: `peak_columns` go out of the held picture.
 /// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed

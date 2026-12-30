@@ -98,6 +98,10 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
   amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
   It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for a peak more than one bin from the strongest even bin.
+- **Level of the peak:** the bin of a tone between two bins is below the tone, by offset^2 x 5.6 dB (Hann, 1.4 dB at half a bin) or x 15.4 dB (Rect, 3.9 dB); flat top has no such loss. `Run::peak_dbfs` adds
+  it (`Run::rise`), with the smaller one of the offsets by the two neighbours: they agree for one tone, and a second tone close by moves them apart. Without an offset nothing is added. Label, `FFT?`, the peak table and with it the
+  cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns, the THD,
+  `SHADOWF?` and the rows of the table but that of the run's peak keep the level of the bin.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span and the vertical axis,
   "<start>-<stop> <n>dB/ <level of the top row>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
   "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,

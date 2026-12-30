@@ -20,7 +20,8 @@ one line; further lines are distortion or something that leaks into the signal.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
-  of the sample rate divided by the FFT points; row 1 is finer. With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
+  of the sample rate divided by the FFT points; row 1 is finer. A signal between two lines
+  reads its own level in row 1; in rows 2 to 5 it can read up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0). With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
   The peaks of the table are orange in the spectrum, except while the Math trace is on or two spectra are shown.
   With both spectra on the screen the rows have the colour of the channel they belong to.
 

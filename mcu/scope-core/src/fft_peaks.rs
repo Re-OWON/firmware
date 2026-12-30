@@ -209,11 +209,12 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
     for (n, &c) in peaks.columns().iter().enumerate() {
         out.line[n] = t.peak_line(c, view);
+        let mut code = t.code(c) - i32::from(fft::ZERO_DBFS_CODE);
         if out.line[n] == run_peak.bin {
             (out.fine, out.fine_row) = (run_peak.fine, n as u8);
+            code = t.tone_code(code, f.mode);
         }
-        out.tenth_db[n] =
-            fft::code_db_tenths((t.code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16) as i16;
+        out.tenth_db[n] = fft::code_db_tenths(code as i16) as i16;
     }
     let span = fft::range_milli_hz(f, rate_milli_sps);
     if let Some(p) = out.row(0, span.0, span.1) {

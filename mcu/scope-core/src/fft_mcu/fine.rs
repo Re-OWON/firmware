@@ -1,5 +1,6 @@
-//! The offset of a run's peak from its line (`Peak::fine`): from the powers of the peak line and of
-//! its two neighbours, by the shape of the window's main lobe. The 16K take has its even lines in
+//! The offset of a run's peak from its line (`Peak::fine`) and how far the line is below the tone
+//! (`Run::rise`): from the powers of the peak line and of its two neighbours, by the shape of
+//! the window's main lobe. The 16K take has its even lines in
 //! read 0 and its odd ones in read 1, in one arena: read 0 leaves the powers of its strongest line
 //! and of the even lines beside that one (`EvenLines`). Formulas: `docs/developer/45-fft.md`,
 //! section "Peak and labels".
@@ -60,23 +61,33 @@ impl EvenLines {
     pub(super) const NONE: EvenLines = EvenLines { line: 0, powers: [Power::NONE; 3] };
 }
 
-/// The offset of a tone from its strongest line in 1/`FINE_PER_LINE` line; `powers` = those of the
-/// line below, the line and the line above.
-fn offset(win: Window, [below, at, above]: [Power; 3]) -> i32 {
+/// The offset of a tone from its strongest line in 1/`FINE_PER_LINE` line and the power codes the
+/// line is below the tone; `powers` = those of the line below, the line and the line above.
+fn offset(win: Window, [below, at, above]: [Power; 3]) -> (i32, u8) {
     if below == Power::NONE || above == Power::NONE {
-        return 0;
+        return (0, 0);
     }
     if win == Window::FlatTop {
         // 145 / 64 for each power code (2^10 of the Q16 logarithm)
         let q16 = (above.log2() - below.log2()) * 145;
-        return ((q16 + (1 << 15)) >> 16).clamp(-HALF_LINE, HALF_LINE);
+        // its lobe is flat: the line has the level of the tone
+        return (((q16 + (1 << 15)) >> 16).clamp(-HALF_LINE, HALF_LINE), 0);
     }
     // a neighbour above the peak is a tone outside the shown span, or half a line away
-    let near = below.max(above).min(at).amplitude(at);
-    let part = if win == Window::Hann { (2 * near - PEAK_AMPLITUDE).max(0) } else { near };
-    let sum = PEAK_AMPLITUDE + near;
-    let away = (part * FINE_PER_LINE as i32 + sum / 2) / sum;
-    if above > below { away } else { -away }
+    let [near, far] = [below.max(above), below.min(above)].map(|power| power.min(at).amplitude(at));
+    // The offset by each neighbour. They agree for one tone; a second tone close by moves them
+    // apart, and the smaller one keeps the level from rising by a tone that is not there.
+    let hann = win == Window::Hann;
+    let by = |amplitude: i32| {
+        let part = if hann { 2 * amplitude - PEAK_AMPLITUDE } else { amplitude };
+        let sum = (PEAK_AMPLITUDE + amplitude).max(1);
+        (part * FINE_PER_LINE as i32 + sum / 2).div_euclid(sum)
+    };
+    let away = by(near).max(0);
+    let least = away.min(-by(if hann { far } else { -far })).max(0);
+    // the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB
+    let rise = (least * least * if hann { 30 } else { 82 } + (1 << 11)) >> 12;
+    (if above > below { away } else { -away }, rise as u8) // at most 82
 }
 
 impl Run {
@@ -98,10 +109,10 @@ impl Run {
         Power((e.wrapping_add_signed(octaves << PF_MANT) >> 16) as u16)
     }
 
-    /// After the fold of read `read`: the offset of the run's peak, for 16K read 0 the even lines
-    /// kept for it. No offset (0) where the lobe is not the window's (a padded record, merged
-    /// lines), beside the DC lobe, and with 16K for a peak that is not beside the strongest even
-    /// line.
+    /// After the fold of read `read`: the offset and rise of the run's peak, for 16K read 0 the
+    /// even lines kept for it. None of them (0) where the lobe is not the window's (a padded
+    /// record, merged lines), beside the DC lobe, and with 16K for a peak that is not beside
+    /// the strongest even line.
     #[inline(never)] // once per read: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn refine_peak(&mut self, read: u8, arena: &[[i16; 2]; M]) {
@@ -132,7 +143,9 @@ impl Run {
             self.even = EvenLines { line: peak.bin, powers };
             return;
         }
-        let fine = offset(self.win, powers) << u8::from(self.half_bins);
-        self.peak = Some(Strongest { fine: fine.min(i32::from(i8::MAX)) as i8, ..peak });
+        let (fine, rise) = offset(self.win, powers);
+        self.rise = rise;
+        let fine = (fine << u8::from(self.half_bins)).min(i32::from(i8::MAX)) as i8;
+        self.peak = Some(Strongest { fine, ..peak });
     }
 }
