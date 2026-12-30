@@ -186,7 +186,7 @@ mod tests {
         let half = [at(30_000_000, None), pair[1]];
         assert_eq!(
             show(half, None, Some(dbv)),
-            ["A:30.00kHz -", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz -", ""]
+            ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz ---", ""]
         );
     }
 }

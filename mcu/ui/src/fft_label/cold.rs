@@ -2,9 +2,11 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// The table block: the title, one row per peak, the THD line; right-aligned in one panel
-/// (`Block::FftPeaks`). The widest line sets the panel's width: the first band of a frame measures
-/// them all into `width` (None = not yet), every band formats only the lines it shows.
+/// The table block (`Block::FftPeaks`): the title, one row per peak, the THD line in one panel. The
+/// last word of a row (the level) ends at the right edge, the rest (number and frequency) starts at
+/// the left edge; all digits have one width, so the frequencies stand in one column. The widest
+/// line sets the panel's width: the first band of a frame measures them all into `width` (None =
+/// not yet), every band formats only the lines it shows.
 #[inline(never)] // cold: only with the Peaks item On
 pub(super) fn draw_table(
     f: &mut Frame,
@@ -39,7 +41,10 @@ pub(super) fn draw_table(
     for i in 0..l.body_len() {
         let line = 1 + i as i32;
         if hit(f, line) {
-            slot_text(f, ("", row(i).as_str()), RIGHT - w, RIGHT, base(line), Code::WHITE);
+            let t = row(i);
+            let t = t.as_str();
+            let level = t.bytes().rposition(|b| b == b' ').map_or(0, |space| space + 1);
+            slot_text(f, t.split_at(level), RIGHT - w, RIGHT, base(line), Code::WHITE);
         }
     }
 }
