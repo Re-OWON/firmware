@@ -584,7 +584,7 @@ impl LabelText {
         self.block
     }
 
-    /// Become the text of `l`; returns the part to draw again, None = it is drawn as before.
+    /// Become the text of `l`; returns the part to draw again, None = nothing.
     pub fn set(&mut self, l: Option<&FftLabel>) -> Option<LabelPart> {
         let block = l.map(Block::of_fft);
         let (mut head, mut body) = (self.block != block, false);
@@ -1359,8 +1359,8 @@ mod tests {
         assert!(w <= widest, "text {w} px, widest title {widest} px");
     }
 
-    /// A body text wider than the title makes the panel wider: marked as a change of the body alone,
-    /// the rows of the head would keep the old panel edge.
+    /// A body text wider than the title makes the panel wider, in the rows of the head too: with
+    /// only the body marked, the panel would have two widths on the screen.
     #[test]
     fn a_wider_body_redraws_the_head() {
         let mut labels = Tb::ALL.into_iter().map(|tb| lab(tb, Depth::K4, 0, 100, -64));
