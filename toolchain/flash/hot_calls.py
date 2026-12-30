@@ -40,7 +40,6 @@ ALLOW = {
     r'core::cell::panic_already': 'panic path',
     r'rust_begin_unwind': 'panic path',
     r'ui::screen::cold::draw_(dmm|gen)(::<|$)|dmm_screen::|gen_screen::|(^|<)dmm::|(fpgamap|scope_core)::gen(_mod)?::': 'DMM / GEN mode screens: cold by design (memory.x cold block), no scope trace load',
-    r'ui::screen::cold::fft_label_table$|fft_label::cold::draw_table': 'FFT peak table label / drawing: entered only when fft_read built a table (Peaks item On; cold by design, memory.x)',
     r'scope_core::decode::text::cold::entry_text_cold::': 'bus row of DMX512 / 1-Wire / NEC / Modbus / WS2812 / DALI: box text of these protocols, entered only while one is selected (cold by design, memory.x)',
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the
     # per-pass part is a compare.

@@ -20,13 +20,3 @@ pub(super) fn draw_gen(frame: &mut Frame, v: &Screen<'_>, work: impl BandWork) {
         .with_power(main_screen::PowerShown::of(v.power));
     gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview, work);
 }
-
-/// `fft_label_plain` with the peak table `fft_read` built.
-#[inline(never)] // cold: the caller's hot part is `fft_label_plain`
-pub(super) fn fft_label_table(i: &LabelInputs) -> Option<fft_label::FftLabel> {
-    let mut l = fft_label_plain(i)?;
-    if let Some(t) = i.table {
-        l.set_table(t.lane, t.table);
-    }
-    Some(l)
-}

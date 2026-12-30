@@ -1,5 +1,6 @@
-//! What a pass drew, owned (`Drawn`), and which bands the next pass must redraw (`dirty`). The FFT
-//! label enters as a change key, kept from pass to pass by `FftMemo`.
+//! What a pass drew, owned (`Drawn`), and which bands the next pass must redraw (`dirty`). The
+//! texts of the spectrum view enter as change counts (`SpectrumTexts`).
+use super::spectrum::Changes;
 use super::*;
 
 /// The About panel as `draw` shows it, owned (the strings as a hash, the time to the minute it
@@ -31,7 +32,7 @@ impl AboutKey {
 /// part (the power symbol's bars, the AC trigger mean only while the trigger is AC coupled, the
 /// About time to the minute). A view that is a big value (the measure readout, the FFT label with
 /// its peak table, the DMM statistics, the event list) is kept as a change key (`Drawn::meas`,
-/// `fft`, `dmm_stats`, `decode`), not as the value:
+/// `fft_changes`, `dmm_stats`, `decode`), not as the value:
 /// `Drawn::update` holds two of these on its stack frame (fw stack-frame check: under 1 KB).
 #[derive(Clone)]
 pub struct Drawn {
@@ -41,9 +42,6 @@ pub struct Drawn {
     /// The Measure > FFT items' options (of the FFT view config).
     fft_items: scope_core::fft::MenuOptions,
     cursors: cursor::Cursors,
-    /// Change key of what the lines on the spectrum read (0 = no such lines): every FFT run may
-    /// change it.
-    cursor_key: u32,
     shown: Setup,
     /// A resume changes it without the setup (the record window of the chrome).
     split: i16,
@@ -81,8 +79,10 @@ pub struct Drawn {
     ets: scope_core::hold::EtsState,
     /// The AC trigger reference (None = DC trigger: the marker follows the channel position).
     trig_mean: Option<i32>,
-    /// The FFT label with its peak table (`FftMemo::key`; None = no label).
-    fft: Option<FftKey>,
+    /// The FFT label's block (None = no label): the texts of the left side are placed by it.
+    fft_block: Option<fft_label::Block>,
+    /// Every FFT run may change the texts of the spectrum view.
+    fft_changes: Changes,
     /// The decode job's change stamp (Decoded::stamp), the list length (the bus row's bands) and
     /// the idle text.
     decode: (u32, usize, Option<&'static str>),
@@ -116,27 +116,19 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
 /// (`dirty`: everything else of the scope page is equal).
 fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     use crate::band_mask;
-    let Some(k) = new.fft else { return 0 };
     let mut m = 0;
-    if old.fft != new.fft {
-        // the same block: the rows of the label and of the range text below it
-        m |= band_mask(fft_label::ROW_TOP, k.block.end_row());
+    if old.fft_changes.label != new.fft_changes.label {
+        if let Some(block) = new.fft_block {
+            // the same block: the rows of the label and of the range text below it
+            m |= band_mask(fft_label::ROW_TOP, block.end_row());
+        }
     }
-    if old.cursor_key != new.cursor_key {
+    if old.fft_changes.readout != new.fft_changes.readout {
         if let Some((first, last)) = left_texts(new).readout {
             m |= band_mask(first, last);
         }
     }
     m
-}
-
-/// The readings of the cursor lines on the spectrum and the channel their labels name.
-fn cursor_key(readings: &cursor::Readings) -> u32 {
-    let channel = readings.channel.map_or(0, |c| 1 + c as u64);
-    readings.lines.iter().fold(channel, |h, r| {
-        let level = r.tenth_db.unwrap_or(i32::MAX);
-        key_mix(key_mix(h, r.milli_hz as u64), level as u64)
-    }) as u32
 }
 
 /// The measure readout's values.
@@ -163,85 +155,18 @@ fn str_key(h: u64, s: &str) -> u64 {
     key_mix(s.bytes().fold(h, |h, b| key_mix(h, u64::from(b))), 0x100)
 }
 
-/// The FFT label in a `Drawn`: its change count (`FftMemo`) and its block, whose last row the
-/// cursor readout box is stacked below.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FftKey {
-    count: u32,
-    block: fft_label::Block,
-}
-
-/// The last pass's label inputs and the change count they gave, kept beside the kept `Drawn`
-/// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) costs a large part
-/// of an update's instructions in an FFT view, while the inputs repeat pass after pass. The key is
-/// a counter, not a hash of the label: equal inputs keep the count, any changed input counts one up
-/// (a redraw of an unchanged text at worst), so two successive passes with different inputs never
-/// share a key. Keys of two memos do not compare. FFT off or never set = no label = key None,
-/// nothing kept.
-pub struct FftMemo(Option<MemoState>);
-
-/// What `FftMemo` keeps once a label is built.
-struct MemoState {
-    inputs: LabelInputs,
-    key: FftKey,
-}
-
-impl FftMemo {
-    /// Nothing kept yet: the first `key` builds the label (const: no runtime init code in the
-    /// sweep).
-    pub const fn new() -> Self {
-        FftMemo(None)
-    }
-
-    /// The FFT label's change key of this pass (None = no label; it is built to tell), from the
-    /// memo when this pass's label inputs equal the last pass's. The one place the key is made.
-    // its own stack frame (fw stack-frame check): beside `Drawn::build`, not under
-    // `Drawn::update`'s new Drawn
-    #[inline(never)]
-    fn key(&mut self, v: &Screen<'_>) -> Option<FftKey> {
-        let inputs = LabelInputs::of(v)?;
-        if let Some(m) = self.0.as_ref().filter(|m| m.inputs == inputs) {
-            return Some(m.key);
-        }
-        let block = fft_label::Block::of_fft(&fft_label_of(&inputs)?);
-        let count = self.0.as_ref().map_or(1, |m| m.key.count.wrapping_add(1));
-        let key = FftKey { count, block };
-        self.0 = Some(MemoState { inputs, key });
-        Some(key)
-    }
-}
-
-impl Default for FftMemo {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Drawn {
     /// The owned copy of what `draw(frame, v, held)` shows.
-    pub fn of(v: &Screen<'_>, held: bool) -> Drawn {
-        Drawn::first(&mut FftMemo::new(), v, held)
-    }
-
-    /// `of` with the FFT label's key taken through `memo` (the first pass of a `Sweep`: its memo
-    /// then holds that pass's inputs).
-    pub fn first(memo: &mut FftMemo, v: &Screen<'_>, held: bool) -> Drawn {
-        let fft = memo.key(v);
-        Drawn::build(v, held, fft)
-    }
-
-    /// `of` with the FFT label's change key given (`FftMemo::key`).
     #[inline(never)] // its own stack frame (fw stack-frame check)
-    fn build(v: &Screen<'_>, held: bool, fft: Option<FftKey>) -> Drawn {
+    pub fn of(v: &Screen<'_>, held: bool) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
         Drawn {
             page: v.page,
             menu: menu.clone(),
             user: *v.user,
-            fft_items: fft_items(v.fft.cfg),
+            fft_items: fft_items(v.fft.cfg()),
             cursors: *v.cursors,
-            cursor_key: v.fft.cursors.as_ref().map_or(0, cursor_key),
             shown: *v.shown,
             split: v.split,
             tb: v.tb,
@@ -262,7 +187,8 @@ impl Drawn {
             triggered: v.triggered,
             ets: v.ets,
             trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel().index()]),
-            fft,
+            fft_block: v.fft.label().block(),
+            fft_changes: v.fft.changes(),
             decode: (
                 v.decode.stamp,
                 decode_len_key(v, v.running && held),
@@ -274,17 +200,10 @@ impl Drawn {
         }
     }
 
-    /// The FFT label's change count (None = no label); for the tests.
-    #[cfg(test)]
-    pub(crate) fn fft_key(&self) -> Option<u32> {
-        self.fft.map(|k| k.count)
-    }
-
     /// Become what `draw(frame, v, held)` shows; the bands that differ from before (`dirty`).
     #[inline(never)] // one new Drawn on its own frame (fw stack-frame check)
-    pub fn update(&mut self, memo: &mut FftMemo, v: &Screen<'_>, held: bool) -> crate::BandMask {
-        let fft = memo.key(v);
-        let new = Drawn::build(v, held, fft);
+    pub fn update(&mut self, v: &Screen<'_>, held: bool) -> crate::BandMask {
+        let new = Drawn::of(v, held);
         let m = dirty(self, &new);
         *self = new;
         m
@@ -342,7 +261,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         || old.tb != new.tb
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
-        || old.fft.map(|k| k.block) != new.fft.map(|k| k.block)
+        || old.fft_block != new.fft_block
         || old.refs != new.refs
         || old.user != new.user
         || old.fft_items != new.fft_items
@@ -395,6 +314,5 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
 /// The places of the texts of `d`. Without the Math label, which can only take lines from the
 /// measurements: the rows of a change are never too few.
 fn left_texts(d: &Drawn) -> main_screen::LeftTexts {
-    let block = d.fft.map(|k| k.block);
-    main_screen::left_texts(&d.user, &d.cursors, block, &d.refs, meas_bottom(&d.menu))
+    main_screen::left_texts(&d.user, &d.cursors, d.fft_block, &d.refs, meas_bottom(&d.menu))
 }

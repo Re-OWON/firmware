@@ -190,13 +190,11 @@ SECTIONS
    ui::event_list::draw::<ui::band_work::Direct>
    ui::event_list::drawn_key
    ui::event_list::view
-   ui::fft_label::cold::draw_table::<ui::band_work::Direct>
    ui::fpga_image::cold::draw
    ui::menu::draw::cold::panel_draw
    ui::menu::draw::cold::selfcal_panel
    ui::screen::cold::draw_dmm
    ui::screen::cold::draw_gen::<ui::band_work::Direct>
-   ui::screen::cold::fft_label_table
 HOT-ALLOWLIST-END */
 /* The GD32F303 reads flash without wait states only below _fast_flash_end; toolchain/flash/flashmap.py
    takes the limit from this line. The fast block ends at least _fast_flash_reserve bytes below it.

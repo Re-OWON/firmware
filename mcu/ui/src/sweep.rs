@@ -179,8 +179,6 @@ pub struct Sweep<'b, E> {
     per_us: u32,
     /// What the last `track` saw (None = nothing drawn yet: every band).
     drawn: Option<Drawn>,
-    /// The FFT label key of the last pass's inputs (`screen::FftMemo`), beside `drawn`.
-    fft_memo: crate::screen::FftMemo,
     /// Bands of the next sweep: changed since the running one began (screen::dirty) or of a failed
     /// push; the request's bands join them.
     pending: BandMask,
@@ -195,13 +193,8 @@ pub struct Sweep<'b, E> {
 /// The first tracked pass: every band.
 #[cold]
 #[inline(never)]
-fn first_drawn(
-    slot: &mut Option<Drawn>,
-    memo: &mut crate::screen::FftMemo,
-    s: &Screen<'_>,
-    held: bool,
-) -> BandMask {
-    *slot = Some(Drawn::first(memo, s, held));
+fn first_drawn(slot: &mut Option<Drawn>, s: &Screen<'_>, held: bool) -> BandMask {
+    *slot = Some(Drawn::of(s, held));
     ALL_BANDS
 }
 
@@ -238,7 +231,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
             push_fault: false,
             per_us: cycles_per_us.max(1), // a rate of 0 would divide by zero in the band times
             drawn: None,
-            fft_memo: crate::screen::FftMemo::new(),
             pending: 0,
             page_sweep: PageSweep::None,
             lamp: LampWrite::AfterPicture,
@@ -302,8 +294,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         // check: every frame <= 1024 B)
         let drawn = &mut self.drawn;
         let changed = match drawn {
-            Some(old) => old.update(&mut self.fft_memo, s, held),
-            None => first_drawn(drawn, &mut self.fft_memo, s, held),
+            Some(old) => old.update(s, held),
+            None => first_drawn(drawn, s, held),
         };
         // The bands at or above the running sweep's next one: not drawn yet. A page change keeps
         // them for its own sweep, so that this one is a whole redraw of the page with one wall time

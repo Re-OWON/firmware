@@ -124,6 +124,21 @@ pub(crate) fn label_block(
     for (i, s) in lines.iter().enumerate() {
         w = w.max(text_width(labels.get(i).copied().unwrap_or("")) + text_width(s));
     }
+    label_panel(f, rows, base, w, (labels, lines), ink);
+}
+
+/// `label_block` with the width `w` of its widest line known.
+pub(crate) fn label_panel(
+    f: &mut Frame,
+    rows: (i32, i32),
+    base: i32,
+    w: i32,
+    (labels, lines): (&[&str], &[&str]),
+    ink: Code,
+) {
+    if !f.rows_hit(rows.0, rows.1) {
+        return;
+    }
     rect(
         f,
         Area { x0: TEXT_END - w - 1, x1: TEXT_END + 1, y0: rows.0, y1: rows.1 },
@@ -325,8 +340,9 @@ mod fresh_view_tests {
         let fft = scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() };
         let l =
             FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
-        let img =
-            crate::tests::image(|f| fft_label::draw(f, Some(&l), &Default::default(), Direct));
+        let mut t = fft_label::LabelText::default();
+        t.set(Some(&l));
+        let img = crate::tests::image(|f| fft_label::draw(f, &t));
         for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
         {
             ends_at_slot_end(

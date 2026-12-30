@@ -204,6 +204,7 @@ pub(crate) fn init_ui(
                 remote_use: false,
                 redraw: ui::sweep::Redraw::default(),
                 gen_preview: ui::gen_screen::PreviewCache::EMPTY,
+                spectrum: ui::screen::SpectrumTexts::default(),
                 console_hold: app::keyrep::ConsoleHold::new(),
                 image: fpgamap::image::Loaded::NONE,
                 power_cycle_needed: false,

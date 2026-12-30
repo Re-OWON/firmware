@@ -4,12 +4,13 @@
 //! in the copy; they have their own tests.
 
 use crate::band_work::{BandWork, Direct};
-use crate::fixture::run_peak;
-use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
+use crate::fixture::{fft_texts, run_peak};
+use crate::screen::{
+    self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen, SpectrumTexts,
+};
 use crate::*;
 use core::cell::Cell;
 use scope_core::channel::ChannelId;
-use scope_core::fft::Peak;
 use scope_core::measure::LevelUnit;
 use scope_core::measure::Source;
 use scope_core::setup::Setup;
@@ -69,12 +70,11 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let live = main_screen::MainView { menu_open: menu.is_open(), math_shown, ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
-    let label = label_of(shown, &v.fft);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
-    let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
+    let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
     let bottom = screen::meas_bottom(menu);
     let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
-    fft_label::draw(frame, label.as_ref(), &v.fft.table_width, Direct);
+    fft_label::draw(frame, v.fft.label());
     fft_label::draw_math(
         frame,
         scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -115,7 +115,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     if menu.is_open() {
         main_screen::menu_cells(frame, &live);
     }
-    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft.cfg)));
+    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft.cfg())));
     if menu.selfcal_running() {
         menu::selfcal_panel(frame);
     }
@@ -260,7 +260,7 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
 fn time_cursor_on_the_trigger_marker_reads_zero() {
-    fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale {
+    fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale<'static> {
         screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s }, s.tb)
     }
     let m = crate::menu_harness::Menu::default();
@@ -709,10 +709,11 @@ fn assert_dirty_covers(
     new_held: bool,
 ) -> (BandMask, BandMask) {
     let (ha, hb) = (band_hashes(old, old_held), band_hashes(new, new_held));
-    // one memo: the FFT label's change counts of two memos do not compare
-    let mut memo = screen::FftMemo::new();
-    let old = screen::Drawn::first(&mut memo, old, old_held);
-    let dirty = screen::dirty(&old, &screen::Drawn::first(&mut memo, new, new_held));
+    // the change counts of two texts do not compare: the new ones follow the old
+    let fft = old.fft.then(new.fft);
+    let new = Screen { fft: &fft, ..new.clone() };
+    let dirty =
+        screen::dirty(&screen::Drawn::of(old, old_held), &screen::Drawn::of(&new, new_held));
     let mut differ: BandMask = 0;
     for b in 0..BANDS {
         if ha[b] != hb[b] {
@@ -770,11 +771,14 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
             let mut refs = refs::RefShown::new();
             refs.set_shown(0, Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
             Screen {
-                fft: FftShown {
-                    cfg: Some(Fft { on: true, ..Fft::default() }),
-                    peak: run_peak(1000, 100),
-                    ..FftShown::default()
-                },
+                fft: fft_texts(
+                    &o.shown,
+                    &FftShown {
+                        cfg: Some(Fft { on: true, ..Fft::default() }),
+                        peak: run_peak(1000, 100),
+                        ..FftShown::default()
+                    },
+                ),
                 refs,
                 ..view(o, Page::Scope, Overlay::None)
             }
@@ -1218,10 +1222,9 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 /// info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
-    let label = label_of(v.shown, &v.fft);
     // One block (single spectrum, both spectra, Math label) for the label and the boxes beside it
     let math_label = screen::math_label(v.user, v.shown, v.fft.is_on());
-    let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
+    let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
     let bottom = screen::meas_bottom(v.menu);
     let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
     if let Some(block) = block {
@@ -1332,7 +1335,10 @@ fn view_with<'a>(
     refs: refs::RefShown,
 ) -> Screen<'a> {
     Screen {
-        fft: FftShown { cfg: fft_cfg, peak: run_peak(1000, 100), ..FftShown::default() },
+        fft: fft_texts(
+            &o.shown,
+            &FftShown { cfg: fft_cfg, peak: run_peak(1000, 100), ..FftShown::default() },
+        ),
         refs,
         ..view(o, Page::Scope, Overlay::None)
     }
@@ -1910,16 +1916,14 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     let mut o = own();
     o.menu.set(menu::Setting::CursorType, 4);
     let cfg = scope_core::fft::Fft { on: true, ..Default::default() };
-    let mut memo = screen::FftMemo::new();
+    let mut texts = SpectrumTexts::default();
     let mut at = |tenth_db| {
         let line = cursor::Reading { milli_hz: 1_000_000, tenth_db: Some(tenth_db) };
         let cursors = Some(cursor::Readings { lines: [line; 2], channel: None });
         let fft = FftShown { cfg: Some(cfg), cursors, ..FftShown::default() };
-        screen::Drawn::first(
-            &mut memo,
-            &Screen { fft, ..view(&o, Page::Scope, Overlay::None) },
-            false,
-        )
+        texts.update(&o.shown, [Probe::X1; 2], &fft);
+        let v = Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) };
+        screen::Drawn::of(&v, false)
     };
     let a = at(-60);
     assert_eq!(screen::dirty(&a, &at(-60)), 0);
@@ -1952,71 +1956,34 @@ fn dirty_fft_label_change_marks_its_rows() {
         );
         Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };
-    // the keys count changes of one memo: both Drawn come from it
-    let mut memo = screen::FftMemo::new();
+    let mut texts = SpectrumTexts::default();
     let mut at = |table| {
-        let v = Screen {
-            fft: FftShown { cfg: Some(cfg), table, ..FftShown::default() },
-            ..view(&o, Page::Scope, Overlay::None)
-        };
-        screen::Drawn::first(&mut memo, &v, false)
+        let fft = FftShown { cfg: Some(cfg), table, ..FftShown::default() };
+        texts.update(&o.shown, [Probe::X1; 2], &fft);
+        let v = Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) };
+        screen::Drawn::of(&v, false)
     };
     let a = at(table(100));
-    assert!(a.fft_key().is_some());
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
     let label = |block: fft_label::Block| rows((fft_label::ROW_TOP, block.end_row()));
     assert_eq!(screen::dirty(&a, &at(table(200))), label(fft_label::Block::FftPeaks));
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 
     let one = |start_bin, code| Screen {
-        fft: FftShown {
-            cfg: Some(Fft { on: true, zoom: 3, start_bin, ..Fft::default() }),
-            peak: run_peak(100, code),
-            ..FftShown::default()
-        },
+        fft: fft_texts(
+            &o.shown,
+            &FftShown {
+                cfg: Some(Fft { on: true, zoom: 3, start_bin, ..Fft::default() }),
+                peak: run_peak(100, code),
+                ..FftShown::default()
+            },
+        ),
         ..view(&o, Page::Scope, Overlay::None)
     };
     for (what, new) in [("peak", one(0, 1000)), ("start bin", one(500, 3000))] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
         assert_eq!(dirty, label(fft_label::Block::Fft), "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
-    }
-}
-
-/// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no
-/// `fft_label` call), gives the `Drawn::of` result, and rebuilds it when an input changes (the
-/// peak's shown value, the view config).
-#[test]
-fn update_memoizes_the_fft_label_key() {
-    use scope_core::fft::{Fft, Unit};
-    let o = own();
-    let cfg = Fft { on: true, ..Default::default() };
-    let at = |cfg, peak| Screen {
-        fft: FftShown { cfg: Some(cfg), peak, ..FftShown::default() },
-        ..view(&o, Page::Scope, Overlay::None)
-    };
-    let (v0, mut memo) = (at(cfg, run_peak(100, 3000)), screen::FftMemo::new());
-    let mut d = screen::Drawn::first(&mut screen::FftMemo::new(), &v0, false);
-    assert_eq!(d.update(&mut memo, &v0, false), 0);
-    assert_eq!(d.fft_key(), Some(1), "the first label is count 1");
-    for _ in 0..3 {
-        assert_eq!(d.update(&mut memo, &v0, false), 0);
-    }
-    assert_eq!(d.fft_key(), Some(1), "repeated identical inputs: the count stays (no rebuild)");
-    // a changed peak (bin -> another frequency text) and a changed config rebuild, and count one up
-    for (n, v) in [
-        at(cfg, run_peak(400, 3000)),
-        at(cfg, run_peak(400, 1000)),
-        at(Fft { unit: Unit::DbV, ..cfg }, run_peak(400, 1000)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let m = d.update(&mut memo, &v, false);
-        assert_ne!(m, 0, "the changed label redraws");
-        assert_eq!(d.fft_key(), Some(n as u32 + 2), "one rebuild, one count up");
-        assert_eq!(d.update(&mut memo, &v, false), 0);
-        assert_eq!(d.fft_key(), Some(n as u32 + 2));
     }
 }
 
@@ -2028,18 +1995,16 @@ fn no_fft_bool_redraws_and_names_the_reason() {
     use scope_core::fft::{Fft, Unit};
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
-    let at = |no_fft| Screen {
-        fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), no_fft, ..FftShown::default() },
-        ..view(&o, Page::Scope, Overlay::None)
+    let mut texts = SpectrumTexts::default();
+    let mut at = |no_fft| {
+        let fft =
+            FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), no_fft, ..FftShown::default() };
+        texts.update(&o.shown, [Probe::X1; 2], &fft);
+        screen::Drawn::of(&Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) }, false)
     };
-    let (clear, set, mut memo) = (at(false), at(true), screen::FftMemo::new());
-    let mut d = screen::Drawn::first(&mut screen::FftMemo::new(), &clear, false);
-    assert_eq!(d.update(&mut memo, &clear, false), 0);
-    let key = d.fft_key();
-    assert_ne!(d.update(&mut memo, &set, false), 0, "the flag alone redraws");
-    assert_ne!(d.fft_key(), key);
-    assert_eq!(d.update(&mut memo, &set, false), 0);
-    assert_ne!(d.update(&mut memo, &clear, false), 0, "and back");
+    let [clear, set, again] = [false, true, false].map(&mut at);
+    assert_ne!(screen::dirty(&clear, &set), 0, "the flag alone redraws");
+    assert_ne!(screen::dirty(&set, &again), 0, "and back");
     // the label: the text instead of a peak; the stale peak (a peak held) does not bring it back
     let shown = Setup::default();
     for unit in [Unit::Db, Unit::DbV] {
@@ -2074,49 +2039,28 @@ fn no_fft_bool_redraws_and_names_the_reason() {
     }
 }
 
-/// The `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on,
-/// ranges): a changed field the label reads (a time base = the sample rate, a channel's range with
-/// the dBV Unit) rebuilds the key, a changed field it does not read (a channel's position, the
-/// trigger source) keeps it.
+/// The label after a change of the setup alone: with the old text it names the scale of another
+/// time base, or the level of another V/div.
 #[test]
-fn memo_compares_the_setup_fields_the_label_reads() {
+fn fft_texts_follow_the_shown_setup() {
     use scope_core::fft::{Fft, Unit};
-    let o = own();
-    let cfg = Fft { on: true, unit: Unit::DbV, ..Default::default() };
+    let cfg = Some(Fft { on: true, unit: Unit::DbV, ..Default::default() });
+    let fft = FftShown { cfg, peak: run_peak(100, 3000), ..FftShown::default() };
     let base = Setup::default();
-    let key = |memo: &mut screen::FftMemo, shown: &Setup| {
-        let v = Screen {
-            fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), ..FftShown::default() },
-            shown,
-            ..view(&o, Page::Scope, Overlay::None)
-        };
-        screen::Drawn::first(memo, &v, false).fft_key()
-    };
-    let mut memo = screen::FftMemo::new();
-    let k0 = key(&mut memo, &base);
-    assert_eq!(k0, Some(1), "first pass builds");
-    // not read by the label: no rebuild through the memo, the count stays
-    let mut other = base;
-    other.ch[0].pos += 7;
-    other.trig_source = other.trig_source.other();
-    assert_eq!(key(&mut memo, &other), k0, "unread fields keep the key: no label build");
-    // read: the dBV level offset of CH1's range
-    let mut range = base;
+    let (mut range, mut tb) = (base, base);
     range.ch[0].range = if base.ch[0].range == 3 { 4 } else { 3 };
-    let k1 = key(&mut memo, &range);
-    assert_eq!(k1, Some(2), "a changed range rebuilds");
-    // read: the sample rate of the time base
-    let mut tb = range;
-    tb.tb = if range.tb == Tb::Us50 { Tb::Us100 } else { Tb::Us50 };
-    let k2 = key(&mut memo, &tb);
-    assert_eq!(k2, Some(3), "a changed time base (sample rate) rebuilds");
-    // read: the channels on
-    let mut on = tb;
-    on.ch[1].on = !tb.ch[1].on;
-    let k3 = key(&mut memo, &on);
-    assert_eq!(k3, Some(4), "a changed channel on rebuilds");
-    // back to the first inputs: a new count, never the old key of the first label
-    assert_eq!(key(&mut memo, &base), Some(5));
+    tb.tb = if base.tb == Tb::Us50 { Tb::Us100 } else { Tb::Us50 };
+    for (what, shown) in [("V/div", range), ("time base", tb)] {
+        let mut kept = SpectrumTexts::default();
+        kept.update(&base, [Probe::X1; 2], &fft);
+        kept.update(&shown, [Probe::X1; 2], &fft);
+        let [kept, new, old] = [&kept, fft_texts(&shown, &fft), fft_texts(&base, &fft)]
+            .map(|t| render(|f| fft_label::draw(f, t.label())));
+        let same = |a: &crate::Image, b: &crate::Image| {
+            (0..crate::HEIGHT).all(|y| (0..crate::WIDTH).all(|x| a.get(x, y) == b.get(x, y)))
+        };
+        assert!(same(&kept, &new) && !same(&kept, &old), "{what}");
+    }
 }
 
 #[test]
@@ -2132,30 +2076,6 @@ fn counter_shows_only_the_running_trigger_source() {
     assert_eq!(screen::counter_freq(&measured(ChannelId::Ch2), None), None, "nothing runs");
     s.trig_source = ChannelId::Ch1;
     assert_eq!(screen::counter_freq(&measured(ChannelId::Ch1), Some(&s)), Some(1_000_000));
-}
-
-/// The turn of a CH1+CH2 view changes with every take and is not shown: it builds no label. A lane
-/// peak, which the label shows, does.
-#[test]
-fn memo_ignores_the_turn_of_a_two_channel_view() {
-    use scope_core::fft::{Fft, Source};
-    let o = own();
-    let at = |next_ch2, lanes| Screen {
-        fft: FftShown {
-            cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
-            lanes,
-            ..FftShown::default()
-        },
-        ..view(&o, Page::Scope, Overlay::None)
-    };
-    let lanes = [Some(Peak { bin: 100, code: 3000 }), Some(Peak { bin: 200, code: 2000 })];
-    let mut memo = screen::FftMemo::new();
-    let mut key = |v: &Screen| screen::Drawn::first(&mut memo, v, false).fft_key();
-    let first = key(&at(false, lanes));
-    assert_eq!(first, Some(1));
-    assert_eq!(key(&at(true, lanes)), first, "the turn alone builds no label: the count stays");
-    let moved = key(&at(true, [lanes[0], Some(Peak { bin: 300, code: 2000 })]));
-    assert_eq!(moved, Some(2), "a moved CH2 peak builds the label");
 }
 
 /// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the
@@ -2240,8 +2160,9 @@ fn measurements_in_the_fft_view_cover_no_text() {
         };
         // the picture, and the text lines of its measurements
         let shot = |o: &Own| {
-            let v = Screen { fft: fft.clone(), ..view(o, Page::Scope, Overlay::None) };
-            let block = fft_label::Block::shown(label_of(v.shown, &v.fft).as_ref(), false);
+            let v =
+                Screen { fft: fft_texts(&o.shown, &fft), ..view(o, Page::Scope, Overlay::None) };
+            let block = fft_label::Block::shown(v.fft.label().block(), false);
             let bottom = screen::meas_bottom(v.menu);
             let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
             (render(|f| screen::draw(f, &v, false)), places.measure_lines)

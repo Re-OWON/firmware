@@ -6,24 +6,20 @@
 //! trigger-position bar starts at col 105). Every number comes from the pure fns
 //! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
 //! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
-use crate::draw::{Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_width};
+use crate::draw::{CELL_BASE, CELL_H, label_block, label_panel, text_width};
 use crate::main_screen::RANGE_GAP;
 use crate::text::{Text24, Text32};
 
-/// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24
-/// cut its "/div").
-type Line = Text32;
+/// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
+/// 26 bytes: "FFT CH1+2 Hann 2.50kHz/div").
+pub(crate) type Line = Text32;
 use crate::band_work::BandWork;
 use crate::{Code, Frame, carbon};
-use core::cell::Cell;
 use core::fmt::Write;
 use scope_core::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use scope_core::fft_mcu::FLOOR_CODE;
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::user::{Probe, ProbeUnit};
-
-mod cold;
-use cold::draw_table;
 
 /// Label rows inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
@@ -63,11 +59,11 @@ impl Block {
         }
     }
 
-    /// The block of the shown labels: the FFT label (its line count), else the Math label, else
-    /// none. The menu keeps Math and the FFT view exclusive (screen::math_label), so the FFT label
-    /// wins if both were asked for.
-    pub fn shown(fft: Option<&FftLabel>, math: bool) -> Option<Block> {
-        fft.map(Block::of_fft).or(math.then_some(Block::Math))
+    /// The block of the shown labels: the FFT label's `fft` (`LabelText::block`), else the Math
+    /// label's, else none. The menu keeps Math and the FFT view exclusive (screen::math_label), so
+    /// the FFT label wins if both were asked for.
+    pub fn shown(fft: Option<Block>, math: bool) -> Option<Block> {
+        fft.or(math.then_some(Block::Math))
     }
 
     /// A block of the FFT view, which shows the range text too.
@@ -356,7 +352,7 @@ impl FftLabel {
     /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
     /// peak; "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 ---" =
     /// no such peak), then "THD 0.35%" ("THD ---" = no harmonic in the span or none above the
-    /// threshold). The table's right column is what follows the last space (`draw_table`).
+    /// threshold). The table's right column is what follows the last space (`draw`).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
         if self.no_fft {
             return w.write_str(NO_FFT_TEXT);
@@ -574,52 +570,83 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
-/// Draw the label (top right of the trace area) and the range below it; nothing with the FFT off.
-/// `table_width` keeps the width of the peak table over the bands of one frame (`draw_table`).
-pub fn draw(
-    f: &mut Frame,
-    l: Option<&FftLabel>,
-    table_width: &Cell<Option<i32>>,
-    work: impl BandWork,
-) {
-    let Some(l) = l else { return };
-    // Each block formats its texts only when the band holds one of its rows (the lines under
-    // ROW_TOP..=ROW_BOTTOM, the range text)
-    let block = Block::of_fft(l);
-    let bottom = block.last_row();
-    if f.rows_hit(ROW_TOP, bottom) {
-        if let (Body::Table(..), false) = (l.body, l.no_fft) {
-            draw_table(f, l, bottom, table_width, work);
-        } else {
-            let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
-            let _ = work.format(|| l.line1(&mut title));
-            let _ = work.body_line(|| l.body_line(0, &mut a));
-            if l.body_len() > 1 {
-                let _ = work.body_line(|| l.body_line(1, &mut b));
+/// The lines of the largest block: title, peak rows, THD.
+const MAX_LINES: usize = 1 + fft_peaks::ROWS + 1;
+
+/// The label as the bands draw it: its lines and the width of their panel, made when what the label
+/// shows changes (`screen::SpectrumTexts`).
+#[derive(Default)]
+#[cfg_attr(test, derive(Clone))]
+pub struct LabelText {
+    /// None = no label.
+    block: Option<Block>,
+    /// The title, then the body lines; a line the block does not have is empty.
+    lines: [Line; MAX_LINES],
+    range: Line,
+    width: i32,
+}
+
+impl LabelText {
+    pub fn block(&self) -> Option<Block> {
+        self.block
+    }
+
+    /// Become the text of `l`; true = it is drawn otherwise than before.
+    pub fn set(&mut self, l: Option<&FftLabel>) -> bool {
+        let block = l.map(Block::of_fft);
+        let mut changed = self.block != block;
+        self.block = block;
+        let Some(l) = l else { return changed };
+        self.width = 0;
+        for (i, slot) in self.lines.iter_mut().enumerate() {
+            let mut line = Line::new();
+            if i == 0 {
+                let _ = l.line1(&mut line);
+            } else if i <= l.body_len() {
+                let _ = l.body_line(i - 1, &mut line);
             }
-            let lines = [title.as_str(), a.as_str(), b.as_str()];
-            label_block(
-                f,
-                (ROW_TOP, bottom),
-                base(0),
-                (&[], &lines[..1 + l.body_len()]),
-                Code::WHITE,
-            );
+            self.width = self.width.max(text_width(line.as_str()));
+            changed |= renew(slot, line);
         }
+        let mut range = Line::new();
+        let _ = l.range(&mut range);
+        changed | renew(&mut self.range, range)
     }
-    let range_rows = block.range_rows();
-    if f.rows_hit(range_rows.0, range_rows.1) {
-        let mut r = Text24::new();
-        let _ = work.format(|| l.range(&mut r));
-        let base = range_rows.0 + CELL_BASE;
-        label_block(f, range_rows, base, (&[], &[r.as_str()]), Code::WHITE);
+}
+
+/// Put `line` into `slot`; true = it reads otherwise than what was there.
+pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
+    let changed = slot.as_str() != line.as_str();
+    *slot = line;
+    changed
+}
+
+/// Draw the label (top right of the trace area) and the range below it; nothing with the FFT off.
+/// In a row of the peak table the level (the last word) ends at the right edge, the number and the
+/// frequency start at the left edge: all digits have one width, so the frequencies stand in one
+/// column.
+pub fn draw(f: &mut Frame, t: &LabelText) {
+    let Some(block) = t.block else { return };
+    let (mut labels, mut values) = ([""; MAX_LINES], [""; MAX_LINES]);
+    let mut n = 0;
+    for (i, line) in t.lines.iter().map(|l| l.as_str()).enumerate().filter(|(_, l)| !l.is_empty()) {
+        let level = match block {
+            Block::FftPeaks if i > 0 => line.rfind(' ').map_or(0, |space| space + 1),
+            _ => 0,
+        };
+        (labels[i], values[i]) = line.split_at(level);
+        n = i + 1;
     }
+    let rows = (ROW_TOP, block.last_row());
+    label_panel(f, rows, base(0), t.width, (&labels[..n], &values[..n]), Code::WHITE);
+    let rows = block.range_rows();
+    label_block(f, rows, rows.0 + CELL_BASE, (&[], &[t.range.as_str()]), Code::WHITE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::KEY_AREA;
+    use crate::draw::{Area, KEY_AREA, TEXT_END, rect};
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
     use scope_core::timebase::Tb;
@@ -629,6 +656,12 @@ mod tests {
 
     fn pk(bin: u16, code: i16) -> Option<Peak> {
         Some(Peak { bin, code })
+    }
+
+    fn text_of(l: Option<&FftLabel>) -> LabelText {
+        let mut t = LabelText::default();
+        t.set(l);
+        t
     }
 
     /// The builder forms of the in-place setters, for the tests.
@@ -778,18 +811,9 @@ mod tests {
         assert_eq!(Block::FftPeaks.last_row(), ROW_TOP + 7 * 12 - 1);
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
-        img.render(&mut Frame::new(), |f| {
-            draw(f, Some(&l), &Cell::new(None), crate::band_work::Direct);
-        });
-        // the bands of a frame share the measured width: the same picture as measured in every band
-        let (mut kept, width) = (std::boxed::Box::new(crate::Image::new()), Cell::new(None));
-        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), &width, crate::band_work::Direct));
-        assert!(width.get().is_some());
-        assert!((0..240).all(|y| (0..320).all(|x| kept.get(x, y) == img.get(x, y))));
+        img.render(&mut Frame::new(), |f| draw(f, &text_of(Some(&l))));
         let mut bare = std::boxed::Box::new(crate::Image::new());
-        bare.render(&mut Frame::new(), |f| {
-            draw(f, None, &Cell::new(None), crate::band_work::Direct);
-        });
+        bare.render(&mut Frame::new(), |f| draw(f, &text_of(None)));
         let ink = |y: i32| (160..320).any(|x| img.get(x, y as usize) != bare.get(x, y as usize));
         assert!(
             ink(ROW_TOP) && ink(Block::FftPeaks.last_row()) && !ink(Block::FftPeaks.last_row() + 1)
@@ -828,59 +852,6 @@ mod tests {
                 let white = |img: &crate::Image| img.get(x as usize, y as usize) == Code::WHITE;
                 assert_eq!(white(&img), white(&want), "{row} at {x},{y}");
             }
-        }
-    }
-
-    /// Counts the body lines a draw formats.
-    #[derive(Clone, Copy)]
-    struct CountLines<'a>(&'a Cell<usize>);
-
-    impl crate::band_work::BandWork for CountLines<'_> {
-        fn body_line<T>(self, make: impl FnOnce() -> T) -> T {
-            self.0.set(self.0.get() + 1);
-            make()
-        }
-    }
-
-    /// A band of the table formats the body lines whose rows it holds and no other; only the first
-    /// band of a frame, which has no width yet, formats each line once more to measure it.
-    #[test]
-    fn a_table_band_formats_only_its_own_lines() {
-        use crate::{BAND_ROWS, BANDS, BandFrame};
-        use scope_core::fft_view::Trace;
-        let f = Fft { on: true, peaks: true, source: fft::Source::Ch1, ..Fft::default() };
-        let rate = 1_638_400_000;
-        let mut cols = [1292i16; scope_core::fft_mcu::COLUMNS];
-        cols[100] = 2192;
-        let mut t = Trace::new();
-        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
-        let l = FftLabel::new(&f, rate, pk(100, 2192))
-            .unwrap()
-            .with_table(0, fft_peaks::build(&t, &f, rate));
-        let lines = l.body_len();
-        assert_eq!(lines, fft_peaks::ROWS + 1);
-        // The body lines with a row in `band`: 12 rows each, below the title's 12
-        let held = |band: usize| {
-            let rows = (band * BAND_ROWS) as i32..((band + 1) * BAND_ROWS) as i32;
-            (0..lines as i32)
-                .filter(|i| {
-                    let top = ROW_TOP + CELL_H * (1 + i);
-                    (top..top + CELL_H).any(|y| rows.contains(&y))
-                })
-                .count()
-        };
-        let (mut frame, width) = (std::boxed::Box::new(Frame::new()), Cell::new(None));
-        let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
-            frame.begin(band);
-            let n = Cell::new(0);
-            draw(&mut frame, Some(&l), width, CountLines(&n));
-            n.get()
-        };
-        let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
-        assert!(bands.len() > 2 && bands.iter().any(|&b| held(b) < lines), "{bands:?}");
-        assert_eq!(formatted(bands[0], &width), lines + held(bands[0]), "the measuring band");
-        for band in 0..BANDS {
-            assert_eq!(formatted(band, &width), held(band), "band {band}");
         }
     }
 
@@ -1256,7 +1227,7 @@ mod tests {
         crate::tests::image(|b| {
             b.clear(carbon::GROUND);
             rect(b, KEY_AREA, Code::KEY);
-            draw(b, l, &Cell::new(None), crate::band_work::Direct);
+            draw(b, &text_of(l));
         })
     }
 
@@ -1454,7 +1425,7 @@ mod tests {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
-                draw(b, l.as_ref(), &Cell::new(None), crate::band_work::Direct);
+                draw(b, &text_of(l.as_ref()));
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }

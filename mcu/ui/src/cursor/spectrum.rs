@@ -1,5 +1,6 @@
 //! What the cursor lines read on the spectrum of the FFT view (`Kind::Freq`).
 use super::*;
+use crate::fft_label::{LevelScale, Line};
 use scope_core::fft::{self, Fft};
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::fft_view::Trace;
@@ -52,7 +53,7 @@ impl Reading {
 /// The readout lines "A:", "B:" (in a CH1+CH2 view "A1:", "B1:" or "A2:", "B2:"), `DELTA_F`:
 /// "<frequency> <level>" on `scale` (None = dBFS), the difference in dB.
 #[inline(never)] // only with the lines on the spectrum
-pub(super) fn readouts(r: &Readings, scale: Option<&LevelScale>) -> [Text24; 4] {
+pub(crate) fn readouts(r: &Readings, scale: Option<&LevelScale>) -> [Line; 3] {
     let [a, b] = &r.lines;
     let [name_a, name_b] = match r.channel {
         None => LINE_LABELS,
@@ -63,7 +64,7 @@ pub(super) fn readouts(r: &Readings, scale: Option<&LevelScale>) -> [Text24; 4] 
         milli_hz: b.milli_hz - a.milli_hz,
         tenth_db: a.tenth_db.zip(b.tenth_db).map(|(a, b)| b - a),
     };
-    let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
+    let mut out = [Line::new(), Line::new(), Line::new()];
     let lines = [(name_a, a, scale), (name_b, b, scale), (DELTA_F, &delta, None)];
     for (t, (name, r, scale)) in out.iter_mut().zip(lines) {
         let _ = t
@@ -171,13 +172,13 @@ mod tests {
         let pair = [at(30_000_000, Some(-155)), at(10_000_000, Some(-60))];
         assert_eq!(
             show(pair, None, None),
-            ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB", ""]
+            ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB"]
         );
         for (channel, a, b) in [
             (ChannelId::Ch1, "A1:30.00kHz -15.5dB", "B1:10.00kHz -6.0dB"),
             (ChannelId::Ch2, "A2:30.00kHz -15.5dB", "B2:10.00kHz -6.0dB"),
         ] {
-            let want = [a, b, "\u{394}F:-20.00kHz 9.5dB", ""];
+            let want = [a, b, "\u{394}F:-20.00kHz 9.5dB"];
             assert_eq!(show(pair, Some(channel), None), want);
         }
         // 1 V/div, probe 1X: 0 dBFS = 11.2 dBV
@@ -186,7 +187,7 @@ mod tests {
         let half = [at(30_000_000, None), pair[1]];
         assert_eq!(
             show(half, None, Some(dbv)),
-            ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz ---", ""]
+            ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz ---"]
         );
     }
 }

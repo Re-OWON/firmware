@@ -5,7 +5,7 @@
 
 extern crate std;
 use crate::BandFrame;
-use crate::fixture::run_peak;
+use crate::fixture::{fft_texts, run_peak};
 use crate::menu::{Key, Setting};
 use crate::menu_harness::{Menu, every_menu_page};
 use crate::screen::{self, FftShown, Overlay, Page, Screen};
@@ -174,22 +174,28 @@ fn analysis_cases() -> Vec<Case> {
     let mut out = Vec::new();
     let mut c = Case::new("scope FFT");
     c.edit = |v| Screen {
-        fft: FftShown {
-            cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
-            peak: run_peak(1000, 100),
-            ..FftShown::default()
-        },
+        fft: fft_texts(
+            v.shown,
+            &FftShown {
+                cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
+                peak: run_peak(1000, 100),
+                ..FftShown::default()
+            },
+        ),
         ..v
     };
     out.push(c);
     let mut c = Case::new("scope FFT with cursors");
     c.menu.set(Setting::CursorType, 3);
     c.edit = |v| Screen {
-        fft: FftShown {
-            cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
-            peak: run_peak(1000, 100),
-            ..FftShown::default()
-        },
+        fft: fft_texts(
+            v.shown,
+            &FftShown {
+                cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
+                peak: run_peak(1000, 100),
+                ..FftShown::default()
+            },
+        ),
         ..v
     };
     out.push(c);

@@ -12,8 +12,22 @@ pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpg
     idle
 }
 
-/// The FFT view of the screen over `shown` and what its label and the cursor lines on it read: one
-/// copy for the `screen_view!` builder.
+/// The texts of the spectrum view over `shown`, renewed for this pass's screen: one copy for the
+/// `screen_view!` builder.
+#[inline(never)]
+pub(crate) fn spectrum_texts<'a>(
+    texts: &'a mut ui::screen::SpectrumTexts,
+    acq: &AcqState,
+    shown: &scope_core::setup::Setup,
+    cursors: &ui::cursor::Cursors,
+) -> &'a ui::screen::SpectrumTexts {
+    let user = acq.app.settings();
+    let probe = scope_core::channel::ChannelId::each(|c| user.probe(c));
+    texts.update(shown, probe, &fft_shown(acq, shown, cursors));
+    texts
+}
+
+/// The FFT view over `shown` and what its label and the cursor lines on it read.
 #[inline(never)]
 pub(crate) fn fft_shown(
     acq: &AcqState,
@@ -30,7 +44,6 @@ pub(crate) fn fft_shown(
         table,
         cursors,
         no_fft: run.fft_lacks_record(shown, &acq.acquire.engine.record()),
-        table_width: core::cell::Cell::new(None),
     }
 }
 

@@ -1,0 +1,176 @@
+//! The texts of the spectrum view (`SpectrumTexts`): the FFT label and the readout of the cursor
+//! lines on the spectrum, made before the bands of a pass, drawn by each of them.
+use super::*;
+use crate::fft_label::{LabelText, Line, renew};
+
+/// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
+/// repeat pass after pass, and only changed ones build the label (u64 divisions) and its lines.
+#[derive(Default)]
+#[cfg_attr(test, derive(Clone))]
+pub struct SpectrumTexts {
+    /// What the texts are of; None = the FFT has never been set.
+    inputs: Option<LabelInputs>,
+    label: LabelText,
+    readout: [Line; 3],
+    changes: Changes,
+}
+
+/// How often each part of the picture changed, for the comparison of two passes (`Drawn`); the
+/// counts of two `SpectrumTexts` do not compare.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Changes {
+    pub(super) label: u32,
+    pub(super) readout: u32,
+}
+
+impl SpectrumTexts {
+    /// Become the texts of `fft` at the shown setup and probes.
+    #[inline(never)] // its own stack frame, beside the pass's `Screen`
+    pub fn update(&mut self, shown: &Setup, probe: [Probe; 2], fft: &FftShown) {
+        let inputs = LabelInputs::new(shown, probe, fft);
+        if self.inputs != inputs {
+            self.renew(inputs);
+        }
+    }
+
+    /// The texts of `new` as the pass after `self` has them.
+    #[cfg(test)]
+    pub(crate) fn then(&self, new: &SpectrumTexts) -> SpectrumTexts {
+        let mut t = self.clone();
+        t.renew(new.inputs);
+        t
+    }
+
+    fn renew(&mut self, inputs: Option<LabelInputs>) {
+        self.inputs = inputs;
+        let label = self.inputs.as_ref().and_then(fft_label_of);
+        if self.label.set(label.as_ref()) {
+            self.changes.label = self.changes.label.wrapping_add(1);
+        }
+        let scale = label.as_ref().and_then(|l| l.marker_scale());
+        let Some(readings) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };
+        let lines = cursor::spectrum_readouts(readings, scale.as_ref());
+        let mut changed = false;
+        for (slot, line) in self.readout.iter_mut().zip(lines) {
+            changed |= renew(slot, line);
+        }
+        self.changes.readout = self.changes.readout.wrapping_add(u32::from(changed));
+    }
+
+    /// The view's config; None = the FFT has never been set.
+    pub fn cfg(&self) -> Option<scope_core::fft::Fft> {
+        self.inputs.as_ref().map(|i| i.view)
+    }
+
+    /// The FFT view is on.
+    pub fn is_on(&self) -> bool {
+        self.cfg().is_some_and(|f| f.on)
+    }
+
+    pub fn label(&self) -> &LabelText {
+        &self.label
+    }
+
+    /// The readout of the cursor lines; None = no lines on the spectrum.
+    pub(crate) fn readout(&self) -> Option<&[Line; 3]> {
+        self.inputs.as_ref()?.cursors.as_ref().map(|_| &self.readout)
+    }
+
+    pub(super) fn changes(&self) -> Changes {
+        self.changes
+    }
+}
+
+/// Everything the texts of the spectrum view are built from. The label functions read nothing else,
+/// so `SpectrumTexts` compares this whole value and cannot miss an input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LabelInputs {
+    /// The view config; a CH1+CH2 source always with the same turn (the turn changes with every
+    /// take and is not shown).
+    view: scope_core::fft::Fft,
+    /// What the sample rate follows from (`rate_milli_sps`), as the shown setup holds it: the rate
+    /// itself is built only when the label is.
+    tb: Tb,
+    depth: scope_core::acq::Depth,
+    ch_on: [bool; 2],
+    /// The channels' ranges and probes: the dBV level offset.
+    range: [u8; 2],
+    probe: [Probe; 2],
+    /// `fft_label::shown_peak` of the last finished run.
+    peak: Option<Peak>,
+    /// The peak of each CH1+CH2 view trace.
+    lanes: [Option<Peak>; 2],
+    /// `fft_read`; None = the Peaks item is off.
+    table: Option<LaneTable>,
+    /// `FftShown::no_fft`.
+    no_fft: bool,
+    /// `fft_read`; None = no cursor lines on the spectrum.
+    cursors: Option<cursor::Readings>,
+}
+
+impl LabelInputs {
+    /// The label's inputs at the shown setup and probes; None = the FFT has never been set: no
+    /// label.
+    pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
+        use scope_core::fft::Source;
+        let mut view = fft.cfg?;
+        if view.source.is_both() {
+            view.source = Source::Both { next_ch2: false };
+        }
+        Some(LabelInputs {
+            view,
+            tb: shown.tb,
+            depth: shown.depth,
+            ch_on: [shown.ch[0].on, shown.ch[1].on],
+            range: [shown.ch[0].range, shown.ch[1].range],
+            probe,
+            peak: fft_label::shown_peak(fft.peak),
+            lanes: fft.lanes,
+            table: fft.table,
+            no_fft: fft.no_fft,
+            cursors: fft.cursors,
+        })
+    }
+
+    /// The sample rate of the shown setup (`AcqDerived::rate_index`: the time base, the depth and
+    /// the channels on; the other fields do not enter it).
+    fn rate_milli_sps(&self) -> u64 {
+        scope_core::acq::Acq {
+            tb: self.tb,
+            depth: self.depth,
+            ch_on: self.ch_on,
+            mode: scope_core::acq::AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .derive()
+        .rate_milli_sps()
+    }
+}
+
+/// The FFT label (label, range text and `FFT?`) with the peak table when `fft_read` built one; None
+/// = FFT off.
+pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
+    let rate = i.rate_milli_sps();
+    let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
+    l.no_fft = i.no_fft;
+    // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
+    l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
+    if i.view.unit == Unit::DbV {
+        dbv_label(&mut l, i);
+    }
+    if let Some(t) = i.table {
+        l.set_table(t.lane, t.table);
+    }
+    Some(l)
+}
+
+/// The dBV Unit's level scales of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out
+/// of line: the label stays in memory in `fft_label_of` instead of being rebuilt field by field
+/// around this step.
+#[inline(never)]
+fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
+    let scale = |c: usize| fft_label::LevelScale::of(i.range[c], i.probe[c]);
+    l.set_dbv([scale(0), scale(1)]);
+}

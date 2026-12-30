@@ -10,7 +10,7 @@ use crate::band_work::BandWork;
 use crate::draw::{
     Area, CELL_BASE, CELL_H, KEY_AREA, hline, rect, slot_text, text, text_width, vline,
 };
-use crate::fft_label::{self, LevelScale};
+use crate::fft_label::{self, Line};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
 use crate::{BAND_ROWS, Code, Frame, carbon};
@@ -19,6 +19,7 @@ use scope_core::channel::ChannelId;
 
 mod cold;
 mod spectrum;
+pub(crate) use spectrum::readouts as spectrum_readouts;
 pub use spectrum::{Reading, Readings};
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame
@@ -109,8 +110,8 @@ impl Active {
 }
 
 /// Values the readouts need (the caller derives them from the acquisition setup).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Scale {
+#[derive(Clone, Copy)]
+pub struct Scale<'a> {
     /// Timebase in ps per division.
     pub tb_ps: u64,
     /// Screen column of the trigger time (t = 0), not clamped: far off the screen at a large
@@ -122,9 +123,9 @@ pub struct Scale {
     /// Per channel: a current probe (the voltage lines read in A, the micro-unit counts are the
     /// same).
     pub amp: [bool; 2],
-    /// The lines on the spectrum (`Kind::Freq`): their reading and the scale of its levels (None =
-    /// dBFS).
-    pub spectrum: Option<(Readings, Option<LevelScale>)>,
+    /// The readout of the lines on the spectrum (`Kind::Freq`), made in `screen::SpectrumTexts`;
+    /// None = other lines, or no spectrum is shown.
+    pub(crate) spectrum: Option<&'a [Line; 3]>,
 }
 
 /// Line positions: voltage lines A/B as rows (shared by CH1 and CH2 voltage), time lines a/b as
@@ -169,12 +170,10 @@ const DELTA_A: &str = "\u{394}A:";
 const DELTA_F: &str = "\u{394}F:";
 const INV_DELTA_T: &str = "1/\u{394}T:";
 
-/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`; FFT
-/// `spectrum::readouts`. Each label ends with the line's only ':'. Unused lines stay empty.
+/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`; the lines
+/// on the spectrum have their own (`spectrum::readouts`). Each label ends with the line's only ':'.
+/// Unused lines stay empty.
 pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
-    if let (Kind::Freq, Some((reading, scale))) = (kind, &s.spectrum) {
-        return spectrum::readouts(reading, scale.as_ref());
-    }
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     let Some([a, b]) = c.values(kind, s) else { return out };
     let d = b - a;
@@ -260,9 +259,21 @@ pub fn readout_rows(
 
 /// The readout box with the formatted `lines` (`readouts`) in its `rows` (`readout_rows`): at the
 /// left, as wide as the widest line.
-fn readout_box(lines: &[Text24; 4], (y0, y1): (i32, i32)) -> Area {
-    let w = lines.iter().map(|l| text_width(l.as_str())).max().unwrap_or(0);
+fn readout_box(lines: &[&str; 4], (y0, y1): (i32, i32)) -> Area {
+    let w = lines.iter().map(|l| text_width(l)).max().unwrap_or(0);
     Area { x0: LEFT_TEXT_X, x1: LEFT_TEXT_X + w - 1, y0, y1 }
+}
+
+/// The lines of the box: `spectrum`, else the readout of `make` (kept in `made`).
+fn box_lines<'a>(
+    spectrum: Option<&'a [Line; 3]>,
+    made: &'a mut Option<[Text24; 4]>,
+    make: impl FnOnce() -> [Text24; 4],
+) -> [&'a str; 4] {
+    match spectrum {
+        Some([a, b, d]) => [a.as_str(), b.as_str(), d.as_str(), ""],
+        None => made.insert(make()).each_ref().map(|t| t.as_str()),
+    }
 }
 
 /// The readout box in its `rows` as `draw_stacked` draws it.
@@ -273,7 +284,9 @@ pub(crate) fn readout_area(
     s: &Scale,
     rows: Option<(i32, i32)>,
 ) -> Option<Area> {
-    rows.map(|rows| readout_box(&readouts(c, kind, s), rows))
+    let mut made = None;
+    let lines = box_lines(s.spectrum, &mut made, || readouts(c, kind, s));
+    rows.map(|rows| readout_box(&lines, rows))
 }
 
 /// Lines of the readout box: Time A, B, delta, 1/delta; Volt and FFT A, B, delta (what
@@ -331,12 +344,12 @@ pub fn draw_stacked(
     }
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (carbon::SURFACE, code) };
-    let lines = work.format(|| readouts(c, kind, s));
+    let mut made = None;
+    let lines = box_lines(s.spectrum, &mut made, || work.format(|| readouts(c, kind, s)));
     let area = readout_box(&lines, rows);
     rect(f, area, fill);
-    for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.as_str().is_empty()) {
+    for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
         // the label at the box's left edge, the value ends at its right edge
-        let line = line.as_str();
         let label_len = line.bytes().position(|b| b == b':').map_or(0, |colon| colon + 1);
         let base = area.y0 + CELL_H * i as i32 + CELL_BASE;
         slot_text(f, line.split_at(label_len), area.x0, area.x1 + 1, base, ink);
@@ -561,7 +574,7 @@ pub(crate) mod tests {
 
     // ---- active solid / inactive dashed, "A"/"B" ends, the readout box ----
 
-    fn scale() -> Scale {
+    fn scale() -> Scale<'static> {
         Scale {
             tb_ps: 1_000_000_000,
             trig_col: i64::from(COL_CENTRE),
@@ -697,14 +710,12 @@ pub(crate) mod tests {
     #[test]
     fn upright_lines_keep_their_letter() {
         let line = Reading { milli_hz: 1_000_000, tenth_db: Some(-155) };
-        let sc = Scale {
-            spectrum: Some((Readings { lines: [line; 2], channel: None }, None)),
-            ..scale()
-        };
+        let read = spectrum::readouts(&Readings { lines: [line; 2], channel: None }, None);
         for (kind, col) in
             [Kind::Time, Kind::Freq].iter().flat_map(|&k| (COL_MIN..=COL_MAX).map(move |c| (k, c)))
         {
             let c = Cursors { cols: [col, COL_MIN + COL_MAX - col], ..Cursors::default() };
+            let sc = Scale { spectrum: (kind == Kind::Freq).then_some(&read), ..scale() };
             // the focus changes the pixels of the box alone
             let [on, off] = [true, false].map(|focused| {
                 crate::tests::image(|b| {
@@ -974,14 +985,13 @@ pub(crate) mod tests {
     fn readout_box_is_as_wide_as_its_text() {
         let c = Cursors::default();
         let line = Reading { milli_hz: 1_000_000, tenth_db: Some(-155) };
-        let sc = Scale {
-            spectrum: Some((Readings { lines: [line; 2], channel: None }, None)),
-            ..scale()
-        };
+        let read = spectrum::readouts(&Readings { lines: [line; 2], channel: None }, None);
         for kind in [CH1_V, CH2_V, Kind::Time, Kind::Freq] {
+            let sc = Scale { spectrum: (kind == Kind::Freq).then_some(&read), ..scale() };
             let a = readout_area(&c, kind, &sc, rows(&c, kind)).unwrap();
-            let texts = readouts(&c, kind, &sc);
-            let widest = texts.iter().map(|t| text_width(t.as_str())).max().unwrap();
+            let mut made = None;
+            let texts = box_lines(sc.spectrum, &mut made, || readouts(&c, kind, &sc));
+            let widest = texts.iter().map(|t| text_width(t)).max().unwrap();
             assert_eq!(a.x1 - a.x0 + 1, widest, "{kind:?}");
         }
     }

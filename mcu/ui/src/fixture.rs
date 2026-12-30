@@ -26,6 +26,8 @@ pub struct Fixture {
     /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the
     /// curve.
     pub gen_preview: gen_screen::PreviewCache,
+    /// The FFT never set unless a caller fills it (`SpectrumTexts::update`).
+    pub fft: crate::screen::SpectrumTexts,
     pub dmm_ui: dmm::Session,
     pub meas: crate::screen::MeasShown,
     pub stats: scope_core::measure::Stats,
@@ -41,12 +43,25 @@ impl Default for Fixture {
             gen_ui: gen_screen::GenUi::default(),
             arb_table: scope_core::gen::TablePreview::new(),
             gen_preview: gen_screen::PreviewCache::EMPTY,
+            fft: crate::screen::SpectrumTexts::default(),
             dmm_ui: dmm::Session::default(),
             meas: crate::screen::MeasShown::NEW,
             stats: scope_core::measure::Stats::new(),
             note: note::Note::default(),
         }
     }
+}
+
+/// The texts of `fft` at `shown`, probes 1X, for a `Screen` that a test function makes.
+#[cfg(test)]
+pub(crate) fn fft_texts(
+    shown: &Setup,
+    fft: &crate::screen::FftShown,
+) -> &'static crate::screen::SpectrumTexts {
+    extern crate std;
+    let mut t = std::boxed::Box::new(crate::screen::SpectrumTexts::default());
+    t.update(shown, [scope_core::user::Probe::X1; 2], fft);
+    std::boxed::Box::leak(t)
 }
 
 /// The peak (`bin`, dBFS `code`) of a finished run of the shown view.
@@ -93,7 +108,7 @@ impl Fixture {
             triggered: true,
             trig_means: [0, 0],
             ets: scope_core::hold::EtsState::Off,
-            fft: crate::screen::FftShown::default(),
+            fft: &self.fft,
             refs: refs::RefShown::default(),
             overlay,
             note: &self.note,

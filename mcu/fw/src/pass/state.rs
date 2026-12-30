@@ -304,6 +304,8 @@ pub(crate) struct UiState {
     /// The GEN preview curve of the shown setting; `pass_draw` updates it before the band sweep
     /// (sampled once per setting change, so no band draw takes a `gen::Sampler::at`).
     pub(crate) gen_preview: ui::gen_screen::PreviewCache,
+    /// The texts of the spectrum view (`screen_view!` renews them before the bands).
+    pub(crate) spectrum: ui::screen::SpectrumTexts,
     /// The last look of the AUTO key (`AUTO?`).
     #[cfg(feature = "debug-cmds")]
     pub(crate) autoset_pass: Option<AutosetPass>,

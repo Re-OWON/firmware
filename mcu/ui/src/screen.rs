@@ -8,7 +8,6 @@ use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
-use core::cell::Cell;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Peak, RunPeak, Unit};
 use scope_core::hold::MaskCounts;
@@ -18,10 +17,12 @@ use scope_core::timebase::Tb;
 use scope_core::user::Probe;
 
 mod drawn;
-pub use drawn::{Drawn, FftMemo, dirty};
+pub use drawn::{Drawn, dirty};
+mod spectrum;
+pub use spectrum::{LabelInputs, SpectrumTexts, fft_label_of};
 
 mod cold;
-use cold::{draw_dmm, draw_gen, fft_label_table};
+use cold::{draw_dmm, draw_gen};
 
 /// Which screen the pass shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,7 +191,9 @@ pub struct Screen<'a> {
     /// The Acquisition ETS state of the take-run's Hold (TakeRunner::ets_state; Off while Sample /
     /// Peak / HiRes).
     pub ets: scope_core::hold::EtsState,
-    pub fft: FftShown,
+    /// The FFT view and its texts, filled before the band draw (fw: `UiState::spectrum`,
+    /// `SpectrumTexts::update` each pass).
+    pub fft: &'a SpectrumTexts,
     pub refs: refs::RefShown,
     pub overlay: Overlay<about::About<'a>>,
     /// The note line, drawn last in every page.
@@ -217,16 +220,6 @@ pub struct FftShown {
     /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`, computed once per
     /// picture by the fw): the label says why.
     pub no_fft: bool,
-    /// The width of the drawn peak table, kept over the bands of a frame (`fft_label::draw`); None
-    /// = no band has drawn it.
-    pub table_width: Cell<Option<i32>>,
-}
-
-impl FftShown {
-    /// The FFT view is on.
-    pub fn is_on(&self) -> bool {
-        self.cfg.is_some_and(|f| f.on)
-    }
 }
 
 /// The peak table of the label and the trace it is of.
@@ -326,7 +319,7 @@ fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
 
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
-    menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft.cfg)));
+    menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft.cfg())));
 }
 
 /// The texts of the status cells (the bottom-bar group, whatever rows the cells are drawn on;
@@ -407,11 +400,10 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             let stopped = v.running && held;
             draw_main(frame, v, stopped, work);
             let cursor_kind = cursor::Kind::from_menu(user);
-            let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
             let math_label = math_label(user, shown, v.fft.is_on());
-            let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
+            let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
             let mut scale = cursor_scale(user, shown, v.tb);
-            scale.spectrum = v.fft.cursors.zip(label.as_ref().map(|l| l.marker_scale()));
+            scale.spectrum = v.fft.readout();
             let bottom = meas_bottom(menu);
             let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
             // the active cursor line solid + labelled, the inactive one dashed
@@ -426,7 +418,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             );
             // The label block and the range text (top right) lie over the cursor lines: a line
             // through a digit makes it another one
-            fft_label::draw(frame, label.as_ref(), &v.fft.table_width, work);
+            fft_label::draw(frame, v.fft.label());
             fft_label::draw_math(
                 frame,
                 scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -554,113 +546,6 @@ pub fn math_label(
     if fft_on { None } else { user.math_unit(shown) }
 }
 
-/// Everything the FFT label is built from. The label functions read nothing else, so `FftMemo`
-/// compares this whole value and cannot miss an input.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct LabelInputs {
-    /// The view config; a CH1+CH2 source always with the same turn (the turn changes with every
-    /// take and is not shown).
-    view: scope_core::fft::Fft,
-    /// What the sample rate follows from (`rate_milli_sps`), as the shown setup holds it: the rate
-    /// itself is built only when the label is.
-    tb: Tb,
-    depth: scope_core::acq::Depth,
-    ch_on: [bool; 2],
-    /// The channels' ranges and probes: the dBV level offset.
-    range: [u8; 2],
-    probe: [Probe; 2],
-    /// `fft_label::shown_peak` of the last finished run.
-    peak: Option<Peak>,
-    /// The peak of each CH1+CH2 view trace.
-    lanes: [Option<Peak>; 2],
-    /// `fft_read`; None = the Peaks item is off.
-    table: Option<LaneTable>,
-    /// `FftShown::no_fft`.
-    no_fft: bool,
-}
-
-impl LabelInputs {
-    /// The label's inputs at the shown setup and probes; None = the FFT has never been set: no
-    /// label.
-    pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
-        use scope_core::fft::Source;
-        let mut view = fft.cfg?;
-        if view.source.is_both() {
-            view.source = Source::Both { next_ch2: false };
-        }
-        Some(LabelInputs {
-            view,
-            tb: shown.tb,
-            depth: shown.depth,
-            ch_on: [shown.ch[0].on, shown.ch[1].on],
-            range: [shown.ch[0].range, shown.ch[1].range],
-            probe,
-            peak: fft_label::shown_peak(fft.peak),
-            lanes: fft.lanes,
-            table: fft.table,
-            no_fft: fft.no_fft,
-        })
-    }
-
-    /// The label's inputs of a pass's screen.
-    fn of(v: &Screen<'_>) -> Option<LabelInputs> {
-        LabelInputs::new(v.shown, probes(v.user), &v.fft)
-    }
-
-    /// The sample rate of the shown setup (`AcqDerived::rate_index`: the time base, the depth and
-    /// the channels on; the other fields do not enter it).
-    fn rate_milli_sps(&self) -> u64 {
-        scope_core::acq::Acq {
-            tb: self.tb,
-            depth: self.depth,
-            ch_on: self.ch_on,
-            mode: scope_core::acq::AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        }
-        .derive()
-        .rate_milli_sps()
-    }
-}
-
-/// The label without the peak table.
-fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
-    let rate = i.rate_milli_sps();
-    let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
-    l.no_fft = i.no_fft;
-    // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
-    l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
-    if i.view.unit == Unit::DbV {
-        dbv_label(&mut l, i);
-    }
-    Some(l)
-}
-
-/// The dBV Unit's level scales of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out
-/// of line: the label stays in memory in `fft_label_plain` instead of being rebuilt field by field
-/// around this step.
-#[inline(never)]
-fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
-    let scale = |c: usize| fft_label::LevelScale::of(i.range[c], i.probe[c]);
-    l.set_dbv([scale(0), scale(1)]);
-}
-
-/// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call
-/// sites of a pass.
-#[inline(never)]
-fn probes(user: &menu::UserSettings) -> [Probe; 2] {
-    ChannelId::each(|c| user.probe(c))
-}
-
-/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with
-/// the peak table when `fft_read` built one (the hot path never enters the cold
-/// `fft_label_table`).
-#[inline]
-pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
-    if i.table.is_some() { fft_label_table(i) } else { fft_label_plain(i) }
-}
-
 /// What the run and trigger marks of the scope chrome come from.
 #[derive(Clone, Copy)]
 pub struct RunMarks {
@@ -759,7 +644,7 @@ pub fn fft_items(cfg: Option<scope_core::fft::Fft>) -> scope_core::fft::MenuOpti
 
 /// Cursor readout scale from the shown setup (running, else the user's) and the time base of the
 /// picture.
-pub fn cursor_scale(user: &menu::UserSettings, s: &Setup, tb: Tb) -> cursor::Scale {
+pub fn cursor_scale(user: &menu::UserSettings, s: &Setup, tb: Tb) -> cursor::Scale<'static> {
     let tb_ps = tb_ps(tb);
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
     cursor::Scale {

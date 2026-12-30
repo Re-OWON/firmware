@@ -13,7 +13,7 @@ mod cold;
 pub(crate) use cold::show_busy_page;
 
 mod hot;
-pub(crate) use hot::{draw_screen, fft_shown, held_refresh, sweep_track};
+pub(crate) use hot::{draw_screen, fft_shown, held_refresh, spectrum_texts, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band starts only if
 /// the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -122,7 +122,12 @@ macro_rules! screen_view {
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
                 ets: $acq.take_run.ets_state(),
-                fft: $crate::pass::screen::fft_shown(&$acq, shown, &$ui.cursors),
+                fft: $crate::pass::screen::spectrum_texts(
+                    &mut $ui.spectrum,
+                    &$acq,
+                    shown,
+                    &$ui.cursors,
+                ),
                 refs: *$files.ref_io.shown(),
                 overlay: $crate::pass::image::pass_overlay(&$ui.about, &$ui.image, &$ui.menu),
                 note: &$ui.note,
