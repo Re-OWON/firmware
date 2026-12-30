@@ -3,7 +3,8 @@
   preflash_domains.py clocks HDS.v MAP.tsv [--domains sta_domains.json]   print the --clock arguments of prjeagle.sta.analyze, write MAP.tsv
   preflash_domains.py pins MAP_A.tsv MAP_B.tsv     both pin clocks (clk_in, exmc_nwe) are in both maps and equal
   preflash_domains.py report STA.tsv REF.tsv CLK.txt OFF STA.txt STRICT MAP.tsv   print the report of one image against a reference
-  preflash_domains.py untimed STA.txt DOMAINS.json [restore]   print the domains the image must have and STA.txt has no clock line of
+  preflash_domains.py untimed STA.txt DOMAINS.json HDS.v [restore]   print the domains the image must have and STA.txt has no clock line of;
+                                                   HDS.v = the decoded netlist of the run (a pin that only feeds PLL references is not asked for)
   preflash_domains.py --selftest
 Exit 0 = done, 1 = a finding of pins or untimed, 2 = usage; report always ends with 0, its verdict is the PREFLASH line."""
 import json
@@ -11,7 +12,9 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga"))
+_FPGA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga")
+sys.path[:0] = [_FPGA, _FPGA + "/common/flow"]
+import pad_only_clocks  # noqa: E402  (standard library only)
 from boards import BOARD  # noqa: E402
 from common import clock_table  # noqa: E402  (standard library only)
 
@@ -34,6 +37,9 @@ CLK_IN_NET = "pad_iol4_t_x20y71_1_di"      # pll_post.py: pad T7 = the oscillato
 # pad, a clock only of an image whose global feeds more than the PLL refclks (pll_post.py)
 _PRE = {net: pre for _, pre, net in BOARD.clock_params.GCLKS}
 REQUIRED = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values()] + [pin for pin, _ in BOARD.clock_params.BUS_CLOCKS]
+# the pins that a PLL of the board takes its reference from. One that feeds nothing else in the netlist of the image (unclocked_pins) has no
+# register, so no clock line is asked for it; with any other load it is a required clock like the write strobe
+REFERENCE_PINS = tuple(pin for pin, _ in BOARD.clock_params.BUS_CLOCKS if pin in BOARD.clock_params.PLL_REFERENCE.values())
 # the restore image: the design domains whose clock it has, its bus clock, and clk_in, which clocks its reset and trigger
 _RESTORE_PRE = {net for _, _, net, _ in clock_table.RESTORE.plls}
 REQUIRED_RESTORE = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values() if _PRE[net] in _RESTORE_PRE] + [
@@ -50,6 +56,12 @@ def plls(hds):
             r = re.search(r"\.refclk\((\w+)\)", body)
             out[int(m.group(1))] = ('CLKC4_ENABLE("ENABLE")' in par, r.group(1) if r else None)
     return out
+
+
+def unclocked_pins(hds, pins=REFERENCE_PINS):
+    """those of the reference pins whose pad feeds only references of PLLs"""
+    nets = {pin: pad_only_clocks.pin_nets(hds, pin) for pin in pins}
+    return [pin for pin, n in nets.items() if len(n) == 1 and pad_only_clocks.only_references(hds, n[0])]
 
 
 def clocks(hds, dec_names, domains=None):
@@ -79,15 +91,16 @@ def clocks(hds, dec_names, domains=None):
             got.append((dom, ref_name, cand[0], mhz))
         else:
             missing.append(dom)
+    unclocked = unclocked_pins(hds)
     for pin, mhz in PIN_MHZ.items():
-        if domains is not None:
+        if pin in unclocked:       # no domain of the run, but timed as pll_post.py does: an endpoint on it would show
+            cand = pad_only_clocks.pin_nets(hds, pin)
+        elif domains is not None:
             cand = domains.get(pin, [])
         elif pin == "clk_in":      # a global of the pad whose loads are not only PLL refclks (else no clk_in domain, pll_post.py)
-            n_load = len(re.findall(r"\(%s\)" % CLK_IN_NET, hds)) - 1
-            n_ref = len(re.findall(r"\.refclk\(%s\)" % CLK_IN_NET, hds))
-            cand = [CLK_IN_NET] if re.search(r"EG_PHY_GCLK gclk_%s " % CLK_IN_NET, hds) and not n_load == n_ref >= 1 else []
+            cand = [CLK_IN_NET] if re.search(r"EG_PHY_GCLK gclk_%s " % CLK_IN_NET, hds) and not pad_only_clocks.only_references(hds, CLK_IN_NET) else []
         else:
-            cand = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)[:1]
+            cand = pad_only_clocks.pin_nets(hds, pin)[:1]
         cand = [c for c in cand if c in wires]
         if cand:
             got.append((pin, pin, cand[0], mhz))
@@ -158,11 +171,13 @@ def report(tsv, ref, clk, off, sta, strict, mapf):
     return "\n".join(out)
 
 
-def untimed(sta, domains, required=REQUIRED):
-    """the required domains without a clock line in the analyzer report STA (a path or lines): a domain counts when one of its names
-    in DOMAINS (sta_domains.json form, domain -> names) heads a '<clock> @ <MHz> MHz (T ...' line"""
+def untimed(sta, domains, hds, required=REQUIRED, pins=REFERENCE_PINS):
+    """the required domains without a clock line in the analyzer report STA (a path or lines), but not those of the reference pins that
+    are unclocked in the decoded netlist hds; a domain counts when one of its names in DOMAINS (sta_domains.json form, domain -> names)
+    heads a '<clock> @ <MHz> MHz (T ...' line"""
     timed = {m.group(1) for m in (re.match(r"(\S+) @ \S+ MHz \(T ", ln) for ln in (open(sta) if isinstance(sta, str) else sta)) if m}
-    return [d for d in required if not timed & set(domains.get(d, []))]
+    unclocked = unclocked_pins(hds, pins)
+    return [d for d in required if d not in unclocked and not timed & set(domains.get(d, []))]
 
 
 def pins_check(map_a, map_b):
@@ -282,10 +297,16 @@ def selftest():
     assert REQUIRED_RESTORE == ["lcd_pix", "exmc_nwe", "clk_in"], REQUIRED_RESTORE
     dj = {"cap125": ["clk_cap125_ps"], "lcd_pix": ["pll2_clkc_4"], "pll0ref": ["pll2_clkc_3"], "exmc_nwe": ["pad_l"], "10m": ["pll2_clkc_0"]}
     ln = ["%s @ 10 MHz (T 100.000 ns): 5 endpoints, 0 failing, worst slack 1.0 ns" % c for c in ("clk_cap125_ps", "pll2_clkc_4", "pll2_clkc_3", "pad_l")]
-    assert untimed(ln, dj) == [], untimed(ln, dj)
+    assert untimed(ln, dj, hds) == [], untimed(ln, dj, hds)
     for gone, dom in enumerate(REQUIRED):      # ln is in the order of REQUIRED
-        assert untimed(ln[:gone] + ln[gone + 1:], dj) == [dom], (gone, dom)
-    assert untimed(ln, {k: v for k, v in dj.items() if k != "exmc_nwe"}) == ["exmc_nwe"]    # no name for the domain at all
+        assert untimed(ln[:gone] + ln[gone + 1:], dj, hds) == [dom], (gone, dom)
+    assert untimed(ln, {k: v for k, v in dj.items() if k != "exmc_nwe"}, hds) == ["exmc_nwe"]    # no name for the domain at all
+    # a pin that only feeds the reference of a PLL is not asked for; with a register on it, without its PLL or without its pad it is
+    pad = "  EG_PHY_PAD\n  pad_r_di0 (\n    .di(pad_r_di),\n    .ipad(link_pin),\n    .ts(1'b1));\n"
+    pll = "  pll2 (\n    .refclk(pad_r_di));\n"
+    for what, net, want in (("reference only", pad + pll, []), ("one register", pad + pll + "  ff1 (.clk(pad_r_di), .d(a));\n", ["link_pin"]),
+                            ("no PLL", pad, ["link_pin"]), ("no pad", pll, ["link_pin"])):
+        assert untimed(ln, dj, hds + net, REQUIRED + ["link_pin"], ("link_pin",)) == want, what
     print("preflash_domains selftest ok")
 
 
@@ -306,8 +327,8 @@ if __name__ == "__main__":
                 print("--clock %s=%s" % (n, m))
         if miss:
             print("preflash_domains: no clock net for domain(s) %s" % " ".join(miss), file=sys.stderr)
-    elif a[:1] == ["untimed"] and (len(a) == 3 or a[3:] == ["restore"]):     # exit 1 + the domain names on stdout
-        bad = untimed(a[1], json.load(open(a[2])), REQUIRED_RESTORE if a[3:] else REQUIRED)
+    elif a[:1] == ["untimed"] and (len(a) == 4 or a[4:] == ["restore"]):     # exit 1 + the domain names on stdout
+        bad = untimed(a[1], json.load(open(a[2])), open(a[3]).read(), REQUIRED_RESTORE if a[4:] else REQUIRED)
         print(" ".join(bad))
         sys.exit(1 if bad else 0)
     elif a[:1] == ["pins"] and len(a) == 3:     # exit 1 + the problems on stdout

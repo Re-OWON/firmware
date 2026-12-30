@@ -23,6 +23,14 @@ cmp -s <(nodesign $O/dec.sdf) <(nodesign $R/dec.sdf) && echo "dec.sdf SAME as th
 # the list is the one pll_post.py wrote for this run ("<net> @ <MHz> MHz" in its sta.txt)
 C=$(sed -n 's/^\([^ ]*\) @ \([0-9.]*\) MHz (T .*/--clock \1=\2/p' $R/sta.txt | tr '\n' ' ')
 [ -n "$C" ] || { echo "P14M2 VOID: no clock list in $R/sta.txt"; exit 1; }
+# a clock of pad registers only (pad_clocks.json of pll_post.py) has no line there: pad_clock_hold.py judges the inputs of its output pads
+# and names the clock for the list. Any other clock outside the list stays a HOLD VOID of the analysis (sta rc=3)
+if [ -f $R/pad_clocks.json ]; then
+  python3 fpga/common/flow/pad_clock_hold.py $O/hds_thru.v $R/pad_clocks.json $R/cross_specs.txt > $O/pad_clocks.txt 2>&1 \
+    || { cat $O/pad_clocks.txt; echo "P14M2 VOID: pad_clock_hold.py ($O/pad_clocks.txt)"; exit 1; }
+  grep '^PAD CLOCK ' $O/pad_clocks.txt || true
+  C="$C$(sed -n 's/^clock /--clock /p' $O/pad_clocks.txt | tr '\n' ' ')"
+fi
 echo "clocks: $C"
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $C --clktree $O/clk.json --top 5 > $O/sta.txt 2>&1 && echo "sta rc=0" || echo "sta rc=$?"
 grep -E "HOLD|hold IOL" $O/sta.txt | cut -c1-200

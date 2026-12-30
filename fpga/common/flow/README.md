@@ -56,6 +56,16 @@ pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, tw
 that is not found end it with exit 1, and the seed fails. So does a pad of PAD_CLOCKS (same file of the board: `dac_clk`
 and the 14 DAC data pads, on `core`) on another clock. The restore image has one pair on every board: the oscillator clock to `lcd`.
 
+### pad_clock_hold.py
+
+A clock whose only registers are in pads has no line in sta.txt, so the hold analysis of a finished run (`p14m2_hold.sh`) does
+not have it in its clock list and would end with HOLD VOID. pll_post.py writes these clocks to pad_clocks.json (rule:
+pad_only_clocks.py). For each one with output registers this script judges every input of the pads: a constant has nothing
+to hold; the reset must come from a register of the clock that a `reset` pair of cross_specs.txt names for this pad. Released
+near a clock edge, the output starts at this edge or the next one, and its first pulse may be short; with constant data the
+pulses after it are the same. Any other input or load is a FAIL. A clock that pll_post.py did not find stays outside the list, and
+the analysis fails on it. A clock of input registers only gets no line: its windows are in the pad report.
+
 ### ram_paths.py
 
 The paths write clock -> read output -> capture register of every LUT RAM. The write slice (MODE RAMW) and the slices it

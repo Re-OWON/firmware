@@ -20,6 +20,19 @@ EDGES_VOID = re.compile(r"^IOREG EDGES VOID \S+ +(\S+) clk (\S+): (.+)$", re.M)
 OUT_LINE = re.compile(r"^ *\d+ OUT +(\S+) +opad from (\S+) \(output register\) +arrival +(-?[\d.]+) ns", re.M)
 
 
+def pin_nets(netlist, pin):
+    """the nets that the pad of a pin of the chip drives, before a global buffer behind it"""
+    return re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, netlist)
+
+
+def only_references(netlist, net):
+    """the number of PLL reference inputs on a net from a pad; 0 if it has any other load, or none"""
+    # cell inputs: without the output that drives the net (the pad, or the buffer behind it)
+    inputs = len(re.findall(r"\(%s\)" % net, netlist)) - 1
+    references = len(re.findall(r"\.refclk\(%s\)" % net, netlist))
+    return references if inputs == references else 0
+
+
 def windows(report):
     """(pad, clock net) -> (edges, setup, hold) of every input window, ns at the clock root"""
     return {(pad, net): (edges, float(setup), float(hold)) for pad, net, edges, setup, hold in IN_LINE.findall(report)}

@@ -3,7 +3,7 @@
 hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META [restore]
 (META = eg4x20_meta.json of the run's chip database; restore = the clock list of the restore image). Reads the decode, hds.v, dec.sdf and fpga.bin of
 RUN_DIR; writes sta.txt, sta.tsv, io.txt (a clock without an endpoint, a board with lanes), newfail.txt, sta_domains.json, sta_loads.json,
-gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
+pad_clocks.json (the clocks of pad registers only), gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
 is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
 nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
 vendor tool (Tang Dynasty) builds that configuration."""
@@ -250,6 +250,7 @@ class Clocks:
         self.names = {}
         self.loads = {}      # domain -> cell inputs on its clock
         self.idle = []       # pad clock nets that must have no endpoint
+        self.pad_only = {}   # domain with pad registers only -> {decoded net: MHz}
 
 
 def pll_clocks(run, report, clocks):
@@ -278,10 +279,8 @@ def pll_clocks(run, report, clocks):
 def only_references(report, clocks, hds, net, what, domain):
     """True if a pad clock feeds nothing but references of PLLs: it has no register, so it is idle, and
     static_timing fails at any endpoint on it"""
-    # cell inputs: without the output that drives the net (the pad, or the buffer behind it)
-    loads = len(re.findall(r"\(%s\)" % net, hds)) - 1
-    references = len(re.findall(r"\.refclk\(%s\)" % net, hds))
-    if not loads == references >= 1:
+    references = pad_only_clocks.only_references(hds, net)
+    if not references:
         return False
     report.line("PLL INFO %s %s: only PLL refclk loads (%d), no %s STA domain (0 endpoints checked)" % (what, net, references, domain))
     clocks.idle.append(net)
@@ -293,7 +292,7 @@ def bus_clocks(report, clocks, hds, rows):
     ball name of the pad; returns their nets. A pin needs a slice clock, or a PLL that it alone feeds"""
     found = []
     for pin, period in rows:
-        nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
+        nets = pad_only_clocks.pin_nets(hds, pin)
         if len(nets) == 1 and only_references(report, clocks, hds, nets[0], "bus clock", pin):
             clocks.args.append("%s=%.6g" % (nets[0], 1000 / period))
             found += nets
@@ -382,6 +381,8 @@ def without_endpoint(run, report, clocks, hds, domains, pads):
         if faults:
             report.fail("PNR VOID: 0 %s endpoints in the decoded STA (names %s)" % (domain, clocks.names[domain]))
         else:
+            rates = dict(clock.split("=") for clock in clocks.args)
+            clocks.pad_only[domain] = {net: rates[net] for net in clocks.names[domain]}
             del clocks.names[domain], clocks.loads[domain]
         for fault in faults:
             report.fail("PNR VOID: " + fault)
@@ -448,6 +449,7 @@ def static_timing(run, report):
     without_endpoint(run, report, clocks, hds, idle, pads)
     json.dump(clocks.names, open(run.path("sta_domains.json"), "w"))
     json.dump(clocks.loads, open(run.path("sta_loads.json"), "w"))
+    json.dump(clocks.pad_only, open(run.path("pad_clocks.json"), "w"))
     for line in text.splitlines():
         if " MHz (T " in line:               # one per clock
             report.line(line.rstrip()[:200])

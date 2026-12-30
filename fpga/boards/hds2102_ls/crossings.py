@@ -23,6 +23,9 @@ CROSSINGS = (
     # the one path is clear_request; link_reset holds the lane registers and PLL0
     Crossing("core", "lane_word", FIRST_STAGE_REQUIRED, paths=1, resets=LANE_PORTS + (CAPTURE_PLL,)),
     # the sleep bit stops the two clock outputs by the reset of their pad registers
+    # (fpga/scope/link_pads.py). Their data is constant and no flip-flop here samples the two clocks: a
+    # release near an edge of `adc_out` costs a short or missing first pulse and nothing after it. The
+    # bit is 0 from power-up, and our firmware never writes it
     Crossing("core", "adc_out", RESET_ONLY, resets=("adc_clk0", "adc_clk1")),
     Crossing("ref", "core", FIRST_STAGE),
     Crossing("ref", "lane_word", FIRST_STAGE),

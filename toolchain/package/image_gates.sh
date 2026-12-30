@@ -40,12 +40,12 @@ hold_run() {   # $1 = run dir (absolute), $2 = out dir: the hold analysis of the
   hold_gate "$2/p14m2.log" "$2/p14m2/s$HS/sta.txt" || return 1
   echo "PKG P14M2 hold PASS seed $HS: $(grep '^HOLD per-pair judged' "$2/p14m2/s$HS/sta.txt" | cut -c1-120)"
 }
-domains_gate() {   # $1 = preflash_domains.py, $2 = sta.txt, $3 = sta_domains.json, $4 = KIND; PKG FAIL line naming the clock domains of the image without a clock line
+domains_gate() {   # $1 = preflash_domains.py, $2 = sta.txt, $3 = sta_domains.json, $4 = hds.v of the run, $5 = KIND; PKG FAIL line naming the clock domains of the image without a clock line
   dkind=
-  if [ "${4:-}" = restore ]; then
+  if [ "${5:-}" = restore ]; then
     dkind=restore; not_asked "clock lines of cap125 and pll0ref" "no PLL0, no core clock"
   fi
-  dmiss=$(python3 -I $1 untimed $2 $3 $dkind) || { echo "PKG FAIL: clock domain(s) without a clock line in $2 (names from $3): ${dmiss:-none readable}"; return 1; }
+  dmiss=$(python3 -I $1 untimed $2 $3 $4 $dkind) || { echo "PKG FAIL: clock domain(s) without a clock line in $2 (names from $3): ${dmiss:-none readable}"; return 1; }
 }
 endpoint_gate() {   # $1 = sta.txt, $2 = KIND: the timing judged a design, not a stub: a stub had 59 endpoints, the product image has
   # about 15000, the restore image (some 50 flip-flops) 124
@@ -67,7 +67,7 @@ sta_gate() {   # $1 = run dir, $2 = out dir, $3 = KIND, $4 = clocks: setup, nomi
   # a missing clock line passes the endpoint sum: every clock domain the image must have is asked for by name
   if [ "$4" = all ]; then
     [ -f "$1/sta_domains.json" ] || { echo "PKG FAIL: no $1/sta_domains.json (pll_post.py writes it)"; return 1; }
-    domains_gate toolchain/nextpnr_eg4/timing/preflash_domains.py "$1/sta.txt" "$1/sta_domains.json" "$3" || return 1
+    domains_gate toolchain/nextpnr_eg4/timing/preflash_domains.py "$1/sta.txt" "$1/sta_domains.json" "$1/hds.v" "$3" || return 1
   else
     for c in $4; do echo "$sta" | grep -q "^GATE $c " || { echo "PKG FAIL: gate clock $c not in sta.txt"; return 1; }; done
   fi
