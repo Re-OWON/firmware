@@ -8,17 +8,11 @@ from amaranth.hdl import Cat, Module, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from boards import BOARD
-from common.clock_table import DOMAIN_MHZ
 from .iface import AdcIn, WStream, stream_word
 from .lvds_capture import LvdsCapture, SAMPLES, WORD
 from .regmap_v3 import ADDR
+from .rows_link import PAD_WORDS
 from .setup_bus import SetupBus
-
-
-def samples_per_word():
-    """samples per lane in one clock of `lane_word`: SAMPLES in each clock of the lane pads"""
-    return SAMPLES * round(DOMAIN_MHZ[BOARD.clock_params.LANE_PAD_DOMAIN] / DOMAIN_MHZ["lane_word"])
 
 
 class LinkStatus(data.Struct):
@@ -94,7 +88,7 @@ class Link(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        m.submodules.capture = capture = LvdsCapture(samples_per_word())
+        m.submodules.capture = capture = LvdsCapture(SAMPLES * PAD_WORDS)
         m.submodules.setup = setup = SetupBus()
 
         # ---- write rows. The address compare ends in a register per row; the word is registered

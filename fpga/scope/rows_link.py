@@ -3,9 +3,14 @@
 # added to interface v3". The write rows and strobes go over the write stream: their registers are in
 # link.py, the facade keeps none. Assembled with the other row files by regmap_v3.py (the one
 # table; Row notes: regtypes.py).
+from boards import BOARD
+from common.clock_table import DOMAIN_MHZ
 from common.regtypes import Row, See, status, stream
 
 _WHERE = See("docs/developer/50-lvds-board.md")
+
+# pad words in one word of `lane_word`: 1, or 2 on a board whose lane pads have a clock of twice the rate
+PAD_WORDS = round(DOMAIN_MHZ[BOARD.clock_params.LANE_PAD_DOMAIN] / DOMAIN_MHZ["lane_word"]) if BOARD.has_link else 1
 
 
 def _written(addr, name, width=16, packed=""):
@@ -21,7 +26,7 @@ def _read(addr, name, *fields):
 ROWS = [
     _written(0xE0, "link_ctl", 4, packed="LinkCtlRow"),
     _read(0xE1, "link_status", "pll0_locked", ("lock_lost", 1), ("slip", 2), ("s24_busy", 3), ("s32_busy", 4)),
-    _written(0xE2, "lane_pick", 7, packed="LanePickRow"),
+    _written(0xE2, "lane_pick", 7, packed="LanePickPairedRow" if PAD_WORDS == 2 else "LanePickRow"),
     _written(0xE3, "cmd_lane_clear"),          # any word
     _written(0xE4, "setup24_lo"),
     _written(0xE5, "setup24_hi", 10, packed="Setup24HiRow"),

@@ -114,7 +114,16 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0xFC-0xFF | fectl | channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight; display setup word 0xFC |
 <!-- regmap_v3 table windows end -->
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
-0xF1, 0xFD-0xFF. No window owns 0xE0-0xEF.
+0xF1, 0xFD-0xFF. In an image for a board without a link no window owns 0xE0-0xEF.
+
+**Row 0xE2 `lane_pick`** is the one link row whose bits depend on the board:
+
+| bits | 4 samples a word (HDS2102) | 8 samples a word (HDS2202) |
+|---|---|---|
+| [1:0] | the sample of a word that goes to the core | no function |
+| [2] | 1 = the two lane groups swapped | the same |
+| [3] | no function | the half of the snapshot word that 0xE9 to 0xEC show, 0 = the earlier 4 samples |
+| [6:4] | the word of the snapshot, 0 = the first in time | the same |
 
 ## 3. image_kind (0x05), status (0x0E), events (0x0F)
 
