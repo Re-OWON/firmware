@@ -259,13 +259,13 @@ fn pad_short(x: &mut [i16], samples: usize) {
 /// than half of the lines. For white noise that is 5.4 dB below the mean power.
 #[inline(never)] // the size of the crate, not the speed of `fold_bins`
 fn noise_power(arena: &[[i16; 2]; M]) -> u32 {
-    // Stochastic approximation of the quantile: a line above the level lifts it by a step, one
-    // below lowers it by three, and the n-th step is 2 / n octaves. These are the lines 8 j + 2, in
-    // an order that jumps over the whole spectrum (`line_slot`); rows of tones on multiples of four
-    // lines lie beside them.
+    // Stochastic approximation of the quantile: a line above the level lifts it by 4 / n octaves,
+    // one below lowers it by three times that, n from 4 on: with larger first or smaller later
+    // steps a few deep lines at the start leave it far too low. The lines are 8 j + 2, in an order
+    // that jumps over the spectrum (`line_slot`), beside rows of tones on multiples of four lines.
     let mut level = slot_get(&arena[M / 4]);
-    for (n, slot) in (1..).zip(&arena[M / 4..M * 3 / 8]) {
-        let step = (2u32 << PF_MANT) / n;
+    for (n, slot) in (4..).zip(&arena[M / 4..M * 3 / 8]) {
+        let step = (4u32 << PF_MANT) / n;
         level = if slot_get(slot) > level {
             level + step
         } else {

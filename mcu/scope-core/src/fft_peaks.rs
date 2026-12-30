@@ -25,9 +25,9 @@ pub const MIN_SEP: usize = 4;
 /// Peaks must be within this many codes of the strongest (60 dB; 1 code = 3.0103 / 64 dB).
 const WINDOW_CODES: i32 = 1276;
 /// ... and at least this many codes above the noise of the whole record, whatever part of it is
-/// shown (`Trace::noise_code`; 17.4 dB, 12 dB above the mean power of white noise): the strongest
-/// of 8192 lines of noise passes it in about one record of a hundred.
-const NOISE_CODES: i32 = 370;
+/// shown (`Trace::noise_code`; 18.3 dB, 12.9 dB above the mean power of white noise): the strongest
+/// of 8192 lines of noise passes it in at most one record of two hundred (Hann, Flat top).
+const NOISE_CODES: i32 = 390;
 /// ... and with max hold at least this many codes (10 dB) above the lowest shown level: the held
 /// noise of many runs stands above that of one.
 const HELD_CODES: i32 = 213;

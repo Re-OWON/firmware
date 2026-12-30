@@ -535,8 +535,9 @@ fn a_weak_tone_beside_dc_has_its_row() {
 
 /// One tone alone is one row. The skirt of the rectangular window falls slowly, 50 dB in 100 lines
 /// and 60 dB in 318, and carries the noise up to the levels of the table: the user reads tones that
-/// the signal does not have. A tone every quarter of a line, each under a noise of its own, which
-/// alone passes `NOISE_CODES` in up to 5 % of the records with the other two windows.
+/// the signal does not have. With every window the noise itself is a row that comes and goes if the
+/// level of `noise_power` falls far too low in some records or `NOISE_CODES` is too small. A tone
+/// every quarter of a line, each under a noise of its own.
 #[test]
 fn one_tone_is_one_row() {
     use crate::fft::Size;
@@ -554,8 +555,7 @@ fn one_tone_is_one_row() {
             };
             let seen = (0..TONES).filter(second_row).count();
             println!("{size:?} zoom {zoom} {window:?} {codes} codes: {seen} of {TONES}");
-            let percent = if window == fft::Window::Rect { 1 } else { 5 };
-            if 100 * seen > percent * TONES as usize {
+            if 100 * seen > TONES as usize {
                 wrong.push((size, zoom, window, codes, seen));
             }
         }

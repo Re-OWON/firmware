@@ -126,14 +126,15 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
   with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a
   local maximum column, the bins of the DC lobe left out, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
-  least 17.4 dB above the level a quarter of the lines of the whole spectrum are below (12 dB above the mean of white noise; one value at
+  least 18.3 dB above the level a quarter of the lines of the whole spectrum are below (12.9 dB above the mean of white noise; one value at
   every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. Of two columns side by side within 0.5 dB, which a tone half way between two bins has, the one of the run's peak is the peak.
+  Of the records of one tone in noise at most 0.5 % have a row of noise with Hann or Flat top. The price is 1.2 dB: the weakest tone, one that has its row in half of the records, is 17.7 dB above that level (before: 16.5 dB), at 16K points and 0.4 codes rms of noise an amplitude of 0.040 codes with Hann (before: 0.035) and 0.061 with Flat top (before: 0.053).
   With Rect a maximum more than 30 dB below the strongest shown one is a peak only if it is at least 9 dB above the lower one of the columns two to its left and two to its right: the skirt of a tone falls slowly and has bumps of noise.
   A second tone with Rect, 6 columns or more from the first, has its row from 14 dB above the skirt at its place on, at 318 bins from 16 dB (the skirt of a tone half way between two bins, the highest: 34, 40, 50, 60 dB below the tone at 16, 32, 100, 318 bins):
   at 16 bins down to 20 dB below the first tone,
   at 32 bins down to 26 dB,
   at 100 bins down to 36 dB,
-  at 318 bins down to 44 dB, if it is 17.4 dB above the noise as with every window; Hann shows weaker ones close to the first.
+  at 318 bins down to 44 dB, if it is 18.3 dB above the noise as with every window; Hann shows weaker ones close to the first.
   The last column with a bin of the DC lobe can hold tones as well: at x1 with 16384 points it has the bins 0 to 32 (the lobe of Hann is 0 and 1), so at 2.5 MSa/s those below
   5 kHz. A run gives the level of its bins outside the lobe apart from the column (`BESIDE_DC`, `mcu/scope-core/src/fft_mcu.rs`), the trace averages
   and holds it like a column, and the table takes it for that column. DC is never a row, and a tone beside it has its own frequency and level at any DC

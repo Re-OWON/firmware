@@ -325,7 +325,7 @@ the last run's strongest bin in the column of the peak. A tone half way between 
 them in two columns of about one level: within TWIN_CODES (0.5 dB) the column of the run's peak is
 the peak, so that the row has its offset and stands at the marker. A peak is a local maximum
 outside the DC lobe (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
-WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (17.4 dB) above the noise
+WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (18.3 dB) above the noise
 of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the
 whole spectrum are below, 5.4 dB below the mean power of white noise: the same at every zoom. The
 lowest shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at
