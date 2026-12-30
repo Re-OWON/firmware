@@ -121,9 +121,9 @@ pub(crate) const fn cos_q(j: usize) -> i32 {
 /// y (cos - j sin) for a point y = [re, im] and Q15 c, s (|c|, |s| <= 32768): [shr(re c + im s,
 /// 15), shr(im c - re s, 15)]. Both sums are one packed 16-bit dot product (re / im and c / s as
 /// the halfwords of a word) when c and s fit i16; +32768 does not (W^0 and W^-j: the plain
-/// products). `add` [re, im] (Q15) goes on the sums before their one rounding.
+/// products).
 #[inline(always)]
-fn rotate(y: [i16; 2], c: i32, s: i32, add: [i32; 2]) -> [i16; 2] {
+fn rotate(y: [i16; 2], c: i32, s: i32) -> [i16; 2] {
     let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
     let (tr, ti) = if c == 32768 || s == 32768 {
         (yr * c + yi * s, yi * c - yr * s)
@@ -132,7 +132,7 @@ fn rotate(y: [i16; 2], c: i32, s: i32, add: [i32; 2]) -> [i16; 2] {
         let (yw, ww) = (pack(yr, yi), pack(c, s));
         (smuad(yw, ww), smusdx(ww, yw))
     };
-    [shr(tr + add[0], 15) as i16, shr(ti + add[1], 15) as i16]
+    [shr(tr, 15) as i16, shr(ti, 15) as i16]
 }
 
 /// Arm SMUAD: a.lo b.lo + a.hi b.hi (signed halfwords).
@@ -172,8 +172,8 @@ mod stages;
 mod window;
 
 use bins::{
-    code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
-    pf_log2_parts, rev6, slot_get, slot_put,
+    PF_MANT, code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_point, pair_rows, pf_dec,
+    pf_enc_point, pf_log2_parts, rev6, slot_get, slot_put,
 };
 use fine::EvenLines;
 use stages::{
@@ -181,12 +181,12 @@ use stages::{
     fused_stages_row, radix4_point_sums, row_stages_tail, shr,
 };
 use window::{
-    ReadOneDc, apply_window_flattop, apply_window_hann, dif4_add, fold2_add, less_mean,
-    less_windowed_mean,
+    MEAN_SHARE_FLATTOP, apply_window_flattop, apply_window_hann, apply_window_rect, dif4_add,
+    fold2_add, mean_shares,
 };
 
 #[cfg(test)]
-use bins::{PF_MANT, pf_enc};
+use bins::pf_enc;
 #[cfg(test)]
 use stages::{FUSED, column_load, column_peak, fused_stages, q31, shr64};
 #[cfg(test)]
@@ -245,7 +245,7 @@ pub struct Run {
     sum_w: i64,
     /// Block exponent of the current read (stage shifts so far; the fused store may make it
     /// negative).
-    exp: i32,
+    exp: i16,
     /// Pass 1: each column's store shift k_j (the fewest right shifts that fit its stage 0-5 output
     /// in i16). After pass 1 (`align_columns`): column j's load shift into the pass 2 scratch,
     /// FRAC - (kmax - k_j) as an i8 (negative = rounded right shift).
@@ -253,6 +253,9 @@ pub struct Run {
     /// Pass 1: the largest column shift so far = the read's common exponent; pass 2 aligns each
     /// column to it.
     kmax: u8,
+    /// The windowed sum of the record (the line at 0 Hz) in 128 weight x code, of the read that has
+    /// it (`less_mean`).
+    line0: i32,
     /// After pass 1: every column aligns by a left shift (kmax - k_j <= FRAC for all j).
     align_left: bool,
     /// `col_k` holds the pass 2 load shifts (`align_columns` ran since the last pass 1 step):
@@ -271,10 +274,21 @@ pub struct Run {
     fold_shift: u8,
     /// A 16K view of the 8K take (a record too short for the 16K one): 8K bin k is view bin 2k.
     half_bins: bool,
-    /// Samples of the record in the 8K take: 8192, or a shorter record (zeros follow it).
+    /// Samples of the record in the 8K take: 8192, or a shorter record (`pad_short`).
     samples: u16,
-    /// 16K: the mean read 0 took off its bins, for those of read 1 (1/128 code).
-    mean_q7: i16,
+}
+
+/// The arena `x` of the 8K take of a record shorter than it: the record's `samples` codes from
+/// element 0 on, less their rounded mean, and zeros after them. DC of a padded record has side
+/// lobes in every bin, which would stand beside a small tone as lines. |code - mean| <= 255, so
+/// that 128 x it fits the elements.
+fn pad_short(x: &mut [i16], samples: usize) {
+    let (record, rest) = x.split_at_mut(samples);
+    rest.fill(0);
+    let n = samples as i32;
+    let sum: i32 = record.iter().map(|&v| i32::from(v)).sum();
+    let mean = (sum + n / 2).div_euclid(n) as i16; // of i8 codes
+    record.iter_mut().for_each(|v| *v -= mean);
 }
 
 impl Run {
@@ -297,6 +311,7 @@ impl Run {
             exp: 0,
             col_k: [0; GROUP],
             kmax: 0,
+            line0: 0,
             align_left: true,
             aligned: true,
             cols: [FLOOR_CODE; COLUMNS],
@@ -306,7 +321,6 @@ impl Run {
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
             half_bins: size == FftSize::K8 && shown == Size::K16,
             samples,
-            mean_q7: 0,
         }
     }
 
@@ -411,8 +425,6 @@ impl Run {
         }
     }
 
-    /// The step before the FFT: the mean of the record comes off (it is the position of the trace on
-    /// the screen, which would stand as a line at 0 Hz) and what the load left open of the window.
     fn pre(&mut self, read: u8, arena: &mut [[i16; 2]; M]) {
         self.exp = 0;
         match self.size {
@@ -420,31 +432,27 @@ impl Run {
                 // One window per loop and each mirror pair n, N - n from one weight. A short record
                 // stands in the shortest power of two that holds it.
                 let samples = usize::from(self.samples);
-                let (record, rest) = arena.as_flattened_mut().split_at_mut(samples);
-                let points = samples.next_power_of_two();
-                less_mean(record, points, self.win);
-                rest.fill(0);
-                let x = &mut arena.as_flattened_mut()[..points];
+                let x = arena.as_flattened_mut();
+                if samples < x.len() {
+                    pad_short(x, samples);
+                }
+                let x = &mut x[..samples.next_power_of_two()];
                 self.sum_w = match self.win {
                     // the record alone: its level is over its own samples
-                    Window::Rect => 32768 * samples as i64,
+                    Window::Rect => apply_window_rect(&mut x[..samples]),
                     Window::Hann => apply_window_hann(x),
                     Window::FlatTop => apply_window_flattop(x),
                 };
             }
             // Read 0: the load windowed the folded record (`fold2_add`).
-            FftSize::K16 if read == 0 => {
-                (self.mean_q7, self.exp) = less_windowed_mean(arena.as_flattened_mut(), self.win);
-            }
+            FftSize::K16 if read == 0 => {}
             FftSize::K16 => {
                 // Read 1: y W_16384^m, W = cos - j sin; |y| <= 16384 sqrt 2: rotated components fit
                 // i16. The angle m stays in the first quadrant: cos = T[QUARTER - m], sin = T[m]
                 // (test pre_twiddles_equal_cos_sin).
                 const _: () = assert!(M == QUARTER);
-                let dc = ReadOneDc::new(self.mean_q7, self.win);
                 for (m, p) in arena.iter_mut().enumerate() {
-                    let (c, s) = (i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
-                    *p = rotate(*p, c, s, dc.at(m));
+                    *p = rotate(*p, i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
                 }
             }
         }
@@ -472,7 +480,7 @@ impl Run {
             self.kmax = self.kmax.max(k as u8);
         }
         if h == 1 {
-            self.exp += i32::from(self.kmax) - 2 * FRAC as i32;
+            self.exp += i16::from(self.kmax) - 2 * FRAC as i16;
             self.align_columns();
         }
     }
@@ -571,7 +579,7 @@ impl Run {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn pass2_pair(
-        &self,
+        &mut self,
         g: &[[i32; 2]; GROUP],
         b: usize,
         bc: usize,
@@ -617,6 +625,50 @@ impl Run {
                 }
             }
         }
+        let r = rev6(b);
+        if r < MEAN_SHARE_FLATTOP.len() {
+            self.less_mean(r, g[0], if r == 0 { g[0] } else { gc[GROUP - 1] }, real, arena);
+        }
+    }
+
+    /// The mean of the record comes off the lines 0..=4, so that the position of a trace is not in
+    /// its spectrum: `z`, `zm` = the outputs `r` and M - `r` (r = 0: both output 0) of the read. A
+    /// constant under the window has these lines only and line 0 is its size (`mean_shares`); all
+    /// are real, so that a mirrored output takes the same share. Not for a record in half the take
+    /// or less: its window is cut, `pad_short` has taken its mean in whole codes.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn less_mean(
+        &mut self,
+        r: usize,
+        z: [i32; 2],
+        zm: [i32; 2],
+        real: bool,
+        arena: &mut [[i16; 2]; M],
+    ) {
+        if self.size == FftSize::K8 && self.samples <= FftSize::K8.n() / 2 {
+            return;
+        }
+        // the line, its output, its point, and the bits its read is coarser than that of line 0
+        let (line, output, point, coarser) = match (real, r) {
+            (true, _) => (r << u8::from(self.size == FftSize::K16), r, pair_point(z, zm, r), 0),
+            (false, 0) => (1, 0, z, LOAD_SHIFT_16K_READ1 - LOAD_SHIFT_8K),
+            (false, 1) => (3, M - 1, zm, LOAD_SHIFT_16K_READ1 - LOAD_SHIFT_8K),
+            (false, _) => return,
+        };
+        let Some(&share) = mean_shares(self.win).get(line) else { return };
+        // both reads at the block exponent 0, the largest there is (kmax <= 2 FRAC): a level of
+        // -130 dBFS is still whole steps
+        let down = (-self.exp).clamp(0, 2 * FRAC as i16) as u32;
+        let [re, im] = point.map(|v| v >> down);
+        if line == 0 {
+            self.line0 = re;
+        }
+        let of_mean = (i64::from(self.line0) * i64::from(share)) >> (16 + coarser);
+        let e = pf_enc_point([re + of_mean as i32, im]);
+        // back in the power scale of the read's other slots
+        let e = if e == 0 { 0 } else { e + (2 * down << PF_MANT) };
+        slot_put(&mut arena[line_slot(output)], e);
     }
 
     /// Fold the pass 2 bin powers of read `read` into the view columns and the peak. 8K: bins k;
@@ -668,7 +720,7 @@ impl Run {
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
-        let base = ((2 * self.exp + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
+        let base = ((2 * i32::from(self.exp) + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
         let first_bin = |c: usize| start + Fold::first_bin(c, log2_span);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins` (a

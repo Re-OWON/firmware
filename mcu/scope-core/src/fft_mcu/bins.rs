@@ -141,6 +141,14 @@ pub(super) fn pair_pf(z: [i32; 2], zm: [i32; 2], w: Twiddle) -> (u32, u32) {
     (pf_enc_point([er + tr, ei + ti]), pf_enc_point([er - tr, ei - ti]))
 }
 
+/// X[k] of `pair_pf` for k < M / 4: the point itself (k = 0: `z` = `zm` = Z[0]).
+#[inline(always)]
+pub(super) fn pair_point(z: [i32; 2], zm: [i32; 2], k: usize) -> [i32; 2] {
+    let ([zr, zi], [mr, mi]) = (z, zm);
+    let [tr, ti] = Twiddle::first_quadrant(2 * k).mul2([zi + mi, mr - zr]);
+    [((zr + mr) >> 1) + tr, ((zi - mi) >> 1) + ti]
+}
+
 /// 8K pass 2 of two different rows: `g` = row b (bins k = 64 q + r, q = rev6(m) at position m, r =
 /// rev6(b) in 1..GROUP) and `gc` = its conjugate row (bin M - k at position 63 - m); the bin powers
 /// go to the rows' arena slots `out` / `out_c`. = `pair_pf` with `Twiddle::below_half(2 k)` per

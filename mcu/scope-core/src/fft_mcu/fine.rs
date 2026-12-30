@@ -94,7 +94,7 @@ impl Run {
         if e == 0 {
             return Power::NONE;
         }
-        let octaves = 2 * self.exp + level_offset(shift) + SCALE_BIAS;
+        let octaves = 2 * i32::from(self.exp) + level_offset(shift) + SCALE_BIAS;
         Power((e.wrapping_add_signed(octaves << PF_MANT) >> 16) as u16)
     }
 
