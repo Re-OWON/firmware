@@ -1846,7 +1846,8 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
 /// -126..-175 dBFS, where one LSB is an octave = 64 codes and no change of a rounding can hold 10
 /// codes); such a column only has to stay below `visible` + TOL_CODES. FLOOR_CODE = every column
 /// judged. Column 0 has no judge here: the recorded spectra hold the mean of the record
-/// (`assert_close_to_f64` judges it). Returns the largest code deviation (peak code, judged columns, columns below `visible`).
+/// (`assert_close_to_f64` judges it). Returns the largest code deviation (peak code,
+/// judged columns, columns below `visible`).
 pub(crate) fn assert_close_to_vector(
     key: &str,
     got: &Spectrum,

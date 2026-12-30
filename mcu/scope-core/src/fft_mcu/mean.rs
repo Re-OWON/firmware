@@ -8,8 +8,8 @@ use super::{FftSize, LOAD_SHIFT_8K, LOAD_SHIFT_16K_READ1, M, Run};
 use crate::fft::Window;
 
 /// -W[k] / W[0] in Q16 of a window's own spectrum W, k = 0 to its last line: the share of the line
-/// at 0 Hz that takes the mean of a record off line k. The weights a0 - a1 cos + a2 cos 2 - ... have
-/// W[0] = N a0 and W[k] = (-1)^k N a_k / 2.
+/// at 0 Hz that takes the mean of a record off line k. The weights a0 - a1 cos + a2 cos 2 - ...
+/// have W[0] = N a0 and W[k] = (-1)^k N a_k / 2.
 pub(super) fn mean_shares(win: Window) -> &'static [i32] {
     match win {
         Window::Rect => &MEAN_SHARE_FLATTOP[..1],
@@ -32,8 +32,8 @@ pub(super) static MEAN_SHARE_FLATTOP: [i32; 5] = {
 
 impl Run {
     /// The mean of the record comes off the lines 0..=4, so that the position of a trace is not in
-    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` of the read (`pass2_pair`). A
-    /// constant under the window has these lines only and line 0 is its size (`mean_shares`); all
+    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` of the read (`pass2_pair`).
+    /// A constant under the window has these lines only and line 0 is its size (`mean_shares`); all
     /// are real, so that a mirrored output takes the same share. Not for a record in half the take
     /// or less: its window is cut, `pad_short` has taken its mean in whole codes.
     #[inline(never)]
