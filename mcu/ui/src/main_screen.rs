@@ -22,7 +22,8 @@ mod tests;
 pub use power::{BAR_HOLD_POLLS, PowerInput, PowerShown, battery_bars_next, battery_bars_poll};
 pub(crate) use ref_info::ref_info_through;
 pub use ref_info::{
-    RANGE_H, REF_INFO_COL, REF_INFO_PITCH, left_stack, ref_info, ref_info_line, ref_info_lines,
+    RANGE_GAP, RANGE_H, REF_INFO_COL, REF_INFO_PITCH, left_stack, ref_info, ref_info_line,
+    ref_info_lines,
 };
 
 /// Where text and icons of our own design go: slot name and area. The host image compare (mcu/host)

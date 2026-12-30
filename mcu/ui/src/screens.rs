@@ -52,12 +52,11 @@ pub fn palette(f: &mut Frame) {
 fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
     use crate::cursor::*;
     crate::main_screen::reference(f);
-    let centre = ((COL_MIN + COL_MAX) / 2, (ROW_MIN + ROW_MAX) / 2);
     let scale = Scale {
         tb_ps: 1_000_000_000,
-        trig_col: i64::from(centre.0),
+        trig_col: i64::from(TRIG_COL),
         vdiv_uv: [1_000_000; 2],
-        zero_row: [centre.1; 2],
+        zero_row: [(ROW_MIN + ROW_MAX) / 2; 2],
         amp: [false; 2],
         spectrum: None,
     };

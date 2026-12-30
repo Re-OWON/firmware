@@ -9,7 +9,7 @@
 use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA, hline, rect, text, text_width, vline};
 use crate::fft_label::{self, Block, LevelScale};
-use crate::main_screen::RANGE_H;
+use crate::main_screen::{RANGE_GAP, RANGE_H};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
 use crate::{BAND_ROWS, Code, Frame, carbon};
@@ -32,7 +32,8 @@ pub const ROW_MAX: i32 = KEY_AREA.y1 - 1;
 /// column c = screen column COL_MIN + c). The trigger marker (main_screen `trig_col`) and the time
 /// cursors' zero both start here.
 pub const TRIG_COL: i32 = COL_MIN + 150;
-const COL_CENTRE: i32 = (COL_MIN + COL_MAX) / 2;
+/// The upright grid line in the middle: the columns left and right of it are not equally many.
+const COL_CENTRE: i32 = TRIG_COL;
 const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -236,7 +237,7 @@ pub fn readout_rows(c: &Cursors, kind: Kind, label: Option<Block>) -> Option<(i3
     let h = 12 * readout_lines(kind);
     let y0 = match kind {
         Kind::None => return None,
-        Kind::Volt(_) if label.is_some_and(Block::is_fft) => volt_top(c, h + RANGE_H),
+        Kind::Volt(_) if label.is_some_and(Block::is_fft) => volt_top(c, h + RANGE_GAP + RANGE_H),
         Kind::Volt(_) => volt_top(c, h),
         Kind::Time => fft_label::ROW_TOP,
         Kind::Freq => label.map_or(fft_label::ROW_TOP, |block| block.last_row() + 1),
@@ -488,7 +489,7 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let scale = Scale {
             tb_ps: 1_000_000_000,
-            trig_col: i64::from(COL_CENTRE),
+            trig_col: crate::main_screen::trig_col(0, 1_000_000_000),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
@@ -724,7 +725,7 @@ pub(crate) mod tests {
                 "{kind:?} col {col}: box on the letters"
             );
             assert!(differs(area.y0..area.y1 + 1), "{kind:?} col {col}: the box is shown");
-            let want = if kind == Kind::Time { area.y1 + 1 } else { fft_label::ROW_TOP };
+            let want = if kind == Kind::Time { area.y1 + 4 } else { fft_label::ROW_TOP };
             let (range_top, _) = crate::screen::left_tops(kind, &c, label, &no_refs);
             assert_eq!(range_top, want, "{kind:?} col {col}");
         }
@@ -822,7 +823,7 @@ pub(crate) mod tests {
         // the frame lines (cols 10 / 311, rows 19 / 220) stay one pixel outside the movable range
         assert_eq!((COL_MIN, COL_MAX, ROW_MIN, ROW_MAX), (11, 310, 20, 219));
         let d = Cursors::default();
-        assert_eq!((d.cols, d.rows), ([110, 210], [69, 169]));
+        assert_eq!((d.cols, d.rows), ([111, 211], [69, 169]));
         assert_eq!(readout_area(&d, Kind::Time, &scale(), None).unwrap().y0, 33);
         // lines pushed to every end of the range: no pixel on the frame lines, the line on the end
         // pixel
@@ -915,9 +916,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// The voltage readout box (36 rows, in the FFT view 49 with the range text below it) sits at
-    /// the first of: row 22, just below the upper line (row + 11), just below the lower line, that
-    /// leaves 10 free rows to both lines.
+    /// The voltage readout box (36 rows, in the FFT view 52 with the range text 3 rows below it)
+    /// sits at the first of: row 22, just below the upper line (row + 11), just below the lower
+    /// line, that leaves 10 free rows to both lines.
     #[test]
     fn voltage_readout_box_row_follows_the_clearance_rule() {
         let (alone, fft) = (None, Some(Block::Fft));
@@ -931,11 +932,11 @@ pub(crate) mod tests {
             ([60, 116], alone, 127), // 9 free rows only: below the lower line
             ([180, 60], alone, 71), // line A is the lower one
             ([69, 169], Some(Block::Math), 22), // no range text beside the Math label
-            ([81, 169], fft, 22),  // range text ends on 70
-            ([80, 169], fft, 91),
+            ([84, 169], fft, 22),  // range text ends on 73
+            ([83, 169], fft, 94),
             ([69, 169], fft, 80),
-            ([80, 150], fft, 91),  // range text ends on 139
-            ([80, 149], fft, 160), // the lowest place: range text ends on 208
+            ([83, 156], fft, 94),  // range text ends on 145
+            ([83, 155], fft, 166), // the lowest place: range text ends on 217
         ] {
             let c = Cursors { rows, ..Cursors::default() };
             let got = readout_rows(&c, CH2_V, label);

@@ -14,15 +14,18 @@ pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
 pub const REF_INFO_PITCH: i32 = 12;
 /// Height of the FFT range text's box.
 pub const RANGE_H: i32 = 13;
+/// Free rows between the cursor readout box and the FFT range text: it is no line of the readout.
+pub const RANGE_GAP: i32 = 3;
 
-/// The texts at the top left of the plot: the FFT range text (`fft` = the FFT view is on) right
-/// below the cursor readout box (`cursor::readout_rows`), without a box from `ROW_TOP` down; the
+/// The texts at the top left of the plot: the FFT range text (`fft` = the FFT view is on)
+/// `RANGE_GAP` below the cursor readout box (`cursor::readout_rows`), without a box from `ROW_TOP`
+/// down; the
 /// `ref_lines` REF info lines from `ROW_TOP` down, or right below the texts their rows would hit.
 /// Above `ROW_TOP` are the letters of the upright cursor lines and the trigger-time marker.
 /// Returns (first row of the range box, first row of the first REF info line). Rows only (no value
 /// formatted), so the placement is the same in every band.
 pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (i32, i32) {
-    let range_top = readout.map_or(ROW_TOP, |(_, last)| last + 1);
+    let range_top = readout.map_or(ROW_TOP, |(_, last)| last + 1 + RANGE_GAP);
     let range = fft.then_some((range_top, range_top + RANGE_H - 1));
     let h = ref_lines as i32 * REF_INFO_PITCH;
     let mut ref_top = ROW_TOP;
