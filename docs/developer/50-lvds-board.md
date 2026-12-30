@@ -89,14 +89,27 @@ lost) counts PLL3 only. Else a board without a capture clock would look like a d
 
 1. FPGA loaded: PLL3 locks, the core is released, 0x49 reads 1. `link_reset` is 1 from power-up: PLL0 and the 16 lane
    registers are held in reset, the capture part hands the core a constant.
-2. The MCU checks 0xBE, 0x04, 0x05, takes the lines R5, R7 and P7 through the levels of an ADC restart (`link_ctl`,
-   sections 4 and 5) and sends the set-up words (section 4) with the test pattern of the ADC on.
-3. The MCU writes `link_reset` = 0 and reads `link_status` until bit 0 (lock) is 1, with a time limit. On the limit
-   the scope part stays off with a message; the rest of the instrument works.
-4. After the lock the crossing starts. The MCU writes `cmd_lane_clear`, waits 1 ms and reads the lane check (below).
-   Not good: steps 2 to 4 again, at most five times, then the message of step 3.
+2. The MCU checks 0xBE, 0x04, 0x05 and writes 0xE, 0x1, 0x2 to `link_ctl` (section 5), each value twice: ADC off, ADC on
+   with ball R5 at 0 and the link in reset, both released (R5 at 1). Then it sends the set-up words (section 4) with the
+   test pattern of the ADC on; `link_reset` is 0 while they go out. This is the order of the original app (section 4).
+   No unit is here, so the seen order is the only evidence there is. The early release of PLL0 does no harm: the link
+   counts as up only after the lock has stood for 2,048 core clocks (section 3), and step 4 clears what was counted
+   before.
+3. The MCU waits 152 ms after the last word and reads `link_status` until bit 0 (lock) is 1, with a time limit. On the
+   limit the scope part stays off with a message; the rest of the instrument works. The original app's pauses are not
+   known: every pause here is a GUESS.
+4. After the lock the crossing starts. The MCU writes `cmd_lane_clear`, which also clears lock lost and slip of the time
+   the words took, waits 1 ms and reads the lane check (below).
+   Not good: a failed start (step 6), steps 2 to 4 again.
 5. Good: the MCU switches the test pattern off and samples reach the core.
-6. `link_status` bit 1 (lock lost) or bit 2 (slip) set later: the MCU writes `link_reset` = 1 and repeats 2 to 5.
+   Until then the scope part stays off: no acquisition starts and no trace is drawn, also after a key has cleared the
+   message.
+6. `link_status` bit 1 (lock lost) or bit 2 (slip) set later: the MCU repeats 2 to 5 from the first value 0xE on. A
+   link that is lost before it was up for 10 s counts as a failed start, as a bad lane check does. After nine failed
+   starts in a row the message of step 3 comes and the firmware starts the link no further by itself; RUN starts it
+   again with a new count. A failed start, also the one of step 3, leaves `link_ctl` at 0x2: the ADC stays powered until
+   RUN or power-off, so that its rows can be read, and the firmware touches none of them any more. A record held in
+   STOP stays on the screen all the while, also at that RUN. A link lost later starts a new count.
 
 Both clocks of the crossing come from the 10 MHz input on this board (PLL3 sends the ADC clock, the ADC returns the
 capture clock), so they have the same rate and an unknown but fixed phase. GUESS until a unit shows `slip` = 0
@@ -158,11 +171,11 @@ Why no stepper beside it:
   register keeps its word through that is not known. Each `link_reset` also puts PLL0 back to its start phase, so
   every restart of the search would have to walk the steps again.
 
-If this is wrong, a tester sees it in the log of the search: no good value out of 8 (the scope part stays off with
-the message, the rest of the instrument works), or one good value only and a lane check that fails on some starts.
+If this is wrong, the scope part stays off with a message after nine starts, or the lane check fails at some starts, and
+the rest of the instrument works. The section `ADC link` of the installer's `report.txt` then holds the last delay tried
+(second line of `FPGA?`) and the lane check rows; [section 8](#which-reading-tells-which-fault) says how to read them.
 Then the first change is the constant fine phase of outputs C2 and C3 in `clock_params.py`, both by the same count
-(1 = 125 ps, 4 = a quarter of a lane bit): a new image without new logic, and the search runs again because the build
-number differs. The stepper comes only when no constant gives a window of at least 2 values. It needs rows 0xB0 /
+(1 = 125 ps, 4 = a quarter of a lane bit): a new image without new logic. The stepper comes only when no constant gives a window of at least 2 values. It needs rows 0xB0 /
 0xB1 on this board, a select that takes C2 and C3 in turn, a step clock from `core`, and a firmware walk after every
 lock.
 
@@ -177,17 +190,17 @@ lock.
 | A delay changed while the ADC runs leaves some lanes one sample off in about one of five tries; only a whole new start of the ADC cures it | SAID |
 | With the test pattern on, all 8 lanes of a group turn over together, every fifth sample | SAID |
 
-So our image needs a search of its own, and each step of it is a full restart:
+Which values are good belongs to the FPGA image. The firmware takes the first delay from the order 0, 4, 2, 6, 1, 5, 3,
+7; the second one stays 0. Each try is a whole start; no delay is written into a running ADC.
 
-1. For each of the 8 values of the first delay, with the second one fixed: steps 2 to 4 of the start order with that
-   value in the word for 0x29 (`link_reset` = 1, restart of the ADC, all set-up words, `link_reset` = 0, lock, lane
-   check). No delay is ever written into a running ADC.
-2. The values with a good lane check form a window. The firmware takes the middle of the longest run of good values;
-   the run may wrap from 7 to 0.
-3. No good value: the scope part stays off with a message. 8 good values: the search found no edge; the firmware
-   takes value 0 and notes it in its log.
-4. The result is stored together with the build number of the image (row 0x06). A start with the same build uses the
-   stored value and does only the lane check of step 4 of the start order; another build searches again.
+1. The first start after power-on uses 0.
+2. A start whose lanes are not in step, and a link that is lost, take the next value for the next start. A start without
+   a lock keeps its value.
+3. The first value with a good lane check stays until power-off or until the link is lost. The firmware does not look for
+   the middle of the window and stores no value.
+4. After nine failed starts in a row the scope part stays off with a message; RUN goes on with the next value. Nine is one
+   more than there are values: after a lost link the value it had is tried once more as the ninth. `FPGA?` names the
+   delay in use in its second line.
 
 **The lane check** judges a step. It runs in the capture part on every sample of both groups, on `lane_word`:
 
@@ -202,7 +215,8 @@ The check needs pattern bytes that are complements in all 8 bits (0x3A and 0xC5,
 over together and keep their XOR. A lane whose bit is equal in both bytes never turns while lane 0 does, so its mask
 bit would read 1 on a good link; with lane 0 the toggle bit would stay 0. The check itself holds no constant of the pattern. It names the lane that is off and sees a lane that is one sample late. It does not see the same shift on
 all lanes of a group (no harm: the stream has no frame, section 7 item 2) and not a shift between the two groups,
-which is a time offset between the channels: OPEN until a unit with one signal on both sockets. With a normal signal
+which is a time offset between the channels: OPEN until a unit with one signal on both sockets. An inverted lane, two
+exchanged lanes, a wrong order of the 4 bits of a word and exchanged groups pass the check too: only `lane_snap` shows them. With a normal signal
 the masks are not 0; the rows mean something only while the pattern is on.
 
 **Outputs of PLL3 against the original FPGA images.** Read and written as in the table of PLL0; `link_pll_test.py`
@@ -227,8 +241,9 @@ ADC clock" above), so no flip-flop samples it on this clock; the phase only chan
 are, and the ADC is set up again after a sleep anyway. Why the original has the value is not known; it belongs to the paths of
 that image as its delay values do.
 
-If this is wrong, a tester sees `link_status` bit 2 (slip) set again after a good start, and the scope part restarts
-its link in a loop. Then output C1 gets fine phase 2 in `PLL3_PARAMS` of this board: one value, a new image.
+If this is wrong, `link_status` bit 2 (slip) is set again after a good start, and the scope part restarts its link in a
+loop. The section `ADC link` of `report.txt` shows it: it reads rows 0xE1 and 0xEF every 0.5 s for 20 s. A loop slower
+than that is missed. Then output C1 gets fine phase 2 in `PLL3_PARAMS` of this board: one value, a new image.
 
 **Decision 6: the pad of the pixel clock keeps the shift of the HDS307S, 38.5 ns.** The display pins are clocked by
 output C4 and the pad of the pixel clock by C2; the phase of C2 against C4 says how long before the clock edge the
@@ -410,7 +425,7 @@ PLL settings as the original FPGA image on the 18 LVDS pairs and the PLL0 refere
 | 3 | LVDS output (J6, K5) with output DDR register | FLOW | pad setting and the pairing of the two legs | no ADC clock, no lock: `link_status` |
 | 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the original FPGA image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
 | 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 | - |
-| 6 | slow 3.3 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 2.5 V class, so the image does not tell the voltage. 3.3 V is INFERRED, not measured: a bank has one supply, and 3.3 V is the only voltage that fits every class of the banks. The LVDS pads are named LVDS33 for the same reason, with the same bits as LVDS25 | wrong level on a set-up bus: no set-up, no lock |
+| 6 | slow 3.3 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 2.5 V class, so the image does not tell the voltage. 3.3 V is INFERRED, not measured: a bank has one supply, and 3.3 V is the only voltage that fits every class of the banks. Two sister images leave only 3.3 V as well: 13B04F4A has the DAC pads in class `a` beside class `w`, 1A8279E0 has ball R5 in class `w` ([classes](../reverse-engineering/devices/board-pins.md)). In our image the 3.3 V name changes only the delay figure of the 16 slow outputs. The LVDS pads are named LVDS33 for the same reason, with the same bits as LVDS25 | wrong level on a set-up bus: no set-up, no lock |
 | 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it, with the delay search of section 2 | bit errors on the lanes; seen in the lane check with the test pattern, and in `lane_snap` with a steady input |
 
 Order: 1, 3, 6 (tables), then 2 and 4, then 7. Item 4 decides whether the board can work at all.
@@ -441,10 +456,30 @@ the same stream the same way. It does not mean that the stream is the one of the
 | Rate of K3 | K3 made from J6: `link_rate` 32,768, one word more or less; K3 at half that rate: 16,384; no K3: 0 | the rate of the real K3 against `core` |
 | Front end lines | `fe_ch1` and `fe_ch2` move the balls of their own channel and no other, the bandwidth balls inverted (section 4); this row needs no ADC model | that each ball does on the board what the page of the balls says |
 | Restart of the lane registers | - | 20 times `link_reset` = 1 then 0 with the test pattern on: the lane check is good every time |
-| Delay search | with a good window given to the model: one restart per step, the search ends on the middle of the window, no delay word into a running ADC | where the window of our image lies, how wide it is, the lane margin |
+| Delay search | each value given to the model as the only good one is found, by a whole start per try; with no good value the message comes after the last start; without a lock the value stays; no delay word into a running ADC | which values are good with our image, how many, the lane margin |
+| Generator DAC pads | the flow checks that all 15 pads run from `core` (`PAD_CLOCKS`, `fpga/common/flow/cross_specs.py`) | data and `dac_clk` in time at the DAC: spurs or steps on the generator sine are the sign that they are not (1 kHz and 10 MHz into CH1) |
 
 The order of the samples inside a lane word is SIMULATED on the original image and equal to the model of the chip
 maker for the pad register: bit 0 first.
+
+### Which reading tells which fault
+
+The installer reads the link of a scope that runs our firmware and writes the answers into the section `ADC link` of
+`report.txt`. The words of the lane test go out only while the scope part is off and PLL0 is locked. The table follows
+from the rows of section 5; no such scope has been read yet.
+
+| Fault | Reading, with the scope part off and the test pattern on |
+|---|---|
+| no clock on K3 | 0xE1 bit 0 and 0x4A bit 2 read 0 every time, 0xEF reads 0. Without a lock another value of 0xEF says only that the output of PLL0 runs |
+| K3 not 250 MHz | 0xEF is not 32,768 (one more or less is good; 16,384 = half the rate), or slip (0xE1 bit 2) comes back while the lock stands |
+| one bad lane | one mask bit in 0xED or 0xEE, bit 8 = 1; the snapshot shows how: late, stuck or noisy |
+| dead group | bit 8 = 0 in the row of that group, and its snapshot does not change |
+| wrong delay | many mask bits in one group or both, other ones from start to start |
+| wrong order of the 4 bits of a word | the masks are 0; in the snapshot a lane has no runs of 5 equal samples |
+| inverted or exchanged lanes | the masks are 0; the lane test names another bit for the lane, or "inverted" |
+| groups exchanged | the last two lines of the lane test: which half of the ADC sends on which group |
+| sockets exchanged | scope part up, a signal on CH1 only: the curve is in the points of CH2 |
+| none | 0xE1 bits 2 to 0 read 1, 0xEF reads 32,768 (one more or less), 0xED and 0xEE read 0x100 |
 
 ### Proof of a built image
 

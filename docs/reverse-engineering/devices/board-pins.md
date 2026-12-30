@@ -19,7 +19,7 @@ All tables are SEEN (read from the decoded pad settings) unless a line says othe
 | `odd` | output register for both clock edges |
 | `-` | the image does not use the ball |
 
-**The IO voltage cannot be read from an image.** Each output class is one bit pattern with two or three names, and the 1.8 V and 2.5 V inputs give the same bits. The bank voltages are facts of the board. INFERRED, not measured: `w` is the 3.3 V name on 6B9C037A, because a bank has one supply and 3.3 V is the only voltage that fits every class of the banks that hold `w`. Every output has its pull off; no pull is decoded on inputs and bidirectional pads.
+**The IO voltage cannot be read from an image.** Each output class is one bit pattern with two or three names, and the 1.8 V and 2.5 V inputs give the same bits. The bank voltages are facts of the board. INFERRED, not measured: `w` is the 3.3 V name on 6B9C037A, because a bank has one supply and 3.3 V is the only voltage that fits every class of the banks that hold `w`. Two sister images leave only 3.3 V as well: in 13B04F4A the DAC pads and C8 are class `a` beside class `w`, and in 1A8279E0 ball R5 is class `w` where 6B9C037A has `a`. The bits are those of the 2.5 V name; in our own image the 3.3 V name changes only the delay figure of the 16 slow outputs. Every output has its pull off; no pull is decoded on inputs and bidirectional pads.
 
 ## Balls
 
