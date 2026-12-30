@@ -2,18 +2,26 @@
 
 Some other handheld scopes of OWON carry the same FPGA and MCU but an ADC that sends its samples over LVDS lanes
 (update tags ending in `_LS`). This page is the plan for an FPGA image of our own for the first of these boards,
-the one of the HDS2102 models (package name `hds2102_ls`). **Nothing of it is built, and no such scope has been on the
-desk.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
+the one of the HDS2102 models (package name `hds2102_ls`). **The capture part and the set-up buses exist as blocks with
+their own simulation tests; there is no image, and no such scope has been on the desk.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
 Which models these are, their update files, bootloaders and what the original app sends on them:
 [Other OWON devices](../reverse-engineering/devices/index.md) and
 [Firmware of the devices](../reverse-engineering/devices/firmware.md).
+
+**Simulated only.** Three things are not proven on a scope: that PLL0 locks on the clock of K3, how much margin the
+lanes have, and which delay setting of the ADC is the right one.
+
+**If you own such a scope and want to test:** there is no image to try yet. What will help is the report file that the
+installer will save; that run writes nothing to the scope. This part of the installer is still being built.
 
 - **Grades:** SEEN = read from the decoded original FPGA image for this board (pad directions, pad settings, clock
   routes). SIMULATED = seen in a simulation of that image. MODEL = seen in a simulation with our own model of the ADC
   (section 8); it shows that a design reads the lane format, not what the chip does. SAID = one other project's word,
   not checked here. GUESS = concluded, not proven. OPEN = not known; the line says what settles it.
-- **Not in this page:** the meaning of the set-up words of the ADC and of the clock chip (the page says where they
-  go, not their values; the one exception is the delay word of section 2),
+- **Set-up words:** the firmware may send the words of the ADC and of the clock chip as plain numbers. A word whose
+  meaning is not known is called that here and gets no register name of our own; a suspected meaning has the grade GUESS.
+- **Not in this page:** the list of the set-up words (the page says where they go, not their values; it speaks of one
+  word only, the delay word of section 2),
   the relay and gain lines of the front end (a pin table of the board package, their roles
   are OPEN), the boards with 9 lane pairs (models `HDS2102_1`).
 - **Kept from the HDS307S:** MCU bus, 10 MHz clock input T7, display, generator DAC data, the whole core (`top.py`)
