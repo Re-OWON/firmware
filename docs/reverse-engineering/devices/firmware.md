@@ -182,6 +182,56 @@ not, the loader finds neither the Re:OWON bootloader nor the original one of the
 area read-only. The check value is the one check of the loader that stops it: the app base and the erased page before
 it are as in the HDS307S. A second known bootloader would need its own check value over its own length.
 
+### Every way through the bootloader
+
+Read in both bootloaders to the end of the main loop at 0x080041F8 (SEEN, not run). Addresses are those of the HDS307S; behind the
+serial number check the HDS2102S one lies 0x34 lower.
+
+- **The flag is the only entry into the updater.** The third word of the status page (0x0807D008) must be 1 at the start.
+  The updater is called from one place, and only the flag leads there.
+- **The flag is cleared before the update starts** (0x0800424C). Then the updater waits until FPGA register 0x49
+  reads 1, without a time limit (0x080075A8). If the FPGA does not answer, nothing is erased; the watchdog resets, and the next start goes to the app.
+
+| what could be an entry | what it does | grade |
+|---|---|---|
+| power key (PA0) | pressed again after it was released: power off. No other key is read | SEEN |
+| app empty, or its first word is no RAM address | no jump. The loop runs on, feeds the watchdog and tries again until the power key | SEEN |
+| app with a good first word but a wrong start address | the jump is made (0x08000D78 tests the first word only). A fault then ends in the watchdog reset | SEEN; the reset itself GUESS |
+| watchdog | started before the loop, about 19 s by its settings. No reset cause is read and no starts are counted | SEEN |
+| USB | code for its interrupt is there, but nothing on the way through the main loop sets the USB block up | SEEN |
+| serial port, 115200 baud | the interrupt compares the bytes with the word `start` and stores a mark that the main loop never reads | SEEN |
+
+So a scope whose app area holds something that starts but cannot set the flag has no way back through OWON's bootloader.
+
+### From power-on to the update flag in the app 42DB5015
+
+SEEN in the app unless a line says else; not run for this question.
+
+1. Pins, clock, power hold (PA1). No FPGA answer is used.
+2. **Wait until FPGA register 0x49 reads 1** (0x080445CC), without a time limit and without feeding the watchdog.
+3. Settings, identity record, file system, USB. The app compares a check value over itself and the FPGA flash with the
+   status page; if it differs, it stores the new one and goes on.
+4. Main loop: keys, menu, screen, commands.
+5. The flag is set in two places: the upgrade item of the menu (0x08022866), and one key held for 3.5 s (0x08037594). Both write the
+   status page at once and look for no file. Which key it is was not read.
+6. The app does not restart by itself there. The user switches it off and on; a command that resets the MCU exists too.
+
+| FPGA | what the app does | grade |
+|---|---|---|
+| none, or register 0x49 does not read 1 | stops at step 2 with no message. The watchdog of the bootloader resets it about every 19 s. The flag is never set | SEEN; the resets GUESS |
+| an older OWON image | passes step 2 if the image answers 1. The nine other apps of the files and V3.0.1 wait for the same value of the same register, so their images should | the waits SEEN, the answer of the images GUESS |
+| the same, after step 2 | no wait without a limit up to the main loop, and no compare of an FPGA id or version was found. Waits for the converters have a count | SEEN |
+
+- One wait without a limit is left in the main loop: saving a picture of the screen waits for an FPGA register. The way to the flag does not need it.
+- Whether the menu can be read on the screen with an older image is OPEN: the FPGA drives the display, and the registers of the older images were not compared.
+  The held key needs no menu.
+- The code of the measuring pages that is reached only through tables was not checked for waits.
+
+**What the start depends on.** Pins, clock, power hold and the wait for the FPGA run before the identity record is read, so
+they cannot depend on it (SEEN). The kind of USB device is chosen by a setting, not by the tag (SEEN). The code of the
+palette and the first screen does not read the record (SEEN). The tag is used after the wait, for the functions of section 5. This fits the boots per tag, with equal
+pins and clocks ([section 5](#a-boot-per-tag), SIMULATED). It says nothing about other wiring on a board that was not seen.
+
 ### The app of the read-out unit
 
 V3.0.1, 432,952 bytes, CRC-32 22825AA2. It is none of the ten apps of the files. Its end follows from the start-up
