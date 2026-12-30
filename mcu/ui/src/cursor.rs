@@ -20,7 +20,7 @@ use scope_core::channel::ChannelId;
 mod cold;
 mod spectrum;
 pub(crate) use spectrum::readouts as spectrum_readouts;
-pub use spectrum::{Level, Reading, Readings};
+pub use spectrum::{Level, Reading};
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame
 /// lines).
@@ -738,8 +738,9 @@ pub(crate) mod tests {
     /// The readout box over a line's letter.
     #[test]
     fn upright_lines_keep_their_letter() {
-        let line = Reading { milli_hz: 1_000_000, level: Level::Db(-155) };
-        let read = spectrum::readouts(&Readings { lines: [line; 2], channel: None }, None);
+        let level = Level::Db(-155);
+        let line = Reading { milli_hz: 1_000_000, level, channel: None, scale: None };
+        let read = spectrum::readouts(&[line; 2]);
         for (kind, col) in
             [Kind::Time, Kind::Freq].iter().flat_map(|&k| (COL_MIN..=COL_MAX).map(move |c| (k, c)))
         {
@@ -1013,8 +1014,9 @@ pub(crate) mod tests {
     #[test]
     fn readout_box_is_as_wide_as_its_text() {
         let c = Cursors::default();
-        let line = Reading { milli_hz: 1_000_000, level: Level::Db(-155) };
-        let read = spectrum::readouts(&Readings { lines: [line; 2], channel: None }, None);
+        let level = Level::Db(-155);
+        let line = Reading { milli_hz: 1_000_000, level, channel: None, scale: None };
+        let read = spectrum::readouts(&[line; 2]);
         for kind in [CH1_V, CH2_V, Kind::Time, Kind::Freq] {
             let sc = Scale { spectrum: (kind == Kind::Freq).then_some(&read), ..scale() };
             let a = readout_area(&c, kind, &sc, rows(&c, kind)).unwrap();

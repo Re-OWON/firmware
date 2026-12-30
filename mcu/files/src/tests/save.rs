@@ -186,8 +186,8 @@ impl TakeRunView for Run {
     fn picture_tb(&self) -> Option<scope_core::timebase::Tb> {
         self.setup.map(|s| s.tb)
     }
-    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
-        [&self.spans[ch as usize], &[]]
+    fn trace(&self, ch: ChannelId) -> &[Span] {
+        &self.spans[ch as usize]
     }
 }
 

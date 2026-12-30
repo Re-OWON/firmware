@@ -14,6 +14,9 @@ use crate::num::isqrt;
 
 /// Rows of the table.
 pub const ROWS: usize = 5;
+/// Rows of each spectrum in the table of two (`PeakTable::join`).
+pub const ROWS_OF_TWO: usize = 3;
+pub const MAX_ROWS: usize = 2 * ROWS_OF_TWO;
 /// Fewest columns between two table peaks (a Hann main lobe is four bins wide; a column holds at
 /// least one bin).
 pub const MIN_SEP: usize = 4;
@@ -29,55 +32,43 @@ pub const HARMONICS: u64 = 6;
 /// frames).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
-    /// Bin numbers (`Trace::peak_line`).
-    line: [u16; ROWS],
-    tenth_db: [i16; ROWS],
+    /// Strongest first; of two spectra those of the second from row `ROWS_OF_TWO` on.
+    rows: [Option<Row>; MAX_ROWS],
     /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or
     /// none above the threshold.
     thd1: u32,
-    /// Rows in use (rows 0..n).
-    n: u8,
-    /// `Peak::fine` of the last run's peak and the row on its line; 0 = no row has an offset.
-    fine: i8,
-    fine_row: u8,
     /// The columns of the view.
     view: Columns,
     rate_milli_sps: u64,
 }
 
+/// A peak of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Row {
+    /// Bin number (`Trace::peak_line`).
+    line: u16,
+    tenth_db: i16,
+    /// `Peak::fine` in the row on the line of the run's peak, else 0.
+    fine: i8,
+}
+
 impl PeakTable {
     /// No peak (= `Default`, usable in a const).
-    pub const EMPTY: PeakTable = PeakTable {
-        line: [0; ROWS],
-        tenth_db: [0; ROWS],
-        thd1: 0,
-        n: 0,
-        fine: 0,
-        fine_row: 0,
-        view: Columns::NONE,
-        rate_milli_sps: 0,
-    };
+    pub const EMPTY: PeakTable =
+        PeakTable { rows: [None; MAX_ROWS], thd1: 0, view: Columns::NONE, rate_milli_sps: 0 };
 
     /// Row `n`; None = no such peak.
     pub fn row(&self, n: usize) -> Option<PeakLevel> {
-        if n >= self.n as usize {
-            return None;
-        }
-        let fine = if n == usize::from(self.fine_row) { self.fine } else { 0 };
-        let milli_hz = self.view.milli_hz(self.line[n], fine, self.rate_milli_sps);
-        Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
-    }
-
-    /// The row whose line lies in the view column `c`; None = no row there.
-    pub fn in_column(&self, c: usize) -> Option<PeakLevel> {
-        (0..usize::from(self.n)).find(|&n| self.column(n) == Some(c)).and_then(|n| self.row(n))
+        let Row { line, tenth_db, fine } = (*self.rows.get(n)?)?;
+        let milli_hz = self.view.milli_hz(line, fine, self.rate_milli_sps);
+        Some(PeakLevel { milli_hz, tenth_db: i32::from(tenth_db) })
     }
 
     /// The view column the line of row `n` lies in; None = no such peak.
     #[inline(always)] // into the caller's slow flash
     pub fn column(&self, n: usize) -> Option<usize> {
-        let line = *self.line.get(n).filter(|_| n < usize::from(self.n))?;
-        self.view.column(line)
+        let row = (*self.rows.get(n)?)?;
+        self.view.column(row.line)
     }
 
     /// Rows in use.
@@ -85,8 +76,19 @@ impl PeakTable {
         clippy::len_without_is_empty,
         reason = "len is the number of rows in use of the fixed peak table; the table is never asked for emptiness, so an is_empty would be dead code in the image"
     )]
-    pub const fn len(&self) -> u8 {
-        self.n
+    pub fn len(&self) -> u8 {
+        self.rows.iter().flatten().count() as u8
+    }
+
+    /// Become the table of two spectra: the strongest `ROWS_OF_TWO` of this one, then those of
+    /// `second` (of the same view) from row `ROWS_OF_TWO` on.
+    pub fn join(&mut self, second: &PeakTable) {
+        self.rows[ROWS_OF_TWO..].copy_from_slice(&second.rows[..ROWS_OF_TWO]);
+    }
+
+    /// The strongest `rows` rows alone.
+    pub fn keep(&mut self, rows: usize) {
+        self.rows.iter_mut().skip(rows).for_each(|row| *row = None);
     }
 
     /// THD in 0.01 %; None = no strongest peak, no resolvable harmonic inside the span or none
@@ -194,16 +196,15 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     }
     let view = fft::columns(f);
     let peaks = find(t, f);
-    let mut out = PeakTable { n: peaks.n as u8, view, rate_milli_sps, ..PeakTable::EMPTY };
+    let mut out = PeakTable { view, rate_milli_sps, ..PeakTable::EMPTY };
     let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
-    for (n, &c) in peaks.columns().iter().enumerate() {
-        out.line[n] = t.peak_line(c, view);
-        let mut code = t.code(c) - i32::from(fft::ZERO_DBFS_CODE);
-        if out.line[n] == run_peak.bin {
-            (out.fine, out.fine_row) = (run_peak.fine, n as u8);
-            code = t.tone_code(code, f.mode);
+    for (row, &c) in out.rows.iter_mut().zip(peaks.columns()) {
+        let line = t.peak_line(c, view);
+        let (mut code, mut fine) = (t.code(c) - i32::from(fft::ZERO_DBFS_CODE), 0);
+        if line == run_peak.bin {
+            (code, fine) = (t.tone_code(code, f.mode), run_peak.fine);
         }
-        out.tenth_db[n] = fft::code_db_tenths(code as i16) as i16;
+        *row = Some(Row { line, tenth_db: fft::code_db_tenths(code as i16) as i16, fine });
     }
     if let Some(p) = out.row(0) {
         // a column holds at least `least_bins` bins: the main lobe (dc bins to each side of the

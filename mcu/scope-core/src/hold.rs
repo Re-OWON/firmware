@@ -626,7 +626,7 @@ impl Hold {
                 && self.tags.lane1_fed == Some(LaneOwner::Fft);
             self.for_hold_lanes(|lane, words| {
                 if lane == 0 || !again {
-                    feed_lane(mode, words, &frame[lane]);
+                    feed_lane(mode, words, &frame[lane], lane == 1 && feed.lane1 == LaneOwner::Fft);
                 }
             });
             self.tags.fresh = false;
@@ -681,7 +681,7 @@ impl Hold {
         }
         self.own_lane1(LaneOwner::Fft, Some(fft));
         if !self.tags.frozen && !self.trend_owner() {
-            feed_lane(self.tags.mode, &mut self.lane1, lane);
+            feed_lane(self.tags.mode, &mut self.lane1, lane, true);
             (self.tags.lane1_fed, self.tags.spectrum_new) = (Some(LaneOwner::Fft), false);
         }
         self.show_lane(1, lane);

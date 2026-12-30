@@ -130,7 +130,7 @@ fn fft_query_reply(out: &mut Line, acq: &AcqState, cursors: &ui::cursor::Cursors
     };
     let probe = ChannelId::each(|c| acq.app.settings().probe(c));
     let label = LabelInputs::new(&shown, probe, &fft).and_then(|i| fft_label_of(&i));
-    out.say(console::fft_query_reply(label.as_ref(), fft.cursors.as_ref().map(|r| &r.lines)));
+    out.say(console::fft_query_reply(label.as_ref(), fft.cursors.as_ref()));
 }
 
 fn key_reply(

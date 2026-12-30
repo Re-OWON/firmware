@@ -3,10 +3,9 @@
 //! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
 //! trace + the peak marker tick.
 
-use crate::channel::ChannelId;
 use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
 use crate::fft_mcu::{COLUMNS, Columns, Lines, Run, dc_bins};
-use crate::fft_peaks::{self, ROWS};
+use crate::fft_peaks::{self, ROWS, ROWS_OF_TWO};
 use crate::setup::Setup;
 use crate::spans::{EMPTY, Span};
 
@@ -192,7 +191,26 @@ impl Trace {
         i32::from(self.s[c] >> FRAC_BITS)
     }
 
-    /// Plot rows -100..99 of every column.
+    /// The first `rows` peaks of the table in the view `f`, strongest first: the columns the main
+    /// lobe of the window is drawn in. A column draws the line from the one before it, so the fall
+    /// from the last column of the lobe is drawn one further. Peaks close together share columns.
+    pub fn peaks(
+        &self,
+        rows: usize,
+        f: &Fft,
+    ) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
+        let view = crate::fft::columns(f);
+        let lobe = self.dc_bins(f) as u16;
+        self.kept_lines().iter().take(rows).filter_map(move |&line| {
+            view.column(line)?;
+            // the ends of the lobe may lie beyond the edges of the view
+            let first = view.column(line.saturating_sub(lobe)).unwrap_or(0);
+            let last = view.column(line + lobe).unwrap_or(COLUMNS);
+            Some(first..(last + 2).min(view.shown()))
+        })
+    }
+
+    /// Plot rows -100..99 of every column, `BELOW` for a level under them.
     pub fn rows(&self, f: &Fft) -> [i8; COLUMNS] {
         let mut y = [0i8; COLUMNS];
         for (c, y) in y.iter_mut().enumerate() {
@@ -202,7 +220,10 @@ impl Trace {
     }
 }
 
-/// Plot row of a column code: dB y = clamp(((code - ref_code) x gain) >> 16, -100, 99); linear e =
+/// The plot row of a level below the shown range in dB.
+pub const BELOW: i8 = -101;
+
+/// Plot row of a column code: dB y = clamp(((code - ref_code) x gain) >> 16, BELOW, 99); linear e =
 /// ref_code - code, lin = LIN_T[e mod 128] >> (e div 128) (e < 0 -> 4096, shift >= 13 -> 0), y =
 /// min((lin x gain) >> 16, 199) - 100.
 pub fn row(code: i32, f: &Fft) -> i8 {
@@ -219,27 +240,27 @@ pub fn row(code: i32, f: &Fft) -> i8 {
         };
         (((lin * gain) >> 16).min(199) - 100) as i8
     } else {
-        ((i64::from(code - r) * gain) >> 16).clamp(-100, 99) as i8
+        ((i64::from(code - r) * gain) >> 16).clamp(i64::from(BELOW), 99) as i8
     }
 }
 
 /// Span of column `c` of the trace rows (as the FPGA): column c draws y(c - 1) -> y(c), top = max,
-/// bottom = min; column 0 = y.
+/// bottom = min; column 0 = y. A line that ends below the shown range is drawn to the bottom
+/// row, one wholly below it not at all.
 #[inline(always)]
-pub fn column_span(y: &[i8; COLUMNS], c: usize) -> (i8, i8) {
+pub fn column_span(y: &[i8; COLUMNS], c: usize) -> Span {
     let p = if c == 0 { y[0] } else { y[c - 1] };
-    (y[c].max(p), y[c].min(p))
+    let (top, bottom) = (y[c].max(p), y[c].min(p));
+    if top == BELOW { EMPTY } else { Span { top, bottom: bottom.max(BELOW + 1) } }
 }
 
 /// Peak marker in the column `peak` of the run's peak: the column and its tick span (min(top + 8,
-/// 99), bottom), replacing that column's span; None with the marker off.
-pub fn marker(y: &[i8; COLUMNS], peak: Option<usize>, f: &Fft) -> Option<(usize, (i8, i8))> {
-    if !f.marker {
-        return None;
-    }
-    let c = peak?;
-    let (top, bottom) = column_span(y, c);
-    Some((c, ((i32::from(top) + MARK_ROWS).min(99) as i8, bottom)))
+/// 99), bottom), replacing that column's span; None with the marker off or the peak not drawn.
+pub fn marker(y: &[i8; COLUMNS], peak: Option<usize>, f: &Fft) -> Option<(usize, Span)> {
+    let c = peak.filter(|_| f.marker)?;
+    let s = column_span(y, c);
+    let top = (i32::from(s.top) + MARK_ROWS).min(99) as i8;
+    (!s.is_empty()).then_some((c, Span { top, ..s }))
 }
 
 /// True when `b` restarts the trace state vs `a`: settings bits 0-7 / 9-14 (on, window, source,
@@ -271,11 +292,8 @@ pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
     let shown = crate::fft::columns(f).shown();
     for (c, o) in out.iter_mut().enumerate() {
         *o = match m {
-            Some((mc, (top, bottom))) if mc == c => Span { top, bottom },
-            _ if c < shown => {
-                let (top, bottom) = column_span(&y, c);
-                Span { top, bottom }
-            }
+            Some((mc, tick)) if mc == c => tick,
+            _ if c < shown => column_span(&y, c),
             _ => EMPTY,
         };
     }
@@ -299,7 +317,7 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
 /// of one key draw the same record the same way. dBV (its effect on the trace is `lanes_lower`),
-/// the CH1+CH2 turn and the peak table are not in it: `peak_columns` go out of the held picture.
+/// the CH1+CH2 turn and the peak table are not in it: `Trace::peaks` go out of the held picture.
 /// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
@@ -346,7 +364,7 @@ pub fn view_spans_both(
     out: &mut [[Span; crate::spans::SPAN_COLS]; 2],
 ) -> Option<usize> {
     let shown = [0, 1].map(|i| ch_on[i] && traces[i].is_valid());
-    let first = first_shown(traces, ch_on);
+    let first = first_shown(traces, f, ch_on);
     let mut marker = None;
     for (i, lane) in out.iter_mut().enumerate() {
         if !shown[i] {
@@ -360,28 +378,24 @@ pub fn view_spans_both(
     marker
 }
 
-/// The lane of a CH1+CH2 view that has the marker and the peak table.
-fn first_shown(traces: &[Trace; 2], ch_on: [bool; 2]) -> usize {
-    usize::from(!(ch_on[0] && traces[0].is_valid()))
+/// The rows the peak table of the view `f` has for each trace: `ROWS` of the one shown spectrum,
+/// `ROWS_OF_TWO` of each with both shown.
+#[inline(never)] // one copy: the spans, the colour of the peaks and the label
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn table_rows(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2]) -> [usize; 2] {
+    let ch1 = !f.source.is_both() || (ch_on[0] && traces[0].is_valid());
+    let ch2 = f.source.is_both() && ch_on[1];
+    match (ch1, ch2) {
+        (true, true) if traces[1].is_valid() => [ROWS_OF_TWO; 2],
+        (false, true) => [0, ROWS],
+        _ => [ROWS, 0],
+    }
 }
 
-/// The lane with the peak table and the columns of its rows; no column with the table off or with
-/// two spectra shown, where the colour tells the channel.
-pub fn peak_columns<'a>(
-    traces: &'a [Trace; 2],
-    f: &Fft,
-    ch_on: [bool; 2],
-) -> (ChannelId, impl Iterator<Item = usize> + 'a) {
-    let (trace, lane) = if f.source.is_both() {
-        let i = first_shown(traces, ch_on);
-        (&traces[i], ChannelId::BOTH[i])
-    } else {
-        (&traces[0], ChannelId::Ch2)
-    };
-    let two = f.source.is_both() && (0..2).all(|i| ch_on[i] && traces[i].is_valid());
-    let lines = if f.peaks && !two { trace.kept_lines() } else { &[] };
-    let view = crate::fft::columns(f);
-    (lane, lines.iter().filter_map(move |&line| view.column(line)))
+/// The trace with the marker and the cursor lines, the first with rows in the peak table: CH1's,
+/// CH2's only in a CH1+CH2 view with CH1 off or without a run and CH2 on.
+pub fn first_shown(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2]) -> usize {
+    usize::from(table_rows(traces, f, ch_on)[0] == 0)
 }
 
 #[cfg(test)]
@@ -421,7 +435,7 @@ mod tests {
             let r = 3000;
             for code in (0..=CODE_MAX).step_by(7) {
                 let want =
-                    (f64::from(code - r) * f64::from(gain) / 65536.0).floor().clamp(-100.0, 99.0);
+                    (f64::from(code - r) * f64::from(gain) / 65536.0).floor().clamp(-101.0, 99.0);
                 assert_eq!(f64::from(row(code, &f)), want, "{win:?} code {code}");
             }
             assert_eq!(row(r, &f), 0);
@@ -610,29 +624,49 @@ mod tests {
         }
     }
 
-    /// The lane and the columns of the table's rows: a wrong one colours a line the table does not
-    /// list. Peaks is taken from the view at draw time (`drawn_cfg`). With two spectra shown a
-    /// coloured line would read as one of the other channel: no column.
+    /// The columns of the peaks with a row in the table: one of the lobe left out shows a peak in
+    /// two colours, one too many colours the noise beside it. 33 bins to a column, 2 lines of
+    /// lobe to each side; column 100 = lines 3277..=3309, the last with a bin is 249.
     #[test]
-    fn the_peak_columns_are_those_of_the_table() {
-        let both = Source::Both { next_ch2: false };
-        for (source, lane) in [(Source::Ch1, ChannelId::Ch2), (both, ChannelId::Ch1)] {
-            let f = Fft { on: true, source, peaks: true, ..Fft::default() };
-            let mut t = [Trace::new(), Trace::new()];
-            let mut c0 = cols(500);
-            (c0[100], c0[200]) = (1700, 1500);
-            t[0].update(&c0, Mode::Normal, 0, peak_in(100));
-            t[0].keep_lines(&[0; COLUMNS], &f);
-            for (peaks, want) in [(false, &[][..]), (true, &[100, 200])] {
-                let f = drawn_cfg(&f, Some(&Fft { peaks, ..f }));
-                let (of, columns) = peak_columns(&t, &f, [true, true]);
-                assert_eq!((of, &columns.collect::<Vec<_>>()[..]), (lane, want), "{source:?}");
-            }
-            t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
-            let count = |ch_on| peak_columns(&t, &f, ch_on).1.count();
-            let two = if source.is_both() { 0 } else { 2 };
-            assert_eq!((count([true, true]), count([true, false])), (two, 2), "{source:?}");
+    fn a_peak_has_the_columns_of_its_main_lobe() {
+        let f = Fft { on: true, peaks: true, ..Fft::default() };
+        let mut codes = cols(500);
+        // the noise beside the first peak falls away from it
+        codes[97..=103].copy_from_slice(&[510, 520, 530, 1700, 530, 520, 510]);
+        (codes[200], codes[249]) = (1400, 1300);
+        let mut t = Trace::new();
+        t.update(&codes, Mode::Normal, 0, peak_in(100));
+        for (line, first) in [(10, 100..102), (1, 99..102), (32, 100..103)] {
+            let mut lines = [10; COLUMNS];
+            lines[100] = line;
+            t.keep_lines(&lines, &f);
+            let want = [first, 200..202, 249..250];
+            assert_eq!(t.peaks(ROWS, &f).collect::<Vec<_>>(), want, "line {line}");
+            assert_eq!(t.peaks(1, &f).collect::<Vec<_>>(), want[..1]);
         }
+    }
+
+    /// Five rows of the one shown spectrum, three of each of two; the table, the marker and the
+    /// cursor lines never stand on a channel that is off or has no run beside one that has.
+    #[test]
+    fn the_table_has_rows_of_the_shown_spectra() {
+        let both = Fft { source: Source::Both { next_ch2: false }, ..Fft::default() };
+        let mut run = Trace::new();
+        run.update(&cols(500), Mode::Normal, 0, peak_in(100));
+        let (none, ch1, two) =
+            ([Trace::new(), Trace::new()], [run.clone(), Trace::new()], [run.clone(), run]);
+        for (traces, on, want) in [
+            (&two, [true, true], [3, 3]),
+            (&two, [true, false], [5, 0]),
+            (&two, [false, true], [0, 5]),
+            (&ch1, [true, true], [5, 0]),
+            (&none, [true, false], [5, 0]),
+            (&none, [true, true], [0, 5]),
+        ] {
+            assert_eq!(table_rows(traces, &both, on), want, "{on:?}");
+            assert_eq!(first_shown(traces, &both, on), usize::from(want[0] == 0), "{on:?}");
+        }
+        assert_eq!(table_rows(&two, &Fft::default(), [true, true]), [5, 0], "one spectrum");
     }
 
     /// With CH1+CH2 the turn (`Source::Both::next_ch2`) alternates per finished run and is no trace
@@ -700,25 +734,29 @@ mod tests {
         assert_eq!(t.code(0), CODE_MAX);
     }
 
-    /// Spans join neighbours; the marker in the peak column, tick top + 8 clamped at 99; off or no
-    /// peak -> None.
+    /// Spans join neighbours; a level below the range is no line on the bottom row, and a peak
+    /// falling to it ends there; the marker in the peak column, tick top + 8 clamped at 99; off or
+    /// no peak -> None.
     #[test]
     fn spans_and_marker() {
-        let mut y = [-100i8; COLUMNS];
+        let mut y = [BELOW; COLUMNS];
         y[10] = 40;
         y[11] = 20;
         y[200] = 40;
         y[250] = 95;
         y[251] = 95;
         let s = |c| column_span(&y, c);
-        assert_eq!((s(0), s(10), s(11), s(12)), ((-100, -100), (40, -100), (40, 20), (20, -100)));
+        let span = |top, bottom| Span { top, bottom };
+        let want = [EMPTY, EMPTY, span(40, -100), span(40, 20), span(20, -100), EMPTY];
+        assert_eq!([0, 9, 10, 11, 12, 13].map(s), want);
         let f = fft(Window::Hann, 0, 0, false);
-        assert_eq!(marker(&y, Some(250), &f), Some((250, (99, -100))));
+        assert_eq!(marker(&y, Some(250), &f), Some((250, span(99, -100))));
         y[250] = 30;
         y[251] = 30;
-        assert_eq!(marker(&y, Some(10), &f), Some((10, (48, -100))));
+        assert_eq!(marker(&y, Some(10), &f), Some((10, span(48, -100))));
         assert_eq!(marker(&y, Some(10), &Fft { marker: false, ..f }), None);
         assert_eq!(marker(&y, None, &f), None);
+        assert_eq!(marker(&y, Some(100), &f), None, "a peak below the range has no tick");
     }
 
     /// The marker stands on the peak of the run: not on the first of the columns clipped at the top

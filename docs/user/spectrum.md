@@ -22,8 +22,10 @@ one line; further lines are distortion or something that leaks into the signal.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
   of the sample rate divided by the FFT points; row 1 is finer. A signal between two lines
   reads its own level in row 1; in rows 2 to 5 it can read up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0). With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
-  The peaks of the table are orange in the spectrum, except while the Math trace is on or two spectra are shown.
-  With both spectra on the screen the rows have the colour of the channel they belong to.
+  The peaks of the table are orange in the spectrum, except while the Math trace is on.
+- With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Where peaks of
+  both channels stand at one frequency, everything there is orange. A level below the picture is not drawn. The exported
+  CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.
@@ -37,10 +39,11 @@ Pk-pk and the other measurements use the whole record.
    the next stronger.
 
 A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
-same values as its row in the table of Peaks. A level below the lowest the picture can show reads `<` and that lowest
+same values as its row in the table of Peaks, also one pixel beside its tip. A level below the lowest the picture can show reads `<` and that lowest
 level, for example `<-84.3dB`; ΔF then has no dB. The box with the values stands below the label, or at the top left
-if measurements need the room. FFT cursors of a CH1+CH2 view
-read the spectrum named in the label, A1 or A2.
+if measurements need the room. With CH1+CH2 a
+cursor reads a peak of either channel, the higher one where two meet, and CH1 elsewhere. Its label names the channel:
+A1 or A2.
 
 ## Find a weak line
 

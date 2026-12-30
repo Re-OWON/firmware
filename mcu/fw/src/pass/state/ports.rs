@@ -107,7 +107,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
         shown: &scope_core::setup::Setup,
         view: &scope_core::fft::Fft,
     ) -> scope_core::fft_peaks::PeakTable {
-        ui::screen::lane_table(shown, view, self.take_run.fft_traces()).table
+        ui::screen::key_peaks(shown, view, self.take_run.fft_traces())
     }
     fn arb_loading(&self) -> bool {
         self.ac.arb_loading()

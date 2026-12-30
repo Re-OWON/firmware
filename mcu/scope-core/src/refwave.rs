@@ -174,20 +174,20 @@ mod tests {
     fn record_round_trip() {
         let mut b = [0u8; CLUSTER];
         let s = spans();
-        assert!(encode(&info(), &s, &[], &mut b));
+        assert!(encode(&info(), &s, &mut b));
         assert_eq!(decode(&b), Some(info()));
         assert!(words(&b).eq(s.iter().map(|&x| word(x))));
         assert!(b[RECORD_LEN..].iter().all(|&x| x == 0xFF));
         assert_eq!(words_crc(&b), crc32::crc32(0, &b[WORDS_AT..CRC_AT]));
         // short span list: the rest EMPTY
-        assert!(encode(&info(), &s[..10], &[], &mut b));
+        assert!(encode(&info(), &s[..10], &mut b));
         assert!(words(&b).skip(10).all(|w| w == EMPTY_RECORD_WORD));
     }
 
     #[test]
     fn record_rejects() {
         let mut good = [0u8; CLUSTER];
-        assert!(encode(&info(), &spans(), &[], &mut good));
+        assert!(encode(&info(), &spans(), &mut good));
         assert_eq!(decode(&[0u8; CLUSTER]), None, "zero cluster");
         assert_eq!(decode(&[0xFFu8; CLUSTER]), None, "erased cluster");
         let resealed = |f: &dyn Fn(&mut [u8; CLUSTER])| {
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn encode_refuses_what_decode_would_reject() {
         let mut b = [0x5Au8; CLUSTER];
-        assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &[], &mut b));
+        assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &mut b));
         assert_eq!(decode(&b), None);
     }
 }

@@ -140,7 +140,7 @@ pub(crate) fn label_panel(
     if !f.rows_hit(rows.0, rows.1) {
         return;
     }
-    rect(f, Area { x0: x - 1, x1: x_end + 1, y0: rows.0, y1: rows.1 }, crate::carbon::SURFACE);
+    panel(f, rows, (x, x_end));
     for (i, s) in lines.iter().enumerate() {
         slot_text(
             f,
@@ -151,6 +151,11 @@ pub(crate) fn label_panel(
             ink,
         );
     }
+}
+
+/// The ground of a label block in the rows `rows` (first, last) with its texts in `x .. x_end`.
+pub(crate) fn panel(f: &mut Frame, rows: (i32, i32), (x, x_end): (i32, i32)) {
+    rect(f, Area { x0: x - 1, x1: x_end + 1, y0: rows.0, y1: rows.1 }, crate::carbon::SURFACE);
 }
 
 /// A value text right-aligned to `x_end`.

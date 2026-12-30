@@ -1,6 +1,7 @@
 //! The Hold words of a lane: the displayed view of a word, the Mask band and one drawn lane fed
 //! into its words.
 use super::*;
+use crate::fft_view::BELOW;
 
 /// The displayed span of a word in the view of `mode` (not Normal).
 pub(super) fn view(mode: HoldMode, w: u32) -> Span {
@@ -36,16 +37,24 @@ pub(super) fn lane_fails(band: &[u32; SPAN_COLS], lane: &[Span; SPAN_COLS]) -> b
     })
 }
 
-/// One drawn lane into its words. Average: an undrawn input column clears the column, an undrawn
-/// average starts from the input; Envelope / Persist: the input joins the newer generation.
-pub(super) fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_COLS]) {
-    for (w, s) in words.iter_mut().zip(lane.iter()) {
+/// One drawn lane into its words. Average: an undrawn average starts from the input. An undrawn
+/// input column clears the column, but in a `spectrum` it is a level below the range: the average
+/// goes on towards it and is undrawn as soon as its top is below the range. Envelope / Persist:
+/// the input joins the newer generation.
+pub(super) fn feed_lane(
+    mode: HoldMode,
+    words: &mut [u32; SPAN_COLS],
+    lane: &[Span; SPAN_COLS],
+    spectrum: bool,
+) {
+    // as the average reads it: undrawn too, its top is below its bottom
+    let below = Span { top: BELOW, bottom: Y_BOTTOM as i8 };
+    for (w, &s) in words.iter_mut().zip(lane.iter()) {
         *w = match mode {
             HoldMode::Average => {
+                let s = if spectrum && s.is_empty() { below } else { s };
                 let (top, bottom) = avg_word(*w);
-                if s.is_empty() {
-                    avg_pack(AVG_EMPTY.0, AVG_EMPTY.1)
-                } else if top < bottom {
+                if top < bottom || s == EMPTY {
                     avg_pack(
                         i16::from(s.top) << AVG_UNIT_SHIFT,
                         i16::from(s.bottom) << AVG_UNIT_SHIFT,
@@ -56,7 +65,7 @@ pub(super) fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Sp
             }
             _ => {
                 let (newer, older) = gens_word(*w);
-                gens_pack(union(newer, *s), older)
+                gens_pack(union(newer, s), older)
             }
         };
     }

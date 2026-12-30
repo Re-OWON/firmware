@@ -92,8 +92,8 @@ pub trait TakeRunView {
     /// The time base the shown trace was drawn with (a held record is looked at with another one
     /// than its own, `RecordView::view`).
     fn picture_tb(&self) -> Option<Tb>;
-    /// The shown spans of `ch` and those of its columns that are marked, so EMPTY in the first.
-    fn trace(&self, ch: ChannelId) -> [&[Span]; 2];
+    /// The shown spans of `ch`, those of its marked columns `Span::hidden`.
+    fn trace(&self, ch: ChannelId) -> &[Span];
 }
 
 impl TakeRunView for TakeRunner<'_> {
@@ -106,7 +106,7 @@ impl TakeRunView for TakeRunner<'_> {
     fn picture_tb(&self) -> Option<Tb> {
         self.shown_tb()
     }
-    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+    fn trace(&self, ch: ChannelId) -> &[Span] {
         self.shown_trace(ch)
     }
 }
@@ -464,7 +464,7 @@ impl RefIo {
             return None;
         }
         let ch = p.source as usize;
-        let [trace, marked] = take_run.trace(ChannelId::BOTH[ch]);
+        let trace = take_run.trace(ChannelId::BOTH[ch]);
         // the trace of an older setup keeps its own range and time base: it is what the screen
         // shows
         let (Some(now), Some(s), Some(tb)) = (acq_setup, take_run.setup(), take_run.picture_tb())
@@ -483,7 +483,7 @@ impl RefIo {
         let written = drive
             .lend(|d, buf| {
                 store.settle(d, buf).map_err(|_| RefSaved::WriteError)?;
-                if !scope_core::refwave::encode(&info, trace, marked, buf) {
+                if !scope_core::refwave::encode(&info, trace, buf) {
                     // a span out of the plot rows: never write a record a load rejects
                     return Err(RefSaved::NoWave);
                 }

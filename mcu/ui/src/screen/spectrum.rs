@@ -55,9 +55,8 @@ impl SpectrumTexts {
         if let Some(count) = count {
             *count = count.wrapping_add(1);
         }
-        let scale = label.as_ref().and_then(|l| l.marker_scale());
-        let Some(readings) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };
-        let lines = cursor::spectrum_readouts(readings, scale.as_ref());
+        let Some(lines) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };
+        let lines = cursor::spectrum_readouts(lines);
         let mut changed = false;
         for (slot, line) in self.readout.iter_mut().zip(lines) {
             changed |= renew(slot, line);
@@ -125,7 +124,7 @@ pub struct LabelInputs {
     /// `FftShown::no_fft`.
     no_fft: bool,
     /// `fft_read`; None = no cursor lines on the spectrum.
-    cursors: Option<cursor::Readings>,
+    cursors: Option<[cursor::Reading; 2]>,
 }
 
 impl LabelInputs {

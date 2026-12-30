@@ -70,7 +70,7 @@ fn arrows_move_a_spectrum_line() {
 /// would otherwise read another peak than the next one of the table.
 #[test]
 fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
-    use scope_core::fft::{Mode, Peak};
+    use scope_core::fft::{Mode, Peak, Source};
     use ui::cursor::{COL_MAX, COL_MIN};
     // strongest first; every other column is the floor of the spectrum
     let peaks = [(150, 1700), (40, 1600), (240, 1500), (110, 1400), (220, 1300)];
@@ -105,6 +105,14 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
             assert_eq!(after(&mut u, key, 0, Event::Ignored), NOTHING, "no further row");
         }
     }
+    // with a second spectrum three of the peaks have a row on the screen
+    let both = Source::Both { next_ch2: false };
+    u.engine.traces[1] = u.engine.traces[0].clone();
+    u.engine.set_fft_view(&Fft { source: both, peaks: true, ..view });
+    u.cursors.cols = [column(1), free[1]];
+    assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.cursors.cols, [column(2), free[1]]);
+    assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "no row further down");
     // A-B: B moves by the step of A and stops at the range end
     u.app.settings.set(Setting::CursorActive, 2);
     u.cursors.cols = [column(1), COL_MAX - 10];

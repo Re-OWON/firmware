@@ -101,7 +101,7 @@ impl Ports for Engine {
     type Outcome = bool;
     /// As fw pass::state::ports::AppPorts::peak_table.
     fn peak_table(&self, shown: &Setup, view: &Fft) -> scope_core::fft_peaks::PeakTable {
-        ui::screen::lane_table(shown, view, &self.traces).table
+        ui::screen::key_peaks(shown, view, &self.traces)
     }
     fn start(&mut self, setup: &Setup) -> bool {
         // fpgamap/src/acquire.rs start_gate: no calibration record = refused, nothing written

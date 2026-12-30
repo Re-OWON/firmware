@@ -2,6 +2,7 @@
 //! frame upload.
 
 use super::*;
+use scope_core::channel::ChannelId;
 
 mod cold;
 use cold::{MathLevel, keep_power, measured_power};
@@ -240,8 +241,13 @@ pub(super) fn hold_frame(
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
     if res.math.of_run(s).is_none() {
         let on = [s.ch[0].on, s.ch[1].on];
-        let (lane, at) = fft_view::peak_columns(&bufs.view_trace, &res.view.drawn(cfg), on);
-        bufs.frame.mark(lane, at);
+        let drawn = res.view.drawn(cfg);
+        let rows = fft_view::table_rows(&bufs.view_trace, &drawn, on);
+        bufs.frame.unmark();
+        for (i, trace) in bufs.view_trace.iter().enumerate().filter(|_| drawn.peaks) {
+            let lane = if drawn.source.is_both() { ChannelId::BOTH[i] } else { ChannelId::Ch2 };
+            bufs.frame.mark(lane, trace.peaks(rows[i], &drawn));
+        }
     }
 }
 

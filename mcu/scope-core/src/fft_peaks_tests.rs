@@ -123,7 +123,7 @@ fn a_turned_view_gives_no_peak_the_line_of_another() {
     t.keep_lines(&lines, &view(2, 0));
     for turned in [view(2, 1024), view(3, 1024)] {
         let table = build(&t, &turned, RATE);
-        assert!([0, 100, 200].iter().all(|&c| table.in_column(c).is_some()), "{table:?}");
+        assert_eq!([0, 1, 2].map(|n| table.column(n)), [Some(0), Some(100), Some(200)]);
     }
 }
 

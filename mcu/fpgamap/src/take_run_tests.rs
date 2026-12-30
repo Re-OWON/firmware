@@ -1293,9 +1293,10 @@ fn average_steps_once_per_spectrum_of_the_fft_view() {
             single: false,
             stepped: false,
             ms: 0,
-            lane1: LaneOwner::Ch2,
-            fft: None,
+            lane1: LaneOwner::Fft,
+            fft: Some(0),
         };
+        want.new_spectrum();
         want.apply(&mut plain.spans().clone(), feed);
         for c in 0..SPAN_COLS {
             assert_eq!(held.hold().column(1, c), want.column(1, c), "record {k} column {c}");

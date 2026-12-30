@@ -26,8 +26,8 @@ impl TakeRunView for Run {
     fn picture_tb(&self) -> Option<Tb> {
         Some(self.picture_tb)
     }
-    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
-        [&self.spans[ch as usize], &[]]
+    fn trace(&self, ch: ChannelId) -> &[Span] {
+        &self.spans[ch as usize]
     }
 }
 

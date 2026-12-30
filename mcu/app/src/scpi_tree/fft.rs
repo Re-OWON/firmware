@@ -5,8 +5,8 @@ use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{self, MenuItem, Source, Unit};
 use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::fft_view;
 use scpi::{Call, Error, Node, Response};
-use ui::fft_label::FftLabel;
 
 /// A set of a view option: ON / OFF as a boolean, else a word of `vocab` (the option order of the
 /// menu).
@@ -52,7 +52,7 @@ fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     let shown = i.meas_setup();
     let rate_milli_sps = shown.acq().derive().rate_milli_sps();
     let traces = i.facts().fft_traces;
-    let lane = FftLabel::table_lane(&view, [shown.ch[0].on, shown.ch[1].on], traces);
+    let lane = fft_view::first_shown(traces, &view, [shown.ch[0].on, shown.ch[1].on]);
     let table = if view == i.facts().fft {
         fft_peaks::build(&traces[lane], &view, rate_milli_sps)
     } else {

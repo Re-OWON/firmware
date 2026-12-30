@@ -149,6 +149,28 @@ fn average_takes_one_step_per_spectrum() {
     assert_ne!(h.lane1[5], kept, "the spectrum of a run that was active at its publish");
 }
 
+/// Noise at the bottom of the range: a spectrum column in the range in every second spectrum. Its
+/// held level is in the range, so the column does not blink; when the signal is gone, Average lets
+/// it sink out of the picture and Envelope keeps it.
+#[test]
+fn a_held_spectrum_column_stays_while_its_level_is_in_the_range() {
+    for mode in [HoldMode::Average, HoldMode::Envelope] {
+        let mut h = hold(mode);
+        let mut shown = |n: u32, drawn: Span| {
+            h.new_spectrum();
+            let mut fr = frame_of(|lane, _| if lane == 1 { drawn } else { row(0) });
+            h.apply(&mut fr, Feed { lane1: LaneOwner::Fft, fft: Some(9), ..running(n) });
+            fr[1][5]
+        };
+        for n in 0..100 {
+            let s = shown(n, if n % 2 == 0 { Span { top: -60, bottom: -100 } } else { EMPTY });
+            assert!(!s.is_empty() && i32::from(s.bottom) == Y_BOTTOM, "{mode:?} {n}: {s:?}");
+        }
+        let last = (100..300).map(|n| shown(n, EMPTY)).last();
+        assert_eq!(last == Some(EMPTY), mode == HoldMode::Average, "{mode:?}: {last:?}");
+    }
+}
+
 /// Noise of +-3 rows (= codes at 1 V/div) from record to record on a 1-sample-per-column trace: the
 /// band the column covers over 16 successive shown records falls >= 3x after 64 records of Average.
 #[test]

@@ -44,8 +44,24 @@ pub struct Span {
 pub const EMPTY: Span = Span { top: -128, bottom: 127 };
 
 impl Span {
+    /// No row is drawn: EMPTY or `hidden`.
     pub fn is_empty(&self) -> bool {
-        *self == EMPTY
+        self.top < self.bottom
+    }
+
+    /// This extent kept in its lane while another lane draws the column: its top is below its
+    /// bottom, so the compositor finds no row in it. `kept` gives the extent back.
+    pub fn hidden(self) -> Span {
+        if self.is_empty() { self } else { Span { top: self.bottom - 1, bottom: self.top } }
+    }
+
+    /// The extent of a `hidden` column, any other as it is.
+    pub fn kept(self) -> Span {
+        if self.is_empty() && self != EMPTY {
+            Span { top: self.bottom, bottom: self.top + 1 }
+        } else {
+            self
+        }
     }
 
     /// The span port word (reg 0x69): {top [15:8], bottom [7:0]}, both signed bytes as the

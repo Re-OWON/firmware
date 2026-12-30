@@ -21,7 +21,7 @@ impl TakeRunner<'_> {
     }
 
     /// `FrameUpload::shown_trace` of the lane of `ch`.
-    pub fn shown_trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+    pub fn shown_trace(&self, ch: ChannelId) -> &[Span] {
         self.bufs.frame.shown_trace(ch)
     }
 }

@@ -50,6 +50,14 @@ pub struct PassResult {
     pub uploaded: bool,
 }
 
+/// A finished frame on its way to the span port.
+#[derive(Clone, Copy)]
+struct Owed {
+    buf: u8,
+    /// False = it goes up as all lanes EMPTY.
+    draw: bool,
+}
+
 /// The two span frames and the way of a finished frame to the span port between runs, one per
 /// firmware, main loop only. The buffers are a ping-pong pair (no copy, no third frame):
 /// - `cur` = the buffer the run fills and `TakeRunner::spans` reads (the finished frame until the
@@ -92,8 +100,7 @@ pub struct FrameUpload {
     claimed: bool,
     shown: u8,
     shown_ok: bool,
-    owed: Option<u8>,
-    owed_draw: bool,
+    owed: Option<Owed>,
     had_setup: bool,
     clear_owed: bool,
     dropped: u32,
@@ -103,8 +110,6 @@ pub struct FrameUpload {
     lane2_claimed: bool,
     /// `lane2` = the lane 2 last written to the span port.
     lane2_shown_ok: bool,
-    /// The lane whose marked columns are in `lane2` (`mark`).
-    marked: Option<ChannelId>,
 }
 
 impl Default for FrameUpload {
@@ -123,14 +128,12 @@ impl FrameUpload {
             shown: 0,
             shown_ok: true,
             owed: None,
-            owed_draw: true,
             had_setup: false,
             clear_owed: false,
             dropped: 0,
             lane2: [EMPTY; SPAN_COLS],
             lane2_claimed: true,
             lane2_shown_ok: true,
-            marked: None,
         }
     }
 
@@ -152,7 +155,6 @@ impl FrameUpload {
             addr_of_mut!((*p).shown).write(0);
             addr_of_mut!((*p).shown_ok).write(true);
             addr_of_mut!((*p).owed).write(None);
-            addr_of_mut!((*p).owed_draw).write(true);
             addr_of_mut!((*p).had_setup).write(false);
             addr_of_mut!((*p).clear_owed).write(false);
             addr_of_mut!((*p).dropped).write(0);
@@ -162,7 +164,6 @@ impl FrameUpload {
             }
             addr_of_mut!((*p).lane2_claimed).write(true);
             addr_of_mut!((*p).lane2_shown_ok).write(true);
-            addr_of_mut!((*p).marked).write(None);
         }
     }
 
@@ -205,7 +206,7 @@ impl FrameUpload {
     fn claim(&mut self) {
         if !self.claimed {
             self.claimed = true;
-            self.cur = 1 - self.owed.unwrap_or(self.shown);
+            self.cur = 1 - self.owed.map_or(self.shown, |o| o.buf);
             self.shown_ok &= self.cur != self.shown;
             clear_frame(&mut self.bufs[self.cur as usize]);
         }
@@ -219,7 +220,6 @@ impl FrameUpload {
             self.lane2_claimed = true;
             self.lane2_shown_ok = false;
             self.lane2 = [EMPTY; SPAN_COLS];
-            self.marked = None;
         }
     }
 
@@ -241,28 +241,29 @@ impl FrameUpload {
         Some((&mut self.bufs[self.cur as usize], &mut self.lane2))
     }
 
-    /// The points `at` of the trace in lane `of` in the colour of lane 2: the columns of each, the
-    /// rise to it and the fall after it, go there and leave `of` EMPTY (lane 2 is drawn under both
-    /// channels). What a run had in lane 2 goes. Only right before `finished`, as `lane2_mut`.
-    pub fn mark(&mut self, of: ChannelId, at: impl Iterator<Item = usize>) {
+    /// Lane 2 without a column, for `mark`: what a run had in it goes. Only right before
+    /// `finished`, as `lane2_mut`.
+    pub fn unmark(&mut self) {
         self.claim();
         self.lane2_claimed = false;
         self.claim_lane2();
-        self.marked = Some(of);
-        let lane = &mut self.bufs[self.cur as usize][of as usize];
-        for c in at {
-            for (from, to) in lane[c..].iter_mut().zip(&mut self.lane2[c..]).take(2) {
-                if *from != EMPTY {
-                    core::mem::swap(from, to);
-                }
-            }
+    }
+
+    /// The columns `peaks` of the spectrum in lane `of` in the colour of lane 2: they go there and
+    /// are `Span::hidden` in `of` (lane 2 is drawn under both channels). After `unmark`. A column
+    /// of lane 2 holds one span: where both spectra have a peak it reaches over both.
+    pub fn mark(&mut self, of: ChannelId, peaks: impl Iterator<Item = core::ops::Range<usize>>) {
+        let own = &mut self.bufs[self.cur as usize][of as usize];
+        for c in peaks.flatten() {
+            let (a, b) = (own[c], self.lane2[c]); // an EMPTY one changes nothing
+            self.lane2[c] = Span { top: a.top.max(b.top), bottom: a.bottom.min(b.bottom) };
+            own[c] = a.hidden();
         }
     }
 
-    /// The trace last shown in lane `of`, and lane 2 if its marked columns are there (`mark`).
-    pub fn shown_trace(&self, of: ChannelId) -> [&[Span]; 2] {
-        let marked = if self.marked == Some(of) { &self.lane2[..] } else { &[] };
-        [&self.shown()[of as usize], marked]
+    /// The trace last shown in lane `of`, its marked columns `Span::hidden`.
+    pub fn shown_trace(&self, of: ChannelId) -> &[Span] {
+        &self.shown()[of as usize]
     }
 
     /// The lane 2 last written to the span port (FRAME? S 3 lines).
@@ -296,10 +297,10 @@ impl FrameUpload {
     pub fn finished(&mut self, draw: bool) {
         self.claim(); // a run without a write finishes the cleared frame
         self.claim_lane2(); // a run without a lane-2 owner finishes lane 2 EMPTY
-        if self.owed.is_some_and(|o| o != self.cur) {
+        if self.owed.is_some_and(|o| o.buf != self.cur) {
             self.dropped += 1;
         }
-        (self.owed, self.owed_draw) = (Some(self.cur), draw);
+        self.owed = Some(Owed { buf: self.cur, draw });
     }
 
     /// A finished frame not uploaded yet (SHADOW LOOP? 'owed').
@@ -334,13 +335,13 @@ impl FrameUpload {
         if !has_setup && self.owed.take().is_some() {
             self.dropped += 1; // no frame goes up after the clear below
         }
-        if let Some(o) = self.owed {
+        if let Some(Owed { buf, draw }) = self.owed {
             r.ran = true;
-            r.uploaded = if self.owed_draw {
+            r.uploaded = if draw {
                 let pending = swap_pending(bus);
                 if !pending {
-                    push_frame(bus, &self.bufs[o as usize], &self.lane2);
-                    (self.shown, self.shown_ok) = (o, true);
+                    push_frame(bus, &self.bufs[buf as usize], &self.lane2);
+                    (self.shown, self.shown_ok) = (buf, true);
                     self.lane2_shown_ok = true;
                 }
                 !pending
@@ -615,24 +616,22 @@ mod tests {
             shown,
             shown_ok,
             owed,
-            owed_draw,
             had_setup,
             clear_owed,
             dropped,
             lane2,
             lane2_claimed,
             lane2_shown_ok,
-            marked,
         } = a;
         assert!(*bufs == b.bufs && *lane2 == b.lane2, "the span buffers");
         assert_eq!((*cur, *claimed, *shown, *shown_ok), (b.cur, b.claimed, b.shown, b.shown_ok));
         assert_eq!(
-            (*owed, *owed_draw, *had_setup, *clear_owed),
-            (b.owed, b.owed_draw, b.had_setup, b.clear_owed)
+            (owed.map(|o| (o.buf, o.draw)), *had_setup, *clear_owed),
+            (b.owed.map(|o| (o.buf, o.draw)), b.had_setup, b.clear_owed)
         );
         assert_eq!(
-            (*dropped, *lane2_claimed, *lane2_shown_ok, *marked),
-            (b.dropped, b.lane2_claimed, b.lane2_shown_ok, b.marked)
+            (*dropped, *lane2_claimed, *lane2_shown_ok),
+            (b.dropped, b.lane2_claimed, b.lane2_shown_ok)
         );
     }
 
@@ -1248,17 +1247,16 @@ mod lane2_tests {
         p.frame();
     }
 
-    /// Marked points (two in neighbour columns, one in the last) are drawn by lane 2 alone, and the
+    /// The columns of a marked peak and one in the last column are drawn by lane 2 alone, and the
     /// trace a REF is saved from has them back; a hole of the other lane, or of a lane beside a
     /// Math trace, stays a hole.
     #[test]
     fn a_marked_trace_is_saved_whole() {
         use scope_core::refwave::{CLUSTER, Info, encode, word, words};
         let saved = |f: &FrameUpload, ch| {
-            let [spans, marked] = f.shown_trace(ch);
             let info = Info { source: 0, range: 5, tb: scope_core::timebase::Tb::Us500, probe: 0 };
             let mut b = [0; CLUSTER];
-            assert!(encode(&info, spans, marked, &mut b));
+            assert!(encode(&info, f.shown_trace(ch), &mut b));
             words(&b).collect::<Vec<u16>>()
         };
         let refwave_words = |l: &[Span]| l.iter().map(|&s| word(s)).collect::<Vec<u16>>();
@@ -1267,14 +1265,15 @@ mod lane2_tests {
         holed[100] = EMPTY;
         f.start();
         *f.cur_mut() = [holed, lane(2)];
-        f.mark(ChannelId::Ch2, [100, 101, 299].into_iter());
+        f.unmark();
+        f.mark(ChannelId::Ch2, [100..103, 299..300].into_iter());
         f.finished(true);
         assert!(f.pass(&mut p, true).uploaded);
         p.frame();
         for c in 0..SPAN_COLS {
             let drawn = (f.shown()[1][c], f.shown_lane2()[c]);
             let marked = [100, 101, 102, 299].contains(&c);
-            let want = if marked { (EMPTY, lane(2)[c]) } else { (lane(2)[c], EMPTY) };
+            let want = if marked { (lane(2)[c].hidden(), lane(2)[c]) } else { (lane(2)[c], EMPTY) };
             assert_eq!(drawn, want, "column {c}");
         }
         assert_eq!(saved(&f, ChannelId::Ch1), refwave_words(&holed));
@@ -1284,7 +1283,50 @@ mod lane2_tests {
         (*cur, *math) = ([lane(1), holed], lane(3));
         f.finished(true);
         assert!(f.pass(&mut p, true).uploaded);
+        p.frame();
         assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&holed));
+
+        // two spectra with a peak each at 50, 100 and 150, then
+        // one of CH1 and one of CH2 alone
+        let floor = Span { top: -80, bottom: -80 };
+        let spectrum = |peaks: [(usize, i8); 4]| {
+            let mut lane = [floor; SPAN_COLS];
+            for (c, top) in peaks {
+                lane[c..c + 2].fill(Span { top, bottom: -80 });
+            }
+            lane
+        };
+        let peaks = [
+            [(50, 60), (100, 20), (150, 40), (200, 30)],
+            [(50, 20), (100, 60), (150, 40), (250, 30)],
+        ];
+        let whole = peaks.map(spectrum);
+        f.start();
+        *f.cur_mut() = whole;
+        f.unmark();
+        for (of, peaks) in ChannelId::BOTH.into_iter().zip(peaks) {
+            f.mark(of, peaks.map(|(c, _)| c..c + 2).into_iter());
+        }
+        f.finished(true);
+        assert!(f.pass(&mut p, true).uploaded);
+        for (c, want) in [
+            // both have a peak in 50, 100 and 150: orange alone, up to the higher one
+            (50, [None, None, Some(whole[0][50])]),
+            (100, [None, None, Some(whole[1][100])]),
+            (150, [None, None, Some(whole[0][150])]),
+            (200, [None, Some(floor), Some(whole[0][200])]),
+            (250, [Some(floor), None, Some(whole[1][250])]),
+        ] {
+            for c in [c, c + 1] {
+                let drawn = [f.shown()[0][c], f.shown()[1][c], f.shown_lane2()[c]];
+                assert_eq!(drawn.map(|s| (!s.is_empty()).then_some(s)), want, "{c}");
+                let rows = -100..=99;
+                let hit = |s: &Span| rows.clone().any(|y| s.bottom <= y && y <= s.top);
+                assert_eq!(drawn.each_ref().map(hit), want.map(|w| w.is_some()), "{c}");
+            }
+        }
+        assert_eq!(saved(&f, ChannelId::Ch1), refwave_words(&whole[0]));
+        assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&whole[1]));
     }
 
     /// An upload writes 902 port words: lanes 0, 1, 2 reach the front, no overrun; S 3 = lane 2.

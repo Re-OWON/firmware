@@ -1961,8 +1961,9 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     let cfg = scope_core::fft::Fft { on: true, ..Default::default() };
     let mut texts = SpectrumTexts::default();
     let mut at = |tenth_db| {
-        let line = cursor::Reading { milli_hz: 1_000_000, level: cursor::Level::Db(tenth_db) };
-        let cursors = Some(cursor::Readings { lines: [line; 2], channel: None });
+        let level = cursor::Level::Db(tenth_db);
+        let line = cursor::Reading { milli_hz: 1_000_000, level, channel: None, scale: None };
+        let cursors = Some([line; 2]);
         let fft = FftShown { cfg: Some(cfg), cursors, ..FftShown::default() };
         texts.update(&o.shown, [Probe::X1; 2], &fft);
         let v = Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) };

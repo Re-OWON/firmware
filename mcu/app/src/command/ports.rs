@@ -60,7 +60,8 @@ pub trait Ports: FftView {
     fn view(&mut self, shown: &Setup, tb: Tb) -> bool;
     /// The shown record as its readers see it: its split, the time base of its picture.
     fn record(&self) -> RecordView;
-    /// The peak table of the FFT view `view` over the shown record (`ui::screen::lane_table`).
+    /// The peaks of the FFT view `view` over the shown record that a key goes to
+    /// (`ui::screen::key_peaks`).
     fn peak_table(&self, shown: &Setup, view: &Fft) -> PeakTable;
     /// Force a trigger on the started acquisition (fw: the register write of `fpgamap::start`, on
     /// the port's bus).

@@ -81,14 +81,14 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
-- **dB rows:** y = clamp(((code - ref) x gain) >> 16, -100, 99), 200 rows (8 divisions of 25 rows). The
+- **dB rows:** y = clamp(((code - ref) x gain) >> 16, -101, 99), 200 rows from -100 (8 divisions of 25 rows); -101 (`fft_view::BELOW`) = below the range. The
   reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 950: 0 dBFS (code 1792) at the top row 99, -79.6 dBFS at the bottom row.
 - **Linear rows:** e = ref - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
   2^(-e/128) x 4096; e < 0 gives 4096, a shift of 13 or more gives 0); y = min((lin x gain) >> 16, 199) - 100, default gain
   199 x 16 = 3184 (full screen), default reference = `ZERO_DBFS_CODE`. A tone read as X dBFS by the label is drawn 199 x 10^(X/20) rows above the bottom (test
   `linear_row_is_the_dbfs_amplitude`, `db_row_of_the_same_dbfs_is_the_same_in_every_window`). A unit change sets the unit's default
   reference and gain; a window change keeps the reference.
-- **Spans:** column c draws the line from y(c-1) to y(c) (top = max, bottom = min); column 0 is the point y(0).
+- **Spans:** column c draws the line from y(c-1) to y(c) (top = max, bottom = min); column 0 is the point y(0). A line that ends below the range is drawn to the bottom row, one wholly below it is EMPTY.
 - **Marker:** with the marker on, a tick of 8 rows (1/3 division) above the top of the column of the largest y (first wins),
   drawn in that column's span. With CH1+CH2 the one marker is on the first shown spectrum.
 
@@ -106,16 +106,24 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   "<start>-<stop> <n>dB/ <level of the top row>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
   "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
-  `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, of the spectrum the peak marker is on),
+  `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, each on the scale of the channel it reads; with CH1+CH2 `cur_a_ch` and
+  `cur_b_ch` 1 or 2 name that channel),
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
 - **Box of the FFT cursors:** right below the label, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
-- **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
+- **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
+  with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`; a missing peak leaves its row empty). A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
-  (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. At column code 0 it reads
+  (Cursor Type FFT) within one column of a row, of either channel, reads the row's frequency and level, of several rows the highest level shown
+  (`Reading::of_lines`, `mcu/ui/src/cursor/spectrum.rs`); elsewhere the centre of its column and the first shown spectrum. Each line has the scale of its channel, ΔF the difference of the levels shown. At column code 0 it reads
   "<-84.3dB" (in the dBV unit the same floor on the scale of the channel), without a spectrum "---"; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
-- **Peak colour:** with Peaks On the columns of the table's rows, and the fall in the column after each, go from the spectrum's span lane to lane 2 (`palette_10`) and are EMPTY in their own lane, as lane 2 is drawn under CH1 and CH2.
-  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). While the Math trace is on it owns lane 2 and the peaks have no colour; with two spectra shown (CH1+CH2, both channels on) they have none either, as the colour tells the channel (`fft_view::peak_columns`). A REF saved from the spectrum takes these columns from lane 2.
+- **Hold over the spectrum:** the Average of the Hold menu takes a column below the range as a level just under the bottom row, so a column that comes and goes stays while its average is in the range (`feed_lane`, `mcu/scope-core/src/hold/words.rs`).
+- **Peak colour:** with Peaks On the peaks that have a row are orange: the columns the main lobe of the window is drawn in, so no noise beside it (`Trace::peaks`),
+  go from the span lane of the spectrum to lane 2 (`palette_10`) and are not drawn by their own lane, as lane 2 is drawn under CH1 and CH2: there the span is kept with top below bottom (`Span::hidden`).
+  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). Lane 2 holds one span per column: where peaks of both spectra meet, it reaches over both, so
+  everything in the column is orange. While the Math trace is on it owns lane 2 and the peaks have no colour. A REF saved from the spectrum has the kept spans, so each channel its own.
+- **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export and a cursor line off the peaks take CH1's (`fft_view::first_shown`). The keys Down and Up walk a cursor line over the peaks of that spectrum that have a row,
+  3 with two spectra, else 5 (`ui::screen::key_peaks`); `:FFT:PEAK?` and the CSV export give up to 5.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /
@@ -128,4 +136,4 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   The scale of the trace stays 10 dB per division. With CH1+CH2 and both channels on, both spectra stand on one dBV axis: the
   channel with the higher full-scale level is drawn as in dB, the other one lower by the difference of the two levels
   (`fft_view::lanes_lower`), so equal voltages have equal height. At 500 mV/div beside 1 V/div that is 6 dB; what falls below the
-  bottom row is drawn on it. In dB, in Linear and with one channel off no spectrum is moved.
+  bottom row is not drawn. In dB, in Linear and with one channel off no spectrum is moved.

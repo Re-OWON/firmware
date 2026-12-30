@@ -3,9 +3,9 @@
 //! runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come from the pure fns
 //! of scope_core::fft; the console `FFT?` reply (`query`) prints the same values, and the ends of
 //! the shown span.
-use crate::cursor::{COL_MIN, Level, PX_PER_DIV};
+use crate::cursor::{COL_MIN, Level, PX_PER_DIV, Reading};
 use crate::draw::{
-    Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_cell, text_width,
+    CELL_BASE, CELL_H, TEXT_END, label_block, panel, slot_text, text_cell, text_width,
 };
 use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
 
@@ -17,7 +17,7 @@ use crate::{Code, Frame, carbon};
 use core::fmt::Write;
 use scope_core::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use scope_core::fft_mcu::FLOOR_CODE;
-use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::fft_peaks::{self, PeakTable, ROWS_OF_TWO};
 use scope_core::numfmt::Cut;
 use scope_core::user::{Probe, ProbeUnit};
 
@@ -49,6 +49,9 @@ pub enum Block {
     /// The FFT label with the peak table: the head, five peak rows and the THD line, eight lines
     /// (rows 33..128).
     FftPeaks,
+    /// The FFT label with the strongest peaks of both spectra, CH1's then CH2's, each in the ink of
+    /// its channel, as high as `FftPeaks`.
+    FftPeaksBoth,
 }
 
 impl Block {
@@ -58,6 +61,7 @@ impl Block {
             _ if l.no_fft => Block::Fft,
             Body::Peak(..) => Block::Fft,
             Body::Both(_) => Block::FftBoth,
+            Body::Table(Spectrum::Both, _) => Block::FftPeaksBoth,
             Body::Table(..) => Block::FftPeaks,
         }
     }
@@ -75,33 +79,36 @@ impl Block {
             Block::Math => 1,
             Block::Fft => HEAD_LINES + 1,
             Block::FftBoth => HEAD_LINES + 2,
-            Block::FftPeaks => MAX_LINES,
+            Block::FftPeaks | Block::FftPeaksBoth => MAX_LINES,
         };
         ROW_TOP + CELL_H * lines as i32 - 1
     }
 }
 
-/// The spectrum a label with one spectrum names in its title.
+/// The spectrum the title of the label names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spectrum {
     Ch1,
     Ch2,
     Math,
+    /// Both of a CH1+CH2 view.
+    Both,
 }
 
 impl Spectrum {
-    /// The channel whose level offset (`FftLabel::dbv`) applies; Math has none.
+    /// The channel whose level offset (`FftLabel::dbv`) applies, of both that of the marker's
+    /// spectrum; Math has none.
     const fn channel(self) -> usize {
         match self {
-            Spectrum::Ch1 | Spectrum::Math => 0,
+            Spectrum::Ch1 | Spectrum::Math | Spectrum::Both => 0,
             Spectrum::Ch2 => 1,
         }
     }
 
-    /// The colour of its trace.
+    /// The colour of its trace; of both that of the first.
     const fn ink(self) -> Code {
         match self {
-            Spectrum::Ch1 => carbon::CH1,
+            Spectrum::Ch1 | Spectrum::Both => carbon::CH1,
             Spectrum::Ch2 => carbon::CH2,
             Spectrum::Math => MATH_INK,
         }
@@ -116,7 +123,8 @@ pub enum Body {
     Peak(Spectrum, Option<PeakLevel>),
     /// CH1+CH2 with both spectra shown: one `Pk` line per channel.
     Both([Option<PeakLevel>; 2]),
-    /// The Peaks item is on: the top five peaks + THD of the shown spectrum.
+    /// The Peaks item is on: the top five peaks + THD of the shown spectrum, or with both spectra
+    /// shown the top `ROWS_OF_TWO` peaks of each (`PeakTable::join`).
     Table(Spectrum, PeakTable),
 }
 
@@ -162,9 +170,6 @@ pub struct FftLabel {
     pub top_tenth_db: i32,
     /// The linear Unit: the rows are no dB steps.
     pub linear: bool,
-    /// A CH1+CH2 view shows both spectra (`set_lanes`), whatever the body lists: the title names
-    /// both and the axis is that of the higher one.
-    pub both_shown: bool,
     pub body: Body,
     /// The Unit is dBV (`set_dbv`): the scale of each channel, applied to the levels of `body` at
     /// display. None = the levels show as dBFS.
@@ -234,7 +239,6 @@ impl FftLabel {
             // 0 dBFS stands at the top row at the default reference
             top_tenth_db: fft::code_db_tenths(f.ref_code.wrapping_sub(f.default_ref()) as i16),
             linear: f.unit.is_linear(),
-            both_shown: false,
             body: Body::Peak(spectrum, peak.and_then(|p| peak_level(f, rate_milli_sps, p))),
             dbv: None,
             no_fft: false,
@@ -258,10 +262,7 @@ impl FftLabel {
         let shown = [0, 1].map(|i| if ch_on[i] { lanes[i] } else { None });
         let level = |p: Option<Peak>| p.and_then(|p| peak_level(f, rate_milli_sps, p));
         self.body = match shown {
-            [Some(_), Some(_)] => {
-                self.both_shown = true;
-                Body::Both(shown.map(level))
-            }
+            [Some(_), Some(_)] => Body::Both(shown.map(level)),
             [None, Some(_)] => Body::Peak(Spectrum::Ch2, level(shown[1])),
             [_, None] => Body::Peak(Spectrum::Ch1, level(shown[0])),
         };
@@ -276,25 +277,15 @@ impl FftLabel {
         }
     }
 
-    /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without
-    /// a run and CH2 on (the title never names a channel that is off).
-    pub fn table_lane(
-        f: &Fft,
-        ch_on: [bool; 2],
-        traces: &[scope_core::fft_view::Trace; 2],
-    ) -> usize {
-        usize::from(f.source.is_both() && ch_on[1] && !(ch_on[0] && traces[0].is_valid()))
-    }
-
-    /// The peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names
-    /// that channel, or both where both spectra show.
+    /// The peak table `table` of lane `lane` (`screen::LaneTable`): the title names that channel,
+    /// or both where both spectra show.
     #[inline(never)] // cold, with the table drawing
     pub fn set_table(&mut self, lane: usize, table: PeakTable) {
         let spectrum = match self.body {
             Body::Peak(Spectrum::Math, _) => Spectrum::Math,
             _ if lane == 1 => Spectrum::Ch2,
             Body::Peak(s, _) | Body::Table(s, _) => s,
-            Body::Both(_) => Spectrum::Ch1,
+            Body::Both(_) => Spectrum::Both,
         };
         self.body = Body::Table(spectrum, table);
     }
@@ -303,19 +294,6 @@ impl FftLabel {
     /// is scope-core's, left as a number there); None = dBFS.
     fn scale(&self, c: usize) -> Option<&LevelScale> {
         self.dbv.as_ref()?.get(c)
-    }
-
-    /// The channel of the spectrum the marker stands on (`table_lane`).
-    fn marker_channel(&self) -> usize {
-        match &self.body {
-            Body::Peak(s, _) | Body::Table(s, _) => s.channel(),
-            Body::Both(_) => 0,
-        }
-    }
-
-    /// The scale of the spectrum the marker stands on.
-    pub(crate) fn marker_scale(&self) -> Option<LevelScale> {
-        self.scale(self.marker_channel()).copied()
     }
 
     /// "FFT CH1 Hann 2.5kHz/div"
@@ -327,10 +305,13 @@ impl FftLabel {
         };
         // Plain writes, no write!: core::fmt::write sits in slow flash.
         w.write_str(match self.body {
-            _ if self.both_shown => "FFT CH1+2 ",
-            Body::Peak(Spectrum::Ch2, _) | Body::Table(Spectrum::Ch2, _) => "FFT CH2 ",
-            Body::Peak(Spectrum::Math, _) | Body::Table(Spectrum::Math, _) => "FFT Math ",
-            _ => "FFT CH1 ",
+            Body::Both(_) => "FFT CH1+2 ",
+            Body::Peak(s, _) | Body::Table(s, _) => match s {
+                Spectrum::Ch1 => "FFT CH1 ",
+                Spectrum::Ch2 => "FFT CH2 ",
+                Spectrum::Math => "FFT Math ",
+                Spectrum::Both => "FFT CH1+2 ",
+            },
         })?;
         w.write_str(win)?;
         w.write_char(' ')?;
@@ -347,20 +328,21 @@ impl FftLabel {
     }
 
     /// The number of lines below the head: the `Pk` line(s), or the five peak rows and the THD
-    /// line of the table.
+    /// line of the table, or the rows of the table of two spectra.
     pub fn body_len(&self) -> usize {
         match self.body {
             _ if self.no_fft => 1,
             Body::Peak(..) => 1,
             Body::Both(_) => 2,
-            Body::Table(..) => fft_peaks::ROWS + 1,
+            Body::Table(..) => TABLE_LINES,
         }
     }
 
     /// Line `i` (< `body_len`) below the head. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
     /// peak; "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 ---" =
     /// no such peak), then "THD 0.35%" ("THD ---" = no harmonic in the span or none above the
-    /// threshold). The table's right column is what follows the last space (`draw`).
+    /// threshold). Of two spectra the rows of CH1, then those of CH2, each from 1 on; without the
+    /// peak the line is empty. The table's right column is what follows the last space (`draw`).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
         if self.no_fft {
             return w.write_str(NO_FFT_TEXT);
@@ -369,11 +351,20 @@ impl FftLabel {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
             Body::Both([_, p]) => ("Pk2 ", *p, 1),
-            Body::Table(_, t) if i == fft_peaks::ROWS => return thd_text(w, t.thd_centi()),
             Body::Table(s, t) => {
-                w.write_char((b'1' + i as u8) as char)?;
+                let peak = t.row(i);
+                let (mut number, mut channel) = (i, s.channel());
+                if *s == Spectrum::Both {
+                    if peak.is_none() {
+                        return Ok(());
+                    }
+                    (number, channel) = (i % ROWS_OF_TWO, i / ROWS_OF_TWO);
+                } else if i == fft_peaks::ROWS {
+                    return thd_text(w, t.thd_centi());
+                }
+                w.write_char((b'1' + number as u8) as char)?;
                 w.write_char(' ')?;
-                ("", t.row(i), s.channel())
+                ("", peak, channel)
             }
         };
         pk_line(w, tag, peak, self.scale(channel))
@@ -385,9 +376,12 @@ impl FftLabel {
     pub fn line2(&self, w: &mut Line) -> core::fmt::Result {
         w.write_str(if self.linear { "Lin " } else { DB_PER_DIV })?;
         // two spectra: the axis is that of the channel with the higher full-scale level
-        let channel = match &self.dbv {
-            Some([a, b]) if self.both_shown => usize::from(b.off_tenths > a.off_tenths),
-            _ => self.marker_channel(),
+        let channel = match (&self.body, &self.dbv) {
+            (Body::Both(_) | Body::Table(Spectrum::Both, _), Some([a, b])) => {
+                usize::from(b.off_tenths > a.off_tenths)
+            }
+            (Body::Peak(s, _) | Body::Table(s, _), _) => s.channel(),
+            (Body::Both(_), None) => 0,
         };
         let scale = self.scale(channel);
         let top = i64::from(on_scale(self.top_tenth_db, scale));
@@ -397,22 +391,22 @@ impl FftLabel {
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz>
     /// peak_hz <Hz|-> peak_db <dB|->", Hz with three decimals (mHz resolution), dB with one; in the
     /// dBV Unit each peak ends with " peak_unit <dBV|dBA>", without it the levels are dBFS. The
-    /// cursor lines on the spectrum follow in the same unit:
-    /// " cur_a_hz <Hz> cur_a_db <dB|-> cur_b_hz <Hz> cur_b_db <dB|->".
-    pub fn query(
-        &self,
-        w: &mut dyn Write,
-        cursors: Option<&[crate::cursor::Reading; 2]>,
-    ) -> core::fmt::Result {
+    /// cursor lines on the spectrum follow, each on the scale of the channel it reads:
+    /// " cur_a_hz <Hz> cur_a_db <dB|-> cur_b_hz <Hz> cur_b_db <dB|->", in a CH1+CH2 view each with
+    /// " cur_a_ch <1|2>" after its level.
+    pub fn query(&self, w: &mut dyn Write, cursors: Option<&[Reading; 2]>) -> core::fmt::Result {
         self.query_view(w)?;
-        let scale = self.marker_scale();
         for (names, r) in [" cur_a_", " cur_b_"].into_iter().zip(cursors.into_iter().flatten()) {
             w.write_str(names)?;
             w.write_str("hz ")?;
             scope_core::text::rounded(w, r.milli_hz, 3, 3)?;
             w.write_str(names)?;
             w.write_str("db ")?;
-            db_or_dash(w, r.level.tenth_db(), scale.as_ref())?;
+            db_or_dash(w, r.shown_tenths(), None)?;
+            if let Some(c) = r.channel {
+                w.write_str(names)?;
+                w.write_str(["ch 1", "ch 2"][c.index()])?;
+            }
         }
         Ok(())
     }
@@ -480,7 +474,7 @@ fn db_or_dash(
 }
 
 /// A level in tenths of a dBFS on `scale`, in tenths.
-fn on_scale(tenth_db: i32, scale: Option<&LevelScale>) -> i32 {
+pub(crate) fn on_scale(tenth_db: i32, scale: Option<&LevelScale>) -> i32 {
     tenth_db + scale.map_or(0, |s| s.off_tenths)
 }
 
@@ -595,8 +589,11 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
-/// The lines of the largest block: head, peak rows, THD.
-const MAX_LINES: usize = HEAD_LINES + fft_peaks::ROWS + 1;
+/// The lines of the peak table: the rows of one spectrum and the THD, or the rows of two.
+const TABLE_LINES: usize = 2 * ROWS_OF_TWO;
+const _: () = assert!(TABLE_LINES == fft_peaks::ROWS + 1);
+/// The lines of the largest block.
+const MAX_LINES: usize = HEAD_LINES + TABLE_LINES;
 
 /// The numbers of the frequency axis: at every second grid line, as one is wider than a division.
 const AXIS_NUMBERS: usize = 5;
@@ -712,12 +709,18 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
         return;
     }
     let x = TEXT_END - t.width;
-    rect(f, Area { x0: x - 1, x1: TEXT_END + 1, y0: rows.0, y1: rows.1 }, carbon::SURFACE);
+    panel(f, rows, (x, TEXT_END));
+    let (table, both) =
+        (matches!(block, Block::FftPeaks | Block::FftPeaksBoth), block == Block::FftPeaksBoth);
     for (i, line) in t.lines.iter().map(|l| l.as_str()).enumerate() {
-        let (level, ink) = match block {
-            _ if i < HEAD_LINES => (0, Code::WHITE),
-            Block::FftPeaks => (line.rfind(' ').map_or(0, |space| space + 1), t.table_ink),
-            _ => (0, Code::WHITE),
+        let level = match line.rfind(' ') {
+            Some(space) if table && i >= HEAD_LINES => space + 1,
+            _ => 0,
+        };
+        let ink = match i {
+            _ if !table || i < HEAD_LINES => Code::WHITE,
+            _ if both && i >= HEAD_LINES + ROWS_OF_TWO => carbon::CH2,
+            _ => t.table_ink,
         };
         slot_text(f, crate::text::split(line, level), x, TEXT_END, base(i as i32), ink);
     }
@@ -726,7 +729,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::KEY_AREA;
+    use crate::draw::{Area, KEY_AREA, rect};
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
     use scope_core::fft_mcu;
@@ -872,7 +875,7 @@ mod tests {
         );
         assert!(!matches!(base.body, Body::Table(..)));
         // CH1 has no run: the table is CH2's and the title says CH2
-        let lane = FftLabel::table_lane(&f, [true, true], &traces);
+        let lane = scope_core::fft_view::first_shown(&traces, &f, [true, true]);
         assert_eq!(lane, 1);
         let l = base.with_table(lane, fft_peaks::build(&traces[lane], &f, rate));
         assert!(matches!(l.body, Body::Table(Spectrum::Ch2, _)));
@@ -937,58 +940,61 @@ mod tests {
         }
     }
 
-    /// Two spectra and one table: a user reads from the title that both show, from the colour of
-    /// the rows whose peaks they are, and from line 2 the top line of the higher spectrum, as
-    /// without the table.
+    /// With two spectra a row is told from one of the other channel by its place and its ink; the
+    /// third row of CH1, which has two peaks, stays empty.
     #[test]
-    fn the_table_of_two_spectra_names_both_and_has_the_colour_of_its_own() {
-        let (_, both) = bodies()
-            .into_iter()
-            .find(|(f, l)| f.unit == Unit::DbV && matches!(l.body, Body::Both(_)))
-            .unwrap();
-        let dbv = [-138, -78].map(|off_tenths| LevelScale { off_tenths, unit: ProbeUnit::V });
-        let both = FftLabel { dbv: Some(dbv), ..both };
-        let table = |lane| {
-            let (_, l) = bodies()
-                .into_iter()
-                .find(|(_, l)| matches!(l.body, Body::Table(Spectrum::Ch1, _)))
-                .unwrap();
-            let Body::Table(_, rows) = l.body else { unreachable!() };
-            both.with_table(lane, rows)
-        };
-        for l in [table(0), table(1)] {
-            assert_eq!(line(|t| l.line1(t)), line(|t| both.line1(t)));
-            assert_eq!(line(|t| l.line2(t)), line(|t| both.line2(t)));
-        }
-        assert!(line(|t| table(0).line1(t)).starts_with("FFT CH1+2 "));
-        let (ch1, ch2) = (render(Some(&table(0))), render(Some(&table(1))));
-        for (img, own, other) in
-            [(&ch1, carbon::CH1, carbon::CH2), (&ch2, carbon::CH2, carbon::CH1)]
-        {
-            let count = |c| {
-                (BODY_TOP..=Block::FftPeaks.last_row())
-                    .flat_map(|y| (150..KEY_AREA.x1).map(move |x| (x as usize, y as usize)))
-                    .filter(|&(x, y)| img.get(x, y) == c)
-                    .count()
-            };
-            assert!(count(own) > 60 && count(other) == 0 && count(Code::WHITE) == 0);
-        }
-        // the same rows of the other spectrum are drawn again
-        let mut t = text_of(Some(&table(0)));
-        assert!(t.set(Some(&table(1))).is_some());
-    }
-
-    /// The peak table's channel is one that is on: CH1+CH2 with CH1 on, CH2 off and no run yet
-    /// reads CH1, not CH2.
-    #[test]
-    fn table_lane_never_names_a_channel_that_is_off() {
+    fn the_table_of_two_spectra_has_the_rows_of_each_in_its_ink() {
+        use scope_core::fft_mcu::COLUMNS;
         use scope_core::fft_view::Trace;
-        let f = Fft { on: true, source: fft::Source::Both { next_ch2: false }, ..Fft::default() };
-        let no_run = [Trace::new(), Trace::new()];
-        assert_eq!(FftLabel::table_lane(&f, [true, false], &no_run), 0, "CH2 is off");
-        assert_eq!(FftLabel::table_lane(&f, [false, true], &no_run), 1, "CH1 is off");
-        assert_eq!(FftLabel::table_lane(&f, [true, true], &no_run), 1, "CH1 has no run");
-        assert_eq!(FftLabel::table_lane(&f, [false, false], &no_run), 0, "no channel on");
+        let rate = 1_638_400_000;
+        let source = fft::Source::Both { next_ch2: false };
+        let f = Fft { on: true, peaks: true, source, ..Fft::default() };
+        let table = |peaks: &[(usize, i16)]| {
+            let mut cols = [1292i16; COLUMNS];
+            peaks.iter().for_each(|&(c, code)| cols[c] = code);
+            let mut t = Trace::new();
+            t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak::NONE);
+            fft_peaks::build(&t, &f, rate)
+        };
+        let mut both = table(&[(100, 2000), (200, 1900)]);
+        let ch2 = table(&[(40, 1800), (90, 2100), (140, 1700), (190, 1600)]);
+        both.join(&ch2);
+        // CH2 has the higher full-scale level: the axis of both is its axis
+        let dbv = [-138, -78].map(|off_tenths| LevelScale { off_tenths, unit: ProbeUnit::V });
+        let label = FftLabel {
+            dbv: Some(dbv),
+            ..FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap()
+        };
+        let lanes = [pk(100, -64), pk(90, -64)];
+        let without = label.with_lanes(&f, rate, [true, true], lanes);
+        let l = without.with_table(0, both);
+        assert_eq!(line(|t| l.line2(t)), line(|t| without.line2(t)));
+        assert_eq!(line(|t| l.line2(t)), "10dB/ -8dBV");
+        let mut title = Line::new();
+        l.line1(&mut title).unwrap();
+        assert!(title.as_str().starts_with("FFT CH1+2 "));
+        let rows: [String; TABLE_LINES] = core::array::from_fn(|i| s(|t| l.body_line(i, t)));
+        let one = label.with_table(1, ch2);
+        for i in 0..ROWS_OF_TWO {
+            assert_eq!(rows[ROWS_OF_TWO + i], s(|t| one.body_line(i, t)), "CH2's row {i}");
+        }
+        assert!(rows[0].starts_with("1 ") && rows[1].starts_with("2 "), "{rows:?}");
+        assert_eq!(rows[2], "");
+        let img = render(Some(&l));
+        for (line, ink) in [Code::WHITE; 2]
+            .into_iter()
+            .chain([carbon::CH1; ROWS_OF_TWO])
+            .chain([carbon::CH2; ROWS_OF_TWO])
+            .enumerate()
+        {
+            let top = ROW_TOP + CELL_H * line as i32;
+            for code in [Code::WHITE, carbon::CH1, carbon::CH2] {
+                let seen = (top..top + CELL_H).any(|y| {
+                    (TEXT_END - 60..TEXT_END).any(|x| img.get(x as usize, y as usize) == code)
+                });
+                assert_eq!(seen, code == ink && line != HEAD_LINES + 2, "line {line}, {code:?}");
+            }
+        }
     }
 
     /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit,
@@ -1378,7 +1384,7 @@ mod tests {
         assert_eq!(line(|t| dbv.line2(t)), std::format!("{per_div}dB/ -14dBV"));
         // two spectra at two V/div: the top line is the higher of the two full-scale levels
         let mut both = dbv;
-        both.both_shown = true;
+        both.body = Body::Both([None; 2]);
         both.dbv =
             Some([-138, -78].map(|off_tenths| LevelScale { off_tenths, unit: ProbeUnit::V }));
         assert_eq!(line(|t| both.line2(t)), std::format!("{per_div}dB/ -8dBV"));
