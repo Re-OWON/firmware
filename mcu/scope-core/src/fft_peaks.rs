@@ -77,6 +77,13 @@ impl PeakTable {
         self.row(n, start_milli_hz, stop_milli_hz)
     }
 
+    /// The view column the line of row `n` lies in; None = no such peak.
+    #[inline(always)] // into the caller's slow flash
+    pub fn column(&self, n: usize) -> Option<usize> {
+        let line = *self.line.get(n).filter(|_| n < usize::from(self.n))?;
+        Some(Fold::column(line, u32::from(self.log2_span)))
+    }
+
     /// Rows in use.
     #[expect(
         clippy::len_without_is_empty,

@@ -42,6 +42,8 @@ pub(crate) struct Engine {
     seg_count: u8,
     picked: Vec<u8>,
     view: Option<Fft>,
+    /// The finished runs' traces (fw: take_run::TakeRunner::fft_traces).
+    pub(crate) traces: [scope_core::fft_view::Trace; 2],
     /// The record depth override (console `SHADOW DEPTH`).
     pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
@@ -75,6 +77,7 @@ impl Engine {
             seg_count: 0,
             picked: Vec::new(),
             view: None,
+            traces: [const { scope_core::fft_view::Trace::new() }; 2],
             depth: None,
             master: true,
             correction: scope_core::selfcal::ZERO,
@@ -96,6 +99,10 @@ impl FftView for Engine {
 }
 impl Ports for Engine {
     type Outcome = bool;
+    /// As fw pass::state::ports::AppPorts::peak_table.
+    fn peak_table(&self, shown: &Setup, view: &Fft) -> scope_core::fft_peaks::PeakTable {
+        ui::screen::lane_table(shown, view, &self.traces).table
+    }
     fn start(&mut self, setup: &Setup) -> bool {
         // fpgamap/src/acquire.rs start_gate: no calibration record = refused, nothing written
         if !self.master {
@@ -223,6 +230,7 @@ impl Unit {
                 seg_count: 0,
                 picked: Vec::new(),
                 view: None,
+                traces: [const { scope_core::fft_view::Trace::new() }; 2],
                 depth: None,
                 master: true,
                 correction: scope_core::selfcal::ZERO,
@@ -1056,6 +1064,7 @@ fn saved_record_loads_into_user_settings() {
         seg_count: 0,
         picked: Vec::new(),
         view: None,
+        traces: [const { scope_core::fft_view::Trace::new() }; 2],
         depth: None,
         master: true,
         correction: scope_core::selfcal::ZERO,

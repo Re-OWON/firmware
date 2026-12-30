@@ -5,10 +5,12 @@ use crate::controls::{
     self, CentreTick, Chord, Means, arrow_of, chord_of_key, fft_item_store, fft_key,
     fft_math_guard, focus, source_extremes,
 };
+use crate::keyrep::Press;
 use core::fmt;
 use scope_core::acq::OtherLevel;
 use scope_core::focus::Focus;
 use scope_core::user::Setting;
+use ui::cursor::Kind;
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::{Message, Note};
 
@@ -32,7 +34,7 @@ pub struct AfterMenu {
 /// One scope-mode key after the menu took it: the press, the menu's `event`, and the focus and the
 /// chord (None = no chord, or the menu took the key) as they are before the key acts.
 struct ScopeKey {
-    press: crate::keyrep::Press,
+    press: Press,
     event: Event,
     focus: Focus,
     chord: Option<Chord>,
@@ -137,7 +139,7 @@ impl App {
         menu: &mut Menu,
         cursors: &mut ui::cursor::Cursors,
         note: &mut Note,
-        press: crate::keyrep::Press,
+        press: Press,
         result: KeyResult,
         ms: u32,
     ) -> AfterMenu {
@@ -148,7 +150,7 @@ impl App {
         let chord =
             chord_of_key(press.key).filter(|_| ignored).and_then(|k| controls::chord(focus, k));
         let k = ScopeKey { press, event, focus, chord, ms };
-        let moved = ignored && self.cursor_key(cursors, &k);
+        let moved = ignored && self.cursor_key(ports, cursors, &k);
         // The FFT focus keys change the FFT view config (not the Setup: no acquisition restart)
         let fft_moved = ignored && fft_key(focus, press.key, chord, press.repeat, ports);
         let changed = self.setup_key(ports, menu, note, &k);
@@ -163,16 +165,33 @@ impl App {
     }
 
     /// A key the menu ignored, on the cursor lines: the arrows move the active line(s), Up+Down
-    /// centres them. true = a line moved. The stored focus decides, not the open menu: the lines
+    /// centres them. On the spectrum a press of Down goes to the next weaker peak, of Up to the
+    /// next stronger. true = a line moved. The stored focus decides, not the open menu: the lines
     /// keep moving after the menu closes or times out.
-    fn cursor_key(&self, cursors: &mut ui::cursor::Cursors, k: &ScopeKey) -> bool {
+    fn cursor_key<P: Ports>(
+        &self,
+        ports: &P,
+        cursors: &mut ui::cursor::Cursors,
+        k: &ScopeKey,
+    ) -> bool {
         if k.focus != Focus::Cursor {
             return false;
         }
-        let kind = ui::cursor::Kind::from_menu(&self.settings);
+        let kind = Kind::from_menu(&self.settings);
         let active = ui::cursor::Active::from_menu(&self.settings);
+        let by = match k.press {
+            Press { key: Key::Down, repeat: 0 } => Some(1),
+            Press { key: Key::Up, repeat: 0 } => Some(-1),
+            _ => None,
+        };
+        if let Some(by) = by.filter(|_| kind == Kind::Freq) {
+            let view = ports.fft_view().filter(|f| f.on);
+            return self.acq_setup.zip(view).is_some_and(|(shown, f)| {
+                cursors.next_peak(active, by, &ports.peak_table(&shown, &f))
+            });
+        }
         cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
-            || (k.chord == Some(Chord::CursorCentre) && cursors.centre(kind, active))
+            || (matches!(k.chord, Some(Chord::CursorCentre)) && cursors.centre(kind, active))
     }
 
     /// The key's change of the user Setup: the menu's event, or a key the menu ignored on the

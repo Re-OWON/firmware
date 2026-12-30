@@ -230,6 +230,18 @@ pub struct LaneTable {
     pub table: scope_core::fft_peaks::PeakTable,
 }
 
+/// The peak table of the view `f` over the shown record, whether the Peaks item is on or not.
+#[inline] // the keys take a copy into slow flash
+pub fn lane_table(
+    shown: &Setup,
+    f: &scope_core::fft::Fft,
+    traces: &[scope_core::fft_view::Trace; 2],
+) -> LaneTable {
+    let lane = fft_label::FftLabel::table_lane(f, [shown.ch[0].on, shown.ch[1].on], traces);
+    let rate = shown.acq().derive().rate_milli_sps();
+    LaneTable { lane, table: scope_core::fft_peaks::build(&traces[lane], f, rate) }
+}
+
 /// The peak table of the label (Peaks item On) and what the cursor lines on the spectrum read
 /// (Cursor Type FFT, the FFT view on), both of the first shown spectrum's trace (CH1's, else CH2's
 /// of a CH1+CH2 view). One table for both, built only when one of them is shown.
@@ -246,12 +258,11 @@ pub fn fft_read(
     if !(f.peaks || on_lines) {
         return (None, None);
     }
-    let lane = fft_label::FftLabel::table_lane(&f, [shown.ch[0].on, shown.ch[1].on], traces);
-    let (trace, rate) = (&traces[lane], shown.acq().derive().rate_milli_sps());
-    let table = LaneTable { lane, table: scope_core::fft_peaks::build(trace, &f, rate) };
+    let table = lane_table(shown, &f, traces);
+    let rate = shown.acq().derive().rate_milli_sps();
     let read = on_lines.then(|| cursor::Readings {
-        lines: cursor::Reading::of_lines(cursors, &table.table, trace, &f, rate),
-        channel: f.source.is_both().then_some(ChannelId::of(lane == 1)),
+        lines: cursor::Reading::of_lines(cursors, &table.table, &traces[table.lane], &f, rate),
+        channel: f.source.is_both().then_some(ChannelId::of(table.lane == 1)),
     });
     (f.peaks.then_some(table), read)
 }

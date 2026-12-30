@@ -66,6 +66,52 @@ fn arrows_move_a_spectrum_line() {
     assert_eq!(u.cursors.cols, [was.cols[0] + 1, was.cols[1]]);
 }
 
+/// Down walks the line over the five peaks from the strongest to the weakest, Up back; the user
+/// would otherwise read another peak than the next one of the table.
+#[test]
+fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
+    use scope_core::fft::{Mode, Peak};
+    use ui::cursor::{COL_MAX, COL_MIN};
+    // strongest first; every other column is the floor of the spectrum
+    let peaks = [(150, 1700), (40, 1600), (290, 1500), (110, 1400), (220, 1300)];
+    let mut codes = [100i16; scope_core::fft_mcu::COLUMNS];
+    for (c, code) in peaks {
+        codes[c] = code;
+    }
+    let column = |row: usize| COL_MIN + peaks[row].0 as i32;
+    let mut u = cursor_unit(4, 0);
+    let _ = u.app.start_shown(&mut u.engine, *u.app.user);
+    let free = u.cursors.cols;
+    let view = Fft { on: true, ..Fft::DEFAULT };
+    u.engine.set_fft_view(&view);
+    assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "no run");
+    u.engine.traces[0].update(&codes, Mode::Normal, 0, Peak { bin: 4096, code: -92 });
+    u.engine.set_fft_view(&Fft { on: false, ..view });
+    assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "the view off");
+    // the same with the table shown and not shown
+    for shown in [false, true] {
+        u.engine.set_fft_view(&Fft { peaks: shown, ..view });
+        for key in [Key::Up, Key::Down] {
+            u.cursors.cols = free;
+            assert_eq!(after(&mut u, key, 0, Event::Ignored), REDRAW, "from no peak");
+            assert_eq!(u.cursors.cols, [column(0), free[1]]);
+        }
+        for (key, rows) in [(Key::Down, [1, 2, 3, 4]), (Key::Up, [3, 2, 1, 0])] {
+            for row in rows {
+                assert_eq!(after(&mut u, key, 1, Event::Ignored), NOTHING, "a held key");
+                assert_eq!(after(&mut u, key, 0, Event::Ignored), REDRAW);
+                assert_eq!(u.cursors.cols, [column(row), free[1]]);
+            }
+            assert_eq!(after(&mut u, key, 0, Event::Ignored), NOTHING, "no further row");
+        }
+    }
+    // A-B: B moves by the step of A and stops at the range end
+    u.app.settings.set(Setting::CursorActive, 2);
+    u.cursors.cols = [column(1), COL_MAX - 10];
+    assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.cursors.cols, [column(2), COL_MAX]);
+}
+
 #[test]
 fn a_key_the_menu_took_does_not_move_the_lines() {
     let mut u = cursor_unit(1, 0);

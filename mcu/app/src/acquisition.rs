@@ -208,6 +208,13 @@ mod tests {
         fn record(&self) -> scope_core::record_view::RecordView {
             unimplemented!()
         }
+        fn peak_table(
+            &self,
+            _shown: &Setup,
+            _view: &scope_core::fft::Fft,
+        ) -> scope_core::fft_peaks::PeakTable {
+            unimplemented!()
+        }
         fn force(&mut self) {
             unimplemented!()
         }
