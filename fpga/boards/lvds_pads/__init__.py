@@ -1,6 +1,6 @@
 # Test design for the pads of a board with an LVDS converter, no product: the two PLLs
 # of the board, the 16 LVDS lanes of the board with 1:4 input registers, two LVDS outputs
-# with output DDR register, two 2.5 V outputs. build.sh builds it and compares its pads with a
+# with output DDR register, two slow 3.3 V outputs. build.sh builds it and compares its pads with a
 # reference image. It has the parts of BOARD that the flow scripts read.
 import os
 from types import SimpleNamespace

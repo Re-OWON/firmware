@@ -53,6 +53,10 @@ SHARED_BIT = {
     ("BRAM", "MODE", "DP8K"): {("READBACK", "OFF")},
     ("BRAM", "READBACK", "OFF"): {("MODE", "DP8K"), ("MODE", "PDPW8K"), ("MODE", "FIFO8K")},
 }
+# one bit pattern of a pad with two names: (settings of the cell, terms that the decode prints for them). It
+# counts only when all of them are as listed; else each parameter is compared under its own name.
+PAD_TWO_NAMES = ({"IOTYPE": "LVCMOS33", "DRIVE": "4", "SLEWRATE": "SLOW"},
+                 {"IOTYPE": {"LVCMOS25"}, "DRIVE": {"4"}, "SLEWRATE": set()})
 # decoded spelling differs from the cell parameter: (kind, parameter, cell value) -> decoded value
 VALUE_ALIAS = {
     # s9: 15 pad cells MODE=BIDIR, decode IOL MODE,BI (16 terms, one more is a MODE=BI cell)
@@ -138,6 +142,13 @@ def block_of(cell, dec):
     return None
 
 
+def pad_two_names(cell, props, b):
+    """True = the pad asks for the first name of PAD_TWO_NAMES and the decode of block b prints exactly the second."""
+    asked, printed = PAD_TWO_NAMES
+    return all(nv(cell.get("parameters", {}).get(k, "")) == v for k, v in asked.items()) \
+        and all(props.get("%s.%s" % (b, k), set()) == v for k, v in printed.items())
+
+
 def check_params(synth, routed, dec, out):
     """Part (a); out = list of failure lines. Returns per-kind counters (cells, params, matched,
     listed)."""
@@ -164,9 +175,13 @@ def check_params(synth, routed, dec, out):
         stat[(kind, "cells")] += 1
         props, sel = dec.props.get((x, y), {}), dec.sel.get((x, y), {})
         asked = set()
+        two_names = PAD_TWO_NAMES[0] if kind == "PAD" and pad_two_names(cell, props, b) else ()
         for k, v in sorted(cell.get("parameters", {}).items()):
             v = nv(v)
             stat[(kind, "params")] += 1
+            if k in two_names:
+                stat[(kind, "shared")] += 1
+                continue
             if kind == "PLL" and re.fullmatch(PLL_SEL_NAMES, k):
                 off = PLL_SEL_OFFSET.get(k.split("_", 1)[-1] if k.startswith("CLKC") else k, 0)
                 bits = sel.get(k, set())
@@ -541,7 +556,17 @@ def bitless_cases():
                 tile["terms"].append(old.replace(find, new))
         return change
 
+    def slow_pad(drive, terms):
+        def change(sy, ro, de):
+            ro[pad]["parameters"].update(IOTYPE="LVCMOS33", DRIVE=drive, SLEWRATE="SLOW")
+            tile = de["iol4_b_x30y0"]
+            tile["terms"] = [t for t in tile["terms"] if not re.search("IOTYPE|DRIVE|SLEWRATE", t)] + ["PROPERTY(IOL0.%s)" % t for t in terms]
+        return change
+
     return [
+        ("pad LVCMOS33 4 mA SLOW, the bits print LVCMOS25 4 mA", slow_pad("4", ("IOTYPE,LVCMOS25", "DRIVE,4")), True),
+        ("damage: pad LVCMOS33 4 mA SLOW, a slew bit is set", slow_pad("4", ("IOTYPE,LVCMOS25", "DRIVE,4", "SLEWRATE,MED")), False),
+        ("damage: pad LVCMOS33 8 mA SLOW, the bits print LVCMOS25 4 mA", slow_pad("8", ("IOTYPE,LVCMOS25", "DRIVE,4")), False),
         ("pad PULLMODE=PULLUP, no pull term in the bits", pullup(False), True),
         ("damage: pad PULLMODE=PULLUP, the bits say NONE", pullup(True), False),
         ("damage: multiplier SRMODE=SYNC, the bits say ASYNC",

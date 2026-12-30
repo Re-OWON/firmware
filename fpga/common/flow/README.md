@@ -141,6 +141,7 @@ address bits scrambled the LCD of every rebuilt image).
       - an entry in NO_TERM (parameter without a bit, with its reason; a decoded term of another value still FAILs), or in
         VALUE_ALIAS (decoded spelling differs), or
       - a term of SHARED_BIT: two parameters set the same bit and the decode names one of them; neither term = FAIL.
+      - PAD_TWO_NAMES: a pad of LVCMOS33, 4 mA, SLOW has the bits that the decode prints as LVCMOS25, 4 mA; any other term = FAIL.
     A parameter in none of them = FAIL (cell, parameter, value printed). Block RAM, 32K block RAM and multiplier are compared
     both ways: a decoded term the cell never asked for = FAIL too. Pads and PLLs one way only (the bitgen adds registers /
     tristate terms of its own: TO_DFFMODE, TSMUX INV).

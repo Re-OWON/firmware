@@ -304,7 +304,7 @@ frame runs is ignored (`link_status` bits 3 and 4 show a running frame; they sta
 two frames never touch). At rest clock and data are 0 and the frame lines 1; the frame line goes low with the first bit
 and high with the falling clock edge after the last one (SIMULATED on the original image). A word with neither bit of
 S24 set is sent with both frame lines at 1: no half takes it. The original image sets all eight balls to a class that reads as
-2.5 V or 3.3 V at 4 mA; which one it is, is a fact of the board.
+2.5 V or 3.3 V at 4 mA. The pin table names it 3.3 V, 4 mA, slow edges (INFERRED, section 7, item 6).
 
 Three more lines belong to a restart of the ADC. R7 and P7 are bits 1 and 2 of register 0xF9 in the original image
 (SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it
@@ -406,7 +406,7 @@ PLL settings as the original FPGA image on the 18 LVDS pairs and the PLL0 refere
 | 3 | LVDS output (J6, K5) with output DDR register | FLOW | pad setting and the pairing of the two legs | no ADC clock, no lock: `link_status` |
 | 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the original FPGA image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
 | 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 | - |
-| 6 | 2.5 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 3.3 V class, so the bank voltage is a fact of the board (photo), not of the image | wrong level on a set-up bus: no set-up, no lock |
+| 6 | slow 3.3 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 2.5 V class, so the image does not tell the voltage. 3.3 V is INFERRED, not measured: a bank has one supply, and 3.3 V is the only voltage that fits every class of the banks. The LVDS pads are named LVDS33 for the same reason, with the same bits as LVDS25 | wrong level on a set-up bus: no set-up, no lock |
 | 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it, with the delay search of section 2 | bit errors on the lanes; seen in the lane check with the test pattern, and in `lane_snap` with a steady input |
 
 Order: 1, 3, 6 (tables), then 2 and 4, then 7. Item 4 decides whether the board can work at all.

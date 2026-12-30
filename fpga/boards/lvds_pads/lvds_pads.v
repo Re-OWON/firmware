@@ -2,7 +2,7 @@
 // 500 MHz clock of the outputs from the 10 MHz oscillator, PLL0 the bit clock (250 MHz, both edges)
 // and the word clock (125 MHz) of the lanes from the LVDS clock input. All 16 lanes go through 1:4
 // input registers, held in reset until PLL0 locks; the parity of all lanes leaves on a
-// 2.5 V output. Two LVDS outputs send the 500 MHz clock on through output DDR registers.
+// slow 3.3 V output. Two LVDS outputs send the 500 MHz clock on through output DDR registers.
 module lvds_pads(clk_in, link_clk,
     lvds_lane0, lvds_lane1, lvds_lane2, lvds_lane3, lvds_lane4, lvds_lane5, lvds_lane6, lvds_lane7,
     lvds_lane8, lvds_lane9, lvds_lane10, lvds_lane11, lvds_lane12, lvds_lane13, lvds_lane14, lvds_lane15,
