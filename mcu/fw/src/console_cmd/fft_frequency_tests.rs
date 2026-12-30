@@ -41,6 +41,7 @@ impl Bench {
         let mut h = Harness::boot_changed(drive_with(&[]), None, fpgamap::regs::MAP_REV_V3, |hw| {
             hw.fpga.ungated().2 = Some(Capture::by_hand());
         });
+        h.adc_up(); // a link board acquires nothing before
         h.line(":ACQuire:DEPMem 32K");
         h.line(&std::format!(":HORizontal:SCALe {}", rate.time_base));
         h.passes(30);
