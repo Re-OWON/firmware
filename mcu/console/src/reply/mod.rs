@@ -33,7 +33,7 @@ impl Line {
     /// Writes the line end. Out of line: every reply ends with this one call.
     #[inline(never)]
     fn end(&mut self) {
-        let _ = self.write_str("\r\n");
+        let _ = self.put(lit!(b"\r\n"));
     }
     /// Writes each byte as two lower-case hex digits (a dump line); `Err` when the line is cut.
     pub(crate) fn put_hex(&mut self, bytes: impl IntoIterator<Item = u8>) -> core::fmt::Result {
