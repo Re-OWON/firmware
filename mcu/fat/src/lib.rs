@@ -221,6 +221,28 @@ fn is_boot_sector(first: u8) -> bool {
     matches!(first, 0xEB | 0xE9)
 }
 
+/// A walk over the entry slots of a directory (`Volume::next_slot`).
+struct DirWalk {
+    /// The next slot, counted from the start of the directory.
+    slot: u32,
+    /// The cluster of the last slot; None = the root area.
+    cluster: Option<u16>,
+    /// A cluster passed before, the clusters since, and how many until the mark moves.
+    mark: u16,
+    hops: u32,
+    power: u32,
+}
+
+impl DirWalk {
+    fn of(dir: Dir) -> DirWalk {
+        let cluster = match dir {
+            Dir::Root => None,
+            Dir::Cluster(first) => Some(first),
+        };
+        DirWalk { slot: 0, cluster, mark: cluster.unwrap_or(0), hops: 0, power: 1 }
+    }
+}
+
 impl Volume {
     /// Find the volume: a boot sector at address 0, else partition 0 of the table there. A block 0
     /// that starts with a jump and has no usable geometry is a partition table behind boot code
@@ -327,47 +349,55 @@ impl Volume {
     }
 
     /// Call `f` with the drive address of each entry slot of `dir` in order, until it returns Some;
-    /// None past the end (root area end, end of chain, broken chain, a cycle, DIR_MAX_ENTRIES
-    /// slots). One FAT read per directory cluster; a cyclic chain is detected within twice its
-    /// length (Brent: compare with a mark moved at powers of 2).
+    /// None past the end (`next_slot`).
     fn walk_dir<D: Disk, R>(
         &self,
         disk: &mut D,
         dir: Dir,
         mut f: impl FnMut(&mut D, u32) -> Result<Option<R>, Error<D::Error>>,
     ) -> Result<Option<R>, Error<D::Error>> {
-        let per = self.cluster_bytes() / ENTRY as u32;
-        let mut c = match dir {
-            Dir::Root => 0,
-            Dir::Cluster(first) => first,
-        };
-        let (mut mark, mut hops, mut power) = (c, 0u32, 1u32);
-        for i in 0..DIR_MAX_ENTRIES {
-            let at = match dir {
-                Dir::Root if i < self.root_entries => self.root + i * ENTRY as u32,
-                Dir::Root => return Ok(None),
-                Dir::Cluster(_) => {
-                    if i > 0 && i % per == 0 {
-                        c = self.fat_next(disk, c)?;
-                        if c == mark {
-                            return Ok(None); // cycle: every slot of it has been visited
-                        }
-                        hops += 1;
-                        if hops == power {
-                            (mark, hops, power) = (c, 0, power * 2);
-                        }
-                    }
-                    if !self.valid_cluster(c) {
-                        return Ok(None);
-                    }
-                    self.cluster_addr(c) + (i % per) * ENTRY as u32
-                }
-            };
+        let mut walk = DirWalk::of(dir);
+        while let Some(at) = self.next_slot(disk, &mut walk)? {
             if let Some(r) = f(disk, at)? {
                 return Ok(Some(r));
             }
         }
         Ok(None)
+    }
+
+    /// The drive address of the next entry slot of `walk`; None past the end (root area end, end of
+    /// chain, broken chain, a cycle, DIR_MAX_ENTRIES slots). One FAT read per directory cluster; a
+    /// cyclic chain is detected within twice its length (Brent: compare with a mark moved at powers
+    /// of 2).
+    #[inline(never)] // one copy for the walks
+    fn next_slot<D: Disk>(
+        &self,
+        disk: &mut D,
+        walk: &mut DirWalk,
+    ) -> Result<Option<u32>, Error<D::Error>> {
+        let i = walk.slot;
+        if i == DIR_MAX_ENTRIES {
+            return Ok(None);
+        }
+        walk.slot += 1;
+        let Some(c) = &mut walk.cluster else {
+            return Ok((i < self.root_entries).then(|| self.root + i * ENTRY as u32));
+        };
+        let per = self.cluster_bytes() / ENTRY as u32;
+        if i > 0 && i % per == 0 {
+            *c = self.fat_next(disk, *c)?;
+            if *c == walk.mark {
+                return Ok(None); // cycle: every slot of it has been visited
+            }
+            walk.hops += 1;
+            if walk.hops == walk.power {
+                (walk.mark, walk.hops, walk.power) = (*c, 0, walk.power * 2);
+            }
+        }
+        if !self.valid_cluster(*c) {
+            return Ok(None);
+        }
+        Ok(Some(self.cluster_addr(*c) + (i % per) * ENTRY as u32))
     }
 
     /// Look `name` (11-byte 8.3 form) up in `dir`.
