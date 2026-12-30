@@ -140,9 +140,9 @@ class Compose(wiring.Component):
         # Crossing core -> lcd without a synchronizer: the colour table is written in `core` and
         # read combinationally into the `lcd` register of the pins (lcd_colour_read). A palette
         # write during a pixel can give that one pixel a mixed colour (bits of the previous and the
-        # new word); the table is written by the MCU, not while a picture is drawn. The path from
-        # the core register to the lcd register must arrive within 2 lcd periods (cross_bound.py,
-        # CORE=LCD).
+        # new word); the table is written by the MCU, not while a picture is drawn. From the write
+        # clock through the table to the lcd register the path must arrive within one lcd period
+        # (fpga/common/flow/ram_paths.py, COLOUR_TABLE_NS in fpga/boards/crossing.py).
         # Span buffer swap (docs/39): `filled` toggles in the core per swap request, `front` (the
         # buffer the lcd shows) follows it at the next frame start
         self.filled = Signal(name="span_filled")

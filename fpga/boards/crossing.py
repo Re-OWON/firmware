@@ -12,6 +12,11 @@ CAPTURE_PLL = "pll"                      # in `resets`: the PLL that makes the c
 # on another clock can pass every Crossing row (core to lcd allows 2 pixel clocks).
 DAC_PADS = ("dac_clk",) + tuple("dac_d%d" % bit for bit in range(14))
 
+# Colour table: written in `core`, read into the pin registers in `lcd` without a synchronizer
+# (fpga/scope/compose.py, colours). With at most one pixel clock from the write to the register only
+# one pixel can mix the bits of the old and the new colour, and the design accepts one.
+COLOUR_TABLE_NS = 154.0
+
 
 class Crossing(NamedTuple):
     launch: str                          # clock domain (clock_table.DOMAIN_MHZ) or "ref" (clk_in)

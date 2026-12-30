@@ -1,6 +1,7 @@
 # Clock crossings of the board and what the routed design has to show for each
 # (fpga/boards/crossing.py). The logic of the converter link is in fpga/scope/lvds_capture.py.
-from ..crossing import CAPTURE_PLL, DAC_PADS, FIRST_STAGE, FIRST_STAGE_REQUIRED, RESET_ONLY, TWO_PERIODS, Crossing
+from ..crossing import (CAPTURE_PLL, COLOUR_TABLE_NS, DAC_PADS, FIRST_STAGE, FIRST_STAGE_REQUIRED, RESET_ONLY, TWO_PERIODS,
+                        Crossing)
 
 LANE_PORTS = tuple("lane_%s%d" % (group, k) for group in "ab" for k in range(8))
 
@@ -13,7 +14,8 @@ GRAY_BITS, FOUND_BITS, ANSWER_BITS = 4, 16, 1
 STORE_NS = 16.0
 
 CROSSINGS = (
-    Crossing("core", "lcd", TWO_PERIODS),
+    # the LUT RAM is the colour table: one pixel clock, so that a write can mix one pixel only
+    Crossing("core", "lcd", TWO_PERIODS, ram_ns=COLOUR_TABLE_NS),
     Crossing("lcd", "core", FIRST_STAGE_REQUIRED),
     # 8 ns = one word: the bits of one Gray step arrive less than a word apart, and the found bits
     # less than one core clock after the answer to the clear
