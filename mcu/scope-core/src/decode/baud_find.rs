@@ -77,14 +77,13 @@ impl BaudFind {
 
     /// The next samples (FIFO pops) of the record, in order, any number per call.
     pub fn feed_pops(&mut self, pops: &[u16]) {
-        let mut edges = self.edges;
-        edges.feed(pops, |e| {
+        let mut pops = pops.iter();
+        while let Some(e) = self.edges.next_edge(&mut pops) {
             // the first pulse began before the record
             if e.from != 0 {
                 self.add(e.at - e.from, !e.rising);
             }
-        });
-        self.edges = edges;
+        }
     }
 
     /// A pulse of `n` samples; `high` = its level.

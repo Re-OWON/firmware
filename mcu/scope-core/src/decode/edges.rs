@@ -84,18 +84,14 @@ impl Edges {
         self.idx - self.since
     }
 
-    /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
-    /// call; `on_edge` gets every level change.
-    pub(crate) fn feed(&mut self, pops: &[u16], mut on_edge: impl FnMut(Edge)) {
-        for &p in pops {
-            if let Some(edge) = self.step(v2(code(p))) {
-                on_edge(edge);
-            }
-        }
+    /// Takes samples (FIFO pops, meas_stream::code) from `pops`, the next part of the window, up to
+    /// the next level change; None = all taken.
+    #[inline(never)] // one copy for all timing decoders (size)
+    pub(crate) fn next_edge(&mut self, pops: &mut core::slice::Iter<u16>) -> Option<Edge> {
+        pops.find_map(|&p| self.step(v2(code(p))))
     }
 
     /// The next sample (2 x code, meas_stream::v2); the edge when the level changed.
-    #[inline(never)] // one copy for the three `feed`s (size)
     fn step(&mut self, v2: i16) -> Option<Edge> {
         let at = self.idx;
         self.idx += 1;

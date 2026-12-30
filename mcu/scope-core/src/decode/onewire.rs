@@ -114,12 +114,12 @@ impl OneWire {
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
-        // the tracker runs beside `self`: `edge` reads only its rate
-        let mut e = self.e;
-        e.feed(pops, |edge| self.edge(list, edge));
-        self.e = e;
-        if e.level() == Some(true) {
-            self.high(list, e.run());
+        let mut pops = pops.iter();
+        while let Some(edge) = self.e.next_edge(&mut pops) {
+            self.edge(list, edge);
+        }
+        if self.e.level() == Some(true) {
+            self.high(list, self.e.run());
         }
     }
 
