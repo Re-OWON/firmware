@@ -1,6 +1,5 @@
 //! What runs once per drawn spectrum, a key press or a message: the table and the THD.
 use super::*;
-use crate::fft_mcu::log2_q16;
 use crate::fft_view::{BELOW, MARK_ROWS, PeakLine, first_shown, row, table_rows};
 use crate::num::isqrt;
 use crate::setup::Setup;
@@ -33,26 +32,6 @@ impl ShownPeaks {
             peak.tip = (y != BELOW).then(|| (99 - (i32::from(y) + mark).min(99)) as u8);
         }
         shown
-    }
-}
-
-impl Peaks {
-    /// Column `c` of level `v` is no higher than the skirt of a listed peak may be there, in a
-    /// record that zeros follow (`PADDED_BELOW`).
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
-    pub(super) fn in_skirt(&self, t: &Trace, f: &Fft, c: usize, v: i32) -> bool {
-        let view = fft::columns(f);
-        let slope = if f.window == Window::Rect { 1 } else { 3 };
-        self.columns().iter().any(|&p| {
-            let bins = view.first_bin(c).abs_diff(view.first_bin(p)).max(1);
-            // 128 codes = the 6 dB of twice the distance
-            let lines = (log2_q16(bins as u64 * u64::from(t.padded)) >> 9)
-                - 128 * f.points().ilog2() as i32;
-            let of_noise = v < self.code(t, self.cols[0]) - SKIRT_BELOW;
-            let above = if of_noise { PADDED_NOISE } else { 0 } - PADDED_BELOW;
-            v <= self.code(t, p) + above - slope * lines.max(0)
-        })
     }
 }
 

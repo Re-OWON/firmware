@@ -7,7 +7,7 @@
 //! "fft_peaks".
 
 use crate::fft::{self, Fft, Mode, PeakLevel, Window};
-use crate::fft_mcu::{BESIDE_DC, COLUMNS, Columns};
+use crate::fft_mcu::{BESIDE_DC, COLUMNS, Columns, log2_q16};
 use crate::fft_view::Trace;
 
 mod cold;
@@ -190,6 +190,31 @@ impl Peaks {
     pub(crate) fn code(&self, t: &Trace, c: usize) -> i32 {
         t.code(if c < self.first_clear { BESIDE_DC } else { c })
     }
+
+    /// Take column `p` as the next peak and off `tops` (column, level) itself, its twin and, in a
+    /// record that zeros follow, each no higher than its skirt may be there (`PADDED_BELOW`, below
+    /// the code `weak` with `PADDED_NOISE`).
+    fn list(&mut self, p: usize, tops: &mut [(u16, i16)], weak: i32, t: &Trace, f: &Fft) {
+        self.cols[self.n] = p;
+        self.n += 1;
+        // the lines of the record alone in a column, in 1 / 1024 line
+        let lines = (u32::from(t.padded) << 10) / (50 * fft::columns(f).half_rate_div());
+        let slope = if f.window == Window::Rect { 1 } else { 3 };
+        let level = self.code(t, p) - PADDED_BELOW;
+        let in_skirt = |columns: usize, v: i32| {
+            // 128 codes = the 6 dB of twice the distance
+            let far = (log2_q16(columns as u64 * u64::from(lines)) >> 9) - 1280;
+            let noise = if v < weak { PADDED_NOISE } else { 0 };
+            v <= level + noise - slope * far.max(0)
+        };
+        for (c, v) in tops {
+            let columns = p.abs_diff(usize::from(*c));
+            // tops never touch: only the peak and its twin are this near
+            if columns <= 1 || t.padded != 0 && in_skirt(columns, i32::from(*v)) {
+                *v = 0;
+            }
+        }
+    }
 }
 
 /// The peaks of trace `t` at view `f`, chosen and ordered by the level of their tone: that of the
@@ -212,8 +237,9 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     }
     let held = if f.mode == Mode::MaxHold { lowest + HELD_CODES } else { 1 };
     out.floor = (top - WINDOW_CODES).max(t.noise_code() + NOISE_CODES).max(held);
+    let weak = top - SKIRT_BELOW;
     // from this level on the skirt of a tone is not asked for
-    let clear = if f.window == Window::Rect { top - SKIRT_BELOW } else { 0 };
+    let clear = if f.window == Window::Rect { weak } else { 0 };
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
     // left neighbour, and the first different level on its right is lower. Two tops never touch.
     // Each is kept with the level of its tone.
@@ -236,21 +262,14 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     }
     let run_peak = t.peak().and_then(|p| view.column(p.bin)).filter(|&c| c >= first_col);
     while out.n < ROWS {
-        // from the right: of equal levels the leftmost stays
-        let (mut best, mut level) = (None, out.floor);
-        for (c, v) in tops[..n].iter().map(|&(c, v)| (usize::from(c), i32::from(v))) {
-            // tops never touch: this leaves out the listed ones and their twins
-            if v >= level
-                && out.columns().iter().all(|&p| p.abs_diff(c) > 1)
-                && !(t.padded != 0 && out.in_skirt(t, f, c, v))
-            {
-                (best, level) = (Some(c), v);
-            }
+        // from the right: of equal levels the leftmost
+        let Some(&(c, v)) = tops[..n].iter().max_by_key(|top| top.1) else { break };
+        if i32::from(v) < out.floor {
+            break;
         }
-        let Some(c) = best else { break };
+        let c = usize::from(c);
         let twin = |&p: &usize| p.abs_diff(c) == 1 && out.code(t, p) + TWIN_CODES >= out.code(t, c);
-        out.cols[out.n] = run_peak.filter(twin).unwrap_or(c);
-        out.n += 1;
+        out.list(run_peak.filter(twin).unwrap_or(c), &mut tops[..n], weak, t, f);
     }
     out
 }

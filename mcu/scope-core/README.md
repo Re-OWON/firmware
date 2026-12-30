@@ -338,7 +338,7 @@ record, and the skirt of a tone has bumps with dips between them, in Rect at eve
 with 4000 samples at x10 in Hann too. A maximum counts there only above the skirt each stronger row
 may have at its distance d (in lines of the record): 1 / (pi d) of that row in Rect, 1 / (pi d^3)
 else, and 6.6 dB, 10.3 dB for one more than 30 dB under the strongest (`PADDED_BELOW`,
-`PADDED_NOISE`, `Peaks::in_skirt`).
+`PADDED_NOISE`, `Peaks::list`).
 With the rectangular window the skirt of a tone carries the noise over that threshold: 50 dB below
 the tone at 100 lines, 60 dB at 318. A maximum more than SKIRT_BELOW (30 dB) under the strongest
 shown one is a peak there only if it stands SKIRT_CODES (9 dB) above the lower one of the columns
