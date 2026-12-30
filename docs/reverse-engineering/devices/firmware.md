@@ -155,7 +155,7 @@ Neither the model text nor a board number is read. So "not older" is too weak: a
 | HDS307S V8.8.2 | OWON's `HDS2102S_LS` V4.7.1 | error 3 |
 | HDS307S V8.8.2 | made for the test: V9.0.0, V7.9.9, V8.8.1 | error 4 |
 
-The `Scope.upp` of Re:OWON, one file for each tag (`toolchain/package/upp.py`), all SIMULATED. "With the tag" = the test wrote this tag
+The `Scope.upp` of Re:OWON, one file for each tag (`toolchain/package/upp.py`), in no release today, all SIMULATED. "With the tag" = the test wrote this tag
 and version into the identity record. A bootloader of these other models was not read.
 
 | bootloader and record | file | answer |

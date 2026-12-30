@@ -35,6 +35,11 @@ STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the ap
 # Board of BOARDS -> the version text of its Scope.upp. The original bootloader takes a file whose first number is that of the scope and whose other
 # two are not lower than those of the scope: the last version the vendor gave out for the board.
 UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1", "hds2202_ls": "V2.5.1"}
+# The boards of BOARDS for which a release holds a Scope.upp of ours: none today. A board comes in here when both conditions hold:
+#  1 the RAM loader has a recorded run on a scope of that board: `tried: true` in MODELS of installer/common/rl_stock.js. scope_upp_boards asks for it,
+#    so a tree that names a board here needs that file: the published tree does not have it yet;
+#  2 row UPP-RESCUE-PIN is done: a new loader image with its pin, and one read run of it on a scope. It is open, so "parallel" is not here either.
+SCOPE_UPP_BOARDS = ()
 
 
 def decode(buf):
@@ -81,6 +86,14 @@ def update_version(tag, table=None):
     if not version.startswith(f"V{table[board][tag]}."):
         raise ValueError(f"version {version} for the model tag {tag}: its scopes take V{table[board][tag]} only")
     return version
+
+
+def scope_upp_boards():
+    """SCOPE_UPP_BOARDS; ValueError for a board there on whose scopes the loader never ran: the update would leave them with a loader that may not start."""
+    for board in SCOPE_UPP_BOARDS:
+        if not board_tags.tried_tags().intersection(board_tags.boards().get(board, ())):
+            raise ValueError(f"SCOPE_UPP_BOARDS names the board {board}, and no model of it is `tried` in rl_stock.js")
+    return SCOPE_UPP_BOARDS
 
 
 def board_packages(app, board):

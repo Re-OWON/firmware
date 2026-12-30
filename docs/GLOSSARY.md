@@ -5,7 +5,8 @@ specified). Paths are relative to the root of the tree (the directory that holds
 
 **.upp** - a release file for the PC. `REOWON-<models>.UPP`, one for each board = own format (header, app image, optional FPGA image), read by the PC tool of the
 RAM loader, which writes its parts; nothing on the scope reads it. `Scope.upp` = the original update file, installed by the
-original bootloader only; the one that `toolchain/package/release_pack.py` writes holds the RAM loader.
+original bootloader only; one of ours holds the RAM loader, and a release has it only for the boards of `SCOPE_UPP_BOARDS` in
+`toolchain/package/upp.py`, none today.
 
 **1:4 register** - the input register of an FPGA pad that takes 4 bits in a row from one line and hands them on
 together (docs/reverse-engineering/devices/boards.md).

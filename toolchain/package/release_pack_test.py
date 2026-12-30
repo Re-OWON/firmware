@@ -16,7 +16,8 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release_pack  # noqa: E402
-import boot_own_images  # noqa: E402  (release_pack.py puts ../flash on the path)
+import board_tags  # noqa: E402  (release_pack.py puts ../flash on the path)
+import boot_own_images  # noqa: E402
 import loader_start  # noqa: E402
 import package  # noqa: E402
 import update_file  # noqa: E402
@@ -150,22 +151,22 @@ class Fixture:
         return fails(want, self.release) and not os.path.lexists(os.path.join(self.tmp, "out"))
 
 
-def is_loader_package(scope, loader):
-    """The original bootloader takes `scope` on an HDS307S with V8.8.2 or older V8 and leaves the FPGA flash alone; the app section starts `loader`."""
+def is_loader_package(scope, loader, tag):
+    """The original bootloader takes `scope` on a scope of the model tag `tag` with V8.8.2 or older V8 and leaves the FPGA flash alone; the app section starts `loader`."""
     plain = upp.decode(scope)
     head, code = upp.parse(plain), struct.pack("<%dI" % len(loader_start.START_CODE), *loader_start.START_CODE)
     (section,), app = head["sections"], plain[0xC8:]
     stack, reset = struct.unpack_from("<II", app)
     same = [head["crc32_ok"], section["crc32_ok"], (section["type"], section["offset"], section["size"]) == (1, 0xC8, 0x10000),
-            struct.unpack_from("<I4xII", plain, 0x20) == (0, 0, 0), (head["model"], head["version"]) == ("HDS272SE_1", "V8.8.2"),
+            struct.unpack_from("<I4xII", plain, 0x20) == (0, 0, 0), (head["model"], head["version"]) == (tag, "V8.8.2"),
             app == code + loader + b"\xFF" * (0x10000 - len(code) - len(loader)), len(code) <= 128, stack == 0x20002000,
             reset % 2 == 1 and 8 <= reset - loader_start.ORIGINAL_APP_BASE < len(code)]
-    print("  %s    Scope.upp is an update of the original bootloader with the start code and the loader %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
+    print("  %s    the Scope.upp of %s is an update of the original bootloader with the start code and the loader %s" % (("ok  ", tag, "") if all(same) else ("WRONG", tag, same)))
     return all(same)
 
 
 def writes_the_release(f):
-    """A file for each board under its name, Scope.upp and manifest.json, nothing else. Each file holds the app, the FPGA image and the restore image of its own
+    """A file for each board under its name and manifest.json, nothing else. Each file holds the app, the FPGA image and the restore image of its own
     board, also when the bundles come in the other order: the wrong one drives outputs against outputs of the chips around the FPGA from the next power-on."""
     f.bundles.reverse()
     f.bundle("hds307s", stamped=False)     # an old stamp is the HDS307S
@@ -178,12 +179,12 @@ def writes_the_release(f):
     for name in os.listdir(f.path("good")):
         with open(f.path("good", name), "rb") as file:
             held[name] = file.read()
-    written, scope = json.loads(held["manifest.json"]), held["Scope.upp"]
+    written = json.loads(held["manifest.json"])
     with open(os.path.join(boot_own_images.MCU, "Cargo.toml"), "rb") as cargo_toml:
         version = tomllib.load(cargo_toml)["workspace"]["package"]["version"]
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
-    same = [sorted(held) == sorted([*names.values(), "Scope.upp", "manifest.json"]), written == manifest, written["version"] == version,
-            written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), written["loader_package"] == {"name": "Scope.upp", **measure(scope)},
+    same = [sorted(held) == sorted([*names.values(), "manifest.json"]), written == manifest, written["version"] == version,
+            written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), written["loader_packages"] == [],
             [file["board"] for file in written["files"]] == list(names)]
     for file, board in zip(written["files"], BOARDS):
         parts = {"loader": f.pinned["loader_image"], "bootloader": f.bootloaders[board], "app": f.apps[board], "fpga": f.fpga[board],
@@ -193,7 +194,28 @@ def writes_the_release(f):
                           "parts": {name: measure(data) for name, data in parts.items()}},
                  update_file.parse(blob) == pack_of(parts, file["board"])]
     print("  %s    the release has a file for each board with its own images, and the manifest measures them %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
-    return all(same) and is_loader_package(scope, f.pinned["loader_image"]) and fails(["exists already"], f.release, "good")
+    return all(same) and fails(["exists already"], f.release, "good")
+
+
+def makes_a_scope_upp_for_the_boards_of_the_switch(f):
+    """A board of SCOPE_UPP_BOARDS has one for each of its model tags: the original bootloader refuses that of another tag. For a board whose loader never
+    ran on a scope the release is refused before the build: behind the update its owner may have a scope that does not start."""
+    saved, built = (upp.SCOPE_UPP_BOARDS, board_tags.tried_tags), f.builds
+    try:
+        board_tags.tried_tags = lambda: {"HDS272SE_1"}
+        upp.SCOPE_UPP_BOARDS = ("parallel", "hds2102_ls")
+        ok = [f.refused("SCOPE_UPP_BOARDS names the board hds2102_ls"), f.builds == built]
+        upp.SCOPE_UPP_BOARDS = ("parallel",)
+        listed, tags = f.release("switched")["loader_packages"], list(board_tags.boards()["parallel"])
+    finally:
+        upp.SCOPE_UPP_BOARDS, board_tags.tried_tags = saved
+    ok.append(sorted(n for n in os.listdir(f.path("switched")) if n.endswith(".upp")) == sorted(f"Scope-{tag}.upp" for tag in tags))
+    for tag, entry in zip(tags, listed, strict=True):
+        with open(f.path("switched", f"Scope-{tag}.upp"), "rb") as file:
+            blob = file.read()
+        ok += [entry == {"name": f"Scope-{tag}.upp", "board": "parallel", "length": len(blob), "sha256": release_pack.sha(blob)},
+               is_loader_package(blob, f.pinned["loader_image"], tag)]
+    return all(ok)
 
 
 def asks_for_one_image_of_each_board(f):
@@ -357,7 +379,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tempfile.tempdir = tmp             # the build directories of release() go there
         fixture = Fixture(tmp)
-        ok = [case(fixture) for case in (writes_the_release, asks_for_one_image_of_each_board, refuses_before_the_build, refuses_what_was_built, builds_the_app_for_its_board, asks_for_the_pad_record,
+        ok = [case(fixture) for case in (writes_the_release, makes_a_scope_upp_for_the_boards_of_the_switch, asks_for_one_image_of_each_board, refuses_before_the_build, refuses_what_was_built, builds_the_app_for_its_board, asks_for_the_pad_record,
                                          finds_the_pad_record_in_the_tree, says_which_image_never_ran, ships_only_what_was_checked)]
     print("VERDICT release_pack " + ("PASS" if all(ok) else "FAIL"))
     return 0 if all(ok) else 1

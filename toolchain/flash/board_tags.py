@@ -1,6 +1,7 @@
 """Which scopes an image of ours may be written to: the board this tree builds for, and the model tags and versions of the scopes with a board.
 The FPGA loads its image by itself at power-on, so an image for another board drives pins of that board from the next power-on.
-Reads: HDS_BOARD (default hds307s), and BOARDS and RELEASE_FILES of installer/common/rl_session.js, the one list of them. Writes nothing. A library: no exit
+Reads: HDS_BOARD (default hds307s), BOARDS and RELEASE_FILES of installer/common/rl_session.js, the one list of them, and for tried_tags MODELS of rl_stock.js
+beside it. Writes nothing. A library: no exit
 code; BoardError where they cannot be read."""
 import json
 import os
@@ -8,6 +9,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TABLE = os.path.join(HERE, "..", "..", "installer", "common", "rl_session.js")
+STOCK_TABLE = os.path.join(os.path.dirname(TABLE), "rl_stock.js")
 UNNAMED_BOARD = "parallel"            # the only board that an image without a board name is taken for (rl_session.js)
 FPGA_BOARD = os.environ.get("HDS_BOARD") or "hds307s"      # the package of fpga/boards/ this tree is built for, as fpga/boards/__init__.py reads it
 # the model tag and the version of the original firmware in a dump of the internal flash: ASCII, ended by a zero (rl_session.js)
@@ -58,6 +60,12 @@ def release_files(path=TABLE):
     if not isinstance(table, dict) or set(table) != set(wanted) or len(set(table.values())) != len(table):
         raise BoardError(f"{path}: RELEASE_FILES does not name one file of its own for each board of BOARDS")
     return table
+
+
+def tried_tags(path=STOCK_TABLE):
+    """The model tags of the scopes on which our RAM loader was started for real: `tried: true` in MODELS of rl_stock.js."""
+    with open(path) as f:
+        return set(re.findall(r'^ *\{model: "[^"]+", tag: "([^"]+)",.*\btried: true\b', f.read(), re.M))
 
 
 def text_at(internal, at, length):
