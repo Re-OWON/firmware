@@ -1,4 +1,0 @@
-# Crossings that only the test image (HDS_IMAGE=debug) of the board HDS307S has, beside those of
-# cdc_cross.tsv and cdc_cross_hds307s.tsv (columns: see cdc_cross.tsv); verify.sh names this table.
-/u_testbank/ut_psdone_q	ps	async	/u_clocks/pll0_psdone	debug counter of the PLL0 phase steps (row 0x9A, testbank.py phase_step_counts): takes psdone without a synchroniser, so an edge can be missed or counted twice; no part of the product reads it
-/u_testbank/ut_n_psdone	ps	async	/u_clocks/pll0_psdone	debug counter of the PLL0 phase steps (row 0x9A, testbank.py phase_step_counts): takes psdone without a synchroniser, so an edge close to the clock can leave a wrong count; no part of the product reads it

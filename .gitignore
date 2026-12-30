@@ -13,6 +13,7 @@ toolchain/local.env
 !/toolchain/flash/loader_image.bin
 !/toolchain/flash/hds307s-fpga-restore.bin
 !/toolchain/flash/hds2102_ls-fpga-restore.bin
+!/toolchain/flash/hds2202_ls-fpga-restore.bin
 *.BIN
 *.[uU][pP][pP]
 *.[hH][eE][xX]

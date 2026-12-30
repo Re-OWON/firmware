@@ -11,7 +11,7 @@ set -u
 PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.[uU][pP][pP]$|\.[hH][eE][xX]$|decrypted'
 PATH_RE+='|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
 # Not vendor files: the images of our own that a release packs as they are, each only with the bytes its .pin beside it names.
-PINNED_RE='^toolchain/flash/(loader_image|(hds307s|hds2102_ls)-fpga-restore)\.bin$'
+PINNED_RE='^toolchain/flash/(loader_image|(hds307s|hds2102_ls|hds2202_ls)-fpga-restore)\.bin$'
 LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]'
 # Personal paths.
 HOME_RE='/home/[a-z]'
