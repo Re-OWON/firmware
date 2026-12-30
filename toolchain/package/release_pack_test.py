@@ -123,7 +123,7 @@ def is_loader_package(scope, loader):
     same = [head["crc32_ok"], section["crc32_ok"], (section["type"], section["offset"], section["size"]) == (1, 0xC8, 0x10000),
             struct.unpack_from("<I4xII", plain, 0x20) == (0, 0, 0), (head["model"], head["version"]) == ("HDS272SE_1", "V8.8.2"),
             app == code + loader + b"\xFF" * (0x10000 - len(code) - len(loader)), len(code) <= 128, stack == 0x20002000,
-            reset % 2 == 1 and 0x0800C808 <= reset < 0x0800C800 + len(code)]
+            reset % 2 == 1 and 8 <= reset - loader_start.ORIGINAL_APP_BASE < len(code)]
     print("  %s    Scope.upp is an update of the original bootloader with the start code and the loader %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
     return all(same)
 
