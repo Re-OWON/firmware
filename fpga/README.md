@@ -111,7 +111,7 @@ and `link_pads.py` besides `lane_fast` and `adc_out`.
 | `iface.py` | shared signatures (streams, ports, commands, two packed rows); no register table | docs/31 | (all blocks) |
 | `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31, Settings, commands, write streams | facade, emit |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/scope/verify/frontend/` |
-| `lvds_capture.py` | capture part of the LVDS boards: 16 lanes on the ADC's clock to samples on `core`, lane check, link status; in no image yet | docs/50 | `fpga/scope/verify/lvds_capture/` |
+| `lvds_capture.py` | capture part of the LVDS boards: 16 lanes on the ADC's clock to samples on `core`, lane check, link status | docs/50 | `fpga/scope/verify/lvds_capture/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/scope/verify/trigger/` |
 | `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33, Serial pattern trigger | (trigger) |
