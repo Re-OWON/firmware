@@ -3,18 +3,20 @@
 //! (`docs/developer/50-lvds-board.md`, "Order at start"). Writes only rows of `regs::link_rows`.
 use super::{AdcDown, AdcSide};
 use core::fmt::Debug;
-use core::marker::PhantomData;
 use regs::Bus;
 use regs::link_rows::{
     CMD_LANE_CLEAR, LANE_ALIGN_A, LANE_ALIGN_B, LINK_CTL, LINK_STATUS, lane_align, link_ctl,
     link_status,
 };
 
+pub mod clock_chip;
 pub mod words;
+use clock_chip::{ClockChip, ClockSetup, FromFpga, SampleClock};
 use words::{Delays, GainTrim, Half, finish_frame, gain_frame, start_frame};
 
 /// What differs between the boards with this link.
 pub trait LinkBoard: Copy + Debug + Eq {
+    type Clock: SampleClock;
     /// The value of ADC register 0x2A, on both halves.
     const CLOCK_RANGE_2A: u16;
     /// The bits of ADC register 0x29 that are 0 on `Half::T5` alone.
@@ -25,6 +27,7 @@ pub trait LinkBoard: Copy + Debug + Eq {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hds2102;
 impl LinkBoard for Hds2102 {
+    type Clock = FromFpga;
     const CLOCK_RANGE_2A: u16 = 0xCC26;
     const CLEAR_29_ON_T5: u16 = 0;
 }
@@ -34,6 +37,7 @@ impl LinkBoard for Hds2102 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hds2202;
 impl LinkBoard for Hds2202 {
+    type Clock = ClockChip;
     const CLOCK_RANGE_2A: u16 = 0x3C26;
     const CLEAR_29_ON_T5: u16 = 1 << 13;
 }
@@ -76,7 +80,8 @@ const LEVELS_RUN: u16 = link_ctl::LEVEL_R5.mask();
 /// Why the link stays off until the next `restart` or `retry`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkFault {
-    /// The capture PLL did not lock: no clock from the ADC.
+    /// No clock from the ADC: the capture PLL did not lock, or the bus of the clock chip that
+    /// makes the sample clock never got free.
     NoLock,
     /// The lanes were not in step in the last of `STARTS_MAX` failed starts.
     LanesOff,
@@ -86,6 +91,7 @@ pub enum LinkFault {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
+    /// The set-up of the sample clock, then the ADC off.
     PowerDown,
     ResetLink,
     ReleaseLink,
@@ -117,7 +123,7 @@ pub struct LvdsLink<B: LinkBoard> {
     sent_trims: [GainTrim; 2],
     /// While `Step::Up`: the half whose gain words go out.
     retrim: Option<Retrim>,
-    board: PhantomData<B>,
+    clock: B::Clock,
 }
 
 /// The gain words of one half after a range change.
@@ -141,11 +147,12 @@ impl<B: LinkBoard> AdcSide for LvdsLink<B> {
         trims: [GainTrim::NEUTRAL; 2],
         sent_trims: [GainTrim::NEUTRAL; 2],
         retrim: None,
-        board: PhantomData,
+        clock: B::Clock::NEW,
     };
 
     fn restart(&mut self) {
         (self.step, self.failed_starts, self.pause_ms) = (Step::PowerDown, 0, 0);
+        self.clock.restart();
     }
 
     fn retry(&mut self) {
@@ -189,10 +196,14 @@ impl<B: LinkBoard> LvdsLink<B> {
             return;
         }
         match self.step {
-            Step::PowerDown => {
-                start_levels(bus, LEVELS_OFF);
-                self.next(Step::ResetLink, now_ms, LEVELS_MS);
-            }
+            Step::PowerDown => match self.clock.poll(bus, now_ms) {
+                ClockSetup::Running => {}
+                ClockSetup::Stuck => self.step = Step::Off(LinkFault::NoLock),
+                ClockSetup::Done => {
+                    start_levels(bus, LEVELS_OFF);
+                    self.next(Step::ResetLink, now_ms, LEVELS_MS);
+                }
+            },
             Step::ResetLink => {
                 start_levels(bus, LEVELS_RESET);
                 self.next(Step::ReleaseLink, now_ms, LEVELS_MS);
@@ -207,7 +218,11 @@ impl<B: LinkBoard> LvdsLink<B> {
                     bus.set(CMD_LANE_CLEAR, 0);
                     self.next(Step::CheckLanes, now_ms, LANE_CHECK_MS);
                 } else if waited_ms >= LOCK_LIMIT_MS {
-                    self.step = Step::Off(LinkFault::NoLock);
+                    if self.clock.set_up_again() {
+                        self.next(Step::PowerDown, now_ms, 0);
+                    } else {
+                        self.step = Step::Off(LinkFault::NoLock);
+                    }
                 }
             }
             Step::CheckLanes => {
@@ -296,6 +311,7 @@ impl<B: LinkBoard> LvdsLink<B> {
             self.step = Step::Off(fault);
         } else {
             self.delays = self.delays.next();
+            self.clock.start_failed();
             self.next(Step::PowerDown, self.stepped_ms, 0);
         }
     }

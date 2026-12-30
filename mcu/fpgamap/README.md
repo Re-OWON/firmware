@@ -18,7 +18,8 @@ re-exported here; `regs`, `Bus` and `Burst` are.
   phase, RUN/STOP state with the screenshot hold, record generation, trigger readings
 - `adc_side`: the ADC of the board the firmware is built for (`HDS_BOARD`, default `hds307s`; a
   board without a line there does not compile). `lvds`: the start of the LVDS ADC of the boards
-  `hds2102_ls` and `hds2202_ls`, one step per poll, and the watch over its link; `lvds/words.rs`: its set-up words.
+  `hds2102_ls` and `hds2202_ls`, one step per poll, and the watch over its link; `lvds/words.rs`: its set-up words;
+  `lvds/clock_chip.rs`: the clock chip of `hds2202_ls` that makes the sample clock.
 - `events`: the FPGA events register, read once per pass, cleared, the error events counted
 - `fe`: front-end writes (coupling, attenuator, bandwidth limit, gain, DMM auxiliary row)
 - `gen`: generator bus sequences: table upload `Upload`, `apply` / `retune` / `stop`, the modulation
