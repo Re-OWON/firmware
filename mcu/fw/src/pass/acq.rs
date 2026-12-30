@@ -112,4 +112,6 @@ pub(crate) fn pass_reboot(hw: &Hw, w: &mut Work, now: u32) {
 #[cfg(test)]
 mod decode_level_tests;
 #[cfg(test)]
+mod fft_zoom_tests;
+#[cfg(test)]
 mod held_short_tests;

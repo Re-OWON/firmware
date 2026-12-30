@@ -68,12 +68,15 @@ fn held_then_fft(length: u8, single: bool) -> Harness {
 
 /// A held record of `setup`: the codes of a ring as the harness's setup would write them.
 fn model(setup: &Setup) -> Model {
+    model_of(setup, |k, l| (((k * 3 + l * 17) % 120) as i32 - 60) as i8)
+}
+
+/// A held record of `setup` with the code `code(k, l)` as sample k of channel l.
+pub(super) fn model_of(setup: &Setup, code: impl Fn(usize, usize) -> i8) -> Model {
     let acq = setup.acq();
     let n = acq.derive().regs.ring_log2();
     let lane = |l: usize| -> Vec<i8> {
-        (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, n))
-            .map(|k| (((k * 3 + l * 17) % 120) as i32 - 60) as i8)
-            .collect()
+        (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, n)).map(|k| code(k, l)).collect()
     };
     let (a, b) = (lane(0), lane(1));
     let record = fpga_model::Record::new(
