@@ -34,8 +34,8 @@ const FEED_PASSES_MAX: u32 = 1000;
 /// reads 0 for `LOAD_READS` reads, then the fresh image answers, with 0x4A = 0. The register file
 /// keeps the values written before; `loads` counts the reloads.
 /// With a `Capture` its take rows answer from a running capture. With an `AdcLink` it is the FPGA
-/// of the board hds2102_ls. With a co-simulation model (feature `cosim`) the design answers every
-/// row but those of the pad layer, which it has not.
+/// of the link board of the build. With a co-simulation model (feature `cosim`) the design answers
+/// every row but those of the pad layer, which it has not.
 pub(crate) struct HostFpga(
     pub(crate) RegFile<Answers>,
     pub(crate) Load,
@@ -53,7 +53,7 @@ const PAD_ROWS: [u8; 3] = [
     fpgamap::regs::IMAGE_ID.addr(),
 ];
 
-/// The rows of the board hds2102_ls: the link to its ADC. The phase stepper of the default board is
+/// The rows of a link board: the link to its ADC. The phase stepper of the default board is
 /// not there: `RegFile` panics on an access to its rows.
 pub(crate) struct AdcLink {
     pub(crate) model: LinkModel,
@@ -63,7 +63,10 @@ pub(crate) struct AdcLink {
 
 impl AdcLink {
     pub(crate) fn new(adc: Adc) -> AdcLink {
-        AdcLink { model: LinkModel::new(adc), seen_cycles: clock::host::peek() }
+        use fpgamap::regs::{board::HDS2202_LS, image_kind::BOARD_CODE};
+        let clock_chip = BOARD_CODE == HDS2202_LS;
+        let model = if clock_chip { LinkModel::with_clock_chip(adc) } else { LinkModel::new(adc) };
+        AdcLink { model, seen_cycles: clock::host::peek() }
     }
 
     /// The model at the fw time of this access.

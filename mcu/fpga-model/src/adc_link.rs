@@ -3,7 +3,7 @@
 use regs::Bus;
 use regs::link_rows::{
     CMD_LANE_CLEAR, LANE_ALIGN_A, LANE_ALIGN_B, LINK_CTL, LINK_STATUS, SETUP24_HI, SETUP24_LO,
-    lane_align, link_ctl, link_status,
+    SETUP32_HI, SETUP32_LO, lane_align, link_ctl, link_status,
 };
 use std::vec::Vec;
 
@@ -26,6 +26,18 @@ pub enum Adc {
     },
 }
 
+/// The clock chip 8V97051 of the board hds2202_ls (`docs/developer/51-lvds-board-2202.md`): without
+/// its set-up the ADC has no sample clock.
+#[derive(Default)]
+pub struct ClockChip {
+    word_lo: u16,
+    frame_ends_ms: u32,
+    /// Bit n = register n (the low three bits of a word) was written.
+    pub written: u8,
+    /// `link_status::S32_BUSY` never ends.
+    pub bus_stuck: bool,
+}
+
 /// The link rows of the FPGA (`docs/developer/50-lvds-board.md`): a word is taken only while no
 /// frame runs, the lane check counts from its clear with the test pattern on. An access to another
 /// row panics, and so does a word that the FPGA would ignore.
@@ -33,11 +45,14 @@ pub struct LinkModel {
     pub adc: Adc,
     /// The time of the next access; the test moves it on.
     pub now_ms: u32,
+    /// None = the FPGA makes the sample clock, the rows of the clock chip are not used.
+    pub clock_chip: Option<ClockChip>,
     levels: u16,
     /// The ADC is on and had its reset (ball R5 at 0).
     adc_reset: bool,
     word_lo: u16,
-    /// `LINK_CTL` ('c'), the lane clear ('l'), whole words ('5' to ball T5, '6' to P6).
+    /// `LINK_CTL` ('c'), the lane clear ('l'), whole words ('5' to ball T5, '6' to P6,
+    /// 'k' to the clock chip).
     pub log: Vec<(char, u32)>,
     frame_ends_ms: u32,
     /// The first delay of each half (word 0x29).
@@ -57,6 +72,7 @@ impl LinkModel {
         LinkModel {
             adc,
             now_ms: 0,
+            clock_chip: None,
             levels: 0xF,
             adc_reset: false,
             word_lo: 0,
@@ -70,6 +86,10 @@ impl LinkModel {
         }
     }
 
+    pub fn with_clock_chip(adc: Adc) -> LinkModel {
+        LinkModel { clock_chip: Some(ClockChip::default()), ..LinkModel::new(adc) }
+    }
+
     /// Rows of the link; an access to another one panics.
     pub fn has_row(reg: u8) -> bool {
         (LINK_CTL.addr()..=LANE_ALIGN_B.addr()).contains(&reg)
@@ -80,6 +100,7 @@ impl LinkModel {
         *self = LinkModel {
             adc: self.adc,
             now_ms: self.now_ms,
+            clock_chip: self.clock_chip.take(),
             log: std::mem::take(&mut self.log),
             releases: self.releases,
             ..LinkModel::new(self.adc)
@@ -87,7 +108,8 @@ impl LinkModel {
     }
 
     fn locked(&self) -> bool {
-        self.levels & RESET == 0 && self.adc != Adc::NoClock
+        let sampled = self.clock_chip.as_ref().is_none_or(|chip| chip.written == 0xFF);
+        self.levels & RESET == 0 && self.adc != Adc::NoClock && sampled
     }
 
     fn align(&self, group_b: bool) -> u16 {
@@ -146,6 +168,13 @@ impl Bus for LinkModel {
             self.word_lo = value;
         } else if reg == SETUP24_HI.addr() {
             self.take_word(value);
+        } else if let Some(chip) = self.clock_chip.as_mut().filter(|_| reg == SETUP32_LO.addr()) {
+            chip.word_lo = value;
+        } else if let Some(chip) = self.clock_chip.as_mut().filter(|_| reg == SETUP32_HI.addr()) {
+            assert!(!chip.bus_stuck && self.now_ms >= chip.frame_ends_ms, "a lost clock chip word");
+            chip.frame_ends_ms = self.now_ms + 1;
+            chip.written |= 1 << (chip.word_lo & 7);
+            self.log.push(('k', u32::from(value) << 16 | u32::from(chip.word_lo)));
         } else if reg == CMD_LANE_CLEAR.addr() {
             self.log.push(('l', 0));
             (self.lost, self.cleared_ms) = (0, Some(self.now_ms));
@@ -157,7 +186,15 @@ impl Bus for LinkModel {
     fn read_raw(&mut self, reg: u8) -> u16 {
         if reg == LINK_STATUS.addr() {
             let busy = self.now_ms < self.frame_ends_ms;
-            u16::from(self.locked()) | self.lost | if busy { link_status::S24_BUSY } else { 0 }
+            let chip_busy = |chip: &ClockChip| chip.bus_stuck || self.now_ms < chip.frame_ends_ms;
+            u16::from(self.locked())
+                | self.lost
+                | if busy { link_status::S24_BUSY } else { 0 }
+                | if self.clock_chip.as_ref().is_some_and(chip_busy) {
+                    link_status::S32_BUSY
+                } else {
+                    0
+                }
         } else if reg == LANE_ALIGN_A.addr() || reg == LANE_ALIGN_B.addr() {
             self.align(reg == LANE_ALIGN_B.addr())
         } else {

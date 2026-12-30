@@ -9,6 +9,8 @@ use regs::link_rows::{
 };
 use std::vec::Vec;
 
+mod clock_chip;
+
 type LvdsLink = super::LvdsLink<Hds2102>;
 
 /// What `run` returns for a link that came up, is started again, or stays off.
@@ -19,8 +21,8 @@ fn failed(fault: LinkFault) -> Option<AdcDown> {
 }
 
 /// Polls every `step_ms` until `for_ms` have passed; `down` after each change reported.
-fn run(
-    link: &mut LvdsLink,
+fn run<B: LinkBoard>(
+    link: &mut super::LvdsLink<B>,
     fpga: &mut LinkModel,
     step_ms: u32,
     for_ms: u32,
@@ -39,7 +41,7 @@ fn run(
 
 /// A final failed start leaves the ADC and the link on, and the firmware touches no row any more: a
 /// tester who reads the rows afterwards would else see those of an ADC that is off.
-fn stays_off_as_the_start_left_it(link: &mut LvdsLink, fpga: &LinkModel) {
+fn stays_off_as_the_start_left_it<B: LinkBoard>(link: &mut super::LvdsLink<B>, fpga: &LinkModel) {
     struct NoAccess;
     impl Bus for NoAccess {
         fn write_raw(&mut self, reg: u8, value: u16) {
