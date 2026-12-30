@@ -264,8 +264,8 @@ impl FrameUpload {
     /// The tip of the spike in lane `of` whose highest column is `col` in the colour of lane 2: its
     /// upper `TIP_ROWS` rows go there and out of `of` (lane 2 is drawn under both channels;
     /// `Span::with_tip` joins the two). After `unmark`. A column of lane 2 holds one span: two tips
-    /// that touch share it (`with_tip` then gives both the higher end), two apart take turns,
-    /// column by column.
+    /// that touch share it (`with_tip` then gives both the higher end). Of two apart the higher one
+    /// has it where its spike covers the lower one, else they take turns, column by column.
     #[inline(never)] // once per finished run and spike
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn mark(&mut self, of: ChannelId, col: usize) {
@@ -294,10 +294,14 @@ impl FrameUpload {
                     tip.top = tip.top.max(there.top);
                     tip.bottom = tip.bottom.min(there.bottom);
                     other[c] = whole.below(tip.bottom);
-                } else if c % 2 == of as usize {
-                    other[c] = whole;
                 } else {
-                    continue;
+                    let higher = tip.top > there.top;
+                    let covered =
+                        if higher { a.bottom <= there.top } else { whole.bottom <= tip.top };
+                    if !(if covered { higher } else { c % 2 == of as usize }) {
+                        continue;
+                    }
+                    other[c] = whole;
                 }
             }
             self.lane2[c] = tip;
@@ -1348,7 +1352,8 @@ mod lane2_tests {
         assert_eq!((lane2(200), f.shown()[0][200], f.shown()[1][200]), (tip(30), below(30), floor));
         assert_eq!((lane2(250), f.shown()[1][250], f.shown()[0][250]), (tip(30), below(30), floor));
         assert_eq!((lane2(299), lane2(150)), (tip(10), tip(40)));
-        assert_eq!([50, 51].map(lane2), [tip(60), tip(20)], "two apart take turns");
+        assert_eq!([50, 51].map(lane2), [tip(60); 2], "the higher spike covers the lower tip");
+        assert_eq!([50, 51].map(|c| f.shown()[1][c]), [whole[1][50]; 2], "which stays whole");
         assert_eq!(lane2(100), Span { top: 23, ..tip(20) }, "two that touch share it");
         assert_eq!(lane2(20), Span { top: -78, bottom: -80 }, "a spike lower than a tip");
         assert_eq!([15, 26, 202].map(lane2), [EMPTY; 3], "the floor beside a spike");
@@ -1367,6 +1372,37 @@ mod lane2_tests {
         assert!(f.pass(&mut p, true).uploaded);
         p.frame();
         assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&holed));
+    }
+
+    /// Tips two columns apart each have their own rows, and a spike without a row in the table that
+    /// stands three columns from a listed one is not marked as a peak.
+    #[test]
+    fn a_tip_ends_where_the_trace_leaves_its_rows() {
+        let mut lane = [Span { top: -80, bottom: -80 }; SPAN_COLS];
+        for (c, top) in [(100, 60), (102, 20), (200, 40), (203, 38)] {
+            lane[c..c + 2].fill(Span { top, bottom: -80 });
+        }
+        let mut f = FrameUpload::new();
+        f.start();
+        *f.cur_mut() = [lane; 2];
+        f.unmark();
+        [102, 200, 100].iter().for_each(|&c| f.mark(ChannelId::Ch2, c));
+        let tip = |top: i8| Span { top, bottom: top - (TIP_ROWS - 1) };
+        assert_eq!(f.tips()[99..105], [EMPTY, tip(60), tip(60), tip(20), tip(20), EMPTY]);
+        assert_eq!(f.tips()[199..206], [EMPTY, tip(40), tip(40), EMPTY, EMPTY, EMPTY, EMPTY]);
+    }
+
+    /// Tips of the two spectra in one column whose traces do not cover each other take turns: both
+    /// are seen.
+    #[test]
+    fn tips_apart_on_flat_traces_take_turns() {
+        let flat = |top: i8| [Span { top, bottom: top - 1 }; SPAN_COLS];
+        let mut f = FrameUpload::new();
+        f.start();
+        *f.cur_mut() = [flat(60), flat(20)];
+        f.unmark();
+        [ChannelId::Ch2, ChannelId::Ch1].iter().for_each(|&of| f.mark(of, 100));
+        assert_eq!(f.tips()[100..102], [flat(60)[0], flat(20)[0]]);
     }
 
     /// An upload writes 902 port words: lanes 0, 1, 2 reach the front, no overrun; S 3 = lane 2.

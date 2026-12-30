@@ -4,7 +4,6 @@ use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
 use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line};
-use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
 /// repeat pass after pass, and only changed ones build the label (u64 divisions) and its lines.
@@ -131,8 +130,10 @@ impl SpectrumTexts {
             let cell = fft_label::level_cell(i, end);
             let clear = tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
                 let Some((x, y)) = tip else { return true };
-                let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
-                !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+                let (x0, top) = rank.unwrap_or((x, y));
+                // the levels begin at the left edge: how far right the number reaches is no matter
+                let (x0, x1) = (x.min(x0), x + DIGIT_W);
+                !cell.meets(Area { x0, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
             });
             *left = clear;
             if !clear {
@@ -175,66 +176,78 @@ impl SpectrumTexts {
         }
     }
 
-    /// Place the numbers of the table's lines at their peaks, from left to right: above the tip and
+    /// Place the numbers of the table's lines at their peaks, the strongest first: above the tip and
     /// right of it, so that neither the spike nor a cursor line on it runs through the number; a
-    /// number that has the axis numbers or the box there stands under them; one that would stand
-    /// on the number before it goes right beside that, and one of a tip right of a level at the
-    /// left edge keeps `LEVEL_GAP` from it. A number that would then stand below its
-    /// tip or more than a text row beside it has no place: it would be read as the number of
-    /// another line. Nor has one that would cut the spike of a listed peak. Two spectra with a
-    /// peak of one number in one column share it, above the higher tip (`fft_label::draw`: white).
-    /// `ends` = the last columns of the levels.
+    /// number that has the axis numbers or the box there stands under them; one that would stand on
+    /// the number of a tip left of its own goes right beside that, and one of a tip right of a level
+    /// at the left edge keeps `LEVEL_GAP` from it. One that would then cut the spike of a listed
+    /// peak, be more than a text row beside its tip or not stand in the order of the tips goes to
+    /// the left of its tip. Where that is no place either, or below its tip, it is left out: it
+    /// would be read as the number of another line. Two spectra with a peak of one number in one
+    /// column share it, above the higher tip (`fft_label::draw`: white). `ends` = the last columns
+    /// of the levels.
     #[inline(always)] // one caller
     fn place_ranks(&mut self, places: [Area; 2], ends: &[i32; LEFT_NUMBERS], tips: &Tips) {
         let Some(LabelInputs { table: Some(shown), .. }) = &self.inputs else { return };
         let ranks = &mut self.label.ranks;
         let first_len = shown.table.first_len();
-        let mut before = (0, 0);
-        for col in 0..COLUMNS {
-            for i in 0..ranks.len() {
-                let here = |t: &(i32, i32)| t.0 == cursor::COL_MIN + col as i32;
-                let Some((x, mut tip)) = tips[i].filter(here) else { continue };
-                if ranks[i].is_some() {
-                    continue; // placed with the peak of the first spectrum
-                }
-                // the peak of the second spectrum with this number; one spectrum has no two peaks
-                // in a column
-                let twin = i + first_len;
-                let shared = tips.get(twin).copied().flatten().filter(here);
-                if let Some((_, second)) = shared {
-                    tip = tip.min(second);
-                }
-                let mut top = (tip - CELL_H).max(fft_label::ROW_TOP);
-                let mut x0;
-                loop {
-                    x0 = x + 3;
-                    if x0 < before.0 + DIGIT_W && (top - before.1).abs() < CELL_H {
-                        x0 = before.0 + DIGIT_W;
-                    }
-                    for (i, &end) in ends.iter().enumerate() {
-                        let level = fft_label::level_cell(i, end);
-                        // the linear Unit has no levels: empty cells
-                        if (level.x0..x).contains(&level.x1) && (top - level.y0).abs() < CELL_H {
-                            x0 = x0.max(level.x1 + 1 + LEVEL_GAP);
-                        }
-                    }
-                    let hit = |p: &&Area| x0 + DIGIT_W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
-                    let Some(place) = places.iter().find(hit) else { break };
-                    top = place.y1 + 1;
-                }
-                let mut spikes = tips.iter().flatten();
-                let cuts =
-                    spikes.any(|&(x, y)| (x0..x0 + DIGIT_W).contains(&x) && y < top + CELL_H);
-                if top > tip || x0 > x + CELL_H || cuts {
-                    continue;
-                }
-                before = (x0, top);
-                ranks[i] = Some(before);
-                if shared.is_some() {
-                    ranks[twin] = Some(before);
-                }
-                self.changes.rank_bands |= crate::band_mask(top, top + CELL_H - 1);
+        for i in 0..ranks.len() {
+            let Some((x, mut tip)) = tips[i] else { continue };
+            if ranks[i].is_some() {
+                continue; // placed with the peak of the first spectrum
             }
+            // the peak of the second spectrum with this number; one spectrum has no two peaks in a
+            // column
+            let twin = i + first_len;
+            let shared = tips.get(twin).copied().flatten().filter(|t| t.0 == x);
+            if let Some((_, second)) = shared {
+                tip = tip.min(second);
+            }
+            let mut top = (tip - CELL_H).max(fft_label::ROW_TOP);
+            // the first column free of the levels and of the numbers of tips left of this one, the
+            // first of the numbers of tips right of it, and the place right of the tip
+            let (mut first, mut end, mut x0);
+            loop {
+                (first, end) = (cursor::COL_MIN, i32::MAX);
+                for (of, placed) in tips.iter().zip(ranks.iter()) {
+                    let (&Some((of, _)), &Some((at, row))) = (of, placed) else { continue };
+                    if (top - row).abs() >= CELL_H {
+                        continue;
+                    }
+                    if of <= x {
+                        first = first.max(at + DIGIT_W);
+                    } else {
+                        end = end.min(at);
+                    }
+                }
+                for (i, &last) in ends.iter().enumerate() {
+                    let level = fft_label::level_cell(i, last);
+                    // the linear Unit has no levels: empty cells
+                    if (level.x0..x).contains(&level.x1) && (top - level.y0).abs() < CELL_H {
+                        first = first.max(level.x1 + 1 + LEVEL_GAP);
+                    }
+                }
+                x0 = first.max(x + 3);
+                let hit = |p: &&Area| x0 + DIGIT_W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
+                let Some(place) = places.iter().find(hit) else { break };
+                top = place.y1 + 1;
+            }
+            let free = |&x0: &i32| {
+                // a spike is two columns wide: it falls in the one after its tip
+                let cut =
+                    |&(x, y): &(i32, i32)| (x0 - 1..x0 + DIGIT_W).contains(&x) && y < top + CELL_H;
+                top <= tip
+                    && (first..=x + CELL_H).contains(&x0)
+                    && x0 + DIGIT_W <= end
+                    && !tips.iter().flatten().any(cut)
+            };
+            let Some(x0) = [x0, x - 1 - DIGIT_W].into_iter().find(free) else { continue };
+            let place = Some((x0, top));
+            ranks[i] = place;
+            if shared.is_some() {
+                ranks[twin] = place;
+            }
+            self.changes.rank_bands |= crate::band_mask(top, top + CELL_H - 1);
         }
     }
 

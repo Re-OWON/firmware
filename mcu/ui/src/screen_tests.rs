@@ -2132,7 +2132,8 @@ fn a_level_of_the_left_edge_leaves_nothing_at_its_place() {
     assert!(beside > moved && moved > 0, "{beside}, {moved}");
 }
 
-/// A number below the box, or pushed aside by others, is read as that of the line it stands at.
+/// A number below the box, pushed aside by others, on the spike beside its own or not in the order
+/// of the tips is read as that of another line; two on one place are read as neither.
 #[test]
 fn a_number_stands_at_its_tip_or_not_at_all() {
     use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
@@ -2146,8 +2147,16 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
         (ch1, [(200, 2000), (220, 1700), (260, 1000)], 2),
         // a few columns apart, on CH2 one further: two have no room beside their tips
         (both, [(60, 1000), (65, 990), (70, 980)], 4),
-        // the number of the lowest would cut the spike right of it
-        (ch1, [(65, 1000), (60, 800), (120, 900)], 2),
+        // the number of the lowest would cut the spike right of it: left of its tip
+        (ch1, [(65, 1000), (60, 800), (120, 900)], 3),
+        // two columns apart: level, the right ones higher, the middle one higher, and lower: no
+        // place between two spikes
+        (ch1, [(62, 1000), (64, 990), (60, 980)], 3),
+        (ch1, [(64, 1000), (62, 700), (60, 500)], 3),
+        (ch1, [(62, 1000), (60, 700), (64, 690)], 3),
+        (ch1, [(60, 1000), (64, 990), (62, 500)], 2),
+        // on CH2 one further, in the same text rows: its second is between the two of CH1
+        (both, [(62, 1000), (60, 990), (120, 900)], 5),
     ];
     for (source, peaks, numbers) in cases {
         let cfg = Fft { on: true, peaks: true, source, ..Default::default() };
@@ -2176,14 +2185,22 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
             shown += 1;
             let cell = crate::draw::CELL_H;
             assert!((top - y).abs() <= cell + 1, "{x}, {y}: {x0}, {top}");
-            assert!((3..=cell).contains(&(x0 - x)), "{x}, {y}: {x0}, {top}: right of the tip");
+            let digit_w = crate::face::FACE_S.width_bound("1");
+            assert!(
+                (3..=cell).contains(&(x0 - x)) || x0 + digit_w == x - 1,
+                "{x}, {y}: {x0}, {top}: beside the tip"
+            );
             assert!(!panel.contains(x, y), "{x}, {y}: a hidden tip");
-            let digit = x0..x0 + crate::face::FACE_S.width_bound("1");
-            for (x, y) in table.table.tips().map(place) {
+            // a spike falls in the column after its tip
+            let on_spike = x0 - 1..x0 + digit_w;
+            for (other, (of, y)) in label.ranks.iter().zip(table.table.tips().map(place)) {
                 assert!(
-                    !digit.contains(&x) || y >= top + cell,
-                    "{x}, {y}: {x0}, {top}: a cut spike"
+                    !on_spike.contains(&of) || y >= top + cell,
+                    "{of}, {y}: {x0}, {top}: a cut spike"
                 );
+                if let Some((at, _)) = other.filter(|o| of > x && (o.1 - top).abs() < cell) {
+                    assert!(x0 + digit_w <= at, "{x}, {of}: {x0}, {at}: not in order");
+                }
             }
         }
         assert_eq!(shown, numbers, "{peaks:?}: {panel:?} {:?}", label.ranks);
