@@ -32,7 +32,7 @@ pub(super) static MEAN_SHARE_FLATTOP: [i32; 5] = {
 
 impl Run {
     /// The mean of the record comes off the lines 0..=4, so that the position of a trace is not in
-    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` of the read (`pass2_pair`).
+    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` (`pass2_pair`).
     /// A constant under the window has these lines only and line 0 is its size (`mean_shares`); all
     /// are real, so that a mirrored output takes the same share. Not for a record in half the take
     /// or less: its window is cut, `pad_short` has taken its mean in whole codes.
