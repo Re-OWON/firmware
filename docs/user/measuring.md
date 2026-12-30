@@ -25,7 +25,7 @@ period with the cursors, see below.
 ## See how much a value varies
 
 1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
-2. Let the scope run. Each value now has its count (n), average, minimum and maximum.
+2. Let the scope run. Each value now has one line: the current value, then average (avg), minimum (min), maximum (max) and count (n).
 
 This shows a pulse that is too long only once in a while.
 The count starts again when you change the volts or the time per division.
