@@ -147,7 +147,7 @@ Peak,Hz,dBFS           peak table header (only with a peak)
 The level is dBFS tenths (the unit of the label's `Pk` line and the peak table in both the dB and
 the Linear view unit) or, with the dBV Unit and a channel source (no volt scale on Math), dBV (dBA
 for a current probe, as the label): the dBFS tenths plus the channel's
-`ui::fft_label::level_offset_tenths` (the fw passes it per channel at the request, as the label adds
+`scope_core::fft::level_offset_tenths` (the fw passes it per channel at the request, as the label adds
 it); the header names the unit. A trace that changes while the file is written (a new FFT run on a
 live record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a
 changed record); a held view never changes.

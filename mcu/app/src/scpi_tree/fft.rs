@@ -6,7 +6,7 @@ use scope_core::channel::ChannelId;
 use scope_core::fft::{self, MenuItem, Source, Unit};
 use scope_core::fft_peaks::{self, PeakTable};
 use scpi::{Call, Error, Node, Response};
-use ui::fft_label::{FftLabel, level_offset_tenths};
+use ui::fft_label::FftLabel;
 
 /// A set of a view option: ON / OFF as a boolean, else a word of `vocab` (the option order of the
 /// menu).
@@ -66,7 +66,7 @@ fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     };
     let off_tenths = channel
         .filter(|_| view.unit == Unit::DbV)
-        .map_or(0, |c| level_offset_tenths(shown.ch[c.index()].range, i.probe(c)));
+        .map_or(0, |c| fft::level_offset_tenths(shown.ch[c.index()].range, i.probe(c).factor()));
     let (start, stop) = fft::range_milli_hz(&view, rate_milli_sps);
     let mut rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n, start, stop)).peekable();
     if rows.peek().is_none() {

@@ -3,6 +3,9 @@
 //! ones fft_view models; the view draws into the CH2 columns.
 
 mod cold;
+mod level;
+
+pub use level::level_offset_tenths;
 
 /// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size
 /// the menu uses).

@@ -217,7 +217,10 @@ fn fft_export(
     let scale = scope_core::channel::ChannelId::each(|c| {
         let probe = acq.app.settings().probe(c);
         files::fft_csv::Scale {
-            off_tenths: ui::fft_label::level_offset_tenths(shown.ch[c.index()].range, probe),
+            off_tenths: scope_core::fft::level_offset_tenths(
+                shown.ch[c.index()].range,
+                probe.factor(),
+            ),
             unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
         }
     });

@@ -120,7 +120,10 @@ pub struct LevelScale {
 impl LevelScale {
     /// The scale of a channel at `range` (fe::vdiv_uv index) with `probe`.
     pub fn of(range: u8, probe: Probe) -> LevelScale {
-        LevelScale { off_tenths: level_offset_tenths(range, probe), unit: probe.unit() }
+        LevelScale {
+            off_tenths: fft::level_offset_tenths(range, probe.factor()),
+            unit: probe.unit(),
+        }
     }
 }
 
@@ -161,43 +164,6 @@ pub const NO_FFT_TEXT: &str = "No FFT: press RUN/STOP";
 /// `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
     run.and_then(|r| r.of_view.then_some(r.peak))
-}
-
-/// Full-scale sine (128 codes amplitude at 25 codes per div) in rms divs, in tenths of a dB: 20
-/// log10(128 / 25 / sqrt 2) = 11.17 dB.
-const FS_RMS_DIV_TENTHS: i32 = 112;
-/// 20 log10(1..9) in tenths of a dB (the V/div mantissa is 1, 2 or 5).
-const LOG20_TENTHS: [i32; 9] = [0, 60, 95, 120, 140, 156, 169, 181, 191];
-
-/// dBV - dBFS in tenths of a dB of every range at probe 1X: 20 log10 of the full-scale sine's Vrms
-/// at the BNC = 20 log10(3.620 divs x V/div) from `fe::VDIV_UV` (uV; 1 uV = -120 dB re 1 V), built
-/// at compile time.
-const OFFSET_1X_TENTHS: [i16; scope_core::fe::VDIV_UV.len()] = {
-    let mut t = [0i16; scope_core::fe::VDIV_UV.len()];
-    let mut i = 0;
-    while i < t.len() {
-        let (mut x, mut d, mut ten) = (scope_core::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200, 1);
-        let v = x;
-        while x >= 10 {
-            x /= 10;
-            ten *= 10;
-            d += 200;
-        }
-        // the table keeps the first digit only: a V/div such as 2.5 V would read as 2 V
-        assert!(x * ten == v, "a V/div of VDIV_UV is one digit x 10^k");
-        t[i] = (d + LOG20_TENTHS[x as usize - 1]) as i16;
-        i += 1;
-    }
-    t
-};
-
-/// dBV - dBFS in tenths of a dB of a channel at `range` (fe::vdiv_uv index) and `probe` (its factor
-/// is a power of ten): `OFFSET_1X_TENTHS` + 20 log10(factor). 1 Vpp (-20.2 dBFS) at 1 V/div, probe
-/// 1X: 11.2 - 20.2 = -9.0 dBV. Shared with the FFT CSV (the shown unit).
-pub fn level_offset_tenths(range: u8, probe: Probe) -> i32 {
-    let probe = probe.factor();
-    i32::from(OFFSET_1X_TENTHS[usize::from(range).min(OFFSET_1X_TENTHS.len() - 1)])
-        + 200 * (i32::from(probe >= 10) + i32::from(probe >= 100) + i32::from(probe >= 1000))
 }
 
 /// `peak` as the label shows it; None = no bin above the floor.
@@ -1090,7 +1056,7 @@ mod tests {
                 let d = l.with_dbv(&f, off(probe));
                 assert_eq!(d.body, l.body);
                 let db = dbfs + d.dbv.unwrap()[0].off_tenths;
-                assert_eq!(db - dbfs, level_offset_tenths(range, probe));
+                assert_eq!(db - dbfs, fft::level_offset_tenths(range, probe.factor()));
                 assert!(
                     (db - shift + 90).abs() <= 5,
                     "range {range} {probe:?}: {} dBV",
@@ -1117,18 +1083,6 @@ mod tests {
             let f_db = Fft { unit: Unit::Db, ..f };
             assert_eq!(l.with_dbv(&f_db, off(Probe::X1)), l);
         }
-    }
-
-    /// level_offset_tenths: 1 V/div 1X = 11.2 dB, 500 mV/div = 5.2 dB, 10 mV/div = -28.8 dB (20
-    /// log10(3.620 x V/div)).
-    #[test]
-    fn level_offset_follows_vdiv_and_probe() {
-        assert_eq!(level_offset_tenths(10, Probe::X1), 112);
-        assert_eq!(level_offset_tenths(9, Probe::X1), 112 - 60);
-        assert_eq!(level_offset_tenths(4, Probe::X1), 112 - 400);
-        assert_eq!(level_offset_tenths(10, Probe::X10), 312);
-        assert_eq!(level_offset_tenths(12, Probe::X1), 252);
-        assert_eq!(level_offset_tenths(13, Probe::X1), 312);
     }
 
     /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk ---"
