@@ -30,6 +30,11 @@ use crate::{Line, ReplyText};
 use core::fmt::Write;
 
 impl Line {
+    /// Writes the line end. Out of line: every reply ends with this one call.
+    #[inline(never)]
+    fn end(&mut self) {
+        let _ = self.write_str("\r\n");
+    }
     /// Writes each byte as two lower-case hex digits (a dump line); `Err` when the line is cut.
     pub(crate) fn put_hex(&mut self, bytes: impl IntoIterator<Item = u8>) -> core::fmt::Result {
         bytes.into_iter().try_for_each(|b| write!(self, "{:02x}", u32::from(b)))
@@ -42,7 +47,7 @@ impl Line {
 pub(crate) fn line<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
     move |out: &mut Line| {
         f(out);
-        let _ = out.write_str("\r\n");
+        out.end();
     }
 }
 
