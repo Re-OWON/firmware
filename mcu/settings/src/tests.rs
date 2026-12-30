@@ -1120,7 +1120,7 @@ mod nref_store {
 
     fn record(k: u8) -> Sector {
         let mut b = [0u8; SECTOR];
-        assert!(refwave::encode(&info(k), &spans(k), &mut b));
+        assert!(refwave::encode(&info(k), &spans(k), &[], &mut b));
         b
     }
 

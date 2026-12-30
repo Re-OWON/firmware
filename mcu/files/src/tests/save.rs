@@ -7,6 +7,7 @@ use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use scope_core::channel::ChannelId;
 use scope_core::ref_shown::{Missing, RefSaved};
 use scope_core::refwave::{COLS, SLOTS};
 use scope_core::setup::Setup;
@@ -185,8 +186,8 @@ impl TakeRunView for Run {
     fn picture_tb(&self) -> Option<scope_core::timebase::Tb> {
         self.setup.map(|s| s.tb)
     }
-    fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
-        &self.spans
+    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+        [&self.spans[ch as usize], &[]]
     }
 }
 

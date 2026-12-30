@@ -81,7 +81,7 @@ pub fn spans_of(cols: &[i16; COLUMNS], f: &Fft) -> (String, String) {
     let mut trace = Trace::new();
     let mut update = |bin| {
         trace.restart();
-        trace.update(cols, f.mode, f.avg_k, Peak { bin, code: 0 });
+        trace.update(cols, f.mode, f.avg_k, Peak { bin, code: 0, fine: 0 });
         trace.rows(f)
     };
     let y = update(0);

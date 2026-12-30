@@ -406,10 +406,10 @@ fn post_per_bin_bins(
     if let Some(l) = level(pf_dec(best_p)) {
         let better = match run.peak {
             None => true,
-            Some((b0, l0)) => l > l0 || (l == l0 && best_bin < b0),
+            Some(p) => l > p.level || (l == p.level && best_bin < p.bin),
         };
         if better {
-            run.peak = Some((best_bin, l));
+            run.peak = Some(Strongest { bin: best_bin, fine: 0, level: l });
         }
     }
 }
@@ -1149,6 +1149,50 @@ fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> (Run, 
         }
     }
     (r, lines)
+}
+
+/// A 10.00 kHz tone between two lines reads its own frequency, not that of a line: the peak and its
+/// offset are at the tone in every window, low and high in the band, for a large and a small tone.
+#[test]
+fn the_peak_of_a_tone_between_two_lines_is_at_the_tone() {
+    let n = FftSize::K16.n() as usize;
+    let mut over = Vec::new();
+    for (win, limit) in [(Window::Rect, 0.02), (Window::Hann, 0.02), (Window::FlatTop, 0.05)] {
+        for line in [65, 656, 4001] {
+            for amp in [0.4, 0.02] {
+                let error = |step: i32| {
+                    let tone = f64::from(line) + 0.15 * f64::from(step);
+                    let pops: Vec<u16> = sine(n, 128.0 * amp, &[(tone, 1.0)])
+                        .iter()
+                        .map(|&c| i16::from(c) as u16)
+                        .collect();
+                    let peak = run_whole(FftSize::K16, win, Fold::default(), &pops).peak_dbfs();
+                    let at = f64::from(peak.bin)
+                        + f64::from(peak.fine) / f64::from(crate::fft::FINE_PER_LINE);
+                    (at - tone).abs()
+                };
+                let largest = (-3..=3).map(error).fold(0.0, f64::max);
+                println!("{win:?} line {line} amplitude {amp}: {largest:.4} line");
+                if largest > limit {
+                    over.push((win, line, amp, largest));
+                }
+            }
+        }
+    }
+    assert!(over.is_empty(), "{over:?}");
+}
+
+/// With a strong tone on an even line elsewhere, the lines kept from read 0 are not beside the
+/// peak: it reads its line, not an offset from the lines of the other tone.
+#[test]
+fn the_peak_away_from_the_strongest_even_line_reads_its_line() {
+    let n = FftSize::K16.n() as usize;
+    let pops: Vec<u16> = sine(n, 128.0, &[(1001.2, 0.4), (2000.0, 0.3)])
+        .iter()
+        .map(|&c| i16::from(c) as u16)
+        .collect();
+    let peak = run_whole(FftSize::K16, Window::Rect, Fold::default(), &pops).peak_dbfs();
+    assert_eq!((peak.bin, peak.fine), (1001, 0));
 }
 
 /// fft::ZERO_DBFS_CODE (the linear default reference) is the offset peak_dbfs removes from the

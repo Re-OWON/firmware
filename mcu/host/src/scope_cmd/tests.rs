@@ -115,8 +115,8 @@ fn setup2_value_fields_round_trip() {
         (s.mask_counts, s.fft_peak, s.fft_lanes, s.counter),
         (
             Some(MaskCounts { failed: 3, tested: 40 }),
-            Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
-            [Some(Peak { bin: 10, code: -3 }), None],
+            Some(RunPeak { peak: Peak { bin: 1234, code: -57, fine: 0 }, of_view: true }),
+            [Some(Peak { bin: 10, code: -3, fine: 0 }), None],
             (1, Some(1_000_500))
         )
     );

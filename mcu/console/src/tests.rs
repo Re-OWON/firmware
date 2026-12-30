@@ -833,7 +833,8 @@ fn fft_query_reply_prints_the_label_values() {
     // 250 kSa/s (acq::Acq K4 tb 16 one channel), N 8192, zoom 2, peak bin 100 at -64 (one octave =
     // -3.0 dB) the console-only 8K view
     let f = Fft { on: true, zoom: 2, size: scope_core::fft::Size::K8, ..Fft::default() };
-    let l = ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64 }));
+    let l =
+        ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64, fine: 0 }));
     let a = fft_query_reply(l.as_ref(), None);
     assert_eq!(
         reply_text(a),

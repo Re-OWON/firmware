@@ -1952,7 +1952,7 @@ fn dirty_fft_label_change_marks_its_rows() {
             &cols,
             scope_core::fft::Mode::Normal,
             0,
-            scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE },
+            scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE, fine: 0 },
         );
         Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };

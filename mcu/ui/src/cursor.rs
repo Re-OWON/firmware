@@ -125,7 +125,7 @@ pub struct Scale<'a> {
     pub amp: [bool; 2],
     /// The readout of the lines on the spectrum (`Kind::Freq`), made in `screen::SpectrumTexts`;
     /// None = other lines, or no spectrum is shown.
-    pub(crate) spectrum: Option<&'a [Line; 3]>,
+    pub spectrum: Option<&'a [Line; 3]>,
 }
 
 /// Line positions: voltage lines A/B as rows (shared by CH1 and CH2 voltage), time lines a/b as

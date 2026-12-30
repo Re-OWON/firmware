@@ -2,7 +2,7 @@
 //! that write it into the arena slots.
 
 use super::stages::{GROUP, Twiddle, q31_signed};
-use super::{FLOOR_CODE, QUARTER, SIN_Q};
+use super::{FLOOR_CODE, LOG2_M, QUARTER, SIN_Q};
 
 /// Mantissa bits of the bin power pseudo-float.
 pub(super) const PF_MANT: u32 = 25;
@@ -62,6 +62,11 @@ pub(super) fn slot_put(a: &mut [i16; 2], e: u32) {
 }
 pub(super) fn slot_get(a: &[i16; 2]) -> u32 {
     u32::from(a[0] as u16) | u32::from(a[1] as u16) << 16
+}
+/// The arena slot of output k of a read after pass 2.
+#[inline(always)]
+pub(super) fn line_slot(k: usize) -> usize {
+    (k as u16).reverse_bits() as usize >> (16 - LOG2_M)
 }
 /// 6-bit bit reversal (pass 2: row b holds the bins k = 64 q' + rev6(b)).
 pub(super) fn rev6(v: usize) -> usize {

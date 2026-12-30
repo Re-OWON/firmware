@@ -1,15 +1,17 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::spans::EMPTY;
 use crate::timebase::Tb;
 
-/// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY)
-/// into `out` (the whole cluster). false = a field or a span is out of range: `out` is as it was.
+/// Encode the record of `info` + the words of `spans` (columns 0..COLS; an EMPTY or missing column
+/// is taken from `marked`, EMPTY if it has none) into `out` (the whole cluster). false = a field or
+/// a span is out of range: `out` holds no record.
 // Use: key / console path.
 #[inline(never)] // never a part of a hot caller
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
-    if !info.valid() || !spans.iter().take(COLS).all(|&s| word_ok(word(s))) {
+pub fn encode(info: &Info, spans: &[Span], marked: &[Span], out: &mut [u8; CLUSTER]) -> bool {
+    if !info.valid() {
         return false;
     }
     out.fill(0xFF);
@@ -18,7 +20,11 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
         (info.source, info.range, info.tb as u8, info.probe);
     for c in 0..COLS {
-        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
+        let mut drawn = [spans, marked].into_iter().filter_map(|lane| lane.get(c).copied());
+        let w = drawn.find(|&s| s != EMPTY).map_or(EMPTY_RECORD_WORD, word);
+        if !word_ok(w) {
+            return false;
+        }
         out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
     }
     let crc = crc(&out[..CRC_AT]);

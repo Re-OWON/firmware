@@ -119,7 +119,7 @@ fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
 
 /// A start bin of the 16K view between two bins of the 8K take (one press of the pan key at zoom x8
 /// moves 21 bins): the tone is drawn in the column of its frequency, where the peak tick stands,
-/// and the peak table gives its exact bin.
+/// and the peak table gives the frequency of the peak.
 #[test]
 fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {
     for depth in [Depth::K4, Depth::K8, Depth::S8K] {
@@ -129,15 +129,15 @@ fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {
                 let at = std::format!("{depth:?} zoom {zoom} from bin {start_bin}");
                 let (s, sh) = held_view(depth, &v);
                 let trace = &sh.fft_traces()[0];
-                let (bin, column) = trace.peak_column(&v).expect("a peak in the span");
+                let (_, column) = trace.peak_column(&v).expect("a peak in the span");
                 let highest = (0..300).max_by_key(|&c| trace.code(c)).unwrap();
                 assert_eq!(trace.code(column), trace.code(highest), "{at}: {column}, {highest}");
                 let rate = s.acq().derive().rate_milli_sps();
                 let (start, stop) = fft::range_milli_hz(&v, rate);
                 let row = fft_peaks::build(trace, &v, rate).row(0, start, stop).expect("a peak");
                 // the row counts from the start of the span, itself rounded to 1 mHz
-                let line = fft::bin_milli_hz(bin, rate, v.points());
-                assert!(row.milli_hz.abs_diff(line) <= 1, "{at}: {} {line}", row.milli_hz);
+                let peak = trace.peak().expect("a peak").milli_hz(rate, v.points());
+                assert!(row.milli_hz.abs_diff(peak) <= 1, "{at}: {} {peak}", row.milli_hz);
             }
         }
     }

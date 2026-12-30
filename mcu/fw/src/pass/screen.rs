@@ -13,7 +13,9 @@ mod cold;
 pub(crate) use cold::show_busy_page;
 
 mod hot;
-pub(crate) use hot::{draw_screen, fft_shown, held_refresh, spectrum_texts, sweep_track};
+#[cfg(feature = "debug-cmds")]
+pub(crate) use hot::fft_shown;
+pub(crate) use hot::{draw_screen, held_refresh, spectrum_texts, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band starts only if
 /// the pass time so far plus that band's own estimate (its last measured time; a band not measured

@@ -66,7 +66,10 @@ pub(crate) fn fft_texts(
 
 /// The peak (`bin`, dBFS `code`) of a finished run of the shown view.
 pub fn run_peak(bin: u16, code: i16) -> Option<scope_core::fft::RunPeak> {
-    Some(scope_core::fft::RunPeak { peak: scope_core::fft::Peak { bin, code }, of_view: true })
+    Some(scope_core::fft::RunPeak {
+        peak: scope_core::fft::Peak { bin, code, fine: 0 },
+        of_view: true,
+    })
 }
 
 impl Fixture {

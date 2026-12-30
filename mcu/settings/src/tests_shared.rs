@@ -83,7 +83,7 @@ fn reference(k: u8) -> Sector {
     let spans: std::vec::Vec<scope_core::spans::Span> = (0..scope_core::refwave::COLS)
         .map(|c| scope_core::spans::Span { top: (c % 50) as i8, bottom: -(k as i8) })
         .collect();
-    assert!(scope_core::refwave::encode(&info, &spans, &mut b));
+    assert!(scope_core::refwave::encode(&info, &spans, &[], &mut b));
     b
 }
 

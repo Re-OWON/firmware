@@ -1374,7 +1374,8 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
         let mut cols = [300i16; scope_core::fft_mcu::COLUMNS];
         cols[100] = 1600;
         let mut t = Trace::new();
-        let floor = scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE };
+        let floor =
+            scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE, fine: 0 };
         t.update(&cols, view.mode, view.avg_k, floor);
         t.rows(view)
     };

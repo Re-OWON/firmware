@@ -58,6 +58,29 @@ impl Size {
 pub struct Peak {
     pub bin: u16,
     pub code: i16,
+    /// The tone's offset from the line `bin` in 1/`FINE_PER_LINE` line; 0 = on it or not known.
+    pub fine: i8,
+}
+
+/// Steps of `Peak::fine` in one line.
+pub const FINE_PER_LINE: u32 = 128;
+
+impl Peak {
+    /// No bin above the floor.
+    pub const NONE: Peak = Peak { bin: 0, code: crate::fft_mcu::FLOOR_CODE, fine: 0 };
+
+    /// The frequency in mHz of the tone at `rate_milli_sps` in an N = `points` view, rounded.
+    pub fn milli_hz(&self, rate_milli_sps: u64, points: u32) -> u64 {
+        fine_milli_hz(self.bin, self.fine, rate_milli_sps, points)
+    }
+}
+
+/// `fine` 1/`FINE_PER_LINE` lines from line `line` where `lines` lines take `milli_hz`, rounded.
+pub(crate) fn fine_milli_hz(line: u16, fine: i8, milli_hz: u64, lines: u32) -> u64 {
+    // not below 0: only a line from 1 on has an offset, of at most one line
+    let at = (u32::from(line) * FINE_PER_LINE).saturating_add_signed(i32::from(fine));
+    let whole = u64::from(lines * FINE_PER_LINE);
+    (u64::from(at) * milli_hz + whole / 2) / whole
 }
 
 /// The peak of the last finished FFT run.
@@ -478,8 +501,7 @@ impl Fft {
 /// Frequency of `bin` in mHz at `rate_milli_sps` (acq::AcqDerived::rate_milli_sps) for an N =
 /// `points` view: bin x fs / N, rounded.
 pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
-    let n = u64::from(points);
-    (u64::from(bin) * rate_milli_sps + n / 2) / n
+    fine_milli_hz(bin, 0, rate_milli_sps, points)
 }
 
 /// Screen divisions across the 300 plot columns (25 columns per division, ui cursor PX_PER_DIV).

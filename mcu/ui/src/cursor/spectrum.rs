@@ -103,9 +103,10 @@ mod tests {
     use scope_core::setup::Setup;
     use scope_core::take::{ComputeStep, FftSize};
 
-    /// The trace of an 8K FFT over five tones of different level, at the view `f`.
+    /// The trace of an 8K FFT over five tones of different level, at the view `f`; the strongest is
+    /// between two lines.
     fn trace_of_five_tones(f: &Fft) -> Trace {
-        let tones = [(301.0, 0.4), (704.0, 0.2), (503.0, 0.1), (110.0, 0.05), (907.0, 0.03)];
+        let tones = [(301.3, 0.4), (704.0, 0.2), (503.0, 0.1), (110.0, 0.05), (907.0, 0.03)];
         let sample = |i: usize| {
             let turn = core::f64::consts::TAU * i as f64 / 8192.0;
             let v: f64 =
@@ -129,7 +130,8 @@ mod tests {
 
     /// A line on a peak reads another frequency or level than the peak's row of the table: the user
     /// sees two values for one signal. CH1, and CH1+CH2 with CH2 as the spectrum shown; the same
-    /// with the table not shown. Beside the peaks a line reads the centre of its column.
+    /// with the table not shown. Beside the peaks a line reads the centre of its column. The first
+    /// row is the peak of the label.
     #[test]
     fn a_line_on_a_peak_reads_as_its_row_of_the_peak_table() {
         let (ch1, mut ch2) = (Setup::default(), Setup::default());
@@ -151,6 +153,10 @@ mod tests {
             let mut traces = [Trace::new(), Trace::new()];
             traces[lane] = trace_of_five_tones(&f);
             let (start, stop) = fft::range_milli_hz(&f, shown.acq().derive().rate_milli_sps());
+            let label_peak = traces[lane].peak().expect("a run");
+            assert!((36..=40).contains(&label_peak.fine), "{label_peak:?}"); // 0.3 line
+            let label_milli_hz =
+                label_peak.milli_hz(shown.acq().derive().rate_milli_sps(), f.points());
             let read = |cols: [usize; 2], peaks| {
                 let cols = cols.map(|c| COL_MIN + c as i32);
                 let c = Cursors { cols, ..Cursors::default() };
@@ -164,6 +170,7 @@ mod tests {
                 let table = table.expect("the Peaks item is on");
                 assert_eq!(table.lane, lane);
                 let row = table.table.row(n, start, stop).expect("a row for each tone");
+                assert!(n > 0 || row.milli_hz == label_milli_hz, "{row:?} {label_milli_hz}");
                 let at = Reading { milli_hz: row.milli_hz as i64, level: Level::Db(row.tenth_db) };
                 let beside = Reading {
                     milli_hz: (start + (2 * 290 + 1) * (stop - start) / 600) as i64,

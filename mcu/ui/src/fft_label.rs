@@ -203,7 +203,7 @@ pub fn level_offset_tenths(range: u8, probe: Probe) -> i32 {
 /// `peak` as the label shows it; None = no bin above the floor.
 fn peak_level(f: &Fft, rate_milli_sps: u64, peak: Peak) -> Option<PeakLevel> {
     (peak.code > FLOOR_CODE).then(|| PeakLevel {
-        milli_hz: fft::bin_milli_hz(peak.bin, rate_milli_sps, f.points()),
+        milli_hz: peak.milli_hz(rate_milli_sps, f.points()),
         tenth_db: fft::code_db_tenths(peak.code),
     })
 }
@@ -659,7 +659,7 @@ mod tests {
     use std::string::String;
 
     fn pk(bin: u16, code: i16) -> Option<Peak> {
-        Some(Peak { bin, code })
+        Some(Peak { bin, code, fine: 0 })
     }
 
     fn text_of(l: Option<&FftLabel>) -> LabelText {
@@ -758,7 +758,7 @@ mod tests {
                 l.body
                     == Body::Peak(
                         Spectrum::Ch2,
-                        peak_level(&f, rate, Peak { bin: 200, code: -128 })
+                        peak_level(&f, rate, Peak { bin: 200, code: -128, fine: 0 })
                     )
                     && !q.contains("peak2"),
                 "{q}"
@@ -785,7 +785,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak::NONE);
         let traces = [Trace::new(), t];
         let base = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap().with_lanes(
             &f,
@@ -883,7 +883,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak::NONE);
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;
@@ -1135,7 +1135,7 @@ mod tests {
     /// and `FFT?` `peak_hz - peak_db -`; with the view the peak is the run's dBFS peak.
     #[test]
     fn shown_peak_needs_the_view() {
-        let peak = Peak { bin: 1000, code: -3 };
+        let peak = Peak { bin: 1000, code: -3, fine: 0 };
         assert_eq!(shown_peak(run(peak, true)), Some(peak));
         for run in [run(peak, false), None] {
             let f = Fft { on: true, ..Fft::default() };
@@ -1280,7 +1280,7 @@ mod tests {
         let mut cols = [1292i16; COLUMNS];
         cols[100] = 2192;
         let mut t = Trace::new();
-        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak::NONE);
         let rate = Acq {
             tb: Tb::Ms1,
             depth: Depth::K4,

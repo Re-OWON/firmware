@@ -643,8 +643,8 @@ mod tests {
                 note: true,
             },
             mask_counts: Some(MaskCounts { failed: 3, tested: 40 }),
-            fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
-            fft_lanes: [Some(Peak { bin: 10, code: -3 }), None],
+            fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57, fine: 0 }, of_view: true }),
+            fft_lanes: [Some(Peak { bin: 10, code: -3, fine: 0 }), None],
             counter: (1, Some(1_000_500)),
         };
         assert_eq!(
@@ -694,8 +694,11 @@ mod tests {
                 note: true,
             },
             mask_counts: Some(MaskCounts { failed: u32::MAX, tested: u32::MAX }),
-            fft_peak: Some(RunPeak { peak: Peak { bin: u16::MAX, code: i16::MIN }, of_view: true }),
-            fft_lanes: [Some(Peak { bin: u16::MAX, code: i16::MIN }); 2],
+            fft_peak: Some(RunPeak {
+                peak: Peak { bin: u16::MAX, code: i16::MIN, fine: 0 },
+                of_view: true,
+            }),
+            fft_lanes: [Some(Peak { bin: u16::MAX, code: i16::MIN, fine: 0 }); 2],
             counter: (u32::MAX as usize, Some(u64::MAX)),
         };
         assert_eq!(
@@ -857,13 +860,19 @@ mod tests {
                 note: true,
             },
             mask_counts: Some(MaskCounts { failed: 37, tested: 4100 }),
-            fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
-            fft_lanes: [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })],
+            fft_peak: Some(RunPeak {
+                peak: Peak { bin: 1234, code: -57, fine: -38 },
+                of_view: true,
+            }),
+            fft_lanes: [
+                Some(Peak { bin: 10, code: -3, fine: 12 }),
+                Some(Peak { bin: 700, code: -99, fine: 0 }),
+            ],
             counter: (1, Some(0x1_2a05_f200)),
         };
         assert_eq!(
             text(setup2(&two)),
-            "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n"
+            "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 da04d2 -39 1 c000a -3 2bc -63 1 2a05f200 1\r\n"
         );
         let three = Setup3 {
             path: [4, 1, 2, 0, 255, 3],

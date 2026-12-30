@@ -66,6 +66,9 @@ pub(super) fn poll_done(
         }
         // The Hold mode over the displayed spans (lane 1 as drawn: CH2, Math or the FFT trace)
         hold_frame(bufs, run, res, rec, ms);
+        if let Some(cfg) = res.fft.as_ref().and_then(|f| f.view.as_ref()) {
+            colour_peaks(res, bufs, cfg, s);
+        }
         // the frame is final (lane 1 = the FFT trace when the view is on): upload it
         bufs.frame.finished(!s.xy);
         publish_latest_fft(res, bufs);
@@ -226,6 +229,18 @@ pub(super) fn hold_frame(
         fft: view.map(|v| res.view.drawn_key(v)),
     };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
+}
+
+/// The peaks of the FFT view `cfg` in the frame of `s` go to span lane 2, unless the Math trace is
+/// on it. After the hold, so that a held picture keeps every column; right before `finished`.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
+    if res.math.of_run(s).is_none() {
+        let on = [s.ch[0].on, s.ch[1].on];
+        let (lane, at) = fft_view::peak_columns(&bufs.view_trace, &res.view.drawn(cfg), on);
+        bufs.frame.mark(lane, at);
+    }
 }
 
 /// The finished run's FFT summary into `latest_fft`; a run without a finished spectrum (FFT off,

@@ -86,7 +86,9 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
 ## 6. Peak and labels
 - **Peak:** per run, the strongest bin of the displayed span outside the DC main lobe (§2); the lowest bin wins a tie;
   none = bin 0 / `FLOOR_CODE`. It comes from the raw bins of the run, not from the averaged or held trace. Frequency =
-  bin x sample rate / N.
+  (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
+  amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
+  It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for a peak more than one bin from the strongest even bin.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span "<start>-<stop>", below them
   "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
@@ -94,7 +96,7 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
-  least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column. A cursor line
+  least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
   (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. At column code 0 it reads
   "<-84.3dB" (in the dBV unit the same floor on the scale of the channel), without a spectrum "---"; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
 

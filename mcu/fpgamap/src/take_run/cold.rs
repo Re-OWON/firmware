@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use scope_core::channel::ChannelId;
 
 impl TakeRunner<'_> {
     /// The place of the trace in the picture of `setup` of the held record `rec`, for a read-out
@@ -17,5 +18,10 @@ impl TakeRunner<'_> {
         let crossing = record.and_then(|h| h.crossing);
         let acq = setup.record_acq(rec.split);
         Some(steps::trace_at(crossing, &acq, setup.h_pos_ps, rec))
+    }
+
+    /// `FrameUpload::shown_trace` of the lane of `ch`.
+    pub fn shown_trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+        self.bufs.frame.shown_trace(ch)
     }
 }

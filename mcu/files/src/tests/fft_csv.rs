@@ -34,7 +34,7 @@ fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
         &cols,
         f.mode,
         f.avg_k,
-        scope_core::fft::Peak { bin, code: top - scope_core::fft::ZERO_DBFS_CODE as i16 },
+        scope_core::fft::Peak { bin, code: top - scope_core::fft::ZERO_DBFS_CODE as i16, fine: 0 },
     );
     t
 }
@@ -169,7 +169,7 @@ fn a_changed_trace_ends_the_export() {
 #[test]
 fn an_equal_change_of_two_columns_ends_the_export() {
     let f = view();
-    let floor = scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE };
+    let floor = scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE, fine: 0 };
     let flat = |changed: &[usize]| {
         let mut cols = [292i16; COLUMNS];
         changed.iter().for_each(|&c| cols[c] = 300);
@@ -292,7 +292,7 @@ fn the_longest_frequency_and_levels_of_either_sign_are_written_whole() {
             cols[COLUMNS - 1] = line;
             let code = line - scope_core::fft::ZERO_DBFS_CODE as i16;
             let mut t = Trace::new();
-            t.update(&cols, f.mode, f.avg_k, scope_core::fft::Peak { bin, code });
+            t.update(&cols, f.mode, f.avg_k, scope_core::fft::Peak { bin, code, fine: 0 });
             let traces = [t.clone(), t];
 
             // the span is 0 .. rate / 2

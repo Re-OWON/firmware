@@ -5,7 +5,7 @@ use crate::scope_reply::{ScopeState, Ui3, scope_state};
 use ui::menu::Setting;
 
 const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 ";
-const SETUP2: &str = "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n";
+const SETUP2: &str = "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 da04d2 -39 1 c000a -3 2bc -63 1 2a05f200 1\r\n";
 const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n";
 const TEXT2: &str = "SETUP2 fft on 2 1 3 4 341 r1 0 9 15 1 r2 1 5 16 0 r3 1 7 17 1 r4 0 6 18 0 miss 3 BadFile mask 1 inv 0 1 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 37 4100 pk 1234 -57 1 ln1 10 -3 ln2 700 -99 cf 1 5000000000";
 const TEXT3: &str = r#"SETUP3 mp 4 1 2 0 255 3 on 4295032296 sg 8 16 1 5 2 8590058048 ab 12345 product 4660 7 9 12884901988 im 0 81 85 3 4661 6 4 nt 1 "Saved \"x\"" ar 2 bx 11 "Run\\ning""#;
@@ -26,12 +26,15 @@ fn state_of(records: &[&str]) -> ScopeState {
 
 #[test]
 fn every_word_of_setup2_reaches_its_field() {
-    for s in [state_of(&[SETUP2]), setup_of_reply(&format!("{SETUP}{TEXT2}")).unwrap()] {
-        setup2_state(s);
+    // the text form is of logs from before the offsets of the peaks
+    let text = setup_of_reply(&format!("{SETUP}{TEXT2}")).unwrap();
+    for (s, fine) in [(state_of(&[SETUP2]), [-38, 12]), (text, [0, 0])] {
+        setup2_state(s, fine);
     }
 }
 
-fn setup2_state(s: ScopeState) {
+/// `fine`: the offsets of the peak of the run and of CH1.
+fn setup2_state(s: ScopeState, fine: [i8; 2]) {
     use scope_core::fft::{Peak, RunPeak, Source, Window};
     let f = s.fft.unwrap();
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
@@ -52,8 +55,8 @@ fn setup2_state(s: ScopeState) {
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
     assert_eq!(s.held.to_string(), "menu,seg,image,note");
     assert_eq!(s.mask_counts, Some(scope_core::hold::MaskCounts { failed: 37, tested: 4100 }));
-    assert_eq!(s.fft_peak, Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }));
-    assert_eq!(s.fft_lanes, [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })]);
+    assert_eq!(s.fft_peak, Some(RunPeak { peak: Peak { bin: 1234, code: -57, fine: fine[0] }, of_view: true }));
+    assert_eq!(s.fft_lanes, [Some(Peak { bin: 10, code: -3, fine: fine[1] }), Some(Peak { bin: 700, code: -99, fine: 0 })]);
     assert_eq!(s.counter, (1, Some(0x1_2a05_f200)));
 }
 

@@ -26,7 +26,7 @@ fn trace_with_peak(lines: &[(usize, i32)], floor: i32, (bin, code): (u16, i16)) 
     let col = usize::from(bin) * COLUMNS / 8192;
     line[col] = (usize::from(bin) - (col * 8192).div_ceil(COLUMNS)) as u8;
     let mut t = Trace::new();
-    t.update(&cols, Mode::Normal, 0, Peak { bin, code });
+    t.update(&cols, Mode::Normal, 0, Peak { bin, code, fine: 0 });
     t.keep_lines(&line, &fft());
     t
 }

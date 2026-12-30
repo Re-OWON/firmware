@@ -167,13 +167,15 @@ fn smusdx(a: u32, b: u32) -> i32 {
 }
 
 mod bins;
+mod fine;
 mod stages;
 mod window;
 
 use bins::{
-    code_of, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point, pf_log2_parts,
-    rev6, slot_get, slot_put,
+    code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
+    pf_log2_parts, rev6, slot_get, slot_put,
 };
+use fine::EvenLines;
 use stages::{
     FRAC, GROUP, ROW_TW, Twiddle, column_shifts, column_store, fused_stages_column,
     fused_stages_row, radix4_point_sums, row_stages_tail, shr,
@@ -222,6 +224,14 @@ const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 /// first (`Fold::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
 pub type Lines = [u8; COLUMNS];
 
+/// The strongest bin of a run: its number, the offset of its tone (`Peak::fine`) and its Q16 level.
+#[derive(Clone, Copy)]
+struct Strongest {
+    bin: u16,
+    fine: i8,
+    level: i32,
+}
+
 /// One take-run FFT run on one held record: `load` the pops of each read, then
 /// `compute(read, 0..FFT_COMPUTE_STEPS)`.
 #[cfg_attr(test, derive(Clone))]
@@ -247,8 +257,10 @@ pub struct Run {
     /// step order), so `align_left` is never stale for `row_stages`.
     aligned: bool,
     cols: [i16; COLUMNS],
-    /// Peak bin and its Q16 level; None until a non-empty bin of the search range.
-    peak: Option<(u16, i32)>,
+    /// None until a non-empty bin of the search range; its `fine` stands after the last read.
+    peak: Option<Strongest>,
+    /// 16K: what read 0 leaves for the offset of the peak.
+    even: EvenLines,
     fold: Fold,
     /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K
     /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
@@ -297,6 +309,7 @@ impl Run {
             aligned: true,
             cols: [FLOOR_CODE; COLUMNS],
             peak: None,
+            even: EvenLines::NONE,
             fold,
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
             half_bins: size == FftSize::K8 && shown == Size::K16,
@@ -379,8 +392,8 @@ impl Run {
     /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns.
     pub fn peak(&self) -> Peak {
         match self.peak {
-            Some((bin, level)) => Peak { bin, code: code_of(level) },
-            None => Peak { bin: 0, code: FLOOR_CODE },
+            Some(p) => Peak { bin: p.bin, code: code_of(p.level), fine: p.fine },
+            None => Peak::NONE,
         }
     }
 
@@ -400,8 +413,8 @@ impl Run {
     #[inline(never)]
     pub fn peak_dbfs(&self) -> Peak {
         match self.peak {
-            Some((bin, level)) => Peak { bin, code: code_of(level - ZERO_DBFS_Q16) },
-            None => Peak { bin: 0, code: FLOOR_CODE },
+            Some(p) => Peak { bin: p.bin, code: code_of(p.level - ZERO_DBFS_Q16), fine: p.fine },
+            None => Peak::NONE,
         }
     }
 
@@ -625,6 +638,7 @@ impl Run {
             }
             (FftSize::K16, _) => self.fold_bins(arena, lines, 0, 0),
         }
+        self.refine_peak(read, arena);
     }
 
     /// Fold the bins stride k + phase (8K stride 1, in a 16K view 2; 16K read 0 (phase 0) stride 2,
@@ -642,7 +656,6 @@ impl Run {
         phase: usize,
         slot_flip: usize,
     ) {
-        let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
             (FftSize::K8, _) if !self.half_bins => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
             // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of
@@ -669,7 +682,7 @@ impl Run {
         // slot; the maxima compare the pseudo-floats themselves (pf_enc is strictly monotone;
         // decoded once per column / peak: a u64 decode of every bin would be most of the post
         // cost).
-        let power = |k: usize| slot_get(&arena[rev(k) ^ slot_flip]);
+        let power = |k: usize| slot_get(&arena[line_slot(k) ^ slot_flip]);
         // the strongest bin power of the k range, four bins per step, and the first k of its step
         let strongest = |from: usize, to: usize| {
             let (mut k, mut max, mut at) = (from, 0u32, from);
@@ -713,10 +726,10 @@ impl Run {
             let best_bin = bin_of(max) as u16;
             let better = match self.peak {
                 None => true,
-                Some((b0, l0)) => l > l0 || (l == l0 && best_bin < b0),
+                Some(p) => l > p.level || (l == p.level && best_bin < p.bin),
             };
             if better {
-                self.peak = Some((best_bin, l));
+                self.peak = Some(Strongest { bin: best_bin, fine: 0, level: l });
                 // of two bins of one code the peak's: the table and the marker name one line
                 lines[best_col] = (usize::from(best_bin) - first_bin(best_col)) as u8;
             }

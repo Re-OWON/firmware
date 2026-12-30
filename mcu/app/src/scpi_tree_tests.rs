@@ -3056,7 +3056,7 @@ fn fft_peak_query_gives_the_peak_table() {
     let mut cols = [100i16; scope_core::fft_mcu::COLUMNS];
     (cols[100], cols[200]) = (1700, 1500);
     let mut trace = Trace::new();
-    trace.update(&cols, Mode::Normal, 0, Peak { bin: 2731, code: -92 });
+    trace.update(&cols, Mode::Normal, 0, Peak { bin: 2731, code: -92, fine: 0 });
     b.facts.fft_traces = std::boxed::Box::leak(std::boxed::Box::new([trace, Trace::new()]));
     let shown = b.app.acq_setup.expect("an acquisition");
     let offset = ui::fft_label::level_offset_tenths(

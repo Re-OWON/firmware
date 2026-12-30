@@ -37,6 +37,9 @@ pub struct PeakTable {
     thd1: u32,
     /// Rows in use (rows 0..n).
     n: u8,
+    /// `Peak::fine` of the last run's peak and the row on its line; 0 = no row has an offset.
+    fine: i8,
+    fine_row: u8,
     /// The shown span is 2^log2_span bins.
     log2_span: u8,
 }
@@ -50,17 +53,25 @@ pub fn centre(c: u16, start_milli_hz: u64, stop_milli_hz: u64) -> u64 {
 
 impl PeakTable {
     /// No peak (= `Default`, usable in a const).
-    pub const EMPTY: PeakTable =
-        PeakTable { line: [0; ROWS], tenth_db: [0; ROWS], thd1: 0, n: 0, log2_span: 0 };
+    pub const EMPTY: PeakTable = PeakTable {
+        line: [0; ROWS],
+        tenth_db: [0; ROWS],
+        thd1: 0,
+        n: 0,
+        fine: 0,
+        fine_row: 0,
+        log2_span: 0,
+    };
 
     /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`; None = no such peak.
     pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<PeakLevel> {
         if n >= self.n as usize {
             return None;
         }
-        let offset = u64::from(self.line[n]) * (stop_milli_hz - start_milli_hz);
-        // rounded as `fft::bin_milli_hz`
-        let milli_hz = start_milli_hz + ((offset + (1 << self.log2_span) / 2) >> self.log2_span);
+        let fine = if n == usize::from(self.fine_row) { self.fine } else { 0 };
+        let span = stop_milli_hz - start_milli_hz;
+        let milli_hz =
+            start_milli_hz + fft::fine_milli_hz(self.line[n], fine, span, 1 << self.log2_span);
         Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
     }
 
@@ -207,8 +218,13 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let log2_span = fft::span_bins(f).trailing_zeros();
     let peaks = find(t, f);
     let mut out = PeakTable { n: peaks.n as u8, log2_span: log2_span as u8, ..PeakTable::EMPTY };
+    let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
+    let start_bin = fft::shown_start_bin(f);
     for (n, &c) in peaks.columns().iter().enumerate() {
         out.line[n] = t.peak_line(c, log2_span);
+        if start_bin + u32::from(out.line[n]) == u32::from(run_peak.bin) {
+            (out.fine, out.fine_row) = (run_peak.fine, n as u8);
+        }
         out.tenth_db[n] =
             fft::code_db_tenths((t.code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16) as i16;
     }

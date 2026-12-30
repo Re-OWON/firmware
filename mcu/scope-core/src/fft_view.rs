@@ -3,6 +3,7 @@
 //! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
 //! trace + the peak marker tick.
 
+use crate::channel::ChannelId;
 use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
 use crate::fft_mcu::{COLUMNS, Fold, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS};
@@ -41,16 +42,18 @@ const AVG_K_MAX: u8 = FRAC_BITS as u8;
 #[derive(Clone, Debug)]
 pub struct Trace {
     s: [u16; COLUMNS],
-    /// The peak of the run that last updated this trace (Run::peak_dbfs: bin, dBFS code).
+    /// The peak of the run that last updated this trace (Run::peak_dbfs).
     /// `peak_bin` also carries the trace state (no own bool, static RAM): NO_PEAK = no update since
     /// the restart.
     peak_bin: u16,
     peak_code: i16,
+    peak_fine: i8,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
     /// The lines of the peak table's rows in the last run: bins from the first of its span
-    /// (`Trace::peak_line`). 0, the first line of column 0, in a row without a peak.
+    /// (`Trace::peak_line`), in `peak_rows` rows.
     peak_lines: [u16; ROWS],
+    peak_rows: u8,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -67,8 +70,10 @@ impl Trace {
             s: [0; COLUMNS],
             peak_bin: NO_PEAK,
             peak_code: 0,
+            peak_fine: 0,
             dc_lobe: 0,
             peak_lines: [0; ROWS],
+            peak_rows: 0,
         }
     }
 
@@ -100,7 +105,7 @@ impl Trace {
         if self.peak_bin == NO_PEAK {
             None
         } else {
-            Some(Peak { bin: self.peak_bin, code: self.peak_code })
+            Some(Peak { bin: self.peak_bin, code: self.peak_code, fine: self.peak_fine })
         }
     }
 
@@ -124,6 +129,7 @@ impl Trace {
         }
         self.peak_bin = peak.bin.min(NO_PEAK - 1);
         self.peak_code = peak.code;
+        self.peak_fine = peak.fine;
     }
 
     /// `update` with the columns, the peak, the DC lobe and the peak lines of `run` of the view
@@ -140,17 +146,22 @@ impl Trace {
     pub(crate) fn keep_lines(&mut self, lines: &Lines, f: &Fft) {
         let peaks = fft_peaks::find(self, f);
         let log2_span = crate::fft::span_bins(f).trailing_zeros();
-        self.peak_lines = [0; ROWS];
+        self.peak_rows = peaks.columns().len() as u8;
         for (line, &c) in self.peak_lines.iter_mut().zip(peaks.columns()) {
             *line = Fold::first_bin(c, log2_span) as u16 + u16::from(lines[c]);
         }
+    }
+
+    /// The lines kept for the rows of the table.
+    fn kept_lines(&self) -> &[u16] {
+        &self.peak_lines[..usize::from(self.peak_rows)]
     }
 
     /// The line of a peak in column `c`: bins from the first of the 2^log2_span shown bins. The
     /// view may have turned since the last run and have other peaks: one without a kept line in its
     /// column has the middle bin of the column.
     pub(crate) fn peak_line(&self, c: usize, log2_span: u32) -> u16 {
-        let mut kept = self.peak_lines.iter().copied();
+        let mut kept = self.kept_lines().iter().copied();
         kept.find(|&line| Fold::column(line, log2_span) == c).unwrap_or_else(|| {
             let (first, next) = (Fold::first_bin(c, log2_span), Fold::first_bin(c + 1, log2_span));
             ((first + next) / 2) as u16
@@ -264,21 +275,22 @@ pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
 
 /// The config a kept / deferred result is DRAWN with: the trace-defining fields (window, source,
 /// size, zoom, mode, avg k, start) stay those the result was taken with (`captured`), while marker,
-/// unit, ref and gain come from the current view config at draw time, so a change of any of those
-/// four shows on the next drawn frame without a new FFT (none of them restarts the trace,
+/// peaks, unit, ref and gain come from the current view config at draw time, so a change of any of
+/// those five shows on the next drawn frame without a new FFT (none of them restarts the trace,
 /// `restarts`). `current` None or off = `captured`.
 pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     match current.filter(|c| c.on) {
         Some(c) => {
-            Fft { marker: c.marker, unit: c.unit, ref_code: c.ref_code, gain: c.gain, ..*captured }
+            let Fft { marker, peaks, unit, ref_code, gain, .. } = *c;
+            Fft { marker, peaks, unit, ref_code, gain, ..*captured }
         }
         None => *captured,
     }
 }
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
-/// of one key draw the same record the same way. The peak table and dBV (label only) and the
-/// CH1+CH2 turn are not in it.
+/// of one key draw the same record the same way. dBV (label only), the CH1+CH2 turn and
+/// the peak table are not in it: `peak_columns` go out of the held picture.
 /// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
@@ -308,7 +320,7 @@ pub fn view_spans_both(
     out: &mut [[Span; crate::spans::SPAN_COLS]; 2],
 ) -> Option<usize> {
     let shown = [0, 1].map(|i| ch_on[i] && traces[i].is_valid());
-    let first = if shown[0] { 0 } else { 1 };
+    let first = first_shown(traces, ch_on);
     let mut marker = None;
     for (i, lane) in out.iter_mut().enumerate() {
         if !shown[i] {
@@ -321,18 +333,39 @@ pub fn view_spans_both(
     marker
 }
 
+/// The lane of a CH1+CH2 view that has the marker and the peak table.
+fn first_shown(traces: &[Trace; 2], ch_on: [bool; 2]) -> usize {
+    usize::from(!(ch_on[0] && traces[0].is_valid()))
+}
+
+/// The lane with the peak table and the columns of its rows; no column with the table off.
+pub fn peak_columns<'a>(
+    traces: &'a [Trace; 2],
+    f: &Fft,
+    ch_on: [bool; 2],
+) -> (ChannelId, impl Iterator<Item = usize> + 'a) {
+    let (trace, lane) = if f.source.is_both() {
+        let i = first_shown(traces, ch_on);
+        (&traces[i], ChannelId::BOTH[i])
+    } else {
+        (&traces[0], ChannelId::Ch2)
+    };
+    let lines = if f.peaks { trace.kept_lines() } else { &[] };
+    let log2_span = crate::fft::span_bins(f).trailing_zeros();
+    (lane, lines.iter().map(move |&line| Fold::column(line, log2_span)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fft::{Source, Unit, Window};
-    use crate::fft_mcu::FLOOR_CODE;
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
-    const NO_BIN: Peak = Peak { bin: 0, code: FLOOR_CODE };
+    const NO_BIN: Peak = Peak::NONE;
 
     /// A run peak in column `c` of the whole 16K span (8192 bins).
     fn peak_in(c: usize) -> Peak {
-        Peak { bin: (c * 8192).div_ceil(COLUMNS) as u16 + 1, code: 0 }
+        Peak { bin: (c * 8192).div_ceil(COLUMNS) as u16 + 1, code: 0, fine: 0 }
     }
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
@@ -462,11 +495,14 @@ mod tests {
     fn trace_peak_per_trace_and_restart() {
         let mut t = [Trace::new(), Trace::new()];
         assert_eq!(t[0].peak(), None);
-        t[0].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 100, code: -64 });
-        t[1].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 0, code: -1000 });
+        t[0].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 100, code: -64, fine: 0 });
+        t[1].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 0, code: -1000, fine: 0 });
         assert_eq!(
             (t[0].peak(), t[1].peak()),
-            (Some(Peak { bin: 100, code: -64 }), Some(Peak { bin: 0, code: -1000 }))
+            (
+                Some(Peak { bin: 100, code: -64, fine: 0 }),
+                Some(Peak { bin: 0, code: -1000, fine: 0 })
+            )
         );
         t[0].restart();
         assert_eq!((t[0].peak(), t[1].peak().is_some()), (None, true));
@@ -500,6 +536,27 @@ mod tests {
         let _ = Trace::restart;
         view_spans_both(&t, &f, [true, true], &mut out);
         assert!(out.iter().all(|l| l.iter().all(|s| *s == EMPTY)));
+    }
+
+    /// The lane and the columns of the table's rows: a wrong one colours a line the table does not
+    /// list. Peaks is taken from the view at draw time (`drawn_cfg`).
+    #[test]
+    fn the_peak_columns_are_those_of_the_table() {
+        let both = Source::Both { next_ch2: false };
+        for (source, lane) in [(Source::Ch1, ChannelId::Ch2), (both, ChannelId::Ch1)] {
+            let f = Fft { on: true, source, peaks: true, ..Fft::default() };
+            let mut t = [Trace::new(), Trace::new()];
+            let mut c0 = cols(500);
+            (c0[100], c0[200]) = (1700, 1500);
+            t[0].update(&c0, Mode::Normal, 0, peak_in(100));
+            t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
+            t[0].keep_lines(&[0; COLUMNS], &f);
+            for (peaks, want) in [(false, &[][..]), (true, &[100, 200])] {
+                let f = drawn_cfg(&f, Some(&Fft { peaks, ..f }));
+                let (of, columns) = peak_columns(&t, &f, [true, true]);
+                assert_eq!((of, &columns.collect::<Vec<_>>()[..]), (lane, want), "{source:?}");
+            }
+        }
     }
 
     /// With CH1+CH2 the turn (`Source::Both::next_ch2`) alternates per finished run and is no trace

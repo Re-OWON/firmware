@@ -68,7 +68,7 @@ impl FftState {
         if !self.done || self.is_raw() {
             return None;
         }
-        let fft::Peak { bin: peak_bin, code: peak_code } = self.run.peak();
+        let fft::Peak { bin: peak_bin, code: peak_code, .. } = self.run.peak();
         Some(LatestFft {
             gen: self.gen,
             kept: self.kept,
@@ -374,6 +374,7 @@ impl<'a> TakeRunner<'a> {
                     let fft = res.view.drawn_key(&cfg);
                     bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1], fft);
                 }
+                done::colour_peaks(res, bufs, &cfg, &setup);
                 // lane 1 of the finished frame changed: upload it again
                 bufs.frame.finished(!setup.xy);
             }

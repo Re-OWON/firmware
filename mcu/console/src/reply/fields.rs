@@ -288,16 +288,21 @@ impl<'a> Fields<'a> for MaskCounts {
     }
 }
 
-/// A spectrum peak: the bin, then the dBFS code.
+/// A spectrum peak: the bin with the offset of the tone (`Peak::fine`) in bits 16 to 23, then the
+/// dBFS code. A saved log without an offset reads as one of 0.
 impl<'a> Fields<'a> for Peak {
-    const WORDS: usize = <(u16, i16)>::WORDS;
-    const BITS: u32 = <(u16, i16)>::BITS;
+    const WORDS: usize = <(u32, i16)>::WORDS;
+    const BITS: u32 = <(u32, i16)>::BITS;
     #[inline(always)]
     fn put(&self, p: &mut Put<'_, 'a>) {
-        (self.bin, self.code).put(p);
+        (u32::from(self.bin) | u32::from(self.fine as u8) << 16, self.code).put(p);
     }
     fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
-        <(u16, i16)>::take(s).map(|(bin, code)| Peak { bin, code })
+        let (value, code) = <(u32, i16)>::take(s)?;
+        if value >> 24 != 0 {
+            return Err(BadWord { field: "", value });
+        }
+        Ok(Peak { bin: value as u16, code, fine: (value >> 16) as u8 as i8 })
     }
 }
 

@@ -17,9 +17,10 @@ use crate::Lend;
 use fpgamap::Bus;
 use fpgamap::image::scope_image;
 use fpgamap::take_run::TakeRunner;
+use scope_core::channel::ChannelId;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::setup::Setup;
-use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::spans::{EMPTY, Span};
 use scope_core::timebase::Tb;
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write
@@ -91,8 +92,8 @@ pub trait TakeRunView {
     /// The time base the shown trace was drawn with (a held record is looked at with another one
     /// than its own, `RecordView::view`).
     fn picture_tb(&self) -> Option<Tb>;
-    /// The shown spans per channel.
-    fn spans(&self) -> &[[Span; SPAN_COLS]; 2];
+    /// The shown spans of `ch` and those of its columns that are marked, so EMPTY in the first.
+    fn trace(&self, ch: ChannelId) -> [&[Span]; 2];
 }
 
 impl TakeRunView for TakeRunner<'_> {
@@ -105,8 +106,8 @@ impl TakeRunView for TakeRunner<'_> {
     fn picture_tb(&self) -> Option<Tb> {
         self.shown_tb()
     }
-    fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
-        self.shown_spans()
+    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+        self.shown_trace(ch)
     }
 }
 
@@ -463,7 +464,7 @@ impl RefIo {
             return None;
         }
         let ch = p.source as usize;
-        let trace = &take_run.spans()[ch];
+        let [trace, marked] = take_run.trace(ChannelId::BOTH[ch]);
         // the trace of an older setup keeps its own range and time base: it is what the screen
         // shows
         let (Some(now), Some(s), Some(tb)) = (acq_setup, take_run.setup(), take_run.picture_tb())
@@ -482,7 +483,7 @@ impl RefIo {
         let written = drive
             .lend(|d, buf| {
                 store.settle(d, buf).map_err(|_| RefSaved::WriteError)?;
-                if !scope_core::refwave::encode(&info, trace, buf) {
+                if !scope_core::refwave::encode(&info, trace, marked, buf) {
                     // a span out of the plot rows: never write a record a load rejects
                     return Err(RefSaved::NoWave);
                 }

@@ -3,6 +3,7 @@
 use super::*;
 use crate::refs::{RefIo, RefQuery, TakeRunView};
 use fpgamap::regs::addr::REF_SHOW;
+use scope_core::channel::ChannelId;
 use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
 use scope_core::refwave::{COLS, Stale};
 use scope_core::spans::{SPAN_COLS, Span};
@@ -25,8 +26,8 @@ impl TakeRunView for Run {
     fn picture_tb(&self) -> Option<Tb> {
         Some(self.picture_tb)
     }
-    fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
-        &self.spans
+    fn trace(&self, ch: ChannelId) -> [&[Span]; 2] {
+        [&self.spans[ch as usize], &[]]
     }
 }
 

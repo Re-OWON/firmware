@@ -336,7 +336,8 @@ mod fresh_view_tests {
         .rate_milli_sps();
         let fft = scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() };
         let l =
-            FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
+            FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64, fine: 0 }))
+                .unwrap();
         let mut t = fft_label::LabelText::default();
         t.set(Some(&l));
         let img = crate::tests::image(|f| fft_label::draw(f, &t));
