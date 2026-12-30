@@ -55,8 +55,8 @@ impl ClockChip {
         (before, frame)
     }
 
-    /// The ADC gets its sample clock: every register was written. HYPOTHESIS: the chip needs all
-    /// eight and no order of them; K3 on an instrument with a word left out.
+    /// The ADC gets its sample clock: every register was written.
+    /// HYPOTHESIS: the chip needs all eight, in any order; K3 on an instrument with one left out.
     pub(crate) fn clock_runs(&self) -> bool {
         self.written.iter().all(|written| *written)
     }

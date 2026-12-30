@@ -37,7 +37,7 @@ impl SetupPort {
         SetupPort { clock_chip: Some(ClockChip::default()), ..SetupPort::default() }
     }
 
-    /// The levels of S32 from `at_ps` on, called as `pins`. Without a clock chip nothing takes them.
+    /// The levels of S32 from `at_ps` on, called as `pins`. Without a clock chip they do nothing.
     pub fn clock_chip_pins(&mut self, at_ps: u64, now: ClockChipLevels) {
         let Some(chip) = &mut self.clock_chip else { return };
         let (before, frame) = chip.pins(now);
