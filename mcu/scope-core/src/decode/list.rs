@@ -6,8 +6,6 @@
 //! counts every entry, so the next page is the same decode again.
 //! RAM: `Entry` 12 B, `EntryList` 784 B (test `ram_size`).
 
-mod cold;
-
 /// Most entries of one decode (the result list holds 64 entries).
 pub const MAX_ENTRIES: usize = 64;
 
@@ -380,6 +378,13 @@ impl EntryList {
     pub fn shown(&self) -> &[Entry] {
         let at = (self.lo ^ LIVE_ENTRIES as u8) as usize;
         &self.list[at..at + self.shown as usize]
+    }
+
+    /// `push` of `Entry::new` with the same arguments, as one function: a decoder lists an entry in
+    /// many places.
+    #[inline(never)]
+    pub fn add(&mut self, kind: Kind, start: u32, end: u32, value: u32, fault: Fault) -> bool {
+        self.push(Entry::new(kind, start, end, value, fault))
     }
 
     /// Append `e`; false = the list was full (nothing stored). Paged: `e` is counted and stored

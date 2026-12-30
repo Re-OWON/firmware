@@ -121,7 +121,7 @@ impl Lin {
         let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
         if let Some(e) = edge.filter(|e| e.rising && self.s.may_last(e.at - e.from, BREAK_BITS)) {
             self.end_frame(list, e.from);
-            list.push(Entry::new(Kind::Break, e.from, e.at - 1, 0, Fault::None));
+            list.add(Kind::Break, e.from, e.at - 1, 0, Fault::None);
             self.st = St::Sync;
         }
         if let Some(f) = frame {
@@ -147,12 +147,12 @@ impl Lin {
             St::NoBreak => {}
             St::Sync => {
                 let fault = Fault::of(f.stop, f.byte == SYNC_BYTE, Fault::Sync);
-                list.push(Entry::new(Kind::Sync, f.start, f.end, u32::from(f.byte), fault));
+                list.add(Kind::Sync, f.start, f.end, u32::from(f.byte), fault);
                 self.st = St::Pid;
             }
             St::Pid => {
                 let fault = Fault::of(f.stop, protected_id(f.byte) == f.byte, Fault::PidParity);
-                list.push(Entry::new(Kind::Id, f.start, f.end, u32::from(f.byte & 0x3F), fault));
+                list.add(Kind::Id, f.start, f.end, u32::from(f.byte & 0x3F), fault);
                 self.sum_classic = 0;
                 self.sum_enhanced = f.byte;
                 self.n = 0;
@@ -182,19 +182,13 @@ impl Lin {
     fn end_frame(&mut self, list: &mut EntryList, at: u32) {
         match self.st {
             St::Sync => {
-                list.push(Entry::new(Kind::Sync, at, at, 0, Fault::Sync));
+                list.add(Kind::Sync, at, at, 0, Fault::Sync);
             }
             St::Data if self.have_pend => {
                 let got = self.pend.byte();
                 let ok = got == !self.sum_classic || got == !self.sum_enhanced;
                 let fault = Fault::of(self.pend.fault == Fault::None, ok, Fault::Checksum);
-                list.push(Entry::new(
-                    Kind::Check,
-                    self.pend.start,
-                    self.pend.end(),
-                    u32::from(got),
-                    fault,
-                ));
+                list.add(Kind::Check, self.pend.start, self.pend.end(), u32::from(got), fault);
             }
             _ => {}
         }

@@ -5,7 +5,7 @@
 //! value = the word. A word still open at the record's end is not listed. Full rules:
 //! `mcu/scope-core/src/decode/README.md`, section "spi".
 use crate::decode::level::{LanePair, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::menu::{DecodeOptions, SpiEdge, SpiOrder};
 
 /// Word length, bits.
@@ -101,27 +101,26 @@ impl Spi {
                 } else {
                     (self.value >> 1, self.value & 1)
                 };
-                list.push(Entry::new(
+                list.add(
                     Kind::Data,
                     self.word_start,
                     self.word_start,
                     u32::from(first),
                     Fault::Partial,
-                ));
+                );
                 (self.word_start, self.value, self.count) = (self.last_edge, second, 1);
             }
             self.recent = [self.recent[1], self.recent[2], interval];
             self.intervals = (self.intervals + 1).min(3);
         }
         if gap && self.count > 0 {
-            let e = Entry::new(
+            list.add(
                 Kind::Data,
                 self.word_start,
                 self.last_edge,
                 u32::from(self.value),
                 Fault::Partial,
             );
-            list.push(e);
             self.count = 0;
         }
         if self.count == 0 {
@@ -137,8 +136,7 @@ impl Spi {
         self.last_edge = i;
         self.seen_edge = true;
         if self.count == WORD_BITS {
-            let e = Entry::new(Kind::Data, self.word_start, i, u32::from(self.value), Fault::None);
-            list.push(e);
+            list.add(Kind::Data, self.word_start, i, u32::from(self.value), Fault::None);
             self.count = 0;
         }
     }
@@ -147,6 +145,7 @@ impl Spi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::list::Entry;
     use crate::decode::menu::{DEFAULT, with_spi_edge, with_spi_order};
     extern crate std;
     use std::vec::Vec;

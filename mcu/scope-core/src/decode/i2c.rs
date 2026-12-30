@@ -6,7 +6,7 @@
 //! `Fault::Misplaced`.
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "i2c".
 use crate::decode::level::{LanePair, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::menu::DecodeOptions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +64,7 @@ impl I2c {
 
     /// The next sample pairs `[a, b]` (FIFO pops, meas_stream::code) of the window, in order, any
     /// number per call.
+    #[inline(never)] // inside `Decoder::feed` the loop has fewer registers and takes longer
     pub fn feed_pairs(&mut self, list: &mut EntryList, pairs: &[[u16; 2]]) {
         for p in pairs {
             let (old, (scl, sda)) = self.lanes.step(*p);
@@ -89,10 +90,11 @@ impl I2c {
     }
 
     /// The ACK bit's clock ended without a condition: list the byte with its ACK (SDA low) or NAK.
+    #[inline(never)] // once per byte, from two places
     fn list_acked_byte(&mut self, list: &mut EntryList) {
         let kind = if self.first { Kind::Address } else { Kind::Data };
         let fault = if self.ack_sda { Fault::Nak } else { Fault::None };
-        list.push(Entry::new(kind, self.byte_start, self.ack_at, u32::from(self.shift), fault));
+        list.add(kind, self.byte_start, self.ack_at, u32::from(self.shift), fault);
         self.first = false;
         self.nbit = 0;
         self.shift = 0;
@@ -106,17 +108,17 @@ impl I2c {
             // after 8 clocks the 9th rise was the condition's own clock (`ACK_HIGH`): all 8 bits
             // are data; before, the last rising edge is the condition's clock and no data bit
             let value = if self.nbit == ACK_HIGH { self.shift } else { self.shift >> 1 };
-            list.push(Entry::new(kind, self.byte_start, i, u32::from(value), Fault::Misplaced));
+            list.add(kind, self.byte_start, i, u32::from(value), Fault::Misplaced);
         }
         self.nbit = 0;
         self.shift = 0;
         if start {
             self.in_xfer = true;
             self.first = true;
-            list.push(Entry::new(Kind::Start, i, i, 0, Fault::None));
+            list.add(Kind::Start, i, i, 0, Fault::None);
         } else if self.in_xfer {
             self.in_xfer = false;
-            list.push(Entry::new(Kind::Stop, i, i, 0, Fault::None));
+            list.add(Kind::Stop, i, i, 0, Fault::None);
         }
     }
 
@@ -141,6 +143,7 @@ impl I2c {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::list::Entry;
 
     const HI: i8 = 50;
     const LO: i8 = -40;

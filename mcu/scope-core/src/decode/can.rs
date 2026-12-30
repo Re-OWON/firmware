@@ -6,7 +6,7 @@
 //! and an FD frame is not decoded.
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "can".
 use crate::decode::level::{CfgError, Threshold, bit_period_q8};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::{self, menu::DecodeOptions};
 use crate::meas_stream::{code, v2};
 
@@ -179,7 +179,7 @@ impl Can {
         if (Phase::Sof..=Phase::Crc).contains(&ph) || (ph == Phase::CrcDelim && self.run == 5) {
             if self.run == 5 {
                 if b == self.last {
-                    list.push(Entry::new(Kind::Error, bs, be, 0, Fault::Stuff));
+                    list.add(Kind::Error, bs, be, 0, Fault::Stuff);
                     self.phase = Phase::Idle;
                 } else {
                     self.last = b;
@@ -258,20 +258,20 @@ impl Can {
                     self.left = 18;
                     self.phase = Phase::Id18;
                 } else {
-                    list.push(Entry::new(Kind::Id, self.fstart, self.fend, self.id, Fault::None));
+                    list.add(Kind::Id, self.fstart, self.fend, self.id, Fault::None);
                     self.fstart = NONE;
                     self.phase = Phase::Fdf;
                 }
             }
             Phase::Id18 if full => {
                 self.id = self.id << 18 | self.acc;
-                list.push(Entry::new(Kind::Id, self.fstart, be, self.id, Fault::None));
+                list.add(Kind::Id, self.fstart, be, self.id, Fault::None);
                 self.fstart = NONE;
                 self.phase = Phase::RtrExt;
             }
             Phase::Fdf => {
                 if b {
-                    list.push(Entry::new(Kind::Error, bs, be, 0, Fault::Fd));
+                    list.add(Kind::Error, bs, be, 0, Fault::Fd);
                     self.phase = Phase::Idle;
                 } else if self.flags & IDE != 0 {
                     self.phase = Phase::R0;
@@ -293,18 +293,18 @@ impl Can {
                 let dlc = self.acc as u8;
                 // control word: the DLC, RTR at bit 4, IDE at bit 5 (`RTR`, `IDE` are bits 0, 1)
                 let ctrl = self.acc | u32::from(self.flags) << 4;
-                list.push(Entry::new(Kind::Control, self.fstart, be, ctrl, Fault::None));
+                list.add(Kind::Control, self.fstart, be, ctrl, Fault::None);
                 self.bytes = if self.flags & RTR != 0 { 0 } else { dlc.min(8) };
                 self.after_data();
             }
             Phase::Data if full => {
-                list.push(Entry::new(Kind::Data, self.fstart, be, self.acc, Fault::None));
+                list.add(Kind::Data, self.fstart, be, self.acc, Fault::None);
                 self.bytes -= 1;
                 self.after_data();
             }
             Phase::Crc if full => {
                 let fault = if self.acc as u16 == self.crc { Fault::None } else { Fault::Crc };
-                list.push(Entry::new(Kind::Check, self.fstart, be, self.acc, fault));
+                list.add(Kind::Check, self.fstart, be, self.acc, fault);
                 self.fstart = NONE;
                 self.phase = Phase::CrcDelim;
             }
@@ -312,18 +312,18 @@ impl Can {
                 if b {
                     self.phase = Phase::Ack;
                 } else {
-                    list.push(Entry::new(Kind::Error, bs, be, 0, Fault::Form));
+                    list.add(Kind::Error, bs, be, 0, Fault::Form);
                     self.phase = Phase::Idle;
                 }
             }
             Phase::Ack => {
                 let fault = if b { Fault::NoAck } else { Fault::None };
-                list.push(Entry::new(Kind::Ack, bs, be, u32::from(!b), fault));
+                list.add(Kind::Ack, bs, be, u32::from(!b), fault);
                 self.phase = Phase::AckDelim;
             }
             Phase::AckDelim => {
                 if !b {
-                    list.push(Entry::new(Kind::Error, bs, be, 0, Fault::Form));
+                    list.add(Kind::Error, bs, be, 0, Fault::Form);
                 }
                 self.phase = Phase::Idle;
             }
@@ -355,6 +355,7 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
     use crate::decode::menu::{DEFAULT, DecodeItem, Protocol, with_protocol};
     use crate::decode::patterns::{
         Bits, CAN_DATA, CAN_ID, MEANINGS, PATTERNS, can_crc, stuff_line,
