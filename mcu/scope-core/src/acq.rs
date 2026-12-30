@@ -399,15 +399,21 @@ impl Acq {
         u64::from(READY_BASE_MS) + self.fill_ms() > u64::from(READY_MAX_MS)
     }
 
-    /// Rate index: K4 to S16K from the table row of the channels on (both, or one and none), K32
-    /// and K64 by `fit_rate_index`.
     fn rate_index_of(&self) -> u8 {
-        let two_ch = self.ch_on[0] && self.ch_on[1];
+        self.rate_index_on(regs::board::HAS_INTERLEAVE)
+    }
+
+    /// Rate index: K4 to S16K from the table row of the channels on (both, or one and none), K32
+    /// and K64 by `fit_rate_index`. Without `interleave` one channel has the rates of two.
+    #[inline(always)]
+    fn rate_index_on(&self, interleave: bool) -> u8 {
+        let two_ch = !interleave || self.ch_on[0] && self.ch_on[1];
         let d = match self.depth {
             Depth::K4 => 0,
             Depth::K8 | Depth::S8K | Depth::S16K => 1,
             Depth::K32 => return fit_rate_index(Depth::K32.samples(), self.tb, !two_ch),
-            // one-channel depth (keep it so): the one-channel rule at every channel count
+            // one-channel depth (keep it so): the one-channel rule at every channel count; a board
+            // without interleave has no K64 (`focus::depth_allowed`)
             Depth::K64 => return fit_rate_index(Depth::K64.samples(), self.tb, true),
         };
         let rows = if two_ch { &ROW_TWO_CH } else { &ROW_ONE_CH };
@@ -1031,6 +1037,17 @@ mod tests {
                 );
                 assert_eq!(d, exact, "index {i}");
             }
+        }
+    }
+
+    /// The time axis would be wrong by a factor of 2 on the board without interleave: its samples
+    /// come at 125 MSa/s whatever is asked for.
+    #[test]
+    fn without_interleave_one_channel_has_the_rates_of_two() {
+        for a in all_acq().filter(|a| a.depth != Depth::K64) {
+            let both = Acq { ch_on: [true, true], ..a };
+            assert_eq!(a.rate_index_on(false), both.rate_index_on(true), "{a:?}");
+            assert_ne!(a.rate_index_on(false), RATE_INTERLEAVE, "{a:?}");
         }
     }
 

@@ -18,6 +18,9 @@ pub mod board {
     pub const HDS307S: u16 = 0;
     pub const HDS2102_LS: u16 = 1;
     pub const HDS2202_LS: u16 = 2;
+    /// The image of this board can put the samples of both ADCs on one channel (`INTERLEAVE`, 250
+    /// MSa/s). Without it 125 MSa/s is the highest rate, and no record is longer than 32K samples.
+    pub const HAS_INTERLEAVE: bool = crate::image_kind::BOARD_CODE != HDS2202_LS;
 }
 pub mod link_rows;
 mod phase_stepper;

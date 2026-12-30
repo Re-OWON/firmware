@@ -61,10 +61,11 @@ report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mc
 #     (fpgamap), never in a build of the fw
 #   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src
 #     (all files, the inline #[cfg(test)] modules too; `use regs`, `regs::<ROOT_CONST>`) must be one
-#     of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::` or `regs::TRIG_LATENCY`: a
+#     of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::`, `regs::TRIG_LATENCY`: a
 #     number of the trigger block (no address, no access) that the smallest `post` is computed from;
 #     docs/developer/47-record-contract.md, "Record", wants it from the generated register map, not typed a
-#     second time in scope-core
+#     second time in scope-core; or `regs::board::HAS_INTERLEAVE`: what the board can do (no address,
+#     no access), from which the highest rate and the longest record follow
 : > $V
 for tf in "$MCU"/*/Cargo.toml; do
   crate=$(basename "$(dirname "$tf")")
@@ -92,9 +93,9 @@ done
 find "$MCU/scope-core/src" -name '*.rs' | sort | xargs awk '
   { l = $0; sub(/\/\/.*/, "", l)
     gsub(/(^|[^A-Za-z0-9_.])regs::(gen_mode|fe_ch|ser_cfg)::/, " ", l)
-    gsub(/(^|[^A-Za-z0-9_.])regs::TRIG_LATENCY([^A-Za-z0-9_]|$)/, " ", l)
+    gsub(/(^|[^A-Za-z0-9_.])regs::(TRIG_LATENCY|board::HAS_INTERLEAVE)([^A-Za-z0-9_]|$)/, " ", l)
     if (l ~ /(^|[^A-Za-z0-9_.])regs::/ || l ~ /(^|[^A-Za-z0-9_])use[ \t]+(::)?\{?[ \t]*regs([^A-Za-z0-9_]|$)/ || l ~ /extern[ \t]+crate[ \t]+regs/)
-      print FILENAME ":" FNR ": scope-core regs use outside the packer paths gen_mode|fe_ch|ser_cfg and TRIG_LATENCY: " $0 }' | sed "s|^$ROOT/||" >> $V
+      print FILENAME ":" FNR ": scope-core regs use outside the packer paths gen_mode|fe_ch|ser_cfg, TRIG_LATENCY and board::HAS_INTERLEAVE: " $0 }' | sed "s|^$ROOT/||" >> $V
 report 3 "forbidden Cargo edges (fpga-model), scope-core regs allowlist" $V
 
 # 4: file.rs:line references in comments
@@ -151,6 +152,7 @@ else
   # other empty pattern is a FAIL, and so is one named here that has a symbol.
   awk -v B="$BOARD" '$1 == B { print $2 }' > $T/absent.re <<'ABSENT'
 HDS2102_LS .*7fpgamap5phase.* its ADC sends its own clock: no phase stepper, no scan
+HDS2202_LS .*7fpgamap5phase.* its ADC sends its own clock: no phase stepper, no scan
 ABSENT
   awk -v Z=$HOT_END -v H=$HOT_HEX -v B="$BOARD" "$HEX"'
     FILENAME ~ /absent\.re$/ { absent[$0]; next }

@@ -1,15 +1,15 @@
-//! The firmware of the board hds2102_ls (`docs/developer/50-lvds-board.md`) from its start on: the
+//! The firmware of a link board (`docs/developer/50-lvds-board.md`) from its start on: the
 //! fw's own passes over the model of the link to the ADC. A user would meet a fault here as a trace
 //! that shows no samples, as a dead scope without a word, or as a record in STOP that is gone.
-//! Run: `HDS_BOARD=hds2102_ls cargo test -p hds307s-fw adc_link -- --ignored`.
+//! Run: `HDS_BOARD=hds2102_ls cargo test -p hds307s-fw adc_link -- --ignored`, and with hds2202_ls.
 use super::capture_list::Capture;
 use super::host_harness::{AdcLink, Harness, PASS_MS, drive_with};
 use app::command::Command;
 use fpga_model::adc_link::{Adc, LinkModel};
 use fpgamap::adc_side::lvds::{STARTS_MAX, UP_GOOD_MS};
 use fpgamap::regs::MAP_REV_V3;
-use fpgamap::regs::link_rows::link_status;
 use fpgamap::regs::image_kind::BOARD_CODE;
+use fpgamap::regs::link_rows::link_status;
 use scope_core::spans::EMPTY;
 use std::format;
 
@@ -363,18 +363,18 @@ fn the_adc_has_the_trim_of_the_range_each_channel_shows() {
 }
 
 /// One channel on samples twice as fast as two, up to 250 MSa/s, and the FPGA is told so: else the
-/// time axis is wrong by a factor of 2, or the trace is a mix of both inputs.
+/// time axis is wrong by a factor of 2, or the trace is a mix of both inputs. A board without
+/// interleave has 125 MSa/s for both and no record of 64K samples.
 #[test]
 #[ignore = "needs HDS_BOARD=hds2102_ls"]
-fn one_channel_on_runs_at_250_msa_and_two_at_125() {
-    use fpgamap::regs::addr;
+fn one_channel_on_runs_at_the_highest_rate_of_the_board_and_two_at_125_msa() {
+    use fpgamap::regs::{addr, board::HAS_INTERLEAVE};
+    let one = if HAS_INTERLEAVE { (1, "250MSa/s") } else { (0, "125MSa/s") };
     let mut h = running();
     h.line(":HOR:SCAL 1us");
-    for (on, interleave, rate) in [
-        (["ON", "OFF"], 1, "250MSa/s"),
-        (["OFF", "ON"], 1, "250MSa/s"),
-        (["ON", "ON"], 0, "125MSa/s"),
-    ] {
+    for (on, (interleave, rate)) in
+        [(["ON", "OFF"], one), (["OFF", "ON"], one), (["ON", "ON"], (0, "125MSa/s"))]
+    {
         h.line(&format!(":CH1:DISP {}", on[0]));
         h.line(&format!(":CH2:DISP {}", on[1]));
         h.line(&format!(":CH1:DISP {}", on[0])); // the last channel on stays on
@@ -393,4 +393,7 @@ fn one_channel_on_runs_at_250_msa_and_two_at_125() {
         let head = h.line(":DATA:WAVE:SCREEN:HEAD?");
         assert!(head.contains(&format!("\"SAMPLERATE\":\"{rate}\"")), "{on:?}: {head}");
     }
+    h.line(":CH2:DISP OFF");
+    h.line(":ACQ:DEPM 64K");
+    assert_eq!(h.line(":ACQ:DEPM?").contains("64K"), HAS_INTERLEAVE);
 }

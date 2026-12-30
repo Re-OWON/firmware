@@ -191,9 +191,10 @@ pub const fn fft_depth(size: FftSize) -> Depth {
 }
 
 /// 64K is a one-channel Sample depth (SINGLE over the whole store; a PEAK record holds at most
-/// 32768 samples): allowed only with exactly one channel on and the Acquisition setting `peak` off.
+/// 32768 samples): allowed only with exactly one channel on and the Acquisition setting `peak` off,
+/// on a board with interleave.
 pub const fn depth_allowed(on: [bool; 2], depth: Depth, peak: bool) -> bool {
-    !matches!(depth, Depth::K64) || (on[0] != on[1] && !peak)
+    !matches!(depth, Depth::K64) || (regs::board::HAS_INTERLEAVE && on[0] != on[1] && !peak)
 }
 
 /// The depth stored for `depth` with channels `on` and the Acquisition setting `peak`: 64K becomes
