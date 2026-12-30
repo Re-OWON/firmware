@@ -173,7 +173,9 @@ board. A drift step over a word border while the snapshot is taken leaves one wo
 
 - 125 MSa/s on an instrument sold with 1 GSa/s and 200 MHz. A signal above 62.5 MHz shows a wrong, lower frequency;
   the firmware has to state that limit for this model.
-- A 1 ns step now and then inside a record, seen only when zoomed in on a fast edge. The time base is as exact as the
+- A burst of 8 steps of 1 ns, 2 us apart, each time the two clocks have drifted by a word: at 40 ppm (GUESS) about
+  every 200 us, so also inside a record. The first burst after a start is shorter, 3 or 4 steps. Seen only when zoomed in
+  on a fast edge, which can stand up to 10 ns off its place. Over a longer time the time base is as exact as the
   10 MHz input.
 
 ## 4. Behind the capture part
@@ -192,8 +194,11 @@ buses and the link rows would have to move to the 10 MHz side.
 
 ## 5. Clock chip
 
-The 8V97051 hangs on S32: data E8, clock D8, frame line E7. In the order they are sent, twice in a row
-(SIMULATED); the meaning is read with its data sheet:
+The 8V97051 hangs on S32: data E8, clock D8, frame line E7. A word of 32 bits leaves high bit first. The frame line is low
+for the whole word; the data changes at the falling clock edge and a bit is taken at the rising one (SIMULATED, all
+of it in [set-up buses](../reverse-engineering/devices/boards.md#6-set-up-buses-of-the-lvds-boards)).
+
+The words in the order they are sent, twice in a row (SIMULATED); the meaning is read with its data sheet:
 
 0x02D0F087, 0x030C0006, 0x00400005, 0x002031FC, 0x0080801B, 0x0006B342 (reference divider 26), 0x00007FF9,
 0x01F40000 (multiplier 1000; this word starts the lock).
@@ -247,8 +252,9 @@ ADC, and a fault that the report shows is cured on both.
 
 ## 7. Checks without a scope
 
-The ADC model (`mcu/lvds-adc`) already has words of 8 samples and a sample clock of its own with a rate that can be set.
-It has no S32 bus yet (step 5 of section 6). Results have the grade MODEL.
+The ADC model (`mcu/lvds-adc`) has words of 8 samples, a sample clock with a rate that can be set, and the clock chip on
+S32 (step 5 of section 6): K3 stands still until all eight registers of the chip were written. The model records the
+words and does not judge their values. Results have the grade MODEL.
 
 | Subject | Check |
 |---|---|
