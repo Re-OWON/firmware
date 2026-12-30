@@ -1,23 +1,23 @@
 # The blocks whose damages (<block>/damages.tsv) were all caught, with the hash of their checks and the run that did it.
 # While checks.sh prints this hash for a block, its fault test job on GitHub does not start. One line per block, written
 # by hand after a PASS with every damage: <block> <hash of its CHECKS line> <the run>
-compose e8e4b074c5aa GitHub run 52724134206, every damage caught
-facade 1665d6f6e730 run s7_facade_dmg8, every damage caught
-fectl be79e18ed912 GitHub run 52724134206, every damage caught
-frontend 56552f4d8b3b GitHub run 52724134206, every damage caught
-gen 167273a072e4 GitHub run 52724134206, every damage caught
-link 51f43b750b4a run s7_link_join6, every damage caught
-lvds_capture 80b57d93e875 run s7_lvds8cap_f1, every damage caught
-prefetch fc3cb667dcb8 GitHub run 52724134206, every damage caught
-readout 058edc0e0973 GitHub run 52724134206, every damage caught
-record_capture 9886d107c5b5 GitHub run 52724134206, every damage caught
-record_writer 0592a0839ad4 GitHub run 52724134206, every damage caught
-restore 47132045cf3f GitHub run 52724134206, every damage caught
+compose 34554fa722ea run s7_faults_012b, every damage caught
+facade 306f637b9e41 run s7_faults_012b, every damage caught
+fectl 120838e39bae run s7_faults_012b, every damage caught
+frontend b2ea231d6553 run s7_faults_012b, every damage caught
+gen eaa3dc27f379 run s7_faults_012b, every damage caught
+link fefdcca77945 run s7_faults_012b, every damage caught
+lvds_capture e8bc3a885b1a run s7_faults_012b, every damage caught
+prefetch 2e2570836236 run s7_faults_012b, every damage caught
+readout 6f4f19c1e3c9 run s7_faults_012b, every damage caught
+record_capture f73ca95819e9 run s7_faults_012b, every damage caught
+record_writer 5776b1369290 run s7_faults_012b, every damage caught
+restore af2e4d69f422 run s7_faults_012b, every damage caught
 setup_bus 9d77b4773d9f run s7_setup_bus_dmg8, every damage caught
-slot_manager 8209cd81f923 GitHub run 52724134206, every damage caught
-stats 167498fea9c7 run s7_stats_cls1, every damage caught
-trig_align b0d6d532a1c4 GitHub run 52724134206, every damage caught
-trigger 1fc1dbbb62d7 GitHub run 52724134206, every damage caught
-xy f59e81922266 GitHub run 52724134206, every damage caught
+slot_manager f4f03f8a57c3 run s7_faults_012b, every damage caught
+stats b690487311cc run s7_faults_012b, every damage caught
+trig_align b22d170a2baf run s7_faults_012b, every damage caught
+trigger 869e539e5f9f run s7_faults_012b, every damage caught
+xy 4afff2eb7223 run s7_faults_012b, every damage caught
 chip 01920954ebfd run s7_chip_psdone, every damage caught
-chip_lvds a82447ddb16d run s7_chip_lvds_join6, every damage caught
+chip_lvds 4899ae930de4 run s7_faults_012b, every damage caught
