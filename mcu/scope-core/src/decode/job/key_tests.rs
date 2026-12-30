@@ -108,14 +108,14 @@ fn a_list_of_an_empty_part_ends_without_a_read() {
         for at in [0, 1, n / 2, n - 1, n] {
             let k = window_keys()[4].listing_part(depth, (at, at));
             let mut j = DecodeJob::new();
-            let take = j.run_take(Some(k), 0);
+            let take = j.run_take(Some(k), 0, false);
             if (depth, at) == (Depth::K64, 0) {
                 let take = take.expect("the one-sample read");
                 assert_eq!((take.first, take.len), (0, 1));
-                j.run_begin(0, take, 0);
+                j.run_begin(take, 0);
                 j.feed(&[0]);
                 j.run_end(0, 0);
-                assert_eq!(j.run_take(Some(k), 0), None, "one read only");
+                assert_eq!(j.run_take(Some(k), 0, false), None, "one read only");
                 assert_eq!((j.entries().0.len(), j.page().is_none()), (0, true));
                 assert_eq!((j.phase(), j.page(), j.stats().span), (Phase::Done, None, 1));
                 continue;

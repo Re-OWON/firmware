@@ -2449,8 +2449,8 @@ fn decoded(
     key: scope_core::decode::job::Key,
     rec: &[u16],
 ) {
-    while let Some(t) = job.run_take(Some(key), 0) {
-        job.run_begin(0, t, 0);
+    while let Some(t) = job.run_take(Some(key), 0, false) {
+        job.run_begin(t, 0);
         for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
             job.feed(p);
         }

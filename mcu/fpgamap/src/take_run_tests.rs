@@ -2235,7 +2235,7 @@ struct DecodeSpy {
 }
 
 impl DecodeSink for DecodeSpy {
-    fn begin(&mut self, _: u32, take: scope_core::take::DecodeTake, _: u32) {
+    fn begin(&mut self, take: scope_core::take::DecodeTake, _: u32) {
         self.begun.push((0, take.len));
     }
     fn pops(&mut self, pops: &[u16]) {
@@ -2386,8 +2386,8 @@ fn held_decode_rides_on_the_loop_runs() {
     assert!(!k.live);
     // the reference: the job fed the window's samples directly, two held runs
     let mut direct = DecodeJob::new();
-    while let Some(t) = direct.run_take(Some(k), 0) {
-        direct.run_begin(0, t, 0);
+    while let Some(t) = direct.run_take(Some(k), 0, false) {
+        direct.run_begin(t, 0);
         direct.feed(&feed[t.first as usize..(t.first + t.len) as usize]);
         direct.run_end(0, 0);
     }
@@ -2397,7 +2397,7 @@ fn held_decode_rides_on_the_loop_runs() {
     for run in 0..3 {
         let (mut sh, _ro) = fresh();
         let mut m = model_of(&s, [&lane0, &record(1)]);
-        let d = job.run_take(Some(k), 0);
+        let d = job.run_take(Some(k), 0, false);
         assert_eq!(d.is_some(), run < 2, "run {run}");
         assert_eq!(
             sh.start(
@@ -2526,7 +2526,7 @@ impl UartRoll {
                 RunRecord { setup: Some(s), view: rec },
                 RunReads {
                     fft: Some(take),
-                    decode: job.run_take(Some(key), 0),
+                    decode: job.run_take(Some(key), 0, false),
                     defer,
                     ..Default::default()
                 },
@@ -2664,7 +2664,7 @@ fn a_pan_of_a_held_record_keeps_the_event_list_times() {
         let mut m = model_of(&started, [&lane, &record(1)]);
         let (mut sh, _ro) = fresh();
         let mut job = DecodeJob::new();
-        while let Some(read) = job.run_take(Some(key), 0) {
+        while let Some(read) = job.run_take(Some(key), 0, false) {
             let reads = RunReads { decode: Some(read), ..Default::default() };
             let run = RunRecord { setup: Some(s), view: rec };
             assert_eq!(sh.start(&mut m, run, reads, 0, Holder::TakeLoop), Ok(false));
@@ -2705,7 +2705,7 @@ fn held_decode_of_an_unwritten_window_ends_empty() {
         let shown = scope_core::setup::display_window(&s, &REC);
         assert_eq!(shown.first() + 30000 <= 32768 - 1000, empty, "{shown:?}");
         for run in 0..4 {
-            let read = job.run_take(Some(key), 0);
+            let read = job.run_take(Some(key), 0, false);
             assert_eq!(read.is_some(), run < reads, "h_pos {h_pos_ps} run {run}");
             roll.take_run(&s, 1000, read, 0, &mut job);
             assert_eq!(job.phase() == Phase::Done, run + 1 >= reads, "h_pos {h_pos_ps} run {run}");
@@ -2735,12 +2735,12 @@ fn live_decode_of_an_unwritten_window_ends_empty() {
         let ms = gen.wrapping_sub(REC.gen) * LIVE_PERIOD_MS;
         let key = roll.key(&s, &RecordView { gen, ..REC }, false);
         assert!(key.live);
-        let read = job.run_take(Some(key), ms);
+        let read = job.run_take(Some(key), ms, false);
         assert!(read.is_some(), "record {gen}");
         roll.take_run(&s, written, read, ms, &mut job);
         assert_eq!((job.phase(), job.live_stats(ms).0), (phase, done), "record {gen}");
         assert_eq!(job.entries().0.is_empty(), empty, "record {gen}");
-        assert_eq!(job.run_take(Some(key), ms + LIVE_PERIOD_MS - 1), None, "record {gen}");
+        assert_eq!(job.run_take(Some(key), ms + LIVE_PERIOD_MS - 1, false), None, "record {gen}");
     }
 }
 

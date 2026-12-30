@@ -237,8 +237,8 @@ fn decode_record(h: &mut Harness, first: u8) -> Vec<u32> {
         h.passes(LIVE_PERIOD_MS / PASS_MS + 1);
         let key = decode_want(&mut h.s.hw.fpga, h.s.acq).expect("the decode has a key");
         let job = &mut *h.s.acq.decode;
-        let take = job.run_take(Some(key), h.ms).expect("a live read");
-        job.run_begin(h.ms, take, 0);
+        let take = job.run_take(Some(key), h.ms, false).expect("a live read");
+        job.run_begin(take, 0);
         job.feed(&uart_words(&key, first));
         job.run_end(h.ms, 0);
     }

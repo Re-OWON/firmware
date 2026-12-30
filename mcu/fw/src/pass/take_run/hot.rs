@@ -42,6 +42,27 @@ fn listing_key(
     key.listing_part(a.depth, (written.lo, written.hi))
 }
 
+/// What the loop run that starts now reads: the FFT take, and the decode read of the job's key
+/// `want` (`run_take`: held until Done, RUN paced; dropped on an FFT run by `start`).
+pub(crate) fn loop_reads(
+    acq: &mut AcqState,
+    want: Option<scope_core::decode::job::Key>,
+    ms: u32,
+) -> RunReads {
+    let fft = loop_fft_take(acq);
+    let yields = fft.is_some() && acq.take_loop.decode_granted;
+    let decode = acq.decode.run_take(want, ms, yields);
+    acq.take_loop.decode_granted = decode.is_some();
+    RunReads {
+        fft,
+        // The FFT take goes on every run and `start` drops the decode read of a run that carries
+        // it: only a run that may keep the last FFT result gets its decode read done
+        may_keep: decode.is_some(),
+        defer: acq.take_run_tuning().defer_mode != DeferMode::Off,
+        decode,
+    }
+}
+
 /// The start of the next take run (`pass_loop_tick` got a Start action): set the run's views, start
 /// it, chain its first take. Not named pass_*: once per run start, with its own row in
 /// mcu/fw/memory.x. Own frame.
@@ -76,20 +97,11 @@ pub(super) fn loop_start(
     // Gain / Phase / Delay and the Bode sweep: the measure reads bin the generator tone
     // (scope_core::tone)
     acq.take_run.set_tone(acq.app.tone_uhz(p.pair_asked));
-    // The run carries the job's decode read (run_take: held until Done, RUN paced; dropped on an
-    // FFT run by start)
-    let decode = acq.decode.run_take(want.ok(), p.ms);
+    let reads = loop_reads(acq, want.ok(), p.ms);
     let started = acq.take_run.start(
         &mut *p.fpga,
         RunRecord { setup: acq.app.acq_setup().as_ref(), view: acq.acquire.engine.record() },
-        RunReads {
-            fft: loop_fft_take(acq),
-            // The FFT take goes on every run and `start` drops the decode read of a run that
-            // carries it: only a run that may keep the last FFT result gets its decode read done
-            may_keep: decode.is_some(),
-            defer: acq.take_run_tuning().defer_mode != DeferMode::Off,
-            decode,
-        },
+        reads,
         p.ms,
         scope_core::readout::Holder::TakeLoop,
     );

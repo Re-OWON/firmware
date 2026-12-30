@@ -110,17 +110,18 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
   says `Sample mode only`), inputoff. RUN has a key (`live`), hold has a key; "-" = a key.
 - **RUN limits**: at most `LIVE_DECODE_MAX` = 8192 samples per read (from up to `LIVE_PREROLL` = 1024 samples before the
   window: a read then starting inside the record lists no UART byte before an idle frame, decode_uart
-  `ByteSampler::wait_idle`; the rest of a longer window is not decoded in RUN, the held record decodes the whole window and does not wait for an idle line: a stream without a pause would list nothing, so its first frames can be wrong when the record starts inside a UART frame); at most one read start per `LIVE_PERIOD_MS` = 100 ms
-  (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
+  `ByteSampler::wait_idle`; the rest of a longer window is not decoded in RUN, the held record decodes the whole window and does not wait for an idle line: a stream without a pause would list nothing, so its first frames can be wrong when the record starts inside a UART frame); a live read is granted at the start of a run, at
+  least `LIVE_PERIOD_MS` = 100 ms after the start of the run that was granted the last one (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
   is Done); a run that carries the FFT take drops the decode read (`Shadow::start_decoding`: the pass budget of that run is the
-  FFT's); the Measure take is unchanged. Pacing state lives in the job (`begun_ms`), not in a main-held struct.
+  FFT's); with an FFT take wanted the run after one that was granted the read yields it (`LoopRunner::decode_granted`), so the
+  two take turns at slow triggers; the Measure take is unchanged. Pacing state lives in the job (`live_granted_ms`: the start of the run that was granted the read, not of the read, which comes a whole trigger period later at slow triggers), not in a main-held struct.
 - **List**: live, the job fills one half of its entry list (2 x 32 entries, `EntryList::begin_half`) and shows the last
   finished half, so the bus row is never blank between two decodes; held, one list of 64.
 - **DECODE?** (console): the existing fields, then `takes <n> live <n> age <ms|->` (`takes` = decode reads ended (`DecodeJob::takes`), `live` = finished
   live decodes, wrapping, `age` = ms since the last live finish).
 - Gates: `size_of::<DecodeJob>() <= 900`, feed functions in `.text.slow`, host test of the step list (with `Some`
   decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Done), held lists = the two-phase lists, 16 ms
-  runs -> 1 decode per 6-7 runs, 200 ms runs -> every run, FFT-carrying runs -> 0; unit rows of the decode check script (not published).
+  runs -> 1 decode per 6-7 runs, 60 ms runs -> every second run, runs of 100 ms or longer -> every run, FFT-carrying runs -> 0; unit rows of the decode check script (not published).
   History: the first plan (a decode fed from the Measure take's pops) was not built; the
   decode read above replaced it.
 
@@ -129,7 +130,7 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
 |---|---|---|
 | Pop chunk 2048 | 0.3 ms DMA + consumer ~25 cycles/sample = 0.4 ms at 120 MHz | <= 1 ms |
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
-| Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
+| Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms, from start to start of the runs granted it; not yet measured on the unit |
 | 16K run total | 2 reads x (2.3 ms pops + 8 compute steps) | spread over the passes of both reads |
 
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).

@@ -33,7 +33,7 @@ struct Decoded {
 }
 
 impl DecodeSink for Decoded {
-    fn begin(&mut self, _: u32, take: DecodeTake, _: u32) {
+    fn begin(&mut self, take: DecodeTake, _: u32) {
         self.begun.push(take);
     }
     fn pops(&mut self, pops: &[u16]) {
