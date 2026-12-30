@@ -24,10 +24,8 @@ pub fn recover<D: fat::Disk>(disk: &mut D, buf: &mut fat::Sector) {
     }
 }
 
-/// A row that is no frame: what became of `count` frames.
-fn told(elapsed_ms: u32, what: &str, count: u32) -> Row {
-    let mut r = Row::new();
-    elapsed(&mut r, elapsed_ms);
+/// Row `r`, its time written, as one that is no frame: what became of `count` frames.
+fn told(mut r: Row, what: &str, count: u32) -> Row {
     let _ = write!(r, ",,{what},{count},{LINE_END}");
     r
 }
@@ -38,10 +36,12 @@ impl Logger {
     /// entries, and the rows of a list that the next one or a setting replaced before they were
     /// queued, are told by a row `Lost`; a full list, which may have left frames of its record out,
     /// by a row `List full`. The time of a row counts from the start of the log: the finish of the
-    /// decode less the rest of the record after the entry.
+    /// decode less the rest of the record after the entry. A row `Lost` has the time of the entry
+    /// that follows it, without one the finish of the decode: the frames it tells are older.
     #[inline(never)]
     pub fn push_decoded(&mut self, list: &LiveList<'_>, format: Format, samples: u32, ms: u32) {
         let entries = list.entries;
+        let end_ps = i64::from(self.elapsed_ms(list.done_ms)) * 1_000_000_000;
         let rows = entries.len() + usize::from(entries.len() >= LIVE_ENTRIES);
         let old = self.decoded;
         if list.count != old.list || rows < old.rows {
@@ -50,20 +50,26 @@ impl Logger {
         }
         for _ in 0..DECODE_ROWS_PER_PASS {
             let Place { rows, next, lost, .. } = self.decoded;
-            let row = if lost > 0 {
-                told(self.elapsed_ms(ms), "Lost", lost)
-            } else if next >= rows {
+            if lost == 0 && next >= rows {
                 return;
-            } else if let Some(e) = entries.get(next) {
-                let mut r = Row::new();
-                let end_ps = i64::from(self.elapsed_ms(list.done_ms)) * 1_000_000_000;
-                let _ = rounded(&mut r, end_ps + list.from_end_ps(e, samples), 12, 6);
+            }
+            let entry = entries.get(next);
+            let mut r = Row::new();
+            if lost > 0 || entry.is_some() {
+                let from_end_ps = entry.map_or(0, |e| list.from_end_ps(e, samples));
+                let _ = rounded(&mut r, end_ps + from_end_ps, 12, 6);
+            } else {
+                elapsed(&mut r, self.elapsed_ms(ms));
+            }
+            let row = if lost > 0 {
+                told(r, "Lost", lost)
+            } else if let Some(e) = entry {
                 let _ = write!(r, ",{}", list.bus());
                 let _ = entry_columns(&mut r, e, data_text(e, format).as_str());
                 let _ = r.write_str(LINE_END);
                 r
             } else {
-                told(self.elapsed_ms(ms), "List full", LIVE_ENTRIES as u32)
+                told(r, "List full", LIVE_ENTRIES as u32)
             };
             if !self.queue(&row, ms) {
                 return;

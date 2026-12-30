@@ -514,6 +514,18 @@ fn a_decode_log_tells_the_frames_it_lost() {
     assert_eq!(written, 6 + 5 + 5, "{rows:?}");
 }
 
+/// The row that tells lost frames stands in the time order of the frames around it.
+#[test]
+fn the_time_column_of_a_decode_log_never_steps_back_at_a_lost_row() {
+    let f = frames(9);
+    let unsure = LiveList { unsure: 2, ..live(10, &f, 1_030) };
+    // 3 passes of 5 ms: 6 of 9 rows are queued before the next list
+    let rows = decode_log(&[live(8, &f, 1_000), live(9, &f, 1_015), unsure], 3);
+    assert_eq!(rows.iter().filter(|r| r.contains(",,Lost,")).count(), 2, "{rows:?}");
+    let times = rows[1..].iter().map(|r| r.split(',').next().unwrap().parse::<f64>().unwrap());
+    assert!(times.is_sorted(), "{rows:?}");
+}
+
 /// More frames in a record than the live list holds.
 #[test]
 fn a_decode_log_tells_a_full_list() {

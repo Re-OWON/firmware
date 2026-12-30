@@ -477,8 +477,9 @@ pub struct TakeRunBufs {
 // kept setup of the held frames + 8 B for the count of statistics resets the Trend ring follows (1
 // B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
-// all buffers together, on the 64-bit host (the thumb target is smaller); 300 B are `fft_lines`
-const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8288);
+// all buffers together, on the 64-bit host (the thumb target is smaller); 300 B are `fft_lines`,
+// 2 * 10 B the kept lines of the peak table
+const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8304);
 
 impl TakeRunBufs {
     pub const fn new() -> Self {

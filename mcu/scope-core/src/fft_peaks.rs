@@ -8,7 +8,7 @@
 //! "fft_peaks".
 
 use crate::fft::{self, Fft, PeakLevel};
-use crate::fft_mcu::COLUMNS;
+use crate::fft_mcu::{COLUMNS, Fold};
 use crate::fft_view::Trace;
 use crate::num::isqrt;
 
@@ -29,7 +29,7 @@ pub const HARMONICS: u64 = 6;
 /// frames).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
-    /// Bins from the first of the shown span (`Trace::row_line`).
+    /// Bins from the first of the shown span (`Trace::peak_line`).
     line: [u16; ROWS],
     tenth_db: [i16; ROWS],
     /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or
@@ -72,7 +72,7 @@ impl PeakTable {
         stop_milli_hz: u64,
     ) -> Option<PeakLevel> {
         // a line of 0 behind the last row is no row: `row` says so
-        let column = |line: u16| (usize::from(line) * COLUMNS) >> self.log2_span;
+        let column = |line| Fold::column(line, u32::from(self.log2_span));
         let n = self.line.iter().position(|&line| column(line) == c)?;
         self.row(n, start_milli_hz, stop_milli_hz)
     }
@@ -180,7 +180,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let peaks = find(t, f);
     let mut out = PeakTable { n: peaks.n as u8, log2_span: log2_span as u8, ..PeakTable::EMPTY };
     for (n, &c) in peaks.columns().iter().enumerate() {
-        out.line[n] = t.row_line(n, c, log2_span);
+        out.line[n] = t.peak_line(c, log2_span);
         out.tenth_db[n] =
             fft::code_db_tenths((t.code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16) as i16;
     }
