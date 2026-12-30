@@ -1,9 +1,10 @@
 # 51 - The second LVDS board (HDS2202 models)
 
 What the board of the HDS2202 models (`hds2202_ls`) needs on top of the [first LVDS board](50-lvds-board.md).
-**A plan: the board package, the capture part for 8 samples and the firmware part of this board are not built, and no
-such scope has been on the desk.** What the first board built is used as it is: the route from K3 into PLL0, the link
-rows and the start of the link. The grades are those of page 50.
+**The board package, the capture part for 8 samples and the firmware part are built, with tests of their own. Not built
+are the whole chip and the release (steps 8 and 9 of section 6): there is no image, and nothing has run on such a
+scope.** What the first board built is used as it is: the route from K3 into PLL0, the link rows and the start of the
+link. The grades are those of page 50.
 
 ## 1. Decisions
 
