@@ -15,4 +15,4 @@ lane_snap_2	R	16	0	-	link.lane_snap:2:0:64	-	0xeb
 lane_snap_3	R	16	0	-	link.lane_snap:3:0:64	-	0xec
 lane_align_a	R	16	0	-	link.lane_align_a:0:0:9	-	0xed
 lane_align_b	R	16	0	-	link.lane_align_b:0:0:9	-	0xee
-link_rate	R	16	1	-	link.link_rate:0:0:16	-	0xef
+link_rate	R	16	0	-	link.link_rate:0:0:16	-	0xef
