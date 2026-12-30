@@ -104,14 +104,15 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 ## 6. Peak and labels
 - **Peak:** per run, the strongest tone of the displayed span outside the DC main lobe (§2), the lowest one of equal ones; none = bin 0 / `FLOOR_CODE`.
   "Pk", the marker and row 1 of the table are this one peak. With average and max hold "Pk" and the marker stay with the last run, row 1 is the strongest of the drawn trace.
-  Where no tone is known (nothing above the noise threshold of the table, a record of fewer than 8192 samples, merged bins) it is the strongest bin. Frequency =
+  Where no tone is known (nothing above the noise threshold of the table, a record of fewer than 8192 samples) it is the strongest bin. Frequency =
   (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
   amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
-  It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for an odd bin without the strongest even one of its column beside it.
+  It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples, and with 16384 points for an odd bin without the strongest even one of its column beside it.
 - **Level of the peak:** the bin of a tone between two bins is below the tone, by offset^2 x 5.6 dB (Hann, 1.4 dB at half a bin) or x 15.4 dB (Rect, 3.9 dB); flat top has no such loss. `Run::peak_dbfs` adds
   it (`Run::rise`), with the smaller one of the offsets by the two neighbours: they agree for one tone, and a second tone close by moves them apart. Without an offset nothing is added. Label, `FFT?`, the peak table and with it the
   cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns and
   `SHADOWF?` keep the level of the bin, and so does the THD for a harmonic without a row.
+- **Merged bins** (1024 to 4096 points): the offset is worked out at the strongest one of the 2, 4 or 8 bins of the 8K take in the bin and counted from the lowest of them, so it is up to 0.95 bin.
 - **Every row of the table** has an offset and a level of its own (`Run::find_tones`): the line of each second column that may be a peak gets
   them after the last fold. With 16384 points the even bins are gone when the odd ones are known, so read 0 leaves the level of the even bin
   beyond the strongest one of each column (`Lines::beside`, 1 byte in steps of 3 codes). The rows are chosen and ordered by the level of the tone.

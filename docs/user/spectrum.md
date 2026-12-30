@@ -23,8 +23,8 @@ one line; further lines are distortion or something that leaks into the signal.
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Every row gives the frequency and the
   level of the signal, also of one between two FFT lines, strongest first. Without the table `Pk` gives row 1, with Mode Average and Max hold
-  the strongest signal of the last record. With FFT points of 1K to 4K, or a record of fewer than
-  8192 samples, the rows give the nearest line instead: up to half a step off and up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0).
+  the strongest signal of the last record. With a record of fewer than
+  8192 samples the rows give the nearest line instead: up to half a step off and up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0).
   Two signals closer than 3 lines (Flat top 5) are one row between them; with Window Rect a second tone close by can shift a row: use Hann.
   THD counts the harmonics 2 to 6 of the strongest signal, one without a row at the level of its line. The peak rows of an FFT.CSV are signals, not lines of the file.
   The table leaves out what does not stand clearly above the noise of the record. That limit is the same at every zoom.

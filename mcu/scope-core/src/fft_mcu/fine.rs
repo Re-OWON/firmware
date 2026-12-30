@@ -170,9 +170,9 @@ impl Run {
 
     /// After the last fold: the tone of the strongest line of every column that may be a row of the
     /// peak table, and the peak of the run: its strongest tone. A tone is on its line where the
-    /// lobe is not the window's (a padded record, merged lines), beside the DC lobe, and with 16K
-    /// for an odd line without the strongest even one of its column beside it; there the peak
-    /// stays the strongest line.
+    /// lobe is not the window's (a padded record), beside the DC lobe, and with 16K for an odd line
+    /// without the strongest even one of its column beside it; there the peak stays the strongest
+    /// line.
     #[inline(never)] // once per run: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn find_tones(
@@ -181,13 +181,13 @@ impl Run {
         lines: &mut Lines,
         even: Option<&EvenLines>,
     ) {
-        if self.fold_shift() > 0 || self.samples < FftSize::K8.n() {
+        if self.samples < FftSize::K8.n() {
             lines.beside = Lines::EMPTY.beside;
             return;
         }
         let (view, dc) = (self.shown_columns(), usize::from(self.dc_lobe()));
-        // a line of the 8K take is two of the 16K view
-        let halves = u8::from(self.half_bins());
+        // a line of the 8K take is two of the 16K view; a bin of a smaller view is 2^`merged` lines
+        let (halves, merged) = (u8::from(self.half_bins()), self.fold_shift());
         let shift = if even.is_some() { LOAD_SHIFT_16K_READ1 } else { LOAD_SHIFT_8K };
         let base = self.level_base(shift);
         // the least level of a row of the peak table
@@ -210,8 +210,12 @@ impl Run {
             let ColumnLine { bin, index } = at[usize::from(is_right)];
             let level = i32::from(self.levels[index]);
             let mut tone = Tone::ON_LINE;
-            if bin > dc {
-                let line = bin >> halves;
+            // the bin's strongest line
+            let first = (bin << merged) >> halves;
+            let line = (first..first + (1 << merged))
+                .max_by_key(|&line| self.power_of_line(line, arena))
+                .unwrap_or(first);
+            if line > self.dc_bins_8k() {
                 let code = |line: usize| code_of_power(self.power_of_line(line, arena), base);
                 let [below, above] = match even.filter(|_| line % 2 == 1) {
                     None => [code(line - 1), code(line + 1)],
@@ -231,7 +235,9 @@ impl Run {
                 tone = Tone::of(self.win, level - below, level - above);
             }
             // in 1 / `FINE_PER_LINE` bin of the view
-            let fine = (i32::from(tone.fine) << halves).clamp(-MOST_FINE, MOST_FINE) as i8;
+            let fine = (line - first) as i32 * FINE_PER_LINE as i32 + i32::from(tone.fine);
+            let fine = (((fine << halves) + (1 << merged >> 1)) >> merged)
+                .clamp(-MOST_FINE, MOST_FINE) as i8;
             lines.beside[2 * pair] = fine as u8;
             lines.beside[2 * pair + 1] = tone.rise + RIGHT * u8::from(is_right);
             // The peak of the run is its strongest tone, the lowest one of equal ones: the first

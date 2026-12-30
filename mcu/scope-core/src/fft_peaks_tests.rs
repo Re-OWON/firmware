@@ -697,6 +697,52 @@ fn every_row_is_at_its_tone() {
     assert!(wrong.is_empty(), "{} wrong: {:.3?}", wrong.len(), &wrong[..wrong.len().min(12)]);
 }
 
+/// The same with 1K to 4K FFT points, whose lines are two to eight merged ones of the 8K take: a
+/// line alone is up to a whole one of these off. In steps of a sixteenth of a line, so that the
+/// tones are on, beside and between the merged lines and on both sides of the edge of two bins.
+#[test]
+fn every_row_of_a_short_fft_is_at_its_tone() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (size, window) in
+        [Size::K4, Size::K2, Size::K1].map(|s| WINDOWS.map(|w| (s, w))).concat()
+    {
+        let lines = f64::from(16384 / size.points()); // in cycles of the 16K record
+        let mut largest = [0.0f64; 2];
+        for (zoom, start_bin) in [(0, 0), (1, 0), (1, 200)] {
+            let f = Fft { window, size, zoom, start_bin, ..fft() };
+            let view = fft::columns(&f);
+            let mut limits = limits(window);
+            if window == fft::Window::Rect {
+                // a tenth of a line of the 8K take, as above: the skirts of the other tones can
+                // hide on which side of its line a tone very near to it is
+                limits[0] = 0.1 * f64::from(size.points()) / 8192.0;
+            }
+            for step in 0..16u32 {
+                let at = f64::from(step) / 16.0;
+                // columns and parts of a line that give each tone an offset of its own
+                let tones = [(20, 0.0, 30.0), (68, 0.2, 27.0), (117, 0.4, 24.0), (166, 0.6, 21.0)]
+                    .into_iter()
+                    .chain([(215, 0.8, 18.0)])
+                    .map(|(c, part, codes)| (view.first_bin(c) as f64 + at + part, codes))
+                    .collect::<Vec<_>>();
+                let cycles: Vec<_> = tones.iter().map(|&(c, a)| (c * lines, a)).collect();
+                let pops = record_with_noise(u64::from(step), &cycles);
+                let table = build(&trace_of(&f, &pops, Trace::new()), &f, RATE);
+                for (n, &tone) in tones.iter().enumerate() {
+                    let off = off_tone(&table, n, lines, tone);
+                    (0..2).for_each(|i| largest[i] = largest[i].max(off[i].abs()));
+                    if (0..2).any(|i| off[i].abs() > limits[i]) {
+                        wrong.push((size, window, zoom, start_bin, step, n, off));
+                    }
+                }
+            }
+        }
+        println!("{size:?} {window:?}: {:.3} line, {:.2} dB", largest[0], largest[1]);
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.3?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
 /// A harmonic between two lines keeps its row before a weaker one on its line: with Rect the ninth
 /// of this square, 0.36 of a line off, has a line 0.3 dB below that of the eleventh.
 #[test]
