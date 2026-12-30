@@ -143,7 +143,7 @@ else
   # debug information) and the board that has this type in fpgamap/src/adc_side.rs. No HDS_BOARD of
   # the shell: it need not be the one the ELF was built with. None or two boards = FAIL.
   arm-none-eabi-readelf -p .debug_str "$ELF" 2> /dev/null | sed 's/^ *\[ *[0-9a-f]*\]  *//' | sort -u > $T/names
-  BOARD=$(sed -nE -e 's/^impl BoardParts for Board<([A-Z0-9_]+)> \{$/\1/p' -e 's/^ *type Adc = ([A-Za-z0-9_]+::)*([A-Za-z0-9_]+);$/\2/p' \
+  BOARD=$(sed -nE -e 's/^impl BoardParts for Board<([A-Z0-9_]+)> \{$/\1/p' -e 's/^ *type Adc =.*[^A-Za-z0-9_]([A-Za-z0-9_]+)>?;$/\1/p' \
       "$MCU/fpgamap/src/adc_side.rs" | paste -d ' ' - - \
     | awk 'NR == FNR { of[$2] = of[$2] " " $1; next } $0 in of { printf "%s", of[$0] }' - $T/names | sed 's/^ //')
   case "$BOARD" in ''|*' '*) echo "the ELF names no single board (ADC side in its debug information: '$BOARD')" >> $V ;; esac

@@ -17,8 +17,9 @@ pub use table::*;
 pub mod board {
     pub const HDS307S: u16 = 0;
     pub const HDS2102_LS: u16 = 1;
+    pub const HDS2202_LS: u16 = 2;
 }
-pub mod hds2102_ls;
+pub mod link_rows;
 mod phase_stepper;
 pub use phase_stepper::PHASE_STEPPER;
 

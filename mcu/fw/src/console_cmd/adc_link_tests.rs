@@ -8,7 +8,7 @@ use app::command::Command;
 use fpga_model::adc_link::{Adc, LinkModel};
 use fpgamap::adc_side::lvds::{STARTS_MAX, UP_GOOD_MS};
 use fpgamap::regs::MAP_REV_V3;
-use fpgamap::regs::hds2102_ls::link_status;
+use fpgamap::regs::link_rows::link_status;
 use fpgamap::regs::image_kind::BOARD_CODE;
 use scope_core::spans::EMPTY;
 use std::format;

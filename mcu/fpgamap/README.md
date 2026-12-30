@@ -17,8 +17,8 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 - `acquire`: the acquisition owner: image gate of a start, the start sequence with the capture
   phase, RUN/STOP state with the screenshot hold, record generation, trigger readings
 - `adc_side`: the ADC of the board the firmware is built for (`HDS_BOARD`, default `hds307s`; a
-  board without a line there does not compile). `lvds`: the start of the LVDS ADC of the board
-  `hds2102_ls`, one step per poll, and the watch over its link; `lvds/words.rs`: its set-up words.
+  board without a line there does not compile). `lvds`: the start of the LVDS ADC of the boards
+  `hds2102_ls` and `hds2202_ls`, one step per poll, and the watch over its link; `lvds/words.rs`: its set-up words.
 - `events`: the FPGA events register, read once per pass, cleared, the error events counted
 - `fe`: front-end writes (coupling, attenuator, bandwidth limit, gain, DMM auxiliary row)
 - `gen`: generator bus sequences: table upload `Upload`, `apply` / `retune` / `stop`, the modulation

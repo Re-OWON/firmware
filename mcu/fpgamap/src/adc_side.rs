@@ -2,7 +2,7 @@
 //! board of the register table (`HDS_BOARD`, default hds307s; `docs/developer/50-lvds-board.md`).
 use core::convert::Infallible;
 use regs::Bus;
-use regs::board::{HDS307S, HDS2102_LS};
+use regs::board::{HDS307S, HDS2102_LS, HDS2202_LS};
 use regs::image_kind::BOARD_CODE;
 use scope_core::fe::GainCell;
 
@@ -79,7 +79,11 @@ impl BoardParts for Board<HDS307S> {
     const GAIN_CELL: GainCell = GainCell::Factor;
 }
 impl BoardParts for Board<HDS2102_LS> {
-    type Adc = lvds::LvdsLink;
+    type Adc = lvds::LvdsLink<lvds::Hds2102>;
+    const GAIN_CELL: GainCell = GainCell::AdcTrim;
+}
+impl BoardParts for Board<HDS2202_LS> {
+    type Adc = lvds::LvdsLink<lvds::Hds2202>;
     const GAIN_CELL: GainCell = GainCell::AdcTrim;
 }
 

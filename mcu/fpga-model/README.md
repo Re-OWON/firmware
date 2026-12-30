@@ -22,7 +22,7 @@ fields of the model (`eye.records`, `eye.zone_a = false`).
 
 ## Modules
 
-- `adc_link`: the link rows of the board hds2102_ls and its ADC (`LinkModel`, `Adc`).
+- `adc_link`: the link rows of the link boards and its ADC (`LinkModel`, `Adc`).
 - `burst`: `regs::Burst` on the take model (a FIFO burst is pops of its FIFO row).
 - `shared`: `Shared`, a register file shared by reference (`&Shared<B>` is a bus).
 - `take`: the take model (`Take`, `Record`, `Request`, `Window`, `Fmt`, `HostState`).

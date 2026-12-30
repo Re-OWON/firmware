@@ -1,10 +1,11 @@
-//! The set-up words of the LVDS ADC of the board hds2102_ls, as plain numbers. No register list of
+//! The set-up words of the LVDS ADC of the link boards, as plain numbers. No register list of
 //! this ADC is public: a register without a known meaning is named `UNKNOWN_<address>`, a name with
 //! `GUESS` says what is suspected. The named rest is known from the use of the values on working
 //! instruments, not from a data sheet. The words go out as they stand here: the order of the data
 //! bits on the bus is the matter of the pad layer.
+use super::LinkBoard;
 use regs::Bus;
-use regs::hds2102_ls::{SETUP24_HI, SETUP24_LO, setup24_hi};
+use regs::link_rows::{SETUP24_HI, SETUP24_LO, setup24_hi};
 
 /// One half of the ADC; each has the whole register set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,8 +70,6 @@ const UNKNOWN_12: SetupWord = word(0x12, 0x4ADD);
 /// The fixed bits are not known; the fields are `Delays`.
 const CLOCK_DELAYS_BASE: SetupWord = word(CLOCK_DELAYS, 0xF101);
 const CLOCK_DELAYS: u8 = 0x29;
-/// GUESS: the range of the clock input; the value goes with a sample clock of 500 MHz.
-const GUESS_CLOCK_RANGE_2A: SetupWord = word(0x2A, 0xCC26);
 const UNKNOWN_30: SetupWord = word(0x30, 0x0007);
 const UNKNOWN_13: SetupWord = word(0x13, 0x8038);
 /// A gain register, but bits 15 to 13 are not known; the first gain word clears them.
@@ -83,23 +82,26 @@ const UNKNOWN_0F: SetupWord = word(0x0F, 0x4008);
 const PATTERN_ON: [SetupWord; 3] = [PATTERN_SWITCH_6C_ON, PATTERN_BYTES, PATTERN_SWITCH_1E_ON];
 
 /// What each half gets after `UNKNOWN_2E`. `UNKNOWN_BITS_08` goes out twice.
-const SETUP: [SetupWord; 15] = [
-    UNKNOWN_12,
-    CLOCK_DELAYS_BASE,
-    GUESS_CLOCK_RANGE_2A,
-    UNKNOWN_30,
-    UNKNOWN_13,
-    UNKNOWN_BITS_08,
-    UNKNOWN_24,
-    UNKNOWN_2D,
-    UNKNOWN_15,
-    GainTrim::NEUTRAL.word(0x02),
-    GainTrim::NEUTRAL.word(0x05),
-    UNKNOWN_BITS_08,
-    GainTrim::NEUTRAL.word(0x0B),
-    GainTrim::NEUTRAL.word(0x0E),
-    UNKNOWN_0F,
-];
+/// GUESS: 0x2A is the range of the clock input; its value goes with the sample clock of the board.
+const fn setup(clock_range_2a: u16) -> [SetupWord; 15] {
+    [
+        UNKNOWN_12,
+        CLOCK_DELAYS_BASE,
+        word(0x2A, clock_range_2a),
+        UNKNOWN_30,
+        UNKNOWN_13,
+        UNKNOWN_BITS_08,
+        UNKNOWN_24,
+        UNKNOWN_2D,
+        UNKNOWN_15,
+        GainTrim::NEUTRAL.word(0x02),
+        GainTrim::NEUTRAL.word(0x05),
+        UNKNOWN_BITS_08,
+        GainTrim::NEUTRAL.word(0x0B),
+        GainTrim::NEUTRAL.word(0x0E),
+        UNKNOWN_0F,
+    ]
+}
 
 const GAIN_REGISTERS: [u8; 6] = [0x02, 0x05, 0x08, 0x0B, 0x0E, GAIN_REGISTER_11];
 /// The gain register with its fields in other places.
@@ -180,18 +182,22 @@ impl Frame {
 }
 
 /// Word `n` of a start of the ADC with the test pattern on; None = the start has been sent.
-pub(super) fn start_frame(n: u8, delays: Delays) -> Option<Frame> {
+pub(super) fn start_frame<B: LinkBoard>(n: u8, delays: Delays) -> Option<Frame> {
     const SETUP_FROM: usize = 2 * PATTERN_ON.len() + 2;
+    let setup = const { &setup(B::CLOCK_RANGE_2A) };
     let n = usize::from(n);
     let (half, mut word) = if n < 2 * PATTERN_ON.len() {
         (n / PATTERN_ON.len(), PATTERN_ON[n % PATTERN_ON.len()])
     } else if n < SETUP_FROM {
         (n - 2 * PATTERN_ON.len(), UNKNOWN_2E)
     } else {
-        ((n - SETUP_FROM) / SETUP.len(), SETUP[(n - SETUP_FROM) % SETUP.len()])
+        ((n - SETUP_FROM) / setup.len(), setup[(n - SETUP_FROM) % setup.len()])
     };
     if word.address == CLOCK_DELAYS {
         word.value |= delays.field();
+        if Half::START_ORDER.get(half) == Some(&Half::T5) {
+            word.value &= !B::CLEAR_29_ON_T5;
+        }
     }
     Half::START_ORDER.get(half).map(|&half| Frame { half, word })
 }

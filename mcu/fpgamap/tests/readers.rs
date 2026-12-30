@@ -1,8 +1,8 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
 //! `regs::READ_ITEMS` (generated from fpga/scope/regmap_v3 read_items) - has a non-test MCU
 //! reader. Reader = a use of the generated constant (`regs::NAME`, `status::NAME`, `events::NAME`,
-//! or the bare name in a file that imports from that module with `::{`; a row of the board
-//! hds2102_ls also by `hds2102_ls::NAME`) in an MCU crate's src/
+//! or the bare name in a file that imports from that module with `::{`; a row of the
+//! link boards also by `link_rows::NAME`) in an MCU crate's src/
 //! outside tests: files tests.rs / *_tests.rs and everything from a file's first `#[cfg(test)]` on
 //! are skipped; comments and string literals do not count (`code_only`); mcu/host (host tools) is
 //! not MCU code.
@@ -52,7 +52,7 @@ const READ_BY_THE_HOST: [(&str, &str); 2] = [
 ];
 
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
-    let modules = if module.is_empty() { &["regs", "hds2102_ls"][..] } else { &[module] };
+    let modules = if module.is_empty() { &["regs", "link_rows"][..] } else { &[module] };
     let one = |name: &str| {
         modules.iter().any(|m| {
             word_at(text, &format!("{m}::{name}"))

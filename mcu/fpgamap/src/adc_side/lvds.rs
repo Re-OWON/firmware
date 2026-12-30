@@ -1,15 +1,42 @@
-//! The start of the LVDS ADC of the board hds2102_ls and of the link to it, one step per poll, so
-//! the rest of the instrument works meanwhile and also when the start fails
-//! (`docs/developer/50-lvds-board.md`, "Order at start"). Writes only rows of `regs::hds2102_ls`.
+//! The start of the LVDS ADC of a link board and of the link to it, one step per poll, so the rest
+//! of the instrument works meanwhile and also when the start fails
+//! (`docs/developer/50-lvds-board.md`, "Order at start"). Writes only rows of `regs::link_rows`.
 use super::{AdcDown, AdcSide};
+use core::fmt::Debug;
+use core::marker::PhantomData;
 use regs::Bus;
-use regs::hds2102_ls::{
+use regs::link_rows::{
     CMD_LANE_CLEAR, LANE_ALIGN_A, LANE_ALIGN_B, LINK_CTL, LINK_STATUS, lane_align, link_ctl,
     link_status,
 };
 
 pub mod words;
 use words::{Delays, GainTrim, Half, finish_frame, gain_frame, start_frame};
+
+/// What differs between the boards with this link.
+pub trait LinkBoard: Copy + Debug + Eq {
+    /// The value of ADC register 0x2A, on both halves.
+    const CLOCK_RANGE_2A: u16;
+    /// The bits of ADC register 0x29 that are 0 on `Half::T5` alone.
+    const CLEAR_29_ON_T5: u16;
+}
+
+/// The board hds2102_ls: the FPGA makes the sample clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hds2102;
+impl LinkBoard for Hds2102 {
+    const CLOCK_RANGE_2A: u16 = 0xCC26;
+    const CLEAR_29_ON_T5: u16 = 0;
+}
+
+/// The board hds2202_ls: a clock chip makes the sample clock
+/// (`docs/developer/51-lvds-board-2202.md`, "Clock chip").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hds2202;
+impl LinkBoard for Hds2202 {
+    const CLOCK_RANGE_2A: u16 = 0x3C26;
+    const CLEAR_29_ON_T5: u16 = 1 << 13;
+}
 
 /// Failed starts in a row before the link stays off: a bad lane check, or a link lost before it was
 /// up for `UP_GOOD_MS`. One more than `Delays::next` has values: the delay of a first start that
@@ -74,7 +101,7 @@ enum Step {
 
 /// The link and its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LvdsLink {
+pub struct LvdsLink<B: LinkBoard> {
     step: Step,
     /// Failed starts in a row (`STARTS_MAX`).
     failed_starts: u8,
@@ -90,6 +117,7 @@ pub struct LvdsLink {
     sent_trims: [GainTrim; 2],
     /// While `Step::Up`: the half whose gain words go out.
     retrim: Option<Retrim>,
+    board: PhantomData<B>,
 }
 
 /// The gain words of one half after a range change.
@@ -101,10 +129,10 @@ struct Retrim {
     sent_ms: u32,
 }
 
-impl AdcSide for LvdsLink {
+impl<B: LinkBoard> AdcSide for LvdsLink<B> {
     type Down = AdcDown;
 
-    const NEW: LvdsLink = LvdsLink {
+    const NEW: LvdsLink<B> = LvdsLink {
         step: Step::PowerDown,
         failed_starts: 0,
         stepped_ms: 0,
@@ -113,6 +141,7 @@ impl AdcSide for LvdsLink {
         trims: [GainTrim::NEUTRAL; 2],
         sent_trims: [GainTrim::NEUTRAL; 2],
         retrim: None,
+        board: PhantomData,
     };
 
     fn restart(&mut self) {
@@ -153,7 +182,7 @@ impl AdcSide for LvdsLink {
     }
 }
 
-impl LvdsLink {
+impl<B: LinkBoard> LvdsLink<B> {
     fn advance(&mut self, bus: &mut impl Bus, now_ms: u32) {
         let waited_ms = now_ms.wrapping_sub(self.stepped_ms);
         if waited_ms < self.pause_ms {
@@ -216,11 +245,11 @@ impl LvdsLink {
         if setup_busy(bus) {
             return;
         }
-        let Some(frame) = start_frame(n, self.delays) else {
+        let Some(frame) = start_frame::<B>(n, self.delays) else {
             return self.next(Step::AwaitLock, now_ms, 0);
         };
         frame.send(bus);
-        let last = start_frame(n + 1, self.delays).is_none();
+        let last = start_frame::<B>(n + 1, self.delays).is_none();
         self.next(Step::Start(n + 1), now_ms, if last { SETTLE_MS } else { WORD_MS });
     }
 

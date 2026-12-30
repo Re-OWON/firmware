@@ -1,12 +1,15 @@
 //! The start of the LVDS ADC against a model of the board's FPGA rows: the order of the writes, a
 //! start that fails, a link that is lost later. A user would meet a fault here as a scope without a
 //! trace, or as an instrument that hangs at power-on.
+use super::words::Frame;
 use super::*;
 use fpga_model::adc_link::{Adc, LinkModel};
-use regs::hds2102_ls::{
+use regs::link_rows::{
     CMD_LANE_SNAP, LANE_PICK, LANE_SNAP, LINK_RATE, SETUP24_HI, SETUP24_LO, SETUP32_HI, SETUP32_LO,
 };
 use std::vec::Vec;
+
+type LvdsLink = super::LvdsLink<Hds2102>;
 
 /// What `run` returns for a link that came up, is started again, or stays off.
 const UP: Option<AdcDown> = None;
@@ -332,4 +335,24 @@ fn no_link_row_is_a_row_of_the_common_map() {
     assert_eq!(rows, (0xE0..=0xEF).collect::<Vec<u8>>());
     let row_kind = |row: &u8| regs::ROW_KIND[usize::from(*row)];
     assert!(rows.iter().filter_map(row_kind).all(|(name, _)| of_link(name)));
+}
+
+/// The words of the board hds2202_ls against a recorded start, first delay 2: a wrong one is an ADC
+/// without a good lane check on that board alone.
+#[test]
+fn the_board_with_the_clock_chip_has_other_words_for_two_registers_of_the_adc() {
+    let delays = Delays::new(2, 0).unwrap();
+    let words = |frame: fn(u8, Delays) -> Option<Frame>| -> Vec<(Half, u32)> {
+        let frames = (0..).map_while(|n| frame(n, delays));
+        frames
+            .map(|f| (f.half, u32::from(f.word.address) << 16 | u32::from(f.word.value)))
+            .collect()
+    };
+    let (first, second) = (words(start_frame::<Hds2102>), words(start_frame::<Hds2202>));
+    assert_eq!((first.len(), second.len()), (38, 38));
+    let other: Vec<_> =
+        second.iter().zip(&first).filter(|(b, a)| a != b).map(|(b, _)| *b).collect();
+    let on_both = |half| second.contains(&(half, 0x29_F121));
+    assert_eq!(other, [(Half::T5, 0x29_D121), (Half::T5, 0x2A_3C26), (Half::P6, 0x2A_3C26)]);
+    assert_eq!([Half::T5, Half::P6].map(on_both), [false, true]);
 }

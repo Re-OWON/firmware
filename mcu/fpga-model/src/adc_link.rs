@@ -1,7 +1,7 @@
-//! Model of the link rows of the FPGA of the board hds2102_ls and of the ADC behind them, for the
+//! Model of the link rows of the FPGA of a link board and of the ADC behind them, for the
 //! tests of the start of that ADC (fpgamap) and of the whole firmware (hds307s-fw).
 use regs::Bus;
-use regs::hds2102_ls::{
+use regs::link_rows::{
     CMD_LANE_CLEAR, LANE_ALIGN_A, LANE_ALIGN_B, LINK_CTL, LINK_STATUS, SETUP24_HI, SETUP24_LO,
     lane_align, link_ctl, link_status,
 };

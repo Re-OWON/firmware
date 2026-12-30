@@ -2,8 +2,8 @@
 //! `python3 -I -B gen_regs.py <OUT_DIR>/regs.rs`, which reads the FPGA register map (fpga/scope,
 //! module regmap_v3 with its rows_* modules) and the settings structs of the block modules
 //! (interface v3).
-//! A second run writes `<OUT_DIR>/regs_hds2102_ls.rs`, the same table for the board hds2102_ls: its
-//! link rows (hds2102_ls.rs) are named by code that compiles for every board.
+//! A second run writes `<OUT_DIR>/regs_link_rows.rs`, the same table for the board hds2102_ls: its
+//! link rows (link_rows.rs) are named by code that compiles for every board.
 //! There is no committed copy, so the MCU map is always the FPGA map of the same tree. Runs for
 //! every target (fw thumbv7em and the host tests).
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ fn main() {
     generate(Command::new("python3").arg("-I").arg("-B").arg(&script), &out_dir.join("regs.rs"));
     generate(
         Command::new("python3").env("HDS_BOARD", "hds2102_ls").arg("-I").arg("-B").arg(&script),
-        &out_dir.join("regs_hds2102_ls.rs"),
+        &out_dir.join("regs_link_rows.rs"),
     );
 }
 
