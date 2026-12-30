@@ -333,10 +333,9 @@ fn level_marker(f: &mut Frame, row: i32) {
     face::text(f, FACE_S, "T", tab_tag_pen(FACE_S, "T", LEVEL_TAB), row + 4, BLACK_INK);
 }
 
-/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns): the
-/// number in the M face and the SI prefix + unit in the
-/// S face on the M baseline at every level text the format can produce, so the face never flips
-/// while the level knob turns. The widest split text "-20.0mV" is 50 pen columns (M "-20.0" + S
+/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns):
+/// the number in the M face and the SI prefix + unit in the S face on the M baseline at
+/// every level text the format can produce, so the face never flips while the level knob turns. The widest split text "-20.0mV" is 50 pen columns (M "-20.0" + S
 /// "mV") and fills the slot exactly; its last column is the blank right bearing of the S face's "V"
 /// (advance 8), so the ink ends at x0+60. The coupling icon starts at x0+64 (the same 7 px right
 /// cell margin as the channel cells), so at least 3 blank ink columns separate text and icon. The
