@@ -143,6 +143,7 @@ mod usb;
 mod usbd_model;
 use console_cmd::console_dispatch;
 use drivers::{adc, clock, config_flash, drive_flash, gpio, ports};
+use fpgamap::adc_side::AdcSide;
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;
@@ -498,8 +499,13 @@ pub(crate) fn main_pass(s: &mut State) {
         return;
     }
     // before the passes that use the FPGA
-    if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
-        lock_poll(hw, w.acq, w.ui, w.files, w.pending, t.ms);
+    w.acq.acquire.fw.adc.set_gain_cells(|| {
+        let app = &w.acq.app;
+        acquire::generator::gain_cells(app.acq_setup().as_ref().unwrap_or(app.user()))
+    });
+    let adc_changed = w.ui.image.is_match() && w.acq.acquire.fw.adc.poll(&mut hw.fpga, t.ms);
+    if adc_changed || t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
+        lock_poll(hw, w.acq, w.ui, w.files, w.pending, adc_changed, t.ms);
     }
     // Key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link.
     pass_keys(hw, w, t);

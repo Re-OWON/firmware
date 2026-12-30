@@ -86,9 +86,16 @@ pub fn focus(name: &str) -> impl ReplyText + '_ {
 
 /// How an `ACQ` start ended (fw acquire::Outcome).
 pub enum AcqOutcome {
-    Started { tb: Tb },
+    Started {
+        tb: Tb,
+    },
     NoCal,
-    NotClean { id: u16, map_rev: u16 },
+    NotClean {
+        id: u16,
+        map_rev: u16,
+    },
+    /// The ADC sends no samples.
+    AdcDown(fpgamap::adc_side::BoardAdcDown),
 }
 
 pub fn acq(o: AcqOutcome) -> impl ReplyText {
@@ -97,6 +104,7 @@ pub fn acq(o: AcqOutcome) -> impl ReplyText {
             let _ = write!(out, "ACQ started tb {}", u32::from(tb as u8));
         })),
         AcqOutcome::NoCal => out.say(reply_lit(lit!(b"ACQ ERR calibration record"))),
+        AcqOutcome::AdcDown(_) => out.say(reply_lit(lit!(b"ACQ ERR adc sends no samples"))),
         AcqOutcome::NotClean { id, map_rev } => out.say(line(move |out| {
             let _ = write!(
                 out,

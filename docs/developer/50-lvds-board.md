@@ -45,7 +45,7 @@ on a ball that this table has as an input (check in section 8).
 
 The second LVDS board (HDS2202 models) differs in three points: no clock output on J6 / K5 (a clock chip on the board
 makes the sample clock and needs set-up words first), the capture clock is twice as fast with reference and feedback
-dividers of 2 in the PLL, and a 125 MHz clock carries 8 samples per channel. It gets a package of its own after the first one runs: [plan of the second board](51-lvds-board-2202.md), which also replaces what section 2 says about the clock of its core.
+dividers of 2 in the PLL, and a 125 MHz clock carries 8 samples per channel. It gets a package of its own: [plan of the second board](51-lvds-board-2202.md), which also replaces what section 2 says about the clock of its core, and says what a lane bit of 1 ns leaves for the search below.
 
 ## 2. Clock plan
 
@@ -66,11 +66,10 @@ fails is a message on the screen and not a dark scope.
 | ADC clock out | PLL3 C1 | the LVDS output pads J6, K5 and nothing else; held low by `sleep` bit 0 (0xB9), see below |
 | `lane_fast`, `lane_word` | PLL0 from K3 | the 16 lane pads and the write side of the crossing (section 3), nothing else |
 
-**Sleep of the ADC clock.** `sleep` bit 0 = 1 stops J6 and K5 by the reset of their two pad registers, from one
-register of the `core` clock. A flip-flop on the 500 MHz clock would have 2 ns to settle, so there is none. The first
-and the last pulse may therefore be shorter than the others. The clock runs from power-up, and `link_reset` does not
-stop it. After a wake the ADC counts as not set up: the firmware writes `link_reset` = 1 before it sets the sleep bit,
-and after it clears the bit it does steps 2 to 5 of the start below.
+**Sleep of the ADC clock.** The firmware never puts this ADC to sleep: it does not write row 0xB9. In the FPGA, `sleep`
+bit 0 = 1 stops J6 and K5 by the reset of their two pad registers, from one register of the `core` clock, so the first and
+the last pulse may be shorter than the others; the clock runs from power-up, and `link_reset` does not stop it. A firmware
+with a sleep would write `link_reset` = 1 before it sets the bit, and do steps 2 to 5 of the start below after it clears it.
 
 **Rows that answer while K3 has no clock:**
 
@@ -106,9 +105,9 @@ lost) counts PLL3 only. Else a board without a capture clock would look like a d
    message.
 6. `link_status` bit 1 (lock lost) or bit 2 (slip) set later: the MCU repeats 2 to 5 from the first value 0xE on. A
    link that is lost before it was up for 10 s counts as a failed start, as a bad lane check does. After nine failed
-   starts in a row the message of step 3 comes and the firmware starts the link no further by itself; RUN starts it
-   again with a new count. A failed start, also the one of step 3, leaves `link_ctl` at 0x2: the ADC stays powered until
-   RUN or power-off, so that its rows can be read, and the firmware touches none of them any more. A record held in
+   starts in a row a message comes, as in step 3, and the firmware starts the link no further by itself; RUN starts it
+   again with a new count. The last failed start, also the one of step 3, leaves `link_ctl` at 0x2: the ADC stays powered
+   until RUN or power-off, so that its rows can be read, and the firmware touches none of them any more. A record held in
    STOP stays on the screen all the while, also at that RUN. A link lost later starts a new count.
 
 Both clocks of the crossing come from the 10 MHz input on this board (PLL3 sends the ADC clock, the ADC returns the
@@ -159,6 +158,19 @@ The flow checks the spread of the lanes after each route: the worst setup and th
 leave at least two values of the search (0.5 ns if the 8 values cover one lane bit). On the pad test design 1.19 ns of
 2.0 ns are left for the ADC and the board.
 
+**How long one value of the delay is has two readings**, and the search of this board depends on it:
+
+- *The 8 values are one lane bit of the board* (0.25 ns here). Then every position of the clock against the lanes is
+  in reach and the search finds the window wherever the constant phases put it.
+- *A value is a fixed time.* The line "repeats after 8 steps" was seen on an HDS2202S, where a lane bit is 1 ns: a
+  value is then 0.125 ns, and the 8 values are half a bit of this board. With the second delay held at 0 the search
+  then may find no window, or only its edge.
+
+Which one holds is shown by one sweep on a unit: the installer tries all 8 values and records good or not for each,
+also after the first good one. A row of good values that wraps around is the first reading; good values at one end
+only, or none with PLL0 locked and no lane in step, is the second. For the second reading the next search is the
+second delay, then the constant fine phase below.
+
 Why no stepper beside it:
 
 - A stepper would move what the delay of the ADC moves: the capture clock against all 16 lanes at once. Neither moves
@@ -184,7 +196,7 @@ turn, a step clock from `core`, and a firmware walk after every lock.
 | The original app tries the 8 values of a delay and takes the middle of the good ones | SEEN (app) |
 | The original image leaves the step clock and the step inputs of PLL0 open: it never steps | SEEN |
 | One step of PLL0 is 1/8 of its oscillator period, 125 ps; a lane bit (2 ns) is 16 steps | SEEN (simulation model of the chip maker) |
-| The 8 values of a delay cover one whole lane bit | GUESS (from the line "repeats after 8 steps" below) |
+| The 8 values of a delay cover one whole lane bit of this board | GUESS (from the line "repeats after 8 steps" below, which was seen on a board with a bit of 1 ns: the two readings above) |
 | The good values belong to one FPGA image and its paths; another image has other ones | SAID |
 | Only the difference of the two delays counts, and it repeats after 8 steps | SAID |
 | A delay changed while the ADC runs leaves some lanes one sample off in about one of five tries; only a whole new start of the ADC cures it | SAID |
@@ -199,8 +211,8 @@ Which values are good belongs to the FPGA image. The firmware takes the first de
 3. The first value with a good lane check stays until power-off or until the link is lost. The firmware does not look for
    the middle of the window and stores no value.
 4. After nine failed starts in a row the scope part stays off with a message; RUN goes on with the next value. Nine is one
-   more than there are values: after a lost link the value it had is tried once more as the ninth. `FPGA?` names the
-   delay in use in its second line.
+   more than there are values: the value of the first start, lost early, is tried once more as the ninth. A value that is
+   lost early in a later start is found again by RUN, not by itself. `FPGA?` names the delay in use in its second line.
 
 **The lane check** judges a step. It runs in the capture part on every sample of both groups, on `lane_word`:
 
@@ -326,14 +338,16 @@ S24 set is sent with both frame lines at 1: no half takes it. The original image
 2.5 V or 3.3 V at 4 mA. The pin table names it 3.3 V, 4 mA, slow edges (INFERRED, section 7, item 6).
 
 Three more lines belong to a restart of the ADC. R7 and P7 are bits 1 and 2 of register 0xF9 in the original image
-(SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it
-switches the ADC off (SEEN, app). Here they are two level bits of `link_ctl`, and the firmware goes through the same
-levels. What they do at the ADC is a GUESS: power-down of the two halves. A reset line of the ADC on ball R5 is SAID
-for the HDS2202S. In the original image of this board R5 is the inverse of bit 0 of register 0xF9, the bit that holds PLL0
-and the lane registers in reset, and of nothing else (SEEN); that register is 0 after power-up, so R5 is high (SEEN, not
-simulated), and the start of the original app (6, 1, 0) makes it high, low, high before the first set-up word (SIMULATED).
-Here R5 is a level bit of its own in `link_ctl`, which `link_reset` does not move: the firmware gives it the same levels, and
-a later reset of the link alone does not reach the ADC. It is 1 from power-up, as there.
+(SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it switches
+the ADC off (SEEN, app). Bit 0 there is the link reset. In `link_ctl` bit 1 is ball R5, bit 2 R7 and bit 3 P7, and in
+the original image R5 is the inverse of bit 0 of 0xF9 and of nothing else (SEEN), so the same levels are 0xE, 0x1, 0x2,
+and 0xE with the ADC off: R5 gives a low pulse before the first word. GUESS: it is the active-low reset of the ADC. The
+firmware writes them in that order, each twice; as in the original, the link is released before the words. What R7 and
+P7 do at the ADC is a GUESS: power-down of the two halves. A reset line of the ADC on ball R5 is SAID for the HDS2202S; on
+this board its role is OPEN. So R5 is a level bit of its own in `link_ctl`, which `link_reset` does not move: the
+firmware chooses its level and the moment, and a later reset of the link alone does not reach the ADC. It is 1 from
+power-up, as in the original image: register 0xF9 is 0 there after power-up, so R5 is high (SEEN, not simulated), and
+the start of the original app makes it high, low, high before the first set-up word (SIMULATED).
 
 **Front end lines: the order of the balls is that of the original image** (SEEN,
 [control outputs](../reverse-engineering/devices/board-pins.md#control-outputs-that-follow-one-register-bit)). Two things the
@@ -423,8 +437,8 @@ PLL settings as the original FPGA image on the 18 LVDS pairs and the PLL0 refere
 | 1 | LVDS input pair with 130 ohm termination (16 lanes, K3, H4) | TABLE | pad setting for both legs of a pair in the pin table and the bitstream writer | lanes read noise; seen in `lane_snap` |
 | 2 | 1:4 input register with two clocks | FLOW + UNIT | cell for synthesis and packing, placement of both clocks at the pad, a simulation model. The model exists: it equals the model of the chip maker in a build of their tool (bit 0 first in time), which shows the function and not the timing on the chip. The order of the 4 bits in time is also SIMULATED on the original FPGA image. Where a word begins needs no answer: the lanes carry a stream without a frame, so any boundary gives samples in order as long as all 16 lanes share the two clocks | one lane a sample off against the others: seen by the lane check (section 2), also for the wide record |
 | 3 | LVDS output (J6, K5) with output DDR register | FLOW | pad setting and the pairing of the two legs | no ADC clock, no lock: `link_status` |
-| 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the original FPGA image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
-| 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 | - |
+| 4 | PLL0 reference from the pad K3 | FLOW + UNIT | built: the one route of the original FPGA image, arc for arc (`fpga/boards/hds2102_ls/pll_reference.py`); the router refuses every other pad clock into this reference. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
+| 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 ([its build steps](51-lvds-board-2202.md#6-build-steps)) | - |
 | 6 | slow 3.3 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 2.5 V class, so the image does not tell the voltage. 3.3 V is INFERRED, not measured: a bank has one supply, and 3.3 V is the only voltage that fits every class of the banks. Two sister images leave only 3.3 V as well: 13B04F4A has the DAC pads in class `a` beside class `w`, 1A8279E0 has ball R5 in class `w` ([classes](../reverse-engineering/devices/board-pins.md)). In our image the 3.3 V name changes only the delay figure of the 16 slow outputs. The LVDS pads are named LVDS33 for the same reason, with the same bits as LVDS25 | wrong level on a set-up bus: no set-up, no lock |
 | 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it, with the delay search of section 2 | bit errors on the lanes; seen in the lane check with the test pattern, and in `lane_snap` with a steady input |
 
@@ -483,17 +497,25 @@ from the rows of section 5; no such scope has been read yet.
 
 ### Proof of a built image
 
-Three commands show that a built image is the design on the right pads. None needs a scope. Run them from the directory
-that holds `fpga/` and `toolchain/`; the netlist (`hds.v`) and `frames.bin` come from the decoded image, not from the source.
+Two commands show that a built image is the design on the right pads. None needs a scope. Run them from the directory
+that holds `fpga/` and `toolchain/`; the netlist (`hds.v`) comes from the decoded image, not from the source.
 
 ```
 NETLIST_V=<hds.v> HDS_BUILD_NL=<build word> bash fpga/scope/verify/chip_lvds/verify.sh
-python3 -m prjeagle.bitfile <fpga.bin> --dump <dir>
-HDS_BOARD=hds2102_ls bash fpga/scope/verify/chip_lvds/image_pads.sh <dir>/frames.bin <frames.bin of the original image>
+HDS_BOARD=hds2102_ls bash fpga/scope/verify/chip_lvds/image_pads.sh <fpga.bin> <frames.bin of the original image>
 ```
 
-The second command writes `<dir>/frames.bin`; `. toolchain/prjeagle_env.sh` makes it available. The first and the third
-end with one `VERDICT` line, and a wrong image gives `FAIL` there.
+`pnr.sh` runs the second command for each seed of this board, and a `FAIL` fails the seed. It takes the frames of the
+original image from `toolchain/ext/hds_re/6B9C037A/dump/frames.bin`; without that file every seed fails.
+
+Each ends with one `VERDICT` line, and a wrong image gives `FAIL` there. `python3 -m prjeagle.bitfile <file> --dump <dir>`
+makes the `frames.bin` of the original image; `. toolchain/prjeagle_env.sh` makes that tool available.
+
+On `PASS` the second command writes the record `<fpga>.pads` beside the image: the board, the kind (`product` or `restore`),
+the sha256 of the image and of its frames, and the date. `release_pack.py` makes no release file for this board unless the FPGA image and the restore
+image each have such a record, for the same bytes, the same board and the right kind. Where the records are kept:
+`fpga/restore/README.md`, "Pad records". For the restore image, write `restore` in front of the two files: then the pads are
+judged as described below the table, and the word clock check is left out, because that image has no lanes.
 
 | Check | Shows | A wrong image gives |
 |---|---|---|
@@ -507,6 +529,15 @@ image drives them without one: the check wants exactly this register mode there,
 the register that both images have. By design a data word changes 4 ns, half a clock of 125 MHz, before the rising edge of
 `dac_clk`. The check compares the mode of the pads; that all 15 run from `core` is checked by `cross_specs.py`, and in the pad
 report of every routed seed they arrive at the same time, as in the image of the HDS307S.
+
+The restore image of this board (`docs/developer/43-top.md`) has pads without a register. The word `restore` in front of
+the two files asks that of it: every pin has the direction, level, drive, slew, pull and termination of the original image, no
+pad uses a register, and a pin that the original image does not drive is no output. The registers of the original image are listed
+as `explained`. A copy with an output at one lane ball must give a fault.
+
+```sh
+HDS_BOARD=hds2102_ls bash fpga/scope/verify/chip_lvds/image_pads.sh restore <fpga.bin> <frames.bin of the original image>
+```
 
 What they do not show: the timing of the lanes on the chip, the lock of PLL0, and what a line does on the board. The
 analog margin of a lane is seen only on a unit.

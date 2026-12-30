@@ -15,7 +15,7 @@ from amaranth.lib.wiring import Out
 
 from . import emit_store, regmap_v3
 from boards import BOARD
-from common.clock_table import PLL_CLOCKS
+from common.clock_table import PRODUCT
 from common.netlist import build_word, chip_text, refuse, refuse_undriven, require_pinned_amaranth, verilog_text, write_netlist
 from .regrecords import pack_words, event_fields
 
@@ -120,4 +120,4 @@ if __name__ == "__main__":
         text = verilog_text(blk, part, blk, reset_less=LINK_DOMAINS)
         if blk == "top":
             refuse_undriven(blk, text, blk, part)
-    write_netlist(out, blk, "scope/emit.py", "scope/%s.py" % blk, text, PLL_CLOCKS if blk == "chip" else None)
+    write_netlist(out, blk, "scope/emit.py", "scope/%s.py" % blk, text, PRODUCT if blk == "chip" else None)

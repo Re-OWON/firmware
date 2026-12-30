@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The rule of pll_post.py for a clock without an endpoint in the fabric table: it passes only if it
-has a load, every load of its net is a clock pin of a pad register, and the pad report (io.txt =
-prjeagle.sta.analyze --io .) has a line for each of these registers. The rule is one for all boards."""
+feeds a pad register, every load of its net is a clock pin of a pad register or the feedback of the PLL
+that makes the clock, and the pad report (io.txt = prjeagle.sta.analyze --io .) has a line for each of
+these registers. The rule is one for all boards."""
 import re
 
 from nwe_hold import read_netlist
@@ -13,12 +14,26 @@ PORT_PINS = ("ipad[0]", "opad[0]", "bpad[0]")
 CLOCK_PINS = {"isclk[0]": ("IN",), "osclk[0]": ("OUT",), "clk[0]": ("IN", "OUT")}
 DRIVER_PINS = {("EG_PHY_GCLK", "clko[0]")} | {("EG_PHY_PLL", "clkc[%d]" % n) for n in range(5)}
 IN_LINE = re.compile(r"^IOREG IN +\S+ +(\S+) clk (\S+) edges (\S+) .*window at clock root: setup (-?[\d.]+) hold (-?[\d.]+)", re.M)
+EDGES_LINE = re.compile(r"^IOREG EDGES +\S+ +(\S+) clk (\S+) rise setup (-?[\d.]+) hold (-?[\d.]+) fall setup (-?[\d.]+) "
+                        r"hold (-?[\d.]+) shared by \d+ registers: band ([\d.]+) in (\S+)$", re.M)
+EDGES_VOID = re.compile(r"^IOREG EDGES VOID \S+ +(\S+) clk (\S+): (.+)$", re.M)
 OUT_LINE = re.compile(r"^ *\d+ OUT +(\S+) +opad from (\S+) \(output register\) +arrival +(-?[\d.]+) ns", re.M)
 
 
 def windows(report):
     """(pad, clock net) -> (edges, setup, hold) of every input window, ns at the clock root"""
     return {(pad, net): (edges, float(setup), float(hold)) for pad, net, edges, setup, hold in IN_LINE.findall(report)}
+
+
+def edge_windows(report):
+    """({(pad, clock net): (setup, hold, clock net, band, shared clock pieces)}, {(pad, clock net): reason}) of
+    the registers at both clock edges, ns: setup and hold are the worst of the rising and the falling
+    data edge and contain the band; the second has the registers that the tool gives no window"""
+    edges = {}
+    for pad, net, *numbers, pieces in EDGES_LINE.findall(report):
+        rise_setup, rise_hold, fall_setup, fall_hold, band = map(float, numbers)
+        edges[pad, net] = (max(rise_setup, fall_setup), max(rise_hold, fall_hold), net, band, pieces)
+    return edges, {(pad, net): reason for pad, net, reason in EDGES_VOID.findall(report)}
 
 
 def loads(cells, netlist, net):
@@ -30,6 +45,17 @@ def loads(cells, netlist, net):
     return [p for p in pins if p[1:] not in DRIVER_PINS] + [(net, "text", "outside of a cell")] * other
 
 
+def own_feedback(cells, net, name, pin):
+    """True for the feedback pin of a PLL that makes the clock on the net itself, directly or through a
+    global buffer: the one load that sets the phase of the clock and stores nothing with it"""
+    kind, pins = cells.get(name, ("", {}))
+    if (kind, pin) != ("EG_PHY_PLL", "fbclk[0]"):
+        return False
+    made = {pins.get("clkc[%d]" % n) for n in range(5)}
+    buffered = {used.get("clki[0]") for kind, used in cells.values() if kind == "EG_PHY_GCLK" and used.get("clko[0]") == net}
+    return bool(made & (buffered | {net}))
+
+
 def judge(netlist, domain, names, report, lanes=False):
     """(lines, faults) of a clock domain without an endpoint; names = its possible net names, lanes =
     lane_windows.py judges its input windows"""
@@ -37,13 +63,16 @@ def judge(netlist, domain, names, report, lanes=False):
     found = [(net, *pin) for net in names for pin in loads(cells, netlist, net)]
     if not found:
         return [], ["%s: its net (names %s) has no load in hds.v" % (domain, names)]
-    alien = ["%s %s.%s" % (kind, name, pin) for _, name, kind, pin in found if kind != "EG_PHY_PAD" or pin not in CLOCK_PINS]
+    registers = [load for load in found if not own_feedback(cells, load[0], load[1], load[3])]
+    alien = ["%s %s.%s" % (kind, name, pin) for _, name, kind, pin in registers if kind != "EG_PHY_PAD" or pin not in CLOCK_PINS]
     if alien:
         return [], ["%s: %d of %d loads are no clock pin of a pad register (first: %s)" % (domain, len(alien), len(found), alien[0])]
+    if not registers:
+        return [], ["%s: its net feeds the feedback of its PLL and no pad register" % domain]
     seen = windows(report)
     outputs = {(ball, net): float(arrival) for ball, net, arrival in OUT_LINE.findall(report)}
     faults, inputs, driven = [], [], {}
-    for net, name, _, pin in found:
+    for net, name, _, pin in registers:
         pins = cells[name][1]
         ball = pins.get("opad[0]") or pins.get("bpad[0]")
         window = seen.get((name, net)) if "IN" in CLOCK_PINS[pin] else None
@@ -55,8 +84,9 @@ def judge(netlist, domain, names, report, lanes=False):
             driven[ball] = outputs[ball, net]
     if faults:
         return [], faults
-    lines = ["PLL INFO domain %s: %d loads, all clock pins of pad registers, no register in the fabric -> no STA endpoint; "
-             "pad report: %d input windows, %d outputs" % (domain, len(found), len(inputs), len(driven))]
+    feedback = " beside the feedback of its PLL" if len(found) > len(registers) else ""
+    lines = ["PLL INFO domain %s: %d loads%s, all clock pins of pad registers, no register in the fabric -> no STA endpoint; "
+             "pad report: %d input windows, %d outputs" % (domain, len(registers), feedback, len(inputs), len(driven))]
     if inputs and not lanes:
         lines.append("PLL INFO domain %s: input windows at the clock root: setup %.3f..%.3f hold %.3f..%.3f ns: NOT JUDGED, the flow "
                      "has no arrival time of the data at the balls" % (

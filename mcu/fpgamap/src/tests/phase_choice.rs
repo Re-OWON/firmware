@@ -55,6 +55,7 @@ fn establish(choice: &mut Choice, eye: &mut Eye, stored: Stored) -> (u8, u32, Ho
 
 #[test]
 fn choice_stored_phase_match_is_checked_not_scanned() {
+    needs_phase_stepper!();
     let mut c = Choice::new();
     let mut e = eye(0, 0);
     let (p, _, host) = establish(&mut c, &mut e, Stored::Match(12));
@@ -77,6 +78,7 @@ fn choice_stored_phase_match_is_checked_not_scanned() {
 
 #[test]
 fn choice_key_mismatch_scans() {
+    needs_phase_stepper!();
     let mut c = Choice::new();
     let mut e = eye(0, 0);
     let (p, _, _) = establish(&mut c, &mut e, Stored::Mismatch);
@@ -97,6 +99,7 @@ fn choice_key_mismatch_scans() {
 
 #[test]
 fn choice_glitch_at_the_stored_phase_rescans() {
+    needs_phase_stepper!();
     // 0 lies in CH1's bad zone: the check glitches, the rescan finds the eye centre
     let mut c = Choice::new();
     let (p, _, _) = establish(&mut c, &mut eye(0, 0), Stored::Match(0));
@@ -108,6 +111,7 @@ fn choice_glitch_at_the_stored_phase_rescans() {
 
 #[test]
 fn choice_scan_fallback() {
+    needs_phase_stepper!();
     // lanes never flip at GND: nothing stored -> FALLBACK (unsettled)
     let mut c = Choice::new();
     let (p, _, _) = establish(&mut c, &mut eye(0, u32::MAX), Stored::NoneStored);
@@ -176,6 +180,7 @@ fn choice_waits_kick_the_watchdog_and_stay_in_budget() {
 
 #[test]
 fn choice_chosen_establishes_once_per_configuration() {
+    needs_phase_stepper!();
     let mut c = Choice::new();
     let host = Host::default();
     let mut e = eye(0, 0);
@@ -301,6 +306,7 @@ fn choice_wraps_a_stored_phase_beyond_the_period() {
 /// without a second check and keeps the check's result. A stored phase that passes never pauses.
 #[test]
 fn choice_pauses_once_before_a_scan_it_needs() {
+    needs_phase_stepper!();
     let cal = cal();
     let run = |c: &mut Choice, stored| {
         let host = Host::default();
@@ -329,6 +335,7 @@ fn choice_pauses_once_before_a_scan_it_needs() {
 /// checked in its place, before or after the pause.
 #[test]
 fn choice_pauses_before_a_forced_scan_and_keeps_it_forced() {
+    needs_phase_stepper!();
     let cal = cal();
     let host = Host::default();
     let mut c = Choice::new();
@@ -356,7 +363,7 @@ impl crate::Bus for Scope {
             addr::IMAGE_ID => regs::IMAGE_ID_V3,
             addr::MAP_REV => regs::MAP_REV_V3,
             addr::BUILD => 0x0241,
-            addr::IMAGE_KIND => regs::image_kind::PRODUCT,
+            addr::IMAGE_KIND => regs::image_kind::PRODUCT_WORD,
             _ => self.0.read_raw(reg),
         }
     }
@@ -387,19 +394,23 @@ impl StartPort for Settings {
     fn host(&self) -> &dyn phase::ScanHost {
         &self.host
     }
+    fn adc_down(&self) -> Option<crate::adc_side::BoardAdcDown> {
+        None
+    }
 }
 
 /// A start that scans hands out one record for the settings: the phase with the configuration it
 /// was scanned on.
 #[test]
 fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
+    needs_phase_stepper!();
     let port = Settings::holding(Stored::NoneStored);
     let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
     assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
     let key = PhaseKey {
         image: crate::regs::IMAGE_ID_V3,
         build: 0x0241,
-        kind: crate::regs::image_kind::PRODUCT,
+        kind: crate::regs::image_kind::PRODUCT_WORD,
     };
     assert_eq!(a.loaded_key(), Some(key));
     assert_eq!((a.take_scan(), a.take_scan()), (Some(CapPhase { key, phase: 15 }), None));
@@ -408,6 +419,7 @@ fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
 /// A start with the pause set whose stored phase passes its check starts at once.
 #[test]
 fn a_stored_phase_that_passes_its_check_starts_without_the_pause() {
+    needs_phase_stepper!();
     let port = Settings::holding(Stored::Match(12));
     let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
     a.pause_before_scan();
@@ -420,6 +432,7 @@ fn a_stored_phase_that_passes_its_check_starts_without_the_pause() {
 /// settings then hold a phase that would pass, and it is not checked.
 #[test]
 fn a_paused_start_leaves_nothing_running_and_the_next_one_scans() {
+    needs_phase_stepper!();
     use crate::regs::addr::{RUN, STOP_REQ};
     for (stored, last_run_stop) in
         [(Stored::Match(0), [Some(0), Some(1)]), (Stored::NoneStored, [None, None])]

@@ -107,7 +107,8 @@ mod tests {
     fn extremes_are_signed_and_none_on_an_image_without_the_rows() {
         let read = |map_rev, ch| {
             let v3 = Some((map_rev, 0));
-            let image = Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT));
+            let image =
+                Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT_WORD));
             assert!(image.is_match());
             let mut b = RegFile::with(Answers::new(&[
                 (regs::addr::EXTREMES_CH1, 0x64F6),
@@ -126,7 +127,8 @@ mod tests {
     fn latches_are_the_bits_above_the_ticks_and_none_on_an_image_without_them() {
         let read = |map_rev, ch| {
             let v3 = Some((map_rev, 0));
-            let image = Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT));
+            let image =
+                Loaded::judge(1, regs::IMAGE_ID_V3, v3, Some(regs::image_kind::PRODUCT_WORD));
             assert!(image.is_match());
             let mut b = RegFile::with(Answers::new(&[
                 (regs::addr::TICKS_HI_CH1, 0x4FFF),

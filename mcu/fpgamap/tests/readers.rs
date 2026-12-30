@@ -1,7 +1,8 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
 //! `regs::READ_ITEMS` (generated from fpga/scope/regmap_v3 read_items) - has a non-test MCU
 //! reader. Reader = a use of the generated constant (`regs::NAME`, `status::NAME`, `events::NAME`,
-//! or the bare name in a file that imports from that module with `::{`) in an MCU crate's src/
+//! or the bare name in a file that imports from that module with `::{`; a row of the board
+//! hds2102_ls also by `hds2102_ls::NAME`) in an MCU crate's src/
 //! outside tests: files tests.rs / *_tests.rs and everything from a file's first `#[cfg(test)]` on
 //! are skipped; comments and string literals do not count (`code_only`); mcu/host (host tools) is
 //! not MCU code.
@@ -43,11 +44,20 @@ fn pair_array(name: &str) -> Option<&str> {
 /// place here.
 const ONLY_CLEARED: [&str; 2] = ["RECORD_READY", "SPAN_SWAP"];
 
+/// The rows the firmware does not use, each with its reader outside it. They are read with the
+/// console's `REG?`; a new row needs a reader in the firmware or a place here.
+const READ_BY_THE_HOST: [(&str, &str); 2] = [
+    ("LANE_SNAP", "report of the installer: one word of all lanes"),
+    ("LINK_RATE", "report of the installer: the word rate of the link"),
+];
+
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
-    let m = if module.is_empty() { "regs" } else { module };
+    let modules = if module.is_empty() { &["regs", "hds2102_ls"][..] } else { &[module] };
     let one = |name: &str| {
-        word_at(text, &format!("{m}::{name}"))
-            || (text.contains(&format!("{m}::{{")) && word_at(text, name))
+        modules.iter().any(|m| {
+            word_at(text, &format!("{m}::{name}"))
+                || (text.contains(&format!("{m}::{{")) && word_at(text, name))
+        })
     };
     one(name) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
@@ -156,8 +166,10 @@ fn every_read_item_has_a_reader() {
     for &(module, name) in fpgamap::regs::READ_ITEMS {
         let read = texts.iter().any(|(_, t)| has_reader(t, module, name));
         let only_cleared = module == "events" && ONLY_CLEARED.contains(&name);
+        let by_host = module.is_empty() && READ_BY_THE_HOST.iter().any(|(row, _)| *row == name);
         assert!(!(read && only_cleared), "{name} has a reader: not only cleared");
-        if !read && !only_cleared {
+        assert!(!(read && by_host), "{name} has a reader in the firmware: not only the host's");
+        if !read && !only_cleared && !by_host {
             unread.push(format!("{module}::{name}"));
         }
     }

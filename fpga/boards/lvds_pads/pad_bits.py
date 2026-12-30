@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compares the configuration bits of the IO sites of a board's pins (HDS_BOARD) between a built image and the reference.
     HDS_BOARD=lvds_pads pad_bits.py FRAMES REFERENCE_FRAMES
+    HDS_BOARD=hds2102_ls pad_bits.py restore FRAMES REFERENCE_FRAMES
     pad_bits.py --check-reference REFERENCE_FRAMES
 Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference) and the pin list of the board; needs
 PRJEAGLE_DB (toolchain/prjeagle_env.sh). A site is every bit whose meaning in the chip database names the IO logic cell of
@@ -12,6 +13,8 @@ the reset mode SRMODE of a pad that has no IO register in either image (it chang
 of the DAC data pads (dac_register_bits), which must be there. Without a fault every compared bit is flipped once in the
 built image; each flip must be a fault, except one that only makes one of the first two differences (counted apart). The
 copies of register_copies and a copy with an output at a site outside of the pin list must be faults too.
+`restore` is for the restore image (compare_restore): its pads have no IO register, so the register bits of the reference are
+explained and one in the built image is a fault. The damage case is an output at an LVDS lane.
 Exit code 0 = no fault, 1 = a bit differs, a site outside of the list is in use or a damage was missed, 2 = usage or a
 wrong reference."""
 import csv
@@ -25,6 +28,7 @@ FRAME_BYTES = 488        # one configuration frame, 3904 bits
 CLOCK_SWITCHES = ("ISCLKSWI", "IPCLKSWI", "OSCLKSWI", "OPCLKSWI")
 REGISTER_TERMS = ("DFFMODE,", "DDRMODE,", "CLKSWI")   # a set bit with one of them = the pad uses an IO register,
 DAC_DATA = re.compile(r"dac_d\d+")   # the DAC data pads by their name in the pin list, 14 on a board with a DAC
+REGISTER_MODES = {"SRMODE", "INRSTMUX", "OUTRSTMUX", "INCEMUX", "OUTCEMUX"}   # they change nothing without an IO register
 IDLE_LATCH = "TO_DFFMODE,LATCH"   # but not this one: 18 pads of the chip have it in every design, used or not
 
 
@@ -170,6 +174,50 @@ def compare(all_sites, ours, reference, report):
     return faults, explained
 
 
+def compare_restore(all_sites, ours, reference, report):
+    """compare() for the restore image. All bits that set what a pad is at its ball (direction, level, drive, slew, pull,
+    termination) must be equal, and no IO register may be in use; the bits of a register of the reference are explained"""
+    faults = explained = 0
+    for label, tile, k, bits, _ in all_sites:
+        registers, outputs = register_use(bits), output_use(k, bits)
+        reference_drives = any(bit_value(reference, b) for b in outputs)
+        lines = []
+        for b in bits:
+            a, r = bit_value(ours, b), bit_value(reference, b)
+            keys = set(re.findall(r"PROPERTY\(IOL\d\.(\w+),", b[0]))
+            if b in registers and a:
+                reason = "FAULT, an IO register in the restore image"
+            elif a == r:
+                continue
+            elif b in registers:
+                reason = "explained: part of an IO register, and the restore image has none"
+            elif keys and keys <= REGISTER_MODES:
+                reason = "explained: mode of an IO register, and the restore image has none"
+            elif b in outputs and not reference_drives:
+                reason = "FAULT, an output where the reference has none"
+            else:
+                reason = "FAULT"
+            faults += reason.startswith("FAULT")
+            explained += reason.startswith("explained")
+            lines.append("    %s: ours %d, reference %d, %s" % (b[1], a, r, reason))
+        report("%-14s %s IOL%d: %s in the reference, %d bits, %d differ"
+               % (label, tile, k, "output" if reference_drives else "no output", len(bits), len(lines)))
+        for line in lines:
+            report(line)
+    return faults, explained
+
+
+def check_restore(all_sites, lane_ball, ours, reference):
+    """(faults, 1 if the damage case was missed): the output that the damaged copy drives against the board is at `lane_ball`"""
+    faults, explained = compare_restore(all_sites, ours, reference, print)
+    lane = next(s for s in all_sites if s[0] == lane_ball)
+    damaged = flipped(ours, output_use(lane[2], lane[3]))
+    found = compare_restore([lane], damaged, reference, lambda line: None)[0]
+    print("explained bits: %d; damaged copy with an output at the lane ball %s: %s"
+          % (explained, lane_ball, "%d faults" % found if found else "missed"))
+    return faults, not found
+
+
 def compare_outside(outside, ours, reference, report):
     """(sites that differ from the reference, sites in use in the built image = faults) of the sites outside of the list"""
     differ = faults = 0
@@ -218,14 +266,16 @@ def register_copies(all_sites, ours):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[2].startswith("-"):
+    restore = sys.argv[1:2] == ["restore"]
+    args = sys.argv[2 if restore else 1:]
+    if len(args) != 2 or args[1].startswith("-"):
         print(__doc__)
         return 2
-    reference = open(sys.argv[2], "rb").read()
+    reference = open(args[1], "rb").read()
     sha = check_reference(reference)
-    if sys.argv[1] == "--check-reference":
+    if args[0] == "--check-reference" and not restore:
         return 0
-    if sys.argv[1].startswith("-") or not os.environ.get("PRJEAGLE_DB"):
+    if args[0].startswith("-") or not os.environ.get("PRJEAGLE_DB"):
         print(__doc__)
         return 2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -233,7 +283,7 @@ def main():
     from prjeagle import chipdb, unpack_ref
     from prjeagle.padtable import SIDE_XY, load_pads
     assert chipdb.FRAME_BITS == 8 * FRAME_BYTES
-    ours = open(sys.argv[1], "rb").read()
+    ours = open(args[0], "rb").read()
     if len(ours) != len(reference):
         raise SystemExit("pad_bits: the images have %d and %d bytes" % (len(ours), len(reference)))
     db = chipdb.Database(os.environ["PRJEAGLE_DB"])
@@ -249,12 +299,20 @@ def main():
     outside = [(balls.get((x, y, k), "-"), tile, k, site_bits(db, positions, x, y, k)[1])
                for tile, x, y, k in sites_outside(db, {pin[2:] for pin in pins})]
     count = len({b[2:] for s in all_sites for b in s[3]})
-    faults, explained = compare(all_sites, ours, reference, print)
+    if restore:
+        lane_ball = next(pin[0] for pin in pins if pin[1] == BOARD.pins.LANE_NETS[0])
+        faults, missed = check_restore(all_sites, lane_ball, ours, reference)
+    else:
+        faults, explained = compare(all_sites, ours, reference, print)
     differ, in_use = compare_outside(outside, ours, reference, print)
     print("sites outside of the pin list: %d, %d differ from the reference, %d in use" % (len(outside), differ, in_use))
     if faults or in_use:
         print("PAD_BITS FAIL %d bits of %d, %d sites outside of the pin list in use, reference sha256 %s" % (faults, count, in_use, sha))
         return 1
+    if restore:
+        print("PAD_BITS %s restore image, %d sites, %d bits, reference sha256 %s"
+              % ("FAIL" if missed else "PASS", len(all_sites), count, sha))
+        return int(missed)
     tried, clock_line, reset_mode, missed = missed_flips(all_sites, ours, reference)
     print("flipped bits: %d tried, %d refused, %d only name another global IO clock line, "
           "%d only change an idle reset mode, %d missed"

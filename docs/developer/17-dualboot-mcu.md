@@ -171,7 +171,8 @@ Status, all in December 2026 on the one scope of the authors. After every write 
 - The rest is in the list at the end of this page, [Not run on a scope yet](#not-run-on-a-scope-yet).
 - One release file, `REOWON.UPP`, holds the loader, the bootloader, the app, the image of FPGA slot A and the restore image of slot B.
   Its header names the board that the images are for; the layout is in `toolchain/package/update_file.py`. Before the first write the installer
-  compares the model tag of the scope (20 bytes at 0x0807D83C) with the tags of that board, `BOARDS` in `installer/common/rl_session.js`.
+  compares the model tag of the scope (20 bytes at 0x0807D83C) and the first number of its version text (20 bytes at 0x0807D814) with those of
+  that board, `BOARDS` in `installer/common/rl_session.js`. A file that names no board is taken for the board `parallel` only.
   The way back writes the scope's own files and has no such check. A file of version 3 or older names no board and is refused.
   `reowon.mjs start FILE` starts its loader, `reowon.mjs install FILE --backup DIR` writes the other four, for the first install and for every update.
 - The way back is sent by `reowon.mjs restore ORIGINAL_DIR --backup DIR` or by the page, out of the first backup of the unit.

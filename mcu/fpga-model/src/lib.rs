@@ -9,6 +9,7 @@
 use regs::{Bus, Kind, ROW_KIND, takes_write};
 use std::ops::{Deref, DerefMut};
 
+pub mod adc_link;
 mod burst;
 mod shared;
 mod take;

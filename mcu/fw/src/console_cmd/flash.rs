@@ -80,9 +80,9 @@ fn reload_reply(
             match outcome {
                 acquire::Outcome::Started => console::reply::screen::ReloadAcq::Started,
                 acquire::Outcome::NoCal => console::reply::screen::ReloadAcq::NoCal,
-                acquire::Outcome::NotClean { .. } | acquire::Outcome::ScanDue => {
-                    console::reply::screen::ReloadAcq::Refused
-                }
+                acquire::Outcome::NotClean { .. }
+                | acquire::Outcome::ScanDue
+                | acquire::Outcome::AdcDown(_) => console::reply::screen::ReloadAcq::Refused,
             },
         )),
     }));

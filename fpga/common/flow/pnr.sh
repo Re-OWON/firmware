@@ -60,6 +60,19 @@ pll_rules() {
   [ $pll_rc = 0 ] && [ "$(tail -1 "$1/pll_post.txt")" = "PLL_POST PASS $2" ] ||
     { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
 }
+# The pads of one seed's image against the original image of the board, for the board HDS2102 LVDS: $1 =
+# run dir. Same bits at every pin, no lane on another word clock (image_pads.sh; its output stays in
+# image_pads.txt, its frames in a directory of the run dir, its record fpga.pads beside fpga.bin).
+# Return code 1 = the seed fails, also without the frames of the original image: nothing is proven then.
+PADS_REF=toolchain/ext/hds_re/6B9C037A/dump/frames.bin
+pads_rules() {
+  local mode=; [ "$HDS_IMAGE" != restore ] || mode=restore
+  [ -f $PADS_REF ] || { echo "PNR FAILED (image_pads.sh needs $PADS_REF, the frames of the original image: docs/developer/50-lvds-board.md)"; return 1; }
+  TMPDIR=$(realpath "$1") bash fpga/scope/verify/chip_lvds/image_pads.sh $mode "$1/fpga.bin" $PADS_REF > "$1/image_pads.txt" 2>&1
+  local pads_rc=$?
+  grep FAULT "$1/image_pads.txt" | cut -c1-160 | head -6; tail -1 "$1/image_pads.txt"
+  [ $pads_rc = 0 ] || { echo "PNR FAILED (image_pads.sh rc $pads_rc: $1/image_pads.txt)"; return 1; }
+}
 # Not used (flow_build.sh has none of them): pad GND ties, the unused-pin opener, clock-route
 # constraints, a BEL placement file. PLL placement is free; per seed pll_post.py checks
 # the decoded PLL refclk source by its rules (and against TD-built references that are there) and
@@ -175,9 +188,11 @@ DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"y
 # YOSYS_FORK_BIN (yosys_fork) skips the pin check: the stamp says so, so the packaging step sees a
 # differing DEVIATIONS line
 [ -z "${YOSYS_FORK_BIN:-}" ] || DEV="$DEV yosys_unpinned=1"
-# the image this run builds (two images of one commit differ here only: image kind; build = register
-# 0x06)
-DEV="$DEV image=$HDS_IMAGE build=$HDS_BUILD"
+# the image this run builds (two images of one commit differ here only: board, image kind; build =
+# register 0x06)
+# the board: the image id and the map revision are the same on every board, so this word is what keeps
+# the image of one board out of the release file of another one (toolchain/package/package.py)
+DEV="$DEV board=$HDS_BOARD image=$HDS_IMAGE build=$HDS_BUILD"
 echo "PNR $DEV"
 # unit-test images (HDS_IMAGE=unit, docs/developer/44-unittest.md) check the TDC cells on synth.json before
 # placement (flow_build.sh)
@@ -261,6 +276,7 @@ for S in $SEEDS; do
   NT=$(python3 fpga/common/flow/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
   echo "$NT" > $R/net_terms.txt   # NET_TERMS_CHECK + BRAMINIT lines
   echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
+  [ $HDS_BOARD != hds2102_ls ] || pads_rules $R || rc=1
   # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing
   # rules)
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }

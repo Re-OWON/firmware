@@ -66,7 +66,7 @@ Every build (rescue set):
 | `UP?` | time since the start, all reset causes joined by `+` (`-` = none), `dbg 1` = a debugger is or was attached since power-on | `UP ms <n> reset <causes> dbg <0\|1>` |
 | `CRASH?` | last crash record (see below); not erased | `CRASH none`, `CRASH panic <hex>..` or `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>` |
 | `REBOOT` | USB detach, system reset | `REBOOTING` or `ERR mass storage transfer in progress` |
-| `FPGA?` | register 0x49 (1 = design up), the loaded image and the expected one; scope functions run only at `match`; `restore` = the restore image, `build` is its build word; a second line when only a power-on loads slot A | `%FPGA` `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4\|-> expect <hex4> <n> <match\|mismatch\|missing\|restore> bus <ctl>/<wt> image_kind <hex\|->` |
+| `FPGA?` | register 0x49 (1 = design up), the loaded image and the expected one; scope functions run only at `match`; `restore` = the restore image, `build` is its build word; a second line when only a power-on loads slot A, else on the board hds2102_ls `FPGA ADC delay <0 to 7>`, the delay of the ADC in use | `%FPGA` `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4\|-> expect <hex4> <n> <match\|mismatch\|missing\|restore> bus <ctl>/<wt> image_kind <hex\|->` |
 | `S1ID?` | JEDEC id of the FPGA configuration flash | `%S1ID`, `ERR no image answers` (register 0x49 is not 1: the FPGA may be loading from this flash, which is not read) |
 | `RELOAD`, `RELOAD A`, `RELOAD B` | the FPGA loads slot A or slot B (the failsafe copy); ends the held record, the acquisition starts again; the answer comes within `fpgamap::image::RETURN_MS` and the display setup (330 ms) | `%RELOAD` `RELOAD <A\|B> <image as FPGA?> ACQ <outcome>`, `RELOAD failed no trigger` (nothing loaded), `RELOAD failed slot <A\|B> empty` (no bitstream in that slot: nothing done, the acquisition goes on), `RELOAD failed slot <A\|B> incomplete` (the write of that slot did not end: the same), `RELOAD failed no image answers` (FPGA dead until a power cycle), `ERR RELOAD <why>` (nothing done) |
 | `S1CRC? <addr> <len>` | CRC32 of an SPI1 range, hex numbers | `%S1CRC`, `ERR no image answers` (as `S1ID?`) |
@@ -119,7 +119,7 @@ that is only stored: `MEM?` reads it (`docs/developer/firmware-state.md`).
 | `SCAL?` | state and trace of the run | `%SCAL` `selfcal.rs` `query` |
 | `SCAL? <ch> <LO\|HI\|BW\|AD\|MI>` | the correction in force over the ranges: end points, 20 MHz limit, ADC halves, mean per code | `%SCALC` `selfcal.rs` `end_codes` |
 | `SCAL SET <ch> <range> <LO\|HI\|BW\|MI> <code>` | one cell of the correction in force, in RAM only | `%SCALSET` `selfcal.rs` `set` |
-| `SCAL GAIN <ch>` | gain ratio of the ADC halves from the own generator (sine 1.003 MHz, output on); called again until the result, which is stored | `%SCALGAIN` `selfcal.rs` `gain`, or `ERR SCAL GAIN: <why>` |
+| `SCAL GAIN <ch>` | gain ratio of the ADC halves from the own generator (sine 1.003 MHz, output on); called again until the result, which is stored; refused on the HDS2102 / HDS310S board, where one ADC half samples a channel alone | `%SCALGAIN` `selfcal.rs` `gain`, or `ERR SCAL GAIN: <why>` |
 | `FE?` | words of the last front-end write | `%FE` `selfcal.rs` `fe` |
 | `PHASE?` | capture phase, how it was chosen, last scan | `%PHASE` `selfcal.rs` `phase` |
 | `PHASE SCAN` | scans again, then restarts the acquisition; a clean result is stored; refused while a held record would be lost | the `PHASE?` line, `%PHERR` `PHASE ERR <why>`, or `ERR PHASE SCAN <why>` (nothing done) |

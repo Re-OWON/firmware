@@ -140,9 +140,9 @@ oscilloscope core, no PLL0 and no register facade, and shows its picture without
 Its place is FPGA flash slot B: the FPGA loads it when slot A is broken (docs/18). On a scope it has
 run by the console command `RELOAD B`; the FPGA going to it by itself has not been tried yet.
 
-- Clocks: PLL3 with the parameters of the product image; its 125 MHz output has no load. `lcd`
+- Clocks: PLL3 with the parameters of the product image; its 125 MHz outputs have no load. `lcd`
   leaves its reset 2048 reference clocks after the lock. `clock_table.py` has its own clock list
-  (`RESTORE_PLL_CLOCKS`), written to `clocks.sdc`.
+  (`RESTORE`: the outputs of PLL3 and the bus clocks that this image uses), written to `clocks.sdc`.
 - Reads (docs/46 section Base ABI): 0xBE = image ID, 0x04 = `RESTORE_MAP_REV` = 0x0001 (major 0 =
   no facade rows), 0x06 = build word,
   0x49 = 1 while PLL3 is locked, every other address 0. The data pads are driven only while NE0 and

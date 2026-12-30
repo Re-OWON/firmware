@@ -10,17 +10,17 @@ set -u
 # the stock firmware (routine / variable / label names, decompile line refs).
 PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.[uU][pP][pP]$|\.[hH][eE][xX]$|decrypted'
 PATH_RE+='|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
-# Not vendor files: the two images of our own that a release packs as they are, each only with the bytes its .pin beside it names.
-PINNED_RE='^toolchain/flash/(loader|restore)_image\.bin$'
+# Not vendor files: the images of our own that a release packs as they are, each only with the bytes its .pin beside it names.
+PINNED_RE='^toolchain/flash/(loader_image|(hds307s|hds2102_ls)-fpga-restore)\.bin$'
 LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]'
 # Personal paths.
 HOME_RE='/home/[a-z]'
 
-# pinned PATH REVISION...: in each revision (empty = the index) PATH has the sha256 that stands in its .pin
+# pinned PATH REVISION...: in each revision (empty = the index) PATH has the sha256 that stands first in its .pin
 pinned() {
-    local path=$1 rev sum; shift
+    local path=$1 rev sum pin; shift
     for rev in "$@"; do
-        sum=$(git show "$rev:$path" | sha256sum) && [ "${sum%% *}" = "$(git show "$rev:${path%.bin}.pin")" ] || return 1
+        sum=$(git show "$rev:$path" | sha256sum) && pin=$(git show "$rev:${path%.bin}.pin") && [ "${sum%% *}" = "${pin%% *}" ] || return 1
     done
 }
 

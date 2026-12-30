@@ -86,10 +86,12 @@ pub fn encode(phase: u8) -> u16 {
     if p <= PERIOD / 2 { u16::from(p) } else { 0x100 | u16::from(PERIOD - p) }
 }
 
-/// Move the capture clock to `phase`.
+/// Move the capture clock to `phase`; nothing on a board without a phase stepper.
 pub fn apply<B: Bus>(bus: &mut B, phase: u8) {
-    bus.set(regs::CAP_PHASE, encode(phase));
-    bus.strobe_word(regs::CMD_CAP_PHASE, 1);
+    if let Some((target, walk)) = regs::PHASE_STEPPER {
+        bus.set(target, encode(phase));
+        bus.strobe_word(walk, 1);
+    }
 }
 
 /// The read-out window of the scan records: the display window of the scan setup. It is a ZIP

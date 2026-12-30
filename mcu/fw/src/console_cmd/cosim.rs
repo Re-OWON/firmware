@@ -22,7 +22,7 @@ impl Harness {
         });
         let map_rev = fpgamap::regs::MAP_REV_V3;
         let mut h = Harness::boot_changed(drive_with(&[]), None, map_rev, |hw| {
-            hw.fpga.ungated().3 = Some(model);
+            hw.fpga.ungated().4 = Some(model);
         });
         h.next_ms(0);
         h.attach();
@@ -156,7 +156,7 @@ fn cosim_sine_of_the_generator_is_triggered_and_measured() {
 /// script that runs the tests, which makes a PNG of it; nothing without `COSIM_LCD`, its path.
 fn save_picture(h: &mut Harness) {
     let Ok(path) = std::env::var("COSIM_LCD") else { return };
-    let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
+    let model = h.s.hw.fpga.ungated().4.as_mut().expect("the harness runs on the model");
     let bytes: Vec<u8> = model.lcd_pins().iter().flat_map(|pins| pins.to_le_bytes()).collect();
     std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
 }
@@ -323,7 +323,7 @@ fn cosim_auto_fits_a_sine_of_20_mvpp() {
         .map(|l| h.line(l));
         std::println!("{replies:?}");
         let cal = h.s.acq.acquire.master().expect("a calibration record");
-        let model = h.s.hw.fpga.ungated().3.as_mut().expect("the harness runs on the model");
+        let model = h.s.hw.fpga.ungated().4.as_mut().expect("the harness runs on the model");
         model.connect(board(&cal), [SMALL_SINE; 2]).unwrap_or_else(|e| panic!("{e}"));
         h.line(":AUToseton");
         assert!(h.s.acq.app.autoset().is_some(), "AUTO runs");

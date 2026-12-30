@@ -288,11 +288,11 @@ def only_references(report, clocks, hds, net, what, domain):
     return True
 
 
-def bus_clocks(report, clocks, hds):
-    """clocks from a pin besides clk_in (BOARD.clock_params.BUS_CLOCKS), found by the ball name of the
-    pad; returns their nets. A pin needs a slice clock, or a PLL that it alone feeds"""
+def bus_clocks(report, clocks, hds, rows):
+    """clocks from a pin besides clk_in (rows = the bus clocks of the image, clock_table.py), found by the
+    ball name of the pad; returns their nets. A pin needs a slice clock, or a PLL that it alone feeds"""
     found = []
-    for pin, period in BOARD.clock_params.BUS_CLOCKS:
+    for pin, period in rows:
         nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
         if len(nets) == 1 and only_references(report, clocks, hds, nets[0], "bus clock", pin):
             clocks.args.append("%s=%.6g" % (nets[0], 1000 / period))
@@ -434,7 +434,7 @@ def static_timing(run, report):
         raise Void("%s missing (pnr.sh copies the decoded netlist there)" % run.path("hds.v"))
     hds, clocks = open(run.path("hds.v")).read(), Clocks()
     pll_clocks(run, report, clocks)
-    pad_clocks(run, report, clocks, hds, bus_clocks(report, clocks, hds))
+    pad_clocks(run, report, clocks, hds, bus_clocks(report, clocks, hds, run.bus))
     tool = analyzer(run, report)
     text, table = analyze(run, clocks, *tool)
     for net in clocks.idle:                  # a load that the count missed shows up as an endpoint
@@ -481,7 +481,8 @@ def main():
     report.line("pll_post: start")           # the boundary to the caller's part of a log
     try:
         run = Run(path, meta)
-        run.outs = pll_outputs(clock_table.RESTORE_PLL_CLOCKS if restore else clock_table.PLL_CLOCKS)
+        image = clock_table.RESTORE if restore else clock_table.PRODUCT
+        run.outs, run.bus = pll_outputs(image.plls), image.bus
     except (Void, OSError, ValueError, LookupError) as e:
         report.fail("PNR VOID: run %s: %s" % (path, e))
         report.line("PLL_POST FAILED %s: no rule ran" % name)

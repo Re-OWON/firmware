@@ -1040,6 +1040,25 @@ mod tests {
         halves_matched(1, true);
     }
 
+    /// Where both groups are samples of one converter (`GainCell::AdcTrim`: gain 1.0, no skew) the
+    /// Self-cal finds no difference: a match out of the noise would draw a flat line as a zigzag.
+    #[test]
+    fn one_converter_for_both_groups_gets_no_correction() {
+        let mut master = unit_like_master();
+        master.gain = [[0x400; 16]; 2];
+        (master.gain_skew, master.adc_ofs_lo, master.adc_ofs_hi) = (0, 0, 0);
+        for mut seed in 1..=20 {
+            let Progress::Done(corr) = halves_run(&master, &line(1.0, 0.0), &mut seed) else {
+                panic!("seed {seed}")
+            };
+            let cal = corrected(&master, &corr, [false; 2]);
+            for c in ChannelId::BOTH {
+                let fe = front_end(&cal, &half_setup(c, HALF_RANGE, 0).ch);
+                assert_eq!((fe.gain, fe.adc_ofs), ([0x400; 2], [0; 2]), "{c:?} {:?}", corr.halves);
+            }
+        }
+    }
+
     #[test]
     fn halves_not_stored_leave_every_output_unchanged() {
         let master = Cal::parse(TABLE).unwrap();

@@ -7,7 +7,7 @@
 //! the case the copy exists for. Nothing here writes the internal flash.
 use super::{DIR, Error, crc32, fixed_file};
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
-use scope_core::fe::{Cal, MASTER_LEN};
+use scope_core::fe::{Cal, GainCell, MASTER_LEN};
 
 pub const PATH: &str = "SYSTEM/CALIB.BIN";
 const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "CALIB.BIN" };
@@ -33,8 +33,8 @@ pub enum State {
 }
 
 /// The front end takes this calibration area; an erased or damaged one must never become the copy.
-pub fn sound(flash: &[u8; LEN]) -> bool {
-    Cal::parse_master(&flash[..MASTER_LEN]).is_some()
+pub fn sound(flash: &[u8; LEN], gain_cell: GainCell) -> bool {
+    Cal::parse_master(&flash[..MASTER_LEN], gain_cell).is_some()
 }
 
 /// The state of the file against the calibration area `flash`. With `write` (boot, before USB
@@ -44,9 +44,10 @@ pub fn keep<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,
     flash: &[u8; LEN],
+    gain_cell: GainCell,
     write: bool,
 ) -> Result<State, Error<D::Error>> {
-    let write = write && sound(flash);
+    let write = write && sound(flash, gain_cell);
     let (vol, entry) =
         match fixed_file::open(disk, buf, &FILE, FILE_LEN, fixed_file::Create::zeros(write)) {
             Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),

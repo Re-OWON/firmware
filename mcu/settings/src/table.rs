@@ -10,7 +10,7 @@ use super::calib::{LEN, sound};
 use super::fixed_file::{self, Create, Fixed};
 use super::{DIR, Error};
 use fat::{Disk, SECTOR, Sector, TABLE_BYTES, Volume};
-use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
+use scope_core::fe::{GainCell, MASTER_LEN, MASTER_SHIFT};
 
 pub const PATH: &str = "SYSTEM/TABLE.BIN";
 const FILE: Fixed = Fixed { path: PATH, name: "TABLE.BIN" };
@@ -52,9 +52,15 @@ impl State {
 /// is missing is written first, if `flash` is `sound`; the answer is then what the drive holds
 /// after it, so a failed write is no `Equal`. The caller of a write must have the drive to itself,
 /// look up the write guard again and report the change to the PC.
-pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> State {
+pub fn keep<D: Disk>(
+    disk: &mut D,
+    buf: &mut Sector,
+    flash: &[u8; LEN],
+    gain_cell: GainCell,
+    write: bool,
+) -> State {
     let mut write = write
-        && sound(flash)
+        && sound(flash, gain_cell)
         // refused = the file's chain is not its own, and nothing below may free or write it
         && Volume::mount(disk).is_ok_and(|vol| vol.own_table_chain(disk, buf));
     loop {

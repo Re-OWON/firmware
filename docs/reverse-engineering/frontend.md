@@ -8,20 +8,29 @@ pins are in [FPGA pins and clocks](09-fpga-pinout.md).
 
 Each channel has one attenuator relay and an amplifier with a 3-bit gain code. The FPGA drives both.
 
-| range per division | attenuator relay | gain code |
-|---|---|---|
-| 10 mV | 0 | 3 |
-| 20 mV | 0 | 0 |
-| 50 mV | 0 | 2 |
-| 100 mV | 0 | 6 |
-| 200 mV | 0 | 4 |
-| 500 mV | 1 | 3 |
-| 1 V | 1 | 0 |
-| 2 V | 1 | 1 |
-| 5 V | 1 | 6 |
-| 10 V | 1 | 4 |
+Relay / gain code of each board, as the original firmware V8.8.2 (the same app as V4.7.1 and V2.5.1) holds them:
 
-Found in the original firmware; our firmware uses the same table (`scope-core/src/fe.rs`, `VDIV_UV`, `RANGE_BITS`).
+| range per division | HDS307S and other `_1` tags | HDS2102 `_LS` | HDS2202 `_LS`, record text `V2` |
+|---|---|---|---|
+| 10 mV | 0 / 3 | 0 / 3 | 0 / 0 |
+| 20 mV | 0 / 0 | 0 / 0 | 0 / 1 |
+| 50 mV | 0 / 2 | 0 / 2 | 0 / 7 |
+| 100 mV | 0 / 6 | 0 / 6 | 0 / 6 |
+| 200 mV | 0 / 4 | 0 / 4 | 0 / 4 |
+| 500 mV | 1 / 3 | 1 / 3 | 1 / 0 |
+| 1 V | 1 / 0 | 1 / 0 | 1 / 1 |
+| 2 V | 1 / 1 | 1 / 1 | 1 / 2 |
+| 5 V | 1 / 6 | 1 / 6 | 1 / 6 |
+| 10 V | 1 / 4 | 1 / 4 | 1 / 4 |
+| grade | SEEN | SEEN, also in V2.0.4 and V3.0.1 | SEEN, in this app only |
+
+- The first two columns are equal in all 15 ranges, so our firmware uses one table for both (`scope-core/src/fe.rs`, `VDIV_UV`,
+  `RANGE_BITS`). An HDS2202 `_LS` without the text `V2` in its record gets the second column.
+- Our range numbers are those of the original: it takes the table row and the V/div value with one index.
+- Each table has a third value per range: how far the position can be moved, in divisions (SEEN). HDS307S: 6. Both `_LS`
+  columns: 200 at 10 mV down to 10 at 200 mV, and again 200 at 500 mV down to 10 at 10 V. That is 2 V, and 100 V with the relay on.
+- On `_LS` boards the gain field of the calibration record is no factor: it is a code from 0 to 127 that picks six words
+  for the converter (SEEN). On the other boards it is the factor of the FPGA, 0x400 = 1.0.
 
 ## Signal path
 
@@ -46,7 +55,7 @@ the same layout and starts 0x1F0 bytes earlier. Numbers are little-endian.
 | field | content |
 |---|---|
 | offset, low and high end | PWM count per channel and range, 0 to 30000 |
-| ADC gain | per channel and range, 0x400 = 1.0 |
+| ADC gain | per channel and range, 0x400 = 1.0; on `_LS` boards a code for the converter, see [Ranges](#ranges) |
 | ADC offset, low and high end | per channel |
 | generator | see [Generator output](generator.md) |
 

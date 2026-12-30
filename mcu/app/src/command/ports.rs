@@ -69,6 +69,13 @@ pub trait Ports: FftView {
     fn trig_means(&self) -> Means;
     /// The shown record is held (stopped or a finished Single), or RUN/STOP waits to hold it.
     fn held(&mut self, shown: &Setup) -> bool;
+    /// Why the ADC sends no samples (fw: `fpgamap::adc_side`): a start is refused, and a held
+    /// record must not run on. None = it sends them.
+    fn adc_down(&self) -> Option<StartRefused> {
+        None
+    }
+    /// The start of an ADC that has given up begins again (fw: `AdcSide::retry`).
+    fn retry_adc(&mut self) {}
     /// RUN/STOP on a started acquisition (running -> stopped, held -> running).
     fn run_stop(&mut self, shown: &Setup);
     /// Show segment `k` of the held segmented record `shown` (fw: `Acquire::select_segment` with a

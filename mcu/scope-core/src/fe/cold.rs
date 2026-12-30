@@ -6,7 +6,7 @@ impl Cal {
     /// Parse the internal-flash master record (MASTER_ADDR, MASTER_LEN bytes); None as `parse`:
     /// an erased or damaged record is refused (the start then does not run, `Outcome::NoCal`).
     #[cfg_attr(target_os = "none", optimize(size))] // flash-600: boot only
-    pub fn parse_master(rec: &[u8]) -> Option<Cal> {
-        Cal::parse_shifted(rec, MASTER_SHIFT)
+    pub fn parse_master(rec: &[u8], gain_cell: GainCell) -> Option<Cal> {
+        Cal::parse_shifted(rec, MASTER_SHIFT, gain_cell)
     }
 }

@@ -6,7 +6,9 @@ use scope_core::timebase::Tb;
 fn phase_apply_writes_target_then_strobe() {
     let mut r = Rec::default();
     phase::apply(&mut r, 48);
-    assert_eq!(r.writes(), vec![(CAP_PHASE, 0x110), (CMD_CAP_PHASE, 1)]);
+    // a board without a phase stepper gets no write
+    let rows = regs::PHASE_STEPPER.map(|(target, walk)| [(target.addr(), 0x110), (walk.addr(), 1)]);
+    assert_eq!(r.writes(), rows.as_ref().map_or(&[][..], |rows| rows));
 }
 
 #[test]

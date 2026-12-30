@@ -3,6 +3,7 @@
 //! autoset and self-cal share. The engine's start is called from `start_shown` only; everything
 //! else restarts through it.
 use crate::command::{App, Ports};
+use fpgamap::adc_side::BoardAdcDown;
 use scope_core::setup::Setup;
 use ui::note::{Message, Note};
 
@@ -16,6 +17,8 @@ pub enum StartRefused {
     /// The start would scan the capture phase for seconds: the caller tells the user, then starts
     /// again.
     ScanDue,
+    /// The ADC sends no samples: its start runs or has failed.
+    AdcDown(BoardAdcDown),
 }
 
 /// What the last change of the acquisition has to tell the user (`App::take_start_note`).
@@ -34,6 +37,7 @@ impl StartNote {
             Self::AppliesAtRun => Some(Message::AppliesAtRun),
             Self::Refused(StartRefused::Image) => Some(Message::FpgaImageBad),
             Self::Refused(StartRefused::Calibration) => Some(Message::CalibrationBad),
+            Self::Refused(StartRefused::AdcDown(why)) => Some(Message::AdcDown(why)),
             Self::Refused(StartRefused::ScanDue) => None,
         }
     }
@@ -132,6 +136,8 @@ impl App {
 
     /// RUN/STOP; true = it acted. Nothing started (the last start is refused): the start is tried
     /// again, false when it is refused again.
+    /// RUN on a held record while the ADC is down keeps the record, says why and returns false.
+    /// Each RUN without samples also starts an ADC again that has given up.
     /// A held record with a user Setup changed in STOP resumes with that Setup (a restart: the
     /// engine's start runs); else the engine's toggle. A running record with another Setup than the
     /// user's is the pass of an autoset or of a frequency sweep this STOP ended: it is held as it
@@ -141,11 +147,19 @@ impl App {
         self.bode_leave(ac);
         let Some(shown) = self.acq_setup else {
             self.restart_user(ac);
+            ac.retry_adc(); // after the start: its note gives the reason the ADC gave up for
             return self.acq_setup.is_some();
         };
         let differs = self.changed_in_stop() || shown.h_pos_ps != self.user.h_pos_ps;
         let held = ac.held(&shown);
-        if differs && held {
+        if held {
+            if let Some(why) = ac.adc_down() {
+                self.start_note = Some(StartNote::Refused(why));
+                ac.retry_adc();
+                return false;
+            }
+        }
+        if held && differs {
             self.restart_user(ac);
         } else {
             ac.run_stop(&shown);
@@ -174,8 +188,22 @@ mod tests {
     struct EngineModel {
         start_ok: bool,
         held: bool,
+        adc_down: Option<StartRefused>,
+        adc_retries: u32,
         starts: u32,
         bus: RegFile,
+    }
+    impl EngineModel {
+        fn new(start_ok: bool, held: bool) -> EngineModel {
+            EngineModel {
+                start_ok,
+                held,
+                adc_down: None,
+                adc_retries: 0,
+                starts: 0,
+                bus: RegFile::default(),
+            }
+        }
     }
     /// The other ports are not reached by these tests (restart / pan only).
     impl crate::command::FftView for EngineModel {
@@ -220,6 +248,12 @@ mod tests {
         fn held(&mut self, _shown: &Setup) -> bool {
             self.held
         }
+        fn adc_down(&self) -> Option<StartRefused> {
+            self.adc_down
+        }
+        fn retry_adc(&mut self) {
+            self.adc_retries += 1;
+        }
         fn run_stop(&mut self, _shown: &Setup) {
             unimplemented!()
         }
@@ -253,8 +287,7 @@ mod tests {
     fn restart_follows_the_outcome_and_clears_the_last_measure_results() {
         let s = Setup::default();
         for ok in [true, false] {
-            let mut ac =
-                EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
+            let mut ac = EngineModel::new(ok, false);
             let mut app = App::new(s, UserSettings::new());
             app.acq_setup = Some(s);
             assert_eq!(app.restart(&mut ac, s), ok);
@@ -271,13 +304,12 @@ mod tests {
         let mut app = App::new(user, UserSettings::new());
         *app.user = user;
         // held: a pan, no start
-        let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
+        let mut ac = EngineModel::new(true, true);
         app.acq_setup = Some(shown);
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup.map(|a| a.h_pos_ps)), (0, Some(user.h_pos_ps)));
         // running: a restart with the user's setup
-        let mut ac =
-            EngineModel { start_ok: true, held: false, starts: 0, bus: RegFile::default() };
+        let mut ac = EngineModel::new(true, false);
         app.acq_setup = Some(shown);
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup), (1, Some(user)));
@@ -295,7 +327,7 @@ mod tests {
         let shown = Setup { tb: Tb::Ms2, ..Setup::default() };
         let mut app = App::new(shown, UserSettings::new());
         app.acq_setup = Some(shown);
-        let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
+        let mut ac = EngineModel::new(true, true);
         for (tb, note) in [(Tb::Ms1, None), (Tb::Ms5, Some(Message::AppliesAtRun)), (Tb::Ms2, None)]
         {
             app.user.tb = tb;
@@ -320,7 +352,7 @@ mod tests {
         user.ch[0].range = shown.ch[0].range + 1;
         let mut app = App::new(user, UserSettings::new());
         app.acq_setup = Some(shown);
-        let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
+        let mut ac = EngineModel::new(true, true);
         app.restart_with(&mut ac);
         assert_eq!(ac.starts, 0);
         let now = app.acq_setup.unwrap();
@@ -334,7 +366,7 @@ mod tests {
     fn restart_with_a_sweep_difference_restarts_a_held_record() {
         use scope_core::acq::Sweep;
         let shown = Setup { sweep: Sweep::Single, ..Setup::default() };
-        let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
+        let mut ac = EngineModel::new(true, true);
         let mut app = App::new(shown, UserSettings::new());
         (app.acq_setup, app.armed_sweep) = (Some(shown), shown.sweep); // as after its start
         *app.user = Setup { sweep: Sweep::Auto, ..shown };
@@ -350,12 +382,43 @@ mod tests {
         assert_eq!(ac.starts, 1, "held, h_pos only: pan, no start");
     }
 
+    /// RUN on a held record while the ADC sends nothing: the user would lose the record, or see a
+    /// line that is no signal, or not learn why nothing runs. A Setup changed in STOP waits on.
+    #[test]
+    fn run_with_the_adc_down_keeps_the_record_and_starts_the_adc_again() {
+        let shown = Setup::default();
+        for h_pos_ps in [shown.h_pos_ps, shown.h_pos_ps + 1000] {
+            // `Image` stands for `AdcDown`, which has no value on a board whose ADC is never down
+            let adc_down = Some(StartRefused::Image);
+            let mut ac = EngineModel { adc_down, ..EngineModel::new(true, true) };
+            let mut app = App::new(Setup { h_pos_ps, ..shown }, UserSettings::new());
+            app.acq_setup = Some(shown);
+            assert!(!app.run_stop_shown(&mut ac));
+            assert_eq!((ac.starts, ac.adc_retries, app.acq_setup), (0, 1, Some(shown)));
+            assert_eq!(app.take_start_note(), Some(Message::FpgaImageBad));
+        }
+    }
+
+    /// `:RUN` that starts nothing is an error for the host, with and without a held record.
+    #[test]
+    fn a_remote_run_with_the_adc_down_is_an_error() {
+        let shown = Setup::default();
+        for held in [Some(shown), None] {
+            let adc_down = Some(StartRefused::Image);
+            let mut ac = EngineModel { adc_down, ..EngineModel::new(false, true) };
+            let mut app = App::new(shown, UserSettings::new());
+            app.acq_setup = held;
+            let run = crate::command::Command::RunStop { stop: false };
+            assert_eq!(app.apply(run, &mut ac), Err(scpi::Error::HARDWARE_MISSING));
+            assert_eq!((ac.adc_retries, app.acq_setup), (1, held));
+        }
+    }
+
     #[test]
     fn autoset_begin_runs_only_on_a_started_acquisition() {
         let user = Setup::default();
         for ok in [true, false] {
-            let mut ac =
-                EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
+            let mut ac = EngineModel::new(ok, false);
             let mut app = App::new(user, UserSettings::new());
             app.acq_setup = Some(user);
             app.autoset_begin(&mut ac, 100);

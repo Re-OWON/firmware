@@ -781,7 +781,7 @@ fn dispatch(
 /// The state of an FPGA that runs this app's image.
 fn matching_image() -> fpgamap::image::Loaded {
     let fpgamap::image::ImageId { id, map_rev: rev } = fpgamap::image::EXPECTED;
-    let kind = Some(fpgamap::regs::image_kind::PRODUCT);
+    let kind = Some(fpgamap::regs::image_kind::PRODUCT_WORD);
     fpgamap::image::Loaded::judge(1, id, Some((rev, 0)), kind)
 }
 
@@ -927,7 +927,7 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         ReadBack::of(cmd).unwrap().admit(image, &ro).err()
     };
     let ImageId { id, map_rev: rev } = EXPECTED;
-    let ok = image(1, id, rev, Some(image_kind::PRODUCT));
+    let ok = image(1, id, rev, Some(image_kind::PRODUCT_WORD));
     let wrong = [
         (
             image(1, id, rev, Some(4)),

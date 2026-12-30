@@ -679,7 +679,12 @@ mod tests {
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
         let l = |ready, id, map_rev| {
-            Loaded::judge(ready, id, Some((map_rev, 0)), Some(crate::regs::image_kind::PRODUCT))
+            Loaded::judge(
+                ready,
+                id,
+                Some((map_rev, 0)),
+                Some(crate::regs::image_kind::PRODUCT_WORD),
+            )
         };
         assert_eq!(EXPECTED, ImageId { id: IMAGE_ID_V3, map_rev: MAP_REV_V3 });
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
@@ -719,8 +724,8 @@ mod tests {
         assert_eq!(on_board(BOARD_CODE + 1), ImageState::Mismatch, "an image of another board");
         assert_eq!(on_board(0xFF), ImageState::Mismatch);
         assert_eq!(
-            (BOARD_CODE, pack(BOARD_CODE, PRODUCT)),
-            (0, 1),
+            pack(crate::regs::board::HDS307S, PRODUCT),
+            1,
             "HDS307S: the word of old images"
         );
         assert_eq!(
@@ -735,7 +740,8 @@ mod tests {
     #[test]
     fn loaded_read_rows_and_kind() {
         use crate::regs::addr::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV, RUN};
-        use crate::regs::{IMAGE_ID_V3, MAP_REV_V3, image_kind};
+        use crate::regs::image_kind::{self, BOARD_CODE, pack};
+        use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
         // every row the reader should not read answers 0xDEAD
         let regs_of = |ready, id, map_rev, kind| {
             RegFile::with((
@@ -752,11 +758,11 @@ mod tests {
         let read_rows =
             |b: &RegFile<(Answers, Otherwise)>| b.log().iter().map(|a| a.1).collect::<Vec<u8>>();
         for (kind, want) in [
-            (image_kind::PRODUCT, ImageState::Match),
-            (image_kind::DEBUG, ImageState::Match),
-            (image_kind::UNIT, ImageState::Match),
+            (image_kind::PRODUCT_WORD, ImageState::Match),
+            (pack(BOARD_CODE, image_kind::DEBUG), ImageState::Match),
+            (pack(BOARD_CODE, image_kind::UNIT), ImageState::Match),
             (0, ImageState::Mismatch),
-            (image_kind::pack(1, image_kind::PRODUCT), ImageState::Mismatch),
+            (pack(BOARD_CODE + 1, image_kind::PRODUCT), ImageState::Mismatch),
             (0x68F1, ImageState::Mismatch),
             (0xFFFF, ImageState::Mismatch),
         ] {
@@ -783,7 +789,7 @@ mod tests {
             );
         }
         // the oldest map revision: its kind is read too, and the write gate opens
-        let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, OLDEST_MAP_REV, image_kind::PRODUCT));
+        let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, OLDEST_MAP_REV, image_kind::PRODUCT_WORD));
         assert_eq!(bus.load().state(), ImageState::Match);
         assert_eq!(read_rows(bus.ungated()), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]);
         bus.write_raw(RUN, 1);

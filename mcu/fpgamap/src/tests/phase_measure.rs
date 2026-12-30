@@ -34,6 +34,7 @@ fn phase_measure_record() {
 
 #[test]
 fn phase_measure_mixed_needs_both_signs_on_both_lanes() {
+    needs_phase_stepper!();
     // device samples at GND: 0 / -2 alternate = 256 negative, 256 other of the 512 per lane
     let win = scan_window().0;
     let mut f = eye(0, 0);

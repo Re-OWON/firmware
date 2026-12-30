@@ -100,7 +100,10 @@ fn a_foreign_running_image_is_reported_on_console_and_scpi_and_not_reloaded() {
         h.attach();
         let error = h.line(":SYST:ERR?");
         assert!(error.contains("-300") && error.contains("switch off and on"), "{error}");
-        assert!(h.line("FPGA?").contains("switch the scope off and on"));
+        let answer = h.line("FPGA?");
+        let lines: Vec<_> = answer.split_terminator("\r\n").collect();
+        assert!(answer.ends_with("\r\n") && lines[0].starts_with("%FPGA "), "{answer:?}");
+        assert_eq!(lines[1..], ["FPGA slot A not loaded: switch the scope off and on"]);
     }
 }
 

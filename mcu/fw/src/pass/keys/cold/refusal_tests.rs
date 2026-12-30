@@ -1,6 +1,7 @@
 //! Host tests of `menu_act_run`'s refusal: an act the save guard refuses does nothing but show the
 //! note (FWHOST harness: the fw's own boot on a RAM drive).
 use super::menu_act_run;
+use crate::acquire::generator;
 use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
 use ui::note::Message;
@@ -71,12 +72,12 @@ fn every_act_that_writes_the_drive_is_only_a_note_when_refused() {
 fn a_selfcal_without_the_factory_record_is_only_its_note() {
     let mut h = Harness::boot(drive_with(&[]));
     assert!(h.s.acq.app.acq_setup().is_some(), "an acquisition runs");
-    crate::acquire::generator::NO_MASTER.with(|m| m.set(true));
+    generator::MASTER.with(|m| m.set(generator::NO_MASTER));
     let ms = h.ms;
     let (hw, mut w, power, ..) = h.s.split();
     power.battery_force = Some(4000);
     menu_act_run(hw, &mut w, power, ms, ui::menu::Act::SelfCal);
-    crate::acquire::generator::NO_MASTER.with(|m| m.set(false));
+    generator::MASTER.with(|m| m.set(generator::MADE_UP_MASTER));
     assert_eq!(h.s.ui.note.text(), Some("No factory calibration record"));
     assert!(h.s.acq.app.acq_setup().is_some(), "the acquisition goes on");
 }

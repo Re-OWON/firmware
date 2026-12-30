@@ -14,6 +14,7 @@ use crate::{
 };
 use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
+use fpga_model::adc_link::{Adc, LinkModel};
 use fpga_model::{Answers, RegFile};
 use scope_core::gen::{Arb, Shape};
 use scope_core::gen_settings::GenSettings;
@@ -32,12 +33,14 @@ const FEED_PASSES_MAX: u32 = 1000;
 /// (map rows checked) and the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49
 /// reads 0 for `LOAD_READS` reads, then the fresh image answers, with 0x4A = 0. The register file
 /// keeps the values written before; `loads` counts the reloads.
-/// With a `Capture` its take rows answer from a running capture. With a co-simulation model
-/// (feature `cosim`) the design answers every row but those of the pad layer, which it has not.
+/// With a `Capture` its take rows answer from a running capture. With an `AdcLink` it is the FPGA
+/// of the board hds2102_ls. With a co-simulation model (feature `cosim`) the design answers every
+/// row but those of the pad layer, which it has not.
 pub(crate) struct HostFpga(
     pub(crate) RegFile<Answers>,
     pub(crate) Load,
     pub(crate) Option<super::capture_list::Capture>,
+    pub(crate) Option<AdcLink>,
     #[cfg(feature = "cosim")] pub(crate) Option<fpga_cosim::Model>,
 );
 
@@ -49,6 +52,33 @@ const PAD_ROWS: [u8; 3] = [
     fpgamap::regs::PLL_LOCK_LOST.addr(),
     fpgamap::regs::IMAGE_ID.addr(),
 ];
+
+/// The rows of the board hds2102_ls: the link to its ADC. The phase stepper of the default board is
+/// not there: `RegFile` panics on an access to its rows.
+pub(crate) struct AdcLink {
+    pub(crate) model: LinkModel,
+    /// `clock::host::peek` up to which `model.now_ms` counts.
+    seen_cycles: u32,
+}
+
+impl AdcLink {
+    pub(crate) fn new(adc: Adc) -> AdcLink {
+        AdcLink { model: LinkModel::new(adc), seen_cycles: clock::host::peek() }
+    }
+
+    /// The model at the fw time of this access.
+    fn now(&mut self) -> &mut LinkModel {
+        let ms = clock::host::peek().wrapping_sub(self.seen_cycles) / clock::CYCLES_PER_MS;
+        self.seen_cycles = self.seen_cycles.wrapping_add(ms * clock::CYCLES_PER_MS);
+        self.model.now_ms += ms;
+        &mut self.model
+    }
+
+    /// The model if it has the row `reg`.
+    fn row(&mut self, reg: u8) -> Option<&mut LinkModel> {
+        LinkModel::has_row(reg).then(|| self.now())
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Load {
@@ -62,15 +92,21 @@ const LOAD_READS: u32 = 5;
 impl fpgamap::Bus for HostFpga {
     fn write_raw(&mut self, reg: u8, value: u16) {
         #[cfg(feature = "cosim")]
-        if let Some(model) = self.3.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
+        if let Some(model) = self.4.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
             return model.write_raw(reg, value);
         }
         use fpgamap::regs::{FPGA_READY, IMAGE_ID, RELOAD_KEY, RELOAD_KEY_B};
+        if let Some(link) = self.3.as_mut().and_then(|link| link.row(reg)) {
+            return link.write_raw(reg, value);
+        }
         if reg == IMAGE_ID.addr() {
             if value == 0 && self.1.key {
                 self.1.reads_left = LOAD_READS;
                 self.1.loads += 1;
                 self.0.rows.answer(FPGA_READY.addr(), 0);
+                if let Some(link) = &mut self.3 {
+                    link.now().load_image();
+                }
             }
             self.1.key = value == RELOAD_KEY || value == RELOAD_KEY_B;
         }
@@ -84,10 +120,13 @@ impl fpgamap::Bus for HostFpga {
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         #[cfg(feature = "cosim")]
-        if let Some(model) = self.3.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
+        if let Some(model) = self.4.as_mut().filter(|_| !PAD_ROWS.contains(&reg)) {
             return model.read_raw(reg);
         }
         use fpgamap::regs::{FPGA_READY, PLL_LOCK_LOST};
+        if let Some(link) = self.3.as_mut().and_then(|link| link.row(reg)) {
+            return link.read_raw(reg);
+        }
         if let Some(capture) = &mut self.2 {
             capture.pass_time(&self.0);
             if let Some(v) = capture.read(reg, &self.0) {
@@ -127,7 +166,8 @@ pub(crate) const GLASS_COLOR: u16 = 0x1234;
 
 /// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs
 /// `Loaded::read`); its glass read-back gives a picture of `GLASS_COLOR`; every other read answers
-/// 0 (fpga-model `()`: no record, no status bit).
+/// 0 (fpga-model `()`: no record, no status bit). In a build for the board hds2102_ls it has the
+/// link to a good ADC.
 pub(crate) fn fpga() -> crate::Fpga {
     fpga_of(fpgamap::regs::MAP_REV_V3)
 }
@@ -143,12 +183,13 @@ fn fpga_of(map_rev: u16) -> crate::Fpga {
             (IMAGE_ID.addr(), IMAGE_ID_V3),
             (MAP_REV.addr(), map_rev),
             (BUILD.addr(), 0x1221),
-            (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT),
+            (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT_WORD),
             (SHOT_READY.addr(), 1),
             (fpgamap::regs::addr::SHOT_FIFO, GLASS_COLOR),
         ])),
         Load::default(),
         None,
+        (fpgamap::regs::image_kind::BOARD_CODE != 0).then(|| AdcLink::new(Adc::Good)),
         #[cfg(feature = "cosim")]
         None,
     ))
@@ -288,6 +329,7 @@ impl Harness {
     fn boot_on(image: Vec<u8>, map_rev: u16) -> Harness {
         let mut h = Harness::boot_with(image, None, map_rev);
         h.attach();
+        h.adc_up();
         h.passes(PASSES_PER_LINE);
         h
     }
@@ -308,6 +350,7 @@ impl Harness {
         *mem.arena = [[0; 2]; scope_core::take::ARENA_POINTS];
         let mut h = Harness::boot_with(image, Some(mem), fpgamap::regs::MAP_REV_V3);
         h.attach();
+        h.adc_up();
         h.passes(PASSES_PER_LINE);
         h
     }
@@ -359,11 +402,23 @@ impl Harness {
         self.pass();
     }
 
+    /// Passes until the ADC gives samples: at once on the default board, after the start of the
+    /// link (about 0.6 s) on hds2102_ls.
+    pub(crate) fn adc_up(&mut self) {
+        use fpgamap::adc_side::AdcSide;
+        const START_MS_MAX: u32 = 3_000;
+        let end_ms = self.ms + START_MS_MAX;
+        while self.s.acq.acquire.fw.adc.down().is_some() {
+            assert!(self.ms < end_ms, "harness: the link to the ADC does not come up");
+            self.pass();
+        }
+    }
+
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power`
     /// reads it).
     fn pass(&mut self) {
         #[cfg(feature = "cosim")]
-        if self.s.hw.fpga.ungated().3.is_some() {
+        if self.s.hw.fpga.ungated().4.is_some() {
             return self.simulated_pass();
         }
         self.pass_after(PASS_MS);
@@ -572,7 +627,9 @@ mod tests {
     /// stand first; the boot's phase scan (setup block, capture phase, take, per candidate: the
     /// host FPGA gives it no record, the RTL replay would decide it by its own records) stands
     /// between; the list's final start block closes the log. A differing row is fixed in the
-    /// generator (fpgamap tests.rs `ui_lists::boot_full_with_time`), not here.
+    /// generator (fpgamap tests.rs `ui_lists::boot_full_with_time`), not here. The list is of the
+    /// default board: without a phase stepper the first start waits for the ADC and only the head
+    /// is the same.
     #[test]
     fn fwhost_boot_log_is_the_boot_full_list_head() {
         const LIST: &str = include_str!("../../../../fpga/scope/verify/v3stim/v3/boot_full.lst");
@@ -610,9 +667,11 @@ mod tests {
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
         // the display setup is not in the list
-        assert_eq!(setup_before_light(&h.s.hw.fpga.ungated().0.writes()), 46);
-        assert_eq!(h.s.ui.display_frames, 46);
         log.retain(|a| a.1 != fpgamap::regs::addr::DISPLAY_WORD);
+        assert_eq!(&log[..before.len()], before, "boot head");
+        if fpgamap::regs::PHASE_STEPPER.is_none() {
+            return;
+        }
         // the page of the phase scan (palette to the backlight after the last overlay word) is not
         // in the list: one block of display writes after the boot head
         let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
@@ -629,10 +688,18 @@ mod tests {
             log.len() > before.len() + start_block.len(),
             "the scan sits between the two blocks"
         );
-        assert_eq!(&log[..before.len()], before, "boot head");
         assert_eq!(&log[log.len() - start_block.len()..], start_block, "final start block");
         let scan = &log[before.len()..log.len() - start_block.len()];
         assert!(scan.iter().all(|a| a.1 != 0xC0), "no second palette write in the boot");
+    }
+
+    /// The backlight comes on over a whole first page: the user sees no display setup and no half
+    /// picture.
+    #[test]
+    fn fwhost_the_light_comes_on_over_the_first_page() {
+        let h = Harness::boot(drive_with(&[]));
+        assert_eq!(setup_before_light(&h.s.hw.fpga.ungated().0.writes()), 46);
+        assert_eq!(h.s.ui.display_frames, 46);
     }
 
     /// A power cut left the FAT erased and the journal record of that write open (layout:
@@ -1048,11 +1115,17 @@ mod tests {
     fn second(h: &mut Harness) -> (Option<String>, u32, Vec<u8>) {
         h.s.hw.fpga.ungated().0.clear_log();
         h.passes(1000 / PASS_MS);
-        let fpga = h.s.hw.fpga.ungated();
-        let mut rows: Vec<u8> = fpga.0.writes().iter().map(|w| w.0).collect();
+        let loads = h.s.hw.fpga.ungated().1.loads;
+        (h.s.ui.note.text().map(String::from), loads, rows_written(h))
+    }
+
+    /// The rows written since the log was cleared, each once.
+    fn rows_written(h: &mut Harness) -> Vec<u8> {
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let mut rows: Vec<u8> = writes.iter().map(|w| w.0).collect();
         rows.sort_unstable();
         rows.dedup();
-        (h.s.ui.note.text().map(String::from), fpga.1.loads, rows)
+        rows
     }
 
     /// A lost PLL lock: one reload in the main loop, the same rows written again as by the boot (so
@@ -1063,16 +1136,16 @@ mod tests {
         const RESTARTED: &str = "FPGA clock fault: restarted";
         const FAULT: &str = "FPGA clock fault: switch off and on";
         let mut h = Harness::boot(drive_with(&[]));
-        let writes = h.s.hw.fpga.ungated().0.writes();
-        let mut booted: Vec<u8> = writes.iter().map(|w| w.0).collect();
-        booted.sort_unstable();
-        booted.dedup();
+        let booted = rows_written(&mut h);
         let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
         assert!(booted.contains(&started), "{booted:02X?}");
 
         set_lock_lost(&mut h, 1);
-        let (note, loads, rows) = second(&mut h);
+        let (note, loads, _) = second(&mut h);
         assert_eq!((note.as_deref(), loads), (Some(RESTARTED), 1));
+        h.adc_up();
+        h.passes(PASSES_PER_LINE);
+        let rows = rows_written(&mut h);
         let missing: Vec<&u8> = booted.iter().filter(|r| !rows.contains(r)).collect();
         assert!(missing.is_empty(), "written at boot, not after the reload: {missing:02X?}");
         let writes = h.s.hw.fpga.ungated().0.writes();
@@ -1090,12 +1163,16 @@ mod tests {
     }
 
     /// The page of the capture phase comes only before a scan, after the generator-off writes; a
-    /// start that keeps the stored phase after its check draws nothing.
+    /// start that keeps the stored phase after its check draws nothing. Only the phase stepper has
+    /// a scan and its page.
     #[test]
     fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
         use fpgamap::image::Reloaded;
         use fpgamap::regs::addr::{CMD_TAKE, GEN_ON};
+        if fpgamap::regs::PHASE_STEPPER.is_none() {
+            return;
+        }
         // (GEN_ON writes, takes) before the page, its words, takes after it; None = no page
         let page = |h: &mut Harness| {
             let writes = h.s.hw.fpga.ungated().0.writes();
@@ -1139,12 +1216,13 @@ mod tests {
     }
 
     /// The first start of a loaded image was refused: the start that a key, a recall or an SCPI
-    /// message tries again shows the page before its scan, and the live screen comes back.
+    /// message tries again shows the page before its scan, and the live screen comes back. Without
+    /// a phase stepper it runs once the ADC is up, also after a key before that.
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_start_after_a_refused_one_shows_the_page_before_its_scan() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
-        use fpgamap::regs::{CMD_CAP_PHASE, MAP_REV};
+        use fpgamap::regs::{MAP_REV, PHASE_STEPPER};
         const WORDS: usize = BAND_WORDS * BANDS;
         let recall = |h: &mut Harness| {
             let (hw, mut work, ..) = h.s.split();
@@ -1183,11 +1261,13 @@ mod tests {
             h.passes(20);
             h.s.hw.fpga.ungated().0.clear_log();
             retry(&mut h);
+            h.adc_up();
             assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs now");
             h.passes(20);
+            let Some((_, walk)) = PHASE_STEPPER else { continue };
             let writes = h.s.hw.fpga.ungated().0.writes();
-            let phase = |w: &(u8, u16)| w.0 == CMD_CAP_PHASE.addr();
-            let chosen = writes.iter().position(phase).expect("the scan chooses a phase");
+            let chosen =
+                writes.iter().position(|w| w.0 == walk.addr()).expect("the scan chooses a phase");
             let words = |w: &[(u8, u16)]| w.iter().filter(|a| a.0 == OVERLAY_DATA_ADDR).count();
             let (before, after) = writes.split_at(chosen);
             assert!(words(before) >= WORDS, "{way}: the page before the scan");
@@ -1196,10 +1276,11 @@ mod tests {
     }
 
     /// `start` on a running acquisition whose capture phase is still to be chosen (no stored one):
-    /// the page is on the glass before the scan, the live screen after it.
+    /// the page is on the glass before the scan, the live screen after it. Without a phase stepper
+    /// there is nothing to choose: the start runs.
     fn assert_page_before_scan(h: &mut Harness, way: &str, start: &dyn Fn(&mut Harness)) {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
-        use fpgamap::regs::CMD_CAP_PHASE;
+        use fpgamap::regs::PHASE_STEPPER;
         const WORDS: usize = BAND_WORDS * BANDS;
         h.s.acq.acquire.set_stored_phase(None);
         h.s.acq.acquire.engine.forget_phase();
@@ -1211,9 +1292,10 @@ mod tests {
         start(h);
         assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs");
         h.passes(20);
+        let Some((_, walk)) = PHASE_STEPPER else { return };
         let writes = h.s.hw.fpga.ungated().0.writes();
-        let phase = |w: &(u8, u16)| w.0 == CMD_CAP_PHASE.addr();
-        let chosen = writes.iter().position(phase).expect("the scan chooses a phase");
+        let chosen =
+            writes.iter().position(|w| w.0 == walk.addr()).expect("the scan chooses a phase");
         let words = |w: &[(u8, u16)]| w.iter().filter(|a| a.0 == OVERLAY_DATA_ADDR).count();
         let (before, after) = writes.split_at(chosen);
         assert!(words(before) >= WORDS, "{way}: the page before the scan");
@@ -1690,6 +1772,10 @@ mod tests {
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_console_scal_gain_shows_the_page_before_a_scan() {
+        // a board that refuses the command starts nothing (`adc_link_tests`)
+        if fpgamap::adc_side::GAIN_CELL == scope_core::fe::GainCell::AdcTrim {
+            return;
+        }
         console_start_shows_the_page("SCAL GAIN 1");
     }
 
@@ -2045,6 +2131,7 @@ mod tests {
             hw.fpga = crate::Fpga::new(HostFpga(
                 image,
                 Load::default(),
+                None,
                 None,
                 #[cfg(feature = "cosim")]
                 None,

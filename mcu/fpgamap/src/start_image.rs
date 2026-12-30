@@ -95,10 +95,10 @@ pub fn loaded(words: [u32; 2]) -> Option<u32> {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::regs::{IMAGE_ID_V3, MAP_REV_V3, image_kind::PRODUCT};
+    use crate::regs::{IMAGE_ID_V3, MAP_REV_V3, image_kind::PRODUCT_WORD};
 
     fn ours(map_rev: u16) -> Loaded {
-        Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0x1221)), Some(PRODUCT))
+        Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0x1221)), Some(PRODUCT_WORD))
     }
 
     #[test]

@@ -508,9 +508,11 @@ impl App {
             }
             Command::RunStop { stop } => {
                 let toggle = self.acq_setup.map_or(!stop, |s| ports.held(&s) != stop);
-                let acted = toggle && self.run_stop_shown(ports);
+                if toggle && !self.run_stop_shown(ports) {
+                    return Err(scpi::Error::HARDWARE_MISSING);
+                }
                 self.started()?;
-                Ok(acted)
+                Ok(toggle)
             }
             Command::Autoset { ms } => {
                 self.autoset_begin(ports, ms);

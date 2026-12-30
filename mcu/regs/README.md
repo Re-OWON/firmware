@@ -9,6 +9,8 @@ The FPGA register table of the HDS307S app (interface v3, `docs/46`) and the bus
   map module `regmap_v3` (`fpga/scope/regmap_v3.py`; the base rows: `fpga/common/rows_base.py`): one typed constant per row, the `addr` module of row
   addresses, write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status and
   event bits, image kinds and the SPI1 map. No generated copy is committed.
+- `hds2102_ls`: the rows only an image for that board has, from the table generated for it in every
+  build, so that the code of its ADC compiles for each board.
 - The `Bus` trait: one 16-bit register access plus one typed method per row kind.
   `mcu/fw/src/fpga_bus.rs` implements it on the EXMC bus.
 - `Burst`: a FIFO burst read into a slice.

@@ -107,6 +107,7 @@ fn acquire_reply(
         acquire::Outcome::NotClean { id, map_rev } => {
             out.say(reply::acq(reply::AcqOutcome::NotClean { id, map_rev }));
         }
+        acquire::Outcome::AdcDown(why) => out.say(reply::acq(reply::AcqOutcome::AdcDown(why))),
     }
 }
 

@@ -418,6 +418,8 @@ def hot_list_trees(top):
         out.append((f'arch: check 6, {name} lifted above HOT_END', rc == 1 and 'hot symbol at or above' in text))
         rc, text = run6([l for l in nm if not hit(l, pattern)])
         out.append((f'arch: check 6, no symbol of {name}', rc == 1 and f'hot list: no symbol matches {name}' in text))
+    rc, text = run6([l for l in nm if not hit(l, '7fpgamap5phase')])
+    out.append(('arch: check 6, no symbol of a cold pattern the board of the ELF has code for', rc == 1 and 'glob matches no symbol: .*7fpgamap5phase' in text))
     cold = usb_cold()
     rc, text = run6([l for l in nm if not (hit(l, '10usb_device') and not re.search(cold, l.split()[2]))])
     out.append(('arch: check 6, no symbol of usb_device but the cold enumeration ones', rc == 1 and 'hot list: no symbol matches usb_device' in text))

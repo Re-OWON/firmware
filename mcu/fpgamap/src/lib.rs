@@ -10,6 +10,8 @@
 pub use regs::{self, Burst, Bus};
 pub mod acq;
 pub mod acquire;
+/// The ADC of the board: its start and the watch over its link.
+pub mod adc_side;
 /// The FPGA events register: read once per pass, cleared, the error events counted.
 pub mod events;
 pub mod fe;

@@ -103,7 +103,8 @@ mod tests {
     }
 
     fn words_of(display: &DisplayId, map_rev: u16) -> Vec<u16> {
-        let image = Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0)), Some(image_kind::PRODUCT));
+        let image =
+            Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0)), Some(image_kind::PRODUCT_WORD));
         let now_ms = Cell::new(0);
         let mut bus = Timed { now_ms: &now_ms, writes: Vec::new() };
         let sent = send(&mut bus, &image, display, &mut || now_ms.set(now_ms.get() + 1));

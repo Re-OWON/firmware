@@ -254,10 +254,12 @@ fn variant_of(m: &Message) -> usize {
         Message::AutoNoSignal => 28,
         Message::AutoNoFrequency => 29,
         Message::BaudFind(_) => 30,
+        // no value on the default board, so no row can name it
+        Message::AdcDown(_) => 31,
     }
 }
 
-/// Every `Message` variant has at least one row in the table.
+/// Every `Message` variant the default board can show has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
     for v in 0..=30 {
         assert!(

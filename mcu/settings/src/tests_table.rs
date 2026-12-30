@@ -10,7 +10,7 @@ use fat::TABLE_BYTES;
 use fat::test_support::{MemDisk, Unlocked};
 use fat::{Disk, SECTOR, Volume};
 use recorded::recorded;
-use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
+use scope_core::fe::{GainCell, MASTER_LEN, MASTER_SHIFT};
 
 const SIZE: usize = TABLE_BYTES as usize;
 const CHECK: usize = SIZE - 4;
@@ -25,11 +25,11 @@ fn drive() -> MemDisk {
 }
 
 fn restore<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
-    keep(&mut Unlocked(d), &mut [0; SECTOR], flash, true)
+    keep(&mut Unlocked(d), &mut [0; SECTOR], flash, GainCell::Factor, true)
 }
 
 fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
-    keep(d, &mut [0; SECTOR], flash, false)
+    keep(d, &mut [0; SECTOR], flash, GainCell::Factor, false)
 }
 
 /// The original firmware's check value of `b`: CRC, polynomial 0x1021, 32-bit register, signed
@@ -134,7 +134,10 @@ fn long_names(d: &MemDisk) -> usize {
 /// The two files beside TABLE.BIN that no restore may touch: SYSTEM/CALIB.BIN (made by the boot)
 /// and KEEP.TXT in the root.
 fn with_other_files(mut d: MemDisk) -> MemDisk {
-    assert_eq!(calib::keep(&mut d, &mut [0; SECTOR], &area(), true), Ok(calib::State::Equal));
+    assert_eq!(
+        calib::keep(&mut d, &mut [0; SECTOR], &area(), GainCell::Factor, true),
+        Ok(calib::State::Equal)
+    );
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "", "KEEP.TXT", 3000).unwrap();
     buf.iter_mut().enumerate().for_each(|(i, b)| *b = (i * 13 + 5) as u8);
@@ -169,7 +172,7 @@ fn missing_gives_the_file_the_original_firmware_makes() {
     let table = recorded_table();
     assert_eq!(table.len(), SIZE);
     let flash = unit_area(&table);
-    assert!(sound(&flash), "the recorded calibration is the unit's master");
+    assert!(sound(&flash, GainCell::Factor), "the recorded calibration is the unit's master");
     for mut d in [without_file(), without_system()] {
         assert_eq!(query(&mut d, &flash), State::Missing);
         assert!(d.writes.is_empty(), "the query writes nothing");
@@ -522,7 +525,7 @@ fn an_unsound_calibration_writes_nothing() {
         ("a file of another size", || of_size(5000), State::Differs),
     ];
     for flash in [[0xFF; LEN], [0; LEN], torn] {
-        assert!(!sound(&flash));
+        assert!(!sound(&flash, GainCell::Factor));
         for (name, make, state) in drives {
             let mut d = make();
             let image = d.d.clone();
@@ -643,7 +646,7 @@ fn a_locked_drive_refuses_the_restore() {
     let mut d = drive();
     put_file(&mut d, &[0x11; SIZE]);
     let before = d.d.clone();
-    assert_eq!(keep(&mut d, &mut [0; SECTOR], &area(), true), State::Differs);
+    assert_eq!(keep(&mut d, &mut [0; SECTOR], &area(), GainCell::Factor, true), State::Differs);
     assert!(d.d == before);
     assert_eq!(restore(&mut d, &area()), State::Equal);
 }

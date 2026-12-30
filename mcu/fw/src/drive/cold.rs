@@ -46,7 +46,7 @@ pub fn restore_table(
 ) -> Result<settings::table::State, NotLent> {
     let state = Drive::new(flash, port, kick, disk).lend(|d, buf| {
         d.table_open = true; // the drive ends with this statement
-        settings::table::keep(d, buf, calibration, true)
+        settings::table::keep(d, buf, calibration, fpgamap::adc_side::GAIN_CELL, true)
     });
     // `lend` did not run (no drive, or a transfer holds it): nothing was written, so the PC's disk
     // stays as it was (else its next command fails)

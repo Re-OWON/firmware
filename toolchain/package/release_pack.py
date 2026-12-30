@@ -4,16 +4,20 @@
   release_pack.py OUT_DIR BUNDLE [CHECKED]
 
 OUT_DIR   a new directory; gets the three files only after every check passed
-BUNDLE    the directory of an FPGA image build: fpga.bin and stamp.txt
+BUNDLE    the directory of an FPGA image build: fpga.bin and stamp.txt; for another board than the HDS307S also fpga.pads (image_pads.sh),
+          unless fpga-images.pads of toolchain/flash has the record of this image
 CHECKED   a directory with release/hds307s-fw and boot/hds307s-boot, the ELF files whose size, stack and tests were checked (the
           artifact `firmware` of check.yml): the app and the bootloader built here have to be the same bytes
 Last line: VERDICT release BUILT | VERDICT release FAIL: <reason>. Exit 0 = BUILT, 1 = FAIL, 2 = wrong usage.
 
 REOWON.UPP (update_file.py) holds five parts: bootloader and app, built here from the checked-out commit; the FPGA image of BUNDLE; the RAM loader
-and the restore image, which are the files loader_image.bin and hds307s-fpga-restore.bin of toolchain/flash, because those bytes passed a check on an instrument.
+and the restore image, which are the files loader_image.bin and <board>-fpga-restore.bin of toolchain/flash and not built here. A .pin file
+holds the sha256 of its image, and the words `no scope run` behind it as long as that image has not run on a scope: then the build says so in a line NOTE.
+The environment variable HDS_BOARD (default hds307s) names the board of the release; the file and manifest.json carry its name (board_tags.py).
 Scope.upp is the same RAM loader as an update of the original bootloader (upp.py), with the start code of loader_start.py in front.
 manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and length and sha256 of each part and of both files.
-Refused, each with its own message: an uncommitted tree, an app compiled for another register map than the FPGA image, a loader or restore image
+Refused, each with its own message: an uncommitted tree, an FPGA image of another board, a board without a restore image, an FPGA or restore image
+of another board than the HDS307S without the record that its pads were compared with the original image (package.check_pad_record), an app compiled for another register map than the FPGA image, a loader or restore image
 that is not the one of its .pin, a part that holds a path of the build host, an app or a bootloader that is not the one of CHECKED."""
 import hashlib
 import json
@@ -35,8 +39,8 @@ import upp  # noqa: E402
 from flashmap import APP_BASE  # noqa: E402
 
 TOOLCHAIN = os.path.dirname(HERE)
-FLASH = os.path.join(TOOLCHAIN, "flash")           # .bin and .pin of each PINNED_FILES
-PINNED_FILES = {"loader": "loader_image", "restore": "hds307s-fpga-restore"}
+FLASH = os.path.join(TOOLCHAIN, "flash")           # .bin and .pin of each pinned_file
+NO_SCOPE_RUN = "no scope run"                      # behind the sha256 in a .pin file
 FILE = "REOWON.UPP"
 LOADER_PACKAGE = "Scope.upp"                       # the one name the original bootloader looks for
 BUILD_FAULTS = (AssertionError, OSError, ValueError, subprocess.CalledProcessError, package.BuildError, boot_own_images.Refused)
@@ -56,28 +60,48 @@ def check_clean():
         raise ReleaseError("uncommitted tree, the build ids would name no commit: " + status.splitlines()[0])
 
 
-def pinned_image(name, directory=FLASH):
-    """The bytes of the .bin file of `name`; refused unless they are the ones of its .pin file (one sha256, 64 hex digits)."""
-    path = os.path.join(directory, PINNED_FILES[name])
+def pinned_file(name):
+    """The file name of the pinned image `name` without .bin or .pin: one loader for every board, a restore image of its own for each."""
+    return "loader_image" if name == "loader" else board_tags.FPGA_BOARD + "-fpga-restore"
+
+
+def read_pin(name, directory=FLASH):
+    """(sha256, True when that image has run on a scope) of the .pin file of `name`."""
+    path = os.path.join(directory, pinned_file(name)) + ".pin"
     try:
-        with open(path + ".pin", encoding="ascii") as f:
-            pinned = f.read().strip()
-        with open(path + ".bin", "rb") as f:
+        with open(path, encoding="ascii") as f:
+            pin = re.fullmatch(f"([0-9a-f]{{64}})( {NO_SCOPE_RUN})?", f.read().strip())
+    except OSError as e:
+        raise ReleaseError(f"no pinned {name} image: {e.filename}: {e.strerror}") from None
+    if not pin:
+        raise ReleaseError(f"{path} is damaged: wanted one sha256, and behind it nothing or `{NO_SCOPE_RUN}`")
+    return pin.group(1), pin.group(2) is None
+
+
+def pinned_image(name, directory=FLASH):
+    """The bytes of the .bin file of `name`; refused unless they are the ones of its .pin file."""
+    pinned, _ran = read_pin(name, directory)
+    try:
+        with open(os.path.join(directory, pinned_file(name)) + ".bin", "rb") as f:
             image = f.read()
     except OSError as e:
         raise ReleaseError(f"no pinned {name} image: {e.filename}: {e.strerror}") from None
-    if not re.fullmatch("[0-9a-f]{64}", pinned):
-        raise ReleaseError(f"{path}.pin is damaged: wanted one sha256")
     if sha(image) != pinned:
-        raise ReleaseError(f"the {name} image has sha256 {sha(image)[:12]}, its pin names {pinned[:12]}: not the one that passed the unit check")
+        raise ReleaseError(f"the {name} image has sha256 {sha(image)[:12]}, its pin names {pinned[:12]}: not the pinned one")
     return image
 
 
 def restore_image(directory=FLASH):
+    """The bytes of the restore image of the board this tree is built for."""
+    path = os.path.join(directory, pinned_file("restore") + ".bin")
+    if not os.path.exists(path):
+        raise ReleaseError(f"there is no restore image for the board {board_tags.FPGA_BOARD} ({path}): without it a scope with a damaged FPGA image "
+                           "cannot start again, so no release file is made for this board")
     image = pinned_image("restore", directory)
     try:
         package.check_bitstream(image, package.SLOT_B_LENGTH, "slot B")
-    except AssertionError as e:
+        package.check_pad_record(path, image, "restore")
+    except (AssertionError, package.BuildError) as e:
         raise ReleaseError(f"restore image: {e}") from None
     return image
 
@@ -173,6 +197,9 @@ def release(out, bundle, checked=None, images=FLASH):
         raise ReleaseError(f"{out} exists already")
     check_clean()
     loader, restore = pinned_image("loader", images), restore_image(images)
+    for name in ("loader", "restore"):
+        if not read_pin(name, images)[1]:
+            print(f"NOTE the {name} image for the board {board_tags.FPGA_BOARD} has not run on a scope ({pinned_file(name)}.pin)", flush=True)
     work = tempfile.mkdtemp(prefix="release_")
     print("build directory", work, flush=True)
     pack, facts = build_parts(work, bundle, loader, restore, checked)

@@ -13,6 +13,15 @@ mod table {
 }
 pub use table::*;
 
+/// The boards the firmware can be built for: the values of `image_kind::BOARD_CODE`.
+pub mod board {
+    pub const HDS307S: u16 = 0;
+    pub const HDS2102_LS: u16 = 1;
+}
+pub mod hds2102_ls;
+mod phase_stepper;
+pub use phase_stepper::PHASE_STEPPER;
+
 // Row kinds (regmap_v3 kinds W S R Q E P T + values of several rows); the generated table has one
 // constant per row of its kind. The fields are crate-private: only the table makes rows, and a
 // `Fifo` has no address accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of

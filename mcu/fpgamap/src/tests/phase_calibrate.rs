@@ -5,6 +5,7 @@ use scope_core::channel::ChannelId::{Ch1, Ch2};
 
 #[test]
 fn phase_calibrate_settled() {
+    needs_phase_stepper!();
     // clean runs 2..29 (28) and 35..59 (25): centre 15
     let mut e = eye(0, 0);
     assert_eq!(
@@ -17,6 +18,7 @@ fn phase_calibrate_settled() {
 
 #[test]
 fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
+    needs_phase_stepper!();
     // lane b's zone at 24..=26: runs 2..23 (22 steps, after lane a's zone 60..1) and 27..59 (33
     // steps). The longest-run rule took 43 (the window that draws CH2 one ADC sample ahead of CH1
     // on the unit); the scan takes 12, with the records of the default scan: the lanes' side costs
@@ -40,6 +42,7 @@ fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
 
 #[test]
 fn phase_calibrate_waits_for_the_lanes_to_flip() {
+    needs_phase_stepper!();
     // After a slot switch CH2 does not flip for a while. Without the settle wait its zone 30..34
     // stays invisible and the run 2..59 gives 30, next to it.
     let mut e = eye(0, 50);
@@ -58,6 +61,7 @@ fn phase_calibrate_waits_for_the_lanes_to_flip() {
 
 #[test]
 fn phase_check_judges_a_stored_phase() {
+    needs_phase_stepper!();
     // a stored phase whose +-CHECK_MARGIN neighbours are inside the clean run = Clean; the phase or
     // a neighbour in CH1's zone (60..63, 0..1) or CH2's (30..34) = Glitch; settle + 3 x (discard +
     // 1 judged record) when clean (the unit eye flips both ways per record)
@@ -105,6 +109,7 @@ fn phase_check_judges_a_stored_phase() {
 /// after the settle gives no verdict at the judged phase, as all-positive does.
 #[test]
 fn phase_check_lane_stuck_negative_is_unproven() {
+    needs_phase_stepper!();
     let mut t = phase::Trace::default();
     let stop = phase::SETTLED_RUN + 1;
     let mut e = eye(stop, u32::MAX);
@@ -144,6 +149,7 @@ fn phase_check_void_phase_wraps_past_the_period() {
 
 #[test]
 fn phase_calibrate_unsettled_is_bounded() {
+    needs_phase_stepper!();
     // never flips: one attempt ends after SETTLE_RECORDS; a settle timeout is not retried (it would
     // repeat)
     let mut e = eye(0, u32::MAX);
@@ -166,6 +172,7 @@ fn phase_calibrate_unsettled_is_bounded() {
 
 #[test]
 fn phase_calibrate_trace_names_the_failing_stage() {
+    needs_phase_stepper!();
     // PHASE? reports how the scan went
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
@@ -292,6 +299,7 @@ fn phase_calibrate_budget_out_in_the_phase_loop_voids_without_a_second_attempt()
 
 #[test]
 fn phase_calibrate_low_duty_lane_is_judged_over_records() {
+    needs_phase_stepper!();
     // device: CH2 at GND shows 7..80 negative samples of 512 per record (14..160 of 1024 by the old
     // double count).
     // Records alternating 20 / 40 negative (a flipping word = one negative sample) dip under
@@ -323,6 +331,7 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
 
 #[test]
 fn phase_centre_moves_a_lane_onto_the_flip() {
+    needs_phase_stepper!();
     // lane b at 2 negative samples per record (2 flipping words) at the scan setup's DAC 1000;
     // every DAC code lower adds 20 flipping words (span 3000: 20 DAC codes per code of trace).
     // Centring trims it down until >= 20 % of the 512 samples are negative (CENTRED 103); lane a
@@ -386,6 +395,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
 /// (+250): trim -250, in 2 steps.
 #[test]
 fn phase_centre_halves_the_step_after_an_overshoot() {
+    needs_phase_stepper!();
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
     assert_eq!((ofs.trimmed(Ch2, -500), ofs.trimmed(Ch2, -250)), (990, 995));
     let mut e = eye(0, 0);
@@ -409,6 +419,7 @@ fn phase_centre_halves_the_step_after_an_overshoot() {
 
 #[test]
 fn phase_calibrate_logs_every_record_with_its_phase() {
+    needs_phase_stepper!();
     // per-lane scan log: every record reaches the log, settle records at FALLBACK, then each
     // phase's discarded + judged record at that phase; lane b's negative count shows its side of
     // GND (0 while not flipping)
@@ -450,6 +461,7 @@ const COLD_VERDICT_POLLS: u32 = (phase::SETTLED_RUN + 6) * 10 + 1;
 
 #[test]
 fn phase_check_cold_centring_keeps_the_verdict_budget() {
+    needs_phase_stepper!();
     // Each stage has its own budget: a centring of 4 steps spends more than one budget for settle
     // and judge holds, and the verdict still gets all of its polls (else: Unproven).
     let (mut e, ofs) = cold_eye();
@@ -476,6 +488,7 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
 
 #[test]
 fn phase_check_out_of_budget_stays_unproven() {
+    needs_phase_stepper!();
     // the verdict budget truly runs out (one record short of the 3 judged phases): Unproven,
     // budget, the stored phase named, as on the unit
     let (mut e, ofs) = cold_eye();
@@ -532,6 +545,7 @@ fn phase_check_out_of_budget_stays_unproven() {
 
 #[test]
 fn phase_calibrate_no_clean_and_all_clean() {
+    needs_phase_stepper!();
     let mut e = eye(0, 0);
     e.zone_a = false;
     // CH2 zone only: run 35..29 (59 long, wraps) -> centre 35 + 29 = 64 -> 0

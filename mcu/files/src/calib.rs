@@ -3,6 +3,7 @@
 //! nothing on the screen. With it the state of the other file that holds the calibration, the
 //! original firmware's SYSTEM/TABLE.BIN (settings::table).
 use crate::Lend;
+use fpgamap::adc_side::GAIN_CELL;
 use scope_core::ref_shown::Missing;
 use settings::calib::{LEN, State, keep, sound};
 use settings::{Error, table};
@@ -32,14 +33,14 @@ impl CalibIo {
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector, flash: &[u8; LEN]) {
         self.refused = if drive.present() {
-            keep(drive, buf, flash, true).err().map(|e| match e {
+            keep(drive, buf, flash, GAIN_CELL, true).err().map(|e| match e {
                 Error::Fat(fat::Error::NoSpace | fat::Error::NoDirSpace) => Missing::DriveFull,
                 _ => Missing::DriveError,
             })
         } else {
             Some(Missing::NoDrive)
         };
-        self.table = table::keep(drive, buf, flash, false);
+        self.table = table::keep(drive, buf, flash, GAIN_CELL, false);
     }
 
     /// Reads the file afresh (the PC may have changed it since the boot); writes nothing.
@@ -48,12 +49,12 @@ impl CalibIo {
         if !drive.present() {
             return ("no copy", Missing::NoDrive.text());
         }
-        let why = if sound(flash) {
+        let why = if sound(flash, GAIN_CELL) {
             self.refused.map_or("", Missing::text)
         } else {
             "Calibration in the flash damaged"
         };
-        match drive.lend(|d, buf| keep(d, buf, flash, false)) {
+        match drive.lend(|d, buf| keep(d, buf, flash, GAIN_CELL, false)) {
             Ok(Ok(State::Absent)) => ("no copy", why),
             Ok(Ok(State::Equal)) => ("copy equal", ""),
             Ok(Ok(State::Differs)) => ("copy differs", why),

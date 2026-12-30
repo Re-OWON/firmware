@@ -19,7 +19,7 @@ fn fpga() -> Fpga {
         (regs::addr::FPGA_READY, 1),
         (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3),
         (regs::addr::MAP_REV, regs::MAP_REV_V3),
-        (regs::addr::IMAGE_KIND, regs::image_kind::PRODUCT),
+        (regs::addr::IMAGE_KIND, regs::image_kind::PRODUCT_WORD),
         (regs::addr::STATUS, 0),
     ]))
 }
@@ -67,6 +67,9 @@ impl StartPort for Port {
     }
     fn host(&self) -> &dyn ScanHost {
         &NoHost
+    }
+    fn adc_down(&self) -> Option<BoardAdcDown> {
+        None
     }
 }
 
@@ -144,7 +147,10 @@ fn acquire_start_refuses_a_foreign_image_and_no_cal() {
     bus.answer(regs::addr::IMAGE_ID, regs::IMAGE_ID_V3);
     // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no
     // trace, and no panic
-    p.cal = scope_core::fe::Cal::parse_master(&[0xFF; scope_core::fe::MASTER_LEN]);
+    p.cal = scope_core::fe::Cal::parse_master(
+        &[0xFF; scope_core::fe::MASTER_LEN],
+        crate::adc_side::GAIN_CELL,
+    );
     assert!(p.cal.is_none());
     assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NoCal));
     assert_eq!((bus.writes().len(), a.record().gen, a.loaded_key()), (0, 2, None));
@@ -1232,6 +1238,9 @@ impl StartPort for Timed {
     }
     fn host(&self) -> &dyn ScanHost {
         self
+    }
+    fn adc_down(&self) -> Option<BoardAdcDown> {
+        None
     }
 }
 

@@ -52,6 +52,18 @@ Left + Right together put the trigger position to the centre, except in the FFT.
 
 The texts of the trigger state are explained in [a steady picture](trigger.md#what-the-box-at-the-top-left-says).
 
+### No trace and a red note about the ADC
+
+Only on models with the board of the HDS2102 and HDS310S. The ADC, the part that measures the signal, did not start. The scope draws no trace then, because a flat line would look like 0 V.
+
+| Note | What happened |
+|---|---|
+| `ADC sends no clock` | the ADC gives no clock |
+| `ADC data out of step` | nine starts in a row failed; in the last one its data lines did not fit together |
+| `ADC link keeps failing` | nine starts in a row failed; in the last one it ran and stopped again |
+
+Press Run/Stop: the scope tries again. If the note comes back, switch the scope off and on.
+
 ## Menus
 
 A field that does not apply is hidden, and the fields after it move up.

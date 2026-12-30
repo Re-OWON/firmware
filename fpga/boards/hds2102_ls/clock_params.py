@@ -62,6 +62,7 @@ DOMAIN_CLOCK = {"core": "clk_125", "lcd": "clk_lcd_pix"}
 # clock domains of the converter link, none with a reset: the clocks of PLL0 come and go with the
 # ADC side
 LINK_CLOCK = {"adc_out": "clk_adc_out", "lane_fast": "clk_lane_fast", "lane_word": "clk_lane_word"}
+LANE_PAD_DOMAIN = "lane_word"            # word clock of the 1:4 registers in the lane pads
 
 # What the routed lanes must leave of a lane bit (common/flow/lane_windows.py). The firmware searches
 # the capture delay in the ADC, 8 values, and takes the middle of the good ones; `good` neighbouring

@@ -23,14 +23,14 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
             Otherwise(0xDEAD),
         ))
     };
-    let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
+    let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT_WORD);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
     assert_eq!(state(id, 0x0404), image::ImageState::Match, "the map without the latch counts");
     assert_eq!(state(id, 0x0403), image::ImageState::Match, "the map without the extremes rows");
     assert_eq!(state(id, 0x0402), image::ImageState::Match, "the map without the display word");
     assert_eq!(state(id, 0x0401), image::ImageState::Match, "the map without the level qualifier");
-    for kind in [0, 4, 0xFFFF] {
+    for kind in [0, regs::image_kind::PRODUCT_WORD + 3, 0xFFFF] {
         assert_eq!(
             image::Loaded::read(&mut kind_of(id, rev, kind)).state(),
             image::ImageState::Mismatch,
@@ -80,7 +80,7 @@ fn the_level_qualifier_is_in_the_image_from_map_4_2() {
             (FPGA_READY, ready),
             (IMAGE_ID, id),
             (MAP_REV, rev),
-            (IMAGE_KIND, regs::image_kind::PRODUCT),
+            (IMAGE_KIND, regs::image_kind::PRODUCT_WORD),
         ];
         let mut bus = RegFile::with((Answers::new(&rows), Otherwise(0)));
         image::Loaded::read(&mut bus).has_level_qualifier()
@@ -111,7 +111,7 @@ fn writes_after_reload(
         (FPGA_READY, 1),
         (IMAGE_ID, regs::IMAGE_ID_V3),
         (MAP_REV, regs::MAP_REV_V3),
-        (IMAGE_KIND, regs::image_kind::PRODUCT),
+        (IMAGE_KIND, regs::image_kind::PRODUCT_WORD),
     ]);
     let mut bus = image::Gated::new(RegFile::with((rows, Otherwise(0))));
     assert!(bus.load().is_match());
@@ -148,7 +148,7 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
                 FPGA_READY => ready,
                 IMAGE_ID => id,
                 MAP_REV => rev,
-                IMAGE_KIND => regs::image_kind::PRODUCT,
+                IMAGE_KIND => regs::image_kind::PRODUCT_WORD,
                 _ => 0,
             }
         }
@@ -191,7 +191,7 @@ fn a_running_job_writes_nothing_to_another_map() {
     type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
     let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = scope_core::setup::Setup::default();
-    let jobs: [(&str, &dyn Fn(&mut Fpga)); 14] = [
+    let jobs: [(&str, &dyn Fn(&mut Fpga)); 13] = [
         ("ref upload", &|b| {
             refwave::upload(b, 0, 0, [0x8080u16; 300]);
         }),
@@ -209,11 +209,12 @@ fn a_running_job_writes_nothing_to_another_map() {
         ("rewindow", &|b| window::rewindow(b, &mut test_claim(Scan))),
         ("generator stop", &|b| gen::stop(b)),
         ("dmm aux", &|b| fe::write_dmm_aux(b, true, true)),
-        ("phase", &|b| phase::apply(b, 3)),
         ("progress", &|b| glass::display::progress(b, Some(5))),
         ("sleep", &|b| b.set(regs::SLEEP, 1)),
     ];
-    for (name, job) in jobs {
+    // no job of a board without the stepper
+    let phase: (&str, &dyn Fn(&mut Fpga)) = ("phase", &|b| phase::apply(b, 3));
+    for (name, job) in jobs.into_iter().chain(regs::PHASE_STEPPER.map(|_| phase)) {
         for (id, rev) in OTHER_MAPS {
             assert_eq!(
                 writes_after_reload(id, rev, |_| (), |b| job(b)),

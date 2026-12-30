@@ -2,7 +2,7 @@
 # Timing report of a build of build.sh (cwd = the tree root): delays, pad paths, setup and hold of the clocks.
 #   [PRJ_NEW=DIR] bash fpga/boards/lvds_pads/timing.sh BUILD_DIR OUTDIR
 # HDS_BOARD as for the build of BUILD_DIR.
-# PRJ_NEW: see fpga/common/flow/tables.sh; without it the pin v0.4 has no voltage for LVDS pads, exit code 2. BUILD_DIR needs the
+# PRJ_NEW: see fpga/common/flow/tables.sh. BUILD_DIR needs the
 # pll_post.txt and gclk_drivers.json of build.sh (names of the clocks). OUTDIR must be new:
 # dec.sdf, sdf.log (what the tables lack: lines REFUSED), io.txt (pads), sta.txt, sta.tsv (registers).
 # Exit code 0 = nothing refused or void and no failing path, 1 = not, 2 = usage or a step failed.

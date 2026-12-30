@@ -15,7 +15,7 @@ module tb;
   wire lcd_pclk, out20;
   wire [19:0] lcd;                                   // lcd_<n> pads
   wire `LEVEL_PINS;
-  hds307s_fpga dut (
+  `TOP dut (
     .clk_in(clk_in),
     .exmc_a16(addr[0]), .exmc_a17(addr[1]), .exmc_a18(addr[2]), .exmc_a19(addr[3]),
     .exmc_a20(addr[4]), .exmc_a21(addr[5]), .exmc_a22(addr[6]), .exmc_a23(addr[7]),

@@ -31,6 +31,7 @@ pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 pub(crate) use scan_host::ScanLog; // its memory: pass::state
 
 use app::command::GenError;
+use fpgamap::adc_side::{AdcSide, BoardAdc, BoardAdcDown};
 pub use fpgamap::phase::{Check, How, KeyUse};
 
 /// The image gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
@@ -61,6 +62,8 @@ pub(crate) struct Fw {
     stored: Option<CapPhase>,
     /// The signal generator's state.
     pub(crate) generator: Generator,
+    /// The start of the ADC and its state (main_pass polls it).
+    pub(crate) adc: BoardAdc,
 }
 
 impl StartPort for Fw {
@@ -75,6 +78,9 @@ impl StartPort for Fw {
     }
     fn host(&self) -> &dyn ScanHost {
         &self.host
+    }
+    fn adc_down(&self) -> Option<BoardAdcDown> {
+        self.adc.down()
     }
 }
 
@@ -96,6 +102,7 @@ impl Acquire {
                 correction: selfcal::ZERO,
                 stored: None,
                 generator: Generator::new(),
+                adc: BoardAdc::NEW,
             },
         }
     }

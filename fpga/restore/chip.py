@@ -1,4 +1,4 @@
-# Restore chip: the second, small chip top hds307s_fpga (docs/43, "Restore image"; emit:
+# Restore chip: the second, small chip top, named BOARD.top (docs/43, "Restore image"; emit:
 # restore/emit.py). It holds nothing of the oscilloscope: PLL3 for the LCD, the scan with the picture, the
 # bus rows image ID, map_rev, build and fpga_ready, the reload trigger, and a fixed level on every
 # other output pin (LEVELS). It needs no bus access to show its picture.
@@ -55,7 +55,7 @@ BACKLIGHT_PIN, = board_pins.BOARD_PINS["board", "backlight"]
 MOVING = {"lcd_pclk", BACKLIGHT_PIN} | {"lcd_%d" % k for k in (*board_pins.LCD_RGB, board_pins.LCD_HSYNC, board_pins.LCD_VSYNC, board_pins.LCD_DE, board_pins.LCD_F8)}
 # every other output pin -> its level for good. Converter clocks low, DAC data 0
 LEVELS = {
-    **{pin: 0 for pin in ("adc_clk0", "adc_clk1", "dac_clk", *("dac_d%d" % bit for bit in range(14)))},
+    **{pin: 0 for pin in (*BOARD.converter_pads.CLOCK_PADS, *("dac_d%d" % bit for bit in range(14)))},
     **{pin: level >> k & 1 for field_pins, level in field_levels() for k, pin in enumerate(field_pins)},
 }
 assert not MOVING & set(LEVELS) and MOVING | set(LEVELS) == {pin for pin, direction in pins.PINS if direction == "o"}

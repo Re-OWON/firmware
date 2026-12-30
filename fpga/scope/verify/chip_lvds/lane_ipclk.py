@@ -3,7 +3,8 @@
     HDS_BOARD=hds2102_ls lane_ipclk.py FRAMES
 Reads frames.bin of prjeagle.bitfile and the pins of the board; needs PRJEAGLE_DB (toolchain/prjeagle_env.sh). A lane is
 an LVDS input with an IO register in the pad table; it has two legs. Wanted: the positive leg has IDDRMODE,DDRX2 and an
-IO clock line at its switch ISCLKSWI, neither leg has a term of IPCLKSWI. In a good image every input of IPCLKSWI is then
+IO clock line at its switch ISCLKSWI, neither leg has a term of IPCLKSWI. Only the bits of the two legs are decoded:
+decode_tile searches the whole tile for each bit without a term, and takes seconds per damaged copy there. In a good image every input of IPCLKSWI is then
 set in a copy of every leg, and IDDRMODE is cleared in a copy of every lane; each copy must be a fault. Writes no file.
 Exit code 0 = PASS, 1 = a lane is wrong or a damaged copy was missed, 2 = usage."""
 import csv
@@ -19,6 +20,12 @@ def lane_balls(board):
     table = board.pins.pad_table()
     rows = [(r["ball"], table[r["net"]]) for r in csv.DictReader(open(board.pins_csv))]
     return {ball for ball, pad in rows if pad["IOTYPE"].startswith("LVDS") and (pad["MODE"], pad["SRMODE"]) == ("IN", "ASYNC")}
+
+
+def leg_entries(entries, k):
+    """the numbers of the entries of a tile whose bits name the IO logic cells k and k + 1 or one of their clock switches"""
+    legs = re.compile(r"IOL[%d%d]\.|CLKSWI[%d%d]," % (k, k + 1, k, k + 1))
+    return [i for i, e in enumerate(entries) if any(legs.search(term) for term in e["data"].values())]
 
 
 def lane_faults(terms, k):
@@ -57,10 +64,11 @@ def main():
         if ball not in balls:   # no lane, or the second leg, which is judged with the first
             continue
         tile = pad_bits.site_bits(db, positions, x, y, k)[0]
-        tile_type = unpack_ref.TileType(tile, db.bits[db.tiles[tile]["type"]])
-        bits = [0] * len(tile_type.entries)
-        for i, f, p in positions[tile]:
-            bits[i] = pad_bits.bit_value(image, (None, None, f, p))
+        entries = db.bits[db.tiles[tile]["type"]]
+        legs = leg_entries(entries, k)
+        tile_type = unpack_ref.TileType(tile, [entries[i] for i in legs])
+        value = {i: pad_bits.bit_value(image, (None, None, f, p)) for i, f, p in positions[tile]}
+        bits = [value.get(i, 0) for i in legs]
         terms, unexplained, _ = unpack_ref.decode_tile(tile_type, bits)
         wrong = lane_faults(terms, k) + ["%d bits without a term" % len(unexplained)] * bool(unexplained)
         lanes += 1

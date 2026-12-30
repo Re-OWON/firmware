@@ -464,7 +464,8 @@ fn gen_measure_vs_truth() {
 // the calibration master file of mcu/testdata, not published); (2) every row's bound re-judged from
 // the stored raw numbers (the same bounds as the unit script's row judge).
 use scope_core::fe::{
-    Cal, Channel, Coupling, MASTER_LEN, POS_SPAN, PX_PER_DIV, RANGE_MIN, VDIV_UV, front_end,
+    Cal, Channel, Coupling, GainCell, MASTER_LEN, POS_SPAN, PX_PER_DIV, RANGE_MIN, VDIV_UV,
+    front_end,
 };
 use scope_core::selfcal::{Correction, ZERO, corrected};
 
@@ -812,7 +813,8 @@ fn fe_unit_vectors() {
         "/../../../work/testdata/calib_master.bin"
     ))
     .unwrap();
-    let master = Cal::parse_master(&flash[0x800..0x800 + MASTER_LEN]).unwrap();
+    // the runs and this master are of the default board, in a build for any board
+    let master = Cal::parse_master(&flash[0x800..0x800 + MASTER_LEN], GainCell::Factor).unwrap();
     let (mut rows, mut blocks) = (0, 0);
     for path in files {
         let (r, b) = check_fe_vector(

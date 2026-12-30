@@ -2,8 +2,10 @@
 """What the packaging tools read and check before an image goes into a container. A library; no vendor file is read.
 
 `check_vectors`, `check_fpga` and `check_bitstream` judge an app and an FPGA image; `regmap_ids`, `elf_regs` and `stamp_word` read what the register
-map, the app and the stamp of an image build say; `fpga_of` reads the FPGA image of a release. The release file is update_file.py."""
+map, the app and the stamp of an image build say; `check_board`, `check_pad_record` and
+`fpga_of` judge and read the FPGA image of a release. The release file is update_file.py."""
 import glob
+import hashlib
 import os
 import re
 import struct
@@ -13,10 +15,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'flash'))
+import board_tags  # noqa: E402
 from flashmap import APP_BASE  # noqa: E402
 from update_file import Fpga  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))      # hds307s/
+PAD_RECORDS = os.path.join(ROOT, 'toolchain', 'flash', 'fpga-images.pads')    # the records of product images, one after the other
 PAGE, SLOT_A_END, SLOT_B_LENGTH = 0x100, 0xC0000, 0x100000      # configuration flash (mcu/fpgamap/src/image.rs)
 
 
@@ -103,6 +107,57 @@ def stamp_image(fpga_path):
     return stamp_word(fpga_path, 'image', r'\w+')
 
 
+def check_board(fpga_path, board=None):
+    """Refuses an FPGA image that was built for another board than `board` (default: the one of this tree). The image id and the map revision are the
+    same on every board, so the `board=` word of the DEVIATIONS line of its stamp.txt decides. pnr.sh writes that word since there is a second
+    board: a stamp without it is of an image for the HDS307S."""
+    board = board or board_tags.FPGA_BOARD
+    word = re.search(r'^DEVIATIONS:.*\bboard=(\S+)', package_text(fpga_path, 'stamp.txt'), re.M)
+    stamped = word.group(1) if word else 'hds307s'
+    if stamped != board:
+        raise BuildError("%s is an FPGA image for the board %s%s, and this tree is built for the board %s: on that board it would drive the wrong pins "
+                         "(refused)" % (fpga_path, stamped, '' if word else ' (its stamp.txt names no board, so it is an older one)', board))
+
+
+def pad_records(path):
+    """The records in the file `path` as {word: value}: one in the .pads file of an image, any number in PAD_RECORDS. The line `board=` starts one,
+    a line with # is a comment. A missing or an empty file has none."""
+    records = []
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for word, sign, value in (line.rstrip('\n').partition('=') for line in f if not line.startswith('#')):
+                if word == 'board' or sign and not records:
+                    records.append({})
+                if sign:
+                    records[-1][word] = value
+    return records
+
+
+def check_pad_record(path, image, kind):
+    """Refuses the FPGA image `image` (the bytes of the file `path`; kind = product or restore) without a record that its pads were compared with
+    the original image of the board of this tree. fpga/scope/verify/chip_lvds/image_pads.sh writes it on PASS: <path without .bin>.pads. That file counts
+    where it exists, also emptied by a run that failed; without it the record in PAD_RECORDS for the sha256 of the image. The HDS307S needs none."""
+    if board_tags.FPGA_BOARD == 'hds307s':
+        return
+    sha256, beside = hashlib.sha256(image).hexdigest(), os.path.splitext(path)[0] + '.pads'
+    again = 'run fpga/scope/verify/chip_lvds/image_pads.sh%s on %s (refused)' % (' restore' if kind == 'restore' else '', path)
+    if os.path.exists(beside):
+        source, records = beside, pad_records(beside)
+    else:
+        source, records = PAD_RECORDS, [r for r in pad_records(PAD_RECORDS) if r.get('image_sha256') == sha256]
+    if not records:
+        raise BuildError('%s: no record that the pads of this image (sha256 %s) were compared with the original image%s; %s'
+                         % (beside, sha256, '' if source == beside else ', and none in ' + PAD_RECORDS, again))
+    said = records[-1]
+    if said.get('image_sha256') != sha256:
+        raise BuildError('%s is the record of another image; %s' % (source, again))
+    if said.get('board') != board_tags.FPGA_BOARD:
+        raise BuildError('%s is a record for the board %s, and this tree is built for the board %s; %s'
+                         % (source, said.get('board'), board_tags.FPGA_BOARD, again))
+    if said.get('image') != kind:
+        raise BuildError('%s is the record of a %s image, and this is the %s image; %s' % (source, said.get('image'), kind, again))
+
+
 def elf_regs(elf, root=ROOT, regs_rs=None):
     """(IMAGE_ID_V3, MAP_REV_V3) compiled into the ELF: the generated regs-crate regs.rs (mcu/regs/build.rs) of its cargo build (newest one not
     newer than the ELF itself). regs_rs = explicit path (tests)."""
@@ -118,13 +173,15 @@ def elf_regs(elf, root=ROOT, regs_rs=None):
 
 
 def fpga_of(bundle, elf):
-    """The FPGA image of the directory `bundle` (fpga.bin and the stamp.txt of its build), refused when it is no product image or the app `elf` is
-    compiled for another register map than the one of this tree."""
+    """The FPGA image of the directory `bundle` (fpga.bin, the stamp.txt of its build, and fpga.pads unless PAD_RECORDS has the record), refused when it is
+    for another board than this tree, when it is no product image, when its pads were not compared, or when the app `elf` is compiled for another register map than the one of this tree."""
     path = os.path.join(bundle, "fpga.bin")
+    check_board(path)
     kind = stamp_image(path)
     if kind != "product":
         raise BuildError("%s is a %s image, a release holds the product image" % (path, kind))
     with open(path, "rb") as f:
         fpga = Fpga(f.read(), *regmap_ids(kind)[:2])
+    check_pad_record(path, fpga.image, kind)
     check_fpga(fpga, elf_regs(elf))
     return fpga

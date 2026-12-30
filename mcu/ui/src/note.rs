@@ -15,6 +15,8 @@ use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
+use fpgamap::adc_side::lvds::LinkFault;
+use fpgamap::adc_side::{AdcDown, BoardAdcDown};
 use scope_core::decode::baud_find::NotFound;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
@@ -228,6 +230,9 @@ pub enum Message<'a> {
     Bode(BodeRefused),
     /// The end of Measure > Decode > Setup > Find: the rate now set, or why Baud stays.
     BaudFind(Result<u32, NotFound>),
+    /// A start is refused: the ADC sends no samples. No text while its start runs, which ends in
+    /// samples or in a failure. No value on a board whose ADC needs no start.
+    AdcDown(BoardAdcDown),
 }
 
 impl Message<'_> {
@@ -249,6 +254,10 @@ impl Message<'_> {
                 _,
             )
             | Message::SelfCal(SelfCalNote::Running) => return None,
+            Message::AdcDown(why) => match why.into() {
+                AdcDown::Starting => return None,
+                AdcDown::Failed(_) => (Tone::Error, Span::UntilKey),
+            },
             Message::SettingEmpty(_)
             | Message::File(FileResult::NoFile | FileResult::ListCut | FileResult::StopFirst, _)
             | Message::SelfCalNeeded
@@ -334,6 +343,12 @@ impl fmt::Display for Message<'_> {
             Message::SelfCalNeeded => note_text!("Self-cal needed"),
             Message::CalibrationBad => note_text!("Calibration record bad - no trace"),
             Message::FpgaImageBad => note_text!("FPGA image does not answer - no trace"),
+            Message::AdcDown(why) => match why.into() {
+                AdcDown::Starting => "",
+                AdcDown::Failed(LinkFault::NoLock) => note_text!("ADC sends no clock"),
+                AdcDown::Failed(LinkFault::LanesOff) => note_text!("ADC data out of step"),
+                AdcDown::Failed(LinkFault::Lost) => note_text!("ADC link keeps failing"),
+            },
             Message::Settings(why) => why.line().1,
             Message::TableChanged => note_text!("TABLE.BIN changed: System 2/2 > Restore"),
             Message::TableMissing => note_text!("TABLE.BIN missing: System 2/2 > Restore"),

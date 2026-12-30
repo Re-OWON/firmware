@@ -2,7 +2,7 @@
 # The pinned prjeagle and its timing tables (prjeagle_env.sh, timing_tables.sh) for the timing steps of
 # pnr.sh, flow_seed.sh and the pad probe fpga/boards/lvds_pads. PRJ_NEW = a checkout of prjeagle whose
 # tables and analysis are used in place of the pinned ones; the chip database stays the pinned one.
-# Needed for a board with LVDS pads while the pin is v0.4: its tables have no delay of such a pad.
+# It is there to try a change of prjeagle before it gets a tag.
 . toolchain/timing_tables.sh || return 1
 . toolchain/prjeagle_env.sh || return 1
 if [ -n "${PRJ_NEW:-}" ]; then

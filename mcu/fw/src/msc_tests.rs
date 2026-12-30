@@ -155,7 +155,13 @@ fn calibration() -> [u8; settings::calib::LEN] {
 }
 
 fn table_state(image: Vec<u8>, flash: &[u8; settings::calib::LEN]) -> settings::table::State {
-    settings::table::keep(&mut Mem(image), &mut [0; SECTOR], flash, false)
+    settings::table::keep(
+        &mut Mem(image),
+        &mut [0; SECTOR],
+        flash,
+        fpgamap::adc_side::GAIN_CELL,
+        false,
+    )
 }
 
 #[test]

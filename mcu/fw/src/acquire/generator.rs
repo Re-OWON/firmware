@@ -11,33 +11,40 @@ use settings::calib::LEN as CALIB_LEN;
 
 /// The calibration master record, parsed (None if it does not parse), generator trim not applied.
 fn master_record() -> Option<Cal> {
-    Cal::parse_master(master_bytes())
+    Cal::parse_master(master_bytes(), fpgamap::adc_side::GAIN_CELL)
 }
 
 /// The calibration master record's bytes in the internal flash.
 #[inline(always)]
-fn master_bytes() -> &'static [u8] {
+fn master_bytes() -> &'static [u8; MASTER_LEN] {
     // SAFETY: the calibration master record lies inside the internal flash (read only, never
     // written by this app).
     #[cfg(not(test))]
-    return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
-    // Host test double (console_cmd/host_harness.rs): the master part of the made-up record
-    // testdata/record.rs. A test can take the record away (`NO_MASTER`: a missing or damaged record
-    // reads as zeros).
+    return unsafe { &*(MASTER_ADDR as *const [u8; MASTER_LEN]) };
     #[cfg(test)]
-    return if NO_MASTER.with(Cell::get) {
-        &[0; MASTER_LEN]
-    } else {
-        &crate::test_drive::record::TABLE
-            [scope_core::fe::MASTER_SHIFT..scope_core::fe::MASTER_SHIFT + MASTER_LEN]
-    };
+    return MASTER.with(core::cell::Cell::get);
 }
 
+/// The gain cells of the calibration master record for the ranges of `setup`.
+pub fn gain_cells(setup: &scope_core::setup::Setup) -> [u16; 2] {
+    scope_core::fe::gain_cells(master_bytes(), [setup.ch[0].range, setup.ch[1].range])
+}
+
+/// Host test double (console_cmd/host_harness.rs): the master part of the made-up record
+/// testdata/record.rs.
 #[cfg(test)]
-use core::cell::Cell;
+pub(crate) const MADE_UP_MASTER: &[u8; MASTER_LEN] = crate::test_drive::record::TABLE
+    .split_at(scope_core::fe::MASTER_SHIFT)
+    .1
+    .first_chunk()
+    .unwrap();
+/// A missing or damaged record reads as zeros.
 #[cfg(test)]
-// the test switch of `master_bytes`, one per test thread
-std::thread_local!(pub(crate) static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(false) });
+pub(crate) const NO_MASTER: &[u8; MASTER_LEN] = &[0; MASTER_LEN];
+#[cfg(test)]
+// the record `master_bytes` gives, one per test thread
+std::thread_local!(pub(crate) static MASTER: core::cell::Cell<&'static [u8; MASTER_LEN]> =
+    const { core::cell::Cell::new(MADE_UP_MASTER) });
 
 /// The whole identity and calibration area of the internal flash, for its copy on the drive
 /// (`files::calib`).
@@ -297,7 +304,7 @@ mod tests {
         let first = s.gen();
         assert!(ac.set_gen(&mut bus, Some(&first)).is_ok());
         assert_eq!(ac.fw.generator.live, Some(first));
-        NO_MASTER.with(|m| m.set(true));
+        MASTER.with(|m| m.set(NO_MASTER));
         s.set(Field::Freq, 2_000_000_000);
         let second = s.gen();
         assert_eq!(ac.set_gen(&mut bus, Some(&second)).err(), Some(GenError::NoCalibration));
@@ -362,7 +369,7 @@ mod tests {
     #[test]
     fn file_load_refused_for_the_calibration_shows_no_gen_cal() {
         let mut h = arb1_requested();
-        NO_MASTER.with(|m| m.set(true));
+        MASTER.with(|m| m.set(NO_MASTER));
         h.passes(200);
         assert_eq!(h.s.acq.app.gen_ui().note(), "No gen cal", "{:?}", h.s.ui.note.text());
         assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"));

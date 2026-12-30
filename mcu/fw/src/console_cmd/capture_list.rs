@@ -75,7 +75,7 @@ fn sine(t: f64) -> i8 {
 }
 
 impl Capture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let now = clock::host::peek();
         let take = Take::running();
         Capture { take, by_hand: false, started: now, seen: now, waits: Vec::new() }
@@ -110,6 +110,10 @@ impl Capture {
 
     pub(crate) fn write(&mut self, reg: u8, value: u16, bus: &RegFile<Answers>) {
         self.take.write(reg, value, bus.written());
+        // `stopped` of docs/developer/47-record-contract.md; `asked` ends the record in flight
+        if reg == addr::STOP_REQ && value & 1 == 1 {
+            self.take.status |= status::STOPPED;
+        }
         if reg == addr::CMD_ARM {
             self.started = self.seen;
         }

@@ -7,6 +7,7 @@ use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire};
 use console::{Line, SelfcalCmd, lit, reply_lit};
 use scope_core::channel::ChannelId;
+use scope_core::fe::GainCell;
 
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
@@ -102,7 +103,9 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
     ));
 }
 
-/// `SCAL GAIN`: the half-gain run and its stored result.
+/// `SCAL GAIN`: the half-gain run and its stored result. Where a channel alone is sampled by one
+/// ADC half (`GainCell::AdcTrim`) both groups are equal and a run stores only its noise: a flat
+/// line would show as a zigzag, so there it is refused.
 fn half_gain_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -114,6 +117,10 @@ fn half_gain_reply(
 ) {
     use app::selfcal::{GainAnswer, GainStop};
     use console::reply::selfcal::{Gain, gain};
+    if fpgamap::adc_side::GAIN_CELL == GainCell::AdcTrim {
+        let why = lit!(b"ERR SCAL GAIN: one ADC half per channel, nothing to match");
+        return out.say(reply_lit(why));
+    }
     let in_force = acq.acquire.correction();
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
     let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
@@ -184,7 +191,10 @@ fn phase_scan_reply(
             ui.redraw.request();
         }
         match outcome {
-            acquire::Outcome::Started => phase_reply(out, &acq.acquire),
+            // AdcDown: a board without a phase stepper, `PHASE none`
+            acquire::Outcome::Started | acquire::Outcome::AdcDown(_) => {
+                phase_reply(out, &acq.acquire);
+            }
             // ScanDue: never here, a start pauses only with its page (AppPorts::start)
             acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
                 out.say(console::reply::selfcal::phase_err(None));

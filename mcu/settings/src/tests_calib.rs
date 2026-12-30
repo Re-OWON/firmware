@@ -5,7 +5,7 @@ use super::calib::{LEN, PATH as CALIB, State, keep, sound};
 use super::*;
 use fat::test_support::MemDisk;
 use fat::{Disk, SECTOR, Volume};
-use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
+use scope_core::fe::{GainCell, MASTER_LEN, MASTER_SHIFT};
 
 /// A made-up calibration area: the master part of the made-up record, then a pattern.
 pub(super) fn area() -> [u8; LEN] {
@@ -27,11 +27,11 @@ fn drive() -> MemDisk {
 }
 
 fn boot<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> Result<State, Error<D::Error>> {
-    keep(d, &mut [0; SECTOR], flash, true)
+    keep(d, &mut [0; SECTOR], flash, GainCell::Factor, true)
 }
 
 fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> Result<State, Error<D::Error>> {
-    keep(d, &mut [0; SECTOR], flash, false)
+    keep(d, &mut [0; SECTOR], flash, GainCell::Factor, false)
 }
 
 /// The whole file `path`, None = absent.
@@ -130,7 +130,7 @@ fn damaged_master_is_never_saved() {
     torn[..2048].fill(0xFF); // the master's flash page
     for flash in [[0xFF; LEN], torn] {
         let mut d = drive();
-        assert!(!sound(&flash));
+        assert!(!sound(&flash, GainCell::Factor));
         assert_eq!(boot(&mut d, &flash), Ok(State::Absent));
         assert!(d.writes.is_empty());
     }

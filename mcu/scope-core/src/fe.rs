@@ -264,6 +264,21 @@ impl HalfMatch {
     }
 }
 
+/// Gain 1.0 of the FPGA's gain rows.
+const GAIN_ONE: u16 = 0x400;
+
+/// What the gain cells of the calibration record hold: a property of the board, which the caller
+/// names (`fpgamap::adc_side::GAIN_CELL`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GainCell {
+    /// The factor of the FPGA (`GAIN_ONE` = 1.0).
+    Factor,
+    /// A trim inside the ADC (`gain_cells`): its samples have the right height, so the FPGA
+    /// multiplies by 1.0. With one channel on both groups are samples of the same ADC half, so the
+    /// record has no skew and no ADC offset.
+    AdcTrim,
+}
+
 /// Front-end calibration (from the settings/calibration record).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cal {
@@ -271,7 +286,7 @@ pub struct Cal {
     pub dac_lo: [[u16; RANGE_INDICES]; 2],
     /// Offset DAC code at pos = +POS_SPAN.
     pub dac_hi: [[u16; RANGE_INDICES]; 2],
-    /// ADC gain word per channel and range.
+    /// Gain factor of the FPGA per channel and range (`GAIN_ONE` = 1.0).
     pub gain: [[u16; RANGE_INDICES]; 2],
     /// Interleave ADC offset at pos = -POS_SPAN / +POS_SPAN (single-channel mode).
     pub adc_ofs_lo: i16,
@@ -339,6 +354,16 @@ pub const MASTER_LEN: usize = 0x674;
 /// TABLE.BIN offset of the internal master copy (the generator record `gen::GenCal` shares it).
 pub const MASTER_SHIFT: usize = 0x1F0;
 
+/// The gain cells of the master record for the ranges of CH1 and CH2, as they stand there: on a
+/// board with `GainCell::AdcTrim` the trims of the ADC.
+pub fn gain_cells(master: &[u8; MASTER_LEN], ranges: [u8; 2]) -> [u16; 2] {
+    let cell = |ch: usize| {
+        let at = OFS_GAIN - MASTER_SHIFT + 32 * ch + 2 * usize::from(ranges[ch]);
+        u16::from_le_bytes([master[at], master[at + 1]])
+    };
+    [cell(0), cell(1)]
+}
+
 impl Cal {
     /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the
     /// end points may be in either order).
@@ -346,13 +371,13 @@ impl Cal {
         i32::from(self.dac_hi[ch.index()][r]) - i32::from(self.dac_lo[ch.index()][r])
     }
 
-    /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is
-    /// unusable (`usable`).
+    /// Parse a TABLE.BIN-layout record whose gain cells are factors; None if it is too short or a
+    /// word the front end uses is unusable (`usable`).
     pub fn parse(rec: &[u8]) -> Option<Cal> {
-        Cal::parse_shifted(rec, 0)
+        Cal::parse_shifted(rec, 0, GainCell::Factor)
     }
 
-    fn parse_shifted(rec: &[u8], shift: usize) -> Option<Cal> {
+    fn parse_shifted(rec: &[u8], shift: usize, gain_cell: GainCell) -> Option<Cal> {
         if rec.len() + shift < OFS_SKEW + 2 {
             return None;
         }
@@ -377,13 +402,22 @@ impl Cal {
         let m = &rec[OFS_MODEL - shift..OFS_MODEL - shift + 32];
         let len = m.iter().position(|&b| b == 0).unwrap_or(m.len());
         let has_ls = (4..len).any(|i| m.get(i..i + 3) == Some(b"_LS".as_slice()));
+        // the cells that match the two ADC groups of a single channel
+        let halves_cell = |o: usize| match gain_cell {
+            GainCell::Factor => u(o) as i16,
+            GainCell::AdcTrim => 0,
+        };
+        let gain = match gain_cell {
+            GainCell::Factor => table(OFS_GAIN),
+            GainCell::AdcTrim => [[GAIN_ONE; RANGE_INDICES]; 2],
+        };
         let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
             dac_hi: table(OFS_DAC_HI),
-            gain: table(OFS_GAIN),
-            adc_ofs_lo: u(OFS_ADC_LO) as i16,
-            adc_ofs_hi: u(OFS_ADC_HI) as i16,
-            gain_skew: u(OFS_SKEW) as i16,
+            gain,
+            adc_ofs_lo: halves_cell(OFS_ADC_LO),
+            adc_ofs_hi: halves_cell(OFS_ADC_HI),
+            gain_skew: halves_cell(OFS_SKEW),
             halves: [HalfMatch::NotMeasured; 2],
             mid: [[0; RANGES]; 2],
             gen_off: GenOff {
@@ -764,7 +798,7 @@ mod tests {
         {
             let mut rec = TABLE.to_vec();
             rec[at..at + 2].copy_from_slice(&word.to_le_bytes());
-            let cal = Cal::parse(&rec).expect(what);
+            let cal = Cal::parse_shifted(&rec, 0, GainCell::Factor).expect(what);
             let top = front_end(&cal, &s.ch).top_code();
             assert!(top < crate::acq::MEAN_DEAD_BAND, "{what}: samples end at {top}");
             assert_eq!(s.trig().levels_within(ChannelId::Ch1, top, 5), [-5, -5], "{what}");
@@ -779,23 +813,29 @@ mod tests {
         let master = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         // calib_master.bin starts with a status record; the master follows at +0x800.
         let rec = &master[0x800..0x800 + MASTER_LEN];
-        assert_eq!(Cal::parse_master(rec), Cal::parse(&device_table()));
-        assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
+        let cut = &rec[..OFS_SKEW + 1 - MASTER_SHIFT]; // within the skew word
+        assert_eq!(Cal::parse_master(rec, GainCell::Factor), Cal::parse(&device_table()));
+        assert_eq!(Cal::parse_master(cut, GainCell::Factor), None);
     }
 
     #[test]
     fn master_part_of_the_made_up_record_gives_the_same_cal() {
         let rec = &TABLE[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN];
+        let cut = &rec[..OFS_SKEW + 1 - MASTER_SHIFT]; // within the skew word
         assert!(Cal::parse(TABLE).is_some());
-        assert_eq!(Cal::parse_master(rec), Cal::parse(TABLE));
-        assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
+        assert_eq!(Cal::parse_master(rec, GainCell::Factor), Cal::parse(TABLE));
+        assert_eq!(Cal::parse_master(cut, GainCell::Factor), None);
     }
 
     /// An erased or damaged record is refused, by `parse` and by `parse_master`: the good records
     /// parse, each bad one gives None. The made-up record is the good one.
     #[test]
     fn damaged_record_is_refused() {
-        let master = |t: &[u8]| Cal::parse_master(&t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]);
+        let parse = |t: &[u8]| Cal::parse_shifted(t, 0, GainCell::Factor);
+        let master = |t: &[u8]| {
+            let rec = &t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN];
+            Cal::parse_shifted(rec, MASTER_SHIFT, GainCell::Factor)
+        };
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
         let (r10, r4, r13) = (2 * 10, 2 * 4, 2 * 13);
         let mut bad: Vec<(&str, Vec<u8>)> =
@@ -827,7 +867,7 @@ mod tests {
             bad.push((what, t));
         }
         for (what, t) in &bad {
-            assert_eq!(Cal::parse(t), None, "parse: {what}");
+            assert_eq!(parse(t), None, "parse: {what}");
             assert_eq!(master(t), None, "parse_master: {what}");
         }
         // the limits themselves still parse (the word's own range, not a unit's data)
@@ -836,8 +876,47 @@ mod tests {
         set(&mut t, OFS_GAIN + 32 + r4, 1);
         set(&mut t, OFS_DAC_LO + r10, OFFSET_DAC_MAX);
         set(&mut t, OFS_DAC_HI + r10, 0);
-        assert!(Cal::parse(&t).is_some() && master(&t).is_some());
-        assert!(Cal::parse(TABLE).is_some() && master(TABLE).is_some());
+        assert!(parse(&t).is_some() && master(&t).is_some());
+        assert!(parse(TABLE).is_some() && master(TABLE).is_some());
+    }
+
+    /// The board whose gain cells are trims of the ADC (0 to 127): 3 V at 1 V/div read 3 V, on both
+    /// channels, alone and together. Read as factors, the same cells would show less than 0.4 V.
+    /// ADC offset cells narrow no clamp: a signal of the full screen height is not cut.
+    /// On the HDS307S the cells of a record stay the factors.
+    #[test]
+    fn a_record_with_adc_trims_shows_the_right_volts() {
+        let mut rec = TABLE.to_vec();
+        for (cell, n) in rec[OFS_GAIN..OFS_GAIN + 64].chunks_exact_mut(2).zip(16usize..) {
+            let trim = 8 * ((n - usize::from(RANGE_MIN)) % 16) as u16;
+            cell.copy_from_slice(&trim.to_le_bytes());
+        }
+        for (cell, word) in [(OFS_SKEW, 5i16), (OFS_ADC_LO, -30), (OFS_ADC_HI, 90)] {
+            rec[cell..cell + 2].copy_from_slice(&word.to_le_bytes());
+        }
+        let range = VDIV_UV.iter().position(|&uv| uv == 1_000_000).unwrap() as u8;
+        let trims = Cal::parse_shifted(&rec, 0, GainCell::AdcTrim).expect("cell 0 is a trim");
+        let on = [[true, false], [false, true], [true, true]];
+        let pos = [-POS_SPAN, 0, POS_SPAN];
+        for (on, pos) in on.into_iter().flat_map(|on| pos.map(|pos| (on, pos))) {
+            let ch = on.map(|on| Channel { on, coupling: Coupling::Dc, range, pos, invert: false });
+            let fe = front_end(&trims, &ch);
+            for c in 0..2 {
+                let shown_px = 3 * PX_PER_DIV * i32::from(fe.gain[c] as i16) / 1024;
+                let shown_uv = shown_px * vdiv_uv(range) as i32 / PX_PER_DIV;
+                assert_eq!(shown_uv, 3_000_000, "{on:?} group {c}");
+            }
+            assert_eq!(fe.adc_ofs, [0, 0], "{on:?} at {pos}");
+            let clamps = [fe.clamp_hi, fe.clamp_lo].map(|c| c.map(|v| v as i16));
+            assert_eq!(clamps, [[0x7F; 2], [-0x7F; 2]], "{on:?}");
+        }
+        // the cell of the lowest range is 0: no factor
+        assert_eq!(Cal::parse_shifted(&rec, 0, GainCell::Factor), None);
+        rec[OFS_GAIN..OFS_GAIN + 64].copy_from_slice(&TABLE[OFS_GAIN..OFS_GAIN + 64]);
+        let factors = Cal::parse_shifted(&rec, 0, GainCell::Factor).unwrap();
+        let cell = OFS_GAIN + 2 * usize::from(range);
+        assert_eq!(factors.gain[0][usize::from(range)].to_le_bytes(), rec[cell..cell + 2]);
+        assert_eq!((factors.gain_skew, factors.adc_ofs_lo, factors.adc_ofs_hi), (5, -30, 90));
     }
 
     #[recorded("testdata/TABLE.BIN")]
@@ -1108,7 +1187,9 @@ mod tests {
     fn gen_off(table: &[u8], want: GenOff, trimmed: u16) {
         assert_eq!(Cal::parse(table).unwrap().gen_off, want);
         assert_eq!(
-            Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off,
+            Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN], GainCell::Factor)
+                .unwrap()
+                .gen_off,
             want
         );
         let mut r = table.to_vec();

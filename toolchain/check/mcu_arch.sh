@@ -22,7 +22,8 @@
 #     hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, pass_draw, main, SIN_Q; each name
 #     counted alone, 0 symbols = FAIL) above it (also every OBJECT symbol matched by a `.rodata.*`
 #     glob of that block lies at or above it; per-glob counts are printed, a glob matching no symbol
-#     is a NOTE line; a `.text.*` glob matching no symbol is a FAIL; the must-be-cold tables
+#     is a NOTE line; a `.text.*` glob matching no symbol is a FAIL, but for the table ABSENT
+#     of the board the ELF was built for; the must-be-cold tables
 #     (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT): each in the ELF and at or above
 #     HOT_END)
 set -u
@@ -138,10 +139,26 @@ else
   [ -s $T/cold.re ] || echo "no cold pattern found in ${MEMX#$ROOT/} (.text_fmt_slow block)" > $V
   # not local labels, not the read-only statics inside fns (`<fn>1B`, in .rodata)
   { if [ -n "${SYMS6:-}" ]; then cat "$SYMS6"; else arm-none-eabi-nm "$ELF"; fi; } | awk '$2 ~ /^[tT]$/ && $3 !~ /^\./ && $3 !~ /1B$/' > $T/syms
-  awk -v Z=$HOT_END -v H=$HOT_HEX "$HEX"'
-    NR == FNR { re[++n] = $0; next }
+  # The board of the ELF: the type of its ADC side (field of the main loop's state, a name in the
+  # debug information) and the board that has this type in fpgamap/src/adc_side.rs. No HDS_BOARD of
+  # the shell: it need not be the one the ELF was built with. None or two boards = FAIL.
+  arm-none-eabi-readelf -p .debug_str "$ELF" 2> /dev/null | sed 's/^ *\[ *[0-9a-f]*\]  *//' | sort -u > $T/names
+  BOARD=$(sed -nE -e 's/^impl BoardParts for Board<([A-Z0-9_]+)> \{$/\1/p' -e 's/^ *type Adc = ([A-Za-z0-9_]+::)*([A-Za-z0-9_]+);$/\2/p' \
+      "$MCU/fpgamap/src/adc_side.rs" | paste -d ' ' - - \
+    | awk 'NR == FNR { of[$2] = of[$2] " " $1; next } $0 in of { printf "%s", of[$0] }' - $T/names | sed 's/^ //')
+  case "$BOARD" in ''|*' '*) echo "the ELF names no single board (ADC side in its debug information: '$BOARD')" >> $V ;; esac
+  # Cold patterns a board has no code for: <board> <pattern> <reason>, the only place for them. Any
+  # other empty pattern is a FAIL, and so is one named here that has a symbol.
+  awk -v B="$BOARD" '$1 == B { print $2 }' > $T/absent.re <<'ABSENT'
+HDS2102_LS .*7fpgamap5phase.* its ADC sends its own clock: no phase stepper, no scan
+ABSENT
+  awk -v Z=$HOT_END -v H=$HOT_HEX -v B="$BOARD" "$HEX"'
+    FILENAME ~ /absent\.re$/ { absent[$0]; next }
+    FILENAME ~ /cold\.re$/ { re[++n] = $0; next }
     { a = hex($1); m = 0; for (i = 1; i <= n; i++) if ($3 ~ re[i]) { c[i]++; if (!m++ && a < Z) print "cold symbol below " H ": " $1 " " substr($3, 1, 110) " (" re[i] ")" } }
-    END { for (i = 1; i <= n; i++) if (!c[i]) print "cold .text glob matches no symbol: " re[i] }' $T/cold.re $T/syms >> $V   # MEMX-CSVIO-GLOB: a dead glob = FAIL
+    END { for (i = 1; i <= n; i++) {
+            if (!c[i] && !(re[i] in absent)) print "cold .text glob matches no symbol: " re[i]
+            if (c[i] && re[i] in absent) print "cold .text glob has a symbol, but " B " is said to have none: " re[i] } }' $T/absent.re $T/cold.re $T/syms >> $V   # MEMX-CSVIO-GLOB: a dead glob = FAIL
   # The `.rodata.*` globs of the cold block (named statics: the section is
   # `.rodata.<mangled symbol>`, so the glob matches the symbol name; they are OBJECT symbols in
   # readelf, nm types them `t` as the section is AX). Statement lines only (`*(...)`), so a glob

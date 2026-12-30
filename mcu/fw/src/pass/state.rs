@@ -462,10 +462,17 @@ impl DiagState {
 // AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
 // (App::settings) and at most 506 B more; 8 B of them are the start of the wait of RUN/STOP for a
 // deep record (`fpgamap::acquire::RunState::Stopping`), 16 B the powers that two spectrum runs keep
-// for the offset of their peak (`scope_core::fft_mcu::Run`). A new member raises the constant by
-// its size and padding.
+// for the offset of their peak (`scope_core::fft_mcu::Run`). The start of the ADC comes on top,
+// with the size the board gives it (0 B on the hds307s): the start gate reads it here. A new member
+// raises the constant by its size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 507);
+const _: () = assert!(
+    size_of::<AcqState>()
+        < 4096
+            + size_of::<ui::menu::UserSettings>()
+            + 507
+            + size_of::<fpgamap::adc_side::BoardAdc>()
+);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]

@@ -4,6 +4,7 @@ use super::AcqState;
 use crate::pass::screen::ScanPage;
 use crate::{acquire, take_run};
 use app::acquisition::StartRefused;
+use fpgamap::adc_side::AdcSide;
 use fpgamap::take_run::MathMeas;
 
 /// The engine ports of the application layer (app::command::Ports): the acquisition engine and the
@@ -51,6 +52,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
             acquire::Outcome::Started => None,
             acquire::Outcome::NotClean { .. } => Some(StartRefused::Image),
             acquire::Outcome::NoCal => Some(StartRefused::Calibration),
+            acquire::Outcome::AdcDown(why) => Some(StartRefused::AdcDown(*why)),
             acquire::Outcome::ScanDue => Some(StartRefused::ScanDue),
         }
     }
@@ -75,6 +77,12 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     }
     fn held(&mut self, shown: &scope_core::setup::Setup) -> bool {
         self.ac.engine.held_or_stopping(&mut *self.bus, shown)
+    }
+    fn adc_down(&self) -> Option<StartRefused> {
+        self.ac.fw.adc.down().map(StartRefused::AdcDown)
+    }
+    fn retry_adc(&mut self) {
+        self.ac.fw.adc.retry();
     }
     fn run_stop(&mut self, shown: &scope_core::setup::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);

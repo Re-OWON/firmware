@@ -272,7 +272,9 @@ def image_kinds():
           "        (word >> %d, word & 0x%X)" % (V.KIND_BITS, (1 << V.KIND_BITS) - 1), "    }",
           "    /// The word an image of `board` and `kind` reads.",
           "    pub const fn pack(board: u16, kind: u16) -> u16 {",
-          "        board << %d | kind" % V.KIND_BITS, "    }"]
+          "        board << %d | kind" % V.KIND_BITS, "    }",
+          "    /// The word the product image of this board reads.",
+          "    pub const PRODUCT_WORD: u16 = pack(BOARD_CODE, PRODUCT);"]
     return lines + ["}", ""]
 
 

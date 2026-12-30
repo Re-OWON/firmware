@@ -189,9 +189,18 @@ record holds the serial number and the calibration of your scope. Say that you h
 |---|---|
 | the installer reads `*IDN?` | goes on only for a model and version of the table `MODELS` in `installer/common/rl_stock.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
 | the installer reads the model tag in the backup | writes our images only to a scope with one of the five `_1` tags of the parallel board |
+| the installer reads the original FPGA image in the backup | an image that `ORIGINAL_IMAGES` in `installer/common/rl_session.js` does not list for the board: the install stops before the first write and goes on only with a yes of the owner |
 | the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
 | the tag in our file for the original bootloader | `HDS272SE_1`; an original bootloader with another tag refuses it (SIMULATED) |
 | the identity record | read-only for the loader |
+
+The rule for LS-4 is three marks together: the model tag (`HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`), the original
+firmware V4.7.1 and the original FPGA image 6B9C037A. The installer has no image of ours for these tags yet, so it writes nothing to them today.
+
+A scope of these models with V2 or V3 has no way to our loader over USB: the loader starts only from V4.7.1, and OWON's
+update takes only a file with the same first number of the version. Such a scope needs a read-out by debug probe (section 5)
+before anything can be said about our firmware on it. The installer asks its owner for the model, the version and a photo
+of the board.
 
 Known gaps: behind the gates the model is a constant, so our app would show and do the HDS307S on any unit. The
 loader does not hold the ID of the FPGA flash against a known one before it writes an image. An FPGA loads its image

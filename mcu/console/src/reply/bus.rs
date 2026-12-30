@@ -43,9 +43,17 @@ pub fn memory(
 
 /// `FPGA?`, second line: slot A holds an image that only a power-on loads.
 pub fn power_cycle_needed() -> impl ReplyText {
-    |out: &mut Line| {
-        let _ = out.write_str("\r\nFPGA slot A not loaded: switch the scope off and on");
-    }
+    line(|out| {
+        let _ = out.write_str("FPGA slot A not loaded: switch the scope off and on");
+    })
+}
+
+/// `FPGA?`, second line on a board whose ADC has a delay: the one in use, 0 to 7.
+pub fn adc_delay(delay: u8) -> impl ReplyText {
+    line(move |out| {
+        let _ = out.write_str("FPGA ADC delay ");
+        let _ = out.write_char(char::from(b'0' + delay));
+    })
 }
 
 #[cfg(test)]

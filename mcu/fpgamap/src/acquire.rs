@@ -5,6 +5,7 @@
 //! record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the
 //! DWT scan time base) come through `StartPort`. The firmware's `acquire::Acquire` = this engine +
 //! its port (generator trim and live setting, self-cal correction, stored phase).
+use crate::adc_side::{BoardAdcDown, PHASE_STEPPER};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
 use scope_core::acq::{Height, Hyst};
@@ -63,6 +64,9 @@ pub enum Outcome {
     /// stopped. The next start scans.
     ScanDue,
     Started,
+    /// The ADC sends no samples (`StartPort::adc_down`), a record would hold a level that is none:
+    /// nothing written.
+    AdcDown(BoardAdcDown),
 }
 
 /// The firmware side of a start.
@@ -76,6 +80,8 @@ pub trait StartPort {
     fn readout(&self) -> &ReadOut;
     /// The scan's watchdog kick, time base and log.
     fn host(&self) -> &dyn ScanHost;
+    /// Why the ADC of the board sends no samples (`AdcSide::down`); None = it does.
+    fn adc_down(&self) -> Option<BoardAdcDown>;
 }
 
 /// The FPGA running trigger mean of channel `ch` (TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point
@@ -269,7 +275,7 @@ impl Acquire {
     /// around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted take
     /// run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register and the
     /// stored phase kept; the choice stays pending for a later start and a forced scan is spent (no
-    /// scan pending for another path).
+    /// scan pending for another path). A board without a phase stepper has nothing to choose.
     fn choose_phase<B: Bus, P: StartPort + ?Sized>(
         &mut self,
         bus: &mut B,
@@ -277,6 +283,10 @@ impl Acquire {
         setup: &Setup,
         gate: &StartGate,
     ) -> Result<Option<u8>, Outcome> {
+        if !PHASE_STEPPER {
+            self.choice.drop_forced_scan();
+            return Ok(None);
+        }
         if let Some((p, _)) = self.choice.state() {
             return Ok(Some(p));
         }
@@ -336,9 +346,11 @@ impl Acquire {
     }
 
     /// Console PHASE n (0..PERIOD-1, unit diagnosis): apply now and keep it until the next
-    /// configuration.
+    /// configuration. Without a phase stepper nothing is chosen (`PHASE none`).
     pub fn set_phase<B: Bus>(&mut self, bus: &mut B, p: u8) {
-        self.choice.set(bus, p);
+        if PHASE_STEPPER {
+            self.choice.set(bus, p);
+        }
     }
 
     pub fn read_trig_means<B: Bus>(&mut self, bus: &mut B) {
@@ -593,8 +605,8 @@ struct StartGate {
 }
 
 /// BUNDLE gate of a start: on a Match the one reader has read build 0x06 and the image kind 0x05
-/// too (the configuration key); the calibration record must parse. Err = the refusal, nothing
-/// written.
+/// too (the configuration key); the ADC must send samples and the calibration record must parse.
+/// Err = the refusal, nothing written.
 fn start_gate<B: Bus, P: StartPort + ?Sized>(
     bus: &mut B,
     port: &P,
@@ -605,6 +617,9 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
         let image::ImageId { id, map_rev } = image.id_rev();
         return Err(Outcome::NotClean { id, map_rev });
     };
+    if let Some(down) = port.adc_down() {
+        return Err(Outcome::AdcDown(down));
+    }
     let cal = port.cal(setup.bw_limit).ok_or(Outcome::NoCal)?;
     Ok(StartGate { cal, key: PhaseKey { image: image.id(), build, kind } })
 }

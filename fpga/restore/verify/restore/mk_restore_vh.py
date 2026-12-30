@@ -1,6 +1,6 @@
 """Names and numbers for tb_restore.v, from the sources of the restore chip: writes restore.vh and
 picture.mem (the picture the pins must show, from the device font by restore/gen_restore_text.py) to OUT.
-Reads restore.chip (LEVELS), BOARD.lcd_timing, strobe_rows, flash_map, regtypes; HDS_BUILD (environment)
+Reads restore.chip (LEVELS), BOARD (top, lcd_timing), strobe_rows, flash_map, regtypes; HDS_BUILD (environment)
 = the build word of the emitted chip. Exit codes: 0, or a Python error.
     python restore/verify/restore/mk_restore_vh.py OUT          (from fpga/, a python with amaranth)"""
 import os
@@ -18,6 +18,7 @@ out, = sys.argv[1:]
 (key_a, address_a), (key_b, address_b) = flash_map.RELOAD_SLOTS["A"], flash_map.RELOAD_SLOTS["B"]
 pins = sorted(restore.LEVELS)
 defines = {
+    "TOP": BOARD.top,
     "R_IMAGE_ID": strobe_rows.REG_ID, "R_MAP_REV": strobe_rows.REG_MAP_REV, "R_BUILD": strobe_rows.REG_BUILD,
     "R_READY": strobe_rows.REG_READY,
     "IMAGE_ID": strobe_rows.IMAGE_ID, "MAP_REV": regtypes.RESTORE_MAP_REV, "BUILD": int(os.environ["HDS_BUILD"], 16),

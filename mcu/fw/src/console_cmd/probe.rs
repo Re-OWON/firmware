@@ -1,14 +1,21 @@
 //! Console domain handler: bus probes: FPGA image state, register read / write, memory of the MCU
 //! (cold: mcu/README.md, flash placement).
 use crate::Hw;
-use crate::pass::state::UiState;
+use crate::pass::state::{AcqState, UiState};
 use console::reply::bus as reply;
 use console::{Line, ProbeCmd};
 use fpgamap::Bus as _;
+use fpgamap::adc_side::AdcSide;
 
 /// Console lines of the bus probes: FPGA image state, register read / write, memory of the MCU.
 #[inline(never)]
-pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiState) {
+pub(super) fn console_probe(
+    out: &mut Line,
+    cmd: ProbeCmd,
+    hw: &mut Hw,
+    acq: &AcqState,
+    ui: &UiState,
+) {
     match cmd {
         ProbeCmd::FpgaRead => {
             // the image id is read now (not the cached state of the last image load)
@@ -24,6 +31,8 @@ pub(super) fn console_probe(out: &mut Line, cmd: ProbeCmd, hw: &mut Hw, ui: &UiS
             ));
             if ui.power_cycle_needed {
                 out.say(reply::power_cycle_needed());
+            } else if let Some(delay) = acq.acquire.fw.adc.delay() {
+                out.say(reply::adc_delay(delay));
             }
         }
         #[cfg(feature = "debug-cmds")]

@@ -34,10 +34,10 @@ CLK_IN_NET = "pad_iol4_t_x20y71_1_di"      # pll_post.py: pad T7 = the oscillato
 # pad, a clock only of an image whose global feeds more than the PLL refclks (pll_post.py)
 _PRE = {net: pre for _, pre, net in BOARD.clock_params.GCLKS}
 REQUIRED = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values()] + [pin for pin, _ in BOARD.clock_params.BUS_CLOCKS]
-# the restore image: the design domains whose clock it has, the bus clock, and clk_in, which clocks its reset and trigger
-_RESTORE_PRE = {net for _, _, net, _ in clock_table.RESTORE_PLL_CLOCKS}
+# the restore image: the design domains whose clock it has, its bus clock, and clk_in, which clocks its reset and trigger
+_RESTORE_PRE = {net for _, _, net, _ in clock_table.RESTORE.plls}
 REQUIRED_RESTORE = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values() if _PRE[net] in _RESTORE_PRE] + [
-    pin for pin, _ in BOARD.clock_params.BUS_CLOCKS] + ["clk_in"]
+    pin for pin, _ in clock_table.RESTORE.bus] + ["clk_in"]
 SUMM = r"(\S+) @ .*?(\d+) endpoints, (\d+) failing, worst slack (\S+) ns.*Fmax (\S+) MHz"
 
 

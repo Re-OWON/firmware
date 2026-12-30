@@ -1,0 +1,2 @@
+# Pad records of the product images of the LVDS board, one after the other: the .pads file that image_pads.sh wrote.
+# package.py finds one by image_sha256. How to add one: fpga/restore/README.md, "Pad records".

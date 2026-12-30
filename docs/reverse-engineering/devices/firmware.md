@@ -187,7 +187,7 @@ show which chips are fitted. "Absent" means that the search did not find it.
 | samples per clock it can set | 1, 2 | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | 1, 2, 4, 8 | 1, 2, 4, 8 |
 | meter | same protocol; no cap of the top range | same | same | same | same | same; range names by tag |
 | display set-up | none | by letter | by letter | by letter | by letter | type bytes first, then letter |
-| front end: relay and gain codes of the 15 ranges | common | common | common | common | common, and a second table | three tables |
+| front end: relay and gain codes of the 15 ranges | common | common | common | common | common, in two tables | common, in two tables; a third with other codes |
 | channel order and bandwidth bit | plain | plain | plain | swapped, inverted | by tag | by tag |
 | converter set-up words | none | path A | path A | path B | A or B by tag | A or B by tag |
 | generator rest values | set | set | set | not set | by tag | by tag |
@@ -278,7 +278,7 @@ look tag dependent are the same for every tag. No test switches the meter off.
 | counter limit, one channel / both | `4`: 48 / 24 MHz; `7`: 84 / 42 MHz | 96 / 48 MHz | 120 / 60 MHz | 120 MHz | 240 MHz | SEEN |
 | samples per clock the code can set | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | 1, 2, 4 | up to 8 (1 GSa/s) | SEEN |
 | fastest time bases | common | common | own start | own start | also 1 ns and 2 ns | SEEN |
-| range table (relay, gain code) | first | first | first | second, channel bits swapped | third, swapped | SEEN |
+| [range table](../frontend.md#ranges) (relay, gain code) | first | first | first | the same codes, channel bits swapped | second or third by a text in the record, swapped | SEEN |
 | bandwidth limit bit | plain | plain | plain | inverted | inverted | SEEN, SIMULATED |
 | gain trim | two FPGA registers | the same | the same, other cells | six serial words per channel | six serial words per channel | SEEN, SIMULATED |
 | offset calibration | limits 10 to 30000 | the same | the same | the same | the same | SEEN |

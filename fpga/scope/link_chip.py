@@ -9,7 +9,7 @@ from common.eg4 import keep_reg
 from common.link_clocks import LinkClocks
 from .chip import Chip
 from .link import Link
-from .link_pads import LinkPads
+from .link_pads import CLOCK_OUTPUTS, LinkPads
 from .noreset import holds
 
 
@@ -36,6 +36,7 @@ class LinkChip(Chip):
             link.solo.eq(core.board.adc_mux),
             clocks.link_clk.eq(self.pins["link_clk"]), clocks.link_reset.eq(link.link_reset),
             link.pll0_lock.eq(clocks.lock[1]), link.lanes.eq(pads.lanes),
-            pads.link_reset.eq(link.link_reset), pads.adc_clock_off.eq(link.adc_clock_off),
+            pads.link_reset.eq(link.link_reset),
+            *([pads.adc_clock_off.eq(link.adc_clock_off)] if CLOCK_OUTPUTS else ()),
             *(getattr(pads, field).eq(getattr(link, field)) for field in BOARD.board_pins.LINK_PINS),
         ]

@@ -9,6 +9,8 @@ use console::{Action, Line, ScreenCmd};
 // every build keeps): the domains below the rescue handlers exist only in a build with it; device,
 // probe and flash drop their debug arms without it.
 #[cfg(test)]
+mod adc_link_tests;
+#[cfg(test)]
 mod capture_list;
 mod console_scpi;
 #[cfg(all(test, feature = "cosim"))]
@@ -165,7 +167,7 @@ pub(crate) fn console_dispatch(
             Action::Device(c) => {
                 console_device(&mut out, c, hw, w, power, t);
             }
-            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui),
+            Action::Probe(c) => console_probe(&mut out, c, hw, w.acq, w.ui),
             #[cfg(feature = "debug-cmds")]
             Action::Loop(c) => console_loop(&mut out, c, w.acq, w.ui, diag),
             #[cfg(feature = "debug-cmds")]

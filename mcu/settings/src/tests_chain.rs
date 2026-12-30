@@ -6,6 +6,7 @@ use super::tests_calib::{Chip, area, file};
 use super::*;
 use fat::test_support::{MemDisk, Unlocked, remove_path};
 use fat::{Disk, Entry, SECTOR, Volume};
+use scope_core::fe::GainCell;
 use scope_core::refwave;
 use scope_core::spans::Span;
 use scope_core::timebase::Tb;
@@ -380,13 +381,13 @@ fn a_cut_while_the_calibration_files_are_made_leaves_no_deleted_bytes() {
     let mut other = area();
     other[calib::LEN - 1] ^= 1;
     let (mut d, v) = with_settings();
-    calib::keep(&mut d, &mut [0; SECTOR], &other, true).unwrap();
+    calib::keep(&mut d, &mut [0; SECTOR], &other, GainCell::Factor, true).unwrap();
     let old = file(&mut d, calib::PATH).unwrap();
     cut_everywhere(
         &deleted(d, &v, calib::PATH),
-        |c| calib::keep(c, &mut [0; SECTOR], &area(), true).is_ok(),
+        |c| calib::keep(c, &mut [0; SECTOR], &area(), GainCell::Factor, true).is_ok(),
         |c, what| {
-            let found = calib::keep(c, &mut [0; SECTOR], &area(), false).unwrap();
+            let found = calib::keep(c, &mut [0; SECTOR], &area(), GainCell::Factor, false).unwrap();
             assert_ne!(found, calib::State::Differs, "{what}: the deleted copy");
             assert!(file(c, calib::PATH) != Some(old.clone()), "{what}");
         },
@@ -396,7 +397,10 @@ fn a_cut_while_the_calibration_files_are_made_leaves_no_deleted_bytes() {
     let old = file(&mut d, table::PATH).unwrap();
     cut_everywhere(
         &deleted(d, &v, table::PATH),
-        |c| table::keep(&mut Unlocked(c), &mut [0; SECTOR], &area(), true) == table::State::Equal,
+        |c| {
+            table::keep(&mut Unlocked(c), &mut [0; SECTOR], &area(), GainCell::Factor, true)
+                == table::State::Equal
+        },
         |c, what| assert!(file(c, table::PATH) != Some(old.clone()), "{what}"),
     );
 }

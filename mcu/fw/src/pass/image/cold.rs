@@ -105,6 +105,31 @@ pub(crate) fn send_display_setup(hw: &mut Hw, ui: &mut UiState) {
         fpgamap::glass::panel_setup::send(&mut hw.fpga, &ui.image, &display, &mut wait_ms);
 }
 
+/// The ADC began or ceased to send samples, or its start failed (`fpgamap::adc_side`). A held
+/// record (STOP, a finished Single) stays on the screen and the scope stays stopped: RUN tells what
+/// is wrong and starts an ADC again that has given up. Else what runs on the record ends, then a
+/// start with the user Setup. While the ADC is down that start is refused, so no trace is drawn and
+/// the note says why.
+pub(crate) fn adc_changed(
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    ms: u32,
+) {
+    // `held`, not `held_or_stopping`: a record a STOP still waits for would end without samples
+    let engine = &acq.acquire.engine;
+    if acq.app.acq_setup().is_some_and(|shown| engine.held(&mut hw.fpga, &shown)) {
+        return;
+    }
+    // before the start, as in `reload_image`
+    scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, false);
+    acq.app.show_start_note(&mut ui.note, ms);
+    ui.redraw.request();
+}
+
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
 /// `target` through its trigger (offset 0, or slot B), then `after_reload`. The caller asked
 /// `scan_gate_now` first and marks the pass exempt. At most fpgamap::image::RETURN_MS and, on a

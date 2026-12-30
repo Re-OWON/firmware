@@ -16,6 +16,16 @@ use fpga_model::{
     Answers, Behaviour, Fmt, Otherwise, Record, RegFile, Status, Take, Words, Written,
 };
 
+/// Ends a test that needs the phase stepper on a board without one: nothing moves the sampling
+/// phase there, and no start scans (`Acquire::choose_phase`).
+macro_rules! needs_phase_stepper {
+    () => {
+        if regs::PHASE_STEPPER.is_none() {
+            return;
+        }
+    };
+}
+
 mod held_screen_reads;
 mod image_gate;
 mod phase_calibrate;
@@ -147,10 +157,12 @@ fn eye(unsettled_from: u32, unsettled_to: u32) -> Eye {
 }
 impl Behaviour for EyeScene {
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
+        let (target, walk) =
+            regs::PHASE_STEPPER.map(|(target, walk)| (target.addr(), walk.addr())).unzip();
         match reg {
-            crate::regs::addr::CAP_PHASE => self.target = value,
+            _ if Some(reg) == target => self.target = value,
             regs::addr::OFFSET_CH2 => self.ofs_b = Some(value),
-            crate::regs::addr::CMD_CAP_PHASE => {
+            _ if Some(reg) == walk => {
                 self.phase = (0..phase::PERIOD).find(|&p| phase::encode(p) == self.target).unwrap();
             }
             crate::regs::addr::CMD_RELEASE => {

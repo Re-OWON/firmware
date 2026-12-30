@@ -302,6 +302,7 @@ fn restore_action_writes_the_file_and_the_item_goes() {
             &mut MemDisk(image),
             &mut [0; fat::SECTOR],
             crate::acquire::generator::calibration(),
+            fpgamap::adc_side::GAIN_CELL,
             false
         ),
         settings::table::State::Equal

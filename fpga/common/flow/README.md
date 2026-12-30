@@ -84,9 +84,10 @@ the seed, the report is `ram_paths.txt` of the run. By hand:
 ### lane_windows.py
 
 Rule of pll_post.py for a board whose converter sends serial lanes (LANE_SEARCH in its clock_params.py): the worst setup
-and the worst hold over all lanes, from the pad report, against the time of one lane bit. What is left must hold two
-neighbouring values of the delay search of the ADC. Less, a lane without a window, or a lane that takes data at one edge
-only is a line LANES FAIL and the seed fails. The size of one value is not measured: it is one eighth of a lane bit if
+and the worst hold over all lanes and both data edges, from the lines `IOREG EDGES` of the pad report, less the band of
+the clock pieces that all lanes share, against the time of one lane bit. What is left must hold two neighbouring values
+of the delay search of the ADC. Less, a lane without its line or with `IOREG EDGES VOID` (dec.sdf without the clock
+route), or a lane that takes data at one edge only is a line LANES FAIL and the seed fails. The size of one value is not measured: it is one eighth of a lane bit if
 the 8 values cover one bit. The difference of two clock outputs is printed as PLL INFO and not judged.
 
 ### gclk_from_nl.py
@@ -229,7 +230,8 @@ fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
 Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every
 seed passed. Own sources only: pad table pad_table() of the board's pins.py
 (pins_elec.py -> pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script
-hds307s_header, per-seed gate pad_table_check.py. Knobs (env): PNR_NO_STOCK_REF=1 (no reference STA table: no failing endpoint is allowed),
+hds307s_header, per-seed gate pad_table_check.py. On the board hds2102_ls also image_pads.sh
+(fpga/scope/verify/chip_lvds), which needs the frames of the original image. Knobs (env): PNR_NO_STOCK_REF=1 (no reference STA table: no failing endpoint is allowed),
 PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300; the fork's own
 default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA,
@@ -243,7 +245,7 @@ whole bank, restore = the restore chip, docs/43; an unknown value is refused); b
 line (image=..., build=...). HDS_BOARD=<package of fpga/boards/> (default hds307s; an unknown name is refused)
 chooses the pins, the pad table, the pin list and the clocks; it reaches the log line `PNR image:`, not the stamp.
 The restore image has no PLL0, no core clock and no register behind its bus reads. Its run takes the
-clock list `RESTORE_PLL_CLOCKS` and prints one line "check not asked of the restore image" for each
+clock list `RESTORE` and prints one line "check not asked of the restore image" for each
 check that needs those parts: the crossings of the core and `ps` clocks (asked instead: oscillator clock
 to `lcd` ends in a synchronizer, and has a path), and the strobe and data registers of `bus_io.awk`
 (asked instead: all 16 output enables, and the pad to pad read path within the same limit). The rule of

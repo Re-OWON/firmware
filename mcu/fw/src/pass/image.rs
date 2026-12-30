@@ -5,6 +5,7 @@ use crate::pass::state::{About, AcqState, FileState, Pending, Time, UiState};
 use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
+use fpgamap::adc_side::AdcSide;
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
 use ui::note::Message;
@@ -63,7 +64,8 @@ fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
 
 /// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and
 /// every setting written again, as by the console RELOAD; a further loss only shows the note.
-/// main_pass calls it every lock::POLL_MS. The reload waits for a file save.
+/// The reload waits for a file save. main_pass calls it every lock::POLL_MS, and at once when the
+/// ADC began or ceased to send samples (`adc_changed`).
 #[inline(never)]
 pub(crate) fn lock_poll(
     hw: &mut Hw,
@@ -71,8 +73,12 @@ pub(crate) fn lock_poll(
     ui: &mut UiState,
     files: &mut FileState,
     pending: &mut Pending,
+    adc_changed: bool,
     ms: u32,
 ) {
+    if adc_changed {
+        cold::adc_changed(hw, acq, ui, files, ms);
+    }
     ui.lock_polled_ms = ms;
     let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
     let may_reload = lost && scan_gate_now(ScanEntry::Reload, acq, &mut hw.fpga).is_none();
@@ -92,7 +98,7 @@ pub(crate) fn lock_poll(
 }
 
 /// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs
-/// them), and the menu follows what the image has.
+/// them), the menu follows what the image has, and the ADC starts (main_pass polls it).
 #[inline(never)]
 pub(crate) fn image_features(
     image: &fpgamap::image::Loaded,
@@ -102,6 +108,7 @@ pub(crate) fn image_features(
         acq.app.set_image_qualifier(has);
     }
     acq.acquire.fw.generator.modrun.image_loaded();
+    acq.acquire.fw.adc.restart();
 }
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04,

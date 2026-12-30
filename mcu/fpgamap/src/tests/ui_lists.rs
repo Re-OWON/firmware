@@ -400,6 +400,8 @@ fn boot_full() -> UiList {
 /// rewrites.
 #[test]
 fn v3stim_ui_lists() {
+    // the checked-in start list has the two rows of the stepper
+    needs_phase_stepper!();
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
