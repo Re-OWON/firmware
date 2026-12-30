@@ -19,6 +19,7 @@ one line; further lines are distortion or something that leaks into the signal.
 - Left and Right move along the frequencies, Up and Down move the level.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
   of the sample rate divided by the FFT points; row 1 is finer. With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
+  The peaks of the table are orange in the spectrum, except while the Math trace is on.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen. Move the record and the spectrum follows.
