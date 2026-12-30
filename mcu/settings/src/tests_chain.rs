@@ -71,7 +71,7 @@ fn reference(k: u8) -> Sector {
     };
     let spans: Vec<Span> =
         (0..refwave::COLS).map(|c| Span { top: (c % 50) as i8, bottom: -(k as i8) }).collect();
-    assert!(refwave::encode(&info, &spans, &[], &mut b));
+    assert!(refwave::encode(&info, &spans, &mut b));
     b
 }
 

@@ -379,7 +379,7 @@ fn reference_store_survives_mutated_clusters() {
         .map(|c| Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) })
         .collect();
     let mut rec = [0u8; SECTOR];
-    assert!(refwave::encode(&info, &spans, &[], &mut rec));
+    assert!(refwave::encode(&info, &spans, &mut rec));
     let mut at = Vec::new();
     for slot in 0..refwave::SLOTS {
         m.writes.clear();
