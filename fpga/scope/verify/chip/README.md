@@ -45,16 +45,20 @@ TIMEOUT for a void run.
 ### cdc_cross_check.py
 
 Clock crossings of the emitted chip: every flip-flop whose data input depends on a flip-flop of another clock domain
-must be a flip-flop of a synchroniser cell (fpga/common/cdc.py) or be listed in cdc_cross.tsv with its reason.
+must be a flip-flop of a synchroniser cell (fpga/common/cdc.py) or be listed with its reason: in cdc_cross.tsv (crossings
+that every board has) or in cdc_cross_<board>.tsv. The environment variable HDS_BOARD names the board of the chip; its
+package gives the top module and the clock net of each domain.
 
-    python3 -I cdc_cross_check.py CHIP.v [cdc_cross.tsv]       the check (exit 0 = PASS, 1 = FAIL)
-    AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest     the check on damaged trees
+    python3 -I cdc_cross_check.py CHIP.v [TABLE ...]       the check (exit 0 = PASS, 1 = FAIL)
+    AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest     the check on damaged trees of that board (cdc_cross_cases.py)
 
 Model of the text (the Verilog of `python -m scope.emit chip`, hierarchical, one module per block):
  - a state element is a reg written in `always @(posedge clk)`, a memory written there, a DFF instance and the outputs of the
-   clocked primitives (EG_LOGIC_IDDR/ODDR, EG_PHY_MULT18, EG_PHY_BRAM32K; BRAM pins ending in a/b follow clka/clkb);
+   clocked primitives (EG_LOGIC_IDDR/IDDRx2/ODDR, EG_PHY_MULT18, EG_PHY_BRAM32K; BRAM pins ending in a/b follow clka/clkb;
+   of the 1:4 input register IDDRx2 only d follows sclk, the bit clock, every other pin follows pclk, the word clock);
  - its domain is the root of the clock net: followed backwards through plain assigns and plain port connections up to the net
-   that a primitive (EG_PHY_GCLK) drives or that has no driver; pins of the board and the PLL have no domain;
+   that a primitive (EG_PHY_GCLK) drives or that has no driver, named as in DOMAIN_CLOCK / LINK_CLOCK of the board package
+   (a domain of one part only: the net without `_clk`; the bus strobe: its pin); pins of the board and the PLL have no domain;
  - the data input of a state element is every net read in its always block (conditions, address and enable too) or on a pin
    of the primitive, followed through assigns, always @* blocks and ports back to state elements (signal granularity: a
    vector counts as one signal); inout nets are pads and carry no domain;
@@ -63,7 +67,8 @@ Model of the text (the Verilog of `python -m scope.emit chip`, hierarchical, one
  - a crossing = a state element with an input from a state element of another domain. Allowed without a row: the first flip-flop
    of a synchroniser cell (all regs of its module are named stage<N>: the library FFSynchronizer that cdc.py builds) that takes
    exactly one bit, copied through plain assigns / port connections of one bit nets from one register of the other domain. Every
-   other crossing, a cell with a bus or logic on its input included, needs a row of the table: sink net (path/name), sink domain,
+   other crossing, a cell with a bus or logic on its input included, needs a row of a table: sink net (path/name; several
+   with commas between them = one row for each), sink domain,
    source domains, source registers, reason. The source registers are compared exactly with the registers the sink reads from the
    other domains; a register read in part is written with its bits (`reg[3]`, `reg[9:8]`, runs comma separated). The bits follow
    a copy `a[3:2] = b`, `assign a = b[7:6]` and a port connection `.p(b[7:6])`; any other logic reads every bit of its inputs.

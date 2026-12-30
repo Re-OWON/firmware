@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Clock crossings of the emitted chip: every flip-flop fed from a flip-flop of another clock domain
 must be a flip-flop of a synchroniser cell of the design package (common.cdc) or a row of
-cdc_cross.tsv with its reason.
-    python3 -I cdc_cross_check.py CHIP.v [cdc_cross.tsv]    exit 0 = PASS, 1 = FAIL
+cdc_cross.tsv (every board) or cdc_cross_<board>.tsv with its reason. HDS_BOARD = the board of the
+chip (fpga/boards/__init__.py): its top module and its clock domains.
+    python3 -I cdc_cross_check.py CHIP.v [TABLE ...]    exit 0 = PASS, 1 = FAIL
     AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest    damaged trees
-How the Verilog text is read (state elements, domains, crossings, table rows): chip/README.md.
-Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
-themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain)."""
+How the Verilog text is read and what is not judged: chip/README.md."""
 import collections
 import os
 import re
@@ -14,6 +13,11 @@ import shlex
 import subprocess
 import sys
 import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..")]
+from boards import BOARD, NAME  # noqa: E402
+from cdc_cross_cases import DAMAGES, TEXTS, TEXT_TOP, TOP  # noqa: E402
 
 TOKEN = re.compile(r"\\\S+|[A-Za-z_][\w$]*|\d+'s?[hHbBdDoO][0-9a-fA-FxXzZ_?]+|\d+|<=|>=|==|!=|&&|\|\||<<|>>|[^\s]")
 KEYWORDS = {"if", "else", "begin", "end", "case", "casez", "casex", "endcase", "default", "posedge", "negedge", "or", "always",
@@ -24,15 +28,21 @@ PRIMS = {
     "DFF": {"D": "in", "Q": "out"},
     "EG_LOGIC_ODDR": {"d0": "in", "d1": "in", "q": "out", "rst": "in"},
     "EG_LOGIC_IDDR": {"d": "in", "q0": "out", "q1": "out", "rst": "in"},
+    # 1:4 input register: d is taken on sclk, everything else belongs to pclk
+    "EG_LOGIC_IDDRx2": {"d": "in", "q0": "out", "q1": "out", "q2": "out", "q3": "out", "rst": "in"},
     "EG_PHY_MULT18": {"a": "in", "b": "in", "p": "out"},
     # BRAM32K: every pin other than clka/clkb is an output when it starts with do, else an input
     "EG_PHY_BRAM32K": None,
 }
+# clock pins of a primitive that has more than one: data pin -> clock pin, "" = every other pin
+CLOCK_PINS = {"EG_LOGIC_IDDRx2": {"d": "sclk", "": "pclk"}}
 # no clock: the output pin depends on every other pin (unit image: timing test bank)
 COMB_PRIMS = {"LUT4": "F"}
 # clock tree / async control: no data flow judged
 NO_DATA = {"EG_PHY_GCLK", "EG_PHY_PLL", "EG_LOGIC_MBOOT"}
-HERE = os.path.dirname(os.path.abspath(__file__))
+TABLES = [os.path.join(HERE, name) for name in ("cdc_cross.tsv", "cdc_cross_%s.tsv" % NAME)]
+# clock net -> its domain, as the tables name it
+DOMAIN_OF_NET = {net: domain for domain, net in {**BOARD.clock_params.DOMAIN_CLOCK, **BOARD.clock_params.LINK_CLOCK}.items()}
 
 
 def strip(text):
@@ -388,16 +398,17 @@ class Flat:
                     self.alias[q(ids[0])] = cn
 
     def prim(self, cellname, ipath, conns, q):
-        spec = PRIMS[cellname]
-        clks = {p: q(ids[0]) for p, (ids, _) in conns.items() if p.lower().startswith("clk") and ids}
+        spec, pin_clock = PRIMS[cellname], CLOCK_PINS.get(cellname, {})
+        is_clock = lambda p: p.lower().startswith("clk") or p in pin_clock.values()
+        clks = {p: q(ids[0]) for p, (ids, _) in conns.items() if is_clock(p) and ids}
         ins = collections.defaultdict(list)
         for port, (ids, _) in conns.items():
-            if port.lower().startswith("clk"):
+            if is_clock(port):
                 continue
             if spec is None:
                 direction, key = ("out" if port.startswith("do") else "in"), "clk" + port[-1]
             else:
-                direction, key = spec.get(port, "in"), "clk"
+                direction, key = spec.get(port, "in"), pin_clock.get(port, pin_clock.get("", "clk"))
             clk = clks.get(key) or clks.get("clk") or clks.get("CLK")
             if direction == "out":
                 for x in ids:
@@ -500,15 +511,22 @@ def source_text(flat, net, bits):
 
 
 def short(dom):
-    return dom.rsplit("/", 1)[-1]
+    """the domain of the clock net `dom`; a domain that only one part of the chip has keeps the net
+    name <domain>_clk; else the net itself (a pin of the bus)"""
+    net = dom.rsplit("/", 1)[-1]
+    return DOMAIN_OF_NET.get(net) or net.removesuffix("_clk")
 
 
 PORT = "read port of "   # + memory = the name of the crossing at its read port
 
 
+def load_tables(paths):
+    return [row for path in paths for row in load_table(path)]
+
+
 def load_table(path):
     """the rows [sink, sink domain, source domains, source registers, reason]; a `read port` row
-    gives one row per memory"""
+    gives one row per memory, several sinks with commas between them one row each"""
     rows = []
     for ln in open(path):
         if ln.strip() and not ln.startswith("#"):
@@ -519,19 +537,19 @@ def load_table(path):
             if f[0] == "read port":
                 rows.extend([PORT + mem, f[1], f[2], mem, f[4]] for mem in f[3].split(","))
             else:
-                rows.append(f)
+                rows.extend([sink] + f[1:] for sink in f[0].split(","))
     return rows
 
 
-def check(chip, table, out=print):
+def check(chip, tables, out=print, top=BOARD.top):
     try:
-        flat = Flat(parse(chip), "hds307s_fpga")
+        flat = Flat(parse(chip), top)
     except Unparsed as ex:
         out("FAIL cannot parse %s: %s" % (chip, ex))
         out("CDC_CROSS FAIL cannot parse")
         return False
     found = judge(flat)
-    rows, used, bad, cells = load_table(table), set(), [], 0
+    rows, used, bad, cells = load_tables(tables), set(), [], 0
     for name, n in collections.Counter(r[0].lstrip("/") for r in rows).items():
         if n > 1:
             bad.append("%d rows for the same sink: %s" % (n, name))
@@ -565,157 +583,6 @@ def check(chip, table, out=print):
     return not bad
 
 
-DAMAGES = [   # (name, file, old, new, expected text of the failure)
-    ("core signal read in an m.d.lcd statement of compose.py", "compose.py",
-     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))",
-     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ self.settings.ref_show[0])", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
-    ("core signal left of an unsigned compare in an m.d.lcd statement of compose.py", "compose.py",
-     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))",
-     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ (self.settings.shot_start <= 2))", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
-    ("XOR of the two sleep bits of the facade into the input of adc_sleep_sync", "pads.py",
-     "cross_flag(m, self.sleep.sleep_adc, adc_asleep,", "cross_flag(m, self.sleep.sleep_adc ^ self.sleep.sleep_dac, adc_asleep,",
-     "sources changed: /u_pads/adc_sleep_sync/stage0 reads /u_core/facade/r_sleep, row says /u_core/facade/r_sleep[0]"),
-    ("a second register of the same domain in the lcd statement of a listed sink (capturing)", "compose.py",
-     "m.d.lcd += [capturing.eq(1), count.eq(count + 1)]", "m.d.lcd += [capturing.eq(1 ^ self.settings.ref_show[0]), count.eq(count + 1)]",
-     "sources changed: /u_core/compose/capturing reads "),
-]
-
-# Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
-# `assign \$n  = a <= 2'h2;` as in the compose lcd statements, a synchroniser module as
-# `ps_load_sync.ff_sync`, a primitive as `EG_LOGIC_ODDR ... dacq_d0`, a DFF as `DFF ...
-# \compose_released$225`). clk_a and clk_b are pins without a driver = two clock domains; the table
-# is empty, so every crossing that is not a synchroniser cell of one bit must be reported. TEXTS
-# rows: (name, text between the declarations and endmodule, modules after the top, expected text of
-# a failure or None = the chip passes, optional: the table, default no rows)
-TOP = """module \\hds307s_fpga (clk_a, clk_b, x);
-  input clk_a;
-  wire clk_a;
-  input clk_b;
-  wire clk_b;
-  input x;
-  wire x;
-  reg [3:0] ra = 4'h0;
-  reg [3:0] rb = 4'h0;
-  reg rf = 1'h0;
-  reg rg = 1'h0;
-  reg rc = 1'h0;
-  reg rd = 1'h0;
-  wire \\$n ;
-  wire w1;
-  wire w2;
-  always @(posedge clk_a)
-    ra <= { x, x, x, x };
-  always @(posedge clk_a)
-    rf <= x;
-  always @(posedge clk_a)
-    rg <= ~x;
-%s
-endmodule
-%s"""
-SYNC = """
-(* generator = "Amaranth" *)
-module \\hds307s_fpga.bus_sync (clk, i, stage1);
-  input clk;
-  wire clk;
-  input %(w)s i;
-  wire %(w)s i;
-  output %(w)s stage1;
-  reg %(w)s stage1 = %(z)s;
-  reg %(w)s stage0 = %(z)s;
-  always @(posedge clk)
-    stage0 <= i;
-  always @(posedge clk)
-    stage1 <= stage0;
-endmodule
-"""
-SYNC1, SYNC4 = SYNC % {"w": "", "z": "1'h0"}, SYNC % {"w": "[3:0]", "z": "4'h0"}
-SYNCSEL = """
-(* generator = "Amaranth" *)
-module \\hds307s_fpga.sel_sync (clk, i, stage1);
-  input clk;
-  wire clk;
-  input [1:0] i;
-  wire [1:0] i;
-  output stage1;
-  reg stage1 = 1'h0;
-  reg stage0 = 1'h0;
-  always @(posedge clk)
-    stage0 <= i[0];
-  always @(posedge clk)
-    stage1 <= stage0;
-endmodule
-"""
-ROW = "/rc\tclk_b\tclk_a\t%s\ta row of the text cases\n"
-ROWU = "/u/stage0\tclk_b\tclk_a\t%s\ta row of the text cases\n"
-ROWP = "read port\tclk_b\tclk_a\t%s\ta row of the text cases\n"
-MEM = """  reg [3:0] mem [1:0];
-  reg [3:0] _0_;
-  reg [3:0] _7_;
-  always @(posedge clk_a)
-    mem[x] <= ra;
-  always @(posedge clk_b) begin
-    %s
-  end"""
-SELINST = "  \\hds307s_fpga.sel_sync  u (\n    .clk(clk_b),\n    .i(%s),\n    .stage1(w1)\n  );"
-TEXTS = [
-    ("a register read in another clock (the sample every case below departs from)", "  always @(posedge clk_b)\n    rc <= rf;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("a register of the negative edge of another clock", "  always @(negedge clk_b)\n    rc <= rf;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("a register of the same clock passes", "  always @(posedge clk_b)\n    rc <= rd;\n  always @(posedge clk_b)\n    rd <= x;", "", None),
-    ("unsigned compare, register on the left of <= in an assign", "  assign \\$n  = ra <= 4'h2;\n  always @(posedge clk_b)\n    rc <= \\$n ;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("unsigned compare, register on the right of <= in an assign", "  assign \\$n  = 4'h2 <= ra;\n  always @(posedge clk_b)\n    rc <= \\$n ;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("unsigned compare after the nonblocking assignment", "  always @(posedge clk_b)\n    rc <= ra <= 4'h2;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("concatenation on the left of an assign", "  assign { w1, w2 } = rf;\n  always @(posedge clk_b)\n    rc <= w1;", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("concatenation on the left of <=", "  always @(posedge clk_b)\n    { rc, rd } <= { rf, rg };", "",
-     "crossing without a cdc.py cell and without a row: /rc"),
-    ("an assignment target of a form the parser does not know", "  always @(posedge clk_b)\n    ( rc ) <= rf;", "", "cannot parse"),
-    ("a one bit register of the other clock into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(rf),\n    .stage1(w1)\n  );",
-     SYNC1, None),
-    ("a bus into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(ra),\n    .stage1(w1)\n  );", SYNC4,
-     "needs a row: /u/stage0"),
-    ("logic of two registers into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(rf | rg),\n    .stage1(w1)\n  );",
-     SYNC1, "needs a row: /u/stage0"),
-    ("a net of the other clock on the reset pin of a DDR output", "  EG_LOGIC_ODDR #(\n    .ASYNCRST(\"ENABLE\")\n  ) dacq_d0 (\n    .clk(clk_b),\n"
-     "    .d0(1'h0),\n    .d1(1'h0),\n    .q(w1),\n    .rst(rf)\n  );", "", "crossing without a cdc.py cell and without a row: /dacq_d0"),
-    ("a net of the other clock on the enable pin of a DFF", "  (* keep = 1 *)\n  DFF #(\n    .CLKMUX(\"CLK\"),\n    .REGSET(\"RESET\")\n  ) ffce  (\n"
-     "    .CE(rf),\n    .CLK(clk_b),\n    .D(rd),\n    .Q(w1)\n  );", "", "crossing without a cdc.py cell and without a row: /ffce"),
-    ("a net of the same clock on the reset pin of a DDR output", "  EG_LOGIC_ODDR #(\n    .ASYNCRST(\"ENABLE\")\n  ) dacq_d0 (\n    .clk(clk_b),\n"
-     "    .d0(1'h0),\n    .d1(1'h0),\n    .q(w1),\n    .rst(rd)\n  );\n  always @(posedge clk_b)\n    rd <= x;", "", None),
-    ("a row with the register of its crossing", "  always @(posedge clk_b)\n    rc <= rf;", "", None, ROW % "/rf"),
-    ("a second register of the same clock in the crossing of a row", "  always @(posedge clk_b)\n    rc <= rf ^ rg;", "",
-     "sources changed: /rc reads /rf,/rg, row says /rf; not in the row: /rg", ROW % "/rf"),
-    ("another register than the row names", "  always @(posedge clk_b)\n    rc <= rg;", "",
-     "sources changed: /rc reads /rg, row says /rf; not in the row: /rg; in the row only: /rf", ROW % "/rf"),
-    ("a row with the bit of its crossing", "  always @(posedge clk_b)\n    rc <= ra[1];", "", None, ROW % "/ra[1]"),
-    ("a second bit of the register in the crossing of a row", "  always @(posedge clk_b)\n    rc <= ra[1] ^ ra[2];", "",
-     "sources changed: /rc reads /ra[2:1], row says /ra[1]", ROW % "/ra[1]"),
-    ("the row says the whole register, the sink reads one bit", "  always @(posedge clk_b)\n    rc <= ra[1];", "",
-     "sources changed: /rc reads /ra[1], row says /ra", ROW % "/ra"),
-    ("the bit through a copy of a slice and a port select", "  assign w2 = ra[3:2];\n" + SELINST % "w2", SYNCSEL, None, ROWU % "/ra[2]"),
-    ("a port select of a slice", SELINST % "ra[3:1]", SYNCSEL,
-     "sources changed: /u/stage0 reads /ra[1], row says /ra", ROWU % "/ra"),
-    ("two rows for the same sink", "  always @(posedge clk_b)\n    rc <= rf;", "", "2 rows for the same sink: rc", ROW % "/rf" * 2),
-    ("a memory read port with the row of its memory", MEM % "_0_ <= mem[x];", "", None, ROWP % "/mem"),
-    ("the same read port with another emit number and an enable", MEM % "if (rd) _7_ <= mem[x];", "", None, ROWP % "/mem"),
-    ("a memory read port without a row", MEM % "_0_ <= mem[x];", "", "without a row: read port of /mem"),
-    ("a row by the emit number of the read port", MEM % "_0_ <= mem[x];", "", "without a row: read port of /mem",
-     (ROW % "/mem").replace("/rc", "/_0_")),
-    ("logic behind the memory in the read register", MEM % "_0_ <= mem[x] ^ 4'h1;", "", "without a row: /_0_", ROWP % "/mem"),
-    ("another register of the other clock at the read port", MEM % "_0_ <= mem[rf];", "", "without a row: /_0_", ROWP % "/mem"),
-    ("a named register that reads the memory", MEM % "rc <= mem[x];", "", "without a row: /rc", ROWP % "/mem"),
-    ("a second read port of the memory of a row", MEM % "_0_ <= mem[x];" + "\n  always @(posedge clk_b)\n    _7_ <= mem[rd];", "",
-     "more than one crossing at a read port of /mem", ROWP % "/mem"),
-    ("a memory in two read port rows", MEM % "_0_ <= mem[x];", "", "2 rows for the same sink: read port of /mem", ROWP % "/mem" * 2),
-    ("a memory in a row without a crossing", MEM % "_0_ <= mem[x];", "", "stale row (no such crossing any more): read port of /rom",
-     ROWP % "/mem,/rom"),
-]
-
-
 def emit(tree, out):
     py = os.environ.get("AMARANTH_PY", "python3")
     r = subprocess.run([py, "-m", "scope.emit", "chip", out], cwd=os.path.join(tree, "fpga"), capture_output=True, text=True)
@@ -726,21 +593,20 @@ def emit(tree, out):
 
 def selftest():
     root_dir = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-    table = os.path.join(HERE, "cdc_cross.tsv")
     fails, n = 0, 0
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
         good = emit(root_dir, os.path.join(d, "good"))
         lines = []
         n += 1
-        if not check(good, table, lines.append):
+        if not check(good, TABLES, lines.append):
             fails += 1
             print("selftest: the undamaged chip FAILs:", *lines, sep="\n  ")
         stale = os.path.join(d, "stale.tsv")
         with open(stale, "w") as f:
-            f.write(open(table).read() + "/u_core/no_such_net\tcore\tlcd\t/u_core/x\ta row that no longer has a crossing\n")
+            f.write("/u_core/no_such_net\tcore\tlcd\t/u_core/x\ta row that no longer has a crossing\n")
         lines = []
         n += 1
-        if check(good, stale, lines.append) or not any("stale row" in x and "no_such_net" in x for x in lines):
+        if check(good, TABLES + [stale], lines.append) or not any("stale row" in x and "no_such_net" in x for x in lines):
             fails += 1
             print("selftest: the stale row is not refused:", *lines, sep="\n  ")
         for name, body, extra, want, *row in TEXTS:
@@ -751,10 +617,10 @@ def selftest():
             open(rows, "w").write(row[0] if row else "# no rows\n")
             lines = []
             n += 1
-            if check(path, rows, lines.append) != (want is None) or (want and not any(want in x for x in lines)):
+            if check(path, [rows], lines.append, TEXT_TOP) != (want is None) or (want and not any(want in x for x in lines)):
                 fails += 1
                 print("selftest: '%s': %s:" % (name, "not refused with '%s'" % want if want else "refused"), *lines[-4:], sep="\n  ")
-        for k, (name, fn, old, new, want) in enumerate(DAMAGES):
+        for k, (name, fn, old, new, want) in enumerate(DAMAGES[NAME]):
             tree = os.path.join(d, "tree%d" % k)
             os.makedirs(tree)
             subprocess.run("cp --parents fpga/*/*.py fpga/boards/*/*.py fpga/boards/*/pins.csv toolchain/amaranth_pin.txt " + shlex.quote(tree), shell=True, cwd=root_dir, check=True)
@@ -766,20 +632,20 @@ def selftest():
             open(p, "w").write(src.replace(old, new))
             lines = []
             n += 1
-            if check(emit(tree, os.path.join(d, "dmg%d" % k)), table, lines.append) or not any(want in x for x in lines):
+            if check(emit(tree, os.path.join(d, "dmg%d" % k)), TABLES, lines.append) or not any(want in x for x in lines):
                 fails += 1
                 print("selftest: '%s' not refused with '%s':" % (name, want), *lines[-4:], sep="\n  ")
-    print("CDC_CROSS selftest %d/%d" % (n - fails, n))
+    print("CDC_CROSS selftest %d/%d %s" % (n - fails, n, NAME))
     return not fails
 
 
 def main(argv):
     if argv[1:] == ["--selftest"]:
         return 0 if selftest() else 1
-    if len(argv) not in (2, 3) or argv[1].startswith("-"):
+    if len(argv) < 2 or argv[1].startswith("-"):
         print(__doc__.split("\n\n")[0])
         return 2
-    return 0 if check(argv[1], argv[2] if len(argv) == 3 else os.path.join(HERE, "cdc_cross.tsv")) else 1
+    return 0 if check(argv[1], argv[2:] or TABLES) else 1
 
 
 if __name__ == "__main__":

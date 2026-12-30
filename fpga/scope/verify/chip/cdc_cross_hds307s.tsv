@@ -1,0 +1,3 @@
+# Crossings of the chip of the board HDS307S beside those of cdc_cross.tsv (columns: see there).
+/u_clocks/ps_target	ps	core	/u_core/facade/r_cap_phase	data beside the event of pulse_to (cdc.py): written before the ps_load_sync pulse, not written again before the pulse is used (WRITE_GAP_MIN > PULSE_CLOCKS)
+/u_pads/adc_sleep_sync/stage0	ps	core	/u_core/facade/r_sleep[0]	cross_flag (cdc.py) of one bit: stage0 reads sleep[0] only (= sleep_adc = bit 0 of r_sleep of the facade, written in the core clock, pads.py adc_asleep); the port is the 2 bit row `sleep` = top_settings[10:9] = r_sleep
