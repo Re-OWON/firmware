@@ -50,14 +50,19 @@ fn fft_f64(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-/// The level of each bin 0..N/2-1 in dBFS (0 = a full-scale sine on the bin centre), at least -200.
+/// The level of each bin 0..N/2-1 in dBFS (0 = a full-scale sine on the bin centre), at least -200,
+/// of the record less its mean as the window weighs it (the position of a trace is not in its
+/// spectrum), in the 1/128 code `Run` takes it off by.
 pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     let n = codes.len();
     let w = weights(n, win);
-    let mut re: Vec<f64> = codes.iter().zip(&w).map(|(&c, w)| f64::from(c) * w).collect();
+    let sum_w = w.iter().sum::<f64>();
+    let mean = codes.iter().zip(&w).map(|(&c, w)| f64::from(c) * w).sum::<f64>() / sum_w;
+    let mean = (mean * 128.0).round() / 128.0;
+    let mut re: Vec<f64> = codes.iter().zip(&w).map(|(&c, w)| (f64::from(c) - mean) * w).collect();
     let mut im = vec![0.0; n];
     fft_f64(&mut re, &mut im);
-    let scale = w.iter().sum::<f64>() / 2.0 * 128.0;
+    let scale = sum_w / 2.0 * 128.0;
     (0..n / 2).map(|k| (20.0 * (re[k].hypot(im[k]) / scale).log10()).max(-200.0)).collect()
 }
 

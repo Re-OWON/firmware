@@ -36,9 +36,9 @@ pub(super) fn flattop_weight(j: usize) -> i32 {
     (acc >> 16) + ((acc >> 15) & 1)
 }
 
-/// sum / n, rounded.
-fn mean_of(sum: i32, n: i32) -> i32 {
-    (sum + n / 2).div_euclid(n)
+/// The mean sum / sum_w of a record in 1/128 code, rounded (`sum` in 1/128 code).
+fn mean_of(sum: i64, sum_w: i64) -> i32 {
+    (sum + sum_w / 2).div_euclid(sum_w).clamp(-128 << 7, 127 << 7) as i32
 }
 
 /// The 8K record `x` of i8 codes -> 128 (code - mean): the mean as the window over `n` points
@@ -48,7 +48,7 @@ fn mean_of(sum: i32, n: i32) -> i32 {
 #[inline(never)]
 pub(super) fn less_mean(x: &mut [i16], n: usize, win: Window) {
     let dj = QN / n;
-    let (mut sum, mut sum_w) = (0i32, 0);
+    let (mut sum, mut sum_w) = (0i64, 0i32);
     let mut buf = [32768i32; FLATTOP_BLOCK];
     for (b, block) in x.chunks(FLATTOP_BLOCK).enumerate() {
         let j = b * FLATTOP_BLOCK * dj;
@@ -60,13 +60,12 @@ pub(super) fn less_mean(x: &mut [i16], n: usize, win: Window) {
             Window::FlatTop => flattop_weights(j, dj, &mut buf),
         }
         for (&v, &w) in block.iter().zip(&buf) {
-            // Q9 weights: 8192 of them times a code stay below 2^30 (wrapping: `Run::compute` is
-            // defined for every step order, where the elements may be no codes)
-            sum = (w >> 6).wrapping_mul(i32::from(v)).wrapping_add(sum);
-            sum_w += w >> 6;
+            // the weights at their full Q15: cut to fewer bits they let a strong signal into the mean
+            sum += i64::from(w * i32::from(v));
+            sum_w += w;
         }
     }
-    let mean = mean_of(sum, sum_w >> 7).clamp(-128 << 7, 127 << 7);
+    let mean = mean_of(sum << 7, i64::from(sum_w));
     x.iter_mut().for_each(|v| *v = ((i32::from(*v) << 7) - mean) as i16);
 }
 
@@ -78,7 +77,7 @@ pub(super) fn less_mean(x: &mut [i16], n: usize, win: Window) {
 /// elements are even), or two full weights less the mean leave i16.
 pub(super) fn less_windowed_mean(z: &mut [i16], win: Window) -> (i16, i32) {
     let sum: i32 = z.iter().map(|&v| i32::from(v)).sum();
-    let mean = |sum_w: i32| mean_of(sum, sum_w).clamp(-128 << 7, 127 << 7);
+    let mean = |sum_w: i64| mean_of(i64::from(sum), sum_w);
     // sum w = 16384, 8192 and 16384 a0
     match win {
         Window::Rect => {
@@ -92,11 +91,12 @@ pub(super) fn less_windowed_mean(z: &mut [i16], win: Window) -> (i16, i32) {
             (mean as i16, 0)
         }
         Window::FlatTop => {
-            let mean = mean((FLATTOP_Q16[0] >> 2) as i32);
+            let mean = mean(FLATTOP_Q16[0] >> 2);
             let a = |k: usize| FLATTOP_Q16[k] as i32;
             for (m, v) in z.iter_mut().enumerate() {
-                // Q15 of half the weight pair: inside FLATTOP_FITS_I32
-                let w = (a(0) * 32768 + a(2) * cos_q(2 * m) + a(4) * cos_q(4 * m)) >> 16;
+                // Q15 of half the weight pair, rounded: inside FLATTOP_FITS_I32
+                let pair = a(0) * 32768 + a(2) * cos_q(2 * m) + a(4) * cos_q(4 * m);
+                let w = shr(pair, 16);
                 *v = (i32::from(*v) - shr(w * mean, 14)) as i16;
             }
             (mean as i16, 0)

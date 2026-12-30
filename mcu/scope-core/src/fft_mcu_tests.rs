@@ -703,8 +703,10 @@ fn two_tones_columns() {
     }
 }
 
-/// Full-scale stress (block exponent, i16 bounds): a clipped square wave and a constant -128 (DC +6
-/// dB).
+/// Full-scale stress (block exponent, i16 bounds): a clipped square wave, the codes -128 / 127 in
+/// turn at a half and a quarter of the sample rate (the largest coherent sums a record without its
+/// mean has; the overflow checks of a host test catch a sum that wraps), and a constant -128, which
+/// has no line at all.
 #[test]
 fn full_scale() {
     for size in SIZES {
@@ -712,13 +714,16 @@ fn full_scale() {
         let square: Vec<i8> = (0..n).map(|i| if (i / 64) % 2 == 0 { 127 } else { -128 }).collect();
         check_columns(size, Window::Rect, &square, -60.0, 0.2);
         check_columns(size, Window::Hann, &square, -60.0, 0.2);
-        let dc = vec![-128i8; n];
-        let s = check_columns(size, Window::Hann, &dc, -60.0, 0.05);
-        assert!((f64::from(s.cols[0]) * DB_PER_CODE - 6.02).abs() < 0.05);
-        // the coherent maximum: constant -128 with Rect = pass 1 column sum 2^28, bin power 2^62;
-        // host tests run with overflow checks, so an overflow here is a panic
-        check_columns(size, Window::Rect, &dc, -60.0, 0.05);
-        check_columns(size, Window::FlatTop, &dc, -60.0, 0.05);
+        for win in WINDOWS {
+            let quarter: Vec<i8> = (0..n).map(|i| if i & 2 == 0 { 127 } else { -128 }).collect();
+            check_columns(size, win, &quarter, -60.0, 0.05);
+            let half: Vec<i8> = (0..n).map(|i| if i & 1 == 0 { 127 } else { -128 }).collect();
+            run(size, win, &half);
+            let flat = run(size, win, &vec![-128i8; n]);
+            let top = flat.cols.iter().max().map(|&c| f64::from(c) * DB_PER_CODE);
+            // the lowest row of the default view
+            assert!(top < Some(-79.6), "{size:?} {win:?}: {top:?} dBFS of a constant");
+        }
     }
 }
 
@@ -1774,7 +1779,7 @@ const RECORDED_ZERO_DBFS: [i32; 3] = [1920, 1792, 1637];
 /// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale
 /// square}, plain + FPGA view (odd signal index); `step` sees the arena after every compute step.
 /// Per case: key, spectrum, the FPGA-unit offset in codes (0: dBFS), the f64 reference columns
-/// (dBFS; 16K only, the arithmetic of the vector is not the 16K one).
+/// (dBFS).
 fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, i32, Vec<f64>)> {
     let mut out = Vec::new();
     for size in SIZES {
@@ -1803,11 +1808,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                         step(&arena);
                     }
                 }
-                let f64_cols = if size == FftSize::K16 {
-                    fft_ref::fold(&bin_db(codes, win), 0, 0)
-                } else {
-                    Vec::new()
-                };
+                let f64_cols = fft_ref::fold(&bin_db(codes, win), 0, 0);
                 let mut sp = dbfs(r.spectrum());
                 let offset = if si % 2 == 1 { RECORDED_ZERO_DBFS[win as usize] } else { 0 };
                 if offset != 0 {
@@ -1823,50 +1824,11 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
     out
 }
 
-/// Precision rule of the FFT (peak bin equal, power within `TOL_CODES`) of `got` against the
-/// recorded vector line `want` (`<key> | <peak bin> <peak code> <the 300 column codes>` of the
-/// reference arithmetic): panics on a key / peak bin mismatch or a peak / column code more than
-/// TOL_CODES off. `visible` = the lowest reference code that is judged at TOL_CODES: a column below
-/// it is the arithmetic's own rounding floor (a flat record under Hann: bins of 1-2 scratch LSB,
-/// -126..-175 dBFS, where one LSB is an octave = 64 codes and no change of a rounding can hold 10
-/// codes); such a column only has to stay below `visible` + TOL_CODES. FLOOR_CODE = every column
-/// judged. Returns the largest code deviation (peak code, judged columns, columns below `visible`).
-pub(crate) fn assert_close_to_vector(
-    key: &str,
-    got: &Spectrum,
-    want: &str,
-    visible: i16,
-) -> (i32, i32, i32) {
-    let (k, v) = want.split_once(" | ").unwrap_or_else(|| panic!("vector line of {key}"));
-    assert_eq!(k, key, "vector key");
-    let v: Vec<i32> = v.split_whitespace().map(|t| t.parse().unwrap()).collect();
-    assert_eq!(v.len(), 2 + COLUMNS, "{key}: vector length");
-    assert_eq!(i32::from(got.peak_bin), v[0], "{key}: peak bin");
-    let d_peak = (i32::from(got.peak_code) - v[1]).abs();
-    assert!(d_peak <= TOL_CODES, "{key}: peak code {d_peak} off (limit {TOL_CODES})");
-    let (mut d_col, mut d_below) = (0, 0);
-    for (c, (&g, &w)) in got.cols.iter().zip(&v[2..]).enumerate() {
-        let d = (i32::from(g) - w).abs();
-        if w >= i32::from(visible) {
-            assert!(
-                d <= TOL_CODES,
-                "{key}: column {c} {d} codes off: {g} vs {w} (limit {TOL_CODES})"
-            );
-            d_col = d_col.max(d);
-        } else {
-            assert!(
-                i32::from(g) < i32::from(visible) + TOL_CODES,
-                "{key}: column {c} rose into view: {g} vs {w}"
-            );
-            d_below = d_below.max(d);
-        }
-    }
-    (d_peak, d_col, d_below)
-}
+/// Tolerance (codes) of a peak or a column well above the arithmetic floor.
 pub(crate) const TOL_CODES: i32 = 10;
 
 /// The column floor of the MCU FFT arithmetic (dBFS), from the K8 golden cases against f64
-/// (`k8_spectra_within_the_arithmetic_floor_of_f64`): on noiseless synthetic records the rounding
+/// (`golden_spectra_within_the_code_tolerance`): on noiseless synthetic records the rounding
 /// of the i16 arena store and the twiddles leaves columns at ~-105 dBFS (the vector the golden K8
 /// spectra recorded misses the rule against f64 by up to 75 codes at -99 dBFS, either way).
 const ARITH_FLOOR_DBFS: f64 = -105.0;
@@ -1879,15 +1841,15 @@ fn f64_tol_codes(f: f64) -> i32 {
         + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
 }
 
-/// The precision rule (`assert_close_to_vector`) of a spectrum against the f64 reference `f64_cols`
-/// (dBFS; `offset` = the FPGA-unit offset of `got` in codes), the judge of the 16K spectra (its
-/// even bins come from the folded 8K real path, not the arithmetic the vectors recorded): the peak
-/// bin and code as the recorded vector line `want` (TOL_CODES); every column whose reference is at
+/// The precision rule of a spectrum against the f64 reference `f64_cols` (dBFS; `offset` = the
+/// FPGA-unit offset of `got` in codes; neither size has the arithmetic the vectors recorded): the
+/// peak bin and code as the recorded vector line `want` (`<key> | <peak bin> <peak code> <the 300
+/// column codes>`, TOL_CODES); every column whose reference is at
 /// or above `visible_db` within f64_tol_codes of it or no farther from it than the recorded
 /// arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where the recorded ones
 /// did); a column below `visible_db` stays below it or no higher than the recorded arithmetic's own
-/// floor (+ TOL_CODES). Returns the largest code deviation (peak code vs the vector, judged columns
-/// vs f64).
+/// floor (+ TOL_CODES). In column 0 the recorded arithmetic holds the mean of the record and excuses
+/// nothing. Returns the largest code deviation (peak code vs the vector, judged columns vs f64).
 pub(crate) fn assert_close_to_f64(
     key: &str,
     got: &Spectrum,
@@ -1911,6 +1873,7 @@ pub(crate) fn assert_close_to_f64(
     let mut d_col = 0;
     for (c, ((&g, &o), &f)) in got.cols.iter().zip(&v[2..]).zip(f64_cols).enumerate() {
         let (g, f_code) = (i32::from(g), (f / DB_PER_CODE).round() as i32 + offset);
+        let o = if c == 0 { f_code } else { o };
         if f >= visible_db {
             let d = (g - f_code).abs();
             let tol = f64_tol_codes(f).max((o - f_code).abs());
@@ -1943,13 +1906,8 @@ fn golden_spectra_within_the_code_tolerance() {
     assert_eq!(vec.lines().count(), cases.len(), "vector cases");
     let mut worst = (0, 0);
     for ((key, s, offset, f64_cols), want) in cases.iter().zip(vec.lines()) {
-        // 16K: judged against the f64 reference on the columns >= -100 dBFS (assert_close_to_f64)
-        let (dp, dc) = if f64_cols.is_empty() {
-            let (dp, dc, _) = assert_close_to_vector(key, s, want, FLOOR_CODE);
-            (dp, dc)
-        } else {
-            assert_close_to_f64(key, s, *offset, want, f64_cols, -100.0)
-        };
+        // the columns >= -100 dBFS
+        let (dp, dc) = assert_close_to_f64(key, s, *offset, want, f64_cols, -100.0);
         eprintln!(
             "golden spectra: {key}: peak bin equal, peak code {dp} off, columns max {dc} codes off"
         );
@@ -1959,34 +1917,6 @@ fn golden_spectra_within_the_code_tolerance() {
         "golden spectra: worst peak code {} / column {} codes off the bit-exact reference",
         worst.0, worst.1
     );
-}
-
-/// ARITH_FLOOR_DBFS holds for the 8K spectra (the arithmetic the 16K read 0 shares): every K8
-/// golden case passes assert_close_to_f64 at -100 dBFS.
-#[recorded::recorded("scope-core/tests/vectors/fft_golden_spectra.txt")]
-#[test]
-fn k8_spectra_within_the_arithmetic_floor_of_f64() {
-    let vec = std::fs::read_to_string(format!("{VECTORS}/fft_golden_spectra.txt")).unwrap();
-    let mut worst = 0;
-    for ((key, s, offset, _), want) in
-        golden_cases(|_| {}).iter().zip(vec.lines()).filter(|((k, ..), _)| k.starts_with("K8"))
-    {
-        let n = FftSize::K8.n() as usize;
-        let square: Vec<i8> = (0..n).map(|i| if (i / 37) % 2 == 0 { 127 } else { -128 }).collect();
-        let signals = [
-            sine(n, 127.0, &[(1000.0, 1.0)]),
-            sine(n, 90.0, &[(333.3, 1.0), (2047.6, 0.01)]),
-            noise(n, 7, 40),
-            square,
-        ];
-        let (win, si) = (
-            WINDOWS.iter().find(|w| key.contains(&format!(" {w:?} "))).unwrap(),
-            key.rsplit(' ').next().unwrap().parse::<usize>().unwrap(),
-        );
-        let f64_cols = fft_ref::fold(&bin_db(&signals[si], *win), 0, 0);
-        worst = worst.max(assert_close_to_f64(key, s, *offset, want, &f64_cols, -100.0).1);
-    }
-    eprintln!("golden spectra: worst K8 column {worst} codes off f64");
 }
 
 /// `Run::compute` is a safe pub fn: any step order (pass 2 before pass 1 is done, pass 1 halves
@@ -2134,17 +2064,18 @@ fn the_position_of_a_trace_is_not_in_its_spectrum() {
                 let s = run(size, win, &codes);
                 let row = |c: i32| c.max(BOTTOM);
                 let mean = s.cols.iter().map(|&c| row(i32::from(c))).sum::<i32>() / COLUMNS as i32;
-                (row(i32::from(s.cols[0])), mean)
+                let want = fft_ref::fold(&bin_db(&codes, win), 0, 0)[0] / DB_PER_CODE;
+                (row(i32::from(s.cols[0])), mean, row(want.round() as i32))
             };
-            let (first, floor) = at(0.0);
-            // a part of a code changes the noise of the ADC steps: there the first column alone counts
-            for (low_by, floor_slack) in [(50.0, ROW_CODES), (50.4, i32::MAX)] {
-                let (f, m) = at(low_by);
-                assert!(
-                    (f - first).abs() <= ROW_CODES && (m - floor).abs() <= floor_slack,
-                    "{size:?} {win:?} {low_by} lower: column 0 {f} vs {first}, mean {m} vs {floor}"
-                );
-            }
+            let (first, floor, _) = at(0.0);
+            let (f, m, _) = at(50.0);
+            assert!(
+                (f - first).abs() <= ROW_CODES && (m - floor).abs() <= ROW_CODES,
+                "{size:?} {win:?}: column 0 {f} vs {first}, mean {m} vs {floor}"
+            );
+            // a part of a code changes the noise of the ADC steps: f64 says what is in the record
+            let (f, _, want) = at(50.4);
+            assert!((f - want).abs() <= ROW_CODES, "{size:?} {win:?}: column 0 {f} vs f64 {want}");
         }
     }
 }

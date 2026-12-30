@@ -22,7 +22,7 @@ enum Pad {
     Mean,
     /// The record's sample next to the padding.
     Edge,
-    /// Zeros, and the record less its rounded mean.
+    /// Zeros, and the record less its mean as the window weighs it (`less_mean`).
     Removed,
 }
 
@@ -32,18 +32,17 @@ enum Place {
     Front,
 }
 
-const VARIANTS: [(Place, Pad); 8] = [
+const VARIANTS: [(Place, Pad); 7] = [
     (Place::Centred, Pad::Zero),
     (Place::Centred, Pad::Mean),
     (Place::Centred, Pad::Edge),
     (Place::Front, Pad::Zero),
     (Place::Front, Pad::Mean),
     (Place::Front, Pad::Edge),
-    (Place::Centred, Pad::Removed),
     (Place::Front, Pad::Removed),
 ];
 
-/// What `Run` does with a short record.
+/// What `Run` does with a record; a full one has no padding, but its mean comes off too.
 const PRODUCT: (Place, Pad) = (Place::Front, Pad::Removed);
 
 struct Case {
@@ -116,8 +115,8 @@ fn ideal(x: &[i16], win: Window) -> Vec<f64> {
     dft(&y, w.iter().sum())
 }
 
-/// The window's elements: the record at its place, the padding beside it.
-fn placed(x: &[i16], (place, pad): (Place, Pad)) -> Vec<i16> {
+/// The window's elements in 1/128 code: the record at its place, the padding beside it.
+fn placed(x: &[i16], win: Window, (place, pad): (Place, Pad)) -> Vec<i16> {
     let window = x.len().next_power_of_two();
     let first = if place == Place::Centred { (window - x.len()) / 2 } else { 0 };
     let mean = (x.iter().map(|&v| f64::from(v)).sum::<f64>() / x.len() as f64).round() as i16;
@@ -128,16 +127,22 @@ fn placed(x: &[i16], (place, pad): (Place, Pad)) -> Vec<i16> {
     };
     let mut e = vec![fill(x[x.len() - 1]); window];
     e[..first].fill(fill(x[0]));
-    let less = if pad == Pad::Removed { mean } else { 0 };
-    for (e, v) in e[first..].iter_mut().zip(x) {
-        *e = v - less;
+    e[first..][..x.len()].copy_from_slice(x);
+    if pad == Pad::Removed {
+        less_mean(&mut e[..x.len()], window, win);
+        let seen = || x.iter().enumerate().map(|(n, &v)| (f64::from(v), weight(win, n, window)));
+        let (sum, sum_w) = seen().fold((0.0, 0.0), |(s, sw), (v, w)| (s + v * w, sw + w));
+        let taken = f64::from(x[0]) - f64::from(e[0]) / 128.0;
+        assert!((taken - sum / sum_w).abs() < 0.6 / 128.0, "{win:?}: mean {taken}");
+    } else {
+        e.iter_mut().for_each(|e| *e <<= 7);
     }
     e
 }
 
 fn exact(e: &[i16], samples: usize, win: Window) -> Vec<f64> {
     let w: Vec<f64> = (0..e.len()).map(|n| weight(win, n, e.len())).collect();
-    let y: Vec<f64> = e.iter().zip(&w).map(|(&v, w)| f64::from(v) * w).collect();
+    let y: Vec<f64> = e.iter().zip(&w).map(|(&v, w)| f64::from(v) / 128.0 * w).collect();
     dft(&y, if win == Window::Rect { samples as f64 } else { w.iter().sum() })
 }
 
@@ -157,7 +162,7 @@ fn finish(run: &mut Run, arena: &mut [[i16; 2]; M]) -> Lines {
 fn run_of(e: &[i16], samples: usize, win: Window) -> (Run, Box<[[i16; 2]; M]>) {
     let mut arena = Box::new([[0i16; 2]; M]);
     let x = &mut arena.as_flattened_mut()[..e.len()];
-    x.iter_mut().zip(e).for_each(|(x, &e)| *x = e << 7);
+    x.copy_from_slice(e);
     let mut run = new_run(win, samples);
     run.exp = 0;
     run.sum_w = match win {
@@ -267,12 +272,12 @@ fn rows_of(samples: usize, win: Window) -> Vec<Row> {
     for case in &CASES {
         let x = record(case, samples);
         let want = seen(&ideal(&x, win), case, win, samples);
-        let variants = if samples == POINTS { &VARIANTS[..1] } else { &VARIANTS[..] };
+        let variants = if samples == POINTS { &[PRODUCT][..] } else { &VARIANTS[..] };
         for &variant in variants {
-            let e = placed(&x, variant);
+            let e = placed(&x, win, variant);
             let (run, arena) = run_of(&e, samples, win);
             let bins = bins_of(&run, &arena);
-            if variant == PRODUCT || samples == POINTS {
+            if variant == PRODUCT {
                 product_path_is_this_run(&x, win, &run);
             }
             rows.push(Row {
