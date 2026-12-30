@@ -6,7 +6,7 @@
 # Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT record_capture PASS ...` (format: fpga/verify/README.md). Run from the
 # directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/record_capture/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/record_capture/verify.sh [undamaged | damages]
 set -e
 B=record_capture; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -17,6 +17,7 @@ VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full")
 dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
 sim() { run_tb fpga/verify/model/tb_replay.v "$3" "$2/$B.v fpga/verify/port_rules/port_rules.v" "-I $VEC"; }
+damages_only
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

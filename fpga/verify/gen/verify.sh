@@ -3,7 +3,7 @@
 # quick synthesis. Variants: main = the full testbench; quick = without the long burst rows
 # (+QUICK). Last line `VERDICT gen PASS|FAIL ...` and exit status: fpga/verify/README.md.
 # Run from the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/gen/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/gen/verify.sh [undamaged | damages]
 set -e
 B=gen; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -15,6 +15,7 @@ sim() {
   case $1 in quick) VVP_ARGS=+QUICK ;; *) VVP_ARGS= ;; esac
   run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2"
 }
+damages_only
 AR=FAIL; (cd fpga && $PY -m verify.gen.arith_check) && AR=PASS
 good main; SOK=$OK; SBAD=$BAD
 damages

@@ -10,6 +10,7 @@ ABS=$PWD
 PY=${AMARANTH_PY:-python3}
 BASE=$O/full
 VVP_ARGS=   # vvp plusargs of run_tb
+STOP_ROW=   # expected row of a damage run (damage.sh): run_vvp ends the simulation there
 export PYTHONDONTWRITEBYTECODE=1
 . fpga/verify/ivl.sh
 # HDS_VERILOG: the Verilog of the undamaged design was made before (hds307s/emit_store.py); one of
@@ -58,15 +59,19 @@ void_log() {
 }
 
 # run_vvp BINARY OUT [ARGS]: simulate, print "ok bad"; a run cut by TB_TIMEOUT gets a TIMEOUT line
-# in its log
+# in its log. With STOP_ROW the simulation ends at the line "BAD <STOP_ROW>" (damage.py until); the
+# last line of its log then says STOPPED, and "0 1" is printed for the one row that is known
 run_vvp() {
   local bin=$ABS/$1 log=$ABS/$O/$2.log rc=0 why; shift 2
   # VVP_TIME: GNU time around timeout: user s, system s, peak memory (kB) of the run to <log>.time
-  local -a tm=()
+  local -a tm=() stop=()
+  [ -z "$STOP_ROW" ] || stop=(python3 -I "$ABS/fpga/verify/damage.py" until "$STOP_ROW")
   [ -z "${VVP_TIME:-}" ] || [ ! -x "${TIME:-}" ] || tm=("$TIME" -f '%U %S %M' -o "$log.time")
-  (cd "${TB_CWD:-.}" && vvp_slot ${tm[@]+"${tm[@]}"} timeout "${TB_TIMEOUT:-3600}" stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
+  (cd "${TB_CWD:-.}" && vvp_slot ${tm[@]+"${tm[@]}"} timeout "${TB_TIMEOUT:-3600}" \
+    ${stop[@]+"${stop[@]}"} stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
   [ $rc != 124 ] || echo "TIMEOUT after ${TB_TIMEOUT:-3600} s" >> "$log"
   grep '^BAD\|^TIMEOUT' "$log" | head -20 >&2 || true
+  if [ -n "$STOP_ROW" ] && [ "$(tail -n 1 "$log")" = "STOPPED at BAD $STOP_ROW" ]; then echo "0 1"; return 0; fi
   why=$(void_log "$log"); [ -z "$why" ] || { echo "void run ($log): $why" >&2; return 0; }
   sed -n 's/^RESULT ok=\([0-9]*\) bad=\([0-9]*\)$/\1 \2/p' "$log" | tail -1
 }

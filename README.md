@@ -52,7 +52,7 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
 
     tools -> scripts                                source checks
           -> firmware -> firmware-checks ---------+
-          -> verilog -> sim, bench ---------------+-> pack -> all-checks -> publish (main)
+          -> verilog -> sim, faults --------------+-> pack -> all-checks -> publish (main)
                      -> image --------------------+
 
 - `tools` names the container that holds every tool of the other jobs (`toolchain/ci/Containerfile`). It is built only if a
@@ -60,10 +60,11 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
   Its tag names these pins, not every byte: the Rust nightly, the packages of Ubuntu (apt) and the Python packages that the pinned
   ones bring along (pip) are those of the day it was built, and they stay until a pin changes. A container built on a PC can differ there.
 - `firmware` builds the firmware and the bootloader; `firmware-checks` has its size, its stack and the tests.
-- `verilog` makes the Verilog from Amaranth, once. `sim` (the blocks), `bench` (the whole chip) and `image` (synthesis, place and
-  route, bitstream, timing checks) take it. Only the damaged designs of the simulations are made there.
-- `bench` also simulates damaged copies of the whole chip, each of which has to be found, in eight jobs. They run only if the testbench, a table
-  or a check script changed since the run that `fpga/verify/chip/damages_passed.txt` names. Else `bench` is one job without them, and says so in its name and its last line.
+- `verilog` makes the Verilog from Amaranth, once; `sim` and `image` (synthesis, place and route, bitstream, timing checks) take it.
+  It also makes the lists of the `sim` and `faults` jobs from the folders of `fpga/verify/`, so a new block needs no change of the workflow.
+- `sim` simulates the design, every time. The long blocks have a job each; the short ones share the job `rest`.
+- `faults` tests the testbenches: it plants faults in the design, and each has to be found. A testbench gets such a job only if its
+  checks changed since the run that `fpga/verify/damages_passed.txt` names. If none changed, `faults` is skipped, and that counts as passed.
 - `pack` builds `REOWON.UPP` and fails if its firmware or bootloader is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet.
 
 A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after

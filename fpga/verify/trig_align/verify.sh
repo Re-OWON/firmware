@@ -4,7 +4,7 @@
 # damages (damages.tsv), quick synthesis. Checks per undamaged run: checks.tsv. Exit 0 only when the
 # last line is `VERDICT trig_align PASS ...` (format: fpga/verify/README.md). Run from the directory
 # that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/trig_align/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/trig_align/verify.sh [undamaged | damages]
 set -e
 B=trig_align; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -16,6 +16,7 @@ python3 -I fpga/verify/check_names.py $V/damages.tsv main $V/tb_$B.v
   $PY "$ABS/$V/emit_tb.py" "$ABS/$O/full")
 dut() { (cd "$2" && $PY "$ABS/$V/emit_tb.py" "$ABS/$3"); }
 sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2"; }
+damages_only
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

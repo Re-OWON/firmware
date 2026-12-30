@@ -5,7 +5,7 @@
 # front. Then damages (damages.tsv) and quick synthesis. Checks per undamaged run: checks.tsv. Exit
 # 0 only when the last line is `VERDICT slot_manager PASS ...` (format: fpga/verify/README.md). Run
 # from the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/slot_manager/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/slot_manager/verify.sh [undamaged | damages]
 set -e
 B=slot_manager; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -34,6 +34,7 @@ python3 -I fpga/verify/check_names.py $V/damages.tsv race $V/tb_$B.v
 python3 -I fpga/verify/check_names.py $V/damages.tsv main "$VEC/ports.vh" fpga/verify/model/tb_replay.v
 python3 -I fpga/verify/check_names.py $V/damages.tsv table "$VECT/ports.vh" fpga/verify/model/tb_replay.v
 dut race fpga $O/full
+damages_only
 R=PASS
 good table; simok "$OK" "$BAD" || R=FAIL; TABLE=$OK/$BAD
 good race; simok "$OK" "$BAD" || R=FAIL; RACE=$OK/$BAD

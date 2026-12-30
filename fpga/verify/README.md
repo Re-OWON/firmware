@@ -83,7 +83,8 @@ entries name the tool that is missing here.
 | `selftests.sh` | the self-tests of the checkers in this directory (`all.sh` calls it first) | `selftests.sh` | |
 | `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`; expected cells in `expect.tsv`) | `run_probes.sh` | needs the quick-synthesis script |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
-| `quick.sh` | the simulations of a pull request, side by side: the short blocks with their damages, the long ones only undamaged; no verdict on a long block; with an argument one block of its list LONG, or the `rest` | `bash fpga/verify/quick.sh [BLOCK \| rest]` | local |
+| `quick.sh` | the simulations of a pull request, side by side: `undamaged`, or `damages` of one job; `jobs` prints the job lists of the workflow from the folders here. Its table REST names the short blocks that share one job, PARTS the blocks whose damages are shared by several | `bash fpga/verify/quick.sh [undamaged \| damages] [BLOCK \| rest]` | local |
+| `checks.sh`, `damages_passed.txt` | which blocks changed their checks since all their damages were caught (see "Damages") | `bash fpga/verify/checks.sh [BLOCK...]` | local |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
@@ -111,7 +112,7 @@ Read by `lib.sh` and the scripts it sources:
 - `HDS_VERILOG`: absolute path of a store that `fpga/hds307s/emit_store.py make` wrote. The
   undamaged design is then copied from it; a damaged copy of the package is still emitted. Unset:
   everything is emitted. The result is the same.
-- `DMG_JOBS`, `DMG_ONLY`, `DMG_PART`: see the comment above `damages` in `damage.sh`.
+- `DMG_JOBS`, `DMG_PART`: see the comment above `damages` in `damage.sh`.
 
 ## Damages (`<blk>/damages.tsv`)
 
@@ -135,6 +136,16 @@ The run prints `damage <n> (<label>): caught by 'BAD <row>'` or `not caught: <re
 of the variant fails, `anchor missing` (text not found, or nothing changed), emit failed, void run (compile error,
 `TIMEOUT`, no `RESULT` line), and `no line 'BAD <row>'; seen: ...` with the rows that did fail.
 
+`verify.sh undamaged` runs no damage: it looks whether each finds its text in the design (`damage.py fit`, line `DAMAGE_TEXT`), and
+the last line says `dmg=not-run`. `verify.sh damages` runs only the damages and the undamaged runs that judge them; the last
+line says `sim=not-run`. Without an argument it does both. `checks.sh [BLOCK...]` says without a simulation whether a block
+needs its damages: `same <run>` if `damages_passed.txt` has the hash of its checks (testbench, tables, scripts, not the
+design), else `changed`. After a PASS with every damage, write `<block> <hash> <run>` into that file by hand.
+
+The simulation of a damage ends as soon as its log shows the expected row (last log line `STOPPED at BAD <row>`), so
+such a log has no `RESULT` line. Without that row it runs to its end, as do the undamaged runs
+and the facade tb, which runs in Python.
+
 To add a damage: pick the behaviour the testbench must protect, write the smallest change that breaks it, name the row
 that must see it, run `dmg_check.py` and `check_names.py`, then the block. If it is not caught, add the missing check to the testbench first;
 never weaken a damage to get a PASS. A change of the number of checks needs the new number in `checks.tsv` (a line
@@ -154,10 +165,6 @@ testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit 
 (relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
 checked for release outside a read. Last line
 `VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth sim= test= ut= dmg= ...`.
-The `CHECKS <hash>` line names the testbench, tables and check scripts of the run. `chip/damages_passed.txt` holds the hash of the last run that
-caught every damage: while the hash is the same, no damage runs, and the last line says `dmg=not-run` and names that run. Every damage
-still has to find its text in the design (`damage.py fit`, line `DAMAGE_TEXT`). `chip/verify.sh --checks` prints the hash and `same <run>` or
-`changed` without a simulation. After a PASS with every damage, write the new line into that file by hand.
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:
 

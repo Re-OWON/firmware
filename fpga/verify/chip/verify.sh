@@ -4,19 +4,12 @@
 # multiplier budget of the EG4X20. Variants: product = default emit; test = HDS_IMAGE=debug; unit =
 # HDS_IMAGE=unit. Damages: damages.tsv; checks per run: checks.tsv. Exit 0 only when the last line
 # is `VERDICT chip PASS ...` (format: fpga/verify/README.md; others: FAIL, FAIL-budget, FAIL-synth).
-# The damages run only if the testbench, a table or a check script changed since the run that
-# damages_passed.txt names; else the verdict says dmg=not-run and names that run.
-#   verify.sh --checks   no simulation, one line: `CHECKS <hash> same <run>` or `CHECKS <hash> changed`
-# Run from the directory that holds fpga/ and toolchain/, AMARANTH_PY = a python with amaranth.
+# Run from the directory that holds fpga/ and toolchain/:
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/chip/verify.sh [undamaged | damages]
 # Netlist mode (NETLIST_V=<netlist> HDS_BUILD_NL=<build word>): only the pin and bus rows on the
 # netlist after place and route (chip/pnr.sh); last line `VERDICT chip-netlist PASS|FAIL-...`.
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B
-[ $# = 0 ] || [ "$*" = --checks ] || { echo "verify.sh: '$*': only --checks" >&2; exit 2; }
-CHECKS=$(cat $V/tb_chip.v $V/*.vh $V/checks.tsv $V/damages.tsv $V/verify.sh $V/mk_*.py \
-  fpga/verify/lib.sh fpga/verify/ivl.sh fpga/verify/damage.sh fpga/verify/damage.py | sha256sum | cut -c1-12)
-PASSED_IN=$(awk -v hash="$CHECKS" '$1 == hash { $1 = ""; print substr($0, 2); exit }' $V/damages_passed.txt)
-if [ $# = 1 ]; then echo "CHECKS $CHECKS ${PASSED_IN:+same }${PASSED_IN:-changed}"; exit; fi
 mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
 python3 -I fpga/verify/check_names.py $V/damages.tsv product,test,unit $V/tb_chip.v $V/tb_reset.vh
@@ -66,18 +59,13 @@ sim() {
   case $1 in test) def=-DTEST ;; unit) def=-DUT ;; esac
   run_tb "$2/tb_$B.v" "$3" "$2/$B.v toolchain/sim/eg4_logic_sim.v" "$def -s tb -I $2 -I $V"
 }
+damages_only
 goods product test unit
 good product; SOK=$OK; SBAD=$BAD
 good test; TOK=$OK; TBAD=$BAD
 good unit; UOK=$OK; UBAD=$BAD
-echo "CHECKS $CHECKS"
-# DMG_ONLY=none keeps its meaning: such a run never passes
-if [ -n "$PASSED_IN" ] && [ "${DMG_ONLY:-}" != none ]; then
-  DMG=not-run; DMG_OK=1; DMG_NOTE=" damages: not run, checks unchanged since $PASSED_IN"; echo "${DMG_NOTE# }"
-else damages; DMG_NOTE=; fi
+damages
 PINS=PASS
-# a change of the design can take away the text that a damage changes, also when no damage runs
-python3 -I fpga/verify/damage.py fit $V/damages.tsv fpga/hds307s $O/good || PINS=FAIL
 # ADC pin order against the board wiring, on the emitted text of the two images with a signal path
 for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
 # clock crossings of the emitted chip: every one is a cdc.py cell or a row of cdc_cross.tsv (product
@@ -104,4 +92,4 @@ budget() {
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget unit; TS="$TS unit:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=${TSYNF:-$SYNF}
 budget product; SYNF=${SYNF:-$TSYNF}
-verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG$DMG_NOTE $TS"
+verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG $TS"
