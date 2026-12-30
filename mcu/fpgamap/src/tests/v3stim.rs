@@ -156,7 +156,8 @@ fn v3stim_peak_lists() {
 /// whose scenario is gone is not left behind for the replay to run.
 #[test]
 fn v3stim_dir_holds_the_generated_lists_only() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let mut want: Vec<String> = v3stim_scenarios(crate::test_record::TABLE)
         .iter()
         .map(|(name, _)| format!("{name}.lst"))
@@ -200,7 +201,8 @@ fn v3stim_takes_bring_their_window() {
 #[recorded::recorded("testdata/TABLE.BIN")]
 #[test]
 fn v3stim_lists() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
     for (name, ops) in v3stim_scenarios(&crate::test_record::device_table()) {
         // replay stimulus directive: the cosim ramp shift (default sh 11 = ~4.2 ms period; sh 3 =

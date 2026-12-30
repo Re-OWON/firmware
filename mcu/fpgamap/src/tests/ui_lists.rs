@@ -400,7 +400,8 @@ fn boot_full() -> UiList {
 /// rewrites.
 #[test]
 fn v3stim_ui_lists() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
     for (name, ops, frames) in lists() {
         let text = format!(
