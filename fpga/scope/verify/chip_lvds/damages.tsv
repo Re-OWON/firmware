@@ -135,8 +135,8 @@ boards/hds2102_ls/board_pins.py	("coupling_0", "coupling_1")	("coupling_1", "cou
 # the relay balls are inverted too
 boards/hds2102_ls/board_pins.py	INVERTED = (("board", "bw_limit"),)	INVERTED = (("board", "bw_limit"), ("board", "atten"))	product	front end: levels before the first write
 
-# the capture part does not know that one channel is on alone
-link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(0)	product	one channel: CH2 at 250 MSa/s is not the ramp of group B
+# the capture part does not know that CH2 is on alone
+link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(core.board.adc_mux & 0b01)	product	one channel: CH2 at 250 MSa/s is not the ramp of group B
 
 # the channels change places in it
 link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(core.board.adc_mux[::-1])	product	one channel: CH2 at 64K is not the ramp of group B
