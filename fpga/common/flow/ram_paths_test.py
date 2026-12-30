@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test of ram_paths.py with the crossing table of the LVDS board: a word store written in `lane_word`
 and read in `core`, a RAM inside `core`, and the colour table from `core` to `lcd`. It must refuse a slow bit, a RAM without a capture register,
+a carry in without a delay (a path nobody timed; at the start of a carry chain it is no path),
 a pair of clocks without a row and a design without the store. Texts are made up in the shape of
 prjeagle.verilog and prjeagle.sta.sdf. Usage: python3 -I fpga/common/flow/ram_paths_test.py; last line
 ram_paths_test: PASS|FAIL (exit 1)"""
@@ -26,6 +27,10 @@ NETLIST = """module chip (input x);
   EG_PHY_MSLICE other (.clk(c_in), .mi(d0), .q(flag));
 endmodule
 """
+# a carry chain fed by the RAM inside `core`, and a second chain that starts above its end
+CHAINS = NETLIST.replace("endmodule", """  EG_PHY_MSLICE #(.INIT_LUT0(16'h6008), .MODE("RIPPLE")) chain_end (.a(line_0), .fco(chain_end_fco));
+  EG_PHY_MSLICE #(.INIT_LUT0(16'h000f), .MODE("RIPPLE")) chain_start (.a({count, 1'b0}), .f({top, nc_f_0}), .fci(chain_end_fco));
+endmodule""")
 
 
 def timing(name, routes, arcs="", setup=""):
@@ -45,7 +50,8 @@ def sdf(store_route=1000, sum_route=500):
         + timing("sum", "a[0] %d" % sum_route, "a[0] f[0] 400") + timing("sum_core", "mi[0] 100 clk 2000", "clk q[0] 146", "mi[0] 250") \
         + timing("colour_w", "a[0] 100 clk 2000", setup="a[0] 109") + timing("colour_r", "a[0] 100", "a[0] f[0] 400") \
         + timing("other", "mi[0] 100 clk 2000", "clk q[0] 146", "mi[0] 250") \
-        + timing("shown", "mi[0] 100 clk 2000", "clk q[0] 146", "mi[0] 250") + ")\n"
+        + timing("shown", "mi[0] 100 clk 2000", "clk q[0] 146", "mi[0] 250") \
+        + timing("chain_end", "a[0] 100", "a[0] fco 700") + timing("chain_start", "a[1] 100", "a[1] f[1] 400") + ")\n"
 
 
 def run(tmp, netlist, delays):
@@ -74,6 +80,11 @@ def main():
                 ("a slow store bit", NETLIST, sdf(store_route=13700), "FAIL c_word -> c_core: 16.098 ns"),
                 ("a slow bit inside one clock", NETLIST, sdf(sum_route=6200), "line_r.f[0] (line_0) -> sum_core.mi[0]"),
                 ("a RAM without a capture register", NETLIST.replace(".mi(sum_0)", ".mi(d0)"), sdf(), "FAIL line_r.f[0] (line_0): no capture register"),
+                ("a carry in at the start of a chain", CHAINS, sdf(), "RAM_PATHS ok c_core -> c_core: 1 LUT RAMs, 1 bits, limit 8.000 ns, margin 5.602;"),
+                ("a carry in that is passed on, without a delay", CHAINS.replace("16'h000f", "16'h500a"), sdf(),
+                 "FAIL line_r.f[0] (line_0): chain_start.fci[0] has neither a setup time nor a delay to an output"),
+                ("a carry in to a sum that is read, without a delay", CHAINS.replace("nc_f_0", "sum_first"), sdf(),
+                 "FAIL line_r.f[0] (line_0): chain_start.fci[0] has neither a setup time nor a delay to an output"),
                 ("a pair of clocks without a row", NETLIST.replace(".mi(d0), .q(flag)", ".mi(sum_0), .q(flag)"), sdf(),
                  "RAM_PATHS FAIL c_core -> c_in: 1 LUT RAMs, 1 bits, no limit"),
                 ("no store in the design", without_store.replace("(.clk(c_lcd)", "(.clk(c_lcd), .ce(c_word)"), sdf(),
