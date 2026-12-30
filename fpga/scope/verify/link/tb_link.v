@@ -82,7 +82,8 @@ module tb_link;
   // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1)
   task watch_ramp(input [2:0] pick);
     begin
-      write(8'hE2, {~pick, 1'b0, pick}); clocks(8);         // the word of the snapshot does not touch it pick_bad = 0; pair_bad = 0;
+      // bits 6:4, the word of the snapshot, do not touch the samples
+      write(8'hE2, {~pick, 1'b0, pick}); clocks(8); pick_bad = 0; pair_bad = 0;
       repeat (300) begin
         @(negedge clk);
         if ((pick[2] ? b[1:0] : a[1:0]) !== pick[1:0]) pick_bad = pick_bad + 1;
