@@ -213,7 +213,8 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
 /// channel alone at a fast timebase both ADC lanes sample it and the FPGA counts them in the CH1
 /// rows. A reading of the CH2 rows gives CH2 alone no frequency and AUTO no signal. After a change
 /// of the input of a lane the rows keep the steady pair of the other channel for up to 1343 ms:
-/// shown, it is the frequency of a signal that is not on this channel.
+/// shown, it is the frequency of a signal that is not on this channel. On the HDS2202 each lane
+/// keeps its channel: every channel reads its own rows and only the switched one is held.
 #[test]
 fn a_channel_alone_reads_the_counter_its_samples_go_to() {
     use scope_core::channel::ChannelId;
@@ -245,10 +246,12 @@ fn a_channel_alone_reads_the_counter_its_samples_go_to() {
         StatsRaw { events: 33, extremes: Some(Extremes { min: -20, max: 20 }), ..ch1_rows };
     let off = StatsRaw::default();
     let (fast, slow) = (Tb::Us1, Tb::Ms1);
+    let hds2202 = regs::image_kind::BOARD_CODE == regs::board::HDS2202_LS;
+    let ch2_alone = if hds2202 { ch2_rows } else { ch1_rows };
     for (on, tb, lanes_joined, expected) in [
-        ([false, true], fast, true, [off, ch1_rows]),
+        ([false, true], fast, !hds2202, [off, ch2_alone]),
         ([false, true], slow, false, [off, ch2_rows]),
-        ([true, false], fast, true, [ch1_rows, off]),
+        ([true, false], fast, !hds2202, [ch1_rows, off]),
         ([true, false], slow, false, [ch1_rows, off]),
         ([true, true], fast, false, [ch1_rows, ch2_rows]),
     ] {
@@ -278,18 +281,21 @@ fn a_channel_alone_reads_the_counter_its_samples_go_to() {
     };
     (setup.ch[0].on, setup.ch[1].on) = (true, true);
     read(&setup, 0);
-    for (n, on, expected) in [
-        (1, [false, true], [off, ch1_rows]),
-        (2, [true, false], [ch1_rows, off]),
-        (3, [true, true], [ch1_rows, ch2_rows]),
+    // the last look inside the hold, and what the channel that stays on reads at the switch
+    let (held_ms, stays) = if hds2202 { (809, [ch2_rows, ch1_rows]) } else { (1399, [off; 2]) };
+    for (n, on, at_once, expected) in [
+        (1, [false, true], [off, stays[0]], [off, ch2_alone]),
+        (2, [true, false], [off; 2], [ch1_rows, off]),
+        (3, [true, true], [stays[1], off], [ch1_rows, ch2_rows]),
     ] {
         let ms = 10_000 * n;
         (setup.ch[0].on, setup.ch[1].on) = (on[0], on[1]);
-        assert_eq!(read(&setup, ms), [off; 2], "{on:?}");
+        assert_eq!(read(&setup, ms), at_once, "{on:?}");
         // V/div turned soon after does not end the hold earlier
         setup.ch[1].range ^= 1;
-        for after_ms in [100, 1399] {
-            assert_eq!(read(&setup, ms + after_ms), [off; 2], "{on:?} +{after_ms} ms");
+        for after_ms in [100, held_ms] {
+            let held = [at_once[0], off];
+            assert_eq!(read(&setup, ms + after_ms), held, "{on:?} +{after_ms} ms");
         }
         assert_eq!(read(&setup, ms + 1400), expected, "{on:?}");
     }
