@@ -25,11 +25,11 @@ def file_sum(path):
 
 
 def source_sum():
-    """sha256 over the names and contents of the modules emit.py is made of (this package, common and
-    boards), the Amaranth pin and the name of the board"""
+    """sha256 over the names and contents of what emit.py is made of (this package, common and
+    boards with their pins.csv), the Amaranth pin and the name of the board"""
     files = {"amaranth_pin.txt": os.path.join(PINS, "amaranth_pin.txt")}
-    for package in ("scope", "common", "boards", "boards/*"):
-        for path in glob.glob(os.path.join(glob.escape(FPGA), package, "*.py")):
+    for pattern in ("scope/*.py", "common/*.py", "boards/*.py", "boards/*/*.py", "boards/*/pins.csv"):
+        for path in glob.glob(os.path.join(glob.escape(FPGA), pattern)):
             files[os.path.relpath(path, FPGA)] = path
     text = "".join("%s  %s\n" % (file_sum(files[n]), n) for n in sorted(files))
     return hashlib.sha256((text + "board %s\n" % BOARD_NAME).encode()).hexdigest()
