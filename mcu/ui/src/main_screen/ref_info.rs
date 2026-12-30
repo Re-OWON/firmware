@@ -29,7 +29,7 @@ pub struct LeftTexts {
 /// Places the texts of a screen that shows the label block `block` at the top right: the cursor
 /// readout box (`cursor::readout_rows`), the REF info lines from `ROW_TOP` down or below the box
 /// they would hit, and from `meas_bottom` up as many lines of measurements as stay below all of
-/// them (Stats: whole types of two lines). Above `ROW_TOP` are the letters of the upright cursor
+/// them (Stats: never the header alone). Above `ROW_TOP` are the letters of the upright cursor
 /// lines and the trigger-time marker.
 pub fn left_texts(
     user: &menu::UserSettings,
@@ -55,7 +55,7 @@ pub fn left_texts(
     let (ref_top, last) = stack(readout);
     let free = (meas_bottom - last.max(block.map_or(0, Block::end_row)) - 1) / REF_INFO_PITCH;
     let lines = lines.min(free);
-    let measure_lines = if user.show() == 2 { lines & !1 } else { lines };
+    let measure_lines = if user.show() == 2 && lines == 1 { 0 } else { lines };
     LeftTexts { readout, ref_top, measure_lines }
 }
 

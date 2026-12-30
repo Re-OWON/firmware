@@ -218,24 +218,18 @@ mod fresh_view_tests {
                 "On line",
             );
         }
-        // Stats: line 2 of each type has three cells (avg / min / max)
+        // Stats: the header, then per type the name with the current value, avg, min, max and n
         let img = crate::tests::image(|f| {
-            mv::draw_stats(f, &MeasureView { lines: 6, ..v }, &st, 200, Direct);
+            mv::draw_stats(f, &MeasureView { lines: 4, ..v }, &st, 200, Direct);
         });
-        let top = 201 - 6 * CELL_H;
-        for i in 0..3 {
-            let y = top + 2 * CELL_H * i + CELL_H;
-            for col in mv::STAT_COLS {
-                let x = x0 + col;
-                ends_at_slot_end(
-                    &img,
-                    carbon::CH2,
-                    x,
-                    x + mv::STAT_SLOT_W,
-                    y,
-                    y + CELL_H - 1,
-                    "Stats cell",
-                );
+        let top = 201 - 4 * CELL_H;
+        for i in 1..4 {
+            let y = top + CELL_H * i;
+            let mut x = x0;
+            for end in mv::STAT_ENDS {
+                let (y1, end) = (y + CELL_H - 1, x0 + end);
+                ends_at_slot_end(&img, carbon::CH2, x, end, y, y1, "Stats cell");
+                x = end;
             }
         }
         // All: three columns of four

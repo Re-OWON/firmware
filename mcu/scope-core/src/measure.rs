@@ -761,10 +761,10 @@ pub fn stats_page(mask: u32, page: usize) -> impl Iterator<Item = usize> {
 /// The measurement type names, Kind::ALL order: the Measure > Type list entries
 /// (ui::menu::MEASURE_TYPES and MEASURE_LIST read this table) and the readout labels.
 /// List entry and readout label of a type are one name. Peak-to-peak is "Pk-pk" ("Pk" as the FFT
-/// peak; "Pk-Pk:-999.9mV" is 1 px wider than the 77-column Stats cell, so no "Pk-Pk" spelling and
-/// no "Vpp" name; the GEN "Vpp" is a unit); amplitude is "Ampl" as the GEN field ("Amp" is the
-/// DMM's current function). Every "<name>:<widest value>" fits a Stats cell (`STAT_SLOT_W`) and
-/// every name the list's text room (`names_fit_the_list_and_the_readout_slots`).
+/// peak; the GEN "Vpp" is a unit, so no "Vpp" name); amplitude is "Ampl" as the GEN field ("Amp" is
+/// the DMM's current function). The build of ui::measure_view checks that every "<name>:<widest
+/// value>" fits its cell, `names_fit_the_list_and_widest_is_the_widest_value` there that every name
+/// fits the list.
 pub const TYPE_NAMES: [&str; Kind::COUNT] = [
     "Freq", "Period", "Ampl", "Min", "Max", "Pk-pk", "Mean", "RMS", "Rise", "Fall", "+PW", "-PW",
     "Gain", "Phase", "Delay", "Duty", "VA", "PF",

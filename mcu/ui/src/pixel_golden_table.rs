@@ -32,7 +32,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("scope XY", 0x565859C3),
     ("scope math A+B", 0x80BEF063),
     ("scope measure all", 0x465DA06D),
-    ("scope measure stats", 0x57E6E9F9),
+    ("scope measure stats", 0x07CA41B7),
     ("scope REF A", 0xE30BAF4A),
     ("scope battery low and external power", 0x1BD6B4F3),
     ("scope battery full", 0x31C0F256),

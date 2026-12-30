@@ -62,6 +62,21 @@ impl PFont {
         s.chars().map(|c| self.glyph(c).map_or(0, |g| i32::from(g.adv))).sum()
     }
 
+    /// Upper bound of `width` for the layout checks of the build: exact for ASCII, a character
+    /// outside it counts as an 'm'.
+    pub const fn width_bound(&self, s: &str) -> i32 {
+        let (mut sum, mut i) = (0, 0);
+        while i < s.len() {
+            let b = s.as_bytes()[i];
+            let c = if b.is_ascii() { b } else { b'm' };
+            if b & 0xC0 != 0x80 {
+                sum += self.glyphs[(c - self.first) as usize].adv as i32;
+            }
+            i += 1;
+        }
+        sum
+    }
+
     /// Every character the face has a glyph record for (host decoders match a dump against these,
     /// `read_bar`).
     #[cfg(any(test, feature = "test-support"))]

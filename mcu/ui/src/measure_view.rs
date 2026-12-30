@@ -7,7 +7,7 @@
 use crate::band_work::BandWork;
 use crate::cursor::LEFT_TEXT_X;
 use crate::draw::{Area, CELL_BASE, KEY_AREA, rect, slot_text, text_cell, text_width};
-use crate::quantity::{LabelBuf, chrome_raised, chrome3};
+use crate::quantity::{LabelBuf, chrome3};
 use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use crate::{Frame, carbon};
@@ -28,10 +28,8 @@ pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
 /// Slot width of one readout line (On / All panels): the value ends here.
 pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
-/// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in
-/// the S face's "V" ends its pen on V's blank right bearing, so >= 4 blank ink columns separate two
-/// cells).
-pub(crate) const STAT_SLOT_W: i32 = 77;
+/// Distance of two value cells (avg, min, max) of the Stats panel, 2 pixels of it free.
+const STAT_PITCH: i32 = 56;
 
 /// Text lines of one full column (Show = On / All).
 pub(crate) const COLUMN_LINES: i32 = 4;
@@ -41,11 +39,11 @@ const COLUMNS: i32 = scope_core::user::SINGLE_KINDS as i32 / COLUMN_LINES;
 pub(crate) const COLUMN_PITCH: i32 = LINE_SLOT_W + 3;
 
 /// Text lines of the readout of `types` chosen types with `show`: 0 = nothing drawn (Show Off / no
-/// type), Stats two per type, On / All one per type up to a full column.
+/// type), Stats the header and one per type, On / All one per type up to a full column.
 pub(crate) fn text_lines(show: u8, types: u32) -> i32 {
-    match show {
-        0 => 0,
-        2 => 2 * types.min(SHOWN_MAX) as i32,
+    match (show, types) {
+        (0, _) | (_, 0) => 0,
+        (2, _) => 1 + types.min(SHOWN_MAX) as i32,
         _ => (types as i32).min(COLUMN_LINES),
     }
 }
@@ -63,8 +61,8 @@ pub struct MeasureView<'a> {
     /// The unit of the source's levels (a channel's are measured at the BNC, shown at the probe
     /// tip).
     pub unit: LevelUnit,
-    /// Text lines (`main_screen::left_texts`): On / All those of a column, Stats two per type; 0 =
-    /// nothing drawn.
+    /// Text lines (`main_screen::left_texts`): On / All those of a column, Stats the header and one
+    /// per type; 0 = nothing drawn.
     pub lines: i32,
 }
 
@@ -91,35 +89,25 @@ fn source_colour(source: Source) -> crate::Code {
 /// Pixels a tag (text and gap) takes at the panel's right edge: the Math tag, the widest, and "+N"
 /// (`text_width(MATH_TAG)` is below it).
 const MATH_TAG_PX: i32 = 28;
-// every panel ends left of the tag
-const _: () = {
-    let last = KEY_AREA.x1 - 2 - MATH_TAG_PX;
-    assert!(panel_cols(2).1 <= last && panel_cols(3).1 <= last);
-};
+// the On / All panel ends left of the tag
+const _: () = assert!(panel_cols(3).1 <= KEY_AREA.x1 - 2 - MATH_TAG_PX);
 
 /// Fills the panel, `width` columns wide and ending at `bottom` (clipped to the key area), and
-/// returns its top row. Draws the tags at the right of the panel: "Math" on the first line when
-/// that is the source, "+N" on the last line when N of the chosen types have no place among the
-/// `room` types the panel holds.
-fn panel(f: &mut Frame, v: &MeasureView, bottom: i32, width: i32, room: usize) -> i32 {
-    let top = (bottom + 1 - v.lines * LINE_H).max(KEY_AREA.y0 + 1);
+/// returns its top row.
+fn panel(f: &mut Frame, v: &MeasureView, bottom: i32, width: i32) -> i32 {
+    let (top, _) = rows_lines(bottom, v.lines);
     let area = Area { x0: LEFT_TEXT_X, x1: LEFT_TEXT_X + width - 1, y0: top, y1: bottom };
     rect(f, area, carbon::SURFACE);
-    let mut tag = |text: &str, y| {
-        let x = KEY_AREA.x1 - 2 - text_width(text);
-        text_cell(f, text, x, y, source_colour(v.ch), carbon::SURFACE);
-    };
-    if v.ch == Source::Math {
-        tag(MATH_TAG, top);
-    }
+    top
+}
+
+/// "+N" when N of the chosen types have no place among the `room` types the panel holds.
+fn put_left_out(t: &mut Text24, v: &MeasureView, room: usize) {
     let left_out = v.mask.count_ones().saturating_sub(room as u32);
     if left_out > 0 {
-        let mut t = Text24::new();
         let _ = t.write_char('+');
-        let _ = write_dec(&mut t, u64::from(left_out), 1);
-        tag(t.as_str(), bottom + 1 - LINE_H);
+        let _ = write_dec(t, u64::from(left_out), 1);
     }
-    top
 }
 
 /// The Source tag of the Math stream in the readout panels.
@@ -199,8 +187,8 @@ mod amp_tests {
         assert_eq!(text(Kind::PowerFactor, -4).as_str(), "0.00");
     }
 
-    /// Every level kind of AxB reads in the unit of the two probes and fits its Stats cell at the
-    /// widest value; a value of the other form reads '-'.
+    /// A level of AxB reads in the unit of the two probes, at every size no wider than `widest`; a
+    /// value of the other form reads '-'.
     #[test]
     fn product_levels_read_in_their_unit_and_fit() {
         let volt = LevelUnit::Probe(Probe::X1);
@@ -213,33 +201,13 @@ mod amp_tests {
             assert_eq!(t.as_str(), "-", "{v:?} in {unit:?}");
         }
         for unit in [LevelUnit::Watt, LevelUnit::SquareVolt, LevelUnit::SquareAmpere] {
-            for kind in Kind::ALL.into_iter().filter(|k| k.is_level()) {
-                let signed = matches!(kind, Kind::Min | Kind::Max | Kind::Mean);
-                for label in [LABELS[kind.index()], "avg", "min", "max", "Mx", "Mn"] {
-                    // 8.88, 88.8 and 888 of every prefix from u to M, and 8.88 G
-                    for x in (1..17).map(|e| 888 * 10i64.pow(e)) {
-                        let x = if signed { -x } else { x };
-                        let t = stat_text(label, kind.index(), Some(x), unit);
-                        assert!(t.as_str().ends_with(unit.text()), "{}", t.as_str());
-                        let w = text_width(t.as_str());
-                        assert!(w <= STAT_SLOT_W, "{}: {w} px", t.as_str());
-                    }
-                }
+            // 8.88, 88.8 and 888 of every prefix from u to M, and 8.88 G
+            for x in (1..17).map(|e| -888 * 10i64.pow(e)) {
+                let mut t = Text24::new();
+                put_value(&mut t, Some(Value::Product(x)), unit);
+                assert!(t.as_str().ends_with(unit.text()), "{}", t.as_str());
+                assert!(text_width(t.as_str()) <= text_width(widest(Kind::Mean)), "{}", t.as_str());
             }
-        }
-        // only a text that does not fit gets shorter
-        for (kind, nano, text) in [
-            (Kind::PkPk, 88_800_000, "Pk-pk:88mV^2"),
-            (Kind::PkPk, 888_000_000, "Pk-pk:888mV^2"),
-            (Kind::PkPk, 8_880_000_000, "Pk-pk:8.88V^2"),
-            (Kind::Mean, 888_000_000, "Mean:888mV^2"),
-            (Kind::Mean, -888_000_000, "Mean:-0.88V^2"),
-            (Kind::Mean, -888_000, "Mean:-0.8mV^2"),
-            (Kind::Mean, 0, "Mean:0.00V^2"),
-        ] {
-            let k = kind.index();
-            let t = stat_text(LABELS[k], k, Some(nano), LevelUnit::SquareVolt);
-            assert_eq!(t.as_str(), text);
         }
     }
 
@@ -308,34 +276,21 @@ fn as_value(k: usize, x: i64, unit: LevelUnit) -> Value {
     }
 }
 
-/// A Stats-panel cell, e.g. "avg:1.000kHz" (`x` None = "-"). A level of AxB that is wider than the
-/// cell loses digits until it fits ("Pk-pk:88mV^2", "Mean:-0.88V^2").
-// Use: Stats panel only.
+/// A statistics number with its label, e.g. "Freq:1.000kHz" (`x` None = "-").
+// Use: Stats panel and Trend only.
 fn stat_text(label: &str, k: usize, x: Option<i64>, unit: LevelUnit) -> LabelBuf {
-    let v = x.map(|x| as_value(k, x, unit));
-    let mut t = labelled(label, v, unit);
-    if let Some(Value::Product(n)) = v {
-        for digits in [3, 2] {
-            if text_width(t.as_str()) <= STAT_SLOT_W {
-                break;
-            }
-            t = LabelBuf::new();
-            let _ = t.label_colon(label);
-            let _ = chrome_raised(t.value(), n, -9, unit.text(), digits);
-        }
-    }
-    t
+    labelled(label, x.map(|x| as_value(k, x, unit)), unit)
 }
 
-/// Screen rows of a panel of `lines` text lines ending at `bottom` (the Stats panel has two per
-/// type).
+/// Screen rows of a panel of `lines` text lines ending at `bottom` (clipped to the key area).
 pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
     let top = bottom + 1 - lines * LINE_H;
     (if top < KEY_AREA.y0 + 1 { KEY_AREA.y0 + 1 } else { top }, bottom)
 }
 
 /// Draw one line per type (Show = On / All) in `COLUMNS` columns, as many types as they hold with
-/// `v.lines` lines; a full column ends at row `bottom` (inclusive).
+/// `v.lines` lines; a full column ends at row `bottom` (inclusive). At the right of the panel stand
+/// "Math" on the first line when that is the source and "+N" on the last (`put_left_out`).
 pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     if v.lines <= 0 {
         return;
@@ -344,7 +299,18 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let room = (v.lines * COLUMNS) as usize;
     let shown = (v.mask.count_ones() as i32).min(room as i32);
     let width = (shown - 1) / v.lines * COLUMN_PITCH + LINE_SLOT_W;
-    let top = panel(f, v, bottom, width, room);
+    let top = panel(f, v, bottom, width);
+    let mut tag = |text: &str, y| {
+        text_cell(f, text, KEY_AREA.x1 - 2 - text_width(text), y, code, carbon::SURFACE);
+    };
+    if v.ch == Source::Math {
+        tag(MATH_TAG, top);
+    }
+    let mut left_out = Text24::new();
+    put_left_out(&mut left_out, v, room);
+    if !left_out.as_str().is_empty() {
+        tag(left_out.as_str(), bottom + 1 - LINE_H);
+    }
     for (i, (k, _)) in chosen(v.mask).take(room).enumerate() {
         let (column, row) = (i as i32 / v.lines, i as i32 % v.lines);
         let (x, y) = (LEFT_TEXT_X + COLUMN_PITCH * column, top + LINE_H * row);
@@ -420,7 +386,7 @@ pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl
 }
 
 /// Columns (x0, x1 inclusive) the measure panel can reach for `Show` = `show` (1 On, 2 Stats,
-/// 3 All): Stats has three cells at `STAT_COLS`, On and All `COLUMNS` columns. The host
+/// 3 All): Stats has the cells of `STAT_ENDS`, On and All `COLUMNS` columns. The host
 /// scope check masks the panel values (the SETUP? read-back does not carry them) over
 /// these columns.
 pub const fn panel_cols(show: u8) -> (i32, i32) {
@@ -431,15 +397,48 @@ pub const fn panel_cols(show: u8) -> (i32, i32) {
     (KEY_AREA.x0, LEFT_TEXT_X + right - 1)
 }
 
-/// Stats panel lines: two per chosen type (current + count, then avg / min / max).
-pub const STATS_LINES: i32 = 2 * SHOWN_MAX as i32;
-/// Column offsets (px from the panel's left edge) of the Stats panel's three cells.
-pub(crate) const STAT_COLS: [i32; 3] = [0, 80, 160];
-const STATS_WIDTH: i32 = STAT_COLS[2] + STAT_SLOT_W;
+/// Stats panel lines: the header and one per chosen type.
+pub const STATS_LINES: i32 = 1 + SHOWN_MAX as i32;
+/// Ends (exclusive, px from the panel's left edge) of the Stats panel's cells: type and current
+/// value, avg, min, max, n; the last ends with the blocks at the right of the plot.
+pub(crate) const STAT_ENDS: [i32; 5] = {
+    let avg = LINE_SLOT_W + STAT_PITCH;
+    [LINE_SLOT_W, avg, avg + STAT_PITCH, avg + 2 * STAT_PITCH, KEY_AREA.x1 - 2 - LEFT_TEXT_X]
+};
+const STATS_WIDTH: i32 = STAT_ENDS[4];
 
-/// The Stats panel (Show = Stats): per chosen type of the Source, line 1 "<label>:<current>
-/// n:<count>", line 2 "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset;
-/// ending at row `bottom`.
+/// The widest value of a type; the levels are those of AxB, wider than any in V or A.
+const fn widest(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Freq => "999.9MHz",
+        Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => "999.9ms",
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => "-88.8MV^2",
+        Kind::Gain => "-99.99dB",
+        Kind::Phase => "-180.0\u{b0}",
+        Kind::Delay => "-999.9ms",
+        Kind::Duty => "100.0%",
+        Kind::Apparent => "88.8MVA",
+        Kind::PowerFactor => "-1.00",
+    }
+}
+
+// every type fits its cells at its widest value, and the count its cell with 4 pixels free
+const _: () = {
+    let face = crate::face::FACE_S;
+    let mut k = 0;
+    while k < Kind::COUNT {
+        let value = face.width_bound(widest(Kind::ALL[k]));
+        let label = face.width_bound(LABELS[k]) + face.width_bound(":");
+        assert!(value <= STAT_PITCH - 2 && label + value <= LINE_SLOT_W);
+        k += 1;
+    }
+    assert!(face.width_bound("99999") <= STAT_ENDS[4] - STAT_ENDS[3] - 4);
+};
+
+/// The Stats panel (Show = Stats): a header line, then one line per chosen type of the Source: its
+/// name and current value, then mean, minimum, maximum and number of the finished runs since the
+/// last reset; ending at row `bottom`. "Math" (the source) and "+N" (`put_left_out`) stand in the
+/// header over the names.
 // Use: Show = Stats only.
 #[inline(never)]
 pub fn draw_stats(
@@ -453,37 +452,44 @@ pub fn draw_stats(
         return;
     }
     let code = source_colour(v.ch);
-    let room = v.lines as usize / 2;
-    let top = panel(f, v, bottom, STATS_WIDTH, room);
+    let room = v.lines as usize - 1;
+    let top = panel(f, v, bottom, STATS_WIDTH);
+    let put = |f: &mut Frame, y: i32, cell: usize, text: (&str, &str)| {
+        slot_text(f, text, LEFT_TEXT_X, LEFT_TEXT_X + STAT_ENDS[cell], y + CELL_BASE, code);
+    };
+    if f.rows_hit(top, top + LINE_H - 1) {
+        let mut tags = Text24::new();
+        if v.ch == Source::Math {
+            let _ = tags.write_str("Math ");
+        }
+        put_left_out(&mut tags, v, room);
+        put(f, top, 0, (tags.as_str(), ""));
+        for (cell, name) in (1..).zip(["avg", "min", "max", "n"]) {
+            put(f, top, cell, ("", name));
+        }
+    }
     for (i, (k, _)) in chosen(v.mask).take(room).enumerate() {
-        let y = top + 2 * LINE_H * i as i32;
-        // Each line has its own row guard (line 1 = 2 texts, line 2 = 3 texts): a band holding one
-        // line does not format the other's texts
-        let (hit1, hit2) =
-            (f.rows_hit(y, y + LINE_H - 1), f.rows_hit(y + LINE_H, y + 2 * LINE_H - 1));
-        if !hit1 && !hit2 {
-            continue;
+        let y = top + LINE_H * (1 + i as i32);
+        if !f.rows_hit(y, y + LINE_H - 1) {
+            continue; // no formatting for a line outside this band
         }
         let s = st.kind(k);
-        let mut put = |col: usize, row: i32, t: LabelBuf| {
-            let x = LEFT_TEXT_X + STAT_COLS[col];
-            slot_text(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H + CELL_BASE, code);
+        put(f, y, 0, work.format(|| stat_text(LABELS[k], k, s.cur(), v.unit)).parts());
+        for (cell, x) in (1..).zip([s.mean(), s.min(), s.max()]) {
+            let t = work.format(|| {
+                let mut t = Text24::new();
+                put_value(&mut t, x.map(|x| as_value(k, x, v.unit)), v.unit);
+                t
+            });
+            put(f, y, cell, ("", t.as_str()));
+        }
+        let mut n = Text24::new();
+        // a longer count does not fit its cell: "123k"
+        let _ = match s.count {
+            0..100_000 => write_dec(&mut n, u64::from(s.count), 1),
+            count => chrome3(&mut n, i64::from(count), 0, ""),
         };
-        if hit1 {
-            put(
-                0,
-                0,
-                work.format(|| stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.unit)),
-            );
-            let mut c = LabelBuf::new();
-            let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
-            put(1, 0, c);
-        }
-        if hit2 {
-            put(0, 1, work.format(|| stat_text("avg", k, s.mean(), v.unit)));
-            put(1, 1, work.format(|| stat_text("min", k, s.min(), v.unit)));
-            put(2, 1, work.format(|| stat_text("max", k, s.max(), v.unit)));
-        }
+        put(f, y, 4, ("", n.as_str()));
     }
 }
 
@@ -535,15 +541,11 @@ mod tests {
         }
     }
 
-    /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column) and every
-    /// readout "<label>:<widest value>" fits a Stats cell (`STAT_SLOT_W`, narrower than
-    /// `LINE_SLOT_W`).
+    /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column), and
+    /// `widest`, which the build checks against the cells, is what the readout prints at the
+    /// widest value of a type.
     #[test]
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
-    )]
-    fn names_fit_the_list_and_the_readout_slots() {
+    fn names_fit_the_list_and_widest_is_the_widest_value() {
         let (x0, x1) = crate::softkeys::box_cols(0);
         let room = (x1 - 1) - (x0 + 16) + 1;
         assert_eq!(room, 61);
@@ -552,123 +554,25 @@ mod tests {
         for name in TYPE_NAMES.into_iter().chain(["Clear all"]) {
             assert!(text_width(name) <= room, "{name}: {} > {room}", text_width(name));
         }
-        assert!(STAT_SLOT_W < LINE_SLOT_W);
         for (k, kind) in Kind::ALL.into_iter().enumerate() {
-            // the widest value of the kind's unit: 4 digits, a two-letter unit, levels negative
-            let widest = match as_value(k, 1, LevelUnit::Probe(Probe::X1)) {
+            let value = match as_value(k, 1, LevelUnit::SquareVolt) {
                 Value::MilliHz(_) => Value::MilliHz(999_900_000_000),
                 Value::Ps(_) => Value::Ps(999_900_000_000),
-                Value::Uv(_) => Value::Uv(-999_900),
                 Value::MilliDb(_) => Value::MilliDb(-99_990),
                 Value::MilliDeg(_) => Value::MilliDeg(-180_000),
                 Value::Permille(_) => Value::Permille(1000),
-                Value::NanoVa(_) => Value::NanoVa(999_000_000_000_000_000),
+                Value::NanoVa(_) => Value::NanoVa(88_800_000_000_000_000),
                 Value::PowerFactor(_) => Value::PowerFactor(-1000),
                 Value::SignedPs(_) => Value::SignedPs(-999_900_000_000),
-                Value::Product(_) => unreachable!("the unit is a probe's"),
+                Value::Product(_) => Value::Product(-88_800_000_000_000_000),
+                Value::Uv(_) => unreachable!("the unit is V^2"),
             };
-            let t = line(k, Some(widest), LevelUnit::Probe(Probe::X1));
-            let value = t.as_str().split_once(':').unwrap().1;
-            assert!(
-                [
-                    "999.9MHz",
-                    "999.9ms",
-                    "-999.9mV",
-                    "-99.99dB",
-                    "-180.0\u{b0}",
-                    "-999.9ms",
-                    "999MVA",
-                    "-1.00",
-                    "100.0%"
-                ]
-                .contains(&value),
-                "{kind:?}: {value}"
-            );
-            assert!(
-                text_width(t.as_str()) <= STAT_SLOT_W,
-                "{kind:?} {}: {} > {STAT_SLOT_W}",
-                t.as_str(),
-                text_width(t.as_str())
-            );
+            let t = line(k, Some(value), LevelUnit::SquareVolt);
+            assert_eq!(t.parts().1, widest(kind), "{kind:?}");
         }
-    }
-
-    /// `draw_stats` with the one per-type pair guard: at most 5 texts are formatted per touched
-    /// band.
-    fn draw_stats_pair_guard(
-        f: &mut Frame,
-        v: &MeasureView,
-        st: &scope_core::measure::Stats,
-        bottom: i32,
-    ) {
-        let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
-        if n == 0 {
-            return;
-        }
-        let code = source_colour(v.ch);
-        let top = panel(f, v, bottom, STATS_WIDTH, v.lines as usize / 2);
-        for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
-            let y = top + 2 * LINE_H * i as i32;
-            if !f.rows_hit(y, y + 2 * LINE_H - 1) {
-                continue;
-            }
-            let s = st.kind(k);
-            let mut put = |col: usize, row: i32, t: LabelBuf| {
-                let x = LEFT_TEXT_X + STAT_COLS[col];
-                slot_text(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H + CELL_BASE, code);
-            };
-            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.unit));
-            let mut c = LabelBuf::new();
-            let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
-            put(1, 0, c);
-            put(0, 1, stat_text("avg", k, s.mean(), v.unit));
-            put(1, 1, stat_text("min", k, s.min(), v.unit));
-            put(2, 1, stat_text("max", k, s.max(), v.unit));
-        }
-    }
-
-    /// The per-line guards of the Stats panel change no band image (1 and 6 types, all 30 bands,
-    /// Math tag, with and without finished runs).
-    #[test]
-    fn stats_per_line_guard_renders_the_pair_guard_bands_unchanged() {
-        let mut st = scope_core::measure::Stats::new();
-        let mut vals = [None; Kind::COUNT];
-        for i in 0..5i64 {
-            for (k, slot) in vals.iter_mut().enumerate() {
-                *slot = Some(Value::Uv(100_000 * (i + 1) * (k as i64 + 1)));
-            }
-            st.push(&vals, None);
-        }
-        st.latch_shown();
-        let empty = scope_core::measure::Stats::new();
-        let mut cases = 0;
-        for (mask, name) in
-            [(1u32 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
-        {
-            for ch in [Source::CH1, Source::CH2, Source::Math] {
-                for bottom in [208, 200, 218] {
-                    for s in [&st, &empty] {
-                        let v = MeasureView {
-                            mask,
-                            ch,
-                            values: Some(&vals),
-                            unit: LevelUnit::Probe(Probe::X10),
-                            lines: 2 * mask.count_ones() as i32,
-                        };
-                        let old = crate::tests::image(|b| draw_stats_pair_guard(b, &v, s, bottom));
-                        let new = crate::tests::image(|b| {
-                            draw_stats(b, &v, s, bottom, crate::band_work::Direct);
-                        });
-                        assert!(
-                            old.as_bytes() == new.as_bytes(),
-                            "{name} ch {ch:?} bottom {bottom}: band images differ"
-                        );
-                        cases += 1;
-                    }
-                }
-            }
-        }
-        assert_eq!(cases, 3 * 3 * 3 * 2);
+        let level = line(6, Some(Value::Uv(-999_900)), LevelUnit::Probe(Probe::X1));
+        assert_eq!(level.parts().1, "-999.9mV");
+        assert!(text_width("-999.9mV") <= text_width(widest(Kind::Mean)));
     }
 
     #[test]
@@ -686,7 +590,7 @@ mod tests {
         };
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct));
         let (r0, r1) = rows_lines(208, STATS_LINES);
-        assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
+        assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "the header and six types");
         let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == carbon::CH1);
         assert!(
             (r0..r0 + LINE_H).any(|y| ink(&f, y)) && (r1 - LINE_H..=r1).any(|y| ink(&f, y)),
@@ -814,7 +718,14 @@ mod tests {
             lines: 2,
         };
         let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208, crate::band_work::Direct));
-        assert!(tag_ink(&f, 209 - 2 * LINE_H), "stats: Math tag on the first line");
+        let names = LEFT_TEXT_X..LEFT_TEXT_X + STAT_ENDS[0];
+        let header = 209 - 2 * LINE_H..209 - LINE_H;
+        assert!(
+            names
+                .into_iter()
+                .any(|x| header.clone().any(|y| f.get(x as usize, y as usize) == carbon::GREEN)),
+            "stats: Math tag in the header, over the names"
+        );
     }
 
     #[test]
@@ -920,7 +831,7 @@ mod tests {
             lines: 3,
         };
         let all = MeasureView { mask: 0xFFF, lines: 4, ..v };
-        let stats = MeasureView { lines: 6, ..v };
+        let stats = MeasureView { lines: 4, ..v };
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200, crate::band_work::Direct))),
             fnv(&crate::tests::image(|b| {
@@ -931,5 +842,5 @@ mod tests {
         assert_eq!(h, GOLD);
     }
     /// Taken from the guarded drawing.
-    const GOLD: [u64; 3] = [0x862dee94eaf28617, 0x803d2af444f28d67, 0xee053da7e738d555];
+    const GOLD: [u64; 3] = [0x862dee94eaf28617, 0x5bf1e4a9a5efa2fd, 0xee053da7e738d555];
 }

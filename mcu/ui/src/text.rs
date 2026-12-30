@@ -26,11 +26,6 @@ impl SiStyle {
     pub const fn with_digits(self, digits: u8) -> SiStyle {
         SiStyle { cut: Cut { digits, ..self.cut }, ..self }
     }
-
-    /// The style with `Cut::raise` (the groups stay inside those the build checked).
-    pub const fn with_raise(self, raise: bool) -> SiStyle {
-        SiStyle { cut: Cut { raise, ..self.cut }, ..self }
-    }
 }
 
 /// The text of a zero value of an `si` text.
@@ -102,7 +97,7 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
 
 /// The cursor / measure readout style of `eng`: the look's micro.
 const ENG: SiStyle = SiStyle::new(
-    Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3, raise: false },
+    Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
     &PREFIX_READOUT,
     ZeroStyle::Bare,
 );
@@ -116,13 +111,13 @@ mod si_style_tests {
     #[test]
     #[should_panic(expected = "outside the prefix table")]
     fn a_cut_past_the_prefix_table_is_refused() {
-        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 4, raise: false };
+        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 4 };
         let _ = SiStyle::new(cut, &PREFIX_LOWER, ZeroStyle::Bare);
     }
 
     #[test]
     fn the_whole_table_is_allowed() {
-        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 3, raise: false };
+        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 3 };
         let _ = SiStyle::new(cut, &PREFIX_LOWER, ZeroStyle::Bare);
     }
 }

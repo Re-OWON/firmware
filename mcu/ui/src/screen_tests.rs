@@ -1048,9 +1048,9 @@ fn math_measure_source_follows_the_math_item() {
 fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     let mut o = own();
     o.menu.user.set_show(2);
-    o.menu.user.set_measures(0b1_0101); // three types = six Stats lines shown
+    o.menu.user.set_measures(0b1_0101); // three types = four Stats lines shown
     let rows_of =
-        |o: &Own| rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2 * 3));
+        |o: &Own| rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 1 + 3));
     let before = drawn(&view(&o, Page::Scope, Overlay::None));
     let vals =
         [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
@@ -2264,11 +2264,17 @@ fn measurements_in_the_fft_view_cover_no_text() {
             let at = std::format!(
                 "cursors {cursor_type} peaks {peaks} both {both} menu open {open} Show {show}"
             );
+            // the tags of Stats: over the names, in the first line
+            let tags = measure_view::rows_lines(bottom, lines).0 as usize;
             let (mut shown, mut mark) = (false, false);
             for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
                 if with.get(x, y) != without.get(x, y) {
                     shown = true;
-                    mark |= x > 290 && (bottom - 11..=bottom).contains(&(y as i32));
+                    mark |= if show == 2 {
+                        x < 107 && (tags..tags + 12).contains(&y) && with.get(x, y) == carbon::CH1
+                    } else {
+                        x > 290 && (bottom - 11..=bottom).contains(&(y as i32))
+                    };
                     assert!(
                         without.get(x, y) == Code::KEY || on_line(x, y),
                         "{at}: text at {x},{y} covered"

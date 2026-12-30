@@ -536,7 +536,7 @@ fn mhz(v: u64) -> i64 {
 fn signed_freq<W: Write>(w: &mut W, v: i64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use scope_core::numfmt::Cut;
-    const CUT: Cut = Cut { digits: 0, round: true, full_int: Some(3), lo: -1, hi: 2, raise: false };
+    const CUT: Cut = Cut { digits: 0, round: true, full_int: Some(3), lo: -1, hi: 2 };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
     si(w, v, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
