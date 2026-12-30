@@ -12,6 +12,6 @@
 /u_core/compose/capturing	lcd	core	/u_core/compose/shot_start	shot start row `start` (see shotbuf0): compared with the pixel counter only under req_lcd != ack
 /u_core/compose/count	lcd	core	/u_core/compose/shot_start	shot start row `start` (see shotbuf0): written under capture, which begins after req_lcd != ack
 /u_core/compose/shot_ack	lcd	core	/u_core/compose/shot_start	shot start row `start` (see shotbuf0): ack is set from req_lcd (synchronised); `start` only gates the write
-read port	core	lcd	/u_core/compose/shotbuf0,/u_core/compose/shotbuf1	shot buffer, compose.py: write port lcd, read port core
+read port	core	lcd	/u_core/compose/shotbuf0,/u_core/compose/shotbuf1	shot buffer, compose.py: write port lcd, read port core; read only after the ack (shot_ready)
 read port	lcd	core	/u_core/compose/overlay,/u_core/compose/ref0,/u_core/compose/ref1,/u_core/compose/ref2,/u_core/compose/ref3,/u_core/compose/span0,/u_core/compose/span1,/u_core/compose/span2,/u_core/compose/xy_bits	picture memories, compose.py elaborate: write port core, read port lcd (docs/31)
-/u_core/compose/lcd__rgb	lcd	core	/u_core/compose/colours	colour table `colours` (lut_ram, write port core, read lcd): same rule as the picture memories
+/u_core/compose/lcd__rgb	lcd	core	/u_core/compose/colours	colour table `colours` (compose.py), write port core: LUT RAM read without a clock into an lcd register: one wrong pixel during a palette write

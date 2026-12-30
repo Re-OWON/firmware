@@ -2,13 +2,12 @@
 # registers of the window 0xE0, the capture part (lvds_capture.py) and the two set-up buses
 # (setup_bus.py). It stands beside the core (top.py), which hands it the write stream and reads its
 # status record. Only a board with BOARD.has_link has it. `sync` is the core clock with the reset of
-# the core; `lane_word` and `adc_out` have no reset. Pads, PLL0 and clock buffers are outside.
+# the core; `lane_word` has no reset. Pads, PLL0 and clock buffers are outside.
 # Verification: fpga/scope/verify/link/.
 from amaranth.hdl import Cat, Module, Signal, signed
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from common.cdc import cross_flag
 from .iface import AdcIn, WStream, stream_word
 from .lvds_capture import LvdsCapture, WORD
 from .regmap_v3 import ADDR
@@ -76,8 +75,7 @@ class Link(wiring.Component):
             "s32_select_n": Out(1, init=1),      # E7
             "line_r7": Out(1, init=1),
             "line_p7": Out(1, init=1),
-            # ---- domain adc_out, the inverse of a register: d1 of the output registers of J6 and K5 (d0 = 0)
-            "awake": Out(1),
+            "adc_clock_off": Out(1),             # reset of the output registers of J6 and K5
         })
 
     def elaborate(self, platform):
@@ -141,7 +139,5 @@ class Link(wiring.Component):
 
         # ---- the clock of the ADC, on from power-up; link_reset does not stop it, because the
         # clock of the link is made from it
-        asleep = Signal(name="adc_asleep")
-        cross_flag(m, self.sleep_adc, asleep, "adc_out", name="adc_sleep_sync")
-        m.d.comb += self.awake.eq(~asleep)
+        m.d.sync += self.adc_clock_off.eq(self.sleep_adc)
         return m

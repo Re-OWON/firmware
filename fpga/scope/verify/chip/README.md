@@ -63,7 +63,7 @@ testbench.
 
 Clock crossings of the emitted chip: every flip-flop whose data input depends on a flip-flop of another clock domain
 must be a flip-flop of a synchroniser cell (fpga/common/cdc.py) or be listed with its reason: in cdc_cross.tsv (crossings
-that every board has) or in cdc_cross_<board>.tsv. The environment variable HDS_BOARD names the board of the chip; its
+that every board has), in cdc_cross_<board>.tsv or, for the test image alone, in cdc_cross_test.tsv. The environment variable HDS_BOARD names the board of the chip; its
 package gives the top module and the clock net of each domain.
 
     python3 -I cdc_cross_check.py CHIP.v [TABLE ...]       the check (exit 0 = PASS, 1 = FAIL)
@@ -73,9 +73,11 @@ Model of the text (the Verilog of `python -m scope.emit chip`, hierarchical, one
  - a state element is a reg written in `always @(posedge clk)`, a memory written there, a DFF instance and the outputs of the
    clocked primitives (EG_LOGIC_IDDR/IDDRx2/ODDR, EG_PHY_MULT18, EG_PHY_BRAM32K; BRAM pins ending in a/b follow clka/clkb;
    of the 1:4 input register IDDRx2 only d follows sclk, the bit clock, every other pin follows pclk, the word clock);
+   the outputs extlock and psdone of a PLL count as state elements of the domain `async`, which no flip-flop is in: a
+   synchroniser cell of one bit takes them without a row, any other reader needs one;
  - its domain is the root of the clock net: followed backwards through plain assigns and plain port connections up to the net
    that a primitive (EG_PHY_GCLK) drives or that has no driver, named as in DOMAIN_CLOCK / LINK_CLOCK of the board package
-   (a domain of one part only: the net without `_clk`; the bus strobe: its pin); pins of the board and the PLL have no domain;
+   (a domain of one part only: the net without `_clk`; the bus strobe: its pin); pins of the board have no domain;
  - the data input of a state element is every net read in its always block (conditions, address and enable too) or on a pin
    of the primitive, followed through assigns, always @* blocks and ports back to state elements (signal granularity: a
    vector counts as one signal); inout nets are pads and carry no domain;
@@ -88,14 +90,15 @@ Model of the text (the Verilog of `python -m scope.emit chip`, hierarchical, one
    with commas between them = one row for each), sink domain,
    source domains, source registers, reason. The source registers are compared exactly with the registers the sink reads from the
    other domains; a register read in part is written with its bits (`reg[3]`, `reg[9:8]`, runs comma separated). The bits follow
-   a copy `a[3:2] = b`, `assign a = b[7:6]` and a port connection `.p(b[7:6])`; any other logic reads every bit of its inputs.
+   a copy `a[3:2] = b`, `assign a = b[7:6]` and a connection `.p(b[7:6])` of a module port or of an input pin of a primitive;
+   any other logic reads every bit of its inputs.
    A row that matches no crossing fails (stale), a row whose domains or registers differ fails with the registers named;
  - the output register of a synchronous memory read port is the register `_<N>_` that is assigned one word of the memory and
    nothing else. N is the emit order, so when the memory is its only source of another domain the crossing is named
    `read port of <memory>`; a table row with the sink `read port` stands for that crossing of every memory in its source field;
  - a pin of a primitive that PRIMS does not list is an input (clock enable, reset, ...): a net of another domain on it is a crossing.
 Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
-themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain).
+themselves, the inputs of the PLL / MBOOT, pins of the board (no domain).
 
 ### mk_held_vh.py
 

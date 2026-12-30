@@ -12,6 +12,7 @@
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
+echo "flow_build $NAME: board $(cd fpga && python3 -c 'from boards import NAME; print(NAME)')"
 R=$PWD; T=toolchain/nextpnr_eg4
 # the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses a clone beside the tag
 . toolchain/prjeagle_env.sh || exit 1

@@ -38,7 +38,10 @@ PRIMS = {
 CLOCK_PINS = {"EG_LOGIC_IDDRx2": {"d": "sclk", "": "pclk"}}
 # no clock: the output pin depends on every other pin (unit image: timing test bank)
 COMB_PRIMS = {"LUT4": "F"}
-# clock tree / async control: no data flow judged
+# output pins that change at any time: a source of the domain ASYNC, which no flip-flop is in
+ASYNC = "async"
+ASYNC_PINS = {"EG_PHY_PLL": ("extlock", "psdone")}
+# clock tree / async control: no data flow judged but the outputs of ASYNC_PINS
 NO_DATA = {"EG_PHY_GCLK", "EG_PHY_PLL", "EG_LOGIC_MBOOT"}
 TABLES = [os.path.join(HERE, name) for name in ("cdc_cross.tsv", "cdc_cross_%s.tsv" % NAME)]
 # clock net -> its domain, as the tables name it
@@ -319,7 +322,7 @@ class Flat:
         self.alias, self.clock, self.sinks, self.pad = {}, {}, [], set()
         self.width = {}      # net -> bit width (None = not a plain number range)
         self.array = set()   # memories: a select is a word, not a bit
-        self.state = {}      # state net -> clock net
+        self.state = {}      # state net -> clock net or ASYNC
         self.port = {}       # output register of a memory read port -> the memory
         self.walk(top, "")
 
@@ -366,13 +369,15 @@ class Flat:
             if cellname in self.mods:
                 self.child(cellname, path + "/" + inst, conns, q, refs)
             elif cellname in PRIMS:
-                self.prim(cellname, path + "/" + inst, conns, q)
+                self.prim(cellname, path + "/" + inst, conns, q, refs)
             elif cellname in COMB_PRIMS:
                 outp = COMB_PRIMS[cellname]
                 for x in conns[outp][0]:
                     self.add_expr(q(x), [(q(y), -1) for p, (ids, _) in conns.items() if p != outp for y in ids])
             elif cellname not in NO_DATA:
                 raise SystemExit("cdc_cross_check: unknown primitive %s (%s): add it to PRIMS or NO_DATA" % (cellname, inst))
+            for pin in ASYNC_PINS.get(cellname, ()):
+                self.state.update((q(x), ASYNC) for x in conns.get(pin, ((), False))[0])
 
     def child(self, cellname, cpath, conns, q, refs):
         cm = self.mods[cellname]
@@ -397,11 +402,11 @@ class Flat:
                 if plain:
                     self.alias[q(ids[0])] = cn
 
-    def prim(self, cellname, ipath, conns, q):
+    def prim(self, cellname, ipath, conns, q, refs):
         spec, pin_clock = PRIMS[cellname], CLOCK_PINS.get(cellname, {})
         is_clock = lambda p: p.lower().startswith("clk") or p in pin_clock.values()
         clks = {p: q(ids[0]) for p, (ids, _) in conns.items() if is_clock(p) and ids}
-        ins = collections.defaultdict(list)
+        ins = collections.defaultdict(dict)      # clock -> {net: mask of the bits on the pins}
         for port, (ids, _) in conns.items():
             if is_clock(port):
                 continue
@@ -414,9 +419,12 @@ class Flat:
                 for x in ids:
                     self.state[q(x)] = clk
             elif direction == "in":
-                ins[clk].extend(q(x) for x in ids)
+                _, lo, hi = refs.get(port, (None, None, None))
+                mask = -1 if lo is None else ((1 << (hi - lo + 1)) - 1) << lo
+                for x in ids:
+                    ins[clk][q(x)] = ins[clk].get(q(x), 0) | mask
         for clk, reads in ins.items():
-            self.sinks.append((ipath, clk, reads, False, {}))
+            self.sinks.append((ipath, clk, list(reads), False, reads))
 
     def reach(self, n0, mask0):
         """{state: bits} that feed the bits mask0 of net n0 through combinational logic, iterative;

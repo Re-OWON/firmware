@@ -16,9 +16,9 @@ DAMAGES = {"hds307s": [
      "m.d.lcd += [capturing.eq(1), count.eq(count + 1)]", "m.d.lcd += [capturing.eq(1 ^ self.settings.ref_show[0]), count.eq(count + 1)]",
      "sources changed: /u_core/compose/capturing reads "),
 ], "hds2102_ls": [
-    ("the clock pads of the ADC take the sleep bit of the core without its two flip-flops", "link.py",
-     "m.d.comb += self.awake.eq(~asleep)", "m.d.comb += self.awake.eq(~self.sleep_adc)",
-     "without a cdc.py cell and without a row: /u_pads/pad_iol4_r_x40y41_2 (adc_out) <- core"),
+    ("logic of two registers and not one register on the reset of the clock pads of the ADC", "link_pads.py",
+     "rst=self.adc_clock_off)", "rst=self.adc_clock_off | self.link_reset)",
+     "sources changed: /u_pads/pad_iol4_r_x40y41_2 reads "),
     ("the snapshot takes the lane registers and not the word behind the store", "lvds_capture.py",
      "self.cmd_lane_snap, word_core, self.snap_word", "self.cmd_lane_snap, self.lanes, self.snap_word",
      "without a cdc.py cell and without a row: /u_link/capture/snap (core) <- lane_word"),
@@ -26,6 +26,9 @@ DAMAGES = {"hds307s": [
      'written = cross_count(m, "write_count", write_next, "lane_word", "sync")',
      'written = Signal(COUNT_BITS)\n        cross_flag(m, write_count, written, "sync", name="write_count_sync")',
      "sources changed: /u_link/capture/write_count_sync/stage0 reads /u_link/capture/write_count, row says"),
+    ("link_up reads the lock output of PLL0 without lock_sync", "lvds_capture.py",
+     "link_up.eq(settled & ~quiet[-1])", "link_up.eq(settled & self.pll0_lock & ~quiet[-1])",
+     "without a cdc.py cell and without a row: /u_link/capture/link_up (core) <- async"),
 ]}
 
 # Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,

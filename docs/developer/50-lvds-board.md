@@ -64,8 +64,14 @@ fails is a message on the screen and not a dark scope.
 | `ref` | T7, 10 MHz | reset generator (as today) |
 | `core` | PLL3 C3, 125 MHz | core, facade, set-up buses, DAC pads and the DAC clock pad C8 |
 | `lcd` | PLL3 C4 / C2 | display (as today) |
-| ADC clock out | PLL3 C1 | the LVDS output pads J6, K5; held low by `sleep` bit 0 (0xB9) as the ADC clock pads today |
+| ADC clock out | PLL3 C1 | the LVDS output pads J6, K5 and nothing else; held low by `sleep` bit 0 (0xB9), see below |
 | `lane_fast`, `lane_word` | PLL0 from K3 | the 16 lane pads and the write side of the crossing (section 3), nothing else |
+
+**Sleep of the ADC clock.** `sleep` bit 0 = 1 stops J6 and K5 by the reset of their two pad registers, from one
+register of the `core` clock. A flip-flop on the 500 MHz clock would have 2 ns to settle, so there is none. The first
+and the last pulse may therefore be shorter than the others. The clock runs from power-up, and `link_reset` does not
+stop it. After a wake the ADC counts as not set up: the firmware writes `link_reset` = 1 before it sets the sleep bit,
+and after it clears the bit it does steps 2 to 5 of the start below.
 
 **Rows that answer while K3 has no clock:**
 
@@ -310,6 +316,7 @@ the same stream the same way. It does not mean that the stream is the one of the
 | Clock plan, K3 stopped | 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 | the lock of PLL0 on K3 |
 | Crossing | K3 made from J6: `slip` stays 0. K3 from an oscillator 100 ppm off: `slip` reads 1 within the run | `slip` = 0 over minutes; the K3 frequency (250 MHz is a GUESS) |
 | Set-up and restart | our firmware sends the same words in the same order, on the same frame line, after the same levels of R7 and P7 as the original app, with no shorter pause | what the words do in the chip; the roles of R7, P7, R5 and D6 |
+| Restart of the lane registers | - | 20 times `link_reset` = 1 then 0 with the test pattern on: the lane check is good every time |
 | Delay search | with a good window given to the model: one restart per step, the search ends on the middle of the window, no delay word into a running ADC | where the window of our image lies, how wide it is, the lane margin |
 
 The order of the samples inside a lane word is SIMULATED on the original image and equal to the model of the chip

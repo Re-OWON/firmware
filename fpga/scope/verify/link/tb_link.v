@@ -22,11 +22,10 @@ endmodule
 module tb_link;
   localparam FIXED = 0, RAMP = 1, PATTERN = 2;
   localparam SETTLE = 2048 + 60;                          // core clocks from the lock to the link
-  reg clk = 0, lane_clk = 0, adc_clk = 0;
+  reg clk = 0, lane_clk = 0;
   real lane_half = 4.0;
   initial begin #2; forever #4 clk = ~clk; end            // core 125 MHz, first edge after 6 ns
   initial begin #5; forever #(lane_half) lane_clk = ~lane_clk; end
-  initial begin #3; forever #4 adc_clk = ~adc_clk; end
 
   // ---- the pad registers
   integer i = 0, mode = FIXED, n, s;
@@ -52,15 +51,14 @@ module tb_link;
   reg [15:0] data = 0;
   wire [127:0] rows;
   wire [7:0] a, b;
-  wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, awake;
+  wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, clock_off;
   link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk), .lane_word_rst(1'b0),
-    .adc_out_clk(adc_clk), .adc_out_rst(1'b0),
     .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
     .adc__a(a), .adc__b(b), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
     .link_reset(link_reset), .line_r5(r5),
     .s24_data(t4), .s24_clock(p5), .s24_select_n({p6, t5}),
     .s32_data(e8), .s32_clock(d8), .s32_select_n(e7),
-    .line_r7(r7), .line_p7(p7), .awake(awake));
+    .line_r7(r7), .line_p7(p7), .adc_clock_off(clock_off));
   frame_receiver #(.LINES(2)) s24(.data(t4), .clock(p5), .select_n({p6, t5}));
   frame_receiver #(.LINES(1)) s32(.data(e8), .clock(d8), .select_n(e7));
   wire [15:0] status = rows[15:0], align_a = rows[95:80], align_b = rows[111:96];     // 0xE1, 0xED, 0xEE
@@ -98,7 +96,7 @@ module tb_link;
     // ---- power-up: before the first clock edge
     #1; check("power-up reset R5 R7 P7", pins, 4'b1111);
     check("power-up bus lines", {t4, p5, p6, t5, e8, d8, e7}, 7'b0011001);
-    check("ADC clock in link_reset", awake, 1);
+    check("ADC clock in link_reset", clock_off, 0);
     check("link_rate before a window", rate, 16'h8000);
     fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(SETTLE);
     check("held in reset", status, 1); check("held in reset", {a, b}, 0); check("held in reset", snap, 0);
@@ -166,9 +164,9 @@ module tb_link;
     check("S32 word", s32.word, 32'hA5C31234); check("S24 lines", s24.lines, 2'b11);
 
     // ---- J6 / K5: 0xB9 bit 0 alone
-    write(8'hE0, 16'hF); check("ADC clock in link_reset", awake, 1);
-    sleep = 1; clocks(6); check("ADC clock follows sleep", awake, 0);
-    sleep = 0; clocks(6); check("ADC clock follows sleep", awake, 1);
+    write(8'hE0, 16'hF); check("ADC clock in link_reset", clock_off, 0);
+    sleep = 1; clocks(2); check("ADC clock follows sleep", clock_off, 1);
+    sleep = 0; clocks(2); check("ADC clock follows sleep", clock_off, 0);
 
     // ---- the reset of the core puts link_ctl back
     write(8'hE0, 0); rst = 1; clocks(4); rst = 0; clocks(4); check("core reset", pins, 4'b1111);

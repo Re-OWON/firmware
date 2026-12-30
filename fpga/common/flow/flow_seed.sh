@@ -10,6 +10,7 @@ P=fpga/build/pnr; NAME=$1; SEED=$2; shift 2
 export TIMEBIN=$(type -P time || echo toolchain/nextpnr_eg4/notime.sh)
 export NPNR_ARGS="--sdc $P/clocks.sdc --seed $SEED -o pad_clk=fpga/common/flow/pad_clk.txt -o td_timing=$TDF --tmg-ripup ${PNR_TD_KEYS:+-o td_keys=$P/runs/$NAME/keys.tsv }$*"
 O=$P/runs/$NAME; mkdir -p $O
+echo "flow_seed $NAME: board $(cd fpga && python3 -c 'from boards import NAME; print(NAME)')"
 echo "commit $(git rev-parse --short HEAD 2>/dev/null) bin $NPNR nl $P/chip.v seed $SEED args $*" | tee $O.args
 timeout 3000 bash fpga/common/flow/flow_build.sh $P/chip.v $O $NAME > $O.out 2>&1; rc=$?
 echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E 'overused=0' $O/pnr.log | tail -1 | grep -oE 'iter=[0-9]+')"

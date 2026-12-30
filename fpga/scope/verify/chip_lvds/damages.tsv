@@ -9,6 +9,15 @@ link_chip.py	clocks.link_reset.eq(link.link_reset)	clocks.link_reset.eq(1)	produ
 # fpga_ready waits for both PLLs
 link_pads.py	return self.lock[:1]	return self.lock	product	start: fpga_ready waits for the link
 
+# link_reset stops the clocks to the ADC
+link_pads.py	rst=self.adc_clock_off)	rst=self.adc_clock_off | self.link_reset)	product	start: the clocks to the ADC are not 500 MHz
+
+# the sleep bit does not reach the clock pads
+link_pads.py	rst=self.adc_clock_off)	rst=0)	product	sleep: the clocks to the ADC run or stand high
+
+# the bit of the DAC clock stops the clocks to the ADC too
+link_chip.py	link.sleep_adc.eq(pads.sleep.sleep_adc)	link.sleep_adc.eq(pads.sleep.sleep_adc | pads.sleep.sleep_dac)	product	sleep: the clocks to the ADC do not come back with bit 0 = 0
+
 # image_id is another word
 pads.py	Mux(id_rd, IMAGE_ID,	Mux(id_rd, IMAGE_ID ^ 1,	product	start: image_id without link_clk
 

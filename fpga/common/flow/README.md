@@ -12,7 +12,7 @@ forks. What a run needs that this tree does not contain (the chip data first of 
 ### cross_bound.py
 
 Bound of the clock crossings on a routed design (fpga/common/cdc.py: handover_words, pulse_to, cross_flag).
-Two kinds of pair, one spec each:
+The pairs are the rows of `fpga/boards/<board>/crossings.py`; cross_specs.py writes them as specs, one each:
   LAUNCH=CAPTURE:PERIOD  every path from a register of the launch clock to a register of the capture clock must arrive
                          within 2 periods of the capture clock (PERIOD in ns). A pair without a path = FAIL. For
                          CORE=LCD these are the held words with their index and the request toggle, for CORE=PS the
@@ -23,6 +23,20 @@ Two kinds of pair, one spec each:
                          without a path passes (the clock name has to occur in the netlist, else FAIL).
   LAUNCH=CAPTURE:sync+   as sync, but a pair without a path = FAIL: for a pair the design always has (LCD=CORE: the
                          request flags of cdc.py cross_flag), so a cut or empty analysis text is no PASS.
+  LAUNCH=CAPTURE:reset   no path but those that end in the reset pins named after @.
+  .../COUNT              behind a rule: exactly COUNT end points are listed, those at named reset pins not counted.
+  ...@NAME,NAME          behind a rule or COUNT: paths may also end in the reset pin of these cells: the pad register of
+                         a port, or `pll` = the PLL that makes the capture clock. Each named reset pin must be driven from
+                         a register of the launch clock. This is read from the netlist, because the analysis lists no
+                         path to the reset of a PLL. The delay to a reset pin has no bound.
+Paths out of a LUT RAM: the analysis starts a path at the output of a register, a block RAM, a multiplier or a pad
+register. The read output of a LUT RAM is logic from the read address for it, so a path from the WRITE clock is not
+listed. On the LVDS board these are the 64 bits from the word store (`lane_word`) to `word_core` (`core`): the design has 85
+end points in that pair, the analysis lists 21 (4 Gray bits, 16 found bits, 1 answer). The 64 have 16 ns: a word is
+read two core clocks after it was written, or later (`fpga/scope/lvds_capture.py`). Their last part, from the store to
+`word_core`, is also the last part of the path from the read address, which the setup result of the core clock holds
+within one period of 8 ns. The other 8 ns are left for the write itself and the difference of the two clock trees.
+No check of the flow times that part.
 Not judged here: the route between the flip-flops of one synchronizer. Both have the receiving clock, so it is a path
 inside that clock and must arrive within one period of it: the clock constraints made from clock_table.py, which cover
 every clock, and the setup result of the static timing analysis of the same routed design (sta.tsv there).
@@ -31,6 +45,13 @@ clock_map.tsv of the pre-flash STA, sta_domains.json of the build run):
     python3 -m prjeagle.sta.analyze --db DB hds.v dec.sdf --clock ... --cross CORE=LCD --cross LCD=CORE > cross.txt
     python3 fpga/common/flow/cross_bound.py cross.txt hds.v CORE=LCD:154 LCD=CORE:sync
 Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL. Exit 0 = PASS, 1 = FAIL, 2 = usage.
+
+### cross_specs.py
+
+The rows CROSSINGS of the board package as arguments: the clock and the `--cross` pairs for prjeagle.sta.analyze, the
+specs for cross_bound.py. The clock names are those of sta_domains.json that occur in the netlist. A clock whose only
+loads are pads has no name there; for a pair of rule `reset` the clock net is read at the named pads. A clock that is not
+found ends it with exit 1, and the seed fails. The restore image has one pair on every board: the oscillator clock to `lcd`.
 
 ### gclk_from_nl.py
 

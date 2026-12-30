@@ -17,6 +17,7 @@ export HDS_IMAGE=${HDS_IMAGE:-product}
 # the name that fpga/boards/__init__.py settles on; it says on stderr why it refuses one
 HDS_BOARD=$(cd fpga && python3 -c 'from boards import NAME; print(NAME)') || { echo "PNR refused: HDS_BOARD"; exit 1; }
 export HDS_BOARD
+echo "PNR board $HDS_BOARD, image $HDS_IMAGE, build $HDS_BUILD"
 # the restore image has no PLL0 and no core clock: pll_post.py takes its clock list by this word
 CLOCK_LIST=; EMIT="scope.emit chip"; [ $HDS_IMAGE != restore ] || { CLOCK_LIST=restore; EMIT=restore.emit; }
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
@@ -269,9 +270,9 @@ for S in $SEEDS; do
   echo "PNR occupancy s$S (of 4900 each): $(grep -h 'instances EG_PHY_[LM]SLICE' $R/verilog.log | tr -s ' ' | tr '\n' ';')"
   grep -E "Max frequency for clock|ERROR" $L | tail -8
   # the core clock, or the pixel clock of the image without one
-  for c in $([ -n "$CLOCK_LIST" ] && echo lcd_pix || echo cap125_ps); do
+  for c in $(cd fpga && python3 -m common.clock_table main_clock $CLOCK_LIST); do
     echo "nextpnr critical path $c:"
-    awk "/Critical path report for clock .u_clocks.clk_${c}_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
+    awk "/Critical path report for clock .u_clocks.$c/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
   done
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
@@ -293,26 +294,17 @@ for S in $SEEDS; do
   # (cdc.py handover_words)
   python3 fpga/common/flow/nwe_hold.py $R/hds.v $R/dec.sdf > $R/nwe_hold.txt || { echo "PNR FAILED (nwe_hold.py: $R/nwe_hold.txt)"; rc=1; }
   tail -2 $R/nwe_hold.txt
-  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d.get(k, []) if "(%s)" % n in v), "none") for k in ("cap125", "lcd_pix", "pll0ref", "clk_in")])' $R/sta_domains.json $R/hds.v)
-  read -r CORE LCD PS CIN <<< "$X"
-  # timed: core to lcd / ps (held words, pulses); synchronizer first stage: lcd to core, and the
-  # oscillator clock (when the image has it) to every other clock
-  if [ -n "$CLOCK_LIST" ]; then
-    # the crossing this image always has: the release of `lcd`, oscillator clock to lcd
-    echo "PNR check not asked of the restore image: crossings cap125 to lcd_pix, cap125 to pll0ref, lcd_pix to cap125, clk_in to cap125, clk_in to pll0ref (no PLL0, no core clock)"
-    CK=$LCD=$(cd fpga && python3 -c 'from common import clock_table as c; print("%.6g" % c.DOMAIN_MHZ["lcd"])')
-    XS="--cross $CIN=$LCD"; SPECS="$CIN=$LCD:sync+"
+  # the crossings of the board package (fpga/boards/<board>/crossings.py) by the clock names of this
+  # run; a clock that is not found fails the seed
+  if python3 fpga/common/flow/cross_specs.py $R/sta_domains.json $R/hds.v $CLOCK_LIST > $R/cross_specs.txt; then
+    CK=$(sed -n 's/^clock //p' $R/cross_specs.txt); XS=$(sed -n 's/^cross //p' $R/cross_specs.txt); SPECS=$(sed -n 's/^specs //p' $R/cross_specs.txt)
+    ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CK $XS ) > $R/cross.txt 2>&1 \
+      || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
+    python3 fpga/common/flow/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
+    grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   else
-    CK=$CORE=125
-    XS="--cross $CORE=$LCD --cross $CORE=$PS --cross $LCD=$CORE"; SPECS="$CORE=$LCD:154 $CORE=$PS:8 $LCD=$CORE:sync+"
-    if [ "$CIN" != none ]; then
-      for T_ in $CORE $PS $LCD; do XS="$XS --cross $CIN=$T_"; SPECS="$SPECS $CIN=$T_:sync"; done
-    fi
+    echo "PNR FAILED (cross_specs.py: a clock of the board is missing)"; rc=1
   fi
-  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CK $XS ) > $R/cross.txt 2>&1 \
-    || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
-  python3 fpga/common/flow/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
-  grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   [ $rc != 0 ] || echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done

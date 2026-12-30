@@ -19,7 +19,7 @@ class LinkPads(Pads):
             # `lane_word`: lane n in bits 4n+3:4n, bit 4n first in time
             "lanes": Out(WORD),
             "link_reset": In(1),                         # core: 1 holds the lane registers in reset
-            "awake": In(1),                              # `adc_out`: the clock outputs to the ADC run
+            "adc_clock_off": In(1),                      # core, a register: 1 holds the clock outputs to the ADC low
             # core: the lines of the link, link.py port -> pins
             **{field: In(len(pins)) for field, pins in board_pins.LINK_PINS.items()},
         }
@@ -38,8 +38,10 @@ class LinkPads(Pads):
                 i_d=self.pins[pin], i_rst=self.link_reset, **{"o_q%d" % k: q[k] for k in range(SAMPLES)})
             lanes.append(q)
         m.d.comb += self.lanes.eq(Cat(lanes))
-        # one clock period per `adc_out` period; both halves 0 while the ADC sleeps
+        # one clock period per `adc_out` period. The clock stops by the reset of the pad registers,
+        # which needs no edge of `adc_out`: a flip-flop there would have 2 ns to settle. The first
+        # and the last pulse may be short (docs/developer/50-lvds-board.md, section 2)
         for pin in ("adc_clk0", "adc_clk1"):
-            self.oddr(m, converter_pads.CLOCK_PADS[pin], pin, "adc_out", self.awake, 0)
+            self.oddr(m, converter_pads.CLOCK_PADS[pin], pin, "adc_out", 1, 0, rst=self.adc_clock_off)
         for field, pins in board_pins.LINK_PINS.items():
             m.d.comb += [self.pins[pin].eq(getattr(self, field)[k]) for k, pin in enumerate(pins)]

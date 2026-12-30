@@ -76,10 +76,10 @@ link.py	self.status.s32_busy.eq(setup.s32_busy)	self.status.s32_busy.eq(0)	main	
 link.py	s24_start.eq(s24_written)	s24_start.eq(s24_written | s32_written)	main	S32 busy
 
 # link_reset stops the clock of the ADC
-link.py	self.awake.eq(~asleep)	self.awake.eq(~asleep & ~ctl.link_reset)	main	ADC clock in link_reset
+link.py	self.adc_clock_off.eq(self.sleep_adc)	self.adc_clock_off.eq(self.sleep_adc | ctl.link_reset)	main	ADC clock in link_reset
 
 # sleep does not stop the clock of the ADC
-link.py	self.awake.eq(~asleep)	self.awake.eq(1)	main	ADC clock follows sleep
+link.py	self.adc_clock_off.eq(self.sleep_adc)	self.adc_clock_off.eq(0)	main	ADC clock follows sleep
 
 # the words of the kept word in reverse order
 link.py	Cat(capture.lane_snap)	Cat(*capture.lane_snap[::-1])	main	snap word

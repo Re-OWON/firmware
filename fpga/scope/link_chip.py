@@ -34,6 +34,6 @@ class LinkChip(Chip):
             core.link_status.eq(link.status), link.sleep_adc.eq(pads.sleep.sleep_adc),
             clocks.link_clk.eq(self.pins["link_clk"]), clocks.link_reset.eq(link.link_reset),
             link.pll0_lock.eq(clocks.lock[1]), link.lanes.eq(pads.lanes),
-            pads.link_reset.eq(link.link_reset), pads.awake.eq(link.awake),
+            pads.link_reset.eq(link.link_reset), pads.adc_clock_off.eq(link.adc_clock_off),
             *(getattr(pads, field).eq(getattr(link, field)) for field in BOARD.board_pins.LINK_PINS),
         ]

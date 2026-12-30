@@ -31,9 +31,9 @@ CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'pads.py', 'testbank.py', 'top.py'
 # `ref` (clocks), the `ps`, `lcd` and `nwe` parts of the pads (pads), the write strobe that
 # clocks the reload trigger (multiboot), the lcd clock part (compose), the bench domains (testbank),
 # the ADC side of the crossing (lvds_capture), the switch of the ADC clock (link), the lane pads and
-# the ADC clock pads (link_pads)
+# the ADC clock pads (link_pads), the table of the clock crossings of a board, no logic (crossings)
 DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'link.py', 'link_pads.py', 'lvds_capture.py', 'multiboot.py',
-                    'pads.py', 'testbank.py', 'top.py')
+                    'pads.py', 'testbank.py', 'top.py', 'hds2102_ls/crossings.py', 'hds307s/crossings.py')
 # `domain="comb"` (a memory port read) and `m.d.comb` name no clock
 NO_CLOCK = ('comb',)
 # Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through the eg4

@@ -11,6 +11,13 @@
     n0 = n_clk0; n1 = n_clk1; #1000;
     chk(n_clk0 - n0 >= 499 && n_clk0 - n0 <= 501 && n_clk1 - n1 >= 499 && n_clk1 - n1 <= 501,
         "start: the clocks to the ADC are not 500 MHz");
+    // all this with link_reset = 1; bit 1 (the DAC clock) alone does not stop them
+    wr(`R_SLEEP, 16'h0001); #100; n0 = n_clk0; n1 = n_clk1; #1000;
+    chk(n_clk0 == n0 && n_clk1 == n1 && {adc_clk0, adc_clk1} === 2'b00, "sleep: the clocks to the ADC run or stand high");
+    wr(`R_SLEEP, 16'h0002); #100; n0 = n_clk0; n1 = n_clk1; #1000;
+    chk(n_clk0 - n0 >= 499 && n_clk0 - n0 <= 501 && n_clk1 - n1 >= 499 && n_clk1 - n1 <= 501,
+        "sleep: the clocks to the ADC do not come back with bit 0 = 0");
+    wr(`R_SLEEP, 16'h0000);
     chk({line_r5, line_r7, line_p7} === 3'b111, "start: levels of the link lines at power-up");
     wr(`R_LINK_CTL, 16'h0005); #100;
     chk({line_r5, line_r7, line_p7} === 3'b010, "start: line_p7 does not follow link_ctl");

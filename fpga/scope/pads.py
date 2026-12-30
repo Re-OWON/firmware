@@ -56,7 +56,7 @@ class Pads(wiring.Component):
         """the PLL locks that fpga_ready waits for"""
         return self.lock
 
-    def oddr(self, m, inst, pin, domain, d1, d0):
+    def oddr(self, m, inst, pin, domain, d1, d0, rst=0):
         """An output pad with a register for both clock edges, the instance `inst` on the pin `pin`.
         ODDR order, stated here once: d0 goes out after the rising edge of its clock, d1 after the
         falling edge, so a clock pad with d1 = 1, d0 = 0 is high in the second half of the clock and
@@ -64,10 +64,11 @@ class Pads(wiring.Component):
         HYPOTHESIS: this is the order of the silicon; a measurement of a forwarded clock edge
         against its data pad edge on the chip would prove it. The simulation model and the chip
         may differ here (forwarded clocks inverted), which no check here can tell, and the DAC
-        sampling point below depends on it."""
+        sampling point below depends on it.
+        rst = 1 holds the pad low, at once and without a clock (link_pads.py)."""
         q = Signal(name=pin + "_ddr")
         m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),
-                                      i_d1=d1, i_d0=d0, i_rst=0)
+                                      i_d1=d1, i_d0=d0, i_rst=rst)
         m.d.comb += self.pins[pin].eq(q)
 
     def add_adc(self, m):

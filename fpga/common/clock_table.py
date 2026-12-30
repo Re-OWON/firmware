@@ -3,7 +3,7 @@
 # emit.py) and the clock arguments of the timing analysis (sta_args() for flow_seed.sh, PLL_CLOCKS
 # for pll_post.py). Frequencies are computed from the PLL dividers. Standard library only, so the
 # flow scripts run it without Amaranth:
-#   python3 -m common.clock_table sdc|sta|hold_min|pll_fin [restore]
+#   python3 -m common.clock_table sdc|sta|hold_min|pll_fin|main_clock [restore]
 import math
 import re
 import sys
@@ -81,9 +81,13 @@ def analysis_mhz(net, mhz):
 
 
 def short_name(net):
-    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref: the clock names in the
-    flow's reports"""
-    return re.sub(r"^clk_(125_)?|(_ps)?_pre$", "", net)
+    """clk_cap125_ps_pre -> cap125, clk_125_pll0ref_pre -> pll0ref, clk_125_pre -> 125: the clock
+    names in the flow's reports"""
+    return re.sub(r"^clk_(125_(?!pre$))?|(_ps)?_pre$", "", net)
+
+
+def domain_short_name(domain):
+    return short_name(_PRE[_DOMAIN_NET[domain]])
 
 
 def sdc(clocks=PLL_CLOCKS):
@@ -109,7 +113,9 @@ if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) == 2 or restore else ""
     image = RESTORE_PLL_CLOCKS if restore else PLL_CLOCKS
     text = {"sdc": lambda: sdc(image), "sta": lambda: " ".join(sta_args(image)) + "\n", "hold_min": lambda: "%.3f\n" % HOLD_SLACK_MIN_NS,
-            "pll_fin": lambda: ",".join("%s=%s" % (pll, p["FIN"]) for pll, p in PLLS.items()) + "\n"}
+            "pll_fin": lambda: ",".join("%s=%s" % (pll, p["FIN"]) for pll, p in PLLS.items()) + "\n",
+            # the PLL output whose critical path the log of place and route shows
+            "main_clock": lambda: _PRE[_DOMAIN_NET["lcd" if restore else "core"]] + "\n"}
     if what not in text:
-        sys.exit("usage: python3 -m common.clock_table sdc|sta|hold_min|pll_fin [restore]")
+        sys.exit("usage: python3 -m common.clock_table sdc|sta|hold_min|pll_fin|main_clock [restore]")
     sys.stdout.write(text[what]())

@@ -1,101 +1,169 @@
 #!/usr/bin/env python3
 """Bound of the clock crossings on a routed design: the handover, pulse and flag cells of the design
-package (common.cdc) rely on it. One spec per pair LAUNCH=CAPTURE:PERIOD (every path arrives within
-2 capture periods, PERIOD in ns, a pair without a path fails), :sync (every path ends in a
-synchroniser first stage) or :sync+ (as :sync, a pair without a path fails). Input: the --cross text
-of prjeagle.sta.analyze and the netlist it ran on:
+package (common.cdc) rely on it. Input: the --cross text of prjeagle.sta.analyze, the netlist it ran
+on, and one spec per pair, LAUNCH=CAPTURE:RULE[/COUNT][@NAME,...] (cross_specs.py makes them):
     python3 fpga/common/flow/cross_bound.py cross.txt hds.v CORE=LCD:154 LCD=CORE:sync
-Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL (exit 2 = usage).
-What each spec requires and what is not judged: flow/README.md."""
+Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL (exit 1 = FAIL, 2 =
+usage). The rules, COUNT, the reset pins @NAME and what is not judged: flow/README.md."""
 import collections
 import re
 import sys
+from typing import NamedTuple
 
 from nwe_hold import read_netlist
 
 LINE = re.compile(r"^CROSS (\S+) -> (\S+)\s+(\S+)\s+(\S+)\s+d (\S+) .*? delta (-?[\d.]+)")
+SPEC = re.compile(r"([^=:]+)=([^=:]+):(sync\+?|reset|\d+(?:\.\d+)?)(?:/(\d+))?(?:@([\w,]+))?$")
+PAD_PINS = ("ipad[0]", "opad[0]", "bpad[0]")
 
 
-def synchronizer_loads(cells):
-    """net -> [(instance, pin)] of its loads, net -> (instance, pin) of its register output
-    driver"""
-    loads, drivers = collections.defaultdict(list), {}
-    for name, (_kind, pins) in cells.items():
-        for pin, net in pins.items():
-            if pin.startswith("q["):
-                drivers[net] = (name, pin)
-            else:
-                loads[net].append((name, pin))
-    return loads, drivers
+class Pair(NamedTuple):
+    launch: str
+    capture: str
+    rule: str                # sync, sync+, reset or "" (limit)
+    limit: float | None      # ns
+    count: int | None        # end points beside the reset pins
+    resets: tuple            # ports of pad registers, "pll" = the PLL of the capture clock
+
+    def __str__(self):
+        return "%s -> %s" % (self.launch, self.capture)
 
 
-def first_stage_problem(netlist, instance, pin, data_net, clock):
-    """"" when the path ends in the first stage of a synchronizer, else why not"""
-    cells, loads, drivers = netlist
-    if not pin.startswith("mi["):
-        return "capture pin %s is not the direct register input mi" % pin
-    if data_net not in drivers:
-        return "data net %s is not a register output" % data_net
-    out = cells[instance][1].get("q[%s" % pin[3:])
-    if out is None or not loads[out]:
-        return "register output unused or missing"
-    for name, load_pin in loads[out]:
-        if not load_pin.startswith("mi[") or cells[name][1].get("clk[0]") != clock:
-            return "output %s also loads %s.%s, not a register input on %s" % (
-                out, name, load_pin, clock)
-    return ""
+class Path(NamedTuple):
+    instance: str
+    pin: str
+    net: str
+    delay: float
+
+    def __str__(self):
+        return "%s.%s net %s" % self[:3]
+
+
+def read_spec(text):
+    hit = SPEC.match(text)
+    if not hit:
+        sys.exit("cross_bound.py: spec %r is not LAUNCH=CAPTURE:RULE[/COUNT][@NAME,...]" % text)
+    launch, capture, rule, count, names = hit.groups()
+    timed = rule[0].isdigit()
+    return Pair(launch, capture, "" if timed else rule, 2 * float(rule) if timed else None,
+                None if count is None else int(count), tuple(names.split(",")) if names else ())
+
+
+class Netlist:
+    def __init__(self, text):
+        self.text, self.cells = text, read_netlist(text)
+        self.loads, self.drivers = collections.defaultdict(list), {}     # drivers: register outputs
+        self.outputs = {}                                                # any other cell output
+        for name, (_kind, pins) in self.cells.items():
+            for pin, net in pins.items():
+                if pin.startswith("q["):
+                    self.drivers[net] = (name, pin)
+                else:
+                    self.loads[net].append((name, pin))
+                    if pin.split("[")[0] in ("f", "fx", "clkc", "clko"):
+                        self.outputs[net] = (name, pin)
+
+    def first_stage_problem(self, path, clock):
+        """"" when the path ends in the first stage of a synchronizer, else why not"""
+        if not path.pin.startswith("mi["):
+            return "capture pin %s is not the direct register input mi" % path.pin
+        if path.net not in self.drivers:
+            return "data net %s is not a register output" % path.net
+        out = self.cells[path.instance][1].get("q[%s" % path.pin[3:])
+        if out is None or not self.loads[out]:
+            return "register output unused or missing"
+        for name, load_pin in self.loads[out]:
+            if not load_pin.startswith("mi[") or self.cells[name][1].get("clk[0]") != clock:
+                return "output %s also loads %s.%s, not a register input on %s" % (
+                    out, name, load_pin, clock)
+        return ""
+
+    def reset_pin(self, name, clock):
+        """(instance, reset pin) of the pad of a port, or of the PLL that makes `clock`; None without
+        one"""
+        if name == "pll":
+            source, _ = self.outputs.get(clock, (None, None))
+            if source and self.cells[source][0] == "EG_PHY_GCLK":
+                source, _ = self.outputs.get(self.cells[source][1].get("clki[0]"), (None, None))
+            return (source, "reset[0]") if source and self.cells[source][0] == "EG_PHY_PLL" else None
+        pads = [n for n, (kind, pins) in self.cells.items() if kind == "EG_PHY_PAD" and name in (pins.get(p) for p in PAD_PINS)]
+        return (pads[0], "rst[0]") if len(pads) == 1 else None
+
+    def launched_by(self, net, clock, seen):
+        """a register on `clock` reaches the net directly or through logic"""
+        if net in self.drivers:
+            return self.cells[self.drivers[net][0]][1].get("clk[0]") == clock
+        if net in seen or net not in self.outputs:
+            return False
+        seen.add(net)
+        name, output = self.outputs[net]
+        bit = "" if output.startswith("fx[") else output[output.index("["):]
+        return any(pin[0] in "abcde" and pin[1] == "[" and pin.endswith(bit) and self.launched_by(source, clock, seen)
+                   for pin, source in self.cells[name][1].items())
+
+
+def judge_resets(pair, netlist):
+    """(reset pins the pair may end in, faults): each named one is there and reset by the launch
+    clock. Read from the netlist, because the analysis lists no path to the reset of a PLL."""
+    pins, faults = set(), []
+    for name in pair.resets:
+        found = netlist.reset_pin(name, pair.capture)
+        net = netlist.cells[found[0]][1].get(found[1]) if found else None
+        if net is None:
+            faults.append("FAIL %s: no %s of %s in the netlist" % (pair, "net at the reset pin" if found else "cell", name))
+        elif not netlist.launched_by(net, pair.launch, set()):
+            faults.append("FAIL %s: reset of %s (net %s) does not come from %s" % (pair, name, net, pair.launch))
+        else:
+            pins.add(found)
+    return pins, faults
+
+
+def judge(pair, paths, netlist, source):
+    """(line of the pair, faults)"""
+    resets, faults = judge_resets(pair, netlist)
+    paths = [p for p in paths if (p.instance, p.pin if "[" in p.pin else p.pin + "[0]") not in resets]
+    note = ", resets %s" % " ".join(pair.resets) if pair.resets else ""
+    if pair.count is not None and len(paths) != pair.count:
+        faults.append("FAIL %s: %d paths, %d expected in %s" % (pair, len(paths), pair.count, source))
+    if not paths and pair.rule in ("", "sync+"):
+        faults.append("FAIL %s: no path in %s" % (pair, source))
+    if pair.rule == "reset":
+        faults += ["FAIL %s: %s is none of the reset pins" % (pair, p) for p in paths]
+        return "%s: no path but to reset pins%s" % (pair, note), faults
+    if pair.rule:
+        faults += ["FAIL %s: %s at %s" % (pair, why, p) for p in paths
+                   for why in [netlist.first_stage_problem(p, pair.capture)] if why]
+        return "%s: %d paths, each ends in the first stage of a synchronizer%s" % (pair, len(paths), note), faults
+    faults += ["FAIL %s: %.3f ns > %.1f ns at %s" % (pair, p.delay, pair.limit, p) for p in paths if p.delay > pair.limit]
+    if not paths:
+        return None, faults
+    slowest = max(paths, key=lambda p: (p.delay, str(p)))
+    return "%s: %d paths, slowest %.3f ns of %.1f ns, %s%s" % (
+        pair, len(paths), slowest.delay, pair.limit, slowest, note), faults
 
 
 def main(path, netlist_path, specs):
-    text = open(netlist_path).read()
-    cells = read_netlist(text)
-    netlist = (cells,) + synchronizer_loads(cells)
-    worst, over, limit, sync, needed = {}, [], {}, set(), set()
-    for spec in specs:
-        pair, bound = spec.rsplit(":", 1)
-        key = tuple(pair.split("=", 1))
-        if bound in ("sync", "sync+"):
-            sync.add(key)
-            if bound == "sync+":
-                needed.add(key)
-        else:
-            limit[key] = 2 * float(bound)
-        for net in key:
-            if not re.search(r"\(%s\)" % re.escape(net), text):
-                over.append("FAIL %s: clock net %s is not in %s" % (pair, net, netlist_path))
-    count = collections.Counter()
+    pairs = [read_spec(text) for text in specs]
+    netlist = Netlist(open(netlist_path).read())
+    faults = ["FAIL %s=%s: clock net %s is not in %s" % (p.launch, p.capture, net, netlist_path)
+              for p in pairs for net in p[:2] if "(%s)" % net not in netlist.text]
+    listed = collections.defaultdict(list)
     for line in open(path):
         hit = LINE.match(line)
-        if not hit or hit.group(1, 2) not in set(limit) | sync:
-            continue
-        pair, delay = hit.group(1, 2), float(hit.group(6))
-        end = "%s.%s net %s" % hit.group(3, 4, 5)
-        count[pair] += 1
-        if pair in sync:
-            why = first_stage_problem(netlist, hit.group(3), hit.group(4), hit.group(5), pair[1])
-            if why:
-                over.append("FAIL %s -> %s: %s at %s" % (*pair, why, end))
-            continue
-        slowest = worst.get(pair, (float("-inf"), ""))
-        worst[pair] = max(slowest, (delay, end))
-        if delay > limit[pair]:
-            over.append("FAIL %s -> %s: %.3f ns > %.1f ns at %s" % (*pair, delay, limit[pair], end))
-    for pair, ns in limit.items():
-        if pair in worst:
-            print("%s -> %s: %d paths, slowest %.3f ns of %.1f ns, %s"
-                  % (*pair, count[pair], worst[pair][0], ns, worst[pair][1]))
-        else:
-            over.append("FAIL %s -> %s: no path in %s" % (*pair, path))
-    for pair in sorted(sync):
-        print("%s -> %s: %d paths, each ends in the first stage of a synchronizer"
-              % (*pair, count[pair]))
-        if pair in needed and not count[pair]:
-            over.append("FAIL %s -> %s: no path in %s" % (*pair, path))
-    print("\n".join(over + ["CROSS_BOUND %s" % ("FAIL" if over or not (limit or sync) else "PASS")]))
-    return 1 if over or not (limit or sync) else 0
+        if hit:
+            listed[hit.group(1, 2)].append(Path(*hit.group(3, 4, 5), float(hit.group(6))))
+    # the timed pairs in their order, then the others by name
+    for pair in [p for p in pairs if not p.rule] + sorted((p for p in pairs if p.rule), key=lambda p: p[:2]):
+        line, found = judge(pair, listed[pair[:2]], netlist, path)
+        if line:
+            print(line)
+        faults += found
+    print("\n".join(faults + ["CROSS_BOUND %s" % ("FAIL" if faults else "PASS")]))
+    return 1 if faults else 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        sys.exit(__doc__)
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
     sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3:]))

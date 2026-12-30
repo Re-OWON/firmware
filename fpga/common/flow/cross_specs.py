@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""The clock crossings of the board as arguments for the timing analysis and cross_bound.py (pnr.sh).
+    python3 fpga/common/flow/cross_specs.py sta_domains.json hds.v [restore]
+Reads the rows CROSSINGS of the board package (fpga/boards/<board>/crossings.py, env HDS_BOARD), the
+clock names that pll_post.py found (sta_domains.json) and the routed netlist. Prints three lines:
+"clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found: a line
+CROSS_SPECS FAIL on stderr, exit 1, no output (exit 2 = usage)."""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..")]
+from boards import BOARD, NAME, crossing  # noqa: E402
+from common import clock_table  # noqa: E402
+from nwe_hold import read_netlist  # noqa: E402
+
+# the restore image has no PLL0 and no core clock, on any board
+RESTORE_CROSSINGS = (crossing.Crossing("ref", "lcd", crossing.FIRST_STAGE_REQUIRED),)
+SYNC = {crossing.FIRST_STAGE: "sync", crossing.FIRST_STAGE_REQUIRED: "sync+", crossing.RESET_ONLY: "reset"}
+
+
+class Missing(Exception):
+    pass
+
+
+def report_name(domain):
+    """name of the domain in sta_domains.json"""
+    return "clk_in" if domain == "ref" else clock_table.domain_short_name(domain)
+
+
+def pad_clock(cells, ports):
+    """the one clock net of the pad registers of these ports: a clock without a register in the
+    fabric has no name in sta_domains.json"""
+    nets = {pins.get("clk[0]") for kind, pins in cells.values() if kind == "EG_PHY_PAD"
+            and {pins.get(p) for p in ("ipad[0]", "opad[0]", "bpad[0]")} & set(ports)}
+    if len(nets) != 1 or None in nets:
+        raise Missing("pads %s: clock nets %s, one expected" % (" ".join(ports), sorted(map(str, nets))))
+    return nets.pop()
+
+
+def spec(row, launch, capture):
+    """the argument of cross_bound.py for one row"""
+    if row.rule == crossing.TWO_PERIODS:
+        rule = "%.6g" % (1000 / clock_table.DOMAIN_MHZ[row.capture])
+    else:
+        rule = SYNC.get(row.rule) or "%.6g" % (row.rule / 2)         # cross_bound.py allows 2 periods
+    count = "" if row.paths is None else "/%d" % row.paths
+    return "%s=%s:%s%s%s" % (launch, capture, rule, count, "@" + ",".join(row.resets) if row.resets else "")
+
+
+def arguments(rows, domains, netlist):
+    """the three lines; Missing when a clock has no net in the netlist"""
+    cells = read_netlist(netlist)
+
+    def net(domain):
+        name = report_name(domain)
+        for candidate in domains.get(name, ()):
+            if "(%s)" % candidate in netlist:
+                return candidate
+        raise Missing("clock %s (%s): no net in the routed design" % (domain, name))
+
+    pairs = [(net(row.launch), pad_clock(cells, row.resets) if row.rule == crossing.RESET_ONLY else net(row.capture))
+             for row in rows]
+    timed = "lcd" if rows is RESTORE_CROSSINGS else "core"
+    return ["clock %s=%.6g" % (net(timed), clock_table.DOMAIN_MHZ[timed]),
+            "cross " + " ".join("--cross %s=%s" % pair for pair in pairs),
+            "specs " + " ".join(spec(row, *pair) for row, pair in zip(rows, pairs))]
+
+
+def main(domains_path, netlist_path, restore):
+    rows = BOARD.crossings.CROSSINGS
+    if restore:
+        print("PNR check not asked of the restore image: crossings %s (no PLL0, no core clock)" % ", ".join(
+            "%s to %s" % (report_name(row.launch), report_name(row.capture)) for row in rows
+            if (row.launch, row.capture) not in {r[:2] for r in RESTORE_CROSSINGS}), file=sys.stderr)
+        rows = RESTORE_CROSSINGS
+    try:
+        with open(domains_path) as domains, open(netlist_path) as netlist:
+            print("\n".join(arguments(rows, json.load(domains), netlist.read())))
+    except (Missing, OSError, ValueError) as e:
+        print("CROSS_SPECS FAIL board %s: %s" % (NAME, e), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["restore"]):
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3:] == ["restore"]))
