@@ -71,18 +71,22 @@ module tb_lvds_capture_paired;
   // ---- the ramp at the output, every core clock while `watch`. steps_up / steps_down: clocks with one
   // sample more / less than a word; jumps: any other distance, so a sample lost or doubled beside a
   // step; near: steps less than STEP_WAIT clocks after the one before; pair_bad: the other channel is
-  // not the same sample of the other group. With one channel on the ramp is that of its own group on `a`
+  // not the same sample of the other group. With one channel on the ramp is that of its own group on `a`.
+// ahead: how far the output is ahead of an even time base of the rate of the ADC, in samples: the
+// steps taken less the drift of the two clocks since the start of the run; its span is ahead_max - ahead_min
   wire [7:0] own_code = pick[2] ^ solo[1] ? 8'h55 : 8'h00;
   wire one_on = solo == 1 || solo == 2;
   wire [7:0] ramp = one_on ? a ^ own_code : pick[2] ? b : a;
   wire [7:0] other = one_on ? b ^ own_code : (pick[2] ? a : b) ^ 8'h55;
   reg watch = 0, watched = 0;
   reg [7:0] ramp_before, distance;
-  integer steps_up, steps_down, jumps, near, since, pair_bad;
+  integer steps_up, steps_down, jumps, near, since, pair_bad, run_clocks;
+  real ahead, ahead_min, ahead_max;
   always @(posedge clk) begin
     watched <= watch; ramp_before <= ramp;
     if (watch && !watched) begin
       steps_up = 0; steps_down = 0; jumps = 0; near = 0; pair_bad = 0; since = STEP_WAIT;
+      run_clocks = 0; ahead_min = 0.0; ahead_max = 0.0;
     end
     if (watch && other !== ramp) pair_bad = pair_bad + 1;
     if (watch && watched) begin
@@ -92,6 +96,10 @@ module tb_lvds_capture_paired;
         if (since < STEP_WAIT) near = near + 1;
         since = 0;
       end else if (distance !== 8'd8) jumps = jumps + 1;
+      run_clocks = run_clocks + 1;
+      ahead = steps_up - steps_down - run_clocks * 8 * (2.0 / pad_half - 1.0);
+      if (ahead < ahead_min) ahead_min = ahead;
+      if (ahead > ahead_max) ahead_max = ahead;
     end
   end
   task run(input integer clocks);
@@ -190,6 +198,8 @@ module tb_lvds_capture_paired;
       errors = k ? steps_down : steps_up;
       check("drift direction", errors >= 16 && errors <= 48, 1);
       check("groups", pair_bad, 0); check("drift status", status, 1);
+      $display("INFO %0s: %0d steps, time base off by a span of %0.2f samples", k ? "40 ppm slow" : "40 ppm fast",
+               errors, ahead_max - ahead_min);
     end
 
     // ---- 600 ppm fast: more than the steps follow (488 ppm), so the lead leaves its range
