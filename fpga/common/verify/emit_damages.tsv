@@ -11,14 +11,14 @@ reader.py	position = Signal(WORD_BITS)	position, _ = Signal(WORD_BITS), 0	prefet
 
 # write port of the FIFO memory without a name
 prefetch.py	wr, rd = write_port(mem, "fifo_write"),	wr, rd = mem.write_port(),	prefetch	emit prefetch FAILED: 3 unnamed signals ($signature__addr
-# a clock domain that two parts use and chip.py does not define
-scope/chip.py	for domain, net in clock_params.DOMAIN_CLOCK.items():	for domain, net in list(clock_params.DOMAIN_CLOCK.items())[:2]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
+# the clock domains that several parts use, of which chip.py defines only the first (every board has a second one, `lcd`)
+scope/chip.py	for domain, net in clock_params.DOMAIN_CLOCK.items():	for domain, net in list(clock_params.DOMAIN_CLOCK.items())[:1]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): lcd_clk lcd_rst
 
-# the board inputs of the pads left out of the connections of chip.py; one of them is read only by a submodule of the pads
-scope/chip.py	connect(m, core.board, pads.board)	pass	chip	hds307s_fpga.u_pads.adc_clk0_inv_sync.board__adc_clk0_inv
+# the bus left out of the connections of chip.py; the check has to see it one level down, at the facade in the core
+scope/chip.py	connect(m, pads.exmc, core.exmc)	pass	chip	_fpga.u_core.facade.exmc__nwe
 
 # a misspelt clock net
-clocks.py	i_fbclk=net["pll0_fb"]	i_fbclk=net["pll0_fbk"]	chip	KeyError: 'pll0_fbk'
+clocks.py	i_fbclk=net["clk_10m"]	i_fbclk=net["clk_10meg"]	chip	KeyError: 'clk_10meg'
 
 # an output pin that nothing drives (the pixel clock pad of the LCD)
 pads.py	m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)	pass	chip	emit chip FAILED: output pins that nothing drives (pads.py): lcd_pclk

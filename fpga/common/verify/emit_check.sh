@@ -5,7 +5,8 @@
 # without a name) and the four of the chip level (a clock domain that the chip does not define, an
 # input that chip.py does not connect, a misspelt clock net, an output pin without a driver), then
 # the register table self-check (regmap_v3.py check() + --block-sources) and the unread-settings
-# negative test. Last line on success: EMIT_CHECK <block> PASS.
+# negative test. The board is the one of HDS_BOARD; every damage is one on each board. Last line on
+# success: EMIT_CHECK <block> PASS.
 #   bash fpga/common/verify/emit_check.sh <block>
 set -e
 B=$1; O=fpga/build/$B; V=fpga/common/verify; mkdir -p $O
@@ -13,8 +14,9 @@ B=$1; O=fpga/build/$B; V=fpga/common/verify; mkdir -p $O
 T=fpga/common/verify/emit_damages.tsv   # the source changes of the negative tests
 for t in $B top; do
   (cd fpga && ${AMARANTH_PY:-python3} -m scope.emit $t $ABS/$O)
-  M=$t; [ $t = chip ] && M=hds307s_fpga
+  M=$t; [ $t = chip ] && M=$(cd fpga && python3 -B -c 'from boards import BOARD; print(BOARD.top)')
   ivl -g2005 -o $O/$t.vvp -s $M $O/$t.v toolchain/sim/eg4_prims.v toolchain/sim/eg4_logic_sim.v \
+    fpga/scope/verify/chip_lvds/eg4_iddrx2_sim.v \
     || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
   echo "iverilog $t OK"
 done

@@ -23,6 +23,7 @@ os.environ["PRJEAGLE_DB"] = "no database, the analyzer is replaced"
 sys.path.insert(0, HERE)
 import pll_post  # noqa: E402
 import pll_ref_cmp  # noqa: E402
+from boards.pll_reference_rows import Setting  # noqa: E402  (path: pll_ref_cmp)
 
 # the scripts that a run starts look for the clone from another working directory
 os.environ["PRJEAGLE"] = os.path.abspath(pll_post.prjeagle_env.clone())
@@ -214,7 +215,8 @@ def execute(place="y0", damage=None, absent=(), call=analyzer):
             write("%s/oracles/%s/src.md5" % (run, name), hashlib.md5(source).hexdigest())
         if damage:
             damage(run)
-        pll_ref_cmp.STOCK_SHA = hashlib.sha256(STOCK_FILE).hexdigest()
+        pll_ref_cmp.REFERENCE = pll_ref_cmp.REFERENCE._replace(
+            sha256=hashlib.sha256(STOCK_FILE).hexdigest())
         pll_post.subprocess = type("Calls", (),
                                    {"call": staticmethod(call), "STDOUT": subprocess.STDOUT})
         sys.argv, out, rc = ["pll_post.py", run, "s7pnr_s1", run + "/meta.json"], io.StringIO(), 0
@@ -364,6 +366,7 @@ def rules():
          damage=edit_cells("routed.json", lambda c: c["reg21"]["connections"].update(ce=[22])))
     case("write strobe without loads", ("PNR VOID: bus clock exmc_nwe",),
          damage=replace("hds.v", ".clk(" + NWE_NET, ".clk(other"))
+    bus_pin_of_a_pll()
     case("decode of another image", ("PNR VOID: decode not of",),
          damage=replace("fpga.bin", "image", "other"))
     case("raw record differs from the factory image", ("raw PLL record differing bits",),
@@ -372,6 +375,29 @@ def rules():
          damage=lambda run: write(run + "/../hds307s/toolchain/ext/stock307/fpga.bin", b"another"))
     case("the comparison fails without its report", ("PNR VOID: compare stopped: KeyError",),
          damage=edit("oracles/stock_factory/nl/nets.json", lambda d: d["gnd"].pop("drivers")))
+
+
+def bus_pin_of_a_pll():
+    """a clock pin whose one load is the reference of a PLL is idle; an endpoint on it, or another
+    load beside the reference that is no slice clock, fails. The PLL cell stands for the slice"""
+    slice_clock = "EG_PHY_MSLICE x1y1_s0 (.clk(%s))" % NWE_NET
+    reference = "EG_PHY_PLL pll0 (.refclk(%s))" % NWE_NET
+    idle = "PLL INFO bus clock %s: only PLL refclk loads (1), no exmc_nwe STA domain" % NWE_NET
+
+    def no_endpoint(command, **options):
+        rc = analyzer(command, **options)
+        if "prjeagle.sta.analyze" in command:
+            path = command[command.index("--tsv") + 1]
+            rows = open(path).read().splitlines(True)
+            write(path, "".join(row for row in rows if NWE_NET not in row))
+        return rc
+    case("bus pin feeds a PLL only", (idle,), rc=0, forbid=(" FAIL", "VOID"), call=no_endpoint,
+         damage=replace("hds.v", slice_clock, reference))
+    case("bus pin feeds a PLL only, yet has an endpoint", (
+        idle, "PNR VOID: pad clock %s counted as refclk-only but has STA endpoints" % NWE_NET),
+         damage=replace("hds.v", slice_clock, reference))
+    case("bus pin feeds a PLL and a data input", ("PNR VOID: bus clock exmc_nwe",), call=no_endpoint,
+         forbid=(idle,), damage=replace("hds.v", slice_clock, reference + ";\n  EG_PHY_LSLICE x1y1_s2 (.a(%s))" % NWE_NET))
 
 
 def reset_from(net, driver, name="nl/nets.json"):
@@ -386,6 +412,13 @@ def together(*damages):
     return damage
 
 
+def pll0_table(**fields):
+    """other declarations for PLL0; the caller puts the table of the board back"""
+    table = pll_ref_cmp.REFERENCE
+    row = table.plls["u_clocks.pll0"]._replace(**fields)
+    pll_ref_cmp.REFERENCE = table._replace(plls={**table.plls, "u_clocks.pll0": row})
+
+
 def declared_pin():
     """a declared pin difference to the factory image: both sides have the declared forms, else the
     declaration is stale (no difference) or has drifted (another one). The table declares no pin
@@ -393,9 +426,8 @@ def declared_pin():
     stock_nets, gnd = "oracles/stock_factory/nl/nets.json", ["const", "gnd"]
     fault = "PLL FAIL u_clocks.pll0 on X0Y0/PLL vs stock pll0 x0y0: declared pin reset %s\n"
     drift = fault % "drift: ours %s stock %s, declared fabric / const gnd"
-    known = pll_ref_cmp.STOCK_DECLARED
-    pll_ref_cmp.STOCK_DECLARED = {
-        **known, "u_clocks.pll0": {"pin:reset": ("fabric", "const gnd", "made up")}}
+    known = pll_ref_cmp.REFERENCE
+    pll0_table(pins={"reset": ("fabric", "const gnd", "made up")})
     case("declared pin: both forms as declared", (
         "pin:reset (ours fabric, stock const gnd: made up)",), rc=0, forbid=(" FAIL", "VOID"),
          damage=reset_from("pll0_rst", gnd, stock_nets))
@@ -406,7 +438,7 @@ def declared_pin():
                          reset_from("pll0_rst", ["pll3", "clkc0"])))
     case("declared pin: drift of the factory form", (drift % ("fabric", "const vcc"),),
          damage=reset_from("pll0_rst", ["const", "vcc"], stock_nets))
-    pll_ref_cmp.STOCK_DECLARED = known
+    pll_ref_cmp.REFERENCE = known
 
 
 def declared_term():
@@ -416,6 +448,12 @@ def declared_term():
         "declared -WIRE(PLL_CLKC2) not present\n",),
          damage=edit("tiles/decoded.json",
                      lambda d: d["pll_m_x0y0"]["terms"].append("WIRE(PLL_CLKC2)")))
+    known = pll_ref_cmp.REFERENCE
+    pll0_table(settings=(Setting(("+OURS",), (), "made up"),))
+    case("declared setting", ("+OURS (made up)",), rc=0, forbid=(" FAIL", "VOID"),
+         damage=tile_terms("pll_m_x0y0", "OURS"))
+    case("declared setting not present", (STOCK_PLL0 + "declared +OURS not present\n",))
+    pll_ref_cmp.REFERENCE = known
 
 
 def void_pin_compare():
@@ -470,16 +508,15 @@ def declared_pin_ground():
                      reset_from("pll0_rst", ["const", "gnd"], STOCK_DIR + "nl/nets.json"))
     tied = tile_terms("x0y0", "ARCVAL(A1,GND)", name=STOCK_DIR + "tiles/decoded.json")
     fault = STOCK_PLL0 + "pib %s x0y0 A1 GND %s but declared pin reset form %s"
-    known = pll_ref_cmp.STOCK_DECLARED
-    pll_ref_cmp.STOCK_DECLARED = {
-        **known, "u_clocks.pll0": {"pin:reset": ("fabric", "const gnd", "made up")}}
+    known = pll_ref_cmp.REFERENCE
+    pll0_table(pins={"reset": ("fabric", "const gnd", "made up")})
     case("declared pin: its letter tied where it is const gnd", ("STOCK ok u_clocks.pll0",), rc=0,
          forbid=(" FAIL", "VOID", "PIB NOTE"), damage=together(forms, tied))
     case("declared pin: const gnd, its letter not tied",
          (fault % ("stock", "False", "const gnd") + "\n",), damage=forms)
     case("declared pin: fabric, its letter tied", (fault % ("ours", "True", "fabric"),),
          damage=together(forms, tied, tile_terms("x0y0", "ARCVAL(A1,GND)")))
-    pll_ref_cmp.STOCK_DECLARED = known
+    pll_ref_cmp.REFERENCE = known
 
 
 def ground_ties():
@@ -577,10 +614,10 @@ def derived_declaration():
 
 def reference_unusable():
     """a reference design that does not decode, and an output declared as off that is in use"""
-    decode_file, off = pll_ref_cmp.eg4_decode.decode, pll_ref_cmp.STOCK_OFF
+    decode_file, known = pll_ref_cmp.eg4_decode.decode, pll_ref_cmp.REFERENCE
 
     def declare_used(_run):
-        pll_ref_cmp.STOCK_OFF = {**off, "u_clocks.pll0": [(0, (), [])]}
+        pll0_table(off=((0, (), ()),))
     # eg4_decode.decode returns the exit code of the step that failed
     pll_ref_cmp.eg4_decode.decode = lambda src, path, log: 1
     case("reference not decodable", ("PNR VOID: reference toolchain/ext/stock307/fpga.bin not "
@@ -590,7 +627,7 @@ def reference_unusable():
     case("an output declared as off is in use", (
         "PNR VOID: compare stopped: AssertionError: u_clocks.pll0 output 0 is in use\n",),
          damage=declare_used)
-    pll_ref_cmp.STOCK_OFF = off
+    pll_ref_cmp.REFERENCE = known
 
 
 def rule_that_stops():

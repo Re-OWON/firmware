@@ -1,27 +1,40 @@
 #!/usr/bin/env python3
-"""Compares the configuration bits of the IO sites of a board's pins (HDS_BOARD) between two images.
+"""Compares the configuration bits of the IO sites of a board's pins (HDS_BOARD) between a built image and the reference.
     HDS_BOARD=lvds_pads pad_bits.py FRAMES REFERENCE_FRAMES
-Reads two frames.bin of prjeagle.unpack and the pin list of the board; needs PRJEAGLE_DB (toolchain/prjeagle_env.sh).
-A site is every bit whose meaning in the chip database names the IO logic cell of the pad; an LVDS pair has two sites.
-Prints one row per site and one line per differing bit, with the other cells of the tile that can set the bit too: such a
-bit also differs when only that neighbour is set up differently. Exit code 0 = no bit differs, 1 = a bit differs, 2 = usage."""
+    pad_bits.py --check-reference REFERENCE_FRAMES
+Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference) and the pin list of the board; needs
+PRJEAGLE_DB (toolchain/prjeagle_env.sh). A site is every bit whose meaning in the chip database names the IO logic cell of
+the pad or one of its clock switches; an LVDS pair has two sites. Prints one row per site and one line per differing bit.
+A clock switch may name another global IO clock line than the reference (router's choice): its bits count as explained.
+Without a fault every compared bit is flipped once in the built image; each flip must be a fault, except one that only
+moves a clock switch to another global IO clock line (counted apart).
+Exit code 0 = no unexplained bit, 1 = a bit differs or a flip was missed, 2 = usage or a wrong reference."""
 import csv
+import hashlib
 import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-from boards import BOARD  # noqa: E402
-from prjeagle import chipdb, unpack_ref  # noqa: E402
-from prjeagle.padtable import SIDE_XY  # noqa: E402
+REFERENCE_SHA256 = "32a44a74ea2c325a6dc5f4abb73cd79d175025b56229a8230aaade23fb48910e"   # frames.bin of 6B9C037A
+FRAME_BYTES = 488        # one configuration frame, 3904 bits
+CLOCK_SWITCHES = ("ISCLKSWI", "IPCLKSWI", "OSCLKSWI", "OPCLKSWI")
 
 
-def sites():
+def check_reference(data):
+    """refuses any file but the frames of the reference image; returns its sha256"""
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != REFERENCE_SHA256:
+        print("pad_bits: REFUSED, the reference has sha256 %s, frames.bin of 6B9C037A has %s" % (sha, REFERENCE_SHA256))
+        raise SystemExit(2)
+    return sha
+
+
+def sites(board, side_xy):
     """(label, x, y, index of the IO logic cell) of every pin; the second leg of a pair is the next cell of the tile"""
-    table = BOARD.pins.pad_table()
-    for r in csv.DictReader(open(BOARD.pins_csv)):
+    table = board.pins.pad_table()
+    for r in csv.DictReader(open(board.pins_csv)):
         side, n, letter = re.fullmatch(r"P([LRTB])(\d+)([A-D])", r["pad"]).groups()
-        x, y = SIDE_XY[side.lower()](int(n))
+        x, y = side_xy[side.lower()](int(n))
         k = "ABCD".index(letter)
         yield r["ball"], x, y, k
         if table[r["net"]]["IOTYPE"].startswith("LVDS"):
@@ -29,44 +42,115 @@ def sites():
 
 
 def site_bits(db, positions, x, y, k):
-    """(tile name, [(bit name, other cells that set it, frame, bit in the frame)]) of one IO logic cell"""
-    token = "IOL%d." % k
+    """(tile name, [(terms of the bit, bit name, frame, bit in the frame)]) of one IO logic cell with its clock switches"""
+    tokens = ["IOL%d." % k] + ["(%s%d," % (s, k) for s in CLOCK_SWITCHES]
     for tile, t in db.tiles.items():
         if (t["x"], t["y"]) != (x, y) or not t["type"].startswith("iol"):
             continue
         entries = db.bits[t["type"]]
-        cells = [set(re.findall(r"IOL\d\.", " ".join(e["data"].values()))) for e in entries]
-        bits = [(entries[i]["name"], sorted(c[:-1] for c in cells[i] - {token}), f, p)
-                for i, f, p in positions[tile] if token in cells[i]]
+        terms = [" ".join(e["data"].values()) for e in entries]
+        bits = [(terms[i], entries[i]["name"], f, p) for i, f, p in positions[tile] if any(t in terms[i] for t in tokens)]
         if bits:
             return tile, bits
-    raise SystemExit("pad_bits: no tile with %s at x%dy%d" % (token, x, y))
+    raise SystemExit("pad_bits: no tile with IOL%d at x%dy%d" % (k, x, y))
+
+
+def switch_input(switch, bits, image):
+    """the input that a clock switch selects: the one whose set of bits is exactly the set bits of the switch; "" = none
+    set, None = no such input"""
+    own = [b for b in bits if "(%s," % switch in b[0]]
+    on = {b[1] for b in own if bit_value(image, b)}
+    masks = {}
+    for b in own:
+        for source in re.findall(r"\(%s,(\w+)\)" % switch, b[0]):
+            masks.setdefault(source, set()).add(b[1])
+    return next((s for s, m in masks.items() if m == on), None) if on else ""
+
+
+def bit_value(image, bit):
+    _, _, f, p = bit
+    return image[f * FRAME_BYTES + p // 8] >> (7 - p % 8) & 1
+
+
+def compare(all_sites, ours, reference, report):
+    """(differing bits without a reason, differing bits explained by the clock line)"""
+    faults = explained = 0
+    for label, tile, k, bits in all_sites:
+        inputs = {s: (switch_input(s, bits, ours), switch_input(s, bits, reference))
+                  for s in ["%s%d" % (s, k) for s in CLOCK_SWITCHES]}
+        lines = []
+        for b in bits:
+            a, r = bit_value(ours, b), bit_value(reference, b)
+            if a == r:
+                continue
+            switch = next((s for s in inputs if "(%s," % s in b[0]), None)
+            if switch and all(re.fullmatch(r"IOGCLK\d", i or "") for i in inputs[switch]):
+                explained += 1
+                reason = "explained: %s takes %s, reference %s (another global IO clock line)" % ((switch,) + inputs[switch])
+            else:
+                faults += 1
+                others = sorted(set(re.findall(r"IOL\d", b[0])) - {"IOL%d" % k})
+                reason = "FAULT" + (others and ", also set by " + " ".join(others) or "")
+            lines.append("    %s: ours %d, reference %d, %s" % (b[1], a, r, reason))
+        clocks = " ".join("%s=%s/%s" % ((s,) + i) for s, i in inputs.items() if any(i))
+        report("%-14s %s IOL%d: %d bits, %d set in the reference, %d differ%s"
+               % (label, tile, k, len(bits), sum(bit_value(reference, b) for b in bits), len(lines),
+                  clocks and ", clock ours/reference " + clocks))
+        for line in lines:
+            report(line)
+    return faults, explained
+
+
+def missed_flips(all_sites, ours, reference):
+    """(flips tried, flips to another clock line, flips missed): each compared bit of the built image inverted alone"""
+    positions = sorted({b[2:] for s in all_sites for b in s[3]})
+    clock_line = missed = 0
+    switch_bits = {b[2:] for s in all_sites for b in s[3] if "CLKSWI" in b[0]}
+    for f, p in positions:
+        damaged = bytearray(ours)
+        damaged[f * FRAME_BYTES + p // 8] ^= 0x80 >> p % 8
+        if not compare(all_sites, damaged, reference, lambda line: None)[0]:
+            if (f, p) in switch_bits:
+                clock_line += 1
+            else:
+                missed += 1
+    return len(positions), clock_line, missed
 
 
 def main():
-    if len(sys.argv) != 3 or not os.environ.get("PRJEAGLE_DB"):
+    if len(sys.argv) != 3 or sys.argv[2].startswith("-"):
         print(__doc__)
         return 2
-    images = [open(p, "rb").read() for p in sys.argv[1:]]
-    if len(images[0]) != len(images[1]):
-        raise SystemExit("pad_bits: the images have %d and %d bytes" % (len(images[0]), len(images[1])))
+    reference = open(sys.argv[2], "rb").read()
+    sha = check_reference(reference)
+    if sys.argv[1] == "--check-reference":
+        return 0
+    if sys.argv[1].startswith("-") or not os.environ.get("PRJEAGLE_DB"):
+        print(__doc__)
+        return 2
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+    from boards import BOARD
+    from prjeagle import chipdb, unpack_ref
+    from prjeagle.padtable import SIDE_XY
+    assert chipdb.FRAME_BITS == 8 * FRAME_BYTES
+    ours = open(sys.argv[1], "rb").read()
+    if len(ours) != len(reference):
+        raise SystemExit("pad_bits: the images have %d and %d bytes" % (len(ours), len(reference)))
     db = chipdb.Database(os.environ["PRJEAGLE_DB"])
     positions = unpack_ref.tile_bit_positions(db, chipdb.DEFAULT_LAYOUT)
-    differing = 0
-    for label, x, y, k in sites():
-        tile, bits = site_bits(db, positions, x, y, k)
-        rows = []
-        for name, others, f, p in bits:
-            ours, ref = (image[f * (chipdb.FRAME_BITS // 8) + p // 8] >> (7 - p % 8) & 1 for image in images)
-            rows.append((name, ours, ref, others))
-        diff = [r for r in rows if r[1] != r[2]]
-        differing += len(diff)
-        print("%-14s %s IOL%d: %d bits, %d set in the reference, %d differ"
-              % (label, tile, k, len(rows), sum(r[2] for r in rows), len(diff)))
-        for name, ours, ref, others in diff:
-            print("    %s: ours %d, reference %d%s" % (name, ours, ref, others and ", also set by " + " ".join(others) or ""))
-    print("PAD_BITS %s" % ("PASS" if not differing else "FAIL %d bits" % differing))
-    return 1 if differing else 0
+    all_sites = [(label,) + (lambda tile, bits: (tile, k, bits))(*site_bits(db, positions, x, y, k))
+                 for label, x, y, k in sites(BOARD, SIDE_XY)]
+    count = len({b[2:] for s in all_sites for b in s[3]})
+    faults, explained = compare(all_sites, ours, reference, print)
+    if faults:
+        print("PAD_BITS FAIL %d bits of %d, reference sha256 %s" % (faults, count, sha))
+        return 1
+    tried, clock_line, missed = missed_flips(all_sites, ours, reference)
+    print("flipped bits: %d tried, %d refused, %d only name another global IO clock line, %d missed"
+          % (tried, tried - clock_line - missed, clock_line, missed))
+    print("PAD_BITS %s %d sites, %d bits, %d equal, %d explained, reference sha256 %s"
+          % ("FAIL" if missed else "PASS", len(all_sites), count, count - explained, explained, sha))
+    return 1 if missed else 0
 
 
 if __name__ == "__main__":

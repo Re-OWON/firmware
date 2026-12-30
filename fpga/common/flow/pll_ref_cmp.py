@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Optional comparison of the PLLs of a run with reference designs; the per-seed PLL check calls it
 after its rules (a module). Reads toolchain/ext/simtest/<oracle>_<site>/t.bin (designs built with
-the vendor tool, TD) and toolchain/ext/stock307/fpga.bin (the factory image), neither published. A
-file that is absent: its comparison is skipped and named in the one line "comparison not run:
-<files>"; that is no failure. A file that is there must be the right one, decode, and match: a
-difference is declared here or fails the seed. Writes the decoded references to
-RUN_DIR/oracles/<name>/ (kept by md5)."""
+the vendor tool, TD) and the reference image that the board names (fpga/boards/<board>/
+pll_reference.py), neither published. A file that is absent: its comparison is skipped and named in
+the one line "comparison not run: <files>"; that is no failure. A file that is there must be the
+right one, decode, and match: a difference is declared by the board or fails the seed. Writes the
+decoded references to RUN_DIR/oracles/<name>/ (kept by md5)."""
 import hashlib
 import json
 import os
@@ -20,41 +20,9 @@ from boards import BOARD  # noqa: E402  (stdlib only)
 from pll_run import CTL_NAMES, PLL_AT, Void, clk0_sources  # noqa: E402
 from pll_run import pib_neighbour, pin_forms, pll_tiles, tile_mismatches  # noqa: E402
 
-PLL3 = "u_clocks.pll3"
-# the factory image itself (it runs on the scope), not a rebuild of its design
-STOCK_BIN = "toolchain/ext/stock307/fpga.bin"
-STOCK_SHA = "e62e776b2fd539d228096aa97e0b4a1f9ff804344947cf9879cb2eaa5af8ed2b"
-STOCK = {PLL3: "x40y0", "u_clocks.pll0": "x0y0"}      # cell -> its site in the factory image
-# declared differences to the factory image: "-term" there only, "+term" ours only (value = reason);
-# "pin:<p>" = (our form, its form, reason): another form fails (drift), equal forms fail (stale
-# declaration). u_clocks.pll0: none, its reset is fabric on both sides
-STOCK_DECLARED = {
-    PLL3: {"-ARCVAL(REFCLK,REFCLK_11)":
-           "stock REFCLK_11 from GCLK1; ours pad T7 PIO2PLL (locks on silicon)"},
-    "u_clocks.pll0": {},
-}
-# the same for PLL3 per placed site, each one checked against the vendor tool's g4p_T7 at that site
-STOCK_DECLARED_PLL3 = {"x0y71": {
-    "+ARCVAL(REFCLK,PIO2PLL_4)": "pad T7 pad-direct at X0Y71 (TD g4p_T7_x0y71)"}}
-STOCK_DECLARED_ARM = {
-    "-ARCVAL(REFCLK,REFCLK_11)":
-        "stock REFCLK_11 from GCLK1; ours REFCLK_10 (pad-T7 arm, read on silicon, TD g1g_T7)",
-    "+ARCVAL(REFCLK,REFCLK_10)":
-        "pad-T7 arm (read on silicon): gclkio pad T7 behind an explicit GCLK (TD g1g_T7)"}
-# PLL outputs that the factory design runs and ours leaves off (BOARD.clock_params.PLL_NETS): cell ->
-# (output, factory-only phase and divider bits of the fields "divider - 1" and "phase", raw record
-# bits). Off = divider 1, phase 1, not enabled, as the vendor tool writes an unused output
-STOCK_OFF = {
-    PLL3: [(1, ("CPHASE,1", "DIV,0", "DIV,1"), [52, 61, 62, 212])],
-    "u_clocks.pll0": [(2, ("CPHASE,1", "CPHASE,2", "DIV,0", "DIV,1", "DIV,2"),
-                       [69, 70, 78, 79, 80, 183]),
-                      (3, ("CPHASE,1", "CPHASE,2", "DIV,0", "DIV,1", "DIV,2"),
-                       [87, 88, 96, 97, 98, 213])],
-}
-# The raw bits of PLL3's reference select depend on the placed site. They are derived: raw
-# g4p_T7_<site> ^ raw g4p_T7_x40y0 (one build, at x40y0 with REFCLK_11 like the factory image, so
-# only the reference select differs), and stay inside this field
-RAW_REF_SITE = "x40y0"
+# the reference image and the declared differences of the board
+REFERENCE = BOARD.pll_reference.PLL_REFERENCE
+# raw record bits of the reference select. Which of them a pad sets depends on the placed site
 RAW_REF_FIELD = {235, 236, 244, 245}
 
 
@@ -77,6 +45,11 @@ class Ref:
 
     def forms(self):
         return pin_forms(self.nets, self.nl, PLL_AT[self.site])
+
+
+def short(name):
+    """u_clocks.pll3 -> pll3"""
+    return name.split(".")[1]
 
 
 def raw_record(path, site):
@@ -102,12 +75,13 @@ class Refs:
                          "TD", site)
 
     def stock(self, site):
-        if os.path.exists(STOCK_BIN):
-            sha = hashlib.sha256(open(STOCK_BIN, "rb").read()).hexdigest()
-            if sha != STOCK_SHA:
-                raise Void("factory stock %s sha256 %s != %s" % (STOCK_BIN, sha[:16],
-                    STOCK_SHA[:16]))
-        return self.load("stock_factory", STOCK_BIN, "stock", site)
+        image = REFERENCE.image
+        if os.path.exists(image):
+            sha = hashlib.sha256(open(image, "rb").read()).hexdigest()
+            if sha != REFERENCE.sha256:
+                raise Void("factory stock %s sha256 %s != %s" % (image, sha[:16],
+                    REFERENCE.sha256[:16]))
+        return self.load("stock_factory", image, "stock", site)
 
     def load(self, name, src, label, site):
         """the decoded reference, None if its file is absent"""
@@ -220,10 +194,11 @@ def oracle_pins(run, pll, ref, report):
 
 
 def compare_oracle(run, report, refs, pll):
-    """PLL3 against the vendor tool's design of the same reference pad at the placed site: reference
+    """a PLL against the vendor tool's design of the same reference pad at the placed site: reference
     arcs, pll_pll terms, clock entry, pins, bits (the other PLL parameters of that design differ)"""
     arm = run.on_t7_arm(pll)
-    ref = refs.oracle("g1g_T7" if arm else "g4p_T7", pll.site)
+    table = REFERENCE.plls[pll.name].pad_input
+    ref = refs.oracle(table.buffered_design if arm else table.design, pll.site)
     if ref is None:
         return
     name = os.path.basename(ref.dir)
@@ -257,54 +232,62 @@ def compare_oracle(run, report, refs, pll):
             " ".join("%s=%s" % (p, forms.get(p)) for p in pins if forms.get(p) != "open"), name))
 
 
-def pll3_declared(run, report, refs, pll, stock):
-    """(declared terms, raw bits) of PLL3 against the factory image at the placed site, None if a
-    reference design is absent"""
-    placed, home = refs.oracle("g4p_T7", pll.site), refs.oracle("g4p_T7", RAW_REF_SITE)
-    arm = refs.oracle("g1g_T7", pll.site) if run.on_t7_arm(pll) else None
-    if placed is None or home is None or (run.on_t7_arm(pll) and arm is None):
+def pad_input_declared(run, report, refs, pll, stock):
+    """(declared terms, raw bits) of the reference select against the reference image at the placed
+    site, None if a design of the vendor tool is absent"""
+    table = REFERENCE.plls[pll.name].pad_input
+    if table is None:
+        return {}, []
+    name, home_site, buffered = table.design, stock.site, run.on_t7_arm(pll)
+    placed, home = refs.oracle(name, pll.site), refs.oracle(name, home_site)
+    arm = refs.oracle(table.buffered_design, pll.site) if buffered else None
+    if placed is None or home is None or (buffered and arm is None):
         return None
     records = {"ours": raw_record(run.dir, pll.site), "stock": stock.raw()}
     records.update((os.path.basename(r.dir), r.raw()) for r in (placed, home, arm) if r)
     if None in records.values():
-        raise Void("pll3 raw records missing: %s" % ", ".join(k for k, v in records.items()
-            if v is None))
+        raise Void("%s raw records missing: %s" % (short(pll.name), ", ".join(
+            k for k, v in records.items() if v is None)))
     bits = differing(placed.raw(), home.raw())
     if not set(bits) <= RAW_REF_FIELD:
-        raise Void("pll3 derived raw bits %s outside the reference-select field %s "
-                   "(g4p_T7_%s vs g4p_T7_%s not one build)" % (
-            bits, sorted(RAW_REF_FIELD), pll.site, RAW_REF_SITE))
+        raise Void("%s derived raw bits %s outside the reference-select field %s "
+                   "(%s_%s vs %s_%s not one build)" % (
+            short(pll.name), bits, sorted(RAW_REF_FIELD), name, pll.site, name, home_site))
     unbacked = [i for i in bits if placed.raw()[i] == stock.raw()[i]]
     if unbacked:
-        report.fail("PLL FAIL %s on %s: declared raw bits %s not TD-backed (g4p_T7_%s == stock "
-                    "there)" % (pll.name, pll.bel, unbacked, pll.site))
-    # factory-to-g4p bits, then g4p-to-g1g bits, both one build
+        report.fail("PLL FAIL %s on %s: declared raw bits %s not TD-backed (%s_%s == stock "
+                    "there)" % (pll.name, pll.bel, unbacked, name, pll.site))
+    # bits from the reference image to the direct pad, then from there to the buffered one
     if arm:
-        return dict(STOCK_DECLARED_ARM), sorted(set(bits) ^ set(differing(arm.raw(), placed.raw())))
-    declared = dict(STOCK_DECLARED[PLL3])
-    # the vendor tool takes the factory image's input there too
-    if "ARCVAL(REFCLK,REFCLK_11)" in placed.terms():
-        declared.pop("-ARCVAL(REFCLK,REFCLK_11)", None)
-    for term, why in STOCK_DECLARED_PLL3.get(pll.site, {}).items():
+        return dict(table.buffered_terms), sorted(set(bits) ^ set(differing(arm.raw(), placed.raw())))
+    # the vendor tool may take the input of the reference image at the placed site too
+    declared = {term: why for term, why in table.terms.items() if term[1:] not in placed.terms()}
+    for term, why in table.site_terms.get(pll.site, {}).items():
         if term[1:] in placed.terms():
             declared[term] = why
         else:
-            report.fail("PLL FAIL %s on %s: declared %s not in TD g4p_T7_%s" % (pll.name, pll.bel,
-                term, pll.site))
+            report.fail("PLL FAIL %s on %s: declared %s not in TD %s_%s" % (pll.name, pll.bel,
+                term, name, pll.site))
     return declared, bits
 
 
 def off_outputs(name):
-    """(declared terms, raw bits) of the outputs that the factory design runs and ours leaves off"""
+    """(declared terms, raw bits) of the outputs that the reference design runs and ours leaves off"""
     declared, bits = {}, []
-    for k, fields, raw in STOCK_OFF[name]:
-        assert BOARD.clock_params.PLL_NETS[name.split(".")[1]][k] is None, \
+    for k, fields, raw in REFERENCE.plls[name].off:
+        assert BOARD.clock_params.PLL_NETS[short(name)][k] is None, \
             "%s output %d is in use" % (name, k)
         for a in ["-PROPERTY(PLL.CLKC%d_ENABLE,ENABLE)" % k,
                   "-WIRE(PLL_CLKC%d)" % k] + ["-SELECTOR(PLL,CLKC%d_%s)" % (k, f) for f in fields]:
             declared[a] = "output %d is off, no load" % k
         bits += raw
     return declared, bits
+
+
+def settings(name):
+    """(declared terms, raw bits) of the settings that have another value on purpose"""
+    rows = REFERENCE.plls[name].settings
+    return {a: row.reason for row in rows for a in row.terms}, [i for row in rows for i in row.bits]
 
 
 def stock_pins(run, pll, stock, pins):
@@ -330,20 +313,20 @@ def stock_pins(run, pll, stock, pins):
 def compare_stock(run, report, refs, pll):
     """a PLL against the same one of the factory image: every term, raw bit, GND tie and pin form,
     but for the declared ones"""
-    stock = refs.stock(STOCK[pll.name])
-    known = (dict(STOCK_DECLARED[pll.name]), [])
-    if pll.name == PLL3:
-        known = pll3_declared(run, report, refs, pll, stock) if stock else None
-    if stock is None or known is None:
+    table = REFERENCE.plls[pll.name]
+    stock = refs.stock(table.site)
+    known = pad_input_declared(run, report, refs, pll, stock) if stock else None
+    if known is None:
         return
-    off = off_outputs(pll.name)
-    declared, raw_bits = {**known[0], **off[0]}, sorted(set(known[1]) | set(off[1]))
-    pins = {a[4:]: v for a, v in declared.items() if a.startswith("pin:")}
+    declared, raw_bits = {}, set()
+    for terms, bits in (known, off_outputs(pll.name), settings(pll.name)):
+        declared.update(terms)
+        raw_bits |= set(bits)
+    raw_bits, pins = sorted(raw_bits), table.pins
     diff = sorted("-" + a for a in stock.terms() - pll.terms) + sorted("+" + a
         for a in pll.terms - stock.terms())
     bad = [a for a in diff if a not in declared]
-    bad += ["declared %s not present" % a for a in declared if not a.startswith("pin:")
-            and a not in diff]
+    bad += ["declared %s not present" % a for a in declared if a not in diff]
     bad += bit_faults(run, pll, stock, raw_bits, pins) + stock_pins(run, pll, stock, pins)
     place = "%s %s" % (PLL_AT[stock.site], stock.site)
     if bad:
@@ -355,19 +338,22 @@ def compare_stock(run, report, refs, pll):
                 "except declared: %s" % (
         pll.name, pll.bel, place, raw_bits, "pib GND" if same_side
         else "pib GND n/a (other x side)",
-        "; ".join("%s (%s)" % (a, v if isinstance(v, str) else "ours %s, stock %s: %s" % v) for a,
-                  v in declared.items()) or "none"))
+        "; ".join(["%s (%s)" % row for row in declared.items()] + [
+            "pin:%s (ours %s, stock %s: %s)" % (p, *form) for p, form in pins.items()]) or "none"))
 
 
 def compare(run, report):
     """every comparison whose reference files are there; the absent files on one line"""
     refs = Refs(run)
-    if PLL3 in run.plls:                     # a missing PLL fails in the rule plls_placed
-        compare_oracle(run, report, refs, run.plls[PLL3])
-    for name in STOCK:
+    # a missing PLL fails in the rule plls_placed
+    designs = [name for name, table in REFERENCE.plls.items() if table.compare_design]
+    for name in designs:
+        if name in run.plls:
+            compare_oracle(run, report, refs, run.plls[name])
+    for name in REFERENCE.plls:
         if name in run.plls:
             compare_stock(run, report, refs, run.plls[name])
-    for name in sorted(set(run.plls) - {PLL3}):
+    for name in sorted(set(run.plls) - set(designs)):
         report.line("TILE none %s: no TD oracle entry" % name)
     if refs.absent:
         report.line("comparison not run: %s" % ", ".join(sorted(refs.absent)))

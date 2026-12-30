@@ -273,12 +273,29 @@ def pll_clocks(run, report, clocks):
         report.line("PLL INFO domain %s: loads only %s, no register -> no STA endpoint expected, endpoint check skipped" % (domain, loads))
 
 
+def only_references(report, clocks, hds, net, what, domain):
+    """True if a pad clock feeds nothing but references of PLLs: it has no register, so it is idle, and
+    static_timing fails at any endpoint on it"""
+    # cell inputs: without the output that drives the net (the pad, or the buffer behind it)
+    loads = len(re.findall(r"\(%s\)" % net, hds)) - 1
+    references = len(re.findall(r"\.refclk\(%s\)" % net, hds))
+    if not loads == references >= 1:
+        return False
+    report.line("PLL INFO %s %s: only PLL refclk loads (%d), no %s STA domain (0 endpoints checked)" % (what, net, references, domain))
+    clocks.idle.append(net)
+    return True
+
+
 def bus_clocks(report, clocks, hds):
-    """clocks from a bus pin (BOARD.clock_params.BUS_CLOCKS), found by the ball name of the pad; returns
-    their nets"""
+    """clocks from a pin besides clk_in (BOARD.clock_params.BUS_CLOCKS), found by the ball name of the
+    pad; returns their nets. A pin needs a slice clock, or a PLL that it alone feeds"""
     found = []
     for pin, period in BOARD.clock_params.BUS_CLOCKS:
         nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
+        if len(nets) == 1 and only_references(report, clocks, hds, nets[0], "bus clock", pin):
+            clocks.args.append("%s=%.6g" % (nets[0], 1000 / period))
+            found += nets
+            continue
         n_load = len(re.findall(r"\.clk\(%s\)" % nets[0], hds)) if len(nets) == 1 else 0
         if not n_load:
             report.fail("PNR VOID: bus clock %s: pad nets %s, %d clock loads in hds.v" % (pin, nets, n_load))
@@ -309,15 +326,9 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
         if net != PAD_T7_NET:
             report.fail("PNR VOID: pad GCLK %s is not pad T7 (x20y71.1): unconstrained clock" % net)
             continue
-        # cell inputs: without the output of the buffer
-        n_load = len(re.findall(r"\(%s\)" % net, hds)) - 1
-        n_ref = len(re.findall(r"\.refclk\(%s\)" % net, hds))
         clocks.args.append("%s=%.6g" % (net, BOARD.clock_params.CLK_IN_MHZ))
-        if n_load == n_ref >= 1:
-            report.line("PLL INFO pad GCLK %s: only PLL refclk loads (%d), no clk_in STA domain (0 endpoints checked)" % (net, n_ref))
-            clocks.idle.append(net)
-        else:
-            clocks.names["clk_in"], clocks.loads["clk_in"] = [net], n_load
+        if not only_references(report, clocks, hds, net, "pad GCLK", "clk_in"):
+            clocks.names["clk_in"], clocks.loads["clk_in"] = [net], len(re.findall(r"\(%s\)" % net, hds)) - 1
 
 
 def analyze(run, clocks):
@@ -373,7 +384,7 @@ def static_timing(run, report):
     text, table = analyze(run, clocks)
     for net in clocks.idle:                  # a load that the count missed shows up as an endpoint
         if "\t%s\t" % net in table:
-            report.fail("PNR VOID: pad GCLK %s counted as refclk-only but has STA endpoints" % net)
+            report.fail("PNR VOID: pad clock %s counted as refclk-only but has STA endpoints" % net)
     for domain, nets in clocks.names.items():
         if not any("\t%s\t" % net in table for net in nets):
             report.fail("PNR VOID: 0 %s endpoints in the decoded STA (names %s)" % (domain, nets))

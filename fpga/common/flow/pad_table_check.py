@@ -78,7 +78,10 @@ def want_terms(row):
 
 def second_legs(rows, site):
     """site of the second leg -> (ball of the first leg, terms). Both legs lie in one IO tile, the second one IOL after
-    the first. Input: a receiver of the differential standard with the same termination; output: its driver on (TSMUX)."""
+    the first. Input: a receiver of the differential standard with the same termination; output: its driver on (TSMUX).
+    Source of DIFF_SSTL18 and of TSMUX 0|INV: the decoded second legs of the LVDS pairs of the FPGA image 6B9C037A
+    (inputs J4, J1 and R1, output H5), written by the module prjeagle.diffpads; fpga/boards/lvds_pads/build.sh compares the
+    bits of such legs with that image."""
     legs = {}
     for ball, row in rows.items():
         if row["IOTYPE"].startswith("LVDS"):

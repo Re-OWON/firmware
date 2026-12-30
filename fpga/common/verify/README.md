@@ -201,7 +201,7 @@ The scripts are published because their logic is the documentation of the flow. 
 | script | what it does | missing | without it |
 |---|---|---|---|
 | `fpga/common/flow/pnr.sh` and the scripts it calls per seed: `fpga/common/flow/flow_seed.sh`, `fpga/common/flow/flow_build.sh`, `fpga/common/flow/pad_table_check.py`, `fpga/common/flow/pll_post.py` | whole chip: emit, synthesis, legalize, pads, place and route, bitstream, decode, timing, gates | the chip data (`fpga/README.md`, quick start step 5). With it, first build the forks of yosys, nextpnr and prjeagle: `toolchain/ci/image_tools.sh` | stops |
-| `fpga/common/flow/pll_ref_cmp.py`, called by `fpga/common/flow/pll_post.py` | compares the PLLs of a run with reference designs | designs built with the vendor tool, and the original FPGA image | skipped, with the line `comparison not run: <files>`; the seed can still pass |
+| `fpga/common/flow/pll_ref_cmp.py`, called by `fpga/common/flow/pll_post.py` | compares the PLLs of a run with reference designs | designs built with the vendor tool, and the original FPGA image of the board (`pll_reference.py` of the board package names it) | skipped, with the line `comparison not run: <files>`; the seed can still pass |
 | `cosim/build.sh`, `cosim/libkey.sh`, and `v3stim/run.sh`, which calls them | Verilator model of the top and its key (`cosim/README.md`) | the C++ harness `cosim_c.cpp` | no model: `build.sh` ends with `BUILD FAIL` |
 | `probes/run_probes.sh`, `block_synth.sh`, the `synth` step of `lib.sh` | quick synthesis (cell counts, logic levels) | the quick-synthesis script | the first two fail; a block run ends with `synth=not-run` |
 
