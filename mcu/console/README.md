@@ -79,8 +79,7 @@ From the first `RAMLOAD` on the staging buffer, which is the acquisition memory,
 
 Test commands, in builds with `debug-cmds` only. The generator is set and read over SCPI; `set_generator` of the
 unit tools (not published) does both for a test script. No query is added for a value
-that is only stored: `MEM?` reads it, and `state.py` of the same tools gives it by its name in the map file
-`state_paths.toml` (`docs/developer/firmware-state.md`).
+that is only stored: `MEM?` reads it (`docs/developer/firmware-state.md`).
 
 | Command | What it does | Reply |
 |---|---|---|

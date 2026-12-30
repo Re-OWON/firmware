@@ -25,8 +25,7 @@ default = ["debug-cmds"]  # as in the unit image (hds307s-fw): every command
 # - the test commands = every other command: tests and probes that act on the hardware directly (KEY .., ACQ, SCREEN,
 #   SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GENZ, BL, BAT FORCE, KEY?, REG? / REG, MEM?, XE, PIX?,
 #   SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, ...). A test command whose effect an SCPI message gives is not kept.
-#   No query is added for a value that is only stored: MEM? reads it, and state.py of the unit tools (not published)
-#   gives it by its name in the map file state_paths.toml (docs/developer/firmware-state.md).
+#   No query is added for a value that is only stored: MEM? reads it (docs/developer/firmware-state.md).
 # The CDC port, its reply queue and the SAVE lines stay in both builds (the rescue set and the USB descriptor need
 # them). Off (`--no-default-features` on hds307s-fw): a test command gets the unknown-command reply. Every dependent
 # names this crate with default-features = false; hds307s-fw forwards its own debug-cmds.
