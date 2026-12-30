@@ -238,19 +238,24 @@ fn draw_scope(
         (None, Some(n)) => Overlay::Image(n),
         _ => Overlay::None,
     };
-    let fx =
+    let mut fx =
         ui::fixture::Fixture { shown: state.setup, cursors: state.cursors, ..Default::default() };
+    let fft = ui::screen::FftShown {
+        cfg: state.fft,
+        peak: state.fft_peak,
+        lanes: state.fft_lanes,
+        ..Default::default()
+    };
+    let probe = scope_core::channel::ChannelId::each(|c| state.user.probe(c));
+    fx.fft.update(&state.setup, probe, &fft);
     let mut s = fx.screen(Page::Scope, menu, &state.user, overlay);
     s.note = &replay.panels.note;
     // as the fw's screen view (pass/screen.rs)
     s.cursor_focus = menu.focus(&state.user) == scope_core::focus::Focus::Cursor;
     s.running = state.running;
     s.decode.idle = state.idle;
-    s.fft.cfg = state.fft;
     s.refs = state.refs;
     s.mask = state.mask.then(|| state.mask_counts.unwrap_or_default());
-    s.fft.peak = state.fft_peak;
-    s.fft.lanes = state.fft_lanes;
     // the counter as the fw hands it to the screen (pass/screen.rs: only the trigger source's
     // measurement, only while an acquisition runs)
     let (counter_ch, counter_hz) = state.counter;
