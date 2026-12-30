@@ -340,11 +340,13 @@ fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork)
     main_screen::draw(frame, &live);
 }
 
-/// The numbers of the frequency axis that no cursor line and no readout of their row meets.
-fn draw_frequency_axis(frame: &mut Frame, v: &Screen<'_>) {
-    fft_label::draw_axis(frame, v.fft.label(), |cols| {
-        cols.1 < readouts::counter_row_start(counter_on(v.user), v.mask.is_some())
-            && cursor::clear_of_lines(v.cursors, cursor::Kind::from_menu(v.user), cols)
+/// The numbers of the axes of the spectrum that no letter of a cursor line, no readout of their row
+/// and none of the `texts` at the left of the plot meets.
+fn draw_axis_numbers(frame: &mut Frame, v: &Screen<'_>, texts: &main_screen::LeftTexts) {
+    fft_label::draw_axis(frame, v.fft.label(), |cell| {
+        cell.x1 < readouts::counter_row_start(counter_on(v.user), v.mask.is_some())
+            && cursor::clear_of_lines(v.cursors, cursor::Kind::from_menu(v.user), cell)
+            && texts.leave(cell, meas_bottom(v.menu))
     });
 }
 
@@ -413,7 +415,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             // The label block and the range text (top right) lie over the cursor lines: a line
             // through a digit makes it another one
             fft_label::draw(frame, v.fft.label());
-            draw_frequency_axis(frame, v);
+            draw_axis_numbers(frame, v, &places);
             fft_label::draw_math(
                 frame,
                 scope_core::chan_math::MATH_OPTIONS.get(user.math() as usize),

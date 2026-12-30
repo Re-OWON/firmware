@@ -2,6 +2,7 @@
 
 use crate::band_work::BandWork;
 use crate::cursor::{self, Cursors, ReadoutPlace};
+use crate::draw::Area;
 use crate::fft_label::{Block, ROW_TOP};
 use crate::measure_view;
 use crate::quantity::{chrome3, timebase_text};
@@ -23,8 +24,21 @@ pub struct LeftTexts {
     pub readout: Option<ReadoutPlace>,
     /// First row of the first REF info line.
     pub ref_top: i32,
+    /// Last row of the last one; 0 = no line.
+    pub ref_last: i32,
     /// Text lines of the measurements (`measure_view::MeasureView::lines`).
     pub measure_lines: i32,
+}
+
+impl LeftTexts {
+    /// No text at the left of the plot has a row of `cell`; the measurements end at `meas_bottom`.
+    pub(crate) fn leave(&self, cell: Area, meas_bottom: i32) -> bool {
+        let meets = |(first, last): (i32, i32)| cell.y1 >= first && cell.y0 <= last;
+        let readout = self.readout.filter(|place| !place.right);
+        !(readout.is_some_and(|place| meets(place.rows))
+            || meets((self.ref_top, self.ref_last))
+            || meets(measure_view::rows_lines(meas_bottom, self.measure_lines)))
+    }
 }
 
 /// Places the texts of a screen that shows the label block `block` at the top right: the cursor
@@ -42,18 +56,18 @@ pub fn left_texts(
     meas_bottom: i32,
 ) -> LeftTexts {
     let ref_rows = ref_info_lines(refs) as i32 * REF_INFO_PITCH;
-    // (first REF row, last row of the box and the REF lines)
+    // (first REF row, last REF row, last row of the box and the REF lines)
     let stack = |readout: Option<(i32, i32)>| {
         let hit = readout.filter(|&(first, _)| first < ROW_TOP + ref_rows + TEXT_GAP);
         let ref_top = hit.map_or(ROW_TOP, |(_, last)| last + 1 + TEXT_GAP);
         let ref_last = if ref_rows > 0 { ref_top + ref_rows - 1 } else { 0 };
-        (ref_top, readout.map_or(0, |(_, last)| last).max(ref_last))
+        (ref_top, ref_last, readout.map_or(0, |(_, last)| last).max(ref_last))
     };
     let types = user.measures_shown().count_ones();
     let lines = measure_view::text_lines(user.show(), types);
     // one row stays free above the measurements
     let measures_top = meas_bottom - lines.min(measure_view::COLUMN_LINES) * REF_INFO_PITCH;
-    let above_measures = |readout| stack(Some(readout)).1 < measures_top;
+    let above_measures = |readout| stack(Some(readout)).2 < measures_top;
     let kind = cursor::Kind::from_menu(user);
     // the numbers of the frequency axis stand above the label of a spectrum
     let volt_top = if block.is_some_and(|b| b != Block::MATH) { ROW_TOP } else { cursor::VOLT_TOP };
@@ -64,19 +78,21 @@ pub fn left_texts(
         let lines = lines.min((meas_bottom - last.max(block_last) - 1) / REF_INFO_PITCH);
         if user.show() == 2 && lines == 1 { 0 } else { lines }
     };
-    let (ref_top, last) = stack(readout);
+    let (ref_top, ref_last, last) = stack(readout);
     let left = LeftTexts {
         readout: readout.map(|rows| ReadoutPlace { rows, right: false }),
         ref_top,
+        ref_last,
         measure_lines: measure_lines(last),
     };
     if let (cursor::Kind::Freq, Some(block)) = (kind, block) {
         let rows = block.readout_rows();
-        let (ref_top, ref_last) = stack(None);
+        let (ref_top, ref_last, _) = stack(None);
         if measure_lines(ref_last.max(rows.1)) == left.measure_lines {
             return LeftTexts {
                 readout: Some(ReadoutPlace { rows, right: true }),
                 ref_top,
+                ref_last,
                 measure_lines: left.measure_lines,
             };
         }

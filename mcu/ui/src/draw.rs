@@ -25,6 +25,11 @@ impl Area {
     pub const fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.x0 && x <= self.x1 && y >= self.y0 && y <= self.y1
     }
+
+    /// The two have a pixel in common.
+    pub(crate) const fn meets(&self, a: Area) -> bool {
+        a.x1 >= self.x0 && a.x0 <= self.x1 && a.y1 >= self.y0 && a.y0 <= self.y1
+    }
 }
 
 /// One pixel; a negative coordinate is dropped (`Frame::set` clips the rest).

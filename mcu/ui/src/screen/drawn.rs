@@ -123,7 +123,7 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     // both have the same block, else every band is drawn
     if let Some(block) = new.fft_block {
         if old.fft_changes.label != new.fft_changes.label {
-            m |= band_mask(fft_label::AXIS_TOP, block.last_row());
+            m |= band_mask(fft_label::AXIS_TOP, block.last_row().max(fft_label::AXIS_LAST));
         } else if old.fft_changes.body != new.fft_changes.body {
             m |= band_mask(block.body_row(), block.last_row());
         }

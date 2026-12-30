@@ -73,9 +73,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let bottom = screen::meas_bottom(menu);
     let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
     fft_label::draw(frame, v.fft.label());
-    fft_label::draw_axis(frame, v.fft.label(), |cols| {
-        cols.1 < crate::readouts::counter_row_start(screen::counter_on(user), v.mask.is_some())
-            && cursor::clear_of_lines(cursors, cursor_kind, cols)
+    fft_label::draw_axis(frame, v.fft.label(), |cell| {
+        cell.x1 < crate::readouts::counter_row_start(screen::counter_on(user), v.mask.is_some())
+            && cursor::clear_of_lines(cursors, cursor_kind, cell)
+            && places.leave(cell, bottom)
     });
     fft_label::draw_math(
         frame,
@@ -1977,8 +1978,8 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
 }
 
 /// Another peak value or peak table marks the rows of the body and of the numbers at the peaks,
-/// another start bin those of the label, not the screen; a label of another height moves the cursor
-/// readout box and marks every band.
+/// another start bin those of the axes and the label, not the screen; a label of another height
+/// moves the cursor readout box and marks every band.
 #[test]
 fn dirty_fft_label_change_marks_its_rows() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
@@ -2005,8 +2006,7 @@ fn dirty_fft_label_change_marks_its_rows() {
     };
     let a = at(table(100));
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    let label = |top: i32, block: fft_label::Block| rows((top, block.last_row()));
-    let table_rows = label(fft_label::BODY_TOP, fft_label::Block::fft(1));
+    let table_rows = rows((fft_label::BODY_TOP, fft_label::Block::fft(1).last_row()));
     // the number of the peak: under the axis numbers
     let high = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + crate::draw::CELL_H - 1));
     assert_eq!(screen::dirty(&a, &at(table(20))), table_rows | high);
@@ -2023,12 +2023,12 @@ fn dirty_fft_label_change_marks_its_rows() {
         ),
         ..view(&o, Page::Scope, Overlay::None)
     };
-    for (what, new, top) in [
-        ("peak", one(0, 1000), fft_label::BODY_TOP),
-        ("start bin", one(500, 3000), fft_label::AXIS_TOP),
+    for (what, new, want) in [
+        ("peak", one(0, 1000), table_rows),
+        ("start bin", one(500, 3000), rows((fft_label::AXIS_TOP, fft_label::AXIS_LAST))),
     ] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
-        assert_eq!(dirty, label(top, fft_label::Block::fft(1)), "{what}");
+        assert_eq!(dirty, want, "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
     }
 }
@@ -2304,7 +2304,8 @@ fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
 
 /// The measurements over a letter or a number of the cursors or of the FFT label: the FFT view with
 /// the voltage lines at their default rows or the cursors on the spectrum and Show = All or Stats
-/// (six types), menu open and closed. Types without a place are counted at the right ("+N").
+/// (six types), menu open and closed. A level number at the left edge gives way. Types without a
+/// place are counted at the right ("+N").
 #[test]
 fn measurements_in_the_fft_view_cover_no_text() {
     use scope_core::{fft::Fft, fft_peaks};
@@ -2342,11 +2343,16 @@ fn measurements_in_the_fft_view_cover_no_text() {
             let block = fft_label::Block::shown(v.fft.label().block(), false);
             let bottom = screen::meas_bottom(v.menu);
             let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
-            (render(|f| screen::draw(f, &v, false)), places)
+            // the level numbers that give way to a text
+            let given_way = (0..fft_label::LEFT_NUMBERS)
+                .map(|i| v.fft.label().left_cell(i, fft_label::left_top(i)))
+                .filter(|&cell| !places.leave(cell, bottom))
+                .collect::<std::vec::Vec<_>>();
+            (render(|f| screen::draw(f, &v, false)), places, given_way)
         };
         o.menu.user.set_measures(0x3F);
         o.menu.user.set_show(0);
-        let (without, bare) = shot(&o);
+        let (without, bare, _) = shot(&o);
         let shots = [2, 3].map(|show| {
             o.menu.user.set_show(show);
             (show, shot(&o))
@@ -2365,7 +2371,7 @@ fn measurements_in_the_fft_view_cover_no_text() {
         let scale = screen::cursor_scale(&o.menu.user, &o.shown, o.shown.tb);
         let area =
             |p: &main_screen::LeftTexts| cursor::readout_area(c, kind, &scale, p.readout).unwrap();
-        for (show, (with, places)) in shots {
+        for (show, (with, places, given_way)) in shots {
             let lines = places.measure_lines;
             let at = std::format!(
                 "cursors {cursor_type} peaks {peaks} both {both} menu open {open} Show {show}"
@@ -2386,6 +2392,7 @@ fn measurements_in_the_fft_view_cover_no_text() {
                     assert!(
                         without.get(x, y) == Code::KEY
                             || on_line(x, y)
+                            || given_way.iter().any(|cell| cell.contains(x as i32, y as i32))
                             || (moved && area(&bare).contains(x as i32, y as i32)),
                         "{at}: text at {x},{y} covered"
                     );

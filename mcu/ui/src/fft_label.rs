@@ -1,13 +1,18 @@
 //! The label of the spectrum view: one panel at the right of the trace area. Its head is what
-//! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<n>dB/ <top level>"; its body is what the
+//! the settings give, "FFT CH<n> <window> <x>Hz/div" and "<n>dB/div"; its body is what the
 //! runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. The numbers come from the pure fns
 //! of scope_core::fft; the console `FFT?` reply (`query`) prints the same values, and the ends of
 //! the shown span.
-use crate::cursor::{COL_MIN, Kind, Level, PX_PER_DIV, Reading, readout_lines};
+use crate::cursor::{Kind, Level, Reading, readout_lines};
 use crate::draw::{
     Area, CELL_BASE, CELL_H, TEXT_END, label_block, panel, slot_text, text_cell, text_width,
 };
 use crate::text::{PREFIX_LOWER, SiStyle, Text24, Text32, si};
+
+mod axis;
+use axis::AXIS_NUMBERS;
+pub use axis::draw_axis;
+pub(crate) use axis::{AXIS_LAST, AXIS_TOP, LEFT_NUMBERS, left_top};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
 /// 28 bytes: "FFT CH1+2 Hann 15.625MHz/div").
@@ -191,16 +196,18 @@ pub struct FftLabel {
     pub no_fft: bool,
 }
 
-/// The axis text of a dB or dBV view, "<n>dB/ ": the dB of one division at the row gain every such
-/// view has.
-const DB_PER_DIV: &str = {
-    const TEXT: [u8; 6] = {
-        // power codes per division x 3.0103 / 64 dB, rounded
-        let codes_milli =
-            ((crate::cursor::PX_PER_DIV as u64) << 16) * 1000 / Fft::DEFAULT.gain as u64;
-        let db = ((codes_milli * 30_103 + 320_000_000) / 640_000_000) as u8;
-        assert!(db >= 10 && db < 100);
-        [b'0' + db / 10, b'0' + db % 10, b'd', b'B', b'/', b' ']
+/// The dB of one division at the row gain every dB and dBV view has.
+const DB_PER_DIV: u8 = {
+    // power codes per division x 3.0103 / 64 dB, rounded
+    let codes_milli = ((crate::cursor::PX_PER_DIV as u64) << 16) * 1000 / Fft::DEFAULT.gain as u64;
+    ((codes_milli * 30_103 + 320_000_000) / 640_000_000) as u8
+};
+/// "<n>dB/div" of `DB_PER_DIV`.
+const DB_PER_DIV_TEXT: &str = {
+    const TEXT: [u8; 8] = {
+        assert!(DB_PER_DIV >= 10 && DB_PER_DIV < 100);
+        let (tens, ones) = (b'0' + DB_PER_DIV / 10, b'0' + DB_PER_DIV % 10);
+        [tens, ones, b'd', b'B', b'/', b'd', b'i', b'v']
     };
     match core::str::from_utf8(&TEXT) {
         Ok(text) => text,
@@ -330,14 +337,6 @@ impl FftLabel {
         w.write_str("/div")
     }
 
-    /// Number `i` of the frequency axis: the exact frequency of its grid line (`axis_div`), "100k",
-    /// "62.5k", "125m". No line lies beyond half the sample rate: the view ends 10 divisions from
-    /// 0 Hz (x1) or at least 12 (`fft_mcu::Fold::columns`).
-    fn axis_number<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        let micro_hz = u64::from(self.first_div + axis_div(i)) * self.micro_hz_per_div;
-        exact(w, micro_hz as i64, -6, "")
-    }
-
     /// The number of lines below the head: the `Pk` line(s), or the peaks of the table and the THD
     /// of one spectrum that has one.
     pub fn body_len(&self) -> usize {
@@ -392,12 +391,9 @@ impl FftLabel {
         pk_line(w, tag, peak, self.scale(channel))
     }
 
-    /// Line 2 of the label: the vertical axis, "10dB/ 0dB": the dB per division and the level of
-    /// the plot's top line, in whole dB of the unit the marker's spectrum reads in; "Lin 0dB" in
-    /// the linear Unit (the top line alone).
-    pub fn line2(&self, w: &mut Line) -> core::fmt::Result {
-        w.write_str(if self.linear { "Lin " } else { DB_PER_DIV })?;
-        // two spectra: the axis is that of the channel with the higher full-scale level
+    /// The scale of the vertical axis: that of the marker's spectrum, of two spectra that of the
+    /// channel with the higher full-scale level.
+    fn axis_scale(&self) -> Option<&LevelScale> {
         let channel = match (&self.body, &self.dbv) {
             (Body::Both(_) | Body::Table(Spectrum::Both, _), Some([a, b])) => {
                 usize::from(b.off_tenths > a.off_tenths)
@@ -405,9 +401,28 @@ impl FftLabel {
             (Body::Peak(s, _) | Body::Table(s, _), _) => s.channel(),
             (Body::Both(_), None) => 0,
         };
-        let scale = self.scale(channel);
-        let top = i64::from(on_scale(self.top_tenth_db, scale));
-        exact(w, scope_core::num::div_round(top, 10), 0, unit_text(scale))
+        self.scale(channel)
+    }
+
+    /// The level of the plot's top line in whole dB of the shown unit.
+    fn top_db(&self) -> i64 {
+        let top = on_scale(self.top_tenth_db, self.axis_scale());
+        scope_core::num::div_round(i64::from(top), 10)
+    }
+
+    /// Line 2 of the label: the vertical axis, "10dB/div", "dBV 10dB/div" where the numbers at the
+    /// left edge are no dBFS; "Lin 0dB" in the linear Unit: the level of the top line alone.
+    pub fn line2(&self, w: &mut Line) -> core::fmt::Result {
+        if self.linear {
+            w.write_str("Lin ")?;
+            return exact(w, self.top_db(), 0, "dB");
+        }
+        let scale = self.axis_scale();
+        if scale.is_some() {
+            w.write_str(unit_text(scale))?;
+            w.write_char(' ')?;
+        }
+        w.write_str(DB_PER_DIV_TEXT)
     }
 
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz>
@@ -616,15 +631,6 @@ const _: () = assert!(TABLE_LINES == fft_peaks::ROWS + 1);
 /// The lines of the largest block.
 const MAX_LINES: usize = HEAD_LINES + TABLE_LINES;
 
-/// The numbers of the frequency axis: at every second grid line, as one is wider than a division.
-const AXIS_NUMBERS: usize = 5;
-/// The top row of their cells: the last text line above the label.
-pub(crate) const AXIS_TOP: i32 = ROW_TOP - CELL_H;
-/// The division from the left edge of the plot whose grid line number `i` stands on.
-const fn axis_div(i: usize) -> u32 {
-    2 * (i as u32 + 1)
-}
-
 /// The label as the bands draw it: its lines and the width of their panel, made when what the label
 /// shows changes (`screen::SpectrumTexts`).
 #[derive(Default)]
@@ -632,8 +638,11 @@ const fn axis_div(i: usize) -> u32 {
 pub struct LabelText {
     /// None = no label.
     block: Option<Block>,
-    /// The numbers of the frequency axis; empty while no spectrum is shown.
-    axis: [Line; AXIS_NUMBERS],
+    /// The numbers of the frequency axis, then those at the left edge; empty while no spectrum is
+    /// shown.
+    axis: [Line; AXIS_NUMBERS + LEFT_NUMBERS],
+    /// The top row of the cell of each number at the left edge; None = left out.
+    pub(crate) left: [Option<i32>; LEFT_NUMBERS],
     /// The title, the level scale, then the body lines; a line the block does not have is empty.
     lines: [Line; MAX_LINES],
     width: i32,
@@ -718,23 +727,6 @@ pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
     changed
 }
 
-/// Draw the numbers of the frequency axis, each centred on its grid line, on black: a grid or
-/// cursor line through a digit makes it another one. A number whose columns (first, last) are not
-/// `free` is left out: a part of it would be another frequency.
-pub fn draw_axis(f: &mut Frame, t: &LabelText, free: impl Fn((i32, i32)) -> bool) {
-    if t.block.is_none() || !f.rows_hit(AXIS_TOP, AXIS_TOP + CELL_H - 1) {
-        return;
-    }
-    for (i, number) in t.axis.iter().map(|n| n.as_str()).enumerate() {
-        let line = COL_MIN + PX_PER_DIV * axis_div(i) as i32;
-        let w = text_width(number);
-        let x = line - w / 2;
-        if w > 0 && free((x, x + w - 1)) {
-            text_cell(f, number, x, AXIS_TOP, carbon::GREY2, Code::BLACK);
-        }
-    }
-}
-
 /// Draw the label (at the right of the trace area) and the numbers of its table at the peaks;
 /// nothing with the FFT off. The head is white, the peak table has the colour of the spectrum it is
 /// read from.
@@ -769,6 +761,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
 
 #[cfg(test)]
 mod tests {
+    use super::axis::axis_div;
     use super::*;
     use crate::draw::{Area, KEY_AREA, rect};
     use scope_core::acq::AcqMode;
@@ -1009,7 +1002,8 @@ mod tests {
         let without = label.with_lanes(&f, rate, [true, true], lanes);
         let l = without.with_table(0, both);
         assert_eq!(line(|t| l.line2(t)), line(|t| without.line2(t)));
-        assert_eq!(line(|t| l.line2(t)), "10dB/ -8dBV");
+        assert_eq!(line(|t| l.line2(t)), "dBV 10dB/div");
+        assert_eq!(levels(&l)[0], Some(-8));
         let mut title = Line::new();
         l.line1(&mut title).unwrap();
         assert!(title.as_str().starts_with("FFT CH1+2 "));
@@ -1364,6 +1358,7 @@ mod tests {
                     let step = step.strip_suffix("Hz/div").unwrap();
                     let texts = text_of(Some(&l));
                     let numbers = texts.axis.iter().map(|n| n.as_str());
+                    let numbers = numbers.take(AXIS_NUMBERS);
                     let divs = (0..AXIS_NUMBERS).map(|i| l.first_div + axis_div(i));
                     for (i, (text, div)) in numbers.zip(divs).chain([(step, 1)]).enumerate() {
                         let at = std::format!("{text} rate {rate} zoom {zoom} start {start_bin}");
@@ -1400,9 +1395,8 @@ mod tests {
         assert!(n > 10_000);
     }
 
-    /// A level read off the grid is the one of the tone: the top grid line (row 100) has the level
-    /// line 2 names, each division below it 10 dB less, and a tone's tip is within a row of its
-    /// place there, in dB and at every V/div in dBV.
+    /// A level read off the numbers at the left edge is the one of the tone: a tone's tip is within
+    /// a row of its place between them, in dB and at every V/div in dBV.
     #[test]
     fn a_level_is_drawn_within_a_row_of_its_place_on_the_grid() {
         for (unit, range) in
@@ -1417,27 +1411,34 @@ mod tests {
                 let volts = 128.0 / 25.0 * f64::from(scope_core::fe::vdiv_uv(range)) / 1e6;
                 full_scale = 20.0 * (volts / 2f64.sqrt()).log10();
             }
-            let text = line(|t| l.line2(t));
-            let top = text.strip_prefix("10dB/ ").unwrap();
-            let top: f64 = top.trim_end_matches('V').trim_end_matches("dB").parse().unwrap();
+            let numbers = levels(&l);
+            let [top, .., last] = numbers.map(|n| f64::from(n.unwrap()));
+            assert_eq!(top - last, 60.0, "V/div {range}");
             for code in -1650..0 {
                 let level = full_scale + f64::from(code) * 3.0103 / 64.0;
-                // the plot's last row is 99
-                let place = (100.0 - (top - level) * 2.5).min(99.0);
+                // rows count up from the middle line; the top one is 100, the plot's last row 99
+                let place = (100.0 - (top - level) * 150.0 / (top - last)).min(99.0);
                 let row = scope_core::fft_view::row(code + i32::from(fft::ZERO_DBFS_CODE), &f);
                 let off = f64::from(row) - place;
                 assert!(
                     off.abs() <= 1.0,
-                    "{text}, V/div {range}: {level:.2} is {off:+.2} rows off"
+                    "{numbers:?}, V/div {range}: {level:.2} is {off:+.2} rows off"
                 );
             }
         }
     }
 
-    /// The axis text of line 2: without it a user cannot tell 10 dB/div from 20, nor where 0 dB
-    /// is after Up / Down. One Up (21 codes, 0.99 dB) changes the top level and nothing else.
+    /// The numbers at the left edge from the top line down.
+    fn levels(l: &FftLabel) -> [Option<i32>; LEFT_NUMBERS] {
+        let texts = text_of(Some(l));
+        core::array::from_fn(|i| texts.axis[AXIS_NUMBERS + i].as_str().parse().ok())
+    }
+
+    /// Without the numbers at the left edge and line 2 a user cannot tell 10 dB/div from 20, dBV
+    /// from dBFS, nor where 0 dB is after Up / Down. One Up (21 codes, 0.99 dB) changes the levels
+    /// and nothing else.
     #[test]
-    fn line2_states_db_per_division_and_the_top_level() {
+    fn the_axis_states_db_per_division_the_unit_and_the_levels() {
         let f = Fft { on: true, ..Fft::default() };
         let l = |f: &Fft| FftLabel::new(f, 250_000_000, pk(100, -64)).unwrap();
         // two tones 60 dB apart stand 60 / n divisions apart
@@ -1445,26 +1446,30 @@ mod tests {
         let rows = row(1700) - row(1700 - 1276);
         let per_div = (60 * 25 + rows / 2) / rows;
         assert!((rows * per_div - 60 * 25).abs() <= per_div, "{rows} rows, {per_div} dB/div");
-        assert_eq!(line(|t| l(&f).line2(t)), std::format!("{per_div}dB/ 0dB"));
+        let from = |top: i32| [0, 2, 4, 6].map(|divs| Some(top - divs * per_div));
+        assert_eq!(line(|t| l(&f).line2(t)), std::format!("{per_div}dB/div"));
+        assert_eq!(levels(&l(&f)), from(0));
         let up = Fft { ref_code: f.ref_code + 21, ..f };
-        assert_eq!(line(|t| l(&up).line2(t)), std::format!("{per_div}dB/ 1dB"));
+        assert_eq!(levels(&l(&up)), from(1));
         let level = l(&f).top_tenth_db;
         assert_eq!(FftLabel { top_tenth_db: level, ..l(&up) }, l(&f), "only the level differs");
         let down = Fft { ref_code: f.ref_code - 3 * 21, ..f };
-        assert_eq!(line(|t| l(&down).line2(t)), std::format!("{per_div}dB/ -3dB"));
+        assert_eq!(levels(&l(&down)), from(-3));
         // dBV: the top line in the unit the peaks read in, rounded to whole dB
         let mut dbv = l(&Fft { unit: Unit::DbV, ..f });
         dbv.set_dbv([LevelScale { off_tenths: -138, unit: ProbeUnit::V }; 2]);
-        assert_eq!(line(|t| dbv.line2(t)), std::format!("{per_div}dB/ -14dBV"));
+        assert_eq!(line(|t| dbv.line2(t)), std::format!("dBV {per_div}dB/div"));
+        assert_eq!(levels(&dbv), from(-14));
         // two spectra at two V/div: the top line is the higher of the two full-scale levels
         let mut both = dbv;
         both.body = Body::Both([None; 2]);
         both.dbv =
             Some([-138, -78].map(|off_tenths| LevelScale { off_tenths, unit: ProbeUnit::V }));
-        assert_eq!(line(|t| both.line2(t)), std::format!("{per_div}dB/ -8dBV"));
+        assert_eq!(levels(&both), from(-8));
         // linear: the top line is the reference, no dB step
         let lin = f.with_unit(Unit::Linear);
         assert_eq!(line(|t| l(&lin).line2(t)), "Lin 0dB");
+        assert_eq!(levels(&l(&lin)), [None; LEFT_NUMBERS]);
     }
 
     #[test]

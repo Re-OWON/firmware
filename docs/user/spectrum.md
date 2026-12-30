@@ -15,8 +15,9 @@ A square wave contains its own frequency and its odd multiples: 10, 30, 50 to 15
 one line; further lines are distortion or something that leaks into the signal.
 
 - For higher frequencies choose a shorter time per division, for low ones a longer time.
-- Left and Right move along the frequencies, Up and Down move the level. The label shows the scale: `10dB/ 0dB` is 10 dB
-  per division with 0 dB at the top line.
+- Left and Right move along the frequencies, Up and Down move the level. The grey numbers at the left edge are the levels
+  of their grid lines in dB, or in the unit the label names, as in `dBV 10dB/div`. A number that would hide the tip or the number
+  of a peak of the table is left out, and so is one where a cursor letter or another text stands. The trace runs behind the numbers.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps

@@ -232,21 +232,35 @@ fn upright_label_x(p: i32, name: &str) -> i32 {
     if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }
 }
 
-/// No upright line of `kind` nor its end label is in the columns (first, last).
-pub(crate) fn clear_of_lines(c: &Cursors, kind: Kind, (first, last): (i32, i32)) -> bool {
-    !kind.upright()
-        || c.cols.into_iter().zip(LINE_NAMES).all(|(p, name)| {
-            let x = upright_label_x(p, name);
-            last < p.min(x) || p.max(x + label_width(name) - 1) < first
+/// The cell of the end label `name` of the line at `p`: right of the top end of an `upright` line,
+/// above the left end of a voltage line (below it at the top frame).
+fn end_label_cell(upright: bool, p: i32, name: &str) -> Area {
+    let (x0, y0) = if upright {
+        (upright_label_x(p, name), ROW_MIN)
+    } else {
+        (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
+    };
+    Area { x0, x1: x0 + label_width(name) - 1, y0, y1: y0 + LABEL_ROWS - 1 }
+}
+
+/// No end label of the lines of `kind` meets `cell`, nor an upright line in the rows of the labels.
+pub(crate) fn clear_of_lines(c: &Cursors, kind: Kind, cell: Area) -> bool {
+    let upright = kind.upright();
+    let pos = if upright { c.cols } else { c.rows };
+    kind == Kind::None
+        || pos.into_iter().zip(LINE_NAMES).all(|(p, name)| {
+            let mut label = end_label_cell(upright, p, name);
+            if upright {
+                (label.x0, label.x1) = (label.x0.min(p), label.x1.max(p));
+            }
+            !label.meets(cell)
         })
 }
 
-/// The end label `name` of a line, black on a cell in the line's `colour`; the cell starts at
-/// column `x`, row `top`.
-fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, colour: Code) {
-    let cell = Area { x0: x, x1: x + label_width(name) - 1, y0: top, y1: top + LABEL_ROWS - 1 };
+/// The end label `name` of a line, black on `cell` in the line's `colour`.
+fn end_label(f: &mut Frame, name: &str, cell: Area, colour: Code) {
     rect(f, cell, colour);
-    text(f, name, x + 1, top + LABEL_ROWS - 1, Code::BLACK);
+    text(f, name, cell.x0 + 1, cell.y1, Code::BLACK);
 }
 
 /// First row of the box of the voltage lines where no line is near: it uses the rows above
@@ -360,15 +374,8 @@ pub fn draw_stacked(
         } else {
             dashed(f, upright, p, (lo, hi), code);
         }
-        // end label: right of the line's top end (left of it at the right frame), above the line's
-        // left end (below it at the top frame)
         let name = LINE_NAMES[i];
-        let (x, top) = if upright {
-            (upright_label_x(p, name), ROW_MIN)
-        } else {
-            (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
-        };
-        end_label(f, name, x, top, code);
+        end_label(f, name, end_label_cell(upright, p, name), code);
     }
     let Some(place) = place else { return };
     if !f.rows_hit(place.rows.0, place.rows.1) {

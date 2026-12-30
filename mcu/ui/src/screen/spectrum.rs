@@ -3,7 +3,7 @@
 use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
-use crate::fft_label::{Block, LabelPart, LabelText, Line};
+use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line, left_top};
 use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
@@ -18,6 +18,12 @@ pub struct SpectrumTexts {
     changes: Changes,
 }
 
+/// Rows of a tip that show: its colour is seen, and a level that wavers stays in view.
+const TIP_ROWS: i32 = 6;
+
+/// The width of every digit.
+const DIGIT_W: i32 = crate::face::FACE_S.width_bound("1");
+
 /// `SpectrumTexts::tips`; the last one is always None.
 type Tips = [Option<(i32, i32)>; fft_label::TABLE_LINES + 1];
 
@@ -31,9 +37,9 @@ pub(super) struct Changes {
     pub(super) body: u16,
     /// The readout of the cursor lines: made anew.
     pub(super) readout: u16,
-    /// The numbers at the peaks: placed anew.
+    /// The numbers at the peaks and at the left edge: placed anew.
     pub(super) ranks: u16,
-    /// The bands they stand in.
+    /// The bands of the numbers at the peaks and of those at the left edge that are not in place.
     pub(super) rank_bands: crate::BandMask,
 }
 
@@ -108,6 +114,26 @@ impl SpectrumTexts {
         let block = self.free_place(block, &tips, readout);
         self.label.put(block);
         self.place_ranks(self.label.places(block, readout), &tips);
+        self.place_left(&tips);
+    }
+
+    /// The numbers at the left edge: one that would hide a tip of the table or the number of a
+    /// peak is left out. A tip above `ROW_TOP` counts there (`tips`), a row below the top cell.
+    #[inline(always)] // one caller
+    fn place_left(&mut self, tips: &Tips) {
+        for i in 0..LEFT_NUMBERS {
+            let top = left_top(i);
+            let cell = self.label.left_cell(i, top);
+            let free = tips.iter().zip(&self.label.ranks).all(|(&tip, &rank)| {
+                let Some((x, y)) = tip else { return true };
+                let (x1, top) = rank.map_or((x, y), |(x0, top)| (x0 + DIGIT_W - 1, top));
+                !cell.meets(Area { x0: x, x1, y0: top.min(y - 1), y1: y + TIP_ROWS - 1 })
+            });
+            self.label.left[i] = free.then_some(top);
+            if !free {
+                self.changes.rank_bands |= crate::band_mask(top, cell.y1);
+            }
+        }
     }
 
     /// The box where it and the cursor readout hide the fewest listed tips: at the top or, as high
@@ -116,8 +142,6 @@ impl SpectrumTexts {
     /// (`LabelText::set`).
     #[inline(always)] // one caller
     fn free_place(&self, now: Block, tips: &Tips, readout: i32) -> Block {
-        /// Rows of a tip that show: its colour is seen, and a level that wavers stays in view.
-        const TIP_ROWS: i32 = 6;
         let mut best = now;
         // the tips hidden, then the row: that where the box stands goes before all others
         let mut least = (i32::MAX, 0);
@@ -153,7 +177,6 @@ impl SpectrumTexts {
     /// as the number of another line.
     #[inline(always)] // one caller
     fn place_ranks(&mut self, places: [Area; 2], tips: &Tips) {
-        const W: i32 = crate::face::FACE_S.width_bound("1"); // of every digit
         let mut before = (0, 0);
         for col in 0..COLUMNS {
             for (rank, &tip) in self.label.ranks.iter_mut().zip(tips) {
@@ -164,11 +187,11 @@ impl SpectrumTexts {
                 let mut top = above.max(fft_label::ROW_TOP);
                 let mut x0;
                 loop {
-                    x0 = if top == above { x + 2 - W / 2 } else { x + 3 };
-                    if x0 < before.0 + W && (top - before.1).abs() < CELL_H {
-                        x0 = before.0 + W;
+                    x0 = if top == above { x + 2 - DIGIT_W / 2 } else { x + 3 };
+                    if x0 < before.0 + DIGIT_W && (top - before.1).abs() < CELL_H {
+                        x0 = before.0 + DIGIT_W;
                     }
-                    let hit = |p: &&Area| x0 + W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
+                    let hit = |p: &&Area| x0 + DIGIT_W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
                     let Some(place) = places.iter().find(hit) else { break };
                     top = place.y1 + 1;
                 }

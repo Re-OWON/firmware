@@ -81,6 +81,10 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
+- Numbers at the left edge: the level of grid lines 0, 2, 4 and 6 from the top in whole dB of the unit line 2 of the label names; two spectra in dBV: the higher of
+  the two full-scale levels. The bottom line has none, nor has the Unit Linear. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
+  6 rows) or a number at a peak; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over
+  an upright cursor line, both are cut for the 12 rows. With Peaks off no tips are known: a number can hide one.
 - Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
   peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
   stand on the one before it goes right beside that. It may stand on a trace or on another peak. A number that would come below its tip (of
@@ -107,8 +111,8 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   it (`Run::rise`), with the smaller one of the offsets by the two neighbours: they agree for one tone, and a second tone close by moves them apart. Without an offset nothing is added. Label, `FFT?`, the peak table and with it the
   cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns, the THD,
   `SHADOWF?` and the rows of the table but that of the run's peak keep the level of the bin.
-- **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span and the vertical axis,
-  "<start>-<stop> <n>dB/ <level of the top grid line>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
+- **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the vertical axis,
+  "<n>dB/div", in dBV "dBV <n>dB/div" (Unit Linear: "Lin <level of the top grid line>"), below them
   "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, each on the scale of the channel it reads; with CH1+CH2 `cur_a_ch` and
