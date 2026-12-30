@@ -39,11 +39,13 @@ class LinkClocks(wiring.Component):
         pll3_lock, pll0_lock = Signal(name="pll3_lock"), Signal(name="pll0_lock")
         m.d.comb += net["clk_in_pad"].eq(self.clk_in)
         add_pll3(m, net, pll3_lock)
-        # reference straight from the pad, no global buffer
+        # the feedback is output 0 behind its global buffer, a clock of its own or the bit clock of the
+        # lanes; the reference comes straight from the pad, no global buffer
+        feedback = {pre: out for _, pre, out in clock_params.GCLKS}[clock_params.PLL_NETS["pll0"][0]]
         m.submodules.pll0 = Instance(
             "EG_PHY_PLL", **{"p_" + k: v for k, v in clock_params.PLL0_PARAMS.items()},
             o_clkc=pll_outputs("pll0", net), o_extlock=pll0_lock,
-            **pll_controls(i_fbclk=net["pll0_fb"], i_refclk=self.link_clk, i_reset=self.link_reset))
+            **pll_controls(i_fbclk=net[feedback], i_refclk=self.link_clk, i_reset=self.link_reset))
         add_gclks(m, net, clock_params.GCLKS)
         m.d.comb += self.lock.eq(Cat(pll3_lock, pll0_lock))
         add_release(m, self, net["clk_in_ref"], {"pll3": pll3_lock})
