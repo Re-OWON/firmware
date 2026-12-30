@@ -60,15 +60,10 @@ fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
         amp: [false; 2],
         spectrum: None,
     };
-    draw_stacked(
-        f,
-        &Cursors::default(),
-        kind,
-        (&scale, crate::band_work::Direct),
-        Active::Both,
-        false,
-        None,
-    );
+    let c = Cursors::default();
+    let work = crate::band_work::Direct;
+    let rows = readout_rows(&c, kind, &|_| true);
+    draw_stacked(f, &c, kind, (&scale, work), Active::Both, false, rows);
 }
 
 pub fn cursor_time(f: &mut Frame) {

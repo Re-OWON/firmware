@@ -6,10 +6,8 @@
 //! trigger-position bar starts at col 105). Every number comes from the pure fns
 //! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
 //! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
-use crate::draw::{
-    Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text, text_width,
-};
-use crate::main_screen::RANGE_H;
+use crate::draw::{Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text_width};
+use crate::main_screen::RANGE_GAP;
 use crate::text::{Text24, Text32};
 
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24
@@ -34,20 +32,13 @@ pub const ROW_BOTTOM: i32 = 56;
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const PK_ROWS: (i32, i32) = (ROW_TOP + CELL_H, Block::FftBoth.last_row());
 const RIGHT: i32 = KEY_AREA.x1 - 3;
-/// Last column of the label block (`label_block`), of the cursor readout box below it too.
+/// Last column of the label block (`label_block`).
 pub const LAST_COL: i32 = RIGHT + 1;
 /// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
 /// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).
 const fn base(line: i32) -> i32 {
     ROW_TOP + CELL_H * line + CELL_BASE
 }
-/// First column of the range text's box, as of the readout box and the REF info lines it is stacked
-/// with.
-const RANGE_X: i32 = crate::cursor::COL_MIN + 2;
-/// Baseline of the range text below the first row of its box (glyph rows base - 9..=base + 2 lie
-/// inside the RANGE_H rows).
-const RANGE_BASE_OFF: i32 = 10;
-
 /// The label block at the top right of the trace area (from ROW_TOP down): its kind sets its last
 /// row, the one source for the label's background, the FFT cursors' readout box below it
 /// (cursor::readout_rows) and the screen's text rows.
@@ -82,9 +73,20 @@ impl Block {
         fft.map(Block::of_fft).or(math.then_some(Block::Math))
     }
 
-    /// A block of the FFT view, which shows the range text at the left too.
+    /// A block of the FFT view, which shows the range text too.
     pub const fn is_fft(self) -> bool {
         !matches!(self, Block::Math)
+    }
+
+    /// The rows (first, last) of the range text below the block of an FFT view.
+    pub const fn range_rows(self) -> (i32, i32) {
+        let top = self.last_row() + 1 + RANGE_GAP;
+        (top, top + CELL_H - 1)
+    }
+
+    /// The last row of the block and the range text below it.
+    pub const fn end_row(self) -> i32 {
+        if self.is_fft() { self.range_rows().1 } else { self.last_row() }
     }
 
     /// The block's last row (inclusive): one `CELL_H`-row text line per label line below ROW_TOP.
@@ -575,25 +577,19 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
-/// The rows (first, last) of the range box from its first row `range_top`.
-pub fn range_rows(range_top: i32) -> (i32, i32) {
-    (range_top, range_top + RANGE_H - 1)
-}
-
-/// Draw the label (top right of the trace area) and the range (top left); nothing with the FFT
-/// off. `range_top` = the first row of the range box (main_screen::left_stack). `table_width` keeps
-/// the width of the peak table over the bands of one frame (`draw_table`).
+/// Draw the label (top right of the trace area) and the range below it; nothing with the FFT off.
+/// `table_width` keeps the width of the peak table over the bands of one frame (`draw_table`).
 pub fn draw(
     f: &mut Frame,
     l: Option<&FftLabel>,
-    range_top: i32,
     table_width: &Cell<Option<i32>>,
     work: impl BandWork,
 ) {
     let Some(l) = l else { return };
     // Each block formats its texts only when the band holds one of its rows (the lines under
-    // ROW_TOP..=ROW_BOTTOM, the range box at the top left)
-    let bottom = Block::of_fft(l).last_row();
+    // ROW_TOP..=ROW_BOTTOM, the range text)
+    let block = Block::of_fft(l);
+    let bottom = block.last_row();
     if f.rows_hit(ROW_TOP, bottom) {
         if let (Body::Table(..), false) = (l.body, l.no_fft) {
             draw_table(f, l, bottom, table_width, work);
@@ -615,17 +611,12 @@ pub fn draw(
             );
         }
     }
-    let range_rows = range_rows(range_top);
+    let range_rows = block.range_rows();
     if f.rows_hit(range_rows.0, range_rows.1) {
         let mut r = Text24::new();
         let _ = work.format(|| l.range(&mut r));
-        let rw = text_width(r.as_str());
-        rect(
-            f,
-            Area { x0: RANGE_X, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 },
-            carbon::SURFACE,
-        );
-        text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
+        let base = range_rows.0 + CELL_BASE;
+        label_block(f, RIGHT, range_rows, base, (&[], &[r.as_str()]), Code::WHITE);
     }
 }
 
@@ -791,16 +782,16 @@ mod tests {
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
         img.render(&mut Frame::new(), |f| {
-            draw(f, Some(&l), 20, &Cell::new(None), crate::band_work::Direct);
+            draw(f, Some(&l), &Cell::new(None), crate::band_work::Direct);
         });
         // the bands of a frame share the measured width: the same picture as measured in every band
         let (mut kept, width) = (std::boxed::Box::new(crate::Image::new()), Cell::new(None));
-        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &width, crate::band_work::Direct));
+        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), &width, crate::band_work::Direct));
         assert!(width.get().is_some());
         assert!((0..240).all(|y| (0..320).all(|x| kept.get(x, y) == img.get(x, y))));
         let mut bare = std::boxed::Box::new(crate::Image::new());
         bare.render(&mut Frame::new(), |f| {
-            draw(f, None, 20, &Cell::new(None), crate::band_work::Direct);
+            draw(f, None, &Cell::new(None), crate::band_work::Direct);
         });
         let ink = |y: i32| (160..320).any(|x| img.get(x, y as usize) != bare.get(x, y as usize));
         assert!(
@@ -832,8 +823,8 @@ mod tests {
             let (front, level) = row.rsplit_once(' ').unwrap();
             let level_x = RIGHT - text_width(level);
             let want = crate::tests::image(|b| {
-                text(b, front, left, base(1 + i as i32), Code::WHITE);
-                text(b, level, level_x, base(1 + i as i32), Code::WHITE);
+                crate::draw::text(b, front, left, base(1 + i as i32), Code::WHITE);
+                crate::draw::text(b, level, level_x, base(1 + i as i32), Code::WHITE);
             });
             let top = ROW_TOP + CELL_H * (1 + i as i32);
             for (x, y) in (top..top + CELL_H).flat_map(|y| (left..RIGHT).map(move |x| (x, y))) {
@@ -885,7 +876,7 @@ mod tests {
         let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
             frame.begin(band);
             let n = Cell::new(0);
-            draw(&mut frame, Some(&l), 20, width, CountLines(&n));
+            draw(&mut frame, Some(&l), width, CountLines(&n));
             n.get()
         };
         let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
@@ -1268,7 +1259,7 @@ mod tests {
         crate::tests::image(|b| {
             b.clear(carbon::GROUND);
             rect(b, KEY_AREA, Code::KEY);
-            draw(b, l, ROW_TOP, &Cell::new(None), crate::band_work::Direct);
+            draw(b, l, &Cell::new(None), crate::band_work::Direct);
         })
     }
 
@@ -1280,7 +1271,8 @@ mod tests {
     }
 
     const LABEL_AREA: Area = Area { x0: 150, x1: KEY_AREA.x1 - 1, y0: ROW_TOP, y1: ROW_BOTTOM };
-    const RANGE_AREA: Area = Area { x0: RANGE_X, x1: 110, y0: ROW_TOP, y1: ROW_TOP + RANGE_H - 1 };
+    const RANGE_AREA: Area =
+        Area { y0: Block::Fft.range_rows().0, y1: Block::Fft.range_rows().1, ..LABEL_AREA };
 
     #[test]
     fn render_shows_label_and_range_with_fft_on_and_nothing_with_it_off() {
@@ -1292,7 +1284,7 @@ mod tests {
         assert!(ink(&on, RANGE_AREA) > 30, "range ink");
         assert_eq!(ink(&off, LABEL_AREA), 0);
         assert_eq!(ink(&off, RANGE_AREA), 0);
-        // nothing of the label outside rows 33..56 on the right and the range row, nothing outside
+        // nothing outside the rows of the label and of the range text, nothing outside
         // the trace area
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
@@ -1436,8 +1428,8 @@ mod tests {
                 assert_eq!(text.get(x, y), text_table.get(x, y), "{x},{y}");
             }
         }
-        // the text stays in the rows of the Pk line
-        let below = Area { y0: ROW_BOTTOM + 1, y1: ROW_TOP + 120, ..LABEL_AREA };
+        // the text stays in the rows of the Pk line, the range text below it
+        let below = Area { y0: Block::Fft.end_row() + 1, y1: ROW_TOP + 120, ..LABEL_AREA };
         assert_eq!(ink(&text_table, below), 0, "no row below the one line");
     }
 
@@ -1465,7 +1457,7 @@ mod tests {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
-                draw(b, l.as_ref(), ROW_TOP, &Cell::new(None), crate::band_work::Direct);
+                draw(b, l.as_ref(), &Cell::new(None), crate::band_work::Direct);
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }

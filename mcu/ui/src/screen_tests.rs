@@ -71,8 +71,9 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let label = label_of(shown, &v.fft);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
     let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
-    let (range_top, ref_top) = screen::left_tops(cursor_kind, cursors, block, &v.refs);
-    fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, Direct);
+    let bottom = screen::meas_bottom(menu);
+    let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
+    fft_label::draw(frame, label.as_ref(), &v.fft.table_width, Direct);
     fft_label::draw_math(
         frame,
         scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -87,11 +88,11 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         (&screen::cursor_scale(user, shown, tb), Direct),
         cursor::Active::from_menu(user),
         v.cursor_focus,
-        block,
+        places.readout,
     );
     let refs = &v.refs;
     if refs.mask() != 0 || refs.missing().is_some() {
-        main_screen::ref_info(frame, refs, ref_top);
+        main_screen::ref_info(frame, refs, places.ref_top);
     }
     let src = user.measure_source();
     let mv = measure_view::MeasureView {
@@ -99,9 +100,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         ch: src,
         values: v.meas_values.of(src),
         unit: user.level_unit(),
-        place: measure_view::Place::of(cursor_kind, label.is_some()),
+        place: measure_view::Place::of(label.is_some()),
+        lines: places.measure_lines,
     };
-    measure_view::draw(frame, &mv, screen::meas_bottom(menu), Direct);
+    measure_view::draw(frame, &mv, bottom, Direct);
     if user.get(menu::Setting::Counter) == 1 {
         readouts::draw_counter(frame, shown.trig_source, v.counter_freq, Direct);
     }
@@ -1219,15 +1221,12 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     // One block (single spectrum, both spectra, Math label) for the label and the boxes beside it
     let math_label = screen::math_label(v.user, v.shown, v.fft.is_on());
     let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
-    let kind = cursor::Kind::from_menu(v.user);
-    let (range_top, ref_top) = screen::left_tops(kind, v.cursors, block, &v.refs);
-    if label.is_some() {
-        rows.push((range_top, range_top + main_screen::RANGE_H - 1));
-    }
+    let bottom = screen::meas_bottom(v.menu);
+    let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
     if let Some(block) = block {
-        rows.push((fft_label::ROW_TOP, block.last_row()));
+        rows.push((fft_label::ROW_TOP, block.end_row()));
     }
-    rows.extend(cursor::readout_rows(v.cursors, kind, block));
+    rows.extend(places.readout);
     // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
     if screen::counter_on(v.user) || v.mask.is_some() {
         rows.push(readouts::COUNTER_ROWS);
@@ -1240,7 +1239,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     }
     let lines = main_screen::ref_info_lines(&v.refs);
     for i in 0..lines {
-        let y = ref_top + main_screen::REF_INFO_PITCH * i as i32;
+        let y = places.ref_top + main_screen::REF_INFO_PITCH * i as i32;
         rows.push((y, y + main_screen::REF_INFO_PITCH - 1));
     }
     rows
@@ -1372,110 +1371,40 @@ fn bands_without_text_rows_format_no_values() {
     check_formats_only_text_bands("trend", &view(&trend, Page::Scope, Overlay::None));
 }
 
-/// The cursor readout box, the FFT range text and the REF info lines never share a pixel: every
-/// combination of (no / voltage / time cursors, with the voltage lines at the top, middle, bottom)
-/// x FFT on / off x (no / two shown / "missing" REF lines). Each text is drawn alone into a blank
-/// frame at the place `screen::left_tops` gives (the same call the screen draw makes); the box is
-/// its `readout_area` (top left).
+/// The cursor readout box and the REF info lines never share a pixel, and `RANGE_GAP` free rows are
+/// between them: no / voltage / time cursors, with the voltage lines at the top, middle, bottom,
+/// two shown / "missing" REF lines. Each is drawn at the place `main_screen::left_texts` gives.
 #[test]
-fn readout_box_range_text_and_ref_lines_share_no_pixel() {
-    let fft = scope_core::fft::Fft { on: true, ..Default::default() };
+fn readout_box_and_ref_lines_stand_apart() {
     let mut two = refs::RefShown::new();
     two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: Tb::Us500, probe: 1 });
     two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: Tb::Us1, probe: 0 });
     let mut missing = refs::RefShown::new();
     missing.not_shown(1, refs::Missing::Empty);
     let blank = render(|_| {});
-    let changed = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
-        (0..HEIGHT)
-            .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
-            .filter(|&(x, y)| img.get(x, y) != blank.get(x, y))
-            .collect()
-    };
-    let mut checked = 0;
-    for (ctype, kind) in [
-        (0, cursor::Kind::None),
-        (1, cursor::Kind::Volt(scope_core::channel::ChannelId::Ch1)),
-        (3, cursor::Kind::Time),
-    ] {
-        // voltage line pairs: default (upper / lower), both at the top, around the middle, both at
-        // the bottom
-        for rows in [None, Some([30, 40]), Some([100, 110]), Some([200, 210]), Some([30, 210])] {
+    for ctype in [0, 1, 3] {
+        for lines in [[69, 169], [30, 40], [100, 110], [200, 210], [30, 210]] {
             let mut o = own();
             o.menu.set(menu::Setting::CursorType, ctype);
-            if let Some(r) = rows {
-                o.cursors.rows = r;
-            }
-            let (c, user) = (&o.cursors, &o.menu.user);
-            for fft_on in [false, true] {
-                for refs in [&refs::RefShown::new(), &two, &missing] {
-                    let label = label_of(
-                        &o.shown,
-                        &FftShown {
-                            cfg: fft_on.then_some(fft),
-                            peak: run_peak(1000, 100),
-                            lanes: [None; 2],
-                            ..FftShown::default()
-                        },
-                    );
-                    let block = fft_label::Block::shown(label.as_ref(), false);
-                    let (range_top, ref_top) = screen::left_tops(kind, c, block, refs);
-                    // the range text alone: the label's own block at the top right is not part of
-                    // the left stack
-                    let range = changed(&render(|f| {
-                        fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
-                    }))
-                    .into_iter()
-                    .filter(|&(x, _)| x < 160)
-                    .collect::<std::collections::BTreeSet<_>>();
-                    let refl = changed(&render(|f| main_screen::ref_info(f, refs, ref_top)));
-                    let area = cursor::readout_area(
-                        c,
-                        kind,
-                        &screen::cursor_scale(user, &o.shown, o.shown.tb),
-                        block,
-                    );
-                    let boxp: std::collections::BTreeSet<(usize, usize)> = area
-                        .map(|a| {
-                            (a.y0..=a.y1)
-                                .flat_map(|y| (a.x0..=a.x1).map(move |x| (x as usize, y as usize)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let ctx = std::format!(
-                        "cursor type {ctype} rows {:?} fft {fft_on} refs {}",
-                        c.rows,
-                        main_screen::ref_info_lines(refs)
-                    );
-                    assert_eq!(range.is_empty(), !fft_on, "{ctx}: range ink");
-                    assert_eq!(
-                        refl.is_empty(),
-                        main_screen::ref_info_lines(refs) == 0,
-                        "{ctx}: ref ink"
-                    );
-                    assert_eq!(boxp.is_empty(), kind == cursor::Kind::None, "{ctx}: box");
-                    assert!(range.is_disjoint(&boxp), "{ctx}: range text overlaps the readout box");
+            o.cursors.rows = lines;
+            for refs in [&two, &missing] {
+                let bottom = screen::meas_bottom(&o.menu.menu);
+                let places = main_screen::left_texts(&o.menu.user, &o.cursors, None, refs, bottom);
+                let img = render(|f| main_screen::ref_info(f, refs, places.ref_top));
+                let mut inked = (0..HEIGHT)
+                    .filter(|&y| (0..WIDTH).any(|x| img.get(x, y) != blank.get(x, y)))
+                    .map(|y| y as i32);
+                let (first, last) = (inked.next().unwrap(), inked.next_back().unwrap());
+                assert_eq!(places.readout.is_none(), ctype == 0);
+                if let Some((y0, y1)) = places.readout {
                     assert!(
-                        refl.is_disjoint(&boxp),
-                        "{ctx}: REF info lines overlap the readout box"
+                        last + main_screen::RANGE_GAP < y0 || y1 + main_screen::RANGE_GAP < first,
+                        "cursor type {ctype} lines {lines:?}: box {y0}..={y1}, REF {first}..={last}"
                     );
-                    assert!(
-                        range.is_disjoint(&refl),
-                        "{ctx}: range text overlaps the REF info lines"
-                    );
-                    // a REF line below a top box starts right under it, not 4 lines down regardless
-                    // of the kind
-                    if let (Some(a), false) = (area, refl.is_empty()) {
-                        if a.y0 <= fft_label::ROW_TOP && !fft_on {
-                            assert_eq!(ref_top, a.y1 + 1, "{ctx}");
-                        }
-                    }
-                    checked += 1;
                 }
             }
         }
     }
-    assert_eq!(checked, 3 * 5 * 2 * 3);
 }
 
 /// The System (DMM, GEN) and Save (GEN) overlays draw the menu bar over rows 209..239 of the mode
@@ -1993,8 +1922,7 @@ fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     };
     let a = at(-60);
     assert_eq!(screen::dirty(&a, &at(-60)), 0);
-    let below = crate::fft_label::ROW_BOTTOM + 1;
-    let want = rows((below, below + 35));
+    let want = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + 35));
     assert_eq!(screen::dirty(&a, &at(-61)), want);
 }
 
@@ -2035,10 +1963,8 @@ fn dirty_fft_label_change_marks_its_rows() {
     let a = at(table(100));
     assert!(a.fft_key().is_some());
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    let range = rows(crate::fft_label::range_rows(fft_label::ROW_TOP));
-    let peaks = crate::fft_label::Block::FftPeaks.last_row();
-    let label = |last| rows((crate::fft_label::ROW_TOP, last)) | range;
-    assert_eq!(screen::dirty(&a, &at(table(200))), label(peaks));
+    let label = |block: fft_label::Block| rows((fft_label::ROW_TOP, block.end_row()));
+    assert_eq!(screen::dirty(&a, &at(table(200))), label(fft_label::Block::FftPeaks));
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 
     let one = |start_bin, code| Screen {
@@ -2051,7 +1977,7 @@ fn dirty_fft_label_change_marks_its_rows() {
     };
     for (what, new) in [("peak", one(0, 1000)), ("start bin", one(500, 3000))] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
-        assert_eq!(dirty, label(crate::fft_label::ROW_BOTTOM), "{what}");
+        assert_eq!(dirty, label(fft_label::Block::Fft), "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
     }
 }
@@ -2275,21 +2201,23 @@ fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
 }
 
 /// The measurements over a letter or a number of the cursors or of the FFT label: the FFT view with
-/// the voltage lines at their default rows and Show = All, menu open and closed.
+/// the voltage lines at their default rows or the cursors on the spectrum and Show = All or Stats
+/// (six types), menu open and closed. Types without a place are counted at the right ("+N").
 #[test]
 fn measurements_in_the_fft_view_cover_no_text() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
-    for (peaks, both, open) in [false, true]
+    for (cursor_type, peaks, both, open) in [1, 4]
         .into_iter()
-        .flat_map(|p| [false, true].map(|b| (p, b)))
-        .flat_map(|(p, b)| [false, true].map(|o| (p, b, o)))
+        .flat_map(|c| [false, true].map(|p| (c, p)))
+        .flat_map(|(c, p)| [false, true].map(|b| (c, p, b)))
+        .flat_map(|(c, p, b)| [false, true].map(|o| (c, p, b, o)))
     {
         let mut o = own();
         o.shown.ch[1].on = true;
         if open {
             o.menu.key(menu::Key::Measure, 0);
         }
-        o.menu.user.set(menu::Setting::CursorType, 1);
+        o.menu.user.set(menu::Setting::CursorType, cursor_type);
         let next_ch2 = false;
         let source = if both {
             scope_core::fft::Source::Both { next_ch2 }
@@ -2309,25 +2237,47 @@ fn measurements_in_the_fft_view_cover_no_text() {
             }),
             ..FftShown::default()
         };
+        // the picture, and the text lines of its measurements
         let shot = |o: &Own| {
             let v = Screen { fft: fft.clone(), ..view(o, Page::Scope, Overlay::None) };
-            render(|f| screen::draw(f, &v, false))
+            let block = fft_label::Block::shown(label_of(v.shown, &v.fft).as_ref(), false);
+            let bottom = screen::meas_bottom(v.menu);
+            let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
+            (render(|f| screen::draw(f, &v, false)), places.measure_lines)
         };
+        o.menu.user.set_measures(0x3F);
         o.menu.user.set_show(0);
-        let without = shot(&o);
-        o.menu.user.set_show(3);
-        let with = shot(&o);
-        let lines = o.cursors.rows;
-        let mut shown = false;
-        for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
-            if with.get(x, y) != without.get(x, y) {
-                shown = true;
-                assert!(
-                    without.get(x, y) == Code::KEY || lines.contains(&(y as i32)),
-                    "peaks {peaks} both {both} menu open {open}: text at {x},{y} covered"
-                );
+        let (without, _) = shot(&o);
+        let shots = [2, 3].map(|show| {
+            o.menu.user.set_show(show);
+            (show, shot(&o))
+        });
+        let bottom = screen::meas_bottom(&o.menu.menu);
+        let c = &o.cursors;
+        let on_line = |x: usize, y: usize| {
+            if cursor_type == 1 {
+                c.rows.contains(&(y as i32))
+            } else {
+                c.cols.contains(&(x as i32))
             }
+        };
+        for (show, (with, lines)) in shots {
+            let at = std::format!(
+                "cursors {cursor_type} peaks {peaks} both {both} menu open {open} Show {show}"
+            );
+            let (mut shown, mut mark) = (false, false);
+            for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
+                if with.get(x, y) != without.get(x, y) {
+                    shown = true;
+                    mark |= x > 290 && (bottom - 11..=bottom).contains(&(y as i32));
+                    assert!(
+                        without.get(x, y) == Code::KEY || on_line(x, y),
+                        "{at}: text at {x},{y} covered"
+                    );
+                }
+            }
+            assert!(shown);
+            assert_eq!(mark, show == 2 && lines < measure_view::STATS_LINES, "{at}: +N");
         }
-        assert!(shown);
     }
 }

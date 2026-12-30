@@ -40,21 +40,15 @@ pub(crate) const STAT_SLOT_W: i32 = 77;
 pub enum Place {
     /// Columns of up to six lines at the left edge.
     LowerLeft,
-    /// Columns of up to four lines, right of the letters of the voltage lines: they end below the
-    /// peak table and below the cursor box with the range text at the default lines, also above an
-    /// open menu.
+    /// Columns of up to four lines, right of the letters of the voltage lines: they stay below the
+    /// peak table with the range text, also above an open menu.
     BesideLetters,
 }
 
 impl Place {
-    /// The FFT view (`fft`) has texts at both sides above the readout. The box of the FFT cursors
-    /// needs the columns at the right, and their letters are at the top.
-    pub fn of(kind: crate::cursor::Kind, fft: bool) -> Place {
-        if fft && kind != crate::cursor::Kind::Freq {
-            Place::BesideLetters
-        } else {
-            Place::LowerLeft
-        }
+    /// The FFT view (`fft`) has texts at both sides above the readout.
+    pub const fn of(fft: bool) -> Place {
+        if fft { Place::BesideLetters } else { Place::LowerLeft }
     }
 
     /// The pen column of the first column.
@@ -65,8 +59,8 @@ impl Place {
         }
     }
 
-    /// Lines of one column.
-    const fn column_lines(self) -> i32 {
+    /// Lines of one full column.
+    pub(crate) const fn column_lines(self) -> i32 {
         match self {
             Place::LowerLeft => SHOWN_MAX as i32,
             Place::BesideLetters => 4,
@@ -79,6 +73,11 @@ impl Place {
             Place::LowerLeft => 100,
             Place::BesideLetters => LINE_SLOT_W + 3,
         }
+    }
+
+    /// Columns that hold every type in full columns.
+    const fn columns(self) -> i32 {
+        scope_core::user::SINGLE_KINDS as i32 / self.column_lines()
     }
 
     /// Text lines of the readout of `types` chosen types with `show`: 0 = nothing drawn (Show Off /
@@ -106,6 +105,9 @@ pub struct MeasureView<'a> {
     /// tip).
     pub unit: LevelUnit,
     pub place: Place,
+    /// Text lines (`main_screen::left_texts`): On / All those of a column, Stats two per type; 0 =
+    /// nothing drawn.
+    pub lines: i32,
 }
 
 impl MeasureView<'_> {
@@ -115,6 +117,7 @@ impl MeasureView<'_> {
         values: None,
         unit: LevelUnit::Probe(Probe::X1),
         place: Place::LowerLeft,
+        lines: 0,
     };
 }
 
@@ -128,8 +131,8 @@ fn source_colour(source: Source) -> crate::Code {
     }
 }
 
-/// Pixels the Math tag (text and gap) takes at the panel's right edge (`text_width(MATH_TAG)` is
-/// below it).
+/// Pixels a tag (text and gap) takes at the panel's right edge: the Math tag, the widest, and "+N"
+/// (`text_width(MATH_TAG)` is below it).
 const MATH_TAG_PX: i32 = 28;
 // every panel (the widest: Stats at the lower left, All beside the letters) ends left of the tag
 const _: () = {
@@ -138,20 +141,24 @@ const _: () = {
     assert!(panel_cols(3, Place::BesideLetters).1 <= last);
 };
 
-/// The top row of a panel of `lines` text lines ending at `bottom` (clipped to the key area);
-/// the Source tag "Math" sits at the panel's right edge on that row (the first readout line) when
-/// the source is Math.
-fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
-    let top = (bottom + 1 - lines * LINE_H).max(KEY_AREA.y0 + 1);
+/// The top row of the panel ending at `bottom` (clipped to the key area). Draws the tags at the
+/// panel's right edge: "Math" on the first line when that is the source, "+N" on the last line when
+/// N of the chosen types have no place among the `room` types the panel holds.
+fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, room: usize) -> i32 {
+    let top = (bottom + 1 - v.lines * LINE_H).max(KEY_AREA.y0 + 1);
+    let mut tag = |text: &str, y| {
+        let x = KEY_AREA.x1 - 2 - text_width(text);
+        text_cell(f, text, x, y, source_colour(v.ch), carbon::SURFACE);
+    };
     if v.ch == Source::Math {
-        text_cell(
-            f,
-            MATH_TAG,
-            KEY_AREA.x1 - 2 - text_width(MATH_TAG),
-            top,
-            carbon::GREEN,
-            carbon::SURFACE,
-        );
+        tag(MATH_TAG, top);
+    }
+    let left_out = v.mask.count_ones().saturating_sub(room as u32);
+    if left_out > 0 {
+        let mut t = Text24::new();
+        let _ = t.write_char('+');
+        let _ = write_dec(&mut t, u64::from(left_out), 1);
+        tag(t.as_str(), bottom + 1 - LINE_H);
     }
     top
 }
@@ -374,17 +381,20 @@ pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
     (if top < KEY_AREA.y0 + 1 { KEY_AREA.y0 + 1 } else { top }, bottom)
 }
 
-/// Draw one line per type (Show = On / All) in the columns of `v.place`; a full column ends at row
-/// `bottom` (inclusive). Nothing for mask 0.
+/// Draw one line per type (Show = On / All) in the columns of `v.place`, as many types as they hold
+/// with `v.lines` lines; a full column ends at row `bottom` (inclusive).
 pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
-    if v.mask == 0 {
+    if v.lines <= 0 {
         return;
     }
     let code = source_colour(v.ch);
-    let top = panel_top(f, v, bottom, v.place.lines(1, v.mask.count_ones()));
-    let column_lines = v.place.column_lines();
+    let room = (v.lines * v.place.columns()) as usize;
+    let top = panel_top(f, v, bottom, room);
     for (i, (k, _)) in chosen(v.mask).enumerate() {
-        let (column, row) = (i as i32 / column_lines, i as i32 % column_lines);
+        if i >= room {
+            break;
+        }
+        let (column, row) = (i as i32 / v.lines, i as i32 % v.lines);
         let (x, y) = (v.place.x() + v.place.column_pitch() * column, top + LINE_H * row);
         if !f.rows_hit(y, y + LINE_H - 1) {
             continue; // no formatting for a line outside this band
@@ -459,13 +469,13 @@ pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl
 
 /// Columns (x0, x1 inclusive) the measure panel's cells at `place` reach for `Show` = `show` (1 On,
 /// 2 Stats, 3 All); a cell is `slot_cell` x..x + slot width - 1. Stats has three cells at
-/// `STAT_COLS`, On and All the columns that the types chosen at most fill. The host scope check
-/// masks the panel values (the SETUP? read-back does not carry them) over exactly these columns.
+/// `STAT_COLS`, On and All the columns of the place (On fills them all with few lines). The host
+/// scope check masks the panel values (the SETUP? read-back does not carry them) over
+/// these columns.
 pub const fn panel_cols(show: u8, place: Place) -> (i32, i32) {
-    let types = if show == 3 { scope_core::user::SINGLE_KINDS as i32 } else { SHOWN_MAX as i32 };
     let right = match show {
         2 => STAT_COLS[2] + STAT_SLOT_W,
-        _ => (types - 1) / place.column_lines() * place.column_pitch() + LINE_SLOT_W,
+        _ => (place.columns() - 1) * place.column_pitch() + LINE_SLOT_W,
     };
     (KEY_AREA.x0, place.x() + right - 1)
 }
@@ -487,14 +497,14 @@ pub fn draw_stats(
     bottom: i32,
     work: impl BandWork,
 ) {
-    let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
-    if n == 0 {
+    if v.lines <= 0 {
         return;
     }
     let code = source_colour(v.ch);
-    let top = panel_top(f, v, bottom, 2 * n);
+    let room = v.lines as usize / 2;
+    let top = panel_top(f, v, bottom, room);
     let x0 = v.place.x();
-    for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
+    for (i, (k, _)) in chosen(v.mask).take(room).enumerate() {
         let y = top + 2 * LINE_H * i as i32;
         // Each line has its own row guard (line 1 = 2 texts, line 2 = 3 texts): a band holding one
         // line does not format the other's texts
@@ -645,7 +655,7 @@ mod tests {
             return;
         }
         let code = source_colour(v.ch);
-        let top = panel_top(f, v, bottom, 2 * n);
+        let top = panel_top(f, v, bottom, v.lines as usize / 2);
         let x0 = KEY_AREA.x0 + 3;
         for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
             let y = top + 2 * LINE_H * i as i32;
@@ -702,6 +712,7 @@ mod tests {
                             values: Some(&vals),
                             unit: LevelUnit::Probe(Probe::X10),
                             place: Place::LowerLeft,
+                            lines: 2 * mask.count_ones() as i32,
                         };
                         let old = crate::tests::image(|b| draw_stats_pair_guard(b, &v, s, bottom));
                         let new = crate::tests::image(|b| {
@@ -731,6 +742,7 @@ mod tests {
             values: Some(&a),
             unit: LevelUnit::Probe(Probe::X1),
             place: Place::LowerLeft,
+            lines: STATS_LINES,
         };
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct));
         let (r0, r1) = rows_lines(208, STATS_LINES);
@@ -749,7 +761,7 @@ mod tests {
             }
         }
         let g = crate::tests::image(|b| {
-            draw(b, &MeasureView { mask: 0xFFF, ..view }, 208, crate::band_work::Direct);
+            draw(b, &MeasureView { mask: 0xFFF, lines: 6, ..view }, 208, crate::band_work::Direct);
         });
         let (a0, a1) = rows(208);
         for y in 0..crate::HEIGHT as i32 {
@@ -796,14 +808,17 @@ mod tests {
                 values: Some(&a),
                 unit: LevelUnit::Probe(Probe::X1),
                 place,
+                lines: place.column_lines(),
             };
             let all = MeasureView { mask: 0xFFF, ..view };
+            let on = MeasureView { lines: SHOWN_MAX as i32 / place.columns(), ..view };
+            let stats = MeasureView { lines: STATS_LINES, ..view };
             let panels = [
-                (1u8, crate::tests::image(|b| draw(b, &view, 208, crate::band_work::Direct))),
+                (1u8, crate::tests::image(|b| draw(b, &on, 208, crate::band_work::Direct))),
                 (
                     2,
                     crate::tests::image(|b| {
-                        draw_stats(b, &view, &st, 208, crate::band_work::Direct);
+                        draw_stats(b, &stats, &st, 208, crate::band_work::Direct);
                     }),
                 ),
                 (3, crate::tests::image(|b| draw(b, &all, 208, crate::band_work::Direct))),
@@ -853,6 +868,7 @@ mod tests {
                 values: None,
                 unit: LevelUnit::Probe(Probe::X1),
                 place: Place::LowerLeft,
+                lines,
             };
             let draw_panel =
                 |f: &mut Frame, v: &MeasureView| draw(f, v, 208, crate::band_work::Direct);
@@ -880,6 +896,7 @@ mod tests {
             values: None,
             unit: LevelUnit::Probe(Probe::X1),
             place: Place::LowerLeft,
+            lines: 2,
         };
         let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208, crate::band_work::Direct));
         assert!(tag_ink(&f, 209 - 2 * LINE_H), "stats: Math tag on the first line");
@@ -893,6 +910,7 @@ mod tests {
             values: None,
             unit: LevelUnit::Probe(Probe::X1),
             place: Place::LowerLeft,
+            lines: 2,
         };
         let f = crate::tests::image(|b| draw(b, &v, 208, crate::band_work::Direct));
         let ink = |y0: i32, y1: i32| {
@@ -909,6 +927,7 @@ mod tests {
             values: None,
             unit: LevelUnit::Probe(Probe::X1),
             place: Place::LowerLeft,
+            lines: 6,
         };
         let full = crate::tests::image(|b| draw(b, &all, 208, crate::band_work::Direct));
         let (r0, r1) = rows(208);
@@ -987,11 +1006,15 @@ mod tests {
             values: Some(&vals),
             unit: LevelUnit::Probe(Probe::X10),
             place: Place::LowerLeft,
+            lines: 3,
         };
-        let all = MeasureView { mask: 0xFFF, ..v };
+        let all = MeasureView { mask: 0xFFF, lines: 6, ..v };
+        let stats = MeasureView { lines: 6, ..v };
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200, crate::band_work::Direct))),
-            fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200, crate::band_work::Direct))),
+            fnv(&crate::tests::image(|b| {
+                draw_stats(b, &stats, &st, 200, crate::band_work::Direct)
+            })),
             fnv(&crate::tests::image(|b| draw(b, &all, 200, crate::band_work::Direct))),
         ];
         assert_eq!(h, GOLD);

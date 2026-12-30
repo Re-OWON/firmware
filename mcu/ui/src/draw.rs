@@ -236,6 +236,7 @@ mod fresh_view_tests {
             values: Some(&vals),
             unit: scope_core::measure::LevelUnit::Probe(scope_core::user::Probe::X1),
             place: mv::Place::LowerLeft,
+            lines: 3,
         };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
@@ -260,7 +261,9 @@ mod fresh_view_tests {
             );
         }
         // Stats: line 2 of each type has three cells (avg / min / max)
-        let img = crate::tests::image(|f| mv::draw_stats(f, &v, &st, 200, Direct));
+        let img = crate::tests::image(|f| {
+            mv::draw_stats(f, &MeasureView { lines: 6, ..v }, &st, 200, Direct)
+        });
         let top = 201 - 6 * CELL_H;
         for i in 0..3 {
             let y = top + 2 * CELL_H * i + CELL_H;
@@ -278,7 +281,7 @@ mod fresh_view_tests {
             }
         }
         // All: two columns of six
-        let all = MeasureView { mask: 0xFFF, ..v };
+        let all = MeasureView { mask: 0xFFF, lines: 6, ..v };
         let img = crate::tests::image(|f| mv::draw(f, &all, 200, Direct));
         let top = 201 - 6 * CELL_H;
         for k in 0..12 {
@@ -309,6 +312,7 @@ mod fresh_view_tests {
                 spectrum: None,
             },
         );
+        let rows = cursor::readout_rows(&c, Kind::Time, &|_| true);
         for focused in [false, true] {
             let img = crate::tests::image(|f| {
                 cursor::draw_stacked(
@@ -318,10 +322,10 @@ mod fresh_view_tests {
                     (&sc, Direct),
                     cursor::Active::Both,
                     focused,
-                    None,
+                    rows,
                 );
             });
-            let a = cursor::readout_area(&c, Kind::Time, &sc, None).unwrap();
+            let a = cursor::readout_area(&c, Kind::Time, &sc, rows).unwrap();
             for y in a.y0..=a.y1 {
                 assert!(
                     (a.x0..=a.x1).all(|x| img.get(x as usize, y as usize) != Code::KEY),
@@ -361,7 +365,7 @@ mod fresh_view_tests {
         let l =
             FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
         let img =
-            crate::tests::image(|f| fft_label::draw(f, Some(&l), 60, &Default::default(), Direct));
+            crate::tests::image(|f| fft_label::draw(f, Some(&l), &Default::default(), Direct));
         let right = KEY_AREA.x1 - 3;
         for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
         {

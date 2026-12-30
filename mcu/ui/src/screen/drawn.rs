@@ -119,16 +119,11 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     let Some(k) = new.fft else { return 0 };
     let mut m = 0;
     if old.fft != new.fft {
-        // the same block: the label's rows, and the range text (a moved start bin changes it alone;
-        // the readouts it is stacked below are equal here)
-        let kind = cursor::Kind::from_menu(&new.user);
-        let (first, last) =
-            fft_label::range_rows(left_tops(kind, &new.cursors, Some(k.block), &new.refs).0);
-        m |= band_mask(fft_label::ROW_TOP, k.block.last_row()) | band_mask(first, last);
+        // the same block: the rows of the label and of the range text below it
+        m |= band_mask(fft_label::ROW_TOP, k.block.end_row());
     }
     if old.cursor_key != new.cursor_key {
-        let kind = cursor::Kind::from_menu(&new.user);
-        if let Some((first, last)) = cursor::readout_rows(&new.cursors, kind, Some(k.block)) {
+        if let Some((first, last)) = left_texts(new).readout {
             m |= band_mask(first, last);
         }
     }
@@ -389,7 +384,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     if old.meas != new.meas || (stamp_new && new.user.show() == 2) {
         // the menu is unchanged here (else All above): one readout place only the lines shown (the
         // larger of the old and new type count), not the 6-type panel
-        let lines = readout_lines(old).max(readout_lines(new));
+        let lines = left_texts(old).measure_lines.max(left_texts(new).measure_lines);
         if lines > 0 {
             m |= rows(measure_view::rows_lines(meas_bottom(&new.menu), lines));
         }
@@ -397,8 +392,9 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     m
 }
 
-/// Text lines the measure readout of `d` occupies.
-fn readout_lines(d: &Drawn) -> i32 {
-    measure_view::Place::of(cursor::Kind::from_menu(&d.user), d.fft.is_some())
-        .lines(d.user.show(), d.user.measures_shown().count_ones())
+/// The places of the texts of `d`. Without the Math label, which can only take lines from the
+/// measurements: the rows of a change are never too few.
+fn left_texts(d: &Drawn) -> main_screen::LeftTexts {
+    let block = d.fft.map(|k| k.block);
+    main_screen::left_texts(&d.user, &d.cursors, block, &d.refs, meas_bottom(&d.menu))
 }

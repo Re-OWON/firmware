@@ -111,7 +111,7 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 | 2 | Decode | the table below |
 | 2 | Bode | Start, Stop, Points (50, 100, 150, 300); page 2: Go, Export |
 
-Show > All shows all values, not only the marked ones. Trend draws the first marked value as a curve over time.
+Show > All shows all values, not only the marked ones. +2 at the lower right means that two more values have no room. Trend draws the first marked value as a curve over time.
 
 Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, Gain, Phase, Delay, Duty, VA, PF and "Clear all".
 

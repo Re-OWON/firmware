@@ -1,45 +1,71 @@
-//! The texts at the top left of the plot: the placement of the FFT range text and the REF info
-//! lines below the cursor readout box (`left_stack`), and the REF info lines themselves.
+//! The places of the texts on the plot (`left_texts`), and the REF info lines themselves.
 
 use crate::band_work::BandWork;
+use crate::cursor::{self, Cursors};
 use crate::draw::KEY_AREA;
-use crate::fft_label::ROW_TOP;
+use crate::fft_label::{Block, ROW_TOP};
+use crate::measure_view::Place;
 use crate::quantity::{chrome3, timebase_text};
-use crate::{Frame, carbon};
+use crate::refs::RefShown;
+use crate::{Frame, carbon, menu};
 use embedded_graphics::prelude::*;
 
 /// Left column of the REF info lines (cursor readout column, cursor.rs COL_MIN + 2).
 pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
-/// Height of the FFT range text's box.
-pub const RANGE_H: i32 = 13;
-/// Free rows between the cursor readout box and the FFT range text: it is no line of the readout.
+/// Free rows between two groups of texts, so that they do not read as one box.
 pub const RANGE_GAP: i32 = 3;
 
-/// The texts at the top left of the plot: the FFT range text (`fft` = the FFT view is on)
-/// `RANGE_GAP` below the cursor readout box (`cursor::readout_rows`), without a box from `ROW_TOP`
-/// down; the
-/// `ref_lines` REF info lines from `ROW_TOP` down, or right below the texts their rows would hit.
-/// Above `ROW_TOP` are the letters of the upright cursor lines and the trigger-time marker.
-/// Returns (first row of the range box, first row of the first REF info line). Rows only (no value
-/// formatted), so the placement is the same in every band.
-pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (i32, i32) {
-    let range_top = readout.map_or(ROW_TOP, |(_, last)| last + 1 + RANGE_GAP);
-    let range = fft.then_some((range_top, range_top + RANGE_H - 1));
-    let h = ref_lines as i32 * REF_INFO_PITCH;
-    let mut ref_top = ROW_TOP;
-    for (first, last) in readout.into_iter().chain(range) {
-        if h > 0 && first < ref_top + h && ref_top <= last {
-            ref_top = last + 1;
-        }
-    }
-    (range_top, ref_top)
+/// The places of the cursor readout box and the REF info lines at the left of the plot and of the
+/// measurements at its bottom. Rows only (no value formatted): the same in every band.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeftTexts {
+    /// First and last row of the cursor readout box; None without cursors.
+    pub readout: Option<(i32, i32)>,
+    /// First row of the first REF info line.
+    pub ref_top: i32,
+    /// Text lines of the measurements (`measure_view::MeasureView::lines`).
+    pub measure_lines: i32,
+}
+
+/// Places the texts of a screen that shows the label block `block` at the top right: the cursor
+/// readout box (`cursor::readout_rows`), the REF info lines from `ROW_TOP` down or below the box
+/// they would hit, and from `meas_bottom` up as many lines of measurements as stay below all of
+/// them (Stats: whole types of two lines). Above `ROW_TOP` are the letters of the upright cursor
+/// lines and the trigger-time marker.
+pub fn left_texts(
+    user: &menu::UserSettings,
+    cursors: &Cursors,
+    block: Option<Block>,
+    refs: &RefShown,
+    meas_bottom: i32,
+) -> LeftTexts {
+    let ref_rows = ref_info_lines(refs) as i32 * REF_INFO_PITCH;
+    // (first REF row, last row of the box and the REF lines)
+    let stack = |readout: Option<(i32, i32)>| {
+        let hit = readout.filter(|&(first, _)| first < ROW_TOP + ref_rows + RANGE_GAP);
+        let ref_top = hit.map_or(ROW_TOP, |(_, last)| last + 1 + RANGE_GAP);
+        let ref_last = if ref_rows > 0 { ref_top + ref_rows - 1 } else { 0 };
+        (ref_top, readout.map_or(0, |(_, last)| last).max(ref_last))
+    };
+    let place = Place::of(block.is_some_and(Block::is_fft));
+    let lines = place.lines(user.show(), user.measures_shown().count_ones());
+    // one row stays free above the measurements
+    let measures_top = meas_bottom - lines.min(place.column_lines()) * REF_INFO_PITCH;
+    let above_measures = |readout| stack(Some(readout)).1 < measures_top;
+    let kind = cursor::Kind::from_menu(user);
+    let readout = cursor::readout_rows(cursors, kind, &above_measures);
+    let (ref_top, last) = stack(readout);
+    let free = (meas_bottom - last.max(block.map_or(0, Block::end_row)) - 1) / REF_INFO_PITCH;
+    let lines = lines.min(free);
+    let measure_lines = if user.show() == 2 { lines & !1 } else { lines };
+    LeftTexts { readout, ref_top, measure_lines }
 }
 
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing"
 /// line.
-pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
+pub fn ref_info_lines(refs: &RefShown) -> usize {
     (0..scope_core::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
         + usize::from(refs.missing().is_some())
 }
@@ -74,9 +100,8 @@ pub fn ref_info_line(
 /// The REF info lines upper left in the plot (manual 'Display On': address number and waveform
 /// information upper left): one line per shown slot (R1 first), then the last Display On that found
 /// nothing ("R<n>: No waveform saved"); REF colour (palette 12 = the FPGA REF_COLOUR) on the panel
-/// colour as the cursor readout. `first_row` = the top row of the first line (`left_stack`: below
-/// the cursor readout box and the FFT range text).
-pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
+/// colour as the cursor readout. `first_row` = the top row of the first line (`left_texts`).
+pub fn ref_info(f: &mut Frame, refs: &RefShown, first_row: i32) {
     ref_info_through(f, refs, first_row, crate::band_work::Direct);
 }
 
@@ -84,7 +109,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
 #[inline(never)]
 pub(crate) fn ref_info_through(
     f: &mut Frame,
-    refs: &crate::refs::RefShown,
+    refs: &RefShown,
     first_row: i32,
     work: impl BandWork,
 ) {

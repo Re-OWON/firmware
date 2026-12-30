@@ -404,6 +404,8 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
             let mut scale = cursor_scale(user, shown, v.tb);
             scale.spectrum = v.fft.cursors.zip(label.as_ref().map(|l| l.marker_scale()));
+            let bottom = meas_bottom(menu);
+            let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
             // the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,
@@ -412,12 +414,11 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 (&scale, work),
                 cursor::Active::from_menu(user),
                 v.cursor_focus,
-                block,
+                places.readout,
             );
-            let (range_top, ref_top) = left_tops(cursor_kind, cursors, block, &v.refs);
-            // The label block (top right) and the range text (top left) lie over the cursor lines:
-            // a line through a digit makes it another one
-            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
+            // The label block and the range text (top right) lie over the cursor lines: a line
+            // through a digit makes it another one
+            fft_label::draw(frame, label.as_ref(), &v.fft.table_width, work);
             fft_label::draw_math(
                 frame,
                 scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -425,10 +426,9 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 user.math_level_unit(),
                 work,
             );
-            // REF: the REF info lines upper left, below the cursor readout box and the FFT range
-            // text
+            // the REF info lines upper left, below the cursor readout box
             if v.refs.mask() != 0 || v.refs.missing().is_some() {
-                main_screen::ref_info_through(frame, &v.refs, ref_top, work);
+                main_screen::ref_info_through(frame, &v.refs, places.ref_top, work);
             }
             // automatic measurement readout, lower left, above the menu bar while it is open.
             let src = user.measure_source();
@@ -438,11 +438,12 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
                 values: v.meas_values.of(src),
                 unit: user.level_unit(),
-                place: measure_view::Place::of(cursor_kind, label.is_some()),
+                place: measure_view::Place::of(label.is_some()),
+                lines: places.measure_lines,
             };
             match user.show() {
-                2 => measure_view::draw_stats(frame, &view, v.meas_stats, meas_bottom(menu), work),
-                _ => measure_view::draw(frame, &view, meas_bottom(menu), work),
+                2 => measure_view::draw_stats(frame, &view, v.meas_stats, bottom, work),
+                _ => measure_view::draw(frame, &view, bottom, work),
             }
             match TrendLabels::of(user, v.bode_label) {
                 TrendLabels::Off => {}
@@ -533,22 +534,6 @@ pub const TOP_BAR_ROWS: (i32, i32) = (0, crate::draw::KEY_AREA.y0 - 1);
 /// trace area bottom).
 pub fn meas_bottom(menu: &menu::Menu) -> i32 {
     if menu.is_open() { menu::BAR_TOP - 2 } else { cursor::ROW_MAX - 1 }
-}
-
-/// (first row of the FFT range box, first row of the first REF info line) of a screen
-/// that shows the label block `label` (None = no block): main_screen::left_stack of the cursor
-/// readout rows. The readout box of the FFT cursors is at the right, not in this stack.
-pub fn left_tops(
-    kind: cursor::Kind,
-    cursors: &cursor::Cursors,
-    label: Option<fft_label::Block>,
-    refs: &crate::refs::RefShown,
-) -> (i32, i32) {
-    main_screen::left_stack(
-        cursor::readout_rows(cursors, kind, label).filter(|_| kind != cursor::Kind::Freq),
-        label.is_some_and(fft_label::Block::is_fft),
-        main_screen::ref_info_lines(refs),
-    )
 }
 
 /// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label holds

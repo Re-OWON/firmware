@@ -22,7 +22,7 @@ mod tests;
 pub use power::{BAR_HOLD_POLLS, PowerInput, PowerShown, battery_bars_next, battery_bars_poll};
 pub(crate) use ref_info::ref_info_through;
 pub use ref_info::{
-    RANGE_GAP, RANGE_H, REF_INFO_COL, REF_INFO_PITCH, left_stack, ref_info, ref_info_line,
+    LeftTexts, RANGE_GAP, REF_INFO_COL, REF_INFO_PITCH, left_texts, ref_info, ref_info_line,
     ref_info_lines,
 };
 
