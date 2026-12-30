@@ -12,6 +12,7 @@ use fpgamap::image::ImageId;
 
 mod cold;
 pub use cold::draw;
+pub(crate) use cold::{hex4, image_text};
 
 /// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,31 +36,23 @@ pub struct ImageNote {
 pub const PANEL: Area = Area { x0: 60, x1: 259, y0: 70, y1: 150 };
 const LINE_H: i32 = 16;
 
-/// A map_rev word as "major.minor" ([15:8] major, [7:0] minor), e.g. 0x0200 -> "2.0".
-pub(crate) fn rev_text(rev: u16) -> Text24 {
-    let mut t = Text24::new();
-    let _ = write!(t, "{}.{}", u32::from(rev >> 8), u32::from(rev & 0xFF));
-    t
-}
-
 /// Title and the three body lines (32 bytes: the read line with a three-digit minor revision and
 /// the kind is 28).
 pub fn lines(n: &ImageNote) -> [Text32; 4] {
     let mut out = [Text32::new(), Text32::new(), Text32::new(), Text32::new()];
     let _ = out[0].write_str(if n.missing { "FPGA image missing" } else { "FPGA image mismatch" });
+    let read = ImageId { id: n.id, map_rev: n.map_rev };
     let _ = if n.missing {
-        write!(out[1], "Read  none (49={:04X})", n.ready)
+        write!(out[1], "Read  none (49={})", hex4(n.ready).as_str())
     } else {
-        write!(out[1], "Read  {:04X} {}", n.id, rev_text(n.map_rev).as_str())
+        write!(out[1], "Read  {}", image_text(read).as_str())
     };
     // The id and the map revision are the expected ones: the kind is what is wrong, so the line
     // shows it.
-    if let Some(kind) =
-        n.kind.filter(|_| !n.missing && ImageId { id: n.id, map_rev: n.map_rev } == n.expect)
-    {
-        let _ = write!(out[1], " kind {kind:04X}");
+    if let Some(kind) = n.kind.filter(|_| !n.missing && read == n.expect) {
+        let _ = write!(out[1], " kind {}", hex4(kind).as_str());
     }
-    let _ = write!(out[2], "Needs {:04X} {}", n.expect.id, rev_text(n.expect.map_rev).as_str());
+    let _ = write!(out[2], "Needs {}", image_text(n.expect).as_str());
     let _ = out[3].write_str("Scope off, console on");
     out
 }

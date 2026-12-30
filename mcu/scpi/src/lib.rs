@@ -88,7 +88,9 @@ pub fn system_error_next<D: Device>(
 ) -> Result<(), Error> {
     call.params.done()?;
     let Queued { error, word } = call.errors.pop();
-    write!(out, "{},\"{}", i32::from(error.code()), error.message())?;
+    let code = error.code();
+    let sign = if code < 0 { "-" } else { "" };
+    write!(out, "{sign}{},\"{}", u32::from(code.unsigned_abs()), error.message())?;
     if let Some(word) = word {
         write!(out, " {:04x}", u32::from(word))?;
     }
@@ -155,7 +157,7 @@ pub trait Common {
     /// `*RST`: default settings.
     fn reset(&mut self);
     /// `*TST?`: 0 = passed.
-    fn self_test(&mut self) -> i32 {
+    fn self_test(&mut self) -> u32 {
         0
     }
     /// `*TRG`: one trigger (a device without a triggerable function: -113, as any undefined
@@ -602,11 +604,11 @@ impl<D: Device> Scpi<D> {
                 responses.end();
                 return r.map_err(|_| UnitError::Out);
             }
-            CommonCommand::EventStatus => i32::from(core::mem::take(&mut self.esr)),
-            CommonCommand::Ese => i32::from(self.ese),
-            CommonCommand::Sre => i32::from(self.sre),
+            CommonCommand::EventStatus => u32::from(core::mem::take(&mut self.esr)),
+            CommonCommand::Ese => u32::from(self.ese),
+            CommonCommand::Sre => u32::from(self.sre),
             // an answer of this message in front of this one waits in the output queue
-            CommonCommand::StatusByte => i32::from(self.status_byte(responses.answered)),
+            CommonCommand::StatusByte => u32::from(self.status_byte(responses.answered)),
             CommonCommand::Complete => 1,
             CommonCommand::SelfTest => device.self_test(),
         };

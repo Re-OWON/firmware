@@ -14,6 +14,7 @@ use scope_core::ref_shown::Missing;
 use scope_core::refwave::Info;
 use scope_core::setup::Setup;
 use scope_core::slow_str;
+use scope_core::text::{Signed, write_dec};
 use scope_core::timebase::Tb;
 use ui::menu::{Event, SegShown};
 
@@ -423,9 +424,9 @@ pub fn autoset(look: Option<AutosetLook>) -> impl ReplyText {
                 let _ = write!(out, " ch{n} -");
                 continue;
             };
-            let _ = write!(out, " ch{n} {}/{} ", i32::from(min), i32::from(max));
+            let _ = write!(out, " ch{n} {}/{} ", Signed(min.into()), Signed(max.into()));
             let _ = match milli_hz {
-                Some(f) => write!(out, "{f}"),
+                Some(f) => write_dec(out, f, 0),
                 None => out.write_str("-"),
             };
         }

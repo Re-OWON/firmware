@@ -3,6 +3,7 @@
 use super::line;
 use crate::ReplyText;
 use core::fmt::Write;
+use scope_core::text::Signed;
 
 /// One plot column of the span pages: lane A top / bottom, lane B top / bottom.
 pub type SpanCols = (i8, i8, i8, i8);
@@ -29,10 +30,10 @@ pub fn spans<'a>(label: &'a str, gen: u32, page: u8, cols: &'a [SpanCols]) -> im
             let _ = write!(
                 out,
                 " {}/{},{}/{}",
-                i32::from(c.0),
-                i32::from(c.1),
-                i32::from(c.2),
-                i32::from(c.3)
+                Signed(c.0.into()),
+                Signed(c.1.into()),
+                Signed(c.2.into()),
+                Signed(c.3.into())
             );
         }
     })
@@ -84,7 +85,7 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
             u32::from(f.src),
             super::names::window_name(f.window),
             u32::from(f.peak_bin),
-            i32::from(f.peak_code)
+            Signed(f.peak_code.into())
         );
         // FFT pacing: a result kept from an earlier loop run (gen = its record)
         if f.kept {
@@ -122,7 +123,7 @@ pub fn fft_columns<'a>(page: u8, cols: impl Iterator<Item = i16> + 'a) -> impl R
     line(move |out| {
         let _ = write!(out, "SHADOWF {}", u32::from(page));
         for c in cols {
-            let _ = write!(out, " {}", i32::from(c));
+            let _ = write!(out, " {}", Signed(c.into()));
         }
     })
 }

@@ -1,7 +1,7 @@
 //! The text buffer and the digit writer every readout formats through.
 use core::fmt::Write;
 use scope_core::numfmt::Cut;
-pub use scope_core::text::{CutText, Text, Text24, Text32, fixed, split, write_dec};
+pub use scope_core::text::{CutText, Text, Text24, Text32, fixed, hex, split, write_dec};
 
 /// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the
 /// zero text.

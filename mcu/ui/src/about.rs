@@ -10,6 +10,7 @@ use crate::draw::{Area, text, value_text};
 use crate::text::Text24;
 use crate::{Code, Frame};
 use core::fmt::Write as _;
+use fpgamap::image::ImageId;
 use scope_core::display_id::DisplayKind;
 
 mod cold;
@@ -56,14 +57,11 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 6] {
     let _ = out[1].1.write_str(a.serial);
     let _ = out[2].1.write_str(a.firmware);
     let _ = match a.v3 {
-        Some((rev, build)) => write!(
-            out[3].1,
-            "{:04X} {} {:04x}",
-            a.image_id,
-            crate::fpga_image::rev_text(rev).as_str(),
-            u32::from(build)
-        ),
-        None => write!(out[3].1, "{:04X}", a.image_id),
+        Some((map_rev, build)) => {
+            let image = crate::fpga_image::image_text(ImageId { id: a.image_id, map_rev });
+            write!(out[3].1, "{} {:04x}", image.as_str(), u32::from(build))
+        }
+        None => out[3].1.write_str(crate::fpga_image::hex4(a.image_id).as_str()),
     };
     let _ = turned_on(&mut out[4].1, a.on_ms);
     let _ = out[5].1.write_str(a.display.name());

@@ -350,7 +350,7 @@ fn serial_data(values: &[u8; SETTINGS]) -> u32 {
 
 fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}", serial_data(i.menu()) as i32 & serial_data_top(i))?;
+    write!(out, "{}", serial_data(i.menu()) & serial_data_top(i) as u32)?;
     Ok(())
 }
 

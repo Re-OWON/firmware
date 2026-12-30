@@ -2,9 +2,10 @@
 //! the hardware / app state and hand plain values to these functions. The host tests in each file
 //! pin the text (exact bytes, worst case <= `LINE_CAP`). One file per command domain of the table
 //! in README.md; the generator replies have no file of their own: `GENZ` is in device.rs.
-//! A text reply (`write!`) should print `u32` / `i32` values (widen a small number first): each
-//! further integer type it prints can link its own `Display` code (i8 and i16 cost 174 and 228 B of
-//! flash). A record takes the values as they are (`raw::words!`, `Rec::w`).
+//! A text reply (`write!`) should print `u32` values (widen a small number first), a signed one
+//! through `scope_core::text::Signed`, a u64 through `write_dec`: each further integer type it
+//! prints can link its own `Display` code (100 to 350 B of flash). A record takes the values as
+//! they are (`raw::words!`, `Rec::w`).
 pub mod bus;
 pub mod device;
 pub mod fields;

@@ -10,7 +10,7 @@ use scope_core::channel::ChannelId;
 use scope_core::fe::PX_PER_DIV;
 use scope_core::measure::{self, Value};
 use scope_core::num::cold::div_round;
-use scope_core::text::rounded;
+use scope_core::text::{Signed, rounded, write_dec};
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Error, Node, Response, Stop};
@@ -21,7 +21,7 @@ use ui::menu::Setting;
 
 /// Sample rate as the HEAD reply prints it: '250KSa/s', '25MSa/s', '125MSa/s' (capital K; up to 2
 /// decimals), from milli-Sa/s so slow rates keep their fraction ('250mSa/s', '2.5Sa/s').
-pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
+pub(crate) fn rate_text(mut out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
     let (div, prefix) = match milli_sps {
         1_000_000_000_000.. => (1_000_000_000_000, "G"),
         1_000_000_000.. => (1_000_000_000, "M"),
@@ -29,7 +29,7 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
         1_000.. => (1_000, ""),
         _ => (1, "m"),
     };
-    write!(out, "{}", milli_sps / div)?;
+    write_dec(&mut out, milli_sps / div, 0)?;
     let mut frac = (milli_sps % div) * 100 / div;
     if frac != 0 {
         let mut digits = 2;
@@ -37,7 +37,8 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
             frac /= 10;
             digits -= 1;
         }
-        write!(out, ".{frac:0digits$}")?;
+        out.write_char('.')?;
+        write_dec(&mut out, frac, digits)?;
     }
     write!(out, "{prefix}Sa/s")
 }
@@ -101,7 +102,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
             " ",
             if menu[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" },
         )?;
-        write!(w, "\",\"OFFSET\":{},\"FREQUENCE\":", setup.ch[c].pos)?;
+        write!(w, "\",\"OFFSET\":{},\"FREQUENCE\":", Signed(setup.ch[c].pos))?;
         let freq = i
             .meas()
             .and_then(|m| m[c].as_ref())

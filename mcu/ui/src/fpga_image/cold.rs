@@ -1,6 +1,22 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::text::hex;
+
+/// A register word in four upper-case hex digits.
+pub(crate) fn hex4(word: u16) -> Text24 {
+    let mut t = Text24::new();
+    let _ = hex(&mut t, word.into(), 4);
+    t
+}
+
+/// An image as "id major.minor": the id in four upper-case hex digits, the map_rev word as
+/// [15:8] major, [7:0] minor, e.g. 0x53C4, 0x0200 -> "53C4 2.0".
+pub(crate) fn image_text(image: ImageId) -> Text24 {
+    let mut t = hex4(image.id);
+    let _ = write!(t, " {}.{}", u32::from(image.map_rev >> 8), u32::from(image.map_rev & 0xFF));
+    t
+}
 
 // Use: drawn only while the image does not match.
 #[inline(never)]

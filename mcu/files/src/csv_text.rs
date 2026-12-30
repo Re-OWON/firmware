@@ -9,7 +9,7 @@
 use core::fmt::{self, Write};
 use scope_core::channel::ChannelId;
 use scope_core::num::pow10;
-use scope_core::text::rounded;
+use scope_core::text::{rounded, write_dec};
 
 /// Header labels in file order (CSV layout kept compatible with the original firmware).
 pub const LABELS: [&str; 9] = [
@@ -81,9 +81,12 @@ fn time(w: &mut dyn Write, ps: u64) -> fmt::Result {
 
 /// Frequency with a unit: below 1 Hz whole mHz with the screen's 4 significant digits ("4.000mHz",
 /// "14.00mHz", "999.0mHz"); from 1 Hz up 2 decimals in Hz / KHz / MHz (0 = "0.00Hz").
-fn freq(w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
+fn freq(mut w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
     if (1..1000).contains(&milli_hz) {
-        return write!(w, "{milli_hz}.{:0>1$}mHz", 0, 3 - milli_hz.ilog10() as usize);
+        write_dec(&mut w, milli_hz, 0)?;
+        w.write_char('.')?;
+        write_dec(&mut w, 0, 3 - milli_hz.ilog10() as usize)?;
+        return w.write_str("mHz");
     }
     scaled(w, milli_hz, &[(3, "Hz"), (6, "KHz")], &(9, "MHz"))
 }

@@ -9,6 +9,7 @@
 use crate::chan_math::Unit as MathUnit;
 use crate::channel::ChannelId;
 use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
+use crate::text::Signed;
 use crate::user::Probe;
 
 mod cold;
@@ -507,7 +508,10 @@ pub fn report<W: core::fmt::Write>(
     let vdiv =
         u64::from(crate::fe::vdiv_uv(setup.ch[ch.index()].range)) * u64::from(probe.factor());
     let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
-        Some(v) => write!(w, " {key}={v}"),
+        Some(v) => {
+            write!(w, " {key}=")?;
+            crate::text::write_dec(w, v, 0)
+        }
         None => write!(w, " {key}=-"),
     };
     let l = &u.levels;
@@ -527,22 +531,22 @@ pub fn report<W: core::fmt::Write>(
     write!(
         w,
         " lv={}/{} mm={}/{} pp={} n={} ev={} tk={}",
-        i32::from(l.top),
-        i32::from(l.base),
-        i32::from(l.min),
-        i32::from(l.max),
+        Signed(l.top.into()),
+        Signed(l.base.into()),
+        Signed(l.min.into()),
+        Signed(l.max.into()),
         u32::from(l.pkpk()),
         u.timing.map_or(0, |t| t.rising),
         u.stats.events,
         u.stats.ticks
     )?;
     match u.run_mean {
-        Some(rm) => write!(w, " rm={}", i32::from(rm))?,
+        Some(rm) => write!(w, " rm={}", Signed(rm.into()))?,
         None => write!(w, " rm=-")?,
     }
-    write!(w, " g={}", setup.ch[ch.index()].pos)?;
+    write!(w, " g={}", Signed(setup.ch[ch.index()].pos))?;
     match u.stats.extremes {
-        Some(x) => write!(w, " bx={}/{}", i32::from(x.min), i32::from(x.max)),
+        Some(x) => write!(w, " bx={}/{}", Signed(x.min.into()), Signed(x.max.into())),
         None => w.write_str(" bx=-"),
     }
 }

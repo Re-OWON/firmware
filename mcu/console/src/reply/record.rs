@@ -3,6 +3,7 @@ use super::line;
 use crate::ReplyText;
 use core::fmt::{Display, Write};
 use scope_core::channel::ChannelId;
+use scope_core::text::Signed;
 
 /// `ERR <cmd> <why>` (cmd `RTAKE` / `RDUMP`; why = the refusal text or the fw error).
 pub fn err<'a>(cmd: &'a str, why: &'a dyn Display) -> impl ReplyText + 'a {
@@ -40,8 +41,8 @@ pub fn rtake<'a>(
                     l.n,
                     l.crc,
                     u32::from(l.same),
-                    i32::from(l.min),
-                    i32::from(l.max),
+                    Signed(l.min.into()),
+                    Signed(l.max.into()),
                     l.jumps
                 );
             }
@@ -73,7 +74,7 @@ pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
             h.depth,
             h.mode,
             u32::from(h.factor),
-            h.win_start,
+            Signed(h.win_start),
             u32::from(h.win_len),
             h.rec_n,
             h.rec_crc,

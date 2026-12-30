@@ -4,6 +4,7 @@ use super::line;
 use super::raw::{self, words};
 use crate::{Line, ReplyText};
 use core::fmt::Write;
+use scope_core::text::{Signed, write_dec};
 
 /// The SPI flash part of `STAT?` (fw hw.flash: the chip id, a wrong id, or the init failure).
 pub enum SpiState {
@@ -129,7 +130,9 @@ pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
 /// a debugger has been seen attached since power-on).
 pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> impl ReplyText {
     line(move |out| {
-        let _ = write!(out, "UP ms {ms} reset ");
+        let _ = out.write_str("UP ms ");
+        let _ = write_dec(out, ms, 0);
+        let _ = out.write_str(" reset ");
         let _ = crate::resetcause::write_cause(out, reset_flags);
         let _ = write!(out, " dbg {}", u32::from(debugger_seen));
     })
@@ -161,7 +164,7 @@ pub fn crash_fault(
     line(move |out| {
         let _ = write!(out, "CRASH {kind} ");
         if let Some(n) = irq {
-            let _ = write!(out, "irq {n} ");
+            let _ = write!(out, "irq {} ", Signed(n));
         }
         let _ = write!(out, "pc {pc:#010x} lr {lr:#010x} cfsr {cfsr:#010x}");
     })

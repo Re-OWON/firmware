@@ -7,7 +7,7 @@ use crate::decode::menu::{
     DecodeOptions, Format, LedType, Protocol, SpiEdge, SpiOrder, baud, can_bit_rate,
 };
 use crate::decode::uart::Bits;
-use crate::text::write_dec;
+use crate::text::{hex, write_dec};
 use core::fmt::Write;
 
 mod cold;
@@ -79,18 +79,6 @@ pub fn byte_text<W: Write>(w: &mut W, byte: u8, f: Format) -> core::fmt::Result 
         }
         Format::Dec => write_dec(w, u64::from(byte), 0),
     }
-}
-
-/// `v` in upper-case hex with at least `min` digits (no `core::fmt::write`).
-fn hex<W: Write>(w: &mut W, v: u32, min: u32) -> core::fmt::Result {
-    let mut d = 1;
-    while d < 8 && v >> (4 * d) != 0 {
-        d += 1;
-    }
-    for i in (0..d.max(min)).rev() {
-        w.write_char(b"0123456789ABCDEF"[((v >> (4 * i)) & 15) as usize] as char)?;
-    }
-    Ok(())
 }
 
 /// `v` in decimal for Format Dec, else hex with at least `min` digits.

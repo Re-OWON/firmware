@@ -111,6 +111,30 @@ fn digits(buf: &mut [u8; 20], v: u64, width: usize) -> &str {
     core::str::from_utf8(&buf[from..]).unwrap_or("")
 }
 
+/// `v` in upper-case hex with at least `min` digits (at most 8); no `core::fmt::write`.
+pub fn hex<W: Write>(w: &mut W, v: u32, min: u32) -> core::fmt::Result {
+    let mut d = 1;
+    while d < 8 && v >> (4 * d) != 0 {
+        d += 1;
+    }
+    for i in (0..d.max(min)).rev() {
+        w.write_char(b"0123456789ABCDEF"[((v >> (4 * i)) & 15) as usize] as char)?;
+    }
+    Ok(())
+}
+
+/// `{}` of a signed number with the digits of `write_dec`, without the i32 `Display` of `core`.
+pub struct Signed(pub i32);
+
+impl core::fmt::Display for Signed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.0 < 0 {
+            f.write_str("-")?;
+        }
+        f.write_str(digits(&mut [b'0'; 20], self.0.unsigned_abs().into(), 0))
+    }
+}
+
 /// `text` before and from byte `at`; the whole text and "" where `at` is no character boundary of
 /// it. The one place where a text is cut: a cut that can panic links the panic text of `core::str`.
 pub fn split(text: &str, at: usize) -> (&str, &str) {
@@ -161,5 +185,38 @@ mod tests {
         // the longest texts fit
         assert_eq!(export(i64::MIN, 0, 0), "-9223372036854775808");
         assert_eq!(export(i64::MIN, 18, 18), "-9.223372036854775808");
+    }
+
+    /// A signed number of a reply, the ends of its range too, reads as `{}` of an i32 prints it.
+    #[test]
+    fn signed_prints_the_digits_of_core() {
+        for v in [0, 9, 10, -1, -9, -10, i32::MAX, i32::MIN + 1, i32::MIN] {
+            assert_eq!(std::format!("{}", Signed(v)), std::format!("{v}"));
+        }
+    }
+
+    /// An image id written with `hex` has the digits `{:0w$X}` prints.
+    #[test]
+    fn hex_prints_the_digits_of_core() {
+        for v in [0, 9, 10, 15, 16, 0xFFF, 0x1000, 0xFFFF, 0x1_0000, u32::MAX] {
+            for width in [1, 2, 4, 8] {
+                let mut s = String::new();
+                hex(&mut s, v, width).unwrap();
+                assert_eq!(s, std::format!("{v:0w$X}", w = width as usize));
+            }
+        }
+    }
+
+    /// A reply or a file row written with `write_dec` has the digits `{}` and `{:0w$}` print.
+    #[test]
+    fn write_dec_prints_the_digits_of_core() {
+        let max32 = u64::from(u32::MAX);
+        for v in [0, 9, 10, 99, 100, max32, max32 + 1, u64::MAX - 1, u64::MAX] {
+            for width in [0, 1, 2, 3, 20] {
+                let mut s = String::new();
+                write_dec(&mut s, v, width).unwrap();
+                assert_eq!(s, std::format!("{v:0width$}"));
+            }
+        }
     }
 }

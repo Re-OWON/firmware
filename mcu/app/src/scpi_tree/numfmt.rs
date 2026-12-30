@@ -61,7 +61,7 @@ pub(crate) fn eng_sig(
     unit: &str,
 ) -> fmt::Result {
     if v == 0 {
-        return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);
+        return write!(out, "0.{:0w$}{}", 0u32, unit, w = (keep - 1) as usize);
     }
     let cut =
         scope_core::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
