@@ -2,7 +2,7 @@
 """Host test of the own pad table of the board HDS_BOARD (parts D3 and D4; light, cwd = the tree root).
 D3: the pad table of the design package (BOARD.pins) = pins.csv mode / iotype / drive per net (UNSET or
 an absent key = empty cell); every row has the keys of its kind of pad (row_keys()); flow/pad_clk.txt = its
-pad_clk_text() (the board lvds_pads has none, its build does not use the file).
+pad_clk_text() (the test design lvds_pads has none, its build does not use the file).
 D4: the pin file the flow makes from pins.csv (option --from-csv of the pad key script): no SRMODE in it,
 pads.json = table rows. On hds307s also against the recorded output pins_elec_ref/product.txt: every line
 equal except IN / BI lines that gain exactly " PULLMODE=PULLUP".
@@ -35,7 +35,7 @@ def row_keys(row):
 
 
 def check_pad_clk():
-    if NAME != "lvds_pads":
+    if not NAME.startswith("lvds_pads"):
         want = BOARD.pins.pad_clk_text()
         clk = open(os.path.join(HERE, "pad_clk.txt")).read()
         if clk != want:

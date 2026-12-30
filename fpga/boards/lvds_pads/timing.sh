@@ -1,6 +1,7 @@
 #!/bin/bash
 # Timing report of a build of build.sh (cwd = the tree root): delays, pad paths, setup and hold of the clocks.
 #   [PRJ_NEW=DIR] bash fpga/boards/lvds_pads/timing.sh BUILD_DIR OUTDIR
+# HDS_BOARD as for the build of BUILD_DIR.
 # PRJ_NEW: see fpga/common/flow/tables.sh; without it the pin v0.4 has no voltage for LVDS pads, exit code 2. BUILD_DIR needs the
 # pll_post.txt and gclk_drivers.json of build.sh (names of the clocks). OUTDIR must be new:
 # dec.sdf, sdf.log (what the tables lack: lines REFUSED), io.txt (pads), sta.txt, sta.tsv (registers).
@@ -16,15 +17,17 @@ python3 -m prjeagle.sta.sdf --db "$PRJEAGLE_DB" write "$W/tiles/decoded.json" "$
   --checks "$CHECKS_JSON" -o "$O/dec.sdf" --clktree "$O/clk.json" --adc "$O/pins.adc" \
   > "$O/sdf.log" 2>&1 || { tail -3 "$O/sdf.log"; exit 2; }
 # clocks: the PLL outputs of clock_params.py by the names of the decoded netlist, which pll_post.txt gives
-# (output 0 of a PLL is its feedback and clocks no register), and the oscillator pad, the one pad with a global
+# (a feedback alone clocks no register and is left out), and the oscillator pad, the one pad with a global
 # buffer, from gclk_drivers.json.
 G=$(realpath "$W/gclk_drivers.json") || exit 2
-CK=$(sed -n 's/^PLL u_clocks\.\(pll[0-9]\) on .* = \(pll[0-9]\)$/\1 \2/p' "$W/pll_post.txt" | (cd fpga && HDS_BOARD=lvds_pads python3 -c '
+CK=$(sed -n 's/^PLL u_clocks\.\(pll[0-9]\) on .* = \(pll[0-9]\)$/\1 \2/p' "$W/pll_post.txt" | (cd fpga && HDS_BOARD=${HDS_BOARD:-lvds_pads} python3 -c '
 import json, sys
 from common.clock_table import PLL_CLOCKS, analysis_mhz, clock_params
 name = dict(line.split() for line in sys.stdin)
+domains = {**clock_params.DOMAIN_CLOCK, **clock_params.LINK_CLOCK}.values()
+clocking = {pre for _, pre, net in clock_params.GCLKS if net in domains}
 pad, = (pin.replace(".", "_") for pin in json.load(open(sys.argv[1])) if pin.startswith("pad_"))
-print(*("--clock %s_clkc_%d=%.6g" % (name[pll], k, analysis_mhz(net, mhz)) for pll, k, net, mhz in PLL_CLOCKS if k),
+print(*("--clock %s_clkc_%d=%.6g" % (name[pll], k, analysis_mhz(net, mhz)) for pll, k, net, mhz in PLL_CLOCKS if net in clocking),
       "--clock %s=%g" % (pad, clock_params.CLK_IN_MHZ))' "$G")) || exit 2
 echo "timing: clocks $CK"
 A="python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/design.v $O/dec.sdf --adc $O/pins.adc"
