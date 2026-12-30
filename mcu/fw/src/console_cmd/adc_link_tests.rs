@@ -52,8 +52,8 @@ fn dark(h: &Harness) -> bool {
 /// A start of the ADC with all its pauses.
 const START_MS: u32 = 3_000;
 /// `STARTS_MAX` starts whose lanes are out of step; longer, and a user takes the scope for dead.
-/// The note comes after 6073 ms on hds2102_ls and after 6273 ms on hds2202_ls, which sends the words
-/// of its clock chip before the starts.
+/// The note comes after 6073 ms on hds2102_ls and after 6273 ms on hds2202_ls, which first sends
+/// the words of its clock chip.
 const ALL_STARTS_MS: u32 = 6_300;
 
 /// Passes until `there`, at most `limit_ms`.
