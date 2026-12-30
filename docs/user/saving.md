@@ -8,7 +8,7 @@
 
 2. Press F1 (Type): Image bmp is the screen, Wave csv the record of one channel as numbers.
 3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
-4. Press F4 (Save). The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
+4. Press Save: F4 for Wave csv, F3 for Image bmp. The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
 
 Wave csv and Image bmp replace a file with the same number.
 The scope does not save while its battery is low.
@@ -26,6 +26,11 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 The scope switches itself off after some time. For a long log set System > System > Shutdown to Unlimited.
 
 ## Write the decoded frames over hours
+
+1. Switch Decode on and check that the frames on the screen are decoded.
+2. Press Save, F3 (File), F1 (Type) until it reads Decode log.
+3. Choose a free number with F2 (File no.): 1 is `LOG1.CSV`.
+4. Press F3 (Start). The same key, now Stop, ends the log.
 
 A decode log does not hold everything that was on the bus. The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. Frames between two records are missing in the file.
 
