@@ -54,7 +54,7 @@ The texts of the trigger state are explained in [a steady picture](trigger.md#wh
 
 ### No trace and a red note about the ADC
 
-Only on models with the board of the HDS2102 and HDS310S. The ADC, the part that measures the signal, did not start. The scope draws no trace then, because a flat line would look like 0 V.
+Only on the HDS2102S, HDS2102, HDS310S, HDS2202S, HDS2202 and HDS3202S. The ADC, the part that measures the signal, did not start. The scope draws no trace then, because a flat line would look like 0 V.
 
 | Note | What happened |
 |---|---|

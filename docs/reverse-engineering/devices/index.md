@@ -195,9 +195,10 @@ record holds the serial number and the calibration of your scope. Say that you h
 | the identity record | read-only for the loader |
 
 The rule for LS-4 is three marks together: the model tag (`HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`), the original
-firmware V4.7.1 and the original FPGA image 6B9C037A. The installer has no image of ours for these tags yet, so it writes nothing to them today.
+firmware V4.7.1 and the original FPGA image 6B9C037A. For LS-8 they are the tag `HDS2202S_LS`, `HDS2202_LS` or `HDS2202SE_LS`,
+V2.5.1 and 1A8279E0. The installer has no image of ours for any of these tags yet, so it writes nothing to them today.
 
-A scope of these models with V2 or V3 has no way to our loader over USB: the loader starts only from V4.7.1, and OWON's
+A scope of the LS-4 models with V2 or V3 has no way to our loader over USB: the loader starts only from V4.7.1, and OWON's
 update takes only a file with the same first number of the version. Such a scope needs a read-out by debug probe (section 5)
 before anything can be said about our firmware on it. The installer asks its owner for the model, the version and a photo
 of the board.
