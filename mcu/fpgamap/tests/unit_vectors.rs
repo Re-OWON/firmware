@@ -121,10 +121,10 @@ fn fft_unit_vector_16k_rows() {
 /// Tolerance against the f64 reference in plot rows.
 const MAX_STEP: i32 = 1;
 
-/// Spans + marker of one row by the firmware's spectrum and by the reference: with differing markers
-/// each tick removed (top - MARK_ROWS), no column more than MAX_STEP rows off; the markers equal, or
-/// a near-tie: on both sides the two marker columns' tops within one row (first-wins tie break flips
-/// on a difference of one row, fft_view::marker).
+/// Spans + marker of one row by the firmware's spectrum and by the reference: no column more than
+/// MAX_STEP rows off, the markers equal. Markers in two columns pass as a near-tie, where the tops
+/// of both columns are within one row on both sides (the first of equal ones has the marker); each
+/// tick is then taken off (top - MARK_ROWS).
 fn spans_close(host: &(String, String), own: &(String, String)) -> Result<(), String> {
     let parse = |(spans, mark): &(String, String)| -> (Vec<(i32, i32)>, Option<usize>) {
         let v = spans
