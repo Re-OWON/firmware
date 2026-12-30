@@ -17,6 +17,12 @@ use scope_core::window::{ChanY, Mode, Place, Window};
 
 type Lanes = [[Span; SPAN_COLS]; 2];
 
+/// The board of this build is the HDS2202: 125 MSa/s at most, so one channel alone is a DUAL record
+/// too (no SINGLE, no 64K). Told by the board code, never by the constant the tested code reads.
+fn is_hds2202() -> bool {
+    regs::image_kind::BOARD_CODE == regs::board::HDS2202_LS
+}
+
 /// What a lane holds before a read: a lane that is off keeps it.
 const OLD: Span = Span { top: 9, bottom: -9 };
 
@@ -556,23 +562,25 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
 }
 
 /// INTERP, SINGLE: the trigger sample is the first or the second sample of its element; the
-/// crossing stays at column 150.
+/// crossing stays at column 150. On the HDS2202 the record is DUAL, one sample per element, and the
+/// channel that is off holds a flat line.
 #[test]
 fn interpolated_single_window_keeps_the_edge_in_the_centre() {
     for (on, l) in [([true, false], 0u8), ([false, true], 1)] {
         let (a, win, ratio) = interp(on);
         let (n, t) = (a.depth.samples() as usize, a.derive().trig_sample as usize);
-        for second in [0u8, 1] {
+        for second in 0..if is_hds2202() { 1u8 } else { 2 } {
             // the element holds samples t and t + 1: with `second` the record begins one sample
             // earlier
             let x = edge_at(t + second as usize, n, 4);
-            let record = Record::new(
-                Fmt::Single,
-                a.derive().regs.ring_log2(),
-                98,
-                [&x, &[]],
-                Some((t / 2, second)),
-            );
+            let ring = a.derive().regs.ring_log2();
+            let record = if is_hds2202() {
+                let mut ch = [vec![50; n], vec![50; n]];
+                ch[l as usize] = x;
+                Record::new(Fmt::Dual, ring, 98, [&ch[0], &ch[1]], Some((t, 0)))
+            } else {
+                Record::new(Fmt::Single, ring, 98, [&x, &[]], Some((t / 2, second)))
+            };
             let mut align = Align {
                 edge: Some(Edge { level: 0, falling: false }),
                 lane: l,
@@ -582,7 +590,7 @@ fn interpolated_single_window_keeps_the_edge_in_the_centre() {
             let (out, _) =
                 draw_aligned(&a, false, Take::held(vec![record], HELD), &win, on, &mut align);
             check_line(
-                &format!("SINGLE {on:?}, sample {second}"),
+                &format!("{on:?}, sample {second}"),
                 &out[l as usize],
                 150.0,
                 4.0 / ratio as f64,
@@ -860,7 +868,7 @@ struct Border {
 }
 
 fn borders(ch_on: [bool; 2]) -> Vec<Border> {
-    let single = ch_on != [true; 2];
+    let single = ch_on != [true; 2] && !is_hds2202();
     let format = if single { Fmt::Single } else { Fmt::Dual };
     let dom = 1 + i32::from(single);
     let fast = |depth| {
@@ -880,6 +888,7 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     };
     let deep = fast(if single { Depth::K64 } else { Depth::K32 });
     assert!(deep.derive().deep());
+    assert_eq!(deep.derive().regs.single(), single);
     let codes = [-40, 20];
     let make = |start, len: i32, trigger: Option<i32>| {
         let ch = codes.map(|v| vec![v; len as usize]);
@@ -1017,14 +1026,15 @@ fn interpolated_lanes_use_only_samples_of_the_record() {
     });
 }
 
-/// The one channel of a SINGLE record.
+/// The one channel of a SINGLE record; on the HDS2202 the channel that is on of a DUAL record.
 #[test]
 fn interpolated_single_lane_uses_only_samples_of_the_record() {
     for (l, on) in [[true, false], [false, true]].into_iter().enumerate() {
         every_border(on, |b| {
             let (out, _) =
                 draw(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, on);
-            check_border(b, "SINGLE", &out[l], b.codes[0]);
+            let code = b.codes[if is_hds2202() { l } else { 0 }];
+            check_border(b, "one channel", &out[l], code);
         });
     }
 }

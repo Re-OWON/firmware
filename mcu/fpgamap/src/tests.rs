@@ -26,6 +26,13 @@ macro_rules! needs_phase_stepper {
     };
 }
 
+/// The board of this build is the HDS2202: each channel has its own converter at 125 MSa/s at
+/// most, so there is no SINGLE record and no 64K. Told by the board code, never by the constant the
+/// code under test reads.
+pub(crate) fn is_hds2202() -> bool {
+    regs::image_kind::BOARD_CODE == regs::board::HDS2202_LS
+}
+
 mod held_screen_reads;
 mod image_gate;
 mod phase_calibrate;

@@ -133,11 +133,12 @@ fn setup_5ns(ch2: bool) -> scope_core::setup::Setup {
 
 /// Unit check at 5 ns/div (INTERP): the screen read-out puts the trigger step at the centre: CH1
 /// only (250 MSa/s, 40 points per sample) crossing in (280, 320], both (125 MSa/s, 80 points per
-/// sample) in (240, 320]. The old read-out took the INTERP window's WIN_LEN raw samples (300
-/// samples over 600 points: the step at point 16 / 8).
+/// sample; the HDS2202 also with CH1 only) in (240, 320]. The old read-out took the INTERP window's
+/// WIN_LEN raw samples (300 samples over 600 points: the step at point 16 / 8).
 #[test]
 fn screen_read_interp_step_at_the_centre() {
-    for (ch2, lo, hi) in [(false, 280, 320), (true, 240, 320)] {
+    let ch1_only = if is_hds2202() { (false, 240, 320) } else { (false, 280, 320) };
+    for (ch2, lo, hi) in [ch1_only, (true, 240, 320)] {
         let (codes, _) = screen_read(&setup_5ns(ch2), 0);
         assert_eq!(codes.len(), 600);
         let x = rising(&codes);
@@ -155,11 +156,13 @@ fn screen_read_interp_step_at_the_centre() {
 /// Unit check: the INTERP read-out takes the PASS source of its window: 3 samples of the
 /// interpolation filter and trig_align::SPARE (4) before the window's first sample. The screen is
 /// 60 ns: CH1 only 15 samples of 4 ns, both 7.5 of 8 ns; with the 7 filter samples and 2 SPARE that
-/// is 30 samples = 15 words (SINGLE) and 23 words (DUAL). Three window rows, the take, the pops,
-/// the release: nothing is written back.
+/// is 30 samples = 15 words (SINGLE) and 23 words (DUAL; the HDS2202 also with CH1 only). Three
+/// window rows, the take, the pops, the release: nothing is written back.
 #[test]
 fn screen_read_interp_takes_the_source() {
-    for (ch2, words) in [(false, 15u16), (true, 23)] {
+    for ch2 in [false, true] {
+        let ns8 = ch2 || is_hds2202();
+        let words = if ns8 { 23u16 } else { 15 };
         let s = setup_5ns(ch2);
         let display =
             scope_core::setup::display_window(&s, &scope_core::record_view::RecordView::RUNNING);
@@ -170,7 +173,7 @@ fn screen_read_interp_takes_the_source() {
         // window's first
         let first = (display.first() - s.acq().derive().trig_sample) as i16;
         assert!(
-            if ch2 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) },
+            if ns8 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) },
             "ch2 {ch2}: {first}"
         );
         assert_eq!(

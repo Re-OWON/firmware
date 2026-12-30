@@ -142,6 +142,11 @@ fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_
     out
 }
 
+/// The INTERP ratios of the board. Ratio 5 is 20 ns/div at 250 MSa/s: the HDS2202 has no such rate.
+fn ratios() -> &'static [u16] {
+    if crate::tests::is_hds2202() { &[10, 20, 40] } else { &[5, 10, 20, 40] }
+}
+
 fn ets_on() -> Hold {
     let mut h = Hold::new();
     h.set_ets(true);
@@ -191,7 +196,7 @@ fn feed(
 fn unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     let sig = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
     let mut singles = 0;
-    for ratio in [5u16, 10, 20, 40] {
+    for &ratio in ratios() {
         let settings: Vec<_> = [BOTH, [true, false], [false, true]]
             .into_iter()
             .filter_map(|on| setting(ratio, on))
@@ -217,7 +222,8 @@ fn unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
             );
         }
     }
-    assert!(singles > 0, "no SINGLE setting");
+    // the HDS2202 has no SINGLE record: CH1 alone and CH2 alone are DUAL there
+    assert_eq!(singles > 0, !crate::tests::is_hds2202(), "SINGLE settings");
 }
 
 /// The error of `pts` against `truth(c)` (codes), max over the columns.
@@ -307,7 +313,7 @@ fn locked_50mhz_sine_at_125msas_is_within_2_codes_where_lanczos_is_not() {
 #[test]
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
-    for ratio in [5u16, 10, 20, 40] {
+    for &ratio in ratios() {
         let (acq, win) = setting(ratio, BOTH)
             .or_else(|| setting(ratio, [true, false]))
             .unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));

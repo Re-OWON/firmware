@@ -252,7 +252,8 @@ mod tests {
                 }
             }
         }
-        assert!(deep_seen > 0 && k32_single > 0);
+        // the HDS2202 has no SINGLE record
+        assert!(deep_seen > 0 && (k32_single > 0) != crate::tests::is_hds2202());
     }
 
     /// An active PEAK record is in the sample domain (2 samples per element) as SINGLE: trigger
@@ -279,7 +280,9 @@ mod tests {
                 "{s:?}"
             );
         }
-        // Peak chosen where inactive (5 ns/div: INTERP, interleave) = the Sample record
+        // Peak chosen where inactive (5 ns/div: INTERP) = the Sample record: SINGLE, on the HDS2202
+        // DUAL
+        let sample_dom = if crate::tests::is_hds2202() { 1 } else { 2 };
         let fast = Acq {
             tb: Tb::Ns5,
             depth: Depth::K4,
@@ -295,7 +298,7 @@ mod tests {
                 fast.derive().regs.mode.is_peak(),
                 fast.derive().sample_dom()
             ),
-            (false, false, 2)
+            (false, false, sample_dom)
         );
         let k4 = Acq {
             tb: Tb::Us500,
@@ -393,7 +396,9 @@ mod tests {
                 }
             }
         }
-        assert!(formats == [true; 3] && nonzero > 10, "{formats:?} {nonzero}");
+        // the HDS2202 has no SINGLE record
+        let want = [true, !crate::tests::is_hds2202(), true];
+        assert!(formats == want && nonzero > 10, "{formats:?} {nonzero}");
         // 125 MSa/s x 2 s/div: the interval is huge, k saturates at 15
         let slow = Acq {
             tb: Tb::SLOWEST,

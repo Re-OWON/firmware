@@ -17,6 +17,16 @@ mod segments;
 mod serial;
 mod trig_types;
 
+/// Ends a test of the lists on the HDS2202: they are the stimulus of an FPGA image with interleave
+/// (SINGLE and 64K records among them), and that board's image and firmware have none.
+macro_rules! needs_interleave {
+    () => {
+        if is_hds2202() {
+            return;
+        }
+    };
+}
+
 /// One list: its name and its lines.
 type List = (&'static str, Vec<String>);
 
@@ -133,6 +143,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
 /// -1500), the PASS take 500 samples before it.
 #[test]
 fn v3stim_peak_lists() {
+    needs_interleave!();
     let all = v3stim_scenarios(crate::test_record::TABLE);
     let list = |n: &str| {
         all.iter().find(|(name, _)| *name == n).unwrap_or_else(|| panic!("{n}")).1.clone()
@@ -156,6 +167,7 @@ fn v3stim_peak_lists() {
 /// whose scenario is gone is not left behind for the replay to run.
 #[test]
 fn v3stim_dir_holds_the_generated_lists_only() {
+    needs_interleave!();
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let mut want: Vec<String> = v3stim_scenarios(crate::test_record::TABLE)
@@ -179,6 +191,7 @@ fn v3stim_dir_holds_the_generated_lists_only() {
 /// has (the FPGA copies the rows at the take; win_words).
 #[test]
 fn v3stim_takes_bring_their_window() {
+    needs_interleave!();
     let mut takes = 0;
     for (name, ops) in v3stim_scenarios(crate::test_record::TABLE) {
         let mut rows = [None; 3];
@@ -201,6 +214,7 @@ fn v3stim_takes_bring_their_window() {
 #[recorded::recorded("testdata/TABLE.BIN")]
 #[test]
 fn v3stim_lists() {
+    needs_interleave!();
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim");
     let write = std::env::var_os("V3STIM_WRITE").is_some();

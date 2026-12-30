@@ -16,6 +16,12 @@ use scope_core::timebase::Tb;
 const REC: RecordView =
     RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
 
+/// The board of this build is the HDS2202: 125 MSa/s at most, so one channel alone is a DUAL record
+/// too (no SINGLE, no 64K). Told by the board code, never by the constant the tested code reads.
+fn is_hds2202() -> bool {
+    regs::image_kind::BOARD_CODE == regs::board::HDS2202_LS
+}
+
 /// What a run reads besides the display and the measure.
 #[derive(Default)]
 struct Extra {
@@ -160,26 +166,28 @@ fn dual_run_measures_every_sample_of_both_channels() {
 }
 
 /// SINGLE: a word holds two samples of the one channel, so the measure read of n samples pops n / 2
-/// words.
+/// words. The HDS2202 has the one channel in a DUAL record: n words, and the samples of the channel
+/// that is off (codes 10 .. 60) are not measured.
 #[test]
 fn single_run_measures_the_one_channel() {
     for on in [[true, false], [false, true]] {
-        let s = setup(Depth::S8K, on, true);
+        let single = !is_hds2202();
+        let s = setup(Depth::S8K, on, single);
         let a = s.acq();
         let n = a.depth.samples() as usize;
-        let x = wave(n, -80);
+        let c = usize::from(on[1]);
+        let mut ch = [wave(n, 10), wave(n, 10)];
+        ch[c] = wave(n, -80);
+        let (ring, t) = (a.derive().regs.ring_log2(), a.derive().trig_sample as usize);
         // lane 0: the trigger element holds the trigger sample first, the record begins at sample 0
         // of the window
-        let record = Record::new(
-            Fmt::Single,
-            a.derive().regs.ring_log2(),
-            100,
-            [&x, &[]],
-            Some((a.derive().trig_sample as usize / 2, 0)),
-        );
+        let record = if single {
+            Record::new(Fmt::Single, ring, 100, [&ch[c], &[]], Some((t / 2, 0)))
+        } else {
+            Record::new(Fmt::Dual, ring, 100, [&ch[0], &ch[1]], Some((t, 0)))
+        };
         let mut b =
             RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
-        let c = usize::from(on[1]);
         run(&s, &mut b, |sh| {
             let l = sh.meas(c).levels.expect("levels");
             assert_eq!((l.n, l.min, l.max), (n as u32, -80, -30));
@@ -187,7 +195,7 @@ fn single_run_measures_the_one_channel() {
             assert!(sh.spans()[c].iter().all(|s| *s != EMPTY));
             assert!(sh.spans()[1 - c].iter().all(|s| *s == EMPTY));
         });
-        assert_eq!(b.burst_pops, n / 2);
+        assert_eq!(b.burst_pops, if single { n / 2 } else { n });
     }
 }
 
@@ -205,11 +213,12 @@ fn tone(n: usize, cycles: usize) -> Vec<i8> {
 /// or two samples.
 #[test]
 fn fft_run_finds_the_tone_of_its_channel() {
+    let one = !is_hds2202(); // the format of one channel alone: SINGLE
     for (on, single, source, bin) in [
         ([true, true], false, FftSource::Ch1, 300),
         ([true, true], false, FftSource::Ch2, 1700),
-        ([true, false], true, FftSource::Ch1, 300),
-        ([false, true], true, FftSource::Ch2, 1700),
+        ([true, false], one, FftSource::Ch1, 300),
+        ([false, true], one, FftSource::Ch2, 1700),
     ] {
         let s = setup(Depth::S8K, on, single);
         let a = s.acq();
@@ -350,12 +359,13 @@ fn average_and_max_hold_of_a_held_record_start_anew_on_another_part() {
 #[test]
 fn decode_read_feeds_the_samples_in_order() {
     let (first, len) = (301usize, 1737usize);
+    let one = !is_hds2202(); // the format of one channel alone: SINGLE
     for (on, single, lane) in [
         ([true, true], false, Lane::DecodePairs),
         ([true, true], false, Lane::Ch1),
         ([true, true], false, Lane::Ch2),
-        ([true, false], true, Lane::Ch1),
-        ([false, true], true, Lane::Ch2),
+        ([true, false], one, Lane::Ch1),
+        ([false, true], one, Lane::Ch2),
     ] {
         let s = setup(Depth::S8K, on, single);
         let a = s.acq();

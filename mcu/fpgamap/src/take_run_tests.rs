@@ -3881,20 +3881,22 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
     assert!(unlocked > 0, "a locked frame at once would be the old bins");
 }
 
-/// The bus of a stopped scope with a whole SINGLE record of the setup `s`: the one channel that is
-/// on has the samples `x`.
-fn single_model(s: &Setup, x: &[i8]) -> Model {
+/// The bus of a stopped scope with a whole record of the setup `s`, one channel on at the fastest
+/// rate: SINGLE with the samples of that channel; on the HDS2202 DUAL, with the channel that is off
+/// in the record too.
+fn one_channel_model(s: &Setup, lanes: &[Vec<i8>; 2]) -> Model {
     let d = s.acq().derive();
-    assert!(d.regs.single(), "one channel, 250 MS/s");
+    let single = !crate::tests::is_hds2202();
+    assert_eq!(d.regs.single(), single, "one channel at the fastest rate");
     let n = s.acq().depth.samples() as usize;
-    let trigger = (d.trig_sample as usize / 2, (d.trig_sample & 1) as u8);
-    let record = fpga_model::Record::new(
-        fpga_model::Fmt::Single,
-        d.regs.ring_log2(),
-        START,
-        [&x[..n], &[]],
-        Some(trigger),
-    );
+    let t = d.trig_sample as usize;
+    let (format, samples, trigger): (_, [&[i8]; 2], _) = if single {
+        let on = &lanes[usize::from(s.ch[1].on)];
+        (fpga_model::Fmt::Single, [&on[..n], &[]], (t / 2, (t & 1) as u8))
+    } else {
+        (fpga_model::Fmt::Dual, [&lanes[0][..n], &lanes[1][..n]], (t, 0))
+    };
+    let record = fpga_model::Record::new(format, d.regs.ring_log2(), START, samples, Some(trigger));
     let status = regs::status::STOPPED | regs::status::DONE_ANY;
     fpga_model::RegFile::with(fpga_model::Take::held(vec![record], status))
 }
@@ -3933,7 +3935,7 @@ fn swapping_the_shown_channel_under_an_ets_lock_draws_the_other_lanes_record() {
         })
     };
     let once = |sh: &mut TakeRunner, s: &Setup, lanes: &[Vec<i8>; 2], gen: u32| {
-        let mut m = single_model(s, &lanes[usize::from(s.ch[1].on)]);
+        let mut m = one_channel_model(s, lanes);
         let record = RunRecord { setup: Some(s), view: live(gen) };
         sh.start(&mut m, record, RunReads::default(), 0, Holder::TakeRun).unwrap();
         while sh.active() {

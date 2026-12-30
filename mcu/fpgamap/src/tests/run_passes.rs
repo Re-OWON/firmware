@@ -68,9 +68,14 @@ fn one_record_feeds_the_whole_run() {
     // Points: the display window and the measurement's 4000. DUAL: the ZIP window of 600 points, a
     // FIFO word per point.
     // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source,
-    // `screen_read_interp_takes_the_source`.
+    // `screen_read_interp_takes_the_source`. The HDS2202 has it as DUAL at 125 MSa/s: 23 points, a
+    // word per point.
     whole_run(scope_core::setup::Setup::default().tb, false, 600 + 4000);
-    whole_run(Tb::Ns5, true, (30 + 4000) / 2);
+    if is_hds2202() {
+        whole_run(Tb::Ns5, false, 23 + 4000);
+    } else {
+        whole_run(Tb::Ns5, true, (30 + 4000) / 2);
+    }
 }
 
 fn whole_run(tb: Tb, single: bool, words: u32) {

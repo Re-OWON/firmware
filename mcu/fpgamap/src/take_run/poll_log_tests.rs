@@ -375,7 +375,11 @@ fn all_runs() -> String {
     text += &loop_runs(&deep, RunReads { defer: true, ..fft_of(k16, ch1, false) }, 4);
     text += &loop_runs(&s, RunReads { may_keep: true, ..fft_of(k8, ch1, false) }, 4);
     text += &ets_runs(&s);
-    text += &single_run();
+    if crate::tests::is_hds2202() {
+        text += RECORDED_SINGLE_RUNS;
+    } else {
+        text += &single_run();
+    }
     text += &failed_runs(&s);
     text += &changed_runs(&s);
     text
@@ -503,6 +507,17 @@ Ok(true): 2x1 3x1 4x1 2x1 3x1 8x4 2x1 3x1 9x16 2x1 3x1 4x4 10x1 11x1 12x1 13x1 1
   17x1 5x1 7!x1 spans 7
   pops 25176 bursts 192 bus 67f19ebf decode 33925304
   lanes 46df14cb meas c219496d clocks 7cc86127 fft 304ff7fb arena f0c19f17
+";
+
+/// The entries of `single_run` in `RECORDED`: the HDS2202 has no SINGLE record, `all_runs` puts the
+/// text in their place.
+const RECORDED_SINGLE_RUNS: &str = "\
+Ok(true): 2x1 3x1 4x1 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 7
+  pops 4111 bursts 32 bus fb4354a7 decode 33925304
+  lanes f28f6cfb meas 06c5074d clocks e14306b3 fft 4b21e997 arena 30a9c623
+Ok(false): 2x1 3x1 4x1 2x1 3x1 20x3 2x1 3x1 8x4 5x1 9x16 7!x1 spans 7
+  pops 8759 bursts 69 bus 2f000e64 decode a656f000
+  lanes f28f6cfb meas 06c5074d clocks 972c0317 fft 304ff7fb arena 52fbff36
 ";
 
 #[test]
