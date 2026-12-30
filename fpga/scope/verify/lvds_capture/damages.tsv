@@ -61,7 +61,7 @@ lvds_capture.py	last = place == 2**SNAP_BITS - 1	last = place == 2**SNAP_BITS - 
 lvds_capture.py	Mux(kept, read.data, 0)	Mux(link_up, read.data, 0)	main	snap before
 
 # words of the old snapshot are shown while the new one is taken
-lvds_capture.py	taking.eq(1), kept.eq(0)	taking.eq(1)	main	snap taken
+lvds_capture.py	rows.eq(Mux(kept, read	rows.eq(Mux(kept | taking, read	main	snap taken
 
 # only every second word is taken
 lvds_capture.py	write.en.eq(taking)	write.en.eq(taking & ~place[0])	main	snap in order
@@ -146,3 +146,15 @@ lvds_capture.py	rate_meter(m, new_words, self	rate_meter(m, Mux(link_up, new_wor
 
 # a clock that is slow reads as an equal rate
 lvds_capture.py	step.eq(new_words - 1)	step.eq(new_words - new_words.any())	main	rate slow
+
+# a lane that never turns passes the lane check
+lvds_capture.py	(turn ^ turns[0]).any()	((turn ^ turns[0]).any() & turn.any())	main	check pair
+
+# a word without one in the core clock before it does not count: half the rate reads as a stopped clock
+lvds_capture.py	quiet.eq(Mux(written != written_before, 0, quiet + ~quiet[-1])),	(before := Signal(name="word_before")).eq(written != written_before), quiet.eq(Mux((written != written_before) & before, 0, quiet + ~quiet[-1])),	main	half slip
+
+# the read count starts at 0 as if the write count did
+lvds_capture.py	Mux(~link_up | lead_bad, written - (LEAD_START - 1), read_count + 1)	Mux(~link_up, 0, Mux(lead_bad, written - (LEAD_START - 1), read_count + 1))	main	count start
+
+# bit 3 of a pad taken as the first in time
+lvds_capture.py	word.eq(self.lanes)	word.eq(Cat(self.lanes.word_select(n, SAMPLES)[::-1] for n in range(LANES)))	main	pad order
