@@ -4,9 +4,9 @@
 //! expected samples.
 extern crate std;
 use super::{Ram, file, ram, without};
-use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Start, Take, samples_of};
+use crate::arb::{ArbLoad, ArbPass, Link, Start, Take, samples_of};
 use crate::arb_text::Parser;
-use crate::{FileResult, LEND_DEADLINE_MS, SECTOR};
+use crate::{FileName, FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
 use fpgamap::gen;
 use fpgamap::regs::addr;
@@ -298,7 +298,7 @@ fn arb_bad_counts_and_ranges() {
     assert_eq!(mem_samples(&text), Err(FileResult::BadFile), "N > 65536");
     for (name_text, slot) in [(&b""[..], 2u8), (b"5\r\n", 3), (b"7\n7\n", 4), (&text[..], 5)] {
         let (mut d, mut b) = (ram(), Bus::default());
-        put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
+        put(&mut d, &format!("ARB{slot}.CSV"), name_text);
         let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
         assert_eq!(r, Err(FileResult::BadFile));
         assert!(
@@ -661,7 +661,7 @@ fn arb_abort_then_a_whole_table_plays() {
     assert_eq!(t, Take { abort: true, slot: Some(2), ..Take::default() });
     job.abort();
     assert_eq!(job.start(&mut d, t.slot.unwrap(), false), Start::Started);
-    assert_eq!(job.name(), ARB_FILE_NAMES[1]);
+    assert_eq!(job.name(), FileName::Arb(1));
     let mut ms = 0;
     loop {
         match job.poll(&mut d, &mut b, ms) {

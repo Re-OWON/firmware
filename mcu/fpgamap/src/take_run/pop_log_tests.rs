@@ -43,8 +43,8 @@ fn all_pops() -> String {
         // the fastest timebases interpolate, the slow ones bin many points a column
         for tb in [Tb::Ns10, dual.tb, dual.tb.slower(4)] {
             let s = Setup { mode, tb, ..dual };
-            for option in 1..MATH_OPTIONS.len() as u8 {
-                writeln!(text, "{mode:?} tb {tb:?} {}", MATH_OPTIONS[option as usize]).unwrap();
+            for option in 1..MATH_OPTIONS.count() as u8 {
+                writeln!(text, "{mode:?} tb {tb:?} {}", MATH_OPTIONS.get(option as usize)).unwrap();
                 text += &math_run(&s, option, 1, decode_of(Lane::DecodePairs));
             }
         }

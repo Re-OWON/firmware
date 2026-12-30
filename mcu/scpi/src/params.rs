@@ -342,26 +342,27 @@ impl<'a> Params<'a> {
             .map_err(|_| Error::DATA_OUT_OF_RANGE)
     }
 
-    /// Required item that must be one of `choices` (SCPI notation, short or long form): its index;
+    /// Required item that must be one of `choices` (SCPI notation, short or long form; one space
+    /// between two words): its index;
     /// -224 otherwise. Numbers with a suffix match by their text too (values like `4K`, `10X`);
     /// strings/blocks = -104.
-    pub fn choice(&mut self, choices: &[&str]) -> Result<usize, Error> {
+    pub fn choice(&mut self, choices: &str) -> Result<usize, Error> {
         self.pick(choices, keyword_matches)
     }
 
     /// As `choice`, but whole words only (case-insensitive, no short form): for value tables whose
     /// words are not SCPI keywords ('2.4V' would have the short form '2').
-    pub fn choice_exact(&mut self, choices: &[&str]) -> Result<usize, Error> {
+    pub fn choice_exact(&mut self, choices: &str) -> Result<usize, Error> {
         self.pick(choices, str::eq_ignore_ascii_case)
     }
 
     /// The item of `choice` / `choice_exact`; `same(choice, item text)` is their one difference.
-    fn pick(&mut self, choices: &[&str], same: fn(&str, &str) -> bool) -> Result<usize, Error> {
+    fn pick(&mut self, choices: &str, same: fn(&str, &str) -> bool) -> Result<usize, Error> {
         let (p, text) = self.next_with_text().ok_or(Error::MISSING_PARAMETER)?;
         if matches!(p, Param::Str { .. } | Param::Block(_)) {
             return Err(Error::DATA_TYPE);
         }
-        choices.iter().position(|c| same(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
+        choices.split(' ').position(|c| same(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
     /// Required boolean (SCPI 1999 7.3): ON / OFF or a number without suffix (non-zero after

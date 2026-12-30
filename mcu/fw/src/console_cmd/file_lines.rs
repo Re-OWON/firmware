@@ -16,14 +16,18 @@ pub(crate) enum FileReply<'a> {
 /// files crate (it has no console dependency) onto the reply lines; the function has no state.
 pub(super) fn file_reply(r: FileReply<'_>) -> impl console::ReplyText + '_ {
     move |out: &mut console::Line| match r {
-        FileReply::Save(o) => match o.tail {
-            files::SaveTail::Bytes(len) => {
-                out.say(console::reply::save::bytes(o.name, o.note.word(), o.ms, len));
+        FileReply::Save(o) => {
+            let mut text = [0; 12];
+            let name = o.name.text(&mut text);
+            match o.tail {
+                files::SaveTail::Bytes(len) => {
+                    out.say(console::reply::save::bytes(name, o.note.word(), o.ms, len));
+                }
+                files::SaveTail::None => {
+                    out.say(console::reply::save::plain(name, o.note.word(), o.ms));
+                }
             }
-            files::SaveTail::None => {
-                out.say(console::reply::save::plain(o.name, o.note.word(), o.ms));
-            }
-        },
+        }
         FileReply::Ref(q) => out.say(console::reply::refs::query(q.mask, q.read_slots(), q.err)),
     }
 }

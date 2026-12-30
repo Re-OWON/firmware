@@ -35,18 +35,23 @@ pub(crate) fn peek_window(n: usize, current: usize) -> (usize, usize, i32) {
 /// text, the others GREY2, S face at x0 + 5. Band-aware: a band outside the column costs the row
 /// test only.
 pub(super) fn peek(f: &mut Frame, p: &PeekView) {
-    let (start, shown, top) = peek_window(p.entries.len(), usize::from(p.current));
+    let count = p.entries.count();
+    let (start, shown, top) = peek_window(count, usize::from(p.current));
     if !f.rows_hit(top, PEEK_BOTTOM) {
         return;
     }
     let (x0, x1) = box_cols(i32::from(p.slot));
     peek_column(f, x0, x1, top);
     let first = top + PEEK_PAD;
-    for i in 0..shown {
+    for (i, word) in p.entries.iter().skip(start).take(shown).enumerate() {
         let (y, e) = (first + PEEK_ROW * i as i32, start + i);
+        // the descenders of an entry reach the first row of the next one
+        if !f.rows_hit(y, y + PEEK_ROW) {
+            continue;
+        }
         let ink = peek_row(f, x0, x1, y, i + 1 == shown, e == usize::from(p.current));
-        face::text(f, FACE_S, p.entries[e], x0 + PEEK_TEXT_X, y + PEEK_BASELINE, ink);
-        more_mark(f, (x1, y), e, (start, shown, p.entries.len()), ink);
+        face::text(f, FACE_S, word, x0 + PEEK_TEXT_X, y + PEEK_BASELINE, ink);
+        more_mark(f, (x1, y), e, (start, shown, count), ink);
     }
 }
 
@@ -189,6 +194,10 @@ pub(crate) const fn tab_box_x1(name_px: i32, pages: i32) -> i32 {
 /// The tab, then the tray of the open menu.
 pub(super) fn draw(f: &mut Frame, slots: &[SlotView; 4], tab: &TabView) {
     tab_draw(f, tab);
+    // `item` looks up the option words: only in a band that shows them
+    if !f.rows_hit(tray::TOP, tray::BOTTOM) {
+        return;
+    }
     tray::ground(f);
     for (k, s) in slots.iter().enumerate() {
         tray::cell(f, k as i32, &item(s));
@@ -202,6 +211,7 @@ fn item(s: &SlotView) -> tray::Item<'_> {
     match s {
         SlotView::Empty => it("", ""),
         SlotView::Value { title, value } => it(title, value),
+        SlotView::Option { title, options, at } => it(title, options.get(usize::from(*at))),
         SlotView::Sub { title } => tray::Item { chevron: true, ..it(title, "") },
         SlotView::TitleOnly { title } => it(title, ""),
         SlotView::Radio { title, selected } => tray::Item { selected: *selected, ..it(title, "") },

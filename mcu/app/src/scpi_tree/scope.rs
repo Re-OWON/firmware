@@ -3,7 +3,7 @@
 use super::{
     ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, Instrument, MENU_TIME,
     MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status, Suspended,
-    TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
+    TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci, word, words,
 };
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
@@ -46,7 +46,7 @@ fn tip_unit(i: &Remote, c: ChannelId) -> &'static str {
 /// it had a voltage probe); the scale is the PROBe option.
 #[inline(never)]
 pub(super) fn probe_unit_set(c: ChannelId, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let amp = call.params.choice(&["V", "A"])? == 1;
+    let amp = call.params.choice("V A")? == 1;
     call.params.done()?;
     if amp != probe_is_amp(i, c) {
         i.set_menu(
@@ -166,21 +166,21 @@ pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
     node!("SCALe", Some(hor_scale_s), Some(hor_scale_q)),
     node!("OFFSet", Some(hor_offset_s), Some(hor_offset_q)),
     menu_flag!("COUNter", Counter, OFF_ON),
-    menu_node!("REFResh", Refresh, &["HIGH", "LOW"]),
+    menu_node!("REFResh", Refresh, "HIGH LOW"),
     menu_flag!("XY", XyMode, OFF_ON),
 ];
 
 // ---- segmented memory ----
 
 /// The user choices of `:ACQuire:SEGMents`, index = `SegLp::segments` (log2 of the count).
-const SEGMENTS: &[&str] = &["OFF", "2", "4", "8", "16"];
+const SEGMENTS: &str = "OFF 2 4 8 16";
 
 /// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's
 /// count follows the rule (`AcqDerived::segments`: the depth and format cap it, deep and roll
 /// records ignore it).
 fn seg_choice_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(SEGMENTS[(i.user().seg_lp.segments() as usize).min(SEGMENTS.len() - 1)])?;
+    out.write_str(word(SEGMENTS, i.user().seg_lp.segments().into()))?;
     Ok(())
 }
 
@@ -318,8 +318,7 @@ fn sweep_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 
 /// `TrigKind` order.
-pub(super) const TRIG_TYPE: &[&str] =
-    &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
+pub(super) const TRIG_TYPE: &str = "EDGE PULSe TIMeout RUNT SLOPe WINDow SERial";
 
 /// The top of `:TRIGger:SERial:DATA` of the decode protocol (`serial_data_top`).
 fn serial_data_top(i: &Remote) -> i32 {
@@ -400,9 +399,9 @@ static SERIAL_CHILDREN: [Node<Instrument>; 4] = [
     node!("DATA2", Some(serial_data2_s), Some(serial_data2_q), &DATA2_CHILDREN),
     menu_node!("RW", TriggerRw, SERIAL_RW),
 ];
-const SERIAL_RW: &[&str] = &["EITHer", "WRITe", "READ"];
+const SERIAL_RW: &str = "EITHer WRITe READ";
 
-pub(super) const SLOPE: &[&str] = &["RISe", "FALL"];
+pub(super) const SLOPE: &str = "RISe FALL";
 static EDGE_CHILDREN: [Node<Instrument>; 2] =
     [node!("LEVel", Some(level_s), Some(level_q)), menu_node!("SOURce", TriggerSource, CH_SRC)];
 static SINGLE: [Node<Instrument>; 1] = [menu_node!("EDGe", TriggerSlope, SLOPE, &EDGE_CHILDREN)];
@@ -418,13 +417,13 @@ pub(super) static TRIGGER: [Node<Instrument>; 9] = [
     branch!("SERial", &SERIAL_CHILDREN),
 ];
 /// The level of the other channel an edge needs.
-const TRIG_QUALIFIER: &[&str] = &["OFF", "HIGH", "LOW"];
+const TRIG_QUALIFIER: &str = "OFF HIGH LOW";
 
 // ---- system ----
 
 pub(super) fn mode_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(MODES[i.mode() as usize])?;
+    out.write_str(word(MODES, i.mode() as usize))?;
     Ok(())
 }
 
@@ -464,7 +463,7 @@ fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> 
 }
 
 pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let stop = call.params.choice(&["RUN", "STOP"])? == 1;
+    let stop = call.params.choice("RUN STOP")? == 1;
     call.params.done()?;
     if stop {
         scope_action_allowed(i, false)?;
@@ -666,21 +665,22 @@ use scope_core::decode::menu::{DecodeItem, Protocol};
 
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a
 /// one-lane protocol; I2C / SPI lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
-const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
+const DECODE_TYPES: &str = word_list!(Protocol::DECODE_SCPI);
+const DECODE_INPUT: &str = "CH1 CH2";
 // `Input.get` is one bit: the table holds both values, so the index read below stays in range.
-const _: () = assert!(DECODE_INPUT.len() == DecodeItem::Input.options() as usize);
+const _: () = assert!(words::count(DECODE_INPUT) == DecodeItem::Input.options() as usize);
 
 /// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus|WS2812|DALI`:
 /// `DecodeItem::Decode.put` on the options word the menu edits (a protocol switches the decode on,
 /// OFF off; the fw reads the word when it draws / decodes).
 fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let v = call.params.choice(Protocol::DECODE_SCPI)?;
+    let v = call.params.choice(DECODE_TYPES)?;
     call.params.done()?;
     i.decode_put(DecodeItem::Decode, v)
 }
 fn decode_type_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(Protocol::DECODE_SCPI[DecodeItem::Decode.get(i.decode_opts()) as usize])?;
+    out.write_str(word(DECODE_TYPES, DecodeItem::Decode.get(i.decode_opts()) as usize))?;
     Ok(())
 }
 
@@ -692,7 +692,7 @@ fn decode_input_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 fn decode_input_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(DECODE_INPUT[DecodeItem::Input.get(i.decode_opts()) as usize])?;
+    out.write_str(word(DECODE_INPUT, DecodeItem::Input.get(i.decode_opts()) as usize))?;
     Ok(())
 }
 

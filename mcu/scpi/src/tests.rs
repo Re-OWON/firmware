@@ -127,7 +127,7 @@ fn set_ohm(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 fn set_depmem(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
-    d.count = c.params.choice(&["4K", "40K", "10X", "AUTO"])? as i32;
+    d.count = c.params.choice("4K 40K 10X AUTO")? as i32;
     Ok(())
 }
 fn get_wave(_: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -144,7 +144,7 @@ fn get_slow(d: &mut Dev, out: &mut Response) -> Result<(), Stop> {
     Ok(out.bytes(&[2, 0, 0, 0, 7, 9])?)
 }
 fn get_freq(_: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Error> {
-    let ch = c.params.choice(&["CH1", "CH2"])?;
+    let ch = c.params.choice("CH1 CH2")?;
     write!(out, "{}", 1000 * (ch + 1))?;
     Ok(())
 }

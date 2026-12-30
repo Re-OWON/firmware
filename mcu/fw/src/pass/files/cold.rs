@@ -218,7 +218,7 @@ pub(crate) fn log_end(
     if note == files::FileResult::NotUsable && source != files::logger::LogSource::Dmm {
         // the word is wider than the item box
         ui.menu.clear_note(ui::menu::Act::LogStart);
-        file_result_note(ui, ms, note, "");
+        file_result_note(ui, ms, note, None);
     } else {
         let dmm = source == files::logger::LogSource::Dmm;
         log_note(ui, dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
@@ -250,16 +250,11 @@ pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         Start::Started => {}
         Start::Missing => {
             arb_revert(acq, &mut hw.fpga, ui, RevertWrite::after(table_lost));
-            file_result_note(
-                ui,
-                ms,
-                FileResult::NoFile,
-                files::arb::ARB_FILE_NAMES[usize::from(slot.clamp(1, 8) - 1)],
-            );
+            file_result_note(ui, ms, FileResult::NoFile, Some(files::arb::file_name(slot)));
             ui.redraw.request();
         }
         Start::Busy => {
-            file_result_note(ui, ms, FileResult::Busy, files.arb.name());
+            file_result_note(ui, ms, FileResult::Busy, Some(files.arb.name()));
             ui.redraw.request();
         }
         Start::NoGenerator => {
@@ -368,6 +363,6 @@ pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         ArbPass::Failed(note) => note,
     };
     arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()));
-    file_result_note(ui, ms, note, files.arb.name());
+    file_result_note(ui, ms, note, Some(files.arb.name()));
     ui.redraw.request();
 }

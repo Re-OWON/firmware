@@ -2,7 +2,7 @@
 //! host sees.
 use super::file_lines::{FileReply, file_reply};
 use files::refs::RefQuery;
-use files::{FileResult, Outcome, SaveTail};
+use files::{FileName, FileResult, Outcome, SaveTail};
 use scope_core::refwave::Info;
 use scope_core::refwave::Stale;
 use scope_core::timebase::Tb;
@@ -13,30 +13,30 @@ fn text(r: impl console::ReplyText) -> String {
     String::from_utf8(line.as_bytes().to_vec()).unwrap()
 }
 
-fn save(name: &'static str, note: FileResult, ms: u32, tail: SaveTail) -> String {
+fn save(name: FileName, note: FileResult, ms: u32, tail: SaveTail) -> String {
     text(file_reply(FileReply::Save(&Outcome { note, name, ms, tail })))
 }
 
 #[test]
 fn save_bytes_lines() {
     assert_eq!(
-        save("WAVE6.CSV", FileResult::Busy, 0, SaveTail::Bytes(0)),
+        save(FileName::Wave(5), FileResult::Busy, 0, SaveTail::Bytes(0)),
         "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n"
     );
     assert_eq!(
-        save("WAVE2.CSV", FileResult::Saved, 30, SaveTail::Bytes(3434)),
+        save(FileName::Wave(1), FileResult::Saved, 30, SaveTail::Bytes(3434)),
         "SAVE WAVE2.CSV Saved ms 30 bytes 3434\r\n"
     );
     assert_eq!(
-        save("WAVE1.CSV", FileResult::NoDrive, 20, SaveTail::Bytes(0)),
+        save(FileName::Wave(0), FileResult::NoDrive, 20, SaveTail::Bytes(0)),
         "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n"
     );
     assert_eq!(
-        save("WAVE1.CSV", FileResult::NotUsable, 20, SaveTail::Bytes(0)),
+        save(FileName::Wave(0), FileResult::NotUsable, 20, SaveTail::Bytes(0)),
         "SAVE WAVE1.CSV Drive not usable ms 20 bytes 0\r\n"
     );
     assert_eq!(
-        save("WAVE8.CSV", FileResult::ChannelOff, 0, SaveTail::Bytes(u32::MAX)),
+        save(FileName::Wave(7), FileResult::ChannelOff, 0, SaveTail::Bytes(u32::MAX)),
         "SAVE WAVE8.CSV CH off ms 0 bytes 4294967295\r\n"
     );
 }
@@ -44,15 +44,15 @@ fn save_bytes_lines() {
 #[test]
 fn save_screenshot_lines() {
     assert_eq!(
-        save("IMAGE7.BMP", FileResult::Saved, 490, SaveTail::None),
+        save(FileName::Image(6), FileResult::Saved, 490, SaveTail::None),
         "SAVE IMAGE7.BMP Saved ms 490\r\n"
     );
     assert_eq!(
-        save("IMAGE7.BMP", FileResult::WriteError, 490, SaveTail::None),
+        save(FileName::Image(6), FileResult::WriteError, 490, SaveTail::None),
         "SAVE IMAGE7.BMP Error ms 490\r\n"
     );
     assert_eq!(
-        save("IMAGE3.BMP", FileResult::Busy, 3300, SaveTail::None),
+        save(FileName::Image(2), FileResult::Busy, 3300, SaveTail::None),
         "SAVE IMAGE3.BMP Busy ms 3300\r\n"
     );
 }

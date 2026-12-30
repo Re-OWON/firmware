@@ -250,7 +250,7 @@ pub enum Item {
     Choice {
         title: &'static str,
         setting: Setting,
-        options: &'static [&'static str],
+        options: Words,
     },
     /// One of several slots of one setting (cursor A / B / AB): highlighted while selected.
     Radio {
@@ -265,7 +265,7 @@ pub enum Item {
     Field {
         title: &'static str,
         item: Field,
-        options: &'static [&'static str],
+        options: Words,
     },
     /// A long list opened as a popup on its first press: the menu holds the highlighted entry, the
     /// checked entries are `UserSettings::measures` (Measure > Auto > Type).
@@ -362,9 +362,9 @@ impl core::fmt::Debug for MenuDef {
     }
 }
 
-const ON_OFF: &[&str] = &["On", "Off"];
-const OFF_ON: &[&str] = &["Off", "On"];
-const CH_SRC: &[&str] = &["CH1", "CH2"];
+const ON_OFF: Words = words!(&["On", "Off"]);
+const OFF_ON: Words = words!(&["Off", "On"]);
+const CH_SRC: Words = words!(&["CH1", "CH2"]);
 /// The FFT view's options after a press of `item` (`back`: its peek Up step).
 pub(crate) fn fft_after(
     fft: scope_core::fft::MenuOptions,
@@ -393,15 +393,15 @@ pub(super) fn fft_on(fft: scope_core::fft::MenuOptions) -> bool {
 }
 
 /// Measure / FFT Source: the channels and the Math stream (chan_math, needs the Math item on).
-const CH_MATH_SRC: &[&str] = &["CH1", "CH2", "Math"];
+const CH_MATH_SRC: Words = words!(&["CH1", "CH2", "Math"]);
 /// The FFT item's Source options (Measure Source keeps CH_MATH_SRC).
-const FFT_SRC: &[&str] = &["CH1", "CH2", "Math", "CH1+CH2"];
-const COUPLING: &[&str] = &["DC", "AC", "Ground"];
+const FFT_SRC: Words = words!(&["CH1", "CH2", "Math", "CH1+CH2"]);
+const COUPLING: Words = words!(&["DC", "AC", "Ground"]);
 /// 10X probe only, 1X = the probe switch position;
 /// then the current probes by their output scale (user::PROBE_FACTOR order): the readouts of that
 /// channel are in A.
-const PROBE: &[&str] = &["1X", "10X", "1mV/A", "10mV/A", "100mV/A", "1V/A"];
-const BANDWIDTH: &[&str] = &["Full", "20MHz"];
+const PROBE: Words = words!(&["1X", "10X", "1mV/A", "10mV/A", "100mV/A", "1V/A"]);
+const BANDWIDTH: Words = words!(&["Full", "20MHz"]);
 /// The measurement types (Kind::ALL order): the one name table `measure_view::TYPE_NAMES` (fresh, a
 /// type's list entry and readout label are one name).
 pub const MEASURE_TYPES: &[&str] = &crate::measure_view::TYPE_NAMES;
@@ -416,13 +416,13 @@ pub(super) const MEASURE_LIST: [&str; MEASURE_TYPES.len() + 1] = {
     }
     list
 };
-pub(super) const SLOTS_8: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8"];
+pub(super) const SLOTS_8: Words = words!(&["1", "2", "3", "4", "5", "6", "7", "8"]);
 /// What the File no. item shows (index = Type wave/image, then the number - 1; same order as
 /// `SLOTS_8`).
-pub(crate) const FILE_NAMES: [[&str; 8]; 3] = [
-    ["WAVE1", "WAVE2", "WAVE3", "WAVE4", "WAVE5", "WAVE6", "WAVE7", "WAVE8"],
-    ["IMAGE1", "IMAGE2", "IMAGE3", "IMAGE4", "IMAGE5", "IMAGE6", "IMAGE7", "IMAGE8"],
-    ["LOG1", "LOG2", "LOG3", "LOG4", "LOG5", "LOG6", "LOG7", "LOG8"],
+pub(crate) const FILE_NAMES: [Words; 3] = [
+    words!(&["WAVE1", "WAVE2", "WAVE3", "WAVE4", "WAVE5", "WAVE6", "WAVE7", "WAVE8"]),
+    words!(&["IMAGE1", "IMAGE2", "IMAGE3", "IMAGE4", "IMAGE5", "IMAGE6", "IMAGE7", "IMAGE8"]),
+    words!(&["LOG1", "LOG2", "LOG3", "LOG4", "LOG5", "LOG6", "LOG7", "LOG8"]),
 ];
 
 macro_rules! channel {
@@ -472,14 +472,14 @@ pub static CH1: MenuDef = channel!(Ch1, "CH1", 0, Ch1Switch, Ch1Coupling, Ch1Pro
 pub static CH2: MenuDef = channel!(Ch2, "CH2", 1, Ch2Switch, Ch2Coupling, Ch2Probe, Ch2Bandwidth);
 
 /// HOR page 3 Segments options, index = `UserSettings::seg_choice` (0 = Off, n = 2^n segments).
-pub const SEGMENTS_OPTIONS: [&str; 5] = ["Off", "2", "4", "8", "16"];
+pub const SEGMENTS_OPTIONS: Words = words!(&["Off", "2", "4", "8", "16"]);
 
 /// HOR page 3 Low-pass options, index = k of the FPGA's acquisition low-pass (0 = Off): the -3 dB
 /// corner of the two cascaded 2^k boxcars with one channel on (SINGLE: the 250 MSa/s a / b
 /// sequence) and with both on (DUAL: half). `shown_page_for` shows the DUAL table with both
 /// channels on; both have 5 options (`value_max`).
-pub const LOW_PASS_SINGLE: [&str; 5] = ["Off", "45MHz", "20MHz", "10MHz", "5MHz"];
-pub const LOW_PASS_DUAL: [&str; 5] = ["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"];
+pub const LOW_PASS_SINGLE: Words = words!(&["Off", "45MHz", "20MHz", "10MHz", "5MHz"]);
+pub const LOW_PASS_DUAL: Words = words!(&["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"]);
 
 pub static HOR: MenuDef = MenuDef {
     id: MenuId::Hor,
@@ -489,12 +489,12 @@ pub static HOR: MenuDef = MenuDef {
             Item::Choice {
                 title: "Acquisition",
                 setting: Setting::Acquisition,
-                options: &["Sample", "Peak", "HiRes", "ETS"],
+                options: words!(&["Sample", "Peak", "HiRes", "ETS"]),
             }, // ETS: fpgamap hold_ets.rs
             Item::Choice {
                 title: "Length",
                 setting: Setting::RecordLength,
-                options: &["4K", "8K", "32K", "64K"],
+                options: words!(&["4K", "8K", "32K", "64K"]),
             },
             Item::Choice { title: "XY mode", setting: Setting::XyMode, options: OFF_ON },
             Item::Next,
@@ -507,18 +507,18 @@ pub static HOR: MenuDef = MenuDef {
             Item::Field {
                 title: "Hold",
                 item: Field::Hold,
-                options: &scope_core::hold::HOLD_OPTIONS,
+                options: scope_core::hold::HOLD_OPTIONS,
             },
             Item::Next,
         ],
         // Segmented memory
         [
-            Item::Field { title: "Segments", item: Field::Segments, options: &SEGMENTS_OPTIONS },
-            Item::Field { title: "Segment", item: Field::Segment, options: &["-"] },
+            Item::Field { title: "Segments", item: Field::Segments, options: SEGMENTS_OPTIONS },
+            Item::Field { title: "Segment", item: Field::Segment, options: words!(&["-"]) },
             Item::Choice {
                 title: "Low-pass",
                 setting: Setting::AcqLowPass,
-                options: &LOW_PASS_SINGLE,
+                options: LOW_PASS_SINGLE,
             },
             Item::Next,
         ],
@@ -550,7 +550,7 @@ macro_rules! decode_menu_pages {
                 Item::Field {
                     title: "Format",
                     item: Field::Decode(DecodeItem::Format),
-                    options: &["Hex", "ASCII", "Dec"],
+                    options: words!(&["Hex", "ASCII", "Dec"]),
                 },
                 Item::Field { title: "List", item: Field::DecodeList, options: OFF_ON },
                 Item::Action {
@@ -568,7 +568,7 @@ macro_rules! decode_menu_pages {
 mod cold;
 pub use cold::load_values;
 use cold::{
-    DEC_BAUD_NAMES, DECODE_INPUT_PAGES, DECODE_MODBUS_PAGES, DECODE_MODBUS_SETUP_PAGES,
+    BAUD_NAMES, DEC_BAUD_NAMES, DECODE_INPUT_PAGES, DECODE_MODBUS_PAGES, DECODE_MODBUS_SETUP_PAGES,
     DECODE_WS2812_PAGES, DECODE_WS2812_SETUP_PAGES,
 };
 
@@ -613,11 +613,11 @@ pub static MEASURE: MenuDef = MenuDef {
 pub static MEASURE_DECODE: MenuDef =
     decode_menu!(MeasureDecode, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP });
 static DECODE_I2C: MenuDef =
-    decode_menu!(DecodeI2c, "Inputs", &["SCL1 SDA2", "SCL2 SDA1"], Item::Empty);
+    decode_menu!(DecodeI2c, "Inputs", words!(&["SCL1 SDA2", "SCL2 SDA1"]), Item::Empty);
 static DECODE_SPI: MenuDef = decode_menu!(
     DecodeSpi,
     "Inputs",
-    &["CLK1 DATA2", "CLK2 DATA1"],
+    words!(&["CLK1 DATA2", "CLK2 DATA1"]),
     Item::Sub { title: "Setup", menu: &DECODE_SETUP_SPI }
 );
 static DECODE_CAN: MenuDef =
@@ -674,7 +674,7 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
         Item::Field {
             title: "Format",
             item: Field::Decode(DecodeItem::Format),
-            options: &["Hex", "ASCII", "Dec"],
+            options: words!(&["Hex", "ASCII", "Dec"]),
         },
         Item::Empty,
         Item::Empty,
@@ -699,13 +699,17 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
         Item::Field {
             title: "Baud",
             item: Field::Decode(DecodeItem::Baud),
-            options: &DEC_BAUD_NAMES,
+            options: DEC_BAUD_NAMES,
         },
-        Item::Field { title: "Bits", item: Field::Decode(DecodeItem::Bits), options: &["8", "7"] },
+        Item::Field {
+            title: "Bits",
+            item: Field::Decode(DecodeItem::Bits),
+            options: words!(&["8", "7"]),
+        },
         Item::Field {
             title: "Parity",
             item: Field::Decode(DecodeItem::Parity),
-            options: &["None", "Even", "Odd"],
+            options: words!(&["None", "Even", "Odd"]),
         },
         Item::Action { title: "Find", label: "", act: Act::BaudFind, confirm: false },
     ]],
@@ -718,12 +722,12 @@ static DECODE_SETUP_SPI: MenuDef = MenuDef {
         Item::Field {
             title: "Clock edge",
             item: Field::Decode(DecodeItem::SpiEdge),
-            options: &["Rising", "Falling"],
+            options: words!(&["Rising", "Falling"]),
         },
         Item::Field {
             title: "Bit order",
             item: Field::Decode(DecodeItem::SpiOrder),
-            options: &["MSB", "LSB"],
+            options: words!(&["MSB", "LSB"]),
         },
         Item::Empty,
         Item::Empty,
@@ -737,7 +741,7 @@ static DECODE_SETUP_CAN: MenuDef = MenuDef {
         Item::Field {
             title: "Bit rate",
             item: Field::Decode(DecodeItem::Baud),
-            options: &["10k", "20k", "50k", "100k", "125k", "250k", "500k", "1M"],
+            options: words!(&["10k", "20k", "50k", "100k", "125k", "250k", "500k", "1M"]),
         },
         Item::Empty,
         Item::Empty,
@@ -773,13 +777,13 @@ static DECODE_SETUP_WS2812: MenuDef = MenuDef {
 };
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
-static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
+const DEC_BAUD_NAMES_LIN: Words = words!(BAUD_NAMES.split_at(8).0);
 
 pub static MEASURE_AUTO: MenuDef = MenuDef {
     id: MenuId::MeasureAuto,
     name: "Auto measure",
     pages: &[[
-        Item::Field { title: "Show", item: Field::Show, options: &SHOW_TEXT },
+        Item::Field { title: "Show", item: Field::Show, options: SHOW_TEXT },
         Item::Choice { title: "Source", setting: Setting::MeasureSource, options: CH_MATH_SRC },
         Item::Checklist { title: "Type", options: MEASURE_TYPES },
         Item::Field { title: "Trend", item: Field::Trend, options: OFF_ON },
@@ -807,7 +811,7 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
             Item::Field {
                 title: "Window",
                 item: Field::Fft(scope_core::fft::MenuItem::Window),
-                options: &["Hann", "Rect", "Flat top"],
+                options: words!(&["Hann", "Rect", "Flat top"]),
             },
             Item::Next,
         ],
@@ -815,17 +819,17 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
             Item::Field {
                 title: "Mode",
                 item: Field::Fft(scope_core::fft::MenuItem::Mode),
-                options: &["Normal", "Average", "Max hold"],
+                options: words!(&["Normal", "Average", "Max hold"]),
             },
             Item::Field {
                 title: "Zoom",
                 item: Field::Fft(scope_core::fft::MenuItem::Zoom),
-                options: &["x1", "x2", "x5", "x10"],
+                options: words!(&["x1", "x2", "x5", "x10"]),
             },
             Item::Field {
                 title: "Unit",
                 item: Field::Fft(scope_core::fft::MenuItem::Unit),
-                options: &["dB", "Linear", "dBV"],
+                options: words!(&["dB", "Linear", "dBV"]),
             },
             Item::Next,
         ],
@@ -853,17 +857,17 @@ pub static BODE: MenuDef = MenuDef {
             Item::Field {
                 title: "Start",
                 item: Field::Bode(BodeItem::Start),
-                options: &BODE_START_TEXT,
+                options: BODE_START_TEXT,
             },
             Item::Field {
                 title: "Stop",
                 item: Field::Bode(BodeItem::Stop),
-                options: &BODE_STOP_TEXT,
+                options: BODE_STOP_TEXT,
             },
             Item::Field {
                 title: "Points",
                 item: Field::Bode(BodeItem::Points),
-                options: &["50", "100", "150", "300"],
+                options: words!(&["50", "100", "150", "300"]),
             },
             Item::Next,
         ],
@@ -878,11 +882,12 @@ pub static BODE: MenuDef = MenuDef {
 };
 
 /// The Start / Stop options (scope_core::bode::START_HZ / STOP_HZ): no gap.
-pub(crate) const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
-pub(crate) const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
+pub(crate) const BODE_START_TEXT: Words = words!(&["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"]);
+pub(crate) const BODE_STOP_TEXT: Words =
+    words!(&["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"]);
 const _: () = assert!(
-    BODE_START_TEXT.len() == scope_core::bode::START_HZ.len()
-        && BODE_STOP_TEXT.len() == scope_core::bode::STOP_HZ.len()
+    BODE_START_TEXT.count() == scope_core::bode::START_HZ.len()
+        && BODE_STOP_TEXT.count() == scope_core::bode::STOP_HZ.len()
 );
 pub const BODE_GO: Item = Item::Action { title: "Go", label: "", act: Act::BodeGo, confirm: false };
 pub const BODE_STOP: Item =
@@ -895,7 +900,7 @@ pub static CURSOR: MenuDef = MenuDef {
         Item::Choice {
             title: "Type",
             setting: Setting::CursorType,
-            options: &["None", "CH1 V", "CH2 V", "Time", "FFT"],
+            options: words!(&["None", "CH1 V", "CH2 V", "Time", "FFT"]),
         },
         Item::Radio { title: "A", setting: Setting::CursorActive, value: 0 },
         Item::Radio { title: "B", setting: Setting::CursorActive, value: 1 },
@@ -912,12 +917,12 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Choice {
                 title: "Coupling",
                 setting: Setting::TriggerCoupling,
-                options: &["DC", "AC"],
+                options: words!(&["DC", "AC"]),
             },
             Item::Choice {
                 title: "Type",
                 setting: Setting::TriggerMode,
-                options: &["Auto", "Normal", "Single"],
+                options: words!(&["Auto", "Normal", "Single"]),
             },
             Item::Next,
         ],
@@ -925,7 +930,7 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Choice {
                 title: "Slope",
                 setting: Setting::TriggerSlope,
-                options: &["Rising", "Falling"],
+                options: words!(&["Rising", "Falling"]),
             },
             Item::Action {
                 title: "Trigger",
@@ -945,17 +950,17 @@ pub static TRIGGER: MenuDef = MenuDef {
                 setting: Setting::TriggerCondition,
                 options: TRIG_CONDITIONS,
             },
-            Item::Choice { title: "Time", setting: Setting::TriggerTime, options: &TRIG_TIME_TEXT },
+            Item::Choice { title: "Time", setting: Setting::TriggerTime, options: TRIG_TIME_TEXT },
             Item::Next,
         ],
         // Page 4 = Band or Qualifier, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it
         // for every other mode) = the "Serial" sub menu (the value needs up to 5 pages of its own).
         [
-            Item::Choice { title: "Band", setting: Setting::TriggerBand, options: &TRIG_BAND_TEXT },
+            Item::Choice { title: "Band", setting: Setting::TriggerBand, options: TRIG_BAND_TEXT },
             Item::Choice {
                 title: "Holdoff",
                 setting: Setting::TriggerHoldoff,
-                options: &TRIG_HOLDOFF_TEXT,
+                options: TRIG_HOLDOFF_TEXT,
             },
             TRIG_QUALIFIER,
             Item::Next,
@@ -974,7 +979,11 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
     pages: &[
         [
             TRIG_PROTOCOL,
-            Item::Choice { title: "ID", setting: Setting::TriggerIdExt, options: &["Std", "Ext"] },
+            Item::Choice {
+                title: "ID",
+                setting: Setting::TriggerIdExt,
+                options: words!(&["Std", "Ext"]),
+            },
             TRIG_DATA_ON,
             Item::Next,
         ],
@@ -982,7 +991,7 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
             Item::Choice {
                 title: "Digit 7",
                 setting: Setting::TriggerDigit7,
-                options: &["0", "1"],
+                options: words!(&["0", "1"]),
             },
             Item::Choice { title: "Digit 6", setting: Setting::TriggerDigit6, options: NIBBLES },
             Item::Empty,
@@ -1014,18 +1023,21 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
 const TRIG_QUALIFIER: Item = Item::Choice {
     title: "Qualifier",
     setting: Setting::TriggerQualifier,
-    options: &["Off", "CH2 high", "CH2 low"],
+    options: words!(&["Off", "CH2 high", "CH2 low"]),
 };
-const QUALIFIER_BY_CH1: &[&str] = &["Off", "CH1 high", "CH1 low"];
+const QUALIFIER_BY_CH1: Words = words!(&["Off", "CH1 high", "CH1 low"]);
 
 /// TRIG > Serial page 1 "Data" (CAN data byte 1, UART byte 2, I2C data byte).
-const TRIG_DATA_ON: Item =
-    Item::Choice { title: "Data", setting: Setting::TriggerDataOn, options: &["Off", "On"] };
+const TRIG_DATA_ON: Item = Item::Choice {
+    title: "Data",
+    setting: Setting::TriggerDataOn,
+    options: words!(&["Off", "On"]),
+};
 /// TRIG > Serial page 1 slot 2 for I2C (in place of ID; `shown_item`).
 pub const TRIG_RW: Item = Item::Choice {
     title: "R/W",
     setting: Setting::TriggerRw,
-    options: &["Either", "Write", "Read"],
+    options: words!(&["Either", "Write", "Read"]),
 };
 
 /// TRIG > Serial page 1 F1: the serial trigger's protocol = the decode protocol bits (one source,
@@ -1039,14 +1051,15 @@ pub const TRIG_PROTOCOL: Item = Item::Field {
 /// Index of the TRIG page with the "Serial" sub menu (Mode Serial only).
 pub const TRIG_SERIAL_PAGE: u8 = 4;
 /// The hex nibble options of the serial value.
-pub const NIBBLES: &[&str] =
-    &["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+pub const NIBBLES: Words =
+    words!(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]);
 
 /// Mode options, index = `acq::TrigKind` (= `Setting::TriggerType`). Serial is refused unless the
 /// image has it and the decode protocol's lanes are on (`UserSettings::set` stores Edge then).
-pub const TRIG_MODES: &[&str] = &["Edge", "Pulse", "Timeout", "Runt", "Slope", "Window", "Serial"];
+pub const TRIG_MODES: Words =
+    words!(&["Edge", "Pulse", "Timeout", "Runt", "Slope", "Window", "Serial"]);
 /// Condition options: false = longer than the time, true = shorter (`acq::TrigQual::shorter`).
-pub const TRIG_CONDITIONS: &[&str] = &["Longer", "Shorter"];
+pub const TRIG_CONDITIONS: Words = words!(&["Longer", "Shorter"]);
 
 /// Option text built at compile time from the tables of `scope_core::acq` (one option per index;
 /// the values are typed once, there): the bytes and the used length.
@@ -1104,9 +1117,9 @@ const fn time_txt(ns: u64) -> Txt {
 
 /// The Measure > Auto "Show" options, by `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All):
 /// `Field::Show` steps through them.
-pub(super) const SHOW_TEXT: [&str; 4] = ["Off", "On", "Stats", "All"];
+pub(super) const SHOW_TEXT: Words = words!(&["Off", "On", "Stats", "All"]);
 /// The System > "Menu time" options, one per `MENU_TIME_MS` entry (state.rs asserts it).
-pub(super) const MENU_TIME_TEXT: [&str; 5] = ["5s", "10s", "20s", "30s", "60s"];
+pub(super) const MENU_TIME_TEXT: Words = words!(&["5s", "10s", "20s", "30s", "60s"]);
 
 /// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div"
 /// is a unit, so it follows the number without a space (`note::UNIT_GAP`).
@@ -1139,7 +1152,7 @@ const fn strs<const N: usize>(b: &'static [Txt; N]) -> [&'static str; N] {
     o
 }
 
-static TIME_BYTES: [Txt; TRIG_TIMES] = {
+const TIME_BYTES: [Txt; TRIG_TIMES] = {
     let mut o = [([0u8; 8], 0); TRIG_TIMES];
     let mut i = 0;
     while i < TRIG_TIMES {
@@ -1148,7 +1161,7 @@ static TIME_BYTES: [Txt; TRIG_TIMES] = {
     }
     o
 };
-static BAND_BYTES: [Txt; TRIG_BANDS] = {
+const BAND_BYTES: [Txt; TRIG_BANDS] = {
     let mut o = [([0u8; 8], 0); TRIG_BANDS];
     let mut i = 0;
     while i < TRIG_BANDS {
@@ -1159,20 +1172,20 @@ static BAND_BYTES: [Txt; TRIG_BANDS] = {
 };
 
 /// Time options, index = `Setting::TriggerTime` (`acq::TRIG_TIMES` entries).
-pub static TRIG_TIME_TEXT: [&str; TRIG_TIMES] = strs(&TIME_BYTES);
+pub const TRIG_TIME_TEXT: Words = words!(&strs(&TIME_BYTES));
 /// Band options, index = `Setting::TriggerBand` (`acq::TRIG_BANDS` entries).
-pub static TRIG_BAND_TEXT: [&str; TRIG_BANDS] = strs(&BAND_BYTES);
+pub const TRIG_BAND_TEXT: Words = words!(&strs(&BAND_BYTES));
 /// Holdoff options, index = `Setting::TriggerHoldoff`: Off, then every time (`acq::TRIG_HOLDOFFS`
 /// entries).
-pub static TRIG_HOLDOFF_TEXT: [&str; TRIG_HOLDOFFS] = {
-    let mut o = ["Off"; TRIG_HOLDOFFS];
+pub const TRIG_HOLDOFF_TEXT: Words = words!(&{
+    let (times, mut o) = (strs(&TIME_BYTES), ["Off"; TRIG_HOLDOFFS]);
     let mut i = 1;
     while i < TRIG_HOLDOFFS {
-        o[i] = TRIG_TIME_TEXT[i - 1];
+        o[i] = times[i - 1];
         i += 1;
     }
     o
-};
+});
 
 pub static SAVE_SETTING: MenuDef = MenuDef {
     id: MenuId::SaveSetting,
@@ -1181,7 +1194,7 @@ pub static SAVE_SETTING: MenuDef = MenuDef {
         Item::Choice {
             title: "Target",
             setting: Setting::SaveSlot,
-            options: &["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"],
+            options: words!(&["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]),
         },
         Item::Action { title: "Save", label: "", act: Act::SaveSetting, confirm: false },
         Item::Action { title: "Call", label: "", act: Act::CallSetting, confirm: false },
@@ -1197,7 +1210,7 @@ pub static SAVE_REFERENCE: MenuDef = MenuDef {
         Item::Choice {
             title: "Target",
             setting: Setting::RefSlot,
-            options: &["R1", "R2", "R3", "R4"],
+            options: words!(&["R1", "R2", "R3", "R4"]),
         },
         Item::Choice { title: "Display", setting: Setting::RefDisplay, options: OFF_ON },
         Item::Action { title: "Save", label: "", act: Act::SaveReference, confirm: false },
@@ -1211,7 +1224,7 @@ pub static SAVE_FILE: MenuDef = MenuDef {
         Item::Choice {
             title: "Type",
             setting: Setting::FileKind,
-            options: &["Wave csv", "Image bmp", "Log csv", "Decode log"],
+            options: words!(&["Wave csv", "Image bmp", "Log csv", "Decode log"]),
         },
         Item::Choice { title: "File no.", setting: Setting::FileNumber, options: SLOTS_8 },
         Item::Choice { title: "Source", setting: Setting::FileSource, options: CH_SRC },
@@ -1245,7 +1258,7 @@ pub static SAVE_GEN: MenuDef = MenuDef {
 };
 
 /// Auto dim options (index = `Setting::AutoDim`; the times are `app::timers::DIM_MS`).
-pub const AUTO_DIM: &[&str] = &["Off", "15s", "30s", "60s"];
+pub const AUTO_DIM: Words = words!(&["Off", "15s", "30s", "60s"]);
 
 pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
     id: MenuId::SystemDisplay,
@@ -1255,17 +1268,19 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
             Item::Choice {
                 title: "Brightness",
                 setting: Setting::Brightness,
-                options: &["10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"],
+                options: words!(&[
+                    "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
+                ]),
             },
             Item::Choice {
                 title: "Backlight",
                 setting: Setting::BacklightTime,
-                options: &["30s", "60s", "120s", "Unlimited"],
+                options: words!(&["30s", "60s", "120s", "Unlimited"]),
             },
             Item::Choice {
                 title: "Menu time",
                 setting: Setting::MenuTime,
-                options: &MENU_TIME_TEXT,
+                options: MENU_TIME_TEXT,
             },
             Item::Next,
         ],
@@ -1288,7 +1303,7 @@ pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
         Item::Choice {
             title: "Shutdown",
             setting: Setting::ShutdownTime,
-            options: &["10min", "30min", "60min", "Unlimited"],
+            options: words!(&["10min", "30min", "60min", "Unlimited"]),
         },
         Item::Action { title: "About", label: "", act: Act::About, confirm: false },
         Item::Action { title: "Unsafe", label: "drive", act: Act::Unsafe, confirm: true },
@@ -1339,7 +1354,7 @@ const PAGES_MAX: usize = 5;
 /// `item` raises the highest valid value of the setting it shows; a Sub item adds its whole menu.
 const fn raise_max(item: &Item, max: &mut [Option<u8>; SETTINGS]) {
     let (setting, top) = match *item {
-        Item::Choice { setting, options, .. } => (setting, options.len() as u8 - 1),
+        Item::Choice { setting, options, .. } => (setting, options.count() as u8 - 1),
         Item::Radio { setting, value, .. } => (setting, value),
         // the stored part of Show: Off / On
         Item::Field { item: Field::Show, .. } => (Setting::MeasureOn, 1),
@@ -1402,19 +1417,19 @@ pub fn value_max() -> [u8; SETTINGS] {
 /// overwrite each other.
 pub fn advance_file_number(u: &mut UserSettings) {
     let n = u.get(Setting::FileNumber) as usize;
-    u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.len()) as u8);
+    u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.count()) as u8);
 }
 
 /// HOR page 2's F1 item while Hold = Mask (the page has no free slot: it takes Hor Center's place
 /// there).
 pub const HOR_ON_FAIL: Item =
-    Item::Field { title: "On fail", item: Field::OnFail, options: &["Count", "Stop"] };
+    Item::Field { title: "On fail", item: Field::OnFail, options: words!(&["Count", "Stop"]) };
 
 /// The Save > File items of Type Log csv (`shown_page_for`).
 pub const LOG_INTERVAL: Item =
-    Item::Choice { title: "Interval", setting: Setting::LogInterval, options: &LOG_INTERVAL_TEXT };
+    Item::Choice { title: "Interval", setting: Setting::LogInterval, options: LOG_INTERVAL_TEXT };
 /// The Interval options of Log csv: number + unit, no gap (`note::UNIT_GAP`).
-const LOG_INTERVAL_TEXT: [&str; 3] = ["1s", "10s", "60s"];
+const LOG_INTERVAL_TEXT: Words = words!(&["1s", "10s", "60s"]);
 pub const LOG_START: Item =
     Item::Action { title: "Start", label: "", act: Act::LogStart, confirm: false };
 /// System page 2 F3, shown while SYSTEM/TABLE.BIN differs or is missing.
@@ -1458,7 +1473,7 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
             },
             // The corner frequencies follow the channel count (both on = DUAL).
             Setting::AcqLowPass if u.acq_on() == [true; 2] => {
-                return Item::Choice { title, setting, options: &LOW_PASS_DUAL };
+                return Item::Choice { title, setting, options: LOW_PASS_DUAL };
             }
             // The trigger type's items (register row 0x3F): runt and window ignore the time.
             Setting::TriggerCondition => {

@@ -8,7 +8,7 @@
 //! the write steps, the lend and the early end are the `FileSave` skeleton.
 
 use crate::csv_text::{Csv, RecordExport, RowCursor};
-use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
+use crate::{FileName, FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
 use fat::Sector;
 use fpgamap::Bus;
 use scope_core::acq::READY_BASE_MS;
@@ -27,7 +27,6 @@ use scope_core::user::{Probe, ProbeUnit};
 // through the 0xFFFF win_len row (the fetch does not stop at the end of the window; see
 // scope_core::take::record_window).
 
-const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
 // READY deadline of the save: the setup's Acq::ready_deadline_ms (3 s + one record time, at most 60
 // s). The slowest non-roll AUTO timebase is 20 ms/div (a record of ~13 div x timebase, well below
 // the 3 s); Normal / Single (non-roll at every timebase) wait for a trigger event and then for the
@@ -177,7 +176,7 @@ impl CsvIo {
             samples: &[],
         };
         CsvIo {
-            save: FileSave::new(NAMES[0]),
+            save: FileSave::new(FileName::Wave(0)),
             taken: None,
             csv,
             text: Text::Window(RowCursor::EMPTY),
@@ -217,7 +216,7 @@ impl CsvIo {
         rec: &RecordView,
         ms: u32,
     ) -> Option<Outcome> {
-        let name = NAMES[(wanted.number as usize).min(NAMES.len() - 1)];
+        let name = FileName::Wave(wanted.number);
         let Some(claim) = readout.claim(Holder::Csv) else {
             // a press while one runs gets a note (the running save answers when done).
             return Some(Outcome::new(FileResult::Busy, name, ms, ms, SaveTail::Bytes(0)));

@@ -18,7 +18,7 @@ fn csv_save_writes_the_fpgamap_text() {
             rows = io.rows().to_vec(); // the last pass of the save sees every row read in
         }
     });
-    assert_eq!((o.note, o.name), (FileResult::Saved, "WAVE2.CSV"));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Wave(1)));
     assert!(!rows.is_empty(), "rows read in");
     let csv = crate::csv_text::Csv { samples: &rows, ..io.text() };
     // the default setup reads a Zip window: one row per (max, min) pair = the pair's mean, rounded
@@ -92,9 +92,9 @@ fn no_drive_no_data_ch_off_and_busy_claim() {
     assert!(io.request(&mut b, ro, &wanted(0, 0, Some(&setup)), &REC, 0).is_none());
     // a second request while one runs: Busy at once, the running save untouched
     let busy = io.request(&mut b, ro, &wanted(5, 0, Some(&setup)), &REC, 5).expect("refused");
-    assert_eq!((busy.note, busy.name), (FileResult::Busy, "WAVE6.CSV"));
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, FileName::Wave(5)));
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 10, 10, |_, _| {});
-    assert_eq!((o.note, o.name), (FileResult::NoDrive, "WAVE1.CSV"));
+    assert_eq!((o.note, o.name), (FileResult::NoDrive, FileName::Wave(0)));
     // no acquisition setup: No data at once (the claim given back: the next request claims)
     let o = io.request(&mut b, ro, &wanted(0, 0, None), &REC, 0).expect("at once");
     assert_eq!(o.note, FileResult::NoData);
@@ -193,7 +193,7 @@ fn whole_record(depth: scope_core::acq::Depth, tb: Tb, dual: bool, ch: usize, nu
             break o;
         }
     };
-    assert_eq!((o.note, o.name), (FileResult::Saved, name.as_str()));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Wave(number)));
     let want = text(&crate::csv_text::Csv { samples: &lane, ..header });
     let got = file(&mut d, &name).unwrap();
     assert!(

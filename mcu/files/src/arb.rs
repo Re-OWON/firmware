@@ -5,18 +5,21 @@
 //! window). Integer arithmetic only. The text rules (number forms, `;` lines, byte order mark,
 //! 2..=65536 values) and the mapping to table codes are in README.md, section "arb".
 use crate::arb_text::{Dec, Parser, code, scaling};
-use crate::{FileResult, Lend, LendDeadline, NotLent};
+use crate::{FileName, FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::Bus;
 use fpgamap::gen::{Applied, TableFeed, Upload};
 use scope_core::gen::{Gen, GenCal, GenRegs, TABLE_LEN, TablePreview};
 
-/// The file of slot 1..8.
-pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");
 /// Most values a file may hold.
 pub const MAX_VALUES: u32 = 65_536;
 /// Fewest values.
 pub const MIN_VALUES: u32 = 2;
+
+/// The file of slot 1..8.
+pub fn file_name(slot: u8) -> FileName {
+    FileName::Arb(slot.saturating_sub(1))
+}
 
 /// The value count and range of a whole text (pass 1 over memory; the job does the same per
 /// cluster).
@@ -236,8 +239,8 @@ impl ArbLoad {
     }
 
     /// The file name of the running (or last) load.
-    pub fn name(&self) -> &'static str {
-        ARB_FILE_NAMES[usize::from(self.slot.clamp(1, 8) - 1)]
+    pub fn name(&self) -> FileName {
+        file_name(self.slot)
     }
 
     /// The generator table does not hold what it held before the request (a failed load then needs
@@ -256,7 +259,8 @@ impl ArbLoad {
         if !(1..=8).contains(&slot) || !drive.present() {
             return Start::Missing;
         }
-        let name = ARB_FILE_NAMES[usize::from(slot - 1)];
+        let mut text = [0; 12];
+        let name = file_name(slot).text(&mut text);
         // a refused lend: the first poll looks the file up
         let found = drive.lend(|d, _| Volume::mount(d).ok().map(|v| v.lookup(d, name)));
         let entry = match found {
@@ -280,8 +284,7 @@ impl ArbLoad {
         if !matches!(self.step, Step::Count | Step::Feed) {
             return ArbPass::Pending;
         }
-        let name = self.name();
-        let r = match drive.lend(|d, sector| self.cluster_step(d, sector, bus, name)) {
+        let r = match drive.lend(|d, sector| self.cluster_step(d, sector, bus)) {
             Err(NotLent::NoDrive) => return self.fail(FileResult::BadFile),
             r => self.deadline.settle(r, ms),
         };
@@ -305,10 +308,9 @@ impl ArbLoad {
         d: &mut D,
         sector: &mut Sector,
         bus: &mut B,
-        name: &str,
     ) -> Result<(), FileResult> {
         let v = Volume::mount(d).map_err(|_| FileResult::BadFile)?;
-        let e = match v.lookup(d, name) {
+        let e = match v.lookup(d, self.name().text(&mut [0; 12])) {
             Ok(Some(e)) if !e.is_dir() => e,
             _ => return Err(FileResult::BadFile),
         };

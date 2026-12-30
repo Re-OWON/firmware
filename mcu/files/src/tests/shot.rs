@@ -109,7 +109,7 @@ fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsc
     let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!(
         (o.note, o.name),
-        (FileResult::Busy, "IMAGE3.BMP"),
+        (FileResult::Busy, FileName::Image(2)),
         "a lend refused past the deadline ends the shot Busy"
     );
     assert!(ms >= LEND_DEADLINE_MS, "the Busy comes only after the lend deadline");
@@ -150,7 +150,7 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!(
         (o.note, o.name),
-        (FileResult::WriteError, "IMAGE6.BMP"),
+        (FileResult::WriteError, FileName::Image(5)),
         "a window never ready ends the shot with Error"
     );
     assert_eq!(b.strobes, 4, "3 ready windows, the one that timed out, and no window after it");
@@ -235,7 +235,7 @@ fn shot_read_back_dead_from_the_start_keeps_the_older_picture_whole() {
     let mut dead = glass(Ready::DeadAfter(0));
     assert!(io.request(1, ro));
     let (o, _) = run_shot(&mut io, &mut dead, &mut d, 0, 10);
-    assert_eq!((o.note, o.name), (FileResult::WriteError, "IMAGE2.BMP"));
+    assert_eq!((o.note, o.name), (FileResult::WriteError, FileName::Image(1)));
     assert!(io.idle(), "nothing was written: nothing to remove");
     assert!(file(&mut d, "IMAGE2.BMP").expect("the older picture stays") == bmp(), "whole");
     fsck_clean("after a read-back dead from the start", &d);
@@ -273,7 +273,7 @@ fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!(
         (o.note, o.name),
-        (FileResult::Saved, "IMAGE1.BMP"),
+        (FileResult::Saved, FileName::Image(0)),
         "the first request's save ran undisturbed"
     );
     // a holder of the read-out arbiter refuses the claim

@@ -5,14 +5,14 @@
 //! read from the Trend ring at each cluster. The kinds of points and the early ends are in
 //! README.md, section "bode_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
-use crate::{FileResult, Lend, Outcome};
+use crate::{FileName, FileResult, Lend, Outcome};
 use core::fmt::Write;
 use scope_core::bode::{Sweep, ring_gain};
 use scope_core::hold::Hold;
 use scope_core::text::rounded;
 use scope_core::tone::Gain;
 
-pub const NAME: &str = "BODE.CSV";
+const NAME: FileName = FileName::Bode;
 const HEADER: &str = "Frequency_Hz,Gain_dB,At_most";
 
 /// The export: its head is the points exported (Sweep::done_points at the request).

@@ -3050,11 +3050,11 @@ fn fft_words_read_back() {
     for n in fft.item.children() {
         let crate::scpi_tree::TreeItem::Fft(item, vocab) = n.item else { continue };
         seen += 1;
-        assert_eq!(vocab.len(), usize::from(item.options()), "{}", n.keyword);
-        for word in vocab {
+        assert_eq!(vocab.split(' ').count(), usize::from(item.options()), "{}", n.keyword);
+        for word in vocab.split(' ') {
             b.app.settings.set_math(1);
             b.run(&format!(":FFT:{} {word}", n.keyword));
-            assert_eq!(b.run(&format!(":FFT:{}?", n.keyword)), *word, "{}", n.keyword);
+            assert_eq!(b.run(&format!(":FFT:{}?", n.keyword)), word, "{}", n.keyword);
             b.no_error();
         }
     }

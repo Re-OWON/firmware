@@ -10,23 +10,6 @@
 
 mod cold;
 
-/// The file names of File no. 1..8 of one kind: `numbered_names!("WAVE", "CSV")` = ["WAVE1.CSV",
-/// ..., "WAVE8.CSV"].
-macro_rules! numbered_names {
-    ($stem:literal, $ext:literal) => {
-        [
-            concat!($stem, "1.", $ext),
-            concat!($stem, "2.", $ext),
-            concat!($stem, "3.", $ext),
-            concat!($stem, "4.", $ext),
-            concat!($stem, "5.", $ext),
-            concat!($stem, "6.", $ext),
-            concat!($stem, "7.", $ext),
-            concat!($stem, "8.", $ext),
-        ]
-    };
-}
-
 pub mod arb;
 mod arb_text;
 pub mod bode_csv;
@@ -39,6 +22,7 @@ pub mod exports;
 pub mod fft_csv;
 pub mod log;
 pub mod logger;
+mod name;
 mod partial;
 pub mod refs;
 pub mod shot;
@@ -46,6 +30,7 @@ pub mod shot;
 mod tests;
 
 use fat::{Entry, Sector, Volume};
+pub use name::FileName;
 use partial::Partial;
 pub use scope_core::file_result::FileResult;
 
@@ -170,7 +155,7 @@ pub enum SaveTail {
 pub struct Outcome {
     pub note: FileResult,
     /// The file's name (WAVE3.CSV, IMAGE3.BMP), for the note line.
-    pub name: &'static str,
+    pub name: FileName,
     /// How long the save ran (request to end, ms).
     pub ms: u32,
     /// The kind's part of the SAVE line.
@@ -182,7 +167,7 @@ impl Outcome {
     /// of the SAVE line.
     pub fn new(
         note: FileResult,
-        name: &'static str,
+        name: FileName,
         started_ms: u32,
         ms: u32,
         tail: SaveTail,
@@ -295,18 +280,18 @@ pub(crate) fn remove_failed<D: Lend>(drive: &mut D, file: &Partial, old: u16) ->
 /// by a save kind.
 pub struct FileSave {
     step: Step,
-    name: &'static str,
+    name: FileName,
     started_ms: u32,
     deadline: LendDeadline,
 }
 
 impl FileSave {
-    pub const fn new(name: &'static str) -> Self {
+    pub const fn new(name: FileName) -> Self {
         FileSave { step: Step::Idle, name, started_ms: 0, deadline: LendDeadline::new() }
     }
 
     /// A request is accepted: file `name`, started at `ms` (the step stays Idle until `source`).
-    pub fn begin(&mut self, name: &'static str, ms: u32) {
+    pub fn begin(&mut self, name: FileName, ms: u32) {
         self.deadline.granted();
         self.name = name;
         self.started_ms = ms;
@@ -337,7 +322,7 @@ impl FileSave {
         self.started_ms
     }
 
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> FileName {
         self.name
     }
 
@@ -432,7 +417,8 @@ impl FileSave {
 
     /// The file (re)created with its full length: `Free` when it replaced one, else `Write`.
     fn open_step<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
-        let name = self.name;
+        let mut text = [0; 12];
+        let name = self.name.text(&mut text);
         if !drive.present() {
             return self.ended(FileResult::NoDrive, 0);
         }

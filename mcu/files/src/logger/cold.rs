@@ -12,7 +12,9 @@ use scope_core::decode::table::{data_text, entry_columns};
 #[inline(never)]
 pub fn recover<D: fat::Disk>(disk: &mut D, buf: &mut fat::Sector) {
     let Ok(volume) = fat::Volume::mount(disk) else { return };
-    for name in &LOG_FILE_NAMES {
+    for number in 0..8 {
+        let mut text = [0; 12];
+        let name = FileName::Log(number).text(&mut text);
         let Ok(Some(entry)) = volume.lookup(disk, name) else { continue };
         if !entry.is_plain() || !entry.size.is_multiple_of(SECTOR) {
             continue;

@@ -97,7 +97,7 @@ fn menu_path_has_the_clause_items() {
     for item in def.pages[0].iter() {
         match item {
             crate::menu::Item::Field { title, options, .. } => {
-                seen.push((*title, options.to_vec()));
+                seen.push((*title, options.iter().collect()));
             }
             crate::menu::Item::Sub { title, .. } => seen.push((*title, std::vec![])),
             crate::menu::Item::Next => {}
@@ -106,7 +106,9 @@ fn menu_path_has_the_clause_items() {
     }
     // page 2 (F4 = Next): Format, then the event list items
     match def.pages[1][0] {
-        crate::menu::Item::Field { title, options, .. } => seen.push((title, options.to_vec())),
+        crate::menu::Item::Field { title, options, .. } => {
+            seen.push((title, options.iter().collect()))
+        }
         ref item => panic!("{item:?}"),
     }
     assert_eq!(
@@ -447,7 +449,7 @@ fn per_protocol_menus_input_and_setup_items() {
     use crate::menu::Item;
     use scope_core::decode::menu::Protocol;
     let titles = |m: &Menu, i: usize| match m.current().unwrap().0.pages[0][i] {
-        Item::Field { title, options, .. } => (title, options.to_vec()),
+        Item::Field { title, options, .. } => (title, options.iter().collect()),
         Item::Sub { title, .. } | Item::Action { title, .. } => (title, std::vec![]),
         Item::Empty => ("", std::vec![]),
         other => panic!("{other:?}"),
@@ -535,7 +537,7 @@ fn ws2812_setup_chooses_the_led_type() {
     let page = m.current().unwrap().0;
     assert_eq!((page.name, page.pages.len()), ("WS2812 setup", 1));
     let Item::Field { title, options, .. } = page.pages[0][0] else { panic!("no LED item") };
-    assert_eq!((title, options), ("LED", &["RGB", "RGBW"][..]));
+    assert_eq!((title, options), ("LED", scope_core::words!(&["RGB", "RGBW"])));
     assert_eq!(page.pages[0][1..], [Item::Empty; 3]);
     assert_eq!((m.decode().led, decode_menu_label(&m).as_str()), (LedType::Rgb, "WS2812"));
     press(&mut m, &[Key::F1]);

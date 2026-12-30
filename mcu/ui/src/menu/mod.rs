@@ -13,6 +13,8 @@ use scope_core::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time
 use scope_core::bode::BodeItem;
 use scope_core::channel::ChannelId;
 use scope_core::decode::menu::DecodeItem;
+use scope_core::words;
+use scope_core::words::Words;
 
 /// The saved option values and their rules are model items (`scope_core::user`), re-exported here.
 pub use scope_core::user::{

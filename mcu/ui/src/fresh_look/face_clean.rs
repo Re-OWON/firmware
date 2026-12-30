@@ -194,9 +194,9 @@ fn menu_strings() -> BTreeSet<String> {
             }
             if let Item::Choice { setting, options, .. } = item {
                 let entries: Vec<&str> = if *setting == Setting::FileNumber {
-                    FILE_NAMES.iter().flatten().copied().collect()
+                    FILE_NAMES.iter().flat_map(|names| names.iter()).collect()
                 } else {
-                    options.to_vec()
+                    options.iter().collect()
                 };
                 for e in entries {
                     v.insert(e.into());

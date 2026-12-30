@@ -2,7 +2,7 @@
 use super::{
     ACQ_TYPE, CH_SRC, COUPLING, Instrument, Need, OFF_ON, PROBE, Remote, SLOPE, SWEEP, ScreenRead,
     Suspended, TRIG_COUPLING, TRIG_TYPE, TreeItem, eng_sig, fixed, level_text, status_word,
-    vocab_word,
+    vocab_word, word,
 };
 use core::fmt::{self, Write};
 use scope_core::acq::{AcqChoice, AcqMode, TrigKind};
@@ -80,7 +80,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         AcqMode::Sample if i.settings().ets() => AcqChoice::Ets as usize,
         mode => mode as usize,
     };
-    write!(w, "\",\"TYPE\":\"{}\",\"DEPMEM\":\"", ACQ_TYPE[kind])?;
+    write!(w, "\",\"TYPE\":\"{}\",\"DEPMEM\":\"", word(ACQ_TYPE, kind))?;
     record_len(&mut &mut *w, setup.depth.samples())?;
     w.write_str("\"},\"CHANNEL\":[")?;
     for (ch, probe) in ChannelId::BOTH.into_iter().zip([Setting::Ch1Probe, Setting::Ch2Probe]) {
@@ -90,8 +90,8 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
             "{}{{\"NAME\":\"CH{}\",\"DISPLAY\":\"{}\",\"COUPLING\":\"{}\",\"PROBE\":\"{}\",\"SCALE\":\"",
             if c == 0 { "" } else { "," },
             c + 1,
-            OFF_ON[usize::from(setup.ch[c].on)],
-            COUPLING[setup.ch[c].coupling as usize],
+            word(OFF_ON, setup.ch[c].on.into()),
+            word(COUPLING, setup.ch[c].coupling as usize),
             vocab_word(menu, probe, PROBE)
         )?;
         eng_sig(
@@ -121,21 +121,21 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         i.inst.model.tag
     )?;
     let kind = match setup.trig_qual.kind {
-        TrigKind::Edge => "Edge",           // the word of the original firmware
-        other => TRIG_TYPE[other as usize], // one word per kind
+        TrigKind::Edge => "Edge", // the word of the original firmware
+        other => word(TRIG_TYPE, other as usize), // one word per kind
     };
     write!(
         w,
         "\"Trig\":{{\"Mode\":\"SINGle\",\"Type\":\"{kind}\",\"Items\":{{\"Channel\":\"{}\",\"Level\":\"",
-        CH_SRC[setup.trig_channel().index()]
+        word(CH_SRC, setup.trig_channel().index())
     )?;
     level_text(i, setup, w)?;
     write!(
         w,
         "\",\"Edge\":\"{}\",\"Coupling\":\"{}\",\"Sweep\":\"{}\"}}}}}}",
-        SLOPE[setup.slope as usize],
-        TRIG_COUPLING[usize::from(setup.trig_ac)],
-        SWEEP[setup.sweep as usize]
+        word(SLOPE, setup.slope as usize),
+        word(TRIG_COUPLING, setup.trig_ac.into()),
+        word(SWEEP, setup.sweep as usize)
     )
 }
 

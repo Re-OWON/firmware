@@ -8,6 +8,7 @@
 
 use crate::fe::{POS_SPAN, PX_PER_DIV};
 use crate::meas_stream::code;
+use crate::words::Words;
 
 /// Pops per lane chunk (fpgamap::take_run::STAGE, the 64-pop staging of the measure / FFT loads).
 pub const STAGE_POPS: usize = 64;
@@ -31,7 +32,7 @@ pub enum Op {
 pub const CUTOFF_SHIFTS: [u8; 5] = [2, 3, 4, 5, 6];
 /// The cutoff menu options: the -3 dB point as a fraction of the sample rate (see the module
 /// header).
-pub const CUTOFF_OPTIONS: &[&str] = &["Fs/22", "Fs/47", "Fs/97", "Fs/198", "Fs/399"];
+pub const CUTOFF_OPTIONS: Words = crate::words!(&["Fs/22", "Fs/47", "Fs/97", "Fs/198", "Fs/399"]);
 /// Fraction bits of the IIR state.
 const LPF_FRAC: u32 = 10;
 
@@ -505,7 +506,7 @@ pub fn ch_on_with_math(ch_on: [bool; 2], math_on: bool) -> [bool; 2] {
 
 /// The Math menu options (CH menu page 2, `Item::Field`, not saved): index 0 = Off, else
 /// `op_of(index)`.
-pub const MATH_OPTIONS: &[&str] = &["Off", "A+B", "A-B", "AxB", "LPF1", "LPF2"];
+pub const MATH_OPTIONS: Words = crate::words!(&["Off", "A+B", "A-B", "AxB", "LPF1", "LPF2"]);
 
 /// The packed Math choice the take-run keeps (`UserSettings::math_packed`): option index in the low
 /// nibble, LPF cutoff option (`CUTOFF_OPTIONS`) in the high nibble; 0 = Off.
@@ -1377,8 +1378,8 @@ mod tests {
         assert_eq!(pack(2, 3), 2, "A-B carries no cutoff");
         assert_eq!(pack(4, 3), 4 | 3 << 4);
         assert_eq!(op_of(pack(5, 4)), Some(Op::Lpf2));
-        assert_eq!(MATH_OPTIONS.len(), 6);
-        assert_eq!(CUTOFF_OPTIONS.len(), CUTOFF_SHIFTS.len());
+        assert_eq!(MATH_OPTIONS.count(), 6);
+        assert_eq!(CUTOFF_OPTIONS.count(), CUTOFF_SHIFTS.len());
     }
 
     /// `OpChoice::of` reads back what `pack` packed, for every option and cutoff.
@@ -1387,7 +1388,7 @@ mod tests {
         let ops =
             [None, Some(Op::Add), Some(Op::Sub), Some(Op::Mul), Some(Op::Lpf1), Some(Op::Lpf2)];
         for (option, op) in ops.into_iter().enumerate() {
-            for cutoff in 0..CUTOFF_OPTIONS.len() as u8 {
+            for cutoff in 0..CUTOFF_OPTIONS.count() as u8 {
                 let kept = if matches!(op, Some(Op::Lpf1 | Op::Lpf2)) { cutoff } else { 0 };
                 let want = op.map(|op| OpChoice { op, cutoff: kept });
                 assert_eq!(OpChoice::of(pack(option as u8, cutoff)), want);

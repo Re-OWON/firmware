@@ -278,7 +278,7 @@ fn decode_log(acq: &AcqState) -> Result<files::logger::LogSource, dmm::Note> {
 #[inline(never)]
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
-    use files::logger::{LOG_FILE_NAMES, LogSource};
+    use files::logger::LogSource;
     let mode = acq.app.mode();
     let (active, running) = (files.log.active(), files.log.logging());
     let note = if a == ui::menu::Act::LogStop {
@@ -306,10 +306,11 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
             }),
             _ => Err(dmm::Note::NoLogHere),
         };
-        let name = LOG_FILE_NAMES[(u.get(ui::menu::Setting::FileNumber) as usize).min(7)];
+        let name = files::FileName::Log(u.get(ui::menu::Setting::FileNumber));
         let interval = u.get(ui::menu::Setting::LogInterval) as usize;
-        let started =
-            src.and_then(|src| files.log.start(name, interval, src, ms).map_err(dmm::Note::File));
+        let started = src.and_then(|src| {
+            files.log.start(name.text(&mut [0; 12]), interval, src, ms).map_err(dmm::Note::File)
+        });
         match started {
             Ok(()) => {
                 if matches!(files.log.source(), LogSource::Decode) {

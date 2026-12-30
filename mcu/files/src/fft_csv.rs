@@ -4,7 +4,7 @@
 //! bytes (the two header lines without padding, CRLF ended), so the length is known at the open.
 //! The layout sample and the level units are in README.md, section "fft_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
-use crate::{FileResult, Lend, Outcome};
+use crate::{FileName, FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
 use scope_core::fft::{self, Fft, Source, Unit};
 use scope_core::fft_mcu::Columns;
@@ -13,7 +13,7 @@ use scope_core::fft_view::Trace;
 use scope_core::text::rounded;
 
 /// The export file.
-pub const NAME: &str = "FFT.CSV";
+const NAME: FileName = FileName::Fft;
 
 /// The channel a spectrum column is named after.
 #[derive(Clone, Copy)]

@@ -5,7 +5,7 @@
 //! main-loop pass on the `FileSave` skeleton. How clusters and job pages line up and what ends the
 //! save early: README.md, section "decode_csv".
 use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
-use crate::{FileResult, Lend, Outcome, SECTOR, Source};
+use crate::{FileName, FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;
 use fat::Sector;
 use scope_core::decode::job::DecodeJob;
@@ -18,7 +18,7 @@ use scope_core::decode::{
 use scope_core::setup::Setup;
 
 /// The export file (one name: the list of the shown record).
-pub const NAME: &str = "DECODE.CSV";
+const NAME: FileName = FileName::Decode;
 /// Bytes of every line of the file.
 pub const ROW: usize = MAX_ROW;
 /// Bytes of the line end `Line::finish` writes.

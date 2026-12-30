@@ -4,7 +4,7 @@
 //! of the window rows the save wrote).
 extern crate std;
 use crate::csv::{CsvIo, Wanted};
-use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
+use crate::{FileName, FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
 use fat::{Sector, Volume};
 use scope_core::readout::ReadOut;
 use scope_core::record_view::RecordView;
@@ -33,6 +33,7 @@ mod garbage;
 mod garbage_arb;
 mod log;
 mod logger;
+mod name;
 mod partial;
 mod pass_work;
 mod refs;
@@ -273,11 +274,13 @@ fn fsck_image(what: &str, volume: &[u8]) {
 /// mapping onto console::reply::save is tested in fw file_lines; the dump follows the console SAVE
 /// lines without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
+    let mut text = [0; 12];
+    let name = o.name.text(&mut text);
     match o.tail {
         crate::SaveTail::Bytes(len) => {
-            std::format!("{} {} ms {} bytes {}", o.name, o.note.word(), o.ms, len)
+            std::format!("{} {} ms {} bytes {}", name, o.note.word(), o.ms, len)
         }
-        crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note.word(), o.ms),
+        crate::SaveTail::None => std::format!("{} {} ms {}", name, o.note.word(), o.ms),
     }
 }
 

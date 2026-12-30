@@ -31,7 +31,7 @@ fn users() -> Vec<UserSettings> {
         users.push(u);
     }
     let mut u = new();
-    u.set_hold(scope_core::hold::HOLD_OPTIONS.len() as u8 - 1); // Mask: "On fail" shows
+    u.set_hold(scope_core::hold::HOLD_OPTIONS.count() as u8 - 1); // Mask: "On fail" shows
     u.set(Setting::CursorType, 1);
     u.set_bode_running(true);
     users.push(u);
@@ -48,7 +48,7 @@ fn the_walked_users_choose_only_options_of_the_menu() {
             for item in shown_page_for(def, page, &user) {
                 if let Item::Choice { setting, options, .. } = item {
                     let choice = user.get(setting);
-                    assert!((choice as usize) < options.len(), "{name} {setting:?} = {choice}");
+                    assert!((choice as usize) < options.count(), "{name} {setting:?} = {choice}");
                 }
             }
         }
@@ -89,7 +89,7 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                 let expected = match item {
                     Item::Empty | Item::Info { .. } => Event::Ignored,
                     Item::Choice { setting, options, .. } => {
-                        let n = options.len() as u8;
+                        let n = options.count() as u8;
                         let next = (1..=n)
                             .map(|k| (user.get(setting).min(n - 1) + k) % n)
                             .find(|&v| user.allowed(setting, v));
@@ -113,8 +113,8 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                             open = (decode_def(m.decode()).id, 0);
                         }
                         let serial = user.get(Setting::TriggerType) == TrigKind::Serial as u8;
-                        let shown = (user.show() + 1) % options.len().max(1) as u8;
-                        field_answer(item, F_KEYS[slot], options.len(), serial, shown)
+                        let shown = (user.show() + 1) % options.count().max(1) as u8;
+                        field_answer(item, F_KEYS[slot], options.count(), serial, shown)
                     }
                     Item::Action { act: Act::BodeGo, .. } => {
                         assert!(m.user.bode_running() && m.user.trend(), "{at}");
@@ -207,7 +207,7 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
             let (def, page) = page_menu.current().unwrap();
             for (slot, item) in shown_page_for(def, page, &user).into_iter().enumerate() {
                 let Item::Field { item, options, .. } = item else { continue };
-                if options.len() < 2 {
+                if options.count() < 2 {
                     continue;
                 }
                 let at = std::format!("{name} {item:?}");
@@ -219,13 +219,13 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
                     let event = m.key(key, 10);
                     let (_, shown, entries) = bar_view(&m).peek_shown().expect("the peek list");
                     assert_eq!(entries, options, "{at}");
-                    let expected = field_answer(item, key, options.len(), serial, shown);
+                    let expected = field_answer(item, key, options.count(), serial, shown);
                     assert_eq!(event, expected, "{at} {key:?} -> {shown}");
                     shown
                 };
                 // the options the field can take here: with Math off no FFT source Math, a decode
                 // item by its protocol
-                let mut can: Vec<u8> = (0..options.len() as u8).collect();
+                let mut can: Vec<u8> = (0..options.count() as u8).collect();
                 match item {
                     Field::Fft(MenuItem::Source) => can.retain(|&v| v != 2),
                     Field::Decode(i) => can.truncate(usize::from(i.options_in(user.decode()))),
@@ -234,7 +234,11 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
                 let first = step(F_KEYS[slot]);
                 if item == Field::Show {
                     // the value is the next one of the cycle, not what the code under test shows
-                    assert_eq!(first, (show_start + 1) % options.len() as u8, "{at}: first press");
+                    assert_eq!(
+                        first,
+                        (show_start + 1) % options.count() as u8,
+                        "{at}: first press"
+                    );
                 }
                 let from = can.iter().position(|&v| v == first).unwrap();
                 for k in 1..=can.len() {

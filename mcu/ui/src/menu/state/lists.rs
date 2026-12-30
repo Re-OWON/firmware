@@ -32,7 +32,7 @@ impl Menu {
     /// with the FFT of CH1+CH2); else it closes.
     pub(super) fn field_peek(&mut self, u: &UserSettings, slot: u8, item: Field, now_ms: u32) {
         let listed = self.current().is_some_and(|(def, page)| {
-            matches!(shown_page_for(def, page, u)[slot as usize], Item::Field { item: i, options, .. } if i == item && options.len() >= 2)
+            matches!(shown_page_for(def, page, u)[slot as usize], Item::Field { item: i, options, .. } if i == item && options.count() >= 2)
         });
         let refused = self.note == Some(ItemNote::Text(Act::Hold, HOLD_REFUSED));
         self.armed = if listed && !refused { Some(Armed::Peek(slot, now_ms)) } else { None };
@@ -79,8 +79,8 @@ impl Menu {
 /// The options a step goes through: Cursor Type FFT, the last one, only with the FFT view on.
 pub(super) fn choices(
     setting: Setting,
-    options: &[&str],
+    options: Words,
     fft: scope_core::fft::MenuOptions,
 ) -> usize {
-    options.len() - usize::from(setting == Setting::CursorType && !fft_on(fft))
+    options.count() - usize::from(setting == Setting::CursorType && !fft_on(fft))
 }

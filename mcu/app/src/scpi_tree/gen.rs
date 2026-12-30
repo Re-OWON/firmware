@@ -1,6 +1,6 @@
 //! Generator nodes: :FUNCtion and its modulation (sweep, AM, FM, burst).
 
-use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
+use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci, word, words};
 use core::fmt::{self, Write};
 use scope_core::gen_settings::{
     BITS_FIRST, BITS_PATTERN, Field, GenSettings, Kind, ModField, ModMode,
@@ -15,17 +15,17 @@ use scpi::{Call, Error, Node, Param, Response, Scale};
 // exactly those, so no fallback below is reached.
 const _: () = assert!(
     Kind::ALL.len() == SHAPES + 2
-        && FUNCTIONS.len() == SHAPES + BITS_FIRST as usize + BITS_PATTERN.len() + 1
+        && words::count(FUNCTIONS) == SHAPES + BITS_FIRST as usize + BITS_PATTERN.len() + 1
 );
 
 pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let k = match i.gen().kind {
         Kind::Arb => SHAPES + i.gen().get(Field::Type) as usize,
-        Kind::Dc => FUNCTIONS.len() - 1,
+        Kind::Dc => words::count(FUNCTIONS) - 1,
         k => Kind::ALL.iter().position(|&x| x == k).unwrap_or(0),
     };
-    out.write_str(FUNCTIONS[k.min(FUNCTIONS.len() - 1)])?;
+    out.write_str(word(FUNCTIONS, k))?;
     Ok(())
 }
 
@@ -42,7 +42,7 @@ pub(super) fn function_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_gen(|g| {
         if k < SHAPES {
             g.set_kind(Kind::ALL[k]);
-        } else if k == FUNCTIONS.len() - 1 {
+        } else if k == words::count(FUNCTIONS) - 1 {
             g.set_kind(Kind::Dc);
         } else {
             g.set_arb((k - SHAPES) as u8);
@@ -184,10 +184,10 @@ pub(super) fn channel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 // A set edits the staged settings, a query reads them. A value clamps as the GenSettings setters
 // do; only `:FUNCtion:MODulation` switches the mode.
 
-const MOD_MODES: &[&str] = &["OFF", "SWEep", "AM", "FM", "BURSt"];
-const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
+const MOD_MODES: &str = "OFF SWEep AM FM BURSt";
+const SPACINGS: &str = "LINear LOGarithmic";
 // One word table per vocabulary: the set takes the words, the query answers their short forms.
-const _: () = assert!(MOD_MODES.len() == ModMode::ALL.len());
+const _: () = assert!(words::count(MOD_MODES) == ModMode::ALL.len());
 
 /// The short form of a keyword word: its leading upper-case run ("SWEep" -> "SWE").
 fn short_form(word: &str) -> &str {
@@ -197,7 +197,7 @@ fn short_form(word: &str) -> &str {
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(short_form(MOD_MODES[i.gen().modulation().mode() as usize]))?;
+    out.write_str(short_form(word(MOD_MODES, i.gen().modulation().mode() as usize)))?;
     Ok(())
 }
 
@@ -275,7 +275,7 @@ fn rate_param(call: &mut Call) -> Result<i64, Error> {
 fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
     let mut peek = call.params;
     if matches!(peek.required(), Ok(Param::Mnemonic(_))) {
-        call.params.choice(&["MANual"])?;
+        call.params.choice("MANual")?;
         g.set_mod_manual(true);
         return Ok(());
     }
@@ -351,7 +351,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
         }),
         Some(|i: &mut Remote, call: &mut Call, out: &mut Response| {
             call.params.done()?;
-            out.write_str(short_form(SPACINGS[usize::from(i.gen().modulation().log())]))?;
+            out.write_str(short_form(word(SPACINGS, i.gen().modulation().log().into())))?;
             Ok(())
         })
     ),

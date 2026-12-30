@@ -1,6 +1,6 @@
 //! `:FFT`: the options of the FFT view, as Measure > FFT shows them, and the peak table.
 
-use super::{Instrument, OFF_ON, Op, Remote, TreeItem, fixed, sci};
+use super::{Instrument, OFF_ON, Op, Remote, TreeItem, fixed, sci, word};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{self, MenuItem, Source, Unit};
@@ -13,7 +13,7 @@ use scpi::{Call, Error, Node, Response};
 #[inline(never)]
 pub(super) fn fft_set(
     item: MenuItem,
-    vocab: &[&str],
+    vocab: &str,
     i: &mut Remote,
     call: &mut Call,
 ) -> Result<(), Error> {
@@ -31,13 +31,13 @@ pub(super) fn fft_set(
 #[inline(never)]
 pub(super) fn fft_query(
     item: MenuItem,
-    vocab: &[&str],
+    vocab: &str,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(vocab[usize::from(item.option_of(&i.fft()))])?;
+    out.write_str(word(vocab, item.option_of(&i.fft()).into()))?;
     Ok(())
 }
 
@@ -89,10 +89,10 @@ macro_rules! fft_node {
 
 pub(super) static FFT: [Node<Instrument>; 7] = [
     fft_node!("DISPlay", OnOff, OFF_ON),
-    fft_node!("SOURce", Source, &["CH1", "CH2", "MATH", "BOTH"]),
-    fft_node!("WINDow", Window, &["HANN", "RECTangle", "FLATtop"]),
-    fft_node!("MODE", Mode, &["NORMal", "AVERage", "MAXHold"]),
-    fft_node!("ZOOM", Zoom, &["1", "2", "5", "10"]),
-    fft_node!("UNIT", Unit, &["DB", "LINear", "DBV"]),
+    fft_node!("SOURce", Source, "CH1 CH2 MATH BOTH"),
+    fft_node!("WINDow", Window, "HANN RECTangle FLATtop"),
+    fft_node!("MODE", Mode, "NORMal AVERage MAXHold"),
+    fft_node!("ZOOM", Zoom, "1 2 5 10"),
+    fft_node!("UNIT", Unit, "DB LINear DBV"),
     node!("PEAK", None, Some(peak_q)),
 ];

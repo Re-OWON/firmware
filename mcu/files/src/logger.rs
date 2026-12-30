@@ -5,7 +5,7 @@
 //! (tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass files.rs) and
 //! starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
-use crate::{FileResult, Lend, SECTOR};
+use crate::{FileName, FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
@@ -21,7 +21,6 @@ mod hot;
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
 /// The log file of File no. 1..8 (Save > File > Type Log csv).
-pub const LOG_FILE_NAMES: [&str; 8] = numbered_names!("LOG", "CSV");
 /// Longest elapsed time (bytes): "4294967.295".
 const ELAPSED_MAX: usize = 11;
 /// The values a column has room for, in the counts of `Value`: any time to 11 days, any level to

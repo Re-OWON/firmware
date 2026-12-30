@@ -73,6 +73,7 @@ pub mod trig_align;
 pub mod user;
 pub mod wave_math;
 pub mod window;
+pub mod words;
 
 // The f64 reference spectrum, one source with the example `fft_ref`: it names this crate from
 // outside, as the example does.

@@ -4,7 +4,7 @@
 //! the request (accept or refuse with a note), the end-of-save checks and the outcome (`poll`), the
 //! line buffer (`Line`) and the cluster fill loop (`Layout::fill`, `Rows`). A kind keeps only its
 //! head (what the lines are made from) and its line maker.
-use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
+use crate::{FileName, FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use core::fmt::{self, Write};
 use fat::Sector;
 
@@ -21,7 +21,7 @@ pub struct Export<H> {
 }
 
 impl<H> Export<H> {
-    pub const fn with_head(name: &'static str, head: H) -> Self {
+    pub const fn with_head(name: FileName, head: H) -> Self {
         Export { save: FileSave::new(name), head }
     }
 

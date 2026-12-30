@@ -3,13 +3,16 @@
 //! view, refusals and a trace that changes.
 use super::*;
 use crate::export::SHORT_ROW;
-use crate::fft_csv::{FftCsvIo, NAME, Scale};
+use crate::fft_csv::{FftCsvIo, Scale};
 use scope_core::fft::{Fft, Source as FftSource, Unit};
 use scope_core::fft_mcu::COLUMNS;
 use scope_core::fft_view::Trace;
 use scope_core::timebase::Tb;
 use std::println;
 use std::string::{String, ToString};
+
+/// The file of the export.
+const NAME: &str = "FFT.CSV";
 
 /// No offset, volt probes: the dBFS exports ignore the scale.
 const NONE: [Scale; 2] = [Scale { off_tenths: 0, unit: "dBV" }; 2];
@@ -69,7 +72,7 @@ fn export_writes_the_columns_and_the_peak_table() {
     assert!(io.request(Some(f), RATE_MILLI, [true, false], NONE, &traces, 5).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = run(&mut io, &mut d, &traces);
-    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Fft));
     assert!(io.idle() && io.percent().is_none());
     let l = lines(&mut d);
     assert!(
@@ -124,7 +127,7 @@ fn both_lanes_and_refusals() {
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, true], NONE, &traces, 0).is_none());
     let busy = io.request(Some(f), RATE_MILLI, [true, true], NONE, &traces, 1).unwrap();
-    assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, FileName::Fft));
     assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
     let l = lines(&mut d);
     assert_eq!(l[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");

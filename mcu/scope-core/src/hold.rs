@@ -10,6 +10,7 @@
 use crate::bode;
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
+use crate::words::Words;
 
 #[path = "hold_ets.rs"]
 mod ets;
@@ -30,7 +31,8 @@ use words::{feed_lane, lane_fails, take_band, view};
 /// The HOR page 2 F3 options, index = `HoldMode as u8`. Envelope stands before Mask: each step of
 /// the key is a mode of its own, and Mask takes its band from the Envelope it replaces
 /// (`Hold::set_mode`).
-pub const HOLD_OPTIONS: [&str; 5] = ["Normal", "Average", "Persist", "Envelope", "Mask"];
+pub const HOLD_OPTIONS: Words =
+    crate::words!(&["Normal", "Average", "Persist", "Envelope", "Mask"]);
 
 /// The Mask band's widening, columns each way (left and right).
 pub const MASK_COLS: usize = 2;

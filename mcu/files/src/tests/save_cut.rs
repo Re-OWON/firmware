@@ -2,7 +2,7 @@
 //! save.
 use super::{NoWait, Ram, file, fsck_clean, ram, readout};
 use crate::shot::ShotIo;
-use crate::{FileResult, FileSave, Pass, SECTOR, Source};
+use crate::{FileName, FileResult, FileSave, Pass, SECTOR, Source};
 use fat::Volume;
 extern crate std;
 use std::vec::Vec;
@@ -46,8 +46,8 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
     for steps in 0..20 {
         let mut d = ram();
         old_file(&mut d, "WAVE1.CSV", 3 * SECTOR);
-        let (mut save, mut text) = (FileSave::new("WAVE1.CSV"), Text { last: false });
-        save.begin("WAVE1.CSV", 0);
+        let (mut save, mut text) = (FileSave::new(FileName::Wave(0)), Text { last: false });
+        save.begin(FileName::Wave(0), 0);
         save.open();
         for ms in 0..steps {
             save.poll(&mut d, ms, &mut text);

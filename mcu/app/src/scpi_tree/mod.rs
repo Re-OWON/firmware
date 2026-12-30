@@ -14,12 +14,16 @@ use scope_core::measure::{Kind, Source};
 use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
 use ui::menu::{SETTINGS, Setting};
 
+#[macro_use]
+mod words;
+use words::word;
+
 // ---- vocabularies (index = menu option order) ----
 
 /// The vocabulary word of menu setting `s` in `menu` (Menu::values order), an option past the
 /// vocabulary clamps to the last.
-fn vocab_word<'a>(menu: &[u8; SETTINGS], s: Setting, vocab: &[&'a str]) -> &'a str {
-    vocab[(menu[s as usize] as usize).min(vocab.len() - 1)]
+fn vocab_word<'a>(menu: &[u8; SETTINGS], s: Setting, vocab: &'a str) -> &'a str {
+    word(vocab, menu[s as usize].into())
 }
 
 /// A boolean reply: ON / OFF.
@@ -28,28 +32,28 @@ pub(super) fn on_off(out: &mut Response, on: bool) -> Result<(), Error> {
     Ok(())
 }
 
-const ON_OFF: &[&str] = &["ON", "OFF"];
-const OFF_ON: &[&str] = &["OFF", "ON"];
-const COUPLING: &[&str] = &["DC", "AC", "GND"];
+const ON_OFF: &str = "ON OFF";
+const OFF_ON: &str = "OFF ON";
+const COUPLING: &str = "DC AC GND";
 /// 1X, 10X, then the current probes by their mV/A scale (menu PROBE options).
-const PROBE: &[&str] = &["1X", "10X", "1MVA", "10MVA", "100MVA", "1000MVA"];
-const CH_SRC: &[&str] = &["CH1", "CH2"];
-const BACKLIGHT: &[&str] = &["30s", "60s", "120s", "Unlimited"];
-const AUTO_DIM: &[&str] = &["Off", "15s", "30s", "60s"];
-const MENU_TIME: &[&str] = &["5s", "10s", "20s", "30s", "60s"];
-const SHUTDOWN: &[&str] = &["10min", "30min", "60min", "Unlimited"];
-const MODES: &[&str] = &["OSC", "DMM", "AG"];
-const ACQ_TYPE: &[&str] = &["SAMPle", "PEAK", "HRES", "ETS"];
+const PROBE: &str = "1X 10X 1MVA 10MVA 100MVA 1000MVA";
+const CH_SRC: &str = "CH1 CH2";
+const BACKLIGHT: &str = "30s 60s 120s Unlimited";
+const AUTO_DIM: &str = "Off 15s 30s 60s";
+const MENU_TIME: &str = "5s 10s 20s 30s 60s";
+const SHUTDOWN: &str = "10min 30min 60min Unlimited";
+const MODES: &str = "OSC DMM AG";
+const ACQ_TYPE: &str = "SAMPle PEAK HRES ETS";
 /// `:ACQuire:LPASs` = the acquisition low-pass k (menu Low-pass options: Off, then the corners by
 /// the channel count).
-const ACQ_LPASS: &[&str] = &["OFF", "1", "2", "3", "4"];
-const DEPMEM: &[&str] = &["4K", "8K", "32K", "64K"];
-const TRIG_COUPLING: &[&str] = &["DC", "AC"];
-const SWEEP: &[&str] = &["AUTo", "NORMal", "SINGle"];
+const ACQ_LPASS: &str = "OFF 1 2 3 4";
+const DEPMEM: &str = "4K 8K 32K 64K";
+const TRIG_COUPLING: &str = "DC AC";
+const SWEEP: &str = "AUTo NORMal SINGle";
 /// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in scope_core::gen::Arb::ALL order
 /// (the names of the original firmware first, own names for the 8 arbs it lacks), then FILE1..FILE8
 /// (Type 16..23), then UART, LIN, CAN (Type 24..26).
-const FUNCTIONS: &[&str] = &[
+const FUNCTIONS: &str = word_list!(&[
     "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp",
     "BESSelJ", "BESSelY", "SINC", "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN",
     "X2",
@@ -63,7 +67,7 @@ const FUNCTIONS: &[&str] = &[
     "BITS2", "BITS4",
     // Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
     "DC",
-];
+]);
 const SHAPES: usize = 4;
 
 /// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean
@@ -152,9 +156,9 @@ pub enum TreeItem {
     /// The node's own handlers.
     Own(Handlers<Instrument>),
     /// A menu setting by its vocabulary; an option index = a boolean, the option that is ON.
-    Menu(Setting, Option<u8>, &'static [&'static str]),
+    Menu(Setting, Option<u8>, &'static str),
     /// A Measure > FFT item by its vocabulary.
-    Fft(MenuItem, &'static [&'static str]),
+    Fft(MenuItem, &'static str),
     /// A value of the generator screen.
     Gen(Field),
     /// A modulation value.
@@ -351,7 +355,7 @@ mod vocab_tests {
             (Setting::Ch1Switch, ON_OFF),
             (Setting::Ch1Bandwidth, OFF_ON),
         ] {
-            assert_eq!(vocab.len(), max[s as usize] as usize + 1, "{s:?}");
+            assert_eq!(words::count(vocab), max[s as usize] as usize + 1, "{s:?}");
         }
     }
 
@@ -365,7 +369,11 @@ mod vocab_tests {
             for n in nodes {
                 if let TreeItem::Menu(s, _, vocab) = *n.item.own() {
                     *seen += 1;
-                    assert!(vocab.len() <= max[s as usize] as usize + 1, "{} {s:?}", n.keyword);
+                    assert!(
+                        words::count(vocab) <= max[s as usize] as usize + 1,
+                        "{} {s:?}",
+                        n.keyword
+                    );
                 }
                 walk(n.item.children(), max, seen);
             }

@@ -669,7 +669,8 @@ mod tests {
             dropped,
             lane2,
             lane2_claimed,
-            lane2_shown_ok, lane2_tips,
+            lane2_shown_ok,
+            lane2_tips,
         } = a;
         assert!(*bufs == b.bufs && *lane2 == b.lane2, "the span buffers");
         assert_eq!((*cur, *claimed, *shown, *shown_ok), (b.cur, b.claimed, b.shown, b.shown_ok));

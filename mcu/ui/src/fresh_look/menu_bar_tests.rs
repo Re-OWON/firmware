@@ -320,17 +320,19 @@ fn tray_cell_lines(def: &MenuDef, item: &Item, ink: &mut TrayInk, lines: &mut Ve
 fn peek_lines(def: &MenuDef, item: &Item, lines: &mut Vec<String>) {
     let peeked = match item {
         Item::Choice { title, setting, options } => Some((*title, Some(*setting), *options)),
-        Item::Field { title, options, .. } if options.len() >= 2 => Some((*title, None, *options)),
+        Item::Field { title, options, .. } if options.count() >= 2 => {
+            Some((*title, None, *options))
+        }
         _ => None,
     };
     if let Some((title, setting, options)) = peeked {
         let file_names = setting == Some(Setting::FileNumber);
         let entries: Vec<&str> = if file_names {
-            FILE_NAMES.iter().flatten().copied().collect()
+            FILE_NAMES.iter().flat_map(|names| names.iter()).collect()
         } else {
-            options.to_vec()
+            options.iter().collect()
         };
-        let n = if file_names { FILE_NAMES[0].len() } else { entries.len() };
+        let n = if file_names { FILE_NAMES[0].count() } else { entries.len() };
         // The product's window rule (`peek_window`), the column top at the worst current entry
         let top = (0..n).map(|c| peek_window(n, c).2).min().unwrap_or(184);
         if top < 19 {
@@ -393,7 +395,7 @@ fn peek_window_of_13() {
     each_menu(&mut |def| {
         for item in def.pages.iter().flatten() {
             if let Item::Choice { title: "Holdoff", options, .. } = item {
-                holdoff = options.len();
+                holdoff = options.count();
             }
         }
     });

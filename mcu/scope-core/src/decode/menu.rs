@@ -5,6 +5,7 @@
 //! protocol; `DecodeItem::Input` selects the lane order for a two-lane protocol, the channel
 //! otherwise.
 use crate::decode::uart::{Bits, Config, Parity};
+use crate::words::Words;
 
 mod cold;
 
@@ -444,11 +445,11 @@ impl Protocol {
         (names, scpi)
     };
     /// The options of the Decode item.
-    pub const DECODE_NAMES: &'static [&'static str] = &Protocol::WORDS.0;
+    pub const DECODE_NAMES: Words = crate::words!(&Protocol::WORDS.0);
     /// The words of `:DECode:TYPE`, by the option index of the Decode item.
     pub const DECODE_SCPI: &'static [&'static str] = &Protocol::WORDS.1;
     /// The options of the TRIG page's Protocol item.
-    pub const TRIGGER_NAMES: &'static [&'static str] = &{
+    pub const TRIGGER_NAMES: Words = crate::words!(&{
         let mut names = [""; Protocol::TRIGGER.len()];
         let mut i = 0;
         while i < names.len() {
@@ -457,7 +458,7 @@ impl Protocol {
             i += 1;
         }
         names
-    };
+    });
 
     /// The protocol the serial trigger runs: UART for a protocol without a trigger byte
     /// (`has_trigger_byte`), which it can meet with the decode off only.

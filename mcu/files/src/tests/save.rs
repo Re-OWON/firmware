@@ -3,7 +3,7 @@
 use super::{NoWait, Ram, file, ram, readout, without};
 use crate::refs::{RefIo, TakeRunView};
 use crate::shot::ShotIo;
-use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
+use crate::{FileName, FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
@@ -108,7 +108,7 @@ fn shot_writes_the_fpgamap_bmp() {
     assert!(io.request(1, readout()));
     assert!(io.active());
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
-    assert_eq!((o.note, o.name), (FileResult::Saved, "IMAGE2.BMP"));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Image(1)));
     let f = file(&mut d, "IMAGE2.BMP").unwrap();
     // the header as bytes, independent of Shot::fill: 320 x 240, bottom-up, 16 bit, 565 masks
     let header: [u8; 66] = [
@@ -137,7 +137,7 @@ fn shot_lend_refused_past_the_deadline_is_busy() {
     d.refuse = true;
     assert!(io.request(0, readout()));
     let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
-    assert_eq!((o.note, o.name), (FileResult::Busy, "IMAGE1.BMP"));
+    assert_eq!((o.note, o.name), (FileResult::Busy, FileName::Image(0)));
     assert_eq!(ms, LEND_DEADLINE_MS);
     assert!(d.d == image, "no lend, no write");
 }
@@ -149,7 +149,7 @@ fn shot_no_drive_exists_full() {
     d.present = false;
     assert!(io.request(9, ro)); // past image8: IMAGE8.BMP
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
-    assert_eq!((o.note, o.name), (FileResult::NoDrive, "IMAGE8.BMP"));
+    assert_eq!((o.note, o.name.text(&mut [0; 12])), (FileResult::NoDrive, "IMAGE8.BMP"));
     d.present = true;
     without(&mut d, "IMAGE4.BMP");
     let v = Volume::mount(&mut d).unwrap();
@@ -157,7 +157,7 @@ fn shot_no_drive_exists_full() {
     v.mkdir(&mut d, &mut s, "", "IMAGE4.BMP").unwrap();
     assert!(io.request(3, ro));
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
-    assert_eq!((o.note, o.name), (FileResult::Exists, "IMAGE4.BMP"));
+    assert_eq!((o.note, o.name), (FileResult::Exists, FileName::Image(3)));
     without(&mut d, "IMAGE5.BMP");
     fill_up(&mut d);
     let image = d.d.clone();
@@ -431,8 +431,8 @@ fn unmountable_drive_is_not_called_no_drive() {
             panic!("no file is open")
         }
     }
-    let mut save = crate::FileSave::new("WAVE1.CSV");
-    save.begin("WAVE1.CSV", 0);
+    let mut save = crate::FileSave::new(FileName::Wave(0));
+    save.begin(FileName::Wave(0), 0);
     save.open();
     let crate::Pass::End { note, len } = save.poll(&mut d, 20, &mut Text) else {
         panic!("the save goes on")
@@ -445,7 +445,7 @@ fn unmountable_drive_is_not_called_no_drive() {
     let crate::log::LogPass::End { note, written } = log.poll(&mut d, 0) else {
         panic!("the log goes on")
     };
-    let o = Outcome::new(note, "LOG1.CSV", 0, 0, crate::SaveTail::Bytes(written));
+    let o = Outcome::new(note, FileName::Log(0), 0, 0, crate::SaveTail::Bytes(written));
     assert_eq!(super::save_fields(&o), "LOG1.CSV Drive not usable ms 0 bytes 0");
     assert!(d.d.iter().all(|b| *b == 0), "nothing written");
 }

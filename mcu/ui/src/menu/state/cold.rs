@@ -95,13 +95,13 @@ impl Menu {
             }
             Field::Trend => self.trend_step(u, fft),
             Field::Math => {
-                let options = scope_core::chan_math::MATH_OPTIONS.len() as u8;
+                let options = scope_core::chan_math::MATH_OPTIONS.count() as u8;
                 self.math_step(u, fft, step(u.math(), options))
             }
             Field::MathCutoff => {
                 u.set_math_cutoff(step(
                     u.math_cutoff(),
-                    scope_core::chan_math::CUTOFF_OPTIONS.len() as u8,
+                    scope_core::chan_math::CUTOFF_OPTIONS.count() as u8,
                 ));
                 Event::Reapply // the take-run reads `math_packed()` again at its next start
             }
@@ -112,7 +112,7 @@ impl Menu {
                 Event::Reapply
             }
             Field::Hold => {
-                let options = scope_core::hold::HOLD_OPTIONS.len() as u8;
+                let options = scope_core::hold::HOLD_OPTIONS.count() as u8;
                 self.hold_step(u, fft, step(u.hold(), options))
             }
             Field::OnFail => {
@@ -128,7 +128,7 @@ impl Menu {
                 }
             }
             Field::Show => {
-                let next = step(u.show(), defs::SHOW_TEXT.len() as u8);
+                let next = step(u.show(), defs::SHOW_TEXT.count() as u8);
                 u.set_show(next);
                 Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }

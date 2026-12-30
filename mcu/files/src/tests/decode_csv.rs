@@ -3,7 +3,7 @@
 //! do), the file against the frames the generator wrote, the pages' seams (the carried line),
 //! refusals, and a record that changes during the export.
 use super::*;
-use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
+use crate::decode_csv::{DecodeCsvIo, ROW};
 use scope_core::acq::Depth;
 use scope_core::decode::job::{DecodeJob, Key};
 use scope_core::decode::list::MAX_ENTRIES;
@@ -12,6 +12,8 @@ use scope_core::window::{Mode, Window};
 use std::format;
 use std::string::ToString;
 
+/// The file of the export.
+const NAME: &str = "DECODE.CSV";
 const RATE: u32 = 1_000_000;
 /// The first line of the file, as a reader sees it.
 const HEADER_LINE: &str = "Index,Time(s),Type,Data,Error\r\n";
@@ -103,7 +105,7 @@ fn export_lists_every_frame_of_a_64k_record() {
     assert!(io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 100).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = export(&mut io, &mut d, &mut j, &rec, 110);
-    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Decode));
     assert!(io.idle() && io.percent().is_none());
     let f = file(&mut d, NAME).unwrap();
     assert_eq!(f.len(), HEADER_LINE.len() + frames * ROW);
@@ -150,7 +152,7 @@ fn another_record_of_the_same_shape_ends_the_export() {
         // the take loop follows the shown record: another one from the 11th pass on
         feed(&mut j, Some(if ms > 10 { next } else { key() }), &rec);
     };
-    assert_eq!((o.note, o.name), (FileResult::NoData, NAME));
+    assert_eq!((o.note, o.name), (FileResult::NoData, FileName::Decode));
     assert_eq!(file(&mut d, NAME), None);
 }
 
@@ -169,7 +171,7 @@ fn refusals_and_the_page_wait() {
         "the cursor's page is the list's: any done page starts"
     );
     let busy = io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 1).unwrap();
-    assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, FileName::Decode));
     assert_eq!(export(&mut io, &mut d, &mut j, &rec, 10).note, FileResult::Saved);
     // nothing started / a flat window job (no list)
     assert_eq!(io.request(&j, options(), None, 0).unwrap().note, FileResult::NoData);
@@ -217,7 +219,7 @@ fn a_changed_record_ends_the_export() {
         ms += crate::decode_csv::PAGE_WAIT_MS / 8;
     }
     let o = o.expect("ended");
-    assert_eq!((o.note, o.name), (FileResult::NoData, NAME));
+    assert_eq!((o.note, o.name), (FileResult::NoData, FileName::Decode));
     assert!(file(&mut d, NAME).is_none(), "partial file removed");
     assert!(io.idle());
 }

@@ -31,6 +31,9 @@ enum SlotView {
     /// Title on the upper line, the value text on the lower one (a choice, a note, an action's
     /// label, ">").
     Value { title: &'static str, value: &'static str },
+    /// Title on the upper line, the option `at` of `options` on the lower one (past the end: the
+    /// last one); the word is looked up where the box is drawn.
+    Option { title: &'static str, options: Words, at: u8 },
     /// The title alone, centred between the two lines.
     TitleOnly { title: &'static str },
     /// A submenu or the Measure Type list: the title + the "open" mark (a chevron).
@@ -64,7 +67,7 @@ struct ListView {
 pub(crate) struct PeekView {
     slot: u8,
     current: u8,
-    entries: &'static [&'static str],
+    entries: Words,
 }
 
 /// The open menu's name and page position (the fresh tab: name, channel colour, one dot per
@@ -140,17 +143,20 @@ fn slot_view(sh: &Shown, slot: usize, item: Item, peek: &mut Option<PeekView>) -
         Item::Empty => SlotView::Empty,
         Item::Choice { title, setting, options } => {
             let entries = choice_entries(def, u, setting, options);
-            let v = shown_entry(m, slot, u.get(setting) as usize, entries, 0, peek);
-            SlotView::Value { title, value: entries[v] }
+            let at = u.get(setting);
+            peek_entry(m, slot, at, entries, 0, peek);
+            SlotView::Option { title, options: entries, at }
         }
         Item::Field { title, item: Field::Segment, .. } => segment_slot(m, title),
         Item::Field { title, item, options } => {
             // The peek list of a Field (Menu::field_peek arms it only with two or more options):
             // its options, the shown one current (a note replaces the slot's value text only)
-            let raw = field_value(m, u, fft, item) as usize;
-            let v = shown_entry(m, slot, raw, options, 2, peek);
-            let value = field_note(m, item).unwrap_or(options[v]);
-            SlotView::Value { title, value }
+            let at = field_value(m, u, fft, item);
+            peek_entry(m, slot, at, options, 2, peek);
+            match field_note(m, item) {
+                Some(value) => SlotView::Value { title, value },
+                None => SlotView::Option { title, options, at },
+            }
         }
         Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
             Some(note) => SlotView::Value { title, value: note },
@@ -170,22 +176,25 @@ fn slot_view(sh: &Shown, slot: usize, item: Item, peek: &mut Option<PeekView>) -
     }
 }
 
-/// The entry of `entries` the raw value `raw` shows (clamped to the last); sets `peek` when the
-/// peek list of the box `slot` is up and `entries` has at least `min_peek` of them.
+/// Sets `peek` when the peek list of the box `slot` is up and `entries` has at least `min_peek` of
+/// them: the shown one is `at`, clamped to the last.
 #[inline(always)]
-fn shown_entry(
+fn peek_entry(
     m: &Menu,
     slot: usize,
-    raw: usize,
-    entries: &'static [&'static str],
+    at: u8,
+    entries: Words,
     min_peek: usize,
     peek: &mut Option<PeekView>,
-) -> usize {
-    let v = raw.min(entries.len() - 1);
-    if entries.len() >= min_peek && m.peeks(slot) {
-        *peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
+) {
+    // the count steps over every word: only for a list that is up
+    if !m.peeks(slot) {
+        return;
     }
-    v
+    let count = entries.count();
+    if count >= min_peek {
+        *peek = Some(PeekView { slot: slot as u8, current: at.min(count as u8 - 1), entries });
+    }
 }
 
 /// An action's box: the confirm word or a note, else its label (none: the title alone).
@@ -207,18 +216,13 @@ fn action_slot(
 
 /// The value texts of the Choice `setting` in the menu `def`: its `options`, but the file number
 /// shows the file name, WAVE<n> / IMAGE<n> / LOG<n> by Type.
-fn choice_entries(
-    def: &MenuDef,
-    u: &UserSettings,
-    setting: Setting,
-    options: &'static [&'static str],
-) -> &'static [&'static str] {
+fn choice_entries(def: &MenuDef, u: &UserSettings, setting: Setting, options: Words) -> Words {
     if setting != Setting::FileNumber {
         return options;
     }
     // The GEN Save overlay saves images only
     let kind = if def.id == MenuId::SaveGen { 1 } else { u.get(Setting::FileKind) as usize };
-    &FILE_NAMES[kind.min(2)]
+    FILE_NAMES[kind.min(2)]
 }
 
 /// The option index the Field `item` shows.
@@ -277,7 +281,7 @@ fn list_view(m: &Menu, u: &UserSettings, items: &[Item; 4]) -> Option<ListView> 
 impl MenuView {
     /// Host tests: the peek list shown (slot, current entry, entries).
     #[cfg(test)]
-    pub(crate) fn peek_shown(&self) -> Option<(u8, u8, &'static [&'static str])> {
+    pub(crate) fn peek_shown(&self) -> Option<(u8, u8, Words)> {
         self.open?.peek.map(|p| (p.slot, p.current, p.entries))
     }
 }

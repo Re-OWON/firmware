@@ -36,7 +36,8 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
 - `interp`: read-out interpolation; `readout`: the read-out arbiter; `phase`: the capture phase
   and its verdict
 - `meas_stream`, `measure`: measurements over the record stream
-- `num`, `numfmt`, `text`: integer helpers, the SI number digits, the text buffer and digit writer
+- `num`, `numfmt`, `text`, `words`: integer helpers, the SI number digits, the text buffer and digit
+  writer, the packed option words of a menu item
 - `selfcal`: self-calibration; `serial_rows`: serial-trigger row values
 - `spans`, `window`, `take`, `take_loop_args`, `timebase`: trace spans, read-out window,
   held-record take plan and the console arguments of the take loop, time base

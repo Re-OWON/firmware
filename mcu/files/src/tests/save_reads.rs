@@ -50,8 +50,8 @@ fn a_saved_block_walks_the_chain_once() {
     let mut d = ram();
     without(&mut d, "WAVE1.CSV");
     let volume = Volume::mount(&mut d).unwrap();
-    let mut save = FileSave::new("WAVE1.CSV");
-    save.begin("WAVE1.CSV", 0);
+    let mut save = FileSave::new(FileName::Wave(0));
+    save.begin(FileName::Wave(0), 0);
     save.open();
     let mut src = Text(BLOCKS * SECTOR);
     assert!(matches!(save.poll(&mut d, 0, &mut src), Pass::Pending));

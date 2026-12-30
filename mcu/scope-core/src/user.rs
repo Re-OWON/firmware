@@ -529,7 +529,7 @@ impl UserSettings {
     }
 
     pub fn set_math(&mut self, v: u8) {
-        self.math = if (v as usize) < crate::chan_math::MATH_OPTIONS.len() { v } else { 0 };
+        self.math = if (v as usize) < crate::chan_math::MATH_OPTIONS.count() { v } else { 0 };
         self.normalize();
     }
 
@@ -541,7 +541,7 @@ impl UserSettings {
 
     pub fn set_math_cutoff(&mut self, v: u8) {
         self.math_cutoff =
-            if (v as usize) < crate::chan_math::CUTOFF_OPTIONS.len() { v } else { 0 };
+            if (v as usize) < crate::chan_math::CUTOFF_OPTIONS.count() { v } else { 0 };
     }
 
     /// The Math choice as the take-run keeps it (`chan_math::pack`: option + cutoff; 0 = Off).
@@ -981,7 +981,7 @@ mod exclusion_tests {
                 1 => {
                     // refused while the FFT view shows CH1+CH2
                     if MenuItem::OnOff.get(fft) == 0 || MenuItem::Source.get(fft) != 3 {
-                        u.set_hold(rnd(HOLD_OPTIONS.len()));
+                        u.set_hold(rnd(HOLD_OPTIONS.count()));
                     }
                     "set_hold"
                 }
@@ -1001,7 +1001,7 @@ mod exclusion_tests {
                     "FFT view"
                 }
                 2 => {
-                    u.set_math(rnd(crate::chan_math::MATH_OPTIONS.len()));
+                    u.set_math(rnd(crate::chan_math::MATH_OPTIONS.count()));
                     if u.math() != 0 {
                         take(&mut u, LaneOwner::Math, &mut fft);
                     } else if MenuItem::Source.get(fft) == 2 {

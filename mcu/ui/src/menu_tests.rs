@@ -11,12 +11,11 @@ use scope_core::fft::MenuItem;
 
 pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
     match *item {
-        Item::Choice { title, options, .. }
-        | Item::Field { title, options, .. }
-        | Item::Checklist { title, options, .. } => {
-            let mut v = std::vec![title];
-            v.extend_from_slice(options);
-            v
+        Item::Choice { title, options, .. } | Item::Field { title, options, .. } => {
+            core::iter::once(title).chain(options.iter()).collect()
+        }
+        Item::Checklist { title, options, .. } => {
+            core::iter::once(title).chain(options.iter().copied()).collect()
         }
         Item::Radio { title, .. } | Item::Sub { title, .. } => std::vec![title],
         Item::Info { title, .. } => std::vec![title, "000h:00m"],
@@ -48,12 +47,11 @@ fn fresh_menu_options_have_no_number_space_unit() {
             && !spaced_unit("CH1 V")
             && !spaced_unit("20ns")
     );
-    fn options(item: &Item) -> &'static [&'static str] {
+    fn options(item: &Item) -> std::vec::Vec<&'static str> {
         match *item {
-            Item::Choice { options, .. }
-            | Item::Field { options, .. }
-            | Item::Checklist { options, .. } => options,
-            _ => &[],
+            Item::Choice { options, .. } | Item::Field { options, .. } => options.iter().collect(),
+            Item::Checklist { options, .. } => options.to_vec(),
+            _ => std::vec![],
         }
     }
     let mut walked = 0;
@@ -225,7 +223,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
             for item in page {
                 match *item {
                     Item::Choice { setting, options, .. } => {
-                        add(&mut shown, setting, options.len());
+                        add(&mut shown, setting, options.count());
                     }
                     // Show = Off / On / Stats / All; the saved part is MeasureOn (0 / 1)
                     Item::Field { item: Field::Show, .. } => add(&mut shown, Setting::MeasureOn, 2),
@@ -1324,7 +1322,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
             let ev = m.key(f[slot], t);
             match item {
                 Item::Choice { setting, options, title } => {
-                    assert!(options.len() > 1, "'{title}' shows a one-option choice");
+                    assert!(options.count() > 1, "'{title}' shows a one-option choice");
                     let Event::Set(s, v) = ev else { panic!("'{title}' press gave {ev:?}") };
                     assert_eq!(s, setting);
                     assert_ne!(
@@ -1656,7 +1654,7 @@ fn trigger_mode_item_is_titled_type() {
     };
     assert_eq!(
         (title, setting, options),
-        ("Type", Setting::TriggerMode, &["Auto", "Normal", "Single"][..])
+        ("Type", Setting::TriggerMode, scope_core::words!(&["Auto", "Normal", "Single"]))
     );
 }
 
@@ -1838,10 +1836,10 @@ fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     assert_eq!(m.current().unwrap().1, 1, "F4 on CH1 page 1 = page 2 (Bandwidth, Math, Invert)");
     assert_eq!(m.user.math(), 0);
     assert_eq!(m.key(Key::F2, 0), Event::Reapply);
-    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A+B");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS.get(m.user.math() as usize), "A+B");
     assert_eq!(m.get(Setting::Ch1Switch), switch, "CH1 Switch is not what F2 acted on");
     assert_eq!(m.key(Key::F2, 0), Event::Reapply);
-    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS.get(m.user.math() as usize), "A-B");
 }
 
 /// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit
@@ -1885,10 +1883,10 @@ fn hor_page2_hold_steps_the_mode() {
         assert_eq!(m.user.hold(), want);
         // the slot's own list and the option it shows
         let (_, shown, entries) = bar_view(&m).peek_shown().expect("the peek list");
-        assert_eq!((shown, entries[shown as usize]), (want, names[want as usize]));
+        assert_eq!((shown, entries.get(shown as usize)), (want, names[want as usize]));
     }
     m.key(Key::F3, 0);
-    assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Average");
+    assert_eq!(scope_core::hold::HOLD_OPTIONS.get(m.user.hold() as usize), "Average");
     assert_eq!(m.values(), saved, "not in the saved record");
 }
 
@@ -2157,7 +2155,7 @@ fn hor_page2_on_fail_shows_only_while_hold_is_mask() {
     for _ in 0..4 {
         m.key(Key::F3, 0);
     }
-    assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Mask");
+    assert_eq!(scope_core::hold::HOLD_OPTIONS.get(m.user.hold() as usize), "Mask");
     assert_eq!(titles(&m), ["On fail", "Counter", "Hold", "-"]);
     assert!(!m.user.on_fail_stop(), "Count at power-on");
     assert_eq!(m.key(Key::F1, 0), Event::Redraw);
@@ -2231,9 +2229,9 @@ fn trigger_pages_3_4_show_the_items_of_the_type() {
         ("Window", &["Mode"], &["Band", "Holdoff"]),
         ("Serial", &["Mode"], &["Holdoff"]),
     ];
-    assert_eq!(want.len(), TRIG_MODES.len());
+    assert_eq!(want.len(), TRIG_MODES.count());
     for (k, (name, p3, p4)) in want.iter().enumerate() {
-        assert_eq!(TRIG_MODES[k], *name);
+        assert_eq!(TRIG_MODES.get(k), *name);
         m.set(Setting::TriggerType, k as u8);
         let [a, b] = trig_pages(&mut m);
         assert_eq!((a.as_slice(), b.as_slice()), (*p3, *p4), "type {name}");
@@ -2288,22 +2286,22 @@ fn trigger_option_lists_follow_the_tables() {
         }
         found.unwrap()
     };
-    assert_eq!(opts(Setting::TriggerType).len(), scope_core::acq::TrigKind::Serial as usize + 1);
-    assert_eq!(opts(Setting::TriggerCondition).len(), 2);
-    assert_eq!(opts(Setting::TriggerTime).len(), TRIG_TIMES);
-    assert_eq!(opts(Setting::TriggerBand).len(), TRIG_BANDS);
-    assert_eq!(opts(Setting::TriggerHoldoff).len(), TRIG_HOLDOFFS);
+    assert_eq!(opts(Setting::TriggerType).count(), scope_core::acq::TrigKind::Serial as usize + 1);
+    assert_eq!(opts(Setting::TriggerCondition).count(), 2);
+    assert_eq!(opts(Setting::TriggerTime).count(), TRIG_TIMES);
+    assert_eq!(opts(Setting::TriggerBand).count(), TRIG_BANDS);
+    assert_eq!(opts(Setting::TriggerHoldoff).count(), TRIG_HOLDOFFS);
     // Number + unit with no gap (`note::UNIT_GAP`)
-    assert_eq!(opts(Setting::TriggerTime)[0], "20ns");
-    assert_eq!(opts(Setting::TriggerTime)[2], "100ns");
+    assert_eq!(opts(Setting::TriggerTime).get(0), "20ns");
+    assert_eq!(opts(Setting::TriggerTime).get(2), "100ns");
     // The micro is the prefix of `main_chrome::CHROME_PREFIX`: "μ"
-    assert_eq!(opts(Setting::TriggerTime)[5], "1μs");
-    assert_eq!(opts(Setting::TriggerTime)[TRIG_TIMES - 1], "20s");
-    assert_eq!(opts(Setting::TriggerBand), ["0.5div", "1div", "2div", "4div"]);
+    assert_eq!(opts(Setting::TriggerTime).get(5), "1μs");
+    assert_eq!(opts(Setting::TriggerTime).get(TRIG_TIMES - 1), "20s");
+    assert_eq!(opts(Setting::TriggerBand), scope_core::words!(&["0.5div", "1div", "2div", "4div"]));
     let (gap, micro_s) = ("", "μs");
-    assert_eq!(opts(Setting::TriggerHoldoff)[0], "Off");
+    assert_eq!(opts(Setting::TriggerHoldoff).get(0), "Off");
     let t500us = (0..TRIG_TIMES).position(|i| trig_time_ns(i) == 500_000).unwrap();
-    assert_eq!(opts(Setting::TriggerHoldoff)[t500us + 1], "500μs");
+    assert_eq!(opts(Setting::TriggerHoldoff).get(t500us + 1), "500μs");
     for i in 0..TRIG_TIMES {
         let ns = trig_time_ns(i);
         let (v, unit) = if ns < 1_000 {
@@ -2315,10 +2313,10 @@ fn trigger_option_lists_follow_the_tables() {
         } else {
             (ns / 1_000_000_000, "s")
         };
-        assert_eq!(opts(Setting::TriggerTime)[i], std::format!("{v}{gap}{unit}"), "time {i}");
+        assert_eq!(opts(Setting::TriggerTime).get(i), std::format!("{v}{gap}{unit}"), "time {i}");
         assert_eq!(
-            opts(Setting::TriggerHoldoff)[i + 1],
-            opts(Setting::TriggerTime)[i],
+            opts(Setting::TriggerHoldoff).get(i + 1),
+            opts(Setting::TriggerTime).get(i),
             "holdoff {}",
             i + 1
         );
@@ -2668,7 +2666,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     }
     // the option names are the protocols' own
     let Item::Field { options, .. } = TRIG_PROTOCOL else { panic!("Protocol is a field") };
-    assert_eq!(options, Protocol::TRIGGER.map(Protocol::name));
+    assert!(options.iter().eq(Protocol::TRIGGER.map(Protocol::name)));
     // decode On: the Decode menu follows the protocol
     m.user.set_decode(DecodeItem::Decode.put(m.user.decode(), 1));
     m.key(Key::F1, 30);
@@ -3136,7 +3134,7 @@ fn peek_opens_steps_and_expires() {
     assert!(matches!(m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10), Event::Set(..)));
     assert_eq!(m.peek_slot(), Some(slot as u8));
     let (_, _, entries) = bar_view(&m).peek_shown().expect("the peek list");
-    assert_eq!(entries.len(), 8, "the eight file numbers");
+    assert_eq!(entries.count(), 8, "the eight file numbers");
 }
 
 /// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press),
@@ -3265,7 +3263,7 @@ fn field_after(
     scope_core::fft::MenuOptions,
     Option<(Act, &'static str)>,
     Option<(&'static str, u8)>,
-    Option<(u8, u8, &'static [&'static str])>,
+    Option<(u8, u8, scope_core::words::Words)>,
 ) {
     (
         e,
@@ -3289,18 +3287,18 @@ fn field_press_opens_the_peek_with_its_options() {
     use Key::*;
     let seg = SegShown { count: 1, max: 16, held: false, finished: 0, k: 0, ts_clocks: 0 };
     // (menu path, F key, event, slot, current, entries)
-    let cases: [(&[Key], Key, Event, u8, u8, &[&str]); 7] = [
+    let cases: [(&[Key], Key, Event, u8, u8, scope_core::words::Words); 7] = [
         (&[Ch1, F4], F2, Event::Reapply, 1, 1, scope_core::chan_math::MATH_OPTIONS),
-        (&[Ch1, F4], F3, Event::Reapply, 2, 1, &["Off", "On"]),
-        (&[Hor, F4], F3, Event::Redraw, 2, 1, &scope_core::hold::HOLD_OPTIONS),
-        (&[Hor, F4, F4], F1, Event::Do(Act::Segments), 0, 1, &SEGMENTS_OPTIONS),
+        (&[Ch1, F4], F3, Event::Reapply, 2, 1, scope_core::words!(&["Off", "On"])),
+        (&[Hor, F4], F3, Event::Redraw, 2, 1, scope_core::hold::HOLD_OPTIONS),
+        (&[Hor, F4, F4], F1, Event::Do(Act::Segments), 0, 1, SEGMENTS_OPTIONS),
         (
             &[Measure, F3],
             F2,
             Event::Fft(MenuItem::Source),
             1,
             1,
-            &["CH1", "CH2", "Math", "CH1+CH2"],
+            scope_core::words!(&["CH1", "CH2", "Math", "CH1+CH2"]),
         ),
         (
             &[Measure, F4, F1],
@@ -3308,10 +3306,10 @@ fn field_press_opens_the_peek_with_its_options() {
             Event::Redraw,
             0,
             1,
-            &[
+            scope_core::words!(&[
                 "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
                 "WS2812", "DALI",
-            ],
+            ]),
         ),
         (
             &[Measure, F1],
@@ -3319,7 +3317,7 @@ fn field_press_opens_the_peek_with_its_options() {
             Event::Set(Setting::MeasureOn, 1),
             0,
             1,
-            &["Off", "On", "Stats", "All"],
+            scope_core::words!(&["Off", "On", "Stats", "All"]),
         ),
     ];
     for (path, f, event, slot, current, entries) in cases {
@@ -3421,7 +3419,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.key(Up, 40), Event::Reapply);
     assert_eq!(
         (m.user.math() as usize, m.user.trend(), m.note(Act::Lane1)),
-        (scope_core::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off"))
+        (scope_core::chan_math::MATH_OPTIONS.count() - 1, false, Some("Trend off"))
     );
     // FFT Source Up CH1 -> CH1+CH2 with a Hold mode on: Hold Normal plus the note; Up CH1+CH2 with
     // Math off = CH2
@@ -3436,7 +3434,10 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!((m.user.hold(), m.note(Act::Lane1)), (0, Some("Hold off")));
     assert_eq!(m.key(Up, 40), Event::FftBack(MenuItem::Source));
     assert_eq!(MenuItem::Source.get(m.options()), 1, "Math off: the Math entry is skipped, CH2");
-    assert_eq!(bar_view(&m).peek_shown(), Some((1, 1, &["CH1", "CH2", "Math", "CH1+CH2"][..])));
+    assert_eq!(
+        bar_view(&m).peek_shown(),
+        Some((1, 1, scope_core::words!(&["CH1", "CH2", "Math", "CH1+CH2"])))
+    );
     // Decode Up UART -> Off: the Off menu, the peek stays on slot 0
     let mut m = field_menu(&[Measure, F4, F1]);
     m.key(F1, 10);
@@ -3458,7 +3459,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.key(Up, 30);
     assert_eq!(
         (m.user.hold() as usize, m.peek_slot()),
-        (scope_core::hold::HOLD_OPTIONS.len() - 1, Some(2))
+        (scope_core::hold::HOLD_OPTIONS.count() - 1, Some(2))
     );
     let mut m = field_menu(&[Measure, F1]);
     m.key(F1, 10);
@@ -3519,7 +3520,7 @@ fn field_peek_two_options_up_equals_down() {
         m.key(f, 10);
         assert!(m.peek_slot().is_some(), "{path:?} {f:?}: a peek");
         let (_, _, _, _, _, peek) = field_after(&m, Event::Redraw);
-        assert_eq!(peek.map(|p| p.2.len()), Some(2), "{path:?} {f:?}: two options");
+        assert_eq!(peek.map(|p| p.2.count()), Some(2), "{path:?} {f:?}: two options");
         for t in [20, 30, 40] {
             let mut up = m.clone();
             let (a, b) = (up.key(Up, t), m.key(Down, t));
@@ -3595,7 +3596,7 @@ fn display_page_2_auto_dim_cycles_four_options() {
     assert_eq!(m.key(Key::F1, 40), Event::Set(Setting::AutoDim, 2));
     assert_eq!(m.key(Key::F1, 50), Event::Set(Setting::AutoDim, 3));
     assert_eq!(m.key(Key::F1, 60), Event::Set(Setting::AutoDim, 0), "wraps to Off");
-    assert_eq!(AUTO_DIM.len(), 4);
+    assert_eq!(AUTO_DIM.count(), 4);
     m.set_values(&[255; SETTINGS]);
     assert_eq!(m.get(Setting::AutoDim), 3, "a loaded value is clamped to the last option");
 }
@@ -3611,7 +3612,7 @@ fn math_lpf_options_and_the_cutoff_item() {
         assert_eq!(m.key(Key::F2, 20), Event::Reapply);
         assert_eq!(m.user.math(), want);
     }
-    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "LPF2");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS.get(m.user.math() as usize), "LPF2");
     assert_eq!(m.user.math_packed(), 5);
     assert_eq!(m.key(Key::F4, 30), Event::Redraw, "page 3");
     for want in [1u8, 2, 3, 4, 0] {
@@ -3677,11 +3678,11 @@ fn hor_low_pass_choice_texts_and_cycle() {
         other => panic!("HOR 3/3 F3 is not the Low-pass item: {other:?}"),
     };
     let mut m = Menu::new();
-    assert_eq!(words(&m), ("Low-pass", &LOW_PASS_DUAL[..]), "both channels on: DUAL corners");
+    assert_eq!(words(&m), ("Low-pass", LOW_PASS_DUAL), "both channels on: DUAL corners");
     m.set(Setting::Ch2Switch, 1);
-    assert_eq!(words(&m).1, &LOW_PASS_SINGLE[..], "one channel: SINGLE corners");
-    assert_eq!(LOW_PASS_SINGLE.len(), LOW_PASS_DUAL.len());
-    assert_eq!(value_max()[Setting::AcqLowPass as usize] as usize, LOW_PASS_SINGLE.len() - 1);
+    assert_eq!(words(&m).1, LOW_PASS_SINGLE, "one channel: SINGLE corners");
+    assert_eq!(LOW_PASS_SINGLE.count(), LOW_PASS_DUAL.count());
+    assert_eq!(value_max()[Setting::AcqLowPass as usize] as usize, LOW_PASS_SINGLE.count() - 1);
     // the F key cycle: HOR page 3 (two page switches), F3
     m.key(Key::Hor, 0);
     m.key(Key::F4, 10);

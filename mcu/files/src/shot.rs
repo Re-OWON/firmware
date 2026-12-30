@@ -10,7 +10,7 @@
 // drive::Drive, FpgaBus and the read-out arbiter.
 
 use crate::partial::Partial;
-use crate::{FileResult, Lend, LendDeadline, Outcome, SaveTail};
+use crate::{FileName, FileResult, Lend, LendDeadline, Outcome, SaveTail};
 use fat::{Sector, Volume};
 use scope_core::readout::{Claim, Holder, ReadOut};
 
@@ -24,24 +24,22 @@ enum ClusterError {
     Write,
 }
 
-const NAMES: [&str; 8] = numbered_names!("IMAGE", "BMP");
-
 #[derive(Clone, Copy)]
 struct Open {
     file: Partial,
-    name: &'static str,
+    name: FileName,
     started_ms: u32,
     /// The file was created by this save (not an existing one rewritten in place).
     created: bool,
 }
 
-/// The save's phase: nothing, the file name asked for (index in `NAMES`), the file open and the
-/// capture writing, the file of a failed save to remove (outcome already given; needs neither the
-/// frame upload nor the Shot claim).
+/// The save's phase: nothing, the file asked for, the file open and the capture writing, the file
+/// of a failed save to remove (outcome already given; needs neither the frame upload nor the Shot
+/// claim).
 enum Phase {
     Idle,
     Request {
-        index: usize,
+        name: FileName,
         /// The first pass of the request (the drive may refuse its lend for a while).
         since_ms: Option<u32>,
     },
@@ -112,8 +110,7 @@ impl ShotIo {
         }
         let Some(claim) = readout.claim(Holder::Shot) else { return false };
         self.claim = Some(claim);
-        let index = (number as usize).min(NAMES.len() - 1);
-        self.phase = Phase::Request { index, since_ms: None };
+        self.phase = Phase::Request { name: FileName::Image(number), since_ms: None };
         true
     }
 
@@ -145,30 +142,29 @@ impl ShotIo {
             }
             return None;
         }
-        if let Phase::Request { index: n, since_ms } = &mut self.phase {
-            let (n, since) = (*n, *since_ms.get_or_insert(ms));
+        if let Phase::Request { name, since_ms } = &mut self.phase {
+            let (name, since) = (*name, *since_ms.get_or_insert(ms));
             if !drive.present() {
                 self.phase = Phase::Idle;
-                return Some(outcome(FileResult::NoDrive, NAMES[n], since, ms));
+                return Some(outcome(FileResult::NoDrive, name, since, ms));
             }
-            let r = drive.lend(|d, sector| open(d, sector, NAMES[n]));
+            let r = drive.lend(|d, sector| open(d, sector, name.text(&mut [0; 12])));
             match self.deadline.settle(r, ms) {
                 Err(false) => return None, // MSC transfer in progress: next pass
                 Err(true) => {
                     self.phase = Phase::Idle;
-                    return Some(outcome(FileResult::Busy, NAMES[n], since, ms));
+                    return Some(outcome(FileResult::Busy, name, since, ms));
                 }
                 Ok(Err(note)) => {
                     self.phase = Phase::Idle;
-                    return Some(outcome(note, NAMES[n], since, ms));
+                    return Some(outcome(note, name, since, ms));
                 }
                 Ok(Ok((file, created))) => {
                     if created {
                         drive.medium_changed();
                     }
                     self.shot.start(ms);
-                    self.phase =
-                        Phase::Open(Open { file, name: NAMES[n], started_ms: since, created });
+                    self.phase = Phase::Open(Open { file, name, started_ms: since, created });
                     return None;
                 }
             }
@@ -250,6 +246,6 @@ fn open<D: fat::Disk>(
         .map_err(crate::open_error)
 }
 
-fn outcome(note: FileResult, name: &'static str, started_ms: u32, ms: u32) -> Outcome {
+fn outcome(note: FileResult, name: FileName, started_ms: u32, ms: u32) -> Outcome {
     Outcome::new(note, name, started_ms, ms, SaveTail::None)
 }

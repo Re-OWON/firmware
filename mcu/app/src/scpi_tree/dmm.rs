@@ -50,15 +50,17 @@ fn switch_to(i: &mut Remote, t: Target) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// The word column of a word table, built at compile time: `choice` reads it from flash.
-const fn words<T: Copy, const N: usize>(set: &[(&'static str, T); N]) -> [&'static str; N] {
-    let mut out = [""; N];
-    let mut k = 0;
-    while k < N {
-        out[k] = set[k].0;
-        k += 1;
-    }
-    out
+/// One column of a word table, built at compile time.
+macro_rules! column {
+    ($set:expr, $field:tt) => {{
+        let mut out = [$set[0].$field; $set.len()];
+        let mut k = 0;
+        while k < out.len() {
+            out[k] = $set[k].$field;
+            k += 1;
+        }
+        out
+    }};
 }
 
 const CONF_SET: [(&str, Func); 4] = [
@@ -68,13 +70,14 @@ const CONF_SET: [(&str, Func); 4] = [
     ("CAPacitance", Func::Cap),
 ];
 
-const CONF_WORDS: [&str; 4] = words(&CONF_SET);
+const CONF_WORDS: &str = word_list!(&column!(CONF_SET, 0));
+const CONF_FUNCS: [Func; CONF_SET.len()] = column!(CONF_SET, 1);
 
 pub(super) fn dmm_conf_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let k = call.params.choice(&CONF_WORDS)?;
+    let k = call.params.choice(CONF_WORDS)?;
     call.params.done()?;
     dmm_ready(i)?;
-    switch_to(i, Target { func: CONF_SET[k].1, low: false }).map(|_| ())
+    switch_to(i, Target { func: CONF_FUNCS[k], low: false }).map(|_| ())
 }
 
 pub(super) fn dmm_conf_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -99,7 +102,7 @@ pub(super) fn dmm_conf_group_set(
     i: &mut Remote,
     call: &mut Call,
 ) -> Result<(), Error> {
-    let ac = call.params.choice(&["DC", "AC"])? == 1;
+    let ac = call.params.choice("DC AC")? == 1;
     call.params.done()?;
     dmm_ready(i)?;
     let low = i.dmm.state_after_sets().is_some_and(|c| c.func.group() == group && c.input.is_low());
@@ -239,14 +242,15 @@ const RANGE_SET: [(&str, RangeAsk); 31] = {
     ]
 };
 
-const RANGE_WORDS: [&str; 31] = words(&RANGE_SET);
+const RANGE_WORDS: &str = word_list!(&column!(RANGE_SET, 0));
+const RANGE_ASKS: [RangeAsk; RANGE_SET.len()] = column!(RANGE_SET, 1);
 
 fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let k = call.params.choice_exact(&RANGE_WORDS)?; // '2' is not '2.4V'
+    let k = call.params.choice_exact(RANGE_WORDS)?; // '2' is not '2.4V'
     call.params.done()?;
     dmm_reading(i)?;
     let cur = i.dmm.state_after_sets();
-    let (target, index) = match RANGE_SET[k].1 {
+    let (target, index) = match RANGE_ASKS[k] {
         RangeAsk::Auto => return press_auto(i),
         RangeAsk::Input { group, low, index } => {
             // the group's function kept (DC / AC), else its DC function

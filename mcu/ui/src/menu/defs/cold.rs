@@ -21,7 +21,11 @@ pub(super) static DECODE_WS2812_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_WS2812 });
 
 pub(super) static DECODE_WS2812_SETUP_PAGES: [[Item; 4]; 1] = [[
-    Item::Field { title: "LED", item: Field::Decode(DecodeItem::Led), options: &["RGB", "RGBW"] },
+    Item::Field {
+        title: "LED",
+        item: Field::Decode(DecodeItem::Led),
+        options: words!(&["RGB", "RGBW"]),
+    },
     Item::Empty,
     Item::Empty,
     Item::Empty,
@@ -29,20 +33,19 @@ pub(super) static DECODE_WS2812_SETUP_PAGES: [[Item; 4]; 1] = [[
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 pub(super) static DECODE_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
-    Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },
+    Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: DEC_BAUD_NAMES },
     Item::Field {
         title: "Parity",
         item: Field::Decode(DecodeItem::Parity),
-        options: &["None", "Even", "Odd"],
+        options: words!(&["None", "Even", "Odd"]),
     },
     Item::Empty,
     Item::Empty,
 ]];
 
-/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode::menu::BAUDS`). A named static (not a
-/// const) so the names are one read-only table that lies in the slow flash (the strings follow in
-/// the cold link order): read only while a Decode menu is open.
-pub(super) static DEC_BAUD_NAMES: [&str; 16] = [
+/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode::menu::BAUDS`).
+pub(super) const DEC_BAUD_NAMES: Words = words!(&BAUD_NAMES);
+pub(super) const BAUD_NAMES: [&str; 16] = [
     "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "250000",
     "460800", "500000", "921600", "1000000", "1500000", "2000000",
 ];

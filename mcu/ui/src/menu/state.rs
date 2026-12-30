@@ -13,12 +13,12 @@ const _: () = assert!(LANE_HOLD_TREND.len() <= crate::softkeys::BOX_CHARS);
 // `follow_decode` tells the Decode menus by the id range: the protocols and the Off menu.
 const _: () = assert!(
     MenuId::DecodeOff as usize - MenuId::MeasureDecode as usize + 1
-        == scope_core::decode::menu::Protocol::DECODE_NAMES.len()
+        == scope_core::decode::menu::Protocol::DECODE_NAMES.count()
 );
 
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
 // One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
-const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
+const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.count());
 
 /// A confirming second press counts only this long after the first (key bounce / a nervous double
 /// tap must not turn one press into arm + confirm; the keypad debounce is ~9 ms).

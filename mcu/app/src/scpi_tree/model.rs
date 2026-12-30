@@ -568,7 +568,7 @@ impl<'v> Remote<'v> {
     pub(super) fn menu_query(
         &self,
         s: Setting,
-        vocab: &[&str],
+        vocab: &str,
         call: &mut Call,
         out: &mut Response,
     ) -> Result<(), Error> {
@@ -580,7 +580,7 @@ impl<'v> Remote<'v> {
     pub(super) fn menu_set(
         &mut self,
         s: Setting,
-        vocab: &[&str],
+        vocab: &str,
         on_option: Option<u8>,
         call: &mut Call,
     ) -> Result<(), Error> {

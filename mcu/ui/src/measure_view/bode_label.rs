@@ -14,9 +14,9 @@ pub(super) fn bode_label_text(label: Label) -> Text24 {
             .and_then(|()| t.write_str("/"))
             .and_then(|()| write_dec(&mut t, u64::from(POINTS[usize::from(points)]), 1)),
         Label::Range { start, stop } => t
-            .write_str(BODE_START_TEXT[usize::from(start)])
+            .write_str(BODE_START_TEXT.get(usize::from(start)))
             .and_then(|()| t.write_str("-"))
-            .and_then(|()| t.write_str(BODE_STOP_TEXT[usize::from(stop)])),
+            .and_then(|()| t.write_str(BODE_STOP_TEXT.get(usize::from(stop)))),
     };
     t
 }

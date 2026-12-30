@@ -3,7 +3,7 @@
 use super::save::{Glass, GlassBus};
 use super::{NoWait, Ram, ram, readout};
 use crate::shot::ShotIo;
-use crate::{FileResult, FileSave, Lend, NotLent, Pass, SECTOR, Source};
+use crate::{FileName, FileResult, FileSave, Lend, NotLent, Pass, SECTOR, Source};
 use fat::{Sector, Volume};
 extern crate std;
 use std::{format, println, string::String, vec, vec::Vec};
@@ -109,8 +109,8 @@ impl Source for Text {
 /// WAVE1.CSV saved: the work of every pass.
 fn save(flash: &mut Flash, room: u32, written: u32) -> Vec<Work> {
     let mut source = Text { room, written, given: 0 };
-    let mut save = FileSave::new("WAVE1.CSV");
-    save.begin("WAVE1.CSV", 0);
+    let mut save = FileSave::new(FileName::Wave(0));
+    save.begin(FileName::Wave(0), 0);
     save.open();
     flash.take();
     let mut passes = vec![];

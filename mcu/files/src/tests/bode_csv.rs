@@ -2,13 +2,15 @@
 //! `Sweep::measured` and pushed into the Trend ring as the fw's bode_tick does (fw pass/acq.rs),
 //! one gap point; the file against the points.
 use super::*;
-use crate::bode_csv::{BodeCsvIo, NAME};
+use crate::bode_csv::BodeCsvIo;
 use crate::export::SHORT_ROW;
 use scope_core::bode::{self, MAX_GAIN_MDB, Point, Step, Sweep, TREND_KIND};
 use scope_core::hold::Hold;
 use scope_core::tone::Gain::{self, AtMost, Measured};
 use std::string::String;
 
+/// The file of the export.
+const NAME: &str = "BODE.CSV";
 const HEADER_ROW: usize = "Frequency_Hz,Gain_dB,At_most\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
 
@@ -66,7 +68,7 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     without(&mut d, NAME);
     assert!(io.request(&sw, &hold, 100).is_none());
     let o = export(&mut io, &mut d, &sw, &hold, 110);
-    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, FileName::Bode));
     let f = file(&mut d, NAME).unwrap();
     assert_eq!(f.len(), HEADER_ROW + 50 * SHORT_ROW);
     let text = std::str::from_utf8(&f).unwrap();
@@ -245,7 +247,7 @@ fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
     host(&mut d, old);
     let image = d.d.clone();
     let o = export(&mut io, &mut d, &sw, &hold, 200);
-    assert_eq!((o.note, o.name), (FileResult::WriteError, NAME));
+    assert_eq!((o.note, o.name), (FileResult::WriteError, FileName::Bode));
     assert!(io.idle());
     assert!(d.d == image, "the save wrote to the host's drive");
 }
@@ -306,12 +308,12 @@ fn a_refused_request_leaves_the_running_export_as_it_was() {
     assert!(io.request(&sw, &hold, 100).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 110).is_none());
     let r = io.request(&sw, &hold, 2_000).unwrap();
-    assert_eq!((r.note, r.name, r.ms), (FileResult::Busy, NAME, 0));
+    assert_eq!((r.note, r.name, r.ms), (FileResult::Busy, FileName::Bode, 0));
     assert!(io.poll(&mut d, &hold, &sw, 3_109).is_none());
     let o = io.poll(&mut d, &hold, &sw, 110 + LEND_DEADLINE_MS).unwrap();
     assert_eq!(
         (o.note, o.name, o.ms),
-        (FileResult::Busy, NAME, 110 + LEND_DEADLINE_MS - 100),
+        (FileResult::Busy, FileName::Bode, 110 + LEND_DEADLINE_MS - 100),
         "the first request's start time"
     );
     // the save deadline: a request just before it must not restart it

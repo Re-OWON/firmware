@@ -92,7 +92,7 @@ pub(crate) fn arb_reload_end(
     }
     files.arb.abort();
     arb_revert(acq, fpga, ui, cold::RevertWrite::Replay);
-    file_result_note(ui, ms, files::FileResult::BadFile, files.arb.name());
+    file_result_note(ui, ms, files::FileResult::BadFile, Some(files.arb.name()));
     ui.redraw.request();
 }
 
@@ -130,6 +130,6 @@ pub(crate) fn export_end(
     ms: u32,
 ) {
     crate::console_cmd::push_save_line(tx, o);
-    file_result_note(ui, ms, o.note, o.name);
+    file_result_note(ui, ms, o.note, Some(o.name));
     ui.redraw.request();
 }

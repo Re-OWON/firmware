@@ -33,8 +33,8 @@ fn shared() -> Ram {
 
 /// The end of a save of `blocks` blocks as `NAME`.
 fn save(d: &mut Ram, blocks: u32) -> FileResult {
-    let mut save = FileSave::new(NAME);
-    save.begin(NAME, 0);
+    let mut save = FileSave::new(FileName::Wave(0));
+    save.begin(FileName::Wave(0), 0);
     save.open();
     let mut src = Text(blocks * SECTOR);
     for _ in 0..blocks + 3 {

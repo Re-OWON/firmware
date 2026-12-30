@@ -22,6 +22,7 @@ One line per module of `src/lib.rs`:
 - `fft_csv`: Measure > FFT page 3 Export, FFT.CSV.
 - `log`: the data log writer, rows appended to one root file.
 - `logger`: the data log of the app: row text, interval and flush policy on `log::LogWriter`.
+- `name`: `FileName`, the names of the files in the root; the number is written where one is read.
 - `partial`: the file of a save that ended early, and its removal.
 - `refs`: reference waveforms R1 to R4 (Save -> Reference).
 - `shot`: Screenshot, IMAGE<n>.BMP.

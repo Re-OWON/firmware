@@ -416,7 +416,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             draw_frequency_axis(frame, v);
             fft_label::draw_math(
                 frame,
-                scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
+                scope_core::chan_math::MATH_OPTIONS.get(user.math() as usize),
                 math_label,
                 user.math_level_unit(),
                 work,

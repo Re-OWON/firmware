@@ -1,7 +1,7 @@
 //! Measurement nodes: the values of `:MEASurement:CHn` and `:MEASurement:MATH`, and the types the
 //! screen shows.
 
-use super::{Instrument, OFF_ON, Remote, TreeItem, sci};
+use super::{Instrument, OFF_ON, Remote, TreeItem, sci, word};
 use crate::readout_view::{math_value, source_update};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
@@ -75,23 +75,24 @@ const TYPE_WORDS: [&str; Kind::COUNT] = [
     "APParent",
     "PFACtor",
 ];
+const TYPE_LIST: &str = word_list!(&TYPE_WORDS);
 /// The `:MEASurement:ITEMs` word of an empty list.
 const NO_TYPE: &str = "NONE";
 /// `:MEASurement:SOURce` (menu Source options).
-const MEASURE_SOURCE: &[&str] = &["CH1", "CH2", "MATH"];
+const MEASURE_SOURCE: &str = "CH1 CH2 MATH";
 
 /// `:MEASurement:ITEMs <type>{,<type>}|NONE`: the types on the screen, at most `SHOWN_MAX`
 /// different ones (-108).
 pub(super) fn items_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let first = call.params;
-    if call.params.choice(&[NO_TYPE]).is_ok() {
+    if call.params.choice(NO_TYPE).is_ok() {
         call.params.done()?;
         return i.choose_measures(0);
     }
     call.params = first;
     let mut types = 0u32;
     loop {
-        types |= 1 << call.params.choice(&TYPE_WORDS)?;
+        types |= 1 << call.params.choice(TYPE_LIST)?;
         if types.count_ones() > SHOWN_MAX {
             return Err(Error::PARAMETER_NOT_ALLOWED);
         }
@@ -111,7 +112,7 @@ pub(super) fn items_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Re
         if n > 0 {
             out.write_str(",")?;
         }
-        out.write_str(TYPE_WORDS[k])?;
+        out.write_str(word(TYPE_LIST, k))?;
     }
     Ok(())
 }
