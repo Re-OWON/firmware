@@ -44,7 +44,7 @@ Why the threshold is a caller-supplied pass and not a running min/max: the thres
 WHOLE record's 50 % before the first bit is judged; a running min/max would judge the first
 frames with a threshold of the samples seen so far (a record starting on the idle-high line has
 no low level yet), and the output would depend on where the record starts. The job (section
-"job") does both passes in one read: it decodes with the thresholds of the read before.
+"job") does both passes in one read: it decodes with the thresholds of a read before.
 
 Line model: idle high, start bit low, data LSB first (8 or 7 bits), optional parity bit, one
 stop bit (high). A frame starts at a falling edge seen while waiting (a start bit that is high
@@ -394,11 +394,12 @@ under 600 ns can read 0 at 5 and 10 MS/s.
 Decode job (every protocol; one path for RUN and hold): the decoder fed from the take runs'
 decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested in
 `job.rs`. `want` gives the key while the decode is on (RUN too: a live key); a key change
-restarts the job, but a live key with only a new record keeps the thresholds of the last read. A
-read is the shown window plus a pre-roll (`Key::preroll`, at most `LIVE_PREROLL` live), popped
-in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range thresholds and
-collects this read's Range. Held: Range read, decode read, then nothing until the key changes;
-live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's first sample.
+restarts the job without thresholds, but a live key with only a new record keeps them. A read is
+the shown window plus a pre-roll (`Key::preroll`, at most `LIVE_PREROLL` live), popped in
+take::TIMING_CHUNK_POPS steps; one pass decodes with the Range thresholds of the last whole read
+that was not flat and collects this read's Range. Held: Range read, decode read, then nothing
+until the key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the
+window's first sample.
 Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812, DALI read the input channel (`feed`);
 I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one `Decoder` enum
 within the 928 B bound (test `ram_size`); a held list key reads the whole record and pages
