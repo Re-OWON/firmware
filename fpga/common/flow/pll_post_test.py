@@ -787,7 +787,7 @@ def counted_endpoints():
 
 def main():
     for group in (counted_endpoints, passes, moved_rules, changed_behaviour, rules, declared_pin, declared_term,
-                  void_pin_compare, declared_pin_ground, ground_ties, bits_below_terms,
+                  image_of_one_pll, void_pin_compare, declared_pin_ground, ground_ties, bits_below_terms,
                   oracle_differs, factory_differs, derived_declaration, reference_unusable,
                   rule_that_stops):
         group()
