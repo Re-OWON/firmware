@@ -1,6 +1,6 @@
 # Capture part of the LVDS boards (docs/developer/50-lvds-board.md, sections 2, 3 and 5): the 16
 # lanes behind their pad registers, 4 bits per clock of `lane_word`, become one sample per core
-# clock and channel (AdcIn). Besides: the lane check, the snapshot of one word, the link status.
+# clock and channel (AdcIn). Besides: the lane check, the snapshot of 8 words, the link status.
 # Pads, PLL0 and the clock buffers are outside. `lane_word` comes from the ADC and may stop at any
 # time or never run; what the core side does then stands at LvdsCapture.
 from amaranth.hdl import Cat, Const, Module, Mux, Signal, signed
@@ -32,6 +32,8 @@ RATE_BITS = 16          # link_rate counts over 2**RATE_BITS core clocks and is 
 # that the global nets carry
 SUM_BITS = RATE_BITS + COUNT_BITS + 1
 RATE_MIN, RATE_MAX = -2**(RATE_BITS - 1), 2**(RATE_BITS - 1) - 1
+
+SNAP_BITS = 3           # the snapshot has 2**SNAP_BITS words
 
 QUIET_BITS = 3          # `lane_word` counts as stopped after 2**QUIET_BITS core clocks without a word
 
@@ -72,6 +74,27 @@ def rate_meter(m, new_words, rate):
         m.d.sync += rate.eq(Mux(fits, total, Mux(total[-1], RATE_MIN, RATE_MAX)))
 
 
+def snapshot(m, link_up, take, word, shown, rows):
+    """`take` (one clock) keeps the next 2**SNAP_BITS words of `word`, one per core clock without a gap, in LUT
+    RAM of the core clock. rows: word `shown` of them, two clocks after `shown` changes; 0 while the
+    words are taken, before the first `take` and from the moment the link is down"""
+    memory = m.submodules.snap = lut_ram(WORD, 2**SNAP_BITS)
+    place = Signal(SNAP_BITS, name="snap_place")
+    taking = Signal(name="snap_taking")
+    kept = Signal(name="snap_kept")
+    with m.If(~link_up):
+        m.d.sync += [taking.eq(0), kept.eq(0)]
+    with m.Elif(take):
+        m.d.sync += [taking.eq(1), kept.eq(0), place.eq(0)]
+    with m.Elif(taking):
+        last = place == 2**SNAP_BITS - 1
+        m.d.sync += [place.eq(place + 1), taking.eq(~last), kept.eq(last)]
+    write = write_port(memory, "snap_write")
+    read = read_port(memory, "snap_read", domain="comb")
+    m.d.comb += [write.addr.eq(place), write.data.eq(word), write.en.eq(taking), read.addr.eq(shown)]
+    m.d.sync += rows.eq(Mux(kept, read.data, 0))
+
+
 class LvdsCapture(wiring.Component):
     """What crosses between `lane_word` and the core, and by which rule (the one place):
 
@@ -101,11 +124,12 @@ class LvdsCapture(wiring.Component):
             "pll0_lock": In(1),
             # domain core: the rows of the window 0xE0
             "link_reset": In(1),                  # 0xE0 [0], power-up 1
-            "lane_pick": In(3),                   # 0xE2
+            "lane_pick": In(3),                   # 0xE2 [2:0]
+            "snap_word": In(SNAP_BITS),           # 0xE2 [6:4]
             "cmd_lane_clear": In(1),              # 0xE3, one clock
             "cmd_lane_snap": In(1),               # 0xE8, one clock
             "link_status": Out(3),                # 0xE1 [2:0]: locked now, lock lost, slip
-            "lane_snap": Out(16).array(WORD // 16),            # 0xE9 to 0xEC
+            "lane_snap": Out(16).array(WORD // 16),            # 0xE9 to 0xEC, word snap_word
             "lane_align_a": Out(9),               # 0xED
             "lane_align_b": Out(9),               # 0xEE
             "link_rate": Out(signed(RATE_BITS), init=RATE_MIN),    # 0xEF, whatever lock and link_reset are
@@ -177,11 +201,7 @@ class LvdsCapture(wiring.Component):
             self.adc.b.eq(Mux(link_up, Mux(self.lane_pick[2], group_a, group_b), 0)),
         ]
 
-        # ---- core: the snapshot
-        with m.If(~link_up):
-            m.d.sync += Cat(self.lane_snap).eq(0)
-        with m.Elif(self.cmd_lane_snap):
-            m.d.sync += Cat(self.lane_snap).eq(word_core)
+        snapshot(m, link_up, self.cmd_lane_snap, word_core, self.snap_word, Cat(self.lane_snap))
 
         # ---- the lane check and its clear
         clear_request = Signal()

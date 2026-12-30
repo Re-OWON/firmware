@@ -108,6 +108,8 @@ facade.py	Cat(*(write[a] for a in rm.WSTREAM)).any()	Cat(*(write[a] for a in rm.
 facade.py	self.wstream.data.eq(wdata)]	self.wstream.data.eq(Mux(waddr == rm.ADDR["setup24_hi"], wdata & 0xFF, wdata))]	link	product write setup24_hi: write stream
 # [Z] lane_align_b reads lane_align_a
 facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords[rm.ADDR["lane_align_b"]] = rwords[rm.ADDR["lane_align_a"]]; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	link	product read lane_align_b: word
+# [K] lane_snap_0 and lane_snap_1 swapped
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	_a, _b = (rm.ADDR["lane_snap_%d" % k] for k in (0, 1)); rwords[_a], rwords[_b] = rwords[_b], rwords[_a]; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	link	product read lane_snap_0: word
 # [V] a read of 0xB0 answers
 facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords[0xB0] = rwords[rm.ADDR["link_status"]]; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	link	product read unmapped_0xb0: word
 # [M] a setting of the phase stepper on a board without one

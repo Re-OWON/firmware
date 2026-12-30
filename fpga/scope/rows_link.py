@@ -21,7 +21,7 @@ def _read(addr, name, *fields):
 ROWS = [
     _written(0xE0, "link_ctl", 4, packed="LinkCtlRow"),
     _read(0xE1, "link_status", "pll0_locked", ("lock_lost", 1), ("slip", 2), ("s24_busy", 3), ("s32_busy", 4)),
-    _written(0xE2, "lane_pick", 3, packed="LanePickRow"),
+    _written(0xE2, "lane_pick", 7, packed="LanePickRow"),
     _written(0xE3, "cmd_lane_clear"),          # any word
     _written(0xE4, "setup24_lo"),
     _written(0xE5, "setup24_hi", 10, packed="Setup24HiRow"),

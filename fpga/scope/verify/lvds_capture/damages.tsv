@@ -43,13 +43,31 @@ lvds_capture.py	Mux(written != written_before, 0,	Mux((written != written_before
 lvds_capture.py	lock_lost.eq(lock_lost | (settled & ~locked))	lock_lost.eq(lock_lost)	main	stop lock
 
 # the snapshot runs on
-lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(1):	main	snap kept
+lvds_capture.py	write.en.eq(taking)	write.en.eq(1)	main	snap kept
 
 # the snapshot takes group B from the next word
-lvds_capture.py	Cat(self.lane_snap).eq(word_core)	Cat(self.lane_snap).eq(Cat(word_core[:32], read.data[32:]))	main	snap one word
+lvds_capture.py	self.cmd_lane_snap, word_core, 	self.cmd_lane_snap, Cat(word_core[:32], read.data[32:]), 	main	snap in order
+
+# the words of the snapshot in the wrong order of time
+lvds_capture.py	read.addr.eq(shown)	read.addr.eq(~shown)	main	snap in order
+
+# the rows show the first word whatever snap_word says
+lvds_capture.py	read.addr.eq(shown)	read.addr.eq(0)	main	snap in order
+
+# the snapshot has 7 words
+lvds_capture.py	last = place == 2**SNAP_BITS - 1	last = place == 2**SNAP_BITS - 2	main	snap in order
+
+# the words of a snapshot come back with the link
+lvds_capture.py	Mux(kept, read.data, 0)	Mux(link_up, read.data, 0)	main	snap before
+
+# words of the old snapshot are shown while the new one is taken
+lvds_capture.py	taking.eq(1), kept.eq(0)	taking.eq(1)	main	snap taken
+
+# only every second word is taken
+lvds_capture.py	write.en.eq(taking)	write.en.eq(taking & ~place[0])	main	snap in order
 
 # the snapshot outlives the link
-lvds_capture.py	m.d.sync += Cat(self.lane_snap).eq(0)	m.d.sync += Cat(self.lane_snap).eq(self.lane_snap[0])	main	stop rows
+lvds_capture.py	m.d.sync += [taking.eq(0), kept.eq(0)]	m.d.sync += taking.eq(0)	main	stop rows
 
 # the lane check misses lane 7
 lvds_capture.py	for turn in turns[1:]), turns[0]	for turn in turns[1:-1]), Const(0, 1), turns[0]	main	check late
@@ -85,7 +103,7 @@ lvds_capture.py	Mux(self.link_reset | ~locked, 0, lock_count	Mux(~locked, 0, loc
 lvds_capture.py	link_up.eq(settled & ~quiet[-1])	link_up.eq(settled & ~quiet[-1] & ~lock_lost)	main	again ramp
 
 # only the first snapshot is taken
-lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(self.cmd_lane_snap & ~Cat(self.lane_snap).any()):	main	snap next
+lvds_capture.py	with m.Elif(take):	with m.Elif(take & ~kept):	main	snap next
 
 # a lock that toggles while PLL0 settles counts as lost
 lvds_capture.py	lock_lost.eq(lock_lost | (settled & ~locked))	lock_lost.eq(lock_lost | (lock_count.any() & ~locked))	main	settle status

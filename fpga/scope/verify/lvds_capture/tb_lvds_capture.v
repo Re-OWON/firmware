@@ -44,14 +44,14 @@ module tb_lvds_capture;
 
   // ---- the block
   reg lock = 0, link_reset = 1, lane_clear = 0, take_snap = 0;
-  reg [2:0] pick = 0;
+  reg [2:0] pick = 0, snap_word = 0;
   wire [2:0] status;
   wire [63:0] snap;
   wire [8:0] align_a, align_b;
   wire signed [15:0] rate;
   wire [7:0] a, b;
   lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lane_word_rst(1'b0), .lanes(lanes),
-    .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .cmd_lane_clear(lane_clear),
+    .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .snap_word(snap_word), .cmd_lane_clear(lane_clear),
     .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
     .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b), .link_rate(rate),
     .adc__a(a), .adc__b(b));
@@ -94,7 +94,14 @@ module tb_lvds_capture;
   endtask
   task clocks(input integer count); repeat (count) @(negedge clk); endtask
   task clear; begin lane_clear = 1; clocks(1); lane_clear = 0; clocks(40); end endtask
-  task shoot; begin take_snap = 1; clocks(1); take_snap = 0; clocks(4); end endtask
+  // the snapshot is complete 11 clocks after the strobe
+  task shoot; begin take_snap = 1; clocks(1); take_snap = 0; clocks(12); end endtask
+  task read_snap(output [511:0] words);
+    begin
+      for (n = 0; n < 8; n = n + 1) begin snap_word = n; clocks(2); words[64 * n +: 64] = snap; end
+      snap_word = 0; clocks(2);
+    end
+  endtask
   task lane_clock(input on); begin @(negedge lane_ideal) lane_on = on; clocks(4); end endtask
   // phase 0.0 = edges of both clocks at the same time, whatever the lane clock did before
   task align; begin @(posedge clk) disable ideal; lane_ideal = 1; end endtask
@@ -113,7 +120,7 @@ module tb_lvds_capture;
   endtask
 
   integer k, errors, seen;
-  reg [63:0] kept;
+  reg [511:0] kept, again;
   reg [7:0] first, sample_a, sample_b;
 
   initial begin #20_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
@@ -182,19 +189,24 @@ module tb_lvds_capture;
     restart(3.0, 4.0); next_rate; check("rate equal", rate, 0);
     lane_clock(0); next_rate; check("rate stopped", rate, -32768);
 
-    // ---- the snapshot: one word, all lanes, kept until the next strobe
-    restart(5.0, 4.0);
+    // ---- the snapshot: 8 words in a row = 32 samples of every lane, kept until the next strobe
+    restart(5.0, 4.0); shoot; restart(5.0, 4.0);            // that one ended with its link
+    read_snap(kept); check("snap before", kept != 0, 0);
     for (k = 0; k < 2; k = k + 1) begin
-      shoot; kept = snap; errors = 0;
-      for (s = 0; s < 4; s = s + 1) begin
-        for (n = 0; n < 8; n = n + 1) begin sample_a[n] = kept[4 * n + s]; sample_b[n] = kept[32 + 4 * n + s]; end
+      shoot; read_snap(kept); errors = 0;
+      for (s = 0; s < 32; s = s + 1) begin
+        for (n = 0; n < 8; n = n + 1) begin sample_a[n] = kept[64 * (s / 4) + 4 * n + s % 4]; sample_b[n] = kept[64 * (s / 4) + 32 + 4 * n + s % 4]; end
         if (s == 0) first = sample_a;
-        if (sample_a !== first + s || sample_b !== (sample_a ^ 8'h55) || first[1:0] !== 0) errors = errors + 1;
+        if (sample_a !== ((first + s) & 8'hff) || sample_b !== (sample_a ^ 8'h55) || first[1:0] !== 0) errors = errors + 1;
       end
-      check("snap one word", errors, 0);
-      clocks(101); check("snap kept", snap == kept, 1);
+      check("snap in order", errors, 0);
+      clocks(101); read_snap(again); check("snap kept", again === kept, 1);
     end
-    shoot; check("snap next", snap == kept, 0);
+    // no word of the old snapshot beside a new one: 0 until all 8 are taken
+    take_snap = 1; clocks(1); take_snap = 0; clocks(4); check("snap taken", snap != 0, 0);
+    clocks(8); read_snap(again); errors = 0;
+    for (n = 0; n < 8; n = n + 1) if (again[64 * n +: 64] === kept[64 * n +: 64]) errors = errors + 1;
+    check("snap next", errors, 0);
 
     // ---- the lane check
     check("check stays", align_a[7:1] != 0 && align_b[7:1] != 0, 1);
@@ -227,7 +239,7 @@ module tb_lvds_capture;
     lane_clock(0); clocks(30); check("stop lock", status, 5); all_quiet("stop rows");
     lock = 0; clocks(10); check("stop lock", status, 6); shoot; all_quiet("stop rows");
     lane_clock(1); clocks(40); all_quiet("stop rows"); lock = 1; clocks(SETTLE);
-    check("stop rows", snap != 0, 0); run(10000);
+    read_snap(kept); check("stop rows", kept != 0, 0); run(10000);
     check("again ramp", jumps + pair_bad + pick_bad, 0); check("again ramp", status, 7);
     shoot; check("snap next", snap != 0, 1);
     // the strobe clears both bits with the link up; a lock lost after it counts again

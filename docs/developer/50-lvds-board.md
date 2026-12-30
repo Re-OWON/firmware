@@ -165,9 +165,11 @@ touched, and its emitted text for the HDS307S stays byte-equal.
 - The pick is a row and not a constant because one fact is OPEN (which input socket is on which group). The order
   inside a word is known (bit 0 first, SIMULATED). Which 4 samples in a row share a word does not matter: the lanes
   carry a stream without a frame, so for one sample in four any of the 4 serves. The swap bit spares a new image.
-- `lane_snap` (0xE8 to 0xEC) reads one whole 64-bit word. With a known signal on one channel it settles the socket
-  question, and lane R2, on a unit. It holds 4 samples per lane, too few to judge a pattern of 10 samples: that is
-  the work of the lane check (section 2).
+- `lane_snap` (0xE8 to 0xEC) keeps 8 whole 64-bit words in a row: 32 samples in a row of every lane, 64 ns at
+  500 MSa/s. With a known signal on one channel it settles the socket question, and lane R2, on a unit. A pattern of
+  10 samples is in it three times, so the snapshot shows which lane is wrong and how; whether a lane is wrong
+  now and then is the work of the lane check (section 2). The words are in distributed RAM on `core`, no block RAM. A
+  slip while they are taken breaks the row of samples; `link_status` bit 2 tells it.
 - Rates: 125 MSa/s per channel and every slower rate of the core. The single-channel 250 MSa/s mode of the core
   (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, a second pick that
   the first image leaves out.
@@ -220,14 +222,14 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 |---|---|---|---|
 | 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] level of ball R5, power-up 1 (section 4). [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
 | 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost after it had stood for 2,048 core clocks since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty while the link was up (stays). `link_reset` = 1 and `cmd_lane_clear` clear both. [3] a frame runs on S24. [4] a frame runs on S32 |
-| 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b` |
+| 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b`. [3] unused. [6:4] which of the 8 words of the snapshot 0xE9 to 0xEC show, 0 = the first in time |
 | 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b`, and lock lost and slip of `link_status` |
 | 0xE4 | setup24_lo | W | bits 15:0 of the S24 word |
 | 0xE5 | setup24_hi | W | [7:0] bits 23:16 of the word; [8] T5 low during the frame (half of CH2, SAID); [9] P6 low during the frame (half of CH1, SAID). The write sends the word |
 | 0xE6 | setup32_lo | W | bits 15:0 of the S32 word |
 | 0xE7 | setup32_hi | W | bits 31:16 of the word. The write sends it |
-| 0xE8 | cmd_lane_snap | S | keeps the next 64-bit word of the crossing |
-| 0xE9, 0xEA, 0xEB, 0xEC | lane_snap_0 to lane_snap_3 | R | the kept word: lane n (order of section 1, group A first) in bits 4n+3:4n |
+| 0xE8 | cmd_lane_snap | S | keeps the next 8 words of the crossing. The rows 0xE9 to 0xEC read 0 until all 8 are there, 14 core clocks (112 ns) after the write |
+| 0xE9, 0xEA, 0xEB, 0xEC | lane_snap_0 to lane_snap_3 | R | word `lane_pick` [6:4] of the snapshot: lane n (order of section 1, group A first) in bits 4n+3:4n, bit 4n first in time. The words stay until the next `cmd_lane_snap`. 0 before the first one and after a loss of the link, also when the link is back |
 | 0xED | lane_align_a | R | lane check of group A (section 2). [7:0] mask, stays: bit k = lane k XOR lane 0 changed between two samples since the last clear; bit 0 reads 0. [8] lane 0 toggled since the last clear (stays). Reads 0 while `link_reset` = 1 or K3 has no clock |
 | 0xEE | lane_align_b | R | the same for group B |
 | 0xEF | link_rate | R | signed: words of `lane_word` in 65,536 core clocks (524 us) minus 65,536, whatever `link_reset` and the lock are. 0 = the same rate (a window may read 1 more or less), 100 ppm = 6 or 7. Limited to -32,768 and 32,767. Half the rate and no clock both read -32,768; so does the time before the first window has ended |

@@ -68,7 +68,8 @@ module tb_link;
   wire [63:0] snap = rows[79:16];                         // 0xEC (top) to 0xE9
   wire [3:0] pins = {link_reset, r5, r7, p7};
 
-  integer ok = 0, bad = 0, k, pick_bad, pair_bad;
+  integer ok = 0, bad = 0, k, pick_bad, pair_bad, order_bad;
+  reg [7:0] first;
   task check(input [383:0] what, input [63:0] got, input [63:0] exp);
     if (got === exp) ok = ok + 1;
     else begin bad = bad + 1; $display("BAD %0s got %h exp %h", what, got, exp); end
@@ -81,7 +82,7 @@ module tb_link;
   // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1)
   task watch_ramp(input [2:0] pick);
     begin
-      write(8'hE2, pick); clocks(8); pick_bad = 0; pair_bad = 0;
+      write(8'hE2, {~pick, 1'b0, pick}); clocks(8);         // the word of the snapshot does not touch it pick_bad = 0; pair_bad = 0;
       repeat (300) begin
         @(negedge clk);
         if ((pick[2] ? b[1:0] : a[1:0]) !== pick[1:0]) pick_bad = pick_bad + 1;
@@ -111,11 +112,11 @@ module tb_link;
     @(negedge clk) addr = 8'hE0; data = 7; clocks(8); check("link_ctl without a write", pins, 4'b0001);
     write(8'hE0, 16'hE); check("link_ctl reset", pins, 4'b0111); clocks(SETTLE); check("link up", status, 1);
 
-    // ---- 0xE8, 0xE9 to 0xEC: the word is kept until the next strobe
+    // ---- 0xE8, 0xE9 to 0xEC: the words are kept until the next strobe
     check("snap kept", snap, 0);
-    write(8'hE8, 0); check("snap word", snap, 64'hFEDC_BA98_7654_3210);
+    write(8'hE8, 0); clocks(8); check("snap word", snap, 64'hFEDC_BA98_7654_3210);
     fixed = 64'h0123_4567_89AB_CDEF; clocks(40); check("snap kept", snap, 64'hFEDC_BA98_7654_3210);
-    write(8'hE8, 16'hFFFF); check("snap word", snap, 64'h0123_4567_89AB_CDEF);
+    write(8'hE8, 16'hFFFF); clocks(8); check("snap word", snap, 64'h0123_4567_89AB_CDEF);
 
     // ---- 0xE2
     mode = RAMP; clocks(20);
@@ -123,6 +124,14 @@ module tb_link;
       watch_ramp(k); check("lane_pick sample", pick_bad, 0); check("lane_pick pair", pair_bad, 0);
     end
     write(8'hE2, 0);
+    // bits 6:4: word k holds the samples 4k .. 4k + 3 of the snapshot; group A counts them
+    write(8'hE8, 0); clocks(8); order_bad = 0;
+    for (n = 0; n < 8; n = n + 1) first[n] = snap[4 * n];
+    for (k = 0; k < 8; k = k + 1) begin
+      write(8'hE2, k << 4);
+      for (n = 0; n < 8; n = n + 1) if (snap[4 * n] !== ((first + 4 * k) >> n & 1'b1)) order_bad = order_bad + 1;
+    end
+    check("snap words by lane_pick", order_bad, 0); write(8'hE2, 0);
 
     // ---- 0xE3, 0xED, 0xEE: lane 5 of A and lanes 1 and 7 of B late
     mode = PATTERN; late = 16'h8220; clocks(20); write(8'hE3, 0); clocks(60);

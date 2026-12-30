@@ -42,6 +42,8 @@ class LanePickRow(data.Struct):
     """row 0xE2"""
     sample: 2               # which of the 4 samples of a word goes to the core
     swap: 1                 # 1 = group B on `a`, group A on `b`
+    unused: 1
+    snap_word: 3            # which word of the snapshot 0xE9 to 0xEC show, 0 = the first in time
 
 
 class Setup24HiRow(data.Struct):
@@ -114,7 +116,7 @@ class Link(wiring.Component):
             capture.lanes.eq(self.lanes),
             capture.pll0_lock.eq(self.pll0_lock),
             capture.link_reset.eq(ctl.link_reset),
-            capture.lane_pick.eq(pick),
+            capture.lane_pick.eq(Cat(pick.sample, pick.swap)), capture.snap_word.eq(pick.snap_word),
             capture.cmd_lane_clear.eq(row_written("cmd_lane_clear")),
             capture.cmd_lane_snap.eq(row_written("cmd_lane_snap")),
             self.adc.a.eq(capture.adc.a), self.adc.b.eq(capture.adc.b),
