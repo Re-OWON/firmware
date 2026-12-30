@@ -522,11 +522,26 @@ fn counter_has_no_value_until_810_ms_after_a_front_end_change() {
         t += 10_000;
     }
     // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own
-    // settings stay, and until no pair of the other input is left
+    // settings stay, and until no pair of the other input is left. On the HDS2202 each lane keeps
+    // its channel: CH1 is not held, CH2 as after any on/off
     s.tb = Tb::Ns5;
-    assert_ne!(lanes(&s, false), lanes(&s, true), "the setup must reach the two-lane rate");
+    let hds2202 = crate::board_facts::is_hds2202();
+    assert_eq!(
+        lanes(&s, false) != lanes(&s, true),
+        !hds2202,
+        "the setup must reach the two-lane rate"
+    );
     for on in [false, true] {
         s.ch[1].on = on;
+        if hds2202 {
+            let ch1 = Some(1_000_000);
+            for dt in [0, 809] {
+                assert_eq!(tick(&s, &user, raw, t + dt), (ch1, [ch1, None]), "CH2 on {on}");
+            }
+            assert_eq!(tick(&s, &user, raw, t + 810), (ch1, [ch1; 2]), "CH2 on {on}: value back");
+            t += 10_000;
+            continue;
+        }
         assert_eq!(tick(&s, &user, raw, t), (None, [None; 2]), "CH2 on {on}");
         assert_eq!(tick(&s, &user, raw, t + 1399), (None, [None; 2]), "CH2 on {on}");
         assert_eq!(

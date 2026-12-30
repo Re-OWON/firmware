@@ -1487,13 +1487,14 @@ fn depmem_32k_set_query_head() {
 /// With Acquisition Peak, 64K is refused (-224) and a stored 64K becomes 32K: one channel at 64K,
 /// then `:ACQ:MOD PEAK;DEPM 64K` -> DEPM? 32K (Peak coerced the stored 64K, the 64K set is
 /// refused); the Setup is PEAK at K32. With the fw's FFT view on (`Facts::fft`) the SCPI menu apply
-/// keeps Sample.
+/// keeps Sample. The HDS2202 starts at 32K, its longest record.
 #[test]
 fn depmem_64k_not_with_peak() {
     let mut b = Bench::new();
-    b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
+    let (longest, word) = crate::board_facts::longest_record();
+    b.run(&format!(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem {word}"));
     b.no_error();
-    assert_eq!(b.app.user.depth, Depth::K64);
+    assert_eq!(b.app.user.depth, longest);
     b.run(":ACQ:MOD PEAK;DEPM 64K");
     assert!(b.err().starts_with("-224,"), "64K refused with Peak");
     assert_eq!(b.run(":ACQ:DEPM?"), "32K");
@@ -1514,7 +1515,8 @@ fn depmem_64k_not_with_peak() {
     assert!(b.app.user.mode.is_peak());
 }
 
-/// `:ACQuire:MODe HRES` is the third Acquisition option (not Peak, 64K still allowed).
+/// `:ACQuire:MODe HRES` is the third Acquisition option (not Peak, the longest record still
+/// allowed).
 #[test]
 fn acquire_mode_hres_set_query() {
     let mut b = Bench::new();
@@ -1528,9 +1530,10 @@ fn acquire_mode_hres_set_query() {
             && b.app.user.acq().derive().regs.mode == scope_core::setup::AcqMode::HiRes
     );
     assert!(b.head().contains(r#""TYPE":"HRES""#), "{}", b.head());
-    b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
+    let (longest, word) = crate::board_facts::longest_record();
+    b.run(&format!(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem {word}"));
     b.no_error();
-    assert_eq!(b.app.user.depth, Depth::K64, "HiRes is a Sample record: 64K stays");
+    assert_eq!(b.app.user.depth, longest, "HiRes is a Sample record: {word} stays");
     b.run(":ACQ:MOD HRES");
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
@@ -1589,11 +1592,12 @@ fn acquire_lpass_set_query() {
 }
 
 /// Math acquires both channels: with one channel on, 64K is refused and the query and HEAD name the
-/// record that runs.
+/// record that runs. The HDS2202 starts at 32K, its longest record.
 #[test]
 fn depth_64k_with_math_on() {
     let mut b = Bench::new();
-    b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
+    let (_, word) = crate::board_facts::longest_record();
+    b.run(&format!(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem {word}"));
     b.no_error();
     b.app.settings.set_math(1);
     assert_eq!(b.run(":ACQuire:DEPMem?"), "32K", "Math on at 64K");
@@ -1606,7 +1610,7 @@ fn depth_64k_with_math_on() {
 
 /// Deep-depth `:ACQuire:DEPMem 64K` only with exactly one channel on (else -224, value unchanged);
 /// at 64K switching CH2 on stores 32K (DEPMem? and HEAD answer 32K), switching it off again keeps
-/// 32K.
+/// 32K. The HDS2202 refuses it with one channel on too.
 #[test]
 fn depmem_64k_one_channel_only() {
     let mut b = Bench::new();
@@ -1614,6 +1618,11 @@ fn depmem_64k_one_channel_only() {
     assert!(b.err().starts_with("-224,"), "two channels on");
     assert_eq!(b.app.user.depth, Depth::K4);
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
+    if crate::board_facts::is_hds2202() {
+        assert!(b.err().starts_with("-224,"), "no 64K on this board");
+        assert_eq!((b.app.user.depth, b.run(":ACQuire:DEPMem?").as_str()), (Depth::K4, "4K"));
+        return;
+    }
     b.no_error();
     assert_eq!(b.app.user.depth, Depth::K64);
     assert_eq!(b.run(":ACQuire:DEPMem?"), "64K");

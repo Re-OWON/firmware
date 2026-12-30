@@ -36,6 +36,8 @@ pub mod timers;
 #[cfg(test)]
 extern crate std;
 #[cfg(test)]
+mod board_facts;
+#[cfg(test)]
 mod command_tests;
 #[cfg(test)]
 mod frame_hold_tests;

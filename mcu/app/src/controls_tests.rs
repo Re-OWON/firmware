@@ -302,20 +302,21 @@ fn peak_choice_follows_xy_and_fft() {
     assert!(apply_menu(&mut s, &m, NO_MEANS, None));
     assert!(!s.mode.is_peak());
     // Guard: one channel at 64K with the Peak setting stores 32K (also with XY on: the setting
-    // caps)
+    // caps); the HDS2202 has 32K in place of 64K from the start
+    let longest = crate::board_facts::longest_record().0;
     let mut one = Setup::default();
     let mut m = menu_of(&one);
     m.menu.on = [true, false];
     m.menu.depth = Depth::K64;
     assert!(apply_menu(&mut one, &m, NO_MEANS, None));
-    assert_eq!(one.depth, Depth::K64);
+    assert_eq!(one.depth, longest);
     m.menu.mode = AcqMode::Peak;
     assert!(apply_menu(&mut one, &m, NO_MEANS, None));
     assert_eq!(one.depth, Depth::K32);
     m.menu.xy = true;
     apply_menu(&mut one, &m, NO_MEANS, None);
     assert_eq!((one.depth, one.mode.is_peak()), (Depth::K32, false));
-    assert_eq!(coerce_depth([true, false], Depth::K64, false), Depth::K64);
+    assert_eq!(coerce_depth([true, false], Depth::K64, false), longest);
     assert_eq!(coerce_depth([true, false], Depth::K64, true), Depth::K32);
     assert!(
         !depth_allowed([false, true], Depth::K64, true)

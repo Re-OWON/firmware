@@ -1049,7 +1049,7 @@ fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
 #[test]
 fn saved_record_loads_into_user_settings() {
     use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
-    use ui::menu::{LENGTH_64K, SETTINGS, Setting, load_values};
+    use ui::menu::{LENGTH_32K, LENGTH_64K, SETTINGS, Setting, load_values};
 
     // a record whose menu differs from the power-on one in several rows, and a Setup far from its
     // menu fields
@@ -1095,9 +1095,10 @@ fn saved_record_loads_into_user_settings() {
     assert_eq!(app.settings.values()[Setting::Ch2Switch as usize], 1);
     assert_eq!(app.settings.measures(), 0b1_0101);
     // literal, not through the helpers of both sides: the saved rows reach choices and Setup
-    assert_eq!(app.settings.values()[Setting::RecordLength as usize], LENGTH_64K);
+    let length = if crate::board_facts::is_hds2202() { LENGTH_32K } else { LENGTH_64K };
+    assert_eq!(app.settings.values()[Setting::RecordLength as usize], length);
     assert_eq!(app.settings.values()[Setting::CursorType as usize], 1);
-    assert_eq!(app.user().depth, scope_core::acq::Depth::K64);
+    assert_eq!(app.user().depth, crate::board_facts::longest_record().0);
 
     // the Setup's menu fields as `put_choices` + `clamp_ranges` derive them from the saved Setup
     let mut old = back.current.setup;

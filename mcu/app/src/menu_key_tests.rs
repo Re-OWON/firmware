@@ -62,7 +62,7 @@ impl Menu {
 
 /// Deep-depth 1 channel 64K -> CH2 on -> CH2 off gives K64, K32, K32 (the stored value; menu, SCPI
 /// and HEAD read it), one Set event and one acquisition restart (apply_menu change -> start: one
-/// CMD_ARM) per change.
+/// CMD_ARM) per change. The HDS2202 has 32K from the start.
 #[test]
 fn second_channel_at_64k_stores_32k() {
     use crate::controls::{NO_MEANS, apply_menu};
@@ -72,7 +72,7 @@ fn second_channel_at_64k_stores_32k() {
     m.set(Setting::RecordLength, LENGTH_64K);
     let mut s = scope_core::setup::Setup::default();
     assert!(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS, None));
-    assert_eq!(s.depth, Depth::K64);
+    assert_eq!(s.depth, crate::board_facts::longest_record().0);
     let mut depths = std::vec::Vec::new();
     for _ in 0..2 {
         m.key(Key::Ch2, 0);

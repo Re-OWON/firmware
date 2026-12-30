@@ -74,7 +74,8 @@ const KEYS: [Key; 13] = [
     Key::RunStop,
 ];
 
-/// The walk's messages are commands the tree takes (a refused word would leave its rule untested).
+/// The walk's messages are commands the tree takes (a refused word would leave its rule untested);
+/// the HDS2202 has no 64K and refuses it.
 #[test]
 fn the_random_messages_are_accepted() {
     for msg in COMMANDS {
@@ -83,7 +84,9 @@ fn the_random_messages_are_accepted() {
             u.scpi(":CH2:DISPlay OFF");
         }
         u.scpi(msg);
-        assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"), "{msg}");
+        let refused = crate::board_facts::is_hds2202() && msg.ends_with("64K");
+        let answer = if refused { "-224," } else { "0," };
+        assert!(u.scpi(":SYSTem:ERRor?").starts_with(answer), "{msg}");
     }
 }
 
@@ -368,6 +371,9 @@ fn invert_is_back_after_a_power_off() {
 /// 64K.
 #[test]
 fn rst_makes_64k_available_after_math() {
+    if crate::board_facts::is_hds2202() {
+        return; // no 64K, with or without Math
+    }
     let mut u = Unit::boot();
     u.app.settings.set_math(1);
     u.scpi("*RST;:CH2:DISPlay OFF;:ACQuire:DEPMem 64K");
