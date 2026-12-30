@@ -5,7 +5,7 @@
 //! sample rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the
 //! same values.
 use crate::cursor::Level;
-use crate::draw::{CELL_BASE, CELL_H, label_block, label_panel, text_width};
+use crate::draw::{CELL_BASE, CELL_H, TEXT_END, label_block, label_panel, text_width};
 use crate::text::{Text24, Text32};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
@@ -643,13 +643,14 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
         n = i + 1;
     }
     let rows = (ROW_TOP, block.last_row());
-    label_panel(f, rows, base(0), t.width, (&labels[..n], &values[..n]), Code::WHITE);
+    let cols = (TEXT_END - t.width, TEXT_END);
+    label_panel(f, rows, base(0), cols, (&labels[..n], &values[..n]), Code::WHITE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{Area, KEY_AREA, TEXT_END, rect};
+    use crate::draw::{Area, KEY_AREA, rect};
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
     use scope_core::timebase::Tb;

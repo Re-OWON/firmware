@@ -4,7 +4,7 @@
 use crate::Frame;
 use crate::band_work::BandWork;
 use crate::carbon;
-use crate::draw::{KEY_AREA, TEXT_END, text_cell, text_width};
+use crate::draw::{CELL_BASE, KEY_AREA, TEXT_END, label_block, label_panel, text_width};
 use crate::measure_view::put_value;
 use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
@@ -43,14 +43,7 @@ pub fn draw_counter(f: &mut Frame, ch: ChannelId, milli_hz: Option<u64>, work: i
         ChannelId::Ch2 => carbon::CH2,
     };
     let t = work.format(|| counter_line(ch, milli_hz));
-    text_cell(
-        f,
-        t.as_str(),
-        TEXT_END - text_width(t.as_str()),
-        COUNTER_ROWS.0,
-        code,
-        carbon::SURFACE,
-    );
+    label_block(f, COUNTER_ROWS, COUNTER_ROWS.0 + CELL_BASE, (&[], &[t.as_str()]), code);
 }
 
 /// The Hold = Mask readout "Mask <failed>/<tested>" on the counter's row (`COUNTER_ROWS`),
@@ -73,8 +66,9 @@ pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
     }
     let code = if failed == 0 { carbon::GREEN } else { carbon::RED };
     let t = work.format(|| mask_line(failed, tested));
-    let x = TEXT_END - COUNTER_SLOT_W - text_width(t.as_str());
-    text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, carbon::SURFACE);
+    let x_end = TEXT_END - COUNTER_SLOT_W;
+    let cols = (x_end - text_width(t.as_str()), x_end);
+    label_panel(f, COUNTER_ROWS, COUNTER_ROWS.0 + CELL_BASE, cols, (&[], &[t.as_str()]), code);
 }
 
 /// "k/N" of the segment with 0-based index `sel` of `count` (the Segment item's value and the
@@ -136,14 +130,7 @@ pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
         return;
     }
     let Some(t) = seg_line_through(s, work) else { return };
-    text_cell(
-        f,
-        t.as_str(),
-        TEXT_END - text_width(t.as_str()),
-        SEG_ROWS.0,
-        carbon::GREEN,
-        carbon::SURFACE,
-    );
+    label_block(f, SEG_ROWS, SEG_ROWS.0 + CELL_BASE, (&[], &[t.as_str()]), carbon::GREEN);
 }
 
 #[cfg(test)]
@@ -255,7 +242,7 @@ mod tests {
             for x in 0..crate::WIDTH {
                 let inside = (r0..=r1).contains(&(y as i32))
                     && x as i32 > KEY_AREA.x1 - 2 - 6 * 24
-                    && (x as i32) < KEY_AREA.x1 - 1;
+                    && x as i32 <= TEXT_END + 1;
                 assert!(
                     inside || f.get(x, y) == crate::Code::KEY,
                     "pixel {x},{y} outside the counter line"

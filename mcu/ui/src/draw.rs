@@ -124,32 +124,29 @@ pub(crate) fn label_block(
     for (i, s) in lines.iter().enumerate() {
         w = w.max(text_width(labels.get(i).copied().unwrap_or("")) + text_width(s));
     }
-    label_panel(f, rows, base, w, (labels, lines), ink);
+    label_panel(f, rows, base, (TEXT_END - w, TEXT_END), (labels, lines), ink);
 }
 
-/// `label_block` with the width `w` of its widest line known.
+/// `label_block` with the texts in the columns `x .. x_end` (exclusive), as wide as the widest
+/// line; the panel is one column wider at the left and ends at `x_end + 1`.
 pub(crate) fn label_panel(
     f: &mut Frame,
     rows: (i32, i32),
     base: i32,
-    w: i32,
+    (x, x_end): (i32, i32),
     (labels, lines): (&[&str], &[&str]),
     ink: Code,
 ) {
     if !f.rows_hit(rows.0, rows.1) {
         return;
     }
-    rect(
-        f,
-        Area { x0: TEXT_END - w - 1, x1: TEXT_END + 1, y0: rows.0, y1: rows.1 },
-        crate::carbon::SURFACE,
-    );
+    rect(f, Area { x0: x - 1, x1: x_end + 1, y0: rows.0, y1: rows.1 }, crate::carbon::SURFACE);
     for (i, s) in lines.iter().enumerate() {
         slot_text(
             f,
             (labels.get(i).copied().unwrap_or(""), s),
-            TEXT_END - w,
-            TEXT_END,
+            x,
+            x_end,
             base + CELL_H * i as i32,
             ink,
         );
