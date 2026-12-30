@@ -23,6 +23,7 @@ import update_file  # noqa: E402
 import upp  # noqa: E402
 
 BOARDS = ("hds307s", "hds2102_ls")                 # the packages of fpga/boards/ of the two boards
+CODES = dict(zip(BOARDS, (0, 1)))                  # BOARD.code of each
 HDS2102 = "hds2102_ls-fpga-restore"
 HEAD = "c" * 64                                    # the id of a commit in a SHA-256 repository
 rng = random.Random(1224)
@@ -34,7 +35,7 @@ def plant(content, offset, run):
 
 
 def good():
-    return {"loader": noise(9000), "bootloader": noise(4000), "app": noise(9000), "fpga": noise(5000), "restore": noise(5000)}
+    return {"loader": noise(9000), "bootloader": noise(4000), "app": app_for(noise(9000), "hds307s"), "fpga": noise(5000), "restore": noise(5000)}
 
 
 def pack_of(parts, board="parallel"):
@@ -57,8 +58,8 @@ def fails(want, call, *args):
 
 
 def app_for(app, board):
-    """`app` with what tells its board: the messages about the ADC link, only in the app of the HDS2102 (strings of the two real apps, 2026-12-30)."""
-    return plant(app, 0x600, b"\0".join(package.link_texts())) if board == "hds2102_ls" else app
+    """`app` with the mark of `board` (mcu/fw/src/board_mark.rs)."""
+    return plant(app, 0x600, package.app_mark(CODES[board]))
 
 
 def fake_app(board):
@@ -78,7 +79,7 @@ class Fixture:
     def __init__(self, tmp):
         self.checked, package.PAD_RECORDS = None, os.path.join(tmp, "fpga-images.pads")
         self.tmp, self.status, self.heads, self.builds, self.elf_ids = tmp, "", [], 0, (0x1234, 7)     # heads: HEAD at the next questions
-        self.board, self.codes = None, dict(zip(BOARDS, (0, 1)))     # board: the one cargo builds for; codes: BOARD_CODE in the table of its app
+        self.board = None                  # the one cargo builds for
         self.apps = {board: fake_app(board) for board in BOARDS}
         self.bootloaders = dict.fromkeys(BOARDS, plant(noise(2000), 0, struct.pack("<II", 0x2000F000, 0x08000201)))
         self.pinned = {"loader_image": noise(3000), **{board + "-fpga-restore": fake_fpga() for board in BOARDS}}
@@ -92,7 +93,6 @@ class Fixture:
         boot_own_images.git, boot_own_images.cargo, boot_own_images.raw_binary = self.git, self.cargo, self.raw_binary
         boot_own_images.cargo_bin = lambda _name: "echo"             # rustc is asked for its version only
         package.regmap_ids, package.elf_regs = lambda _kind: (0x1234, 7, 1), lambda _elf: self.elf_ids
-        package.elf_board_code = lambda _elf: self.codes[self.board]
 
     def path(self, *names):
         return os.path.join(self.tmp, *names)
@@ -255,16 +255,19 @@ def refuses_what_was_built(f):
 
 
 def builds_the_app_for_its_board(f):
-    """The app of another board does not start the ADC of the scope: after the update there is no trace. The build refuses it by the register table
-    beside the ELF (cargo kept the build of the other board) and by the bytes of the app."""
+    """The app of another board does not start the ADC of the scope: after the update there is no trace. An app that does not say its board, or that
+    says two, is refused like it."""
     ok, own = [], f.apps
     f.apps = dict(zip(BOARDS, reversed(own.values())))
-    ok.append(f.refused("build for the board parallel", "the app is not the one for the board hds307s: it holds 3 of the 3 messages"))
+    ok.append(f.refused("build for the board parallel", "not the one for the board hds307s: its mark has the board code 1, and that board has the code 0"))
     f.apps = dict.fromkeys(BOARDS, own["hds307s"])
-    ok.append(f.refused("build for the board hds2102_ls", "the app is not the one for the board hds2102_ls: it holds 0 of the 3 messages"))
-    f.apps, f.codes = own, dict.fromkeys(BOARDS, 0)
-    ok.append(f.refused("the app is compiled for the board code 0, and the board hds2102_ls has the code 1"))
-    f.codes = dict(zip(BOARDS, (0, 1)))
+    ok.append(f.refused("build for the board hds2102_ls", "not the one for the board hds2102_ls: its mark has the board code 0"))
+    f.apps = {**own, "hds2102_ls": plant(own["hds2102_ls"], 0x600, bytes(8))}
+    ok.append(f.refused("build for the board hds2102_ls", "the app does not name its board"))
+    for second in BOARDS:
+        f.apps = {**own, "hds2102_ls": plant(own["hds2102_ls"], 0x700, package.app_mark(CODES[second]))}
+        ok.append(f.refused("build for the board hds2102_ls", f"holds 2 marks of a board, with the codes 1 {CODES[second]}"))
+    f.apps = own
     return all(ok)
 
 

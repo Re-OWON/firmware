@@ -20,7 +20,8 @@ manifest.json names the version (that of mcu/Cargo.toml), the commit, the compil
 sha256 and those of its parts.
 Refused, each with its own message: an uncommitted tree, a board without a BUNDLE or with two, a BUNDLE for a board that BOARDS does not list, a board without a
 restore image, an FPGA or restore image of another board than the HDS307S without the record that its pads were compared with the original image
-(package.check_pad_record), an app compiled for another register map than the FPGA image or for another board, a bootloader that differs between two boards, a loader or restore image that is not the one of its .pin, a part that
+(package.check_pad_record), an app compiled for another register map than the FPGA image, an app without exactly one mark of its
+board or with the mark of another one (package.check_app_board), a bootloader that differs between two boards, a loader or restore image that is not the one of its .pin, a part that
 holds a path of the build host, an app or a bootloader that is not the one of --checked for its board, a board without a directory there."""
 import hashlib
 import json

@@ -22,6 +22,7 @@ from update_file import Fpga  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))      # hds307s/
 PAD_RECORDS = os.path.join(ROOT, 'toolchain', 'flash', 'fpga-images.pads')    # the records of product images, one after the other
+BOARD_MARK = os.path.join(ROOT, 'mcu', 'fw', 'src', 'board_mark.rs')
 PAGE, SLOT_A_END, SLOT_B_LENGTH = 0x100, 0xC0000, 0x100000      # configuration flash (mcu/fpgamap/src/image.rs)
 
 
@@ -127,37 +128,30 @@ def check_board(fpga_path, board=None):
 
 
 @functools.lru_cache(None)
-def board_facts(board, root=ROOT):
-    """(code, has_link) of the package `board` of fpga/boards/, read in a clean interpreter: importing it here would choose one board for the process."""
-    code = 'import sys; sys.path.insert(0, "fpga"); from boards import BOARD; print(BOARD.code, int(BOARD.has_link))'
+def board_code(board, root=ROOT):
+    """The code of the package `board` of fpga/boards/, read in a clean interpreter: importing it here would choose one board for the process."""
+    code = 'import sys; sys.path.insert(0, "fpga"); from boards import BOARD; print(BOARD.code)'
     r = subprocess.run([sys.executable, '-I', '-B', '-c', code], cwd=root, capture_output=True, text=True, env={**os.environ, 'HDS_BOARD': board})
     if r.returncode != 0:
         raise BuildError('the board %s is not readable: %s' % (board, r.stderr.strip()[-200:]))
-    number, has_link = r.stdout.split()
-    return int(number), has_link == '1'
+    return int(r.stdout)
 
 
-def link_texts(path=os.path.join(ROOT, 'mcu', 'ui', 'src', 'note.rs')):
-    """The messages about a failed ADC link. An app for a board without that link (`has_link` of fpga/boards/<board>/) cannot show them and does not hold
-    them: the only thing in the bytes of an app that tells its board."""
-    with open(path, encoding='utf-8') as f:
-        texts = re.findall(r'AdcDown::Failed\(LinkFault::\w+\) => note_text!\("([^"]+)"\)', f.read())
-    if not texts:
-        raise BuildError('%s has no message about a failed ADC link: the board of an app cannot be told' % path)
-    return [text.encode() for text in texts]
+def app_mark(code):
+    """The mark in the bytes of an app that is built for the board with this code (mcu/fw/src/board_mark.rs)."""
+    return rust_const(BOARD_MARK, 'PREFIX').encode() + bytes([code])
 
 
 def check_app_board(app, board):
-    """Refuses the app image `app` in the file for `board` (a package of fpga/boards/) when it was built for another board of a release."""
-    has_link = board_facts(board)[1]
-    others = [board_tags.fpga_board(name) for name in board_tags.boards() if board_tags.fpga_board(name) != board]
-    alike = [other for other in others if board_facts(other)[1] == has_link]
-    if alike:
-        raise BuildError('the apps of the boards %s cannot be told apart by their ADC link' % ', '.join([board, *alike]))
-    held = [text in app for text in link_texts()]
-    if held != [has_link] * len(held):
-        raise BuildError('the app is not the one for the board %s: it holds %d of the %d messages about the ADC link, and that board has %s link'
-                         % (board, sum(held), len(held), 'this' if has_link else 'no such'))
+    """Refuses the app image `app` in the file for `board` (a package of fpga/boards/) unless it holds exactly one mark, with the code of that board."""
+    wanted = board_code(board)
+    codes = [found[0] for found in re.findall(re.escape(app_mark(0)[:-1]) + b'(.)', app, re.DOTALL)]
+    if not codes:
+        raise BuildError('the app does not name its board: it holds no mark of %s' % os.path.relpath(BOARD_MARK, ROOT))
+    if len(codes) > 1:
+        raise BuildError('the app holds %d marks of a board, with the codes %s: one is wanted' % (len(codes), ' '.join(map(str, codes))))
+    if codes != [wanted]:
+        raise BuildError('the app is not the one for the board %s: its mark has the board code %d, and that board has the code %d' % (board, codes[0], wanted))
 
 
 def pad_records(path):
@@ -211,16 +205,6 @@ def elf_table(elf):
     return cand[-1]
 
 
-def elf_board_code(elf):
-    """The board code compiled into the ELF: image_kind::BOARD_CODE of its register table."""
-    path = elf_table(elf)
-    with open(path) as f:
-        found = re.search(r'^ *pub const BOARD_CODE: u16 = (\d+);', f.read(), re.M)
-    if not found:
-        raise BuildError('no BOARD_CODE in ' + path)
-    return int(found.group(1))
-
-
 def elf_regs(elf, root=ROOT, regs_rs=None):
     """(IMAGE_ID_V3, MAP_REV_V3) compiled into the ELF: its register table. regs_rs = explicit path (tests)."""
     regs_rs = regs_rs or elf_table(elf)
@@ -230,7 +214,7 @@ def elf_regs(elf, root=ROOT, regs_rs=None):
 def fpga_of(bundle, elf, board=None):
     """The FPGA image of the directory `bundle` (fpga.bin, the stamp.txt of its build, and fpga.pads unless PAD_RECORDS has the record), refused when it is
     for another board than `board` (default: the one of this tree), when it is no product image, when its pads were not compared, or when the app `elf` is compiled for
-    another board or another register map."""
+    another register map (its board: check_app_board)."""
     path = os.path.join(bundle, "fpga.bin")
     check_board(path, board)
     kind = stamp_image(path)
@@ -239,9 +223,5 @@ def fpga_of(bundle, elf, board=None):
     with open(path, "rb") as f:
         fpga = Fpga(f.read(), *regmap_ids(kind)[:2])
     check_pad_record(path, fpga.image, kind, board)
-    board = board or board_tags.FPGA_BOARD
-    compiled, wanted = elf_board_code(elf), board_facts(board)[0]
-    if compiled != wanted:
-        raise BuildError('the app is compiled for the board code %d, and the board %s has the code %d (refused)' % (compiled, board, wanted))
     check_fpga(fpga, elf_regs(elf))
     return fpga
