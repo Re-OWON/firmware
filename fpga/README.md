@@ -101,7 +101,8 @@ Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every bloc
 the DAC pads), `lcd` 6.49 MHz pixel clock (compositor scan); the front-end slow outputs (buzzer,
 backlight) count ticks of `core`. No domain has a reset. `pads.py` adds local pad domains,
 `clocks.py` the 125 MHz clock of the PLL0 start and the phase stepper, `testbank.py` the clocks it
-counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC,
+counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC (with 8 samples a word also
+`lane_pad`, the same clock at twice the rate),
 and `link_pads.py` besides `lane_fast` and `adc_out`.
 
 | module | function | spec | verification |

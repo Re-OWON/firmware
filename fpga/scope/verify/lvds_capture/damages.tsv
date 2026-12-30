@@ -73,7 +73,7 @@ lvds_capture.py	read.addr.eq(shown)	read.addr.eq(0)	main	snap in order
 lvds_capture.py	last = place == 2**SNAP_BITS - 1	last = place == 2**SNAP_BITS - 2	main	snap in order
 
 # the words of a snapshot come back with the link
-lvds_capture.py	Mux(kept, read.data, 0)	Mux(link_up, read.data, 0)	main	snap before
+lvds_capture.py	Mux(kept, read_rows, 0)	Mux(link_up, read_rows, 0)	main	snap before
 
 # words of the old snapshot are shown while the new one is taken
 lvds_capture.py	rows.eq(Mux(kept, read	rows.eq(Mux(kept | taking, read	main	snap taken
@@ -172,4 +172,4 @@ lvds_capture.py	quiet.eq(Mux(written != written_before, 0, quiet + ~quiet[-1])),
 lvds_capture.py	Mux(~link_up | lead_bad, written - (LEAD_START - 1), read_count + 1)	Mux(~link_up, 0, Mux(lead_bad, written - (LEAD_START - 1), read_count + 1))	main	count start
 
 # bit 3 of a pad taken as the first in time
-lvds_capture.py	word.eq(self.lanes)	word.eq(Cat(self.lanes.word_select(n, SAMPLES)[::-1] for n in range(LANES)))	main	pad order
+lvds_capture.py	word.eq(arriving)	word.eq(Cat(arriving.word_select(n, SAMPLES)[::-1] for n in range(LANES)))	main	pad order

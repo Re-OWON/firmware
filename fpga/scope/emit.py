@@ -21,7 +21,7 @@ from .regrecords import pack_words, event_fields
 
 
 # clock domains of a converter link: a block emitted alone has them without a reset, as chip.py
-LINK_DOMAINS = ("lane_word", "adc_out")
+LINK_DOMAINS = ("lane_word", "lane_pad", "adc_out")
 
 
 class Packed(wiring.Component):
