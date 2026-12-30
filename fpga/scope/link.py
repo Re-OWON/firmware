@@ -4,7 +4,7 @@
 # status record. Only a board with BOARD.has_link has it. `sync` is the core clock with the reset of
 # the core; `lane_word` and `adc_out` have no reset. Pads, PLL0 and clock buffers are outside.
 # Verification: fpga/scope/verify/link/.
-from amaranth.hdl import Cat, Module, Signal
+from amaranth.hdl import Cat, Module, Signal, signed
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
@@ -18,7 +18,7 @@ assert WORD == 64          # width of lane_snap: the register table reads it fro
 
 
 class LinkStatus(data.Struct):
-    """what the read rows 0xE1, 0xE9 to 0xEC, 0xED and 0xEE show (rows_link.py)"""
+    """what the read rows 0xE1 and 0xE9 to 0xEF show (rows_link.py)"""
     pll0_locked: 1          # now
     lock_lost: 1            # stays until link_reset or cmd_lane_clear
     slip: 1                 # stays until link_reset or cmd_lane_clear
@@ -27,6 +27,7 @@ class LinkStatus(data.Struct):
     lane_snap: 64
     lane_align_a: 9
     lane_align_b: 9
+    link_rate: signed(16)
 
 
 class LinkCtlRow(data.Struct):
@@ -133,6 +134,7 @@ class Link(wiring.Component):
             self.status.lane_snap.eq(Cat(capture.lane_snap)),
             self.status.lane_align_a.eq(capture.lane_align_a),
             self.status.lane_align_b.eq(capture.lane_align_b),
+            self.status.link_rate.eq(capture.link_rate),
         ]
 
         # ---- the clock of the ADC, on from power-up; link_reset does not stop it, because the

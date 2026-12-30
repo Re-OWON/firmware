@@ -1,5 +1,5 @@
 // link (registers, capture part and set-up buses of the LVDS board) bench: the emitted `link`
-// written over its stream by row address, its seven read rows as 16-bit words (emit.py packs the
+// written over its stream by row address, its eight read rows as 16-bit words (emit.py packs the
 // status record as the facade does). Addresses and bits: docs/developer/50-lvds-board.md, "Rows added
 // to interface v3". Timing of the crossing: lvds_capture bench; of the frames: setup_bus bench.
 // Lanes: a fixed word (`fixed`), or sample i of the ADC (4 per lane clock)
@@ -50,7 +50,7 @@ module tb_link;
   reg rst = 0, valid = 0, lock = 0, sleep = 0;
   reg [7:0] addr = 0;
   reg [15:0] data = 0;
-  wire [111:0] rows;
+  wire [127:0] rows;
   wire [7:0] a, b;
   wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, awake;
   link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk), .lane_word_rst(1'b0),
@@ -64,6 +64,7 @@ module tb_link;
   frame_receiver #(.LINES(2)) s24(.data(t4), .clock(p5), .select_n({p6, t5}));
   frame_receiver #(.LINES(1)) s32(.data(e8), .clock(d8), .select_n(e7));
   wire [15:0] status = rows[15:0], align_a = rows[95:80], align_b = rows[111:96];     // 0xE1, 0xED, 0xEE
+  wire [15:0] rate = rows[127:112];                       // 0xEF
   wire [63:0] snap = rows[79:16];                         // 0xEC (top) to 0xE9
   wire [3:0] pins = {link_reset, r5, r7, p7};
 
@@ -96,6 +97,7 @@ module tb_link;
     #1; check("power-up reset R5 R7 P7", pins, 4'b1111);
     check("power-up bus lines", {t4, p5, p6, t5, e8, d8, e7}, 7'b0011001);
     check("ADC clock in link_reset", awake, 1);
+    check("link_rate before a window", rate, 16'h8000);
     fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(SETTLE);
     check("held in reset", status, 1); check("held in reset", {a, b}, 0); check("held in reset", snap, 0);
 

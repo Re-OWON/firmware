@@ -48,11 +48,12 @@ module tb_lvds_capture;
   wire [2:0] status;
   wire [63:0] snap;
   wire [8:0] align_a, align_b;
+  wire signed [15:0] rate;
   wire [7:0] a, b;
   lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lane_word_rst(1'b0), .lanes(lanes),
     .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .cmd_lane_clear(lane_clear),
     .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
-    .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b),
+    .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b), .link_rate(rate),
     .adc__a(a), .adc__b(b));
 
   // number of the word that the lane check has before it in the clear clock
@@ -105,6 +106,8 @@ module tb_lvds_capture;
       lane_clock(1); clocks(20); link_reset = 0; clocks(10); lock = 1; clocks(SETTLE);
     end
   endtask
+  // words in 65536 core clocks - 65536, from a window that began after the call
+  task next_rate; begin repeat (2) @(posedge dut.rate_window_end); clocks(2); end endtask
   task all_quiet(input [255:0] what);                     // AdcIn and the lane rows
     begin check(what, {a, b} != 0, 0); check(what, snap != 0, 0); check(what, {align_a, align_b} != 0, 0); end
   endtask
@@ -117,7 +120,7 @@ module tb_lvds_capture;
 
   initial begin
     // ---- no lane clock since power-up: in reset, then released
-    clocks(50); check("dead rows", status, 0); all_quiet("dead rows");
+    clocks(50); check("rate before a window", rate, -32768); check("dead rows", status, 0); all_quiet("dead rows");
     link_reset = 0; clocks(20); clear; clear; shoot;
     check("dead rows", status, 0); all_quiet("dead rows");
     // ---- the clock starts after the release
@@ -169,6 +172,15 @@ module tb_lvds_capture;
       check("drift words", pair_bad + pick_bad, 0);
     end
     link_reset = 1; clocks(10); check("reset slip", status, 1); all_quiet("reset rows");
+
+    // ---- the rate: equal, 100 ppm fast and slow (6.6 words), twice, half with no lock, stopped
+    restart(3.0, 4.0); next_rate; check("rate equal", rate, 0);
+    restart(3.0, 3.9996); next_rate; check("rate fast", rate == 6 || rate == 7, 1);
+    restart(3.0, 4.0004); next_rate; check("rate slow", rate == -6 || rate == -7, 1);
+    restart(3.0, 2.0); next_rate; check("rate double", rate, 32767);
+    restart(3.0, 8.0); lock = 0; next_rate; check("rate half", rate <= -32767, 1);
+    restart(3.0, 4.0); next_rate; check("rate equal", rate, 0);
+    lane_clock(0); next_rate; check("rate stopped", rate, -32768);
 
     // ---- the snapshot: one word, all lanes, kept until the next strobe
     restart(5.0, 4.0);

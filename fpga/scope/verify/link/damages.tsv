@@ -110,3 +110,6 @@ link.py	s32_start.eq(s32_written)	s32_start.eq(stream_word(self.wstream, ADDR["s
 
 # the registers keep their value in the reset of the core
 link.py	name=name, init=init)	name=name, init=init, reset_less=True)	main	core reset
+
+# link_rate is not shown
+link.py	self.status.link_rate.eq(capture.link_rate)	self.status.link_rate.eq(0)	main	link_rate before a window

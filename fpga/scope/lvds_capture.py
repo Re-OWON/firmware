@@ -3,7 +3,7 @@
 # clock and channel (AdcIn). Besides: the lane check, the snapshot of one word, the link status.
 # Pads, PLL0 and the clock buffers are outside. `lane_word` comes from the ADC and may stop at any
 # time or never run; what the core side does then stands at LvdsCapture.
-from amaranth.hdl import Cat, Const, Module, Mux, Signal
+from amaranth.hdl import Cat, Const, Module, Mux, Signal, signed
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -27,6 +27,12 @@ LEAD_START = 2                    # the writer is then 4 to 5 words ahead, half 
 LEAD_BITS = 2                     # accepted: 0 .. 2**LEAD_BITS - 1
 assert COUNT_CLOCKS == 3 and 0 < LEAD_START < 2**LEAD_BITS - 1
 
+RATE_BITS = 16          # link_rate counts over 2**RATE_BITS core clocks and is as wide, signed
+# A store count of COUNT_BITS shows up to 2**COUNT_BITS - 1 words per core clock; more is no clock
+# that the global nets carry
+SUM_BITS = RATE_BITS + COUNT_BITS + 1
+RATE_MIN, RATE_MAX = -2**(RATE_BITS - 1), 2**(RATE_BITS - 1) - 1
+
 QUIET_BITS = 3          # `lane_word` counts as stopped after 2**QUIET_BITS core clocks without a word
 
 
@@ -47,6 +53,25 @@ def lane_check(m, group, lanes, clear):
     return Cat(Const(0, 1), found)
 
 
+def rate_meter(m, new_words, rate):
+    """rate: the words of `lane_word` in 2**RATE_BITS core clocks minus that number, limited to
+    RATE_MIN .. RATE_MAX; a new value at the end of each window. Half the rate, a slower clock and none
+    read RATE_MIN, as does the time before the first window has ended. new_words: those of one clock"""
+    window = Signal(RATE_BITS, name="rate_window")
+    window_end = Signal(name="rate_window_end")
+    step = Signal(signed(COUNT_BITS + 1), name="rate_step", init=-1)
+    total = Signal(signed(SUM_BITS), name="rate_total")
+    fits = Signal(name="rate_fits")
+    m.d.comb += fits.eq(total[RATE_BITS - 1:-1] == total[-1].replicate(SUM_BITS - RATE_BITS))
+    m.d.sync += [
+        window.eq(window + 1), window_end.eq(window == 2**RATE_BITS - 1),
+        step.eq(new_words - 1),
+        total.eq(Mux(window_end, 0, total) + step),
+    ]
+    with m.If(window_end):
+        m.d.sync += rate.eq(Mux(fits, total, Mux(total[-1], RATE_MIN, RATE_MAX)))
+
+
 class LvdsCapture(wiring.Component):
     """What crosses between `lane_word` and the core, and by which rule (the one place):
 
@@ -65,7 +90,7 @@ class LvdsCapture(wiring.Component):
     the same whether the clock starts before or after the release of link_reset.
 
     link_up = the lock is settled since link_reset fell, and words arrive. While it is 0, AdcIn and all
-    lane rows are 0; only link_status still speaks. It comes back by itself when lock and clock do.
+    lane rows are 0; only link_status and link_rate still speak. It comes back by itself when lock and clock do.
     lock_lost and slip report only what happens after the lock has settled: a start leaves them 0. They
     stay until link_reset or cmd_lane_clear."""
     def __init__(self):
@@ -83,6 +108,7 @@ class LvdsCapture(wiring.Component):
             "lane_snap": Out(16).array(WORD // 16),            # 0xE9 to 0xEC
             "lane_align_a": Out(9),               # 0xED
             "lane_align_b": Out(9),               # 0xEE
+            "link_rate": Out(signed(RATE_BITS), init=RATE_MIN),    # 0xEF, whatever lock and link_reset are
             "adc": Out(AdcIn),
         })
 
@@ -103,6 +129,7 @@ class LvdsCapture(wiring.Component):
         # ---- core: does the clock run, is the link up
         written = cross_count(m, "write_count", write_next, "lane_word", "sync")
         written_before = Signal(COUNT_BITS)
+        new_words = Signal(COUNT_BITS)                         # a step of the count across its wrap too
         quiet = Signal(QUIET_BITS + 1, init=2**QUIET_BITS)     # top bit = stopped
         locked = Signal()
         lock_count = Signal(range(LOCK_STABLE + 1))            # core clocks in a row with lock
@@ -117,6 +144,9 @@ class LvdsCapture(wiring.Component):
             link_up.eq(settled & ~quiet[-1]),
         ]
         m.d.comb += settled.eq(lock_count[-1])                 # LOCK_STABLE is a power of two
+
+        m.d.comb += new_words.eq(written - written_before)
+        rate_meter(m, new_words, self.link_rate)
 
         # ---- core: the read side. While the link is down the read count follows the write count
         read_count = Signal(COUNT_BITS)

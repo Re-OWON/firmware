@@ -34,4 +34,5 @@ ROWS = [
     _read(0xEC, "lane_snap_3", "lane_snap"),
     _read(0xED, "lane_align_a", "lane_align_a"),
     _read(0xEE, "lane_align_b", "lane_align_b"),
+    _read(0xEF, "link_rate", "link_rate"),     # signed
 ]

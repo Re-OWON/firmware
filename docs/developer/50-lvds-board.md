@@ -73,7 +73,7 @@ fails is a message on the screen and not a dark scope.
 |---|---|
 | 0xBE `image_id`, 0x49 `fpga_ready`, 0x4A `pll_lock_lost` | strobe path of `pads.py`, no clock at all |
 | 0x04 `map_rev`, 0x05 `image_kind` with the board code, 0x06 `build` | facade, `core` |
-| 0xE0 to 0xEE, link and set-up rows (section 5) | board package, `core`; the lane rows 0xE9 to 0xEE read 0 |
+| 0xE0 to 0xEF, link and set-up rows (section 5) | board package, `core`; the lane rows 0xE9 to 0xEE read 0, `link_rate` (0xEF) its lower limit |
 | every other row of the [register map](46-register-map.md) | `core` |
 
 **Decision 2: `fpga_ready` (0x49) does not wait for the link.** On this board bit 0 = the core has left its reset
@@ -230,8 +230,10 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 | 0xE9, 0xEA, 0xEB, 0xEC | lane_snap_0 to lane_snap_3 | R | the kept word: lane n (order of section 1, group A first) in bits 4n+3:4n |
 | 0xED | lane_align_a | R | lane check of group A (section 2). [7:0] mask, stays: bit k = lane k XOR lane 0 changed between two samples since the last clear; bit 0 reads 0. [8] lane 0 toggled since the last clear (stays). Reads 0 while `link_reset` = 1 or K3 has no clock |
 | 0xEE | lane_align_b | R | the same for group B |
+| 0xEF | link_rate | R | signed: words of `lane_word` in 65,536 core clocks (524 us) minus 65,536, whatever `link_reset` and the lock are. 0 = the same rate (a window may read 1 more or less), 100 ppm = 6 or 7. Limited to -32,768 and 32,767. Half the rate and no clock both read -32,768; so does the time before the first window has ended |
 
-Free in the window: 0xEF. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
+A value of `link_rate` belongs to one window from its first to its last clock only 1.1 ms after a change of the clock or
+of `link_reset`. The window has no free address. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
 [register map](46-register-map.md) names only the window. The strobes 0xE3 and 0xE8 take any word. A write reaches
 the block over the write stream of the facade. The masks are built on `lane_word` and read on
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
