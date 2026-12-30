@@ -128,9 +128,22 @@ Two pad words make the 8 samples of a 125 MHz clock, the earlier word first (SIM
 | `link_rate` (0xEF, R) | as on the first board: words of `lane_word` in 32,768 core clocks. `lane_word` stays 125 MHz, so 32,768 = the same rate and the 16 bits fit. 0 = no clock, one count = 31 ppm |
 
 **Pairing.** `lane_pad` (250 MHz) and `lane_word` (125 MHz) are two outputs of PLL0 on two global clock buffers. The
-128 bits go from one to the other without a store: a transfer between two clocks of one PLL. The flow has no such
-crossing yet; every crossing of the first board is asynchronous or only a reset. It gets a rule of its own in the
-board's `crossings.py`: setup within 4 ns and a hold check, with one planted fault that the rule must find. That the
+128 bits go from one to the other without a store: a transfer between two clocks of one PLL, taken at the edge of
+`lane_word` after the edge of `lane_pad` that launched them. The board's `crossings.py` has the row for it
+(`EDGE_OF_ONE_PLL`), and `fpga/common/flow/cross_bound.py` judges every end point after place and route. The numbers
+come from PLL0: the launch period is 4 ns, and output C1 has fine phase 4 = 0.5 ns against C2. Which of the two clocks
+that makes the late one is not proven, so the rule takes both directions: the data are there at most 3.5 ns after the
+launch edge, setup time and the spread of the capture clock included, and the old data stay at least 0.5 ns, hold time
+and that spread included. A pad word that is too late, one that is too early and a missing path each fail the test of
+the flow. Not in the rule: the jitter of PLL0 and a difference between its two outputs beside the phase numbers.
+
+Place and route does not hold this path to a number. The router's timing analysis gives a period only to paths inside
+one clock net; a path between two clock nets has slack = minus its delay, and its weight is its delay over the longest
+delay of the same pair of clocks. So the longest pad word path is shortened like a critical path of the design, with no
+limit behind it, and nothing makes a short path longer: the hold repair of the router works inside one clock net only.
+A seed whose routed paths miss either limit stops at the check above. The hold side is the one without help: if
+seeds fail there, the cure is in the capture part (data that change only at the `lane_pad` edge between two edges of
+`lane_word` have 3.5 ns on both sides), not in the flow. That the
 fabric can clock registers at 250 MHz has one support: the original image writes small memories on this clock (SEEN).
 
 **Drift.** Today `lead` leaving its range restarts the crossing: a jump of 2 or 3 words, here 16 or 24 ns. At a
