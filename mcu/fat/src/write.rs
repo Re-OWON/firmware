@@ -285,10 +285,7 @@ impl Volume {
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
         }
-        let first = self.alloc_beside(disk, buf, self.clusters_for(e.size), e.cluster)?;
-        let e = Entry { cluster: first, ..e };
-        self.put_entry(disk, buf, &e)?;
-        Ok((e, true))
+        self.put_on_new_chain(disk, buf, &e, Content::Later).map(|e| (e, true))
     }
 
     /// Delete file `e` of directory `parent` ("" = root), only while the drive still has it
@@ -451,14 +448,12 @@ impl Volume {
         }
         let own = self.owns_chain(disk, buf, &old)?;
         let need = self.clusters_for(len);
+        let e = Entry { size: len, ..old };
         if own && need > 0 && self.chain_len(disk, &old)? == Some(need) {
-            let e = Entry { size: len, ..old };
             self.put_entry(disk, buf, &e)?;
             return Ok((e, 0));
         }
-        let first = self.alloc_beside(disk, buf, need, old.cluster)?;
-        let e = Entry { cluster: first, size: len, ..old };
-        self.put_entry(disk, buf, &e)?;
+        let e = self.put_on_new_chain(disk, buf, &e, Content::Later)?;
         Ok((e, if own { old.cluster } else { 0 }))
     }
 
