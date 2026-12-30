@@ -531,7 +531,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     ) -> StepEnd {
         let Run { plan, at, .. } = &*self.run;
         if let (0, Some(t)) = (first, plan.decode_take()) {
-            decode.begin(self.ms, t, plan.decode_skip());
+            decode.begin(t, plan.decode_skip());
         }
         let take = |lane, _: usize, p: &[u16]| match lane {
             Lane::DecodePairs => word_pairs(p, decode),

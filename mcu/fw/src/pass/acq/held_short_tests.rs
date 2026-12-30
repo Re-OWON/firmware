@@ -1,12 +1,12 @@
 //! Host test (FWHOST harness + the fpga-model FIFO): the FFT view switched on over a held 4K / 8K
 //! record. The state (menu, RUN/STOP key, `FFT 1`, loop passes) is the fw's; the harness bus holds
 //! no record, so the runs are started on a model bus of the held record with the options the loop's
-//! own start builds (`loop_fft_take`, `decode_want` + `run_take`).
+//! own start builds (`decode_want`, `loop_reads`).
 use super::*;
 use crate::console_cmd::host_harness::Harness;
-use crate::pass::take_run::decode_want;
+use crate::pass::take_run::{decode_want, loop_reads};
 use app::command::Command;
-use fpgamap::take_run::{Outcome, RunReads, RunRecord};
+use fpgamap::take_run::{Outcome, RunRecord};
 use scope_core::decode::menu::{DEFAULT, DecodeItem};
 use scope_core::readout::Holder;
 use scope_core::setup::Setup;
@@ -89,25 +89,30 @@ fn model(setup: &Setup) -> Model {
     ))
 }
 
-/// One loop start as `loop_start` makes it (the FFT take, the job's decode read) on `m` and its run
-/// to the end; the start's result.
-fn loop_run(acq: &mut AcqState, m: &mut Model, setup: &Setup) -> Result<bool, &'static str> {
+/// One loop start at `ms` as `loop_start` makes it (the FFT take, the job's decode read) on `m`,
+/// its run and its FFT compute to the end; the start's result.
+fn loop_run(
+    acq: &mut AcqState,
+    m: &mut Model,
+    setup: &Setup,
+    ms: u32,
+) -> Result<bool, &'static str> {
     let rec = acq.acquire.engine.record();
     let want = decode_want(&mut *m, acq);
-    let decode = acq.decode.run_take(want.ok(), 0);
+    let reads = loop_reads(acq, want.ok(), ms);
     let started = acq.take_run.start(
         &mut *m,
         RunRecord { setup: Some(setup), view: rec },
-        RunReads { fft: loop_fft_take(acq), may_keep: decode.is_some(), defer: false, decode },
-        0,
+        reads,
+        ms,
         Holder::TakeLoop,
     );
     let mut steps = 0;
-    while acq.take_run.active() {
+    while acq.take_run.active() || acq.take_run.compute_pending() {
         if acq.take_run.compute_pending() {
             acq.take_run.compute_step(Some(setup));
         } else {
-            acq.take_run.poll(&mut *m, Some(setup), 0, rec, &mut *acq.decode);
+            acq.take_run.poll(&mut *m, Some(setup), ms, rec, &mut *acq.decode);
         }
         steps += 1;
         assert!(steps < 200_000);
@@ -137,7 +142,7 @@ fn the_fft_view_over_a_held_short_record_keeps_the_runs() {
             let mut phases = Vec::new();
             for carries_fft in [true, false, false] {
                 m.clear_log();
-                assert_eq!(loop_run(acq, &mut m, &setup), Ok(carries_fft), "{what}");
+                assert_eq!(loop_run(acq, &mut m, &setup, 0), Ok(carries_fft), "{what}");
                 assert!(matches!(acq.take_run.outcome(), Outcome::Spans { .. }), "{what}");
                 assert!(acq.take_run.fft().is_some(), "{what}: an FFT result");
                 assert!(m.reads_of(fpgamap::regs::addr::RECORD_FIFO) > 0, "{what}: reads");
@@ -166,9 +171,30 @@ fn the_fft_view_over_a_held_short_record_keeps_the_runs() {
             assert!(run.depth.samples() >= 8192, "{what}: {:?}", run.depth);
             assert!(loop_fft_take(acq).is_some(), "{what}: the FFT take after RUN");
             let mut m = model(&run);
-            assert!(loop_run(acq, &mut m, &run).is_ok(), "{what}: the FFT run starts");
+            assert!(loop_run(acq, &mut m, &run, 0).is_ok(), "{what}: the FFT run starts");
             assert!(matches!(acq.take_run.outcome(), Outcome::Spans { .. }), "{what}");
             assert!(acq.take_run.fft().is_some(), "{what}: the run carries the FFT");
         }
     }
+}
+
+/// RUN with the FFT view and the decode on, a record a second: the runs carry the FFT take and the
+/// decode read in turn, so neither the spectrum nor the bus row stands still.
+#[test]
+fn the_fft_and_the_decode_take_turns_at_slow_triggers() {
+    let mut h = held_then_fft(LENGTH_8K, false);
+    assert!(h.line("KEY RUNSTOP").starts_with("KEY RUNSTOP"));
+    h.passes(300);
+    let acq = &mut *h.s.acq;
+    let setup = acq.app.acq_setup().expect("the running setup");
+    let mut m = model(&setup);
+    let takes = acq.decode.stats().takes;
+    let mut ffts = 0;
+    for run in 0..6 {
+        let started = loop_run(acq, &mut m, &setup, 10_000 + run * 1000);
+        assert!(acq.take_run.fft().is_some(), "run {run}: an FFT result");
+        ffts += u32::from(started == Ok(true));
+    }
+    let decodes = acq.decode.stats().takes - takes;
+    assert!(ffts >= 2 && decodes >= 2, "6 runs: {ffts} FFT takes, {decodes} decode reads");
 }

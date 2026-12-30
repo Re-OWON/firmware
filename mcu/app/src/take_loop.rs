@@ -189,6 +189,10 @@ pub struct LoopRunner {
     /// `SHADOW LOOP END`: no new loop run starts; the run in flight finishes normally, then the
     /// loop is off.
     ending: bool,
+    /// The last loop run was granted the decode read. With an FFT take wanted the next one yields
+    /// it (`DecodeJob::run_take`): a run has one of the two, and at slow triggers each run is
+    /// granted.
+    pub decode_granted: bool,
     /// A console SHADOW run started (`console_started`): no loop run starts while its result is
     /// kept (LoopInputs::console_kept: its spans are the shown record's, or it failed / waited on
     /// the still held record), so `SHADOW?` / `SHADOWS?` read that run and not the loop run started
@@ -208,6 +212,7 @@ impl LoopRunner {
             pacer: scope_core::take::FftPacer::new(),
             run: None,
             ending: false,
+            decode_granted: false,
             #[cfg(feature = "debug-cmds")]
             console: false,
         }

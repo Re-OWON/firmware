@@ -1456,8 +1456,8 @@ mod tests {
     /// The decode job reads `rec` until the page it was asked for is done.
     fn decode_page(h: &mut Harness, key: scope_core::decode::job::Key, rec: &[u16]) {
         let j = &mut *h.s.acq.decode;
-        while let Some(t) = j.run_take(Some(key), 0) {
-            j.run_begin(0, t, 0);
+        while let Some(t) = j.run_take(Some(key), 0, false) {
+            j.run_begin(t, 0);
             for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
                 j.feed(p);
             }
@@ -1552,8 +1552,9 @@ mod tests {
         let j = &mut *h.s.acq.decode;
         for _ in 0..2 {
             ms += 10_000;
-            let t = j.run_take(Some(window_key(4000).with_live(true)), ms).expect("a live read");
-            j.run_begin(ms, t, 0);
+            let t =
+                j.run_take(Some(window_key(4000).with_live(true)), ms, false).expect("a live read");
+            j.run_begin(t, 0);
             j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
             j.run_end(ms, 0);
         }
@@ -1610,8 +1611,8 @@ mod tests {
         let (key, rec) = listed_record(&[]);
         let j = &mut *h.s.acq.decode;
         while j.finds_baud() {
-            let t = j.run_take(Some(key), 0).expect("Find reads the record");
-            j.run_begin(0, t, 0);
+            let t = j.run_take(Some(key), 0, false).expect("Find reads the record");
+            j.run_begin(t, 0);
             rec.chunks(64).for_each(|p| j.feed(p));
             j.run_end(0, 0);
         }

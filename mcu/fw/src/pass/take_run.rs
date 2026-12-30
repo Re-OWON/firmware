@@ -9,6 +9,8 @@ use scope_core::take::DeferMode;
 
 mod hot;
 pub(crate) use hot::decode_want;
+#[cfg(test)]
+pub(crate) use hot::loop_reads;
 use hot::loop_start;
 
 /// What the take-run part of one pass works with.

@@ -52,8 +52,8 @@ fn key() -> Key {
 /// runs taken.
 fn feed(j: &mut DecodeJob, want: Option<Key>, rec: &[u16]) -> usize {
     let mut runs = 0;
-    while let Some(t) = j.run_take(want, 0) {
-        j.run_begin(0, t, 0);
+    while let Some(t) = j.run_take(want, 0, false) {
+        j.run_begin(t, 0);
         for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
             j.feed(p);
         }
@@ -249,8 +249,8 @@ fn a_list_past_the_last_page_is_saved_as_cut() {
         (0..32_768).map(|i| [lvl(!(16..32).contains(&i)), lvl(i & 1 == 0)]).collect();
     let key = Key::new(5, i2c, Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K32);
     let feed = |j: &mut DecodeJob| {
-        while let Some(t) = j.run_take(Some(key), 0) {
-            j.run_begin(0, t, 0);
+        while let Some(t) = j.run_take(Some(key), 0, false) {
+            j.run_begin(t, 0);
             j.feed_pairs(&rec[t.first as usize..(t.first + t.len) as usize]);
             j.run_end(0, 0);
         }

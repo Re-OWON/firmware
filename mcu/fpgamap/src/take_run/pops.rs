@@ -325,10 +325,9 @@ pub(super) fn feed_timing<C: Copy>(t: &mut Timing, codes: &[C], low: impl Fn(C) 
 /// decode read never calls it). A read that fails or is aborted after `begin` gets no `end`: the
 /// next `begin` starts over (the sink drops the partial read).
 pub trait DecodeSink {
-    /// The decode read's first Pop step: `take` = the run's scope_core::take::Config::decode, `ms`
-    /// = the pass's time, `skip` = as `end`'s (the decode job's held pre-roll drops the entries
-    /// before the window).
-    fn begin(&mut self, ms: u32, take: scope_core::take::DecodeTake, skip: u32);
+    /// The decode read's first Pop step: `take` = the run's scope_core::take::Config::decode,
+    /// `skip` = as `end`'s (the decode job's held pre-roll drops the entries before the window).
+    fn begin(&mut self, take: scope_core::take::DecodeTake, skip: u32);
     /// One-lane samples, in order: the code is the low byte of each (meas_stream::code), the high
     /// byte is not zero for CH1 of a DUAL record (`Layout::Words`).
     fn pops(&mut self, pops: &[u16]);
@@ -341,7 +340,7 @@ pub trait DecodeSink {
 }
 
 impl DecodeSink for () {
-    fn begin(&mut self, _: u32, _: scope_core::take::DecodeTake, _: u32) {}
+    fn begin(&mut self, _: scope_core::take::DecodeTake, _: u32) {}
     fn pops(&mut self, _: &[u16]) {}
     fn pairs(&mut self, _: &[[u16; 2]]) {}
     fn end(&mut self, _: u32, _: u32) {}
@@ -349,8 +348,8 @@ impl DecodeSink for () {
 
 impl DecodeSink for scope_core::decode::job::DecodeJob {
     #[inline(never)] // once per read: not a part of the per-sample `decode_pop`
-    fn begin(&mut self, ms: u32, take: scope_core::take::DecodeTake, skip: u32) {
-        self.run_begin(ms, take, skip);
+    fn begin(&mut self, take: scope_core::take::DecodeTake, skip: u32) {
+        self.run_begin(take, skip);
     }
     fn pops(&mut self, pops: &[u16]) {
         self.feed(pops);
