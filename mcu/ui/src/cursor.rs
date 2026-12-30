@@ -352,7 +352,7 @@ pub fn draw_stacked(
         // the label at the box's left edge, the value ends at its right edge
         let label_len = line.bytes().position(|b| b == b':').map_or(0, |colon| colon + 1);
         let base = area.y0 + CELL_H * i as i32 + CELL_BASE;
-        slot_text(f, line.split_at(label_len), area.x0, area.x1 + 1, base, ink);
+        slot_text(f, crate::text::split(line, label_len), area.x0, area.x1 + 1, base, ink);
     }
 }
 

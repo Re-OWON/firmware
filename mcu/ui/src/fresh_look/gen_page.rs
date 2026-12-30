@@ -71,7 +71,7 @@ const _: () = assert!(MENU_ROWS >= 1 && MENU_ROWS <= MAX_ROWS);
 /// made (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text) or one
 /// whose split does not fit the slot stays whole in M.
 pub(crate) fn value_parts(whole: &str, number_len: u8) -> (&str, &str) {
-    let (number, unit) = whole.split_at(usize::from(number_len));
+    let (number, unit) = crate::text::split(whole, usize::from(number_len));
     if !split_fits(number, unit, VALUE_ROOM) {
         return (whole, "");
     }

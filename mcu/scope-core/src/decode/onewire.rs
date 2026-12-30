@@ -7,7 +7,7 @@
 //! section "onewire".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 
 /// Shortest low pulse taken as a reset, us.
 pub const RESET_MIN_US: u64 = 400;
@@ -185,13 +185,13 @@ impl OneWire {
 
     /// The entry of a reset, samples `start` to `end`: `present` = a presence pulse was seen.
     fn reset(list: &mut EntryList, start: u32, end: u32, present: bool) {
-        list.push(Entry::new(
+        list.add(
             Kind::Reset,
             start,
             end,
             u32::from(present),
             if present { Fault::None } else { Fault::NoAck },
-        ));
+        );
     }
 
     /// The eighth slot of a byte ended.
@@ -210,7 +210,7 @@ impl OneWire {
             Next::Command | Next::Data => (Kind::Data, Fault::None, Next::Data),
         };
         let value = u32::from(self.bits);
-        list.push(Entry::new(kind, self.byte_start, self.byte_end, value, fault));
+        list.add(kind, self.byte_start, self.byte_end, value, fault);
         self.next = next;
         self.bits = 0;
         self.n = 0;
@@ -221,13 +221,13 @@ impl OneWire {
     #[cfg_attr(target_os = "none", optimize(size))]
     fn cut(&mut self, list: &mut EntryList) {
         if self.n != 0 {
-            list.push(Entry::new(
+            list.add(
                 Kind::Data,
                 self.byte_start,
                 self.byte_end,
                 u32::from(self.bits),
                 Fault::Partial,
-            ));
+            );
         }
         self.next = Next::Data;
         self.bits = 0;
@@ -239,6 +239,7 @@ impl OneWire {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
     use crate::decode::test_support::{HI, LO, pops};
 
     const RATE: u32 = 1_000_000; // 1 sample per us

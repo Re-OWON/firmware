@@ -6,7 +6,7 @@
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "ws2812".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::menu::LedType;
 
 /// Before a pause a high pulse shorter than this is a 0, ns.
@@ -121,7 +121,7 @@ impl Ws2812 {
                 LedType::Rgb => (Kind::Led, u32::from_be_bytes([self.led, r, g, b])),
                 LedType::Rgbw => (Kind::LedRgbw, u32::from_be_bytes([r, g, b, w])),
             };
-            list.push(Entry::new(kind, self.led_at, at - 1, value, Fault::None));
+            list.add(kind, self.led_at, at - 1, value, Fault::None);
             self.led = self.led.wrapping_add(1);
             self.n = 0;
         }
@@ -131,7 +131,7 @@ impl Ws2812 {
     #[cfg_attr(target_os = "none", optimize(size))]
     fn cut(&mut self, list: &mut EntryList, at: u32) {
         if self.in_frame && self.n != 0 {
-            list.push(Entry::new(Kind::Error, self.led_at, at - 1, 0, Fault::Framing));
+            list.add(Kind::Error, self.led_at, at - 1, 0, Fault::Framing);
         }
         self.n = 0;
         self.word = 0;
@@ -154,6 +154,7 @@ mod tests {
 
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
     use crate::decode::test_support::pops;
 
     /// The LEDs' colours as 0xRRGGBB, sent as G, R, B MSB first; then a reset low of `reset_us`.

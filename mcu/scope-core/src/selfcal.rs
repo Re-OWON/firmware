@@ -10,7 +10,7 @@
 use crate::acq::Sweep;
 use crate::channel::ChannelId;
 use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN};
-use crate::num::cold::div_round;
+use crate::num::cold::{div_round, limit};
 use crate::setup::Setup;
 
 mod correction;
@@ -526,7 +526,7 @@ impl SelfCal {
         let c = c.index();
         self.job.done[c] = true;
         if let Some(left) = self.job.left_mc[c].get_mut(usize::from(self.point.number())) {
-            *left = err_mc.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
+            *left = limit(err_mc, i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
 

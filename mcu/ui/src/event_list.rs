@@ -184,11 +184,11 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
 /// The longest prefix of `s` (char boundaries) at most `w` pixels wide.
 fn fit(s: &str, w: i32) -> &str {
     let mut end = s.len();
-    while end > 0 && text_width(&s[..end]) > w {
+    while end > 0 && text_width(crate::text::split(s, end).0) > w {
         end -= 1;
         while !s.is_char_boundary(end) {
             end -= 1;
         }
     }
-    &s[..end]
+    crate::text::split(s, end).0
 }

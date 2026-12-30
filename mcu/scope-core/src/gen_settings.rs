@@ -106,7 +106,7 @@ const MIN_LEVELS_MV: (i32, i32) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
 /// top).
 pub const DEFAULT_MAX_OC_MV: u32 = 5000;
 const PERIOD_MAX_NS: u64 = gen::NS_X_UHZ / gen::MIN_UHZ;
-const OHM_MAX: i64 = 10_000;
+const OHM_MAX: i32 = 10_000;
 
 /// Length of `GenSettings::saved_bytes` (a change of this layout = a new block magic in crate
 /// settings): kind index, Type, f_uhz (u64), period_ns (u64), hi_mv, lo_mv (i32), symmetry, duty
@@ -218,11 +218,6 @@ impl Default for GenSettings {
     fn default() -> Self {
         GenSettings::new()
     }
-}
-
-/// A level field value (mV) in 32 bits; one past them is far outside every level limit.
-fn level_mv(v: i64) -> i32 {
-    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 impl GenSettings {

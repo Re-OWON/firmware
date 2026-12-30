@@ -1,6 +1,12 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::num::cold::limit;
+
+/// A level field value (mV) in 32 bits; one past them is far outside every level limit.
+fn level_mv(v: i64) -> i32 {
+    limit(v, i32::MIN, i32::MAX)
+}
 
 /// The Type list entry `v` (0..TYPE_COUNT, or an unlisted frame): the built-in waveform name,
 /// ARB<n> or the frame name; a value past the list reads as built-in 0.
@@ -180,9 +186,9 @@ impl GenSettings {
                 let d = ((2 * v + (c & 1) * side - c) / 2).min(p - hi).max(-p - lo);
                 (self.hi_mv, self.lo_mv) = (hi + d, lo + d);
             }
-            Field::Symmetry => self.symmetry = v.clamp(0, 1000) as u16,
+            Field::Symmetry => self.symmetry = limit(v, 0, 1000) as u16,
             Field::Duty => {
-                self.duty = v.clamp(1, 999) as u16;
+                self.duty = limit(v, 1, 999) as u16;
                 self.reclamp_edges();
             }
             Field::Width => {
@@ -206,7 +212,7 @@ impl GenSettings {
                 self.sync_serial_rate();
             }
             Field::Ohm => {
-                self.ohm = v.clamp(1, OHM_MAX) as u16;
+                self.ohm = limit(v, 1, OHM_MAX) as u16;
                 self.reclamp_levels();
             }
             Field::HighZ => self.set_high_z(v != 0),

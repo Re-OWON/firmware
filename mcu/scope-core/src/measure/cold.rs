@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::num::cold::limit;
 
 /// The tone bin of channel `c` in its update `meas`; None = the channel is off or without a bin.
 fn tone_bin(
@@ -87,7 +88,7 @@ impl Power {
                 // |mean| <= 1648 codes (`product_step`): x DIV x 1000 fits an i64
                 let real = i64::from(self.mean) * DIV;
                 let permille = (real * 1000).checked_div(product)?;
-                Some(Value::PowerFactor(permille.clamp(-1000, 1000)))
+                Some(Value::PowerFactor(limit(permille, -1000, 1000).into()))
             }
             _ => None,
         }

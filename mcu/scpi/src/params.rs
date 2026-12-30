@@ -294,7 +294,7 @@ impl<'a> Params<'a> {
             s.len() >= u.len() && s[s.len() - u.len()..].eq_ignore_ascii_case(u.as_bytes())
         };
         let unit_len = units.iter().filter(|u| ends(u)).map(|u| u.len()).max().unwrap_or(0);
-        let prefix = &suffix[..s.len() - unit_len];
+        let prefix = suffix.get(..s.len() - unit_len).unwrap_or(suffix);
         let mega_exception = unit_len > 0
             && prefix.eq_ignore_ascii_case("M")
             && (suffix.eq_ignore_ascii_case("MHZ") || suffix.eq_ignore_ascii_case("MOHM"));

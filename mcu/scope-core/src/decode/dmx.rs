@@ -6,7 +6,7 @@
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "dmx".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::uart::{Bits, Config, Parity};
 use crate::meas_stream::{code, v2};
 
@@ -98,7 +98,7 @@ impl Dmx {
                 } else {
                     Fault::None
                 };
-                list.push(Entry::new(Kind::Break, self.brk_start, self.brk_end, 0, fault));
+                list.add(Kind::Break, self.brk_start, self.brk_end, 0, fault);
                 self.st = St::Code;
             }
         }
@@ -113,11 +113,11 @@ impl Dmx {
         match self.st {
             St::NoBreak | St::Mab => {}
             St::Code => {
-                list.push(Entry::new(Kind::Code, f.start, f.end, u32::from(f.byte), fault));
+                list.add(Kind::Code, f.start, f.end, u32::from(f.byte), fault);
                 self.st = St::Slots;
             }
             St::Slots => {
-                list.push(Entry::new(Kind::Data, f.start, f.end, u32::from(f.byte), fault));
+                list.add(Kind::Data, f.start, f.end, u32::from(f.byte), fault);
                 self.slots += 1;
                 if self.slots >= MAX_SLOTS {
                     self.st = St::NoBreak;
@@ -131,6 +131,7 @@ impl Dmx {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
 
     const HI: i8 = 50;
     const LO: i8 = -40;

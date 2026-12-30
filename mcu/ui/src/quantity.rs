@@ -55,7 +55,7 @@ impl QuantityBuf {
 
     /// The number and the prefix + unit, apart.
     pub fn view(&self) -> Quantity<'_> {
-        let (number, unit) = self.text.as_str().split_at(usize::from(self.split));
+        let (number, unit) = crate::text::split(self.text.as_str(), usize::from(self.split));
         Quantity { number, unit }
     }
 }
@@ -91,7 +91,7 @@ impl LabelBuf {
 
     /// The label and the value, apart.
     pub fn parts(&self) -> (&str, &str) {
-        self.text.as_str().split_at(usize::from(self.split))
+        crate::text::split(self.text.as_str(), usize::from(self.split))
     }
 
     /// Label and value as one text.
@@ -187,13 +187,11 @@ pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::
 /// sits in slow flash).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {
     let micro = crate::main_chrome::CHROME_PREFIX[2];
-    let mut start = 0;
-    for (i, b) in label.bytes().enumerate() {
-        if b == b'u' {
-            w.write_str(&label[start..i])?;
-            w.write_str(micro)?;
-            start = i + 1;
-        }
+    let mut parts = label.split('u');
+    w.write_str(parts.next().unwrap_or(""))?;
+    for part in parts {
+        w.write_str(micro)?;
+        w.write_str(part)?;
     }
-    w.write_str(&label[start..])
+    Ok(())
 }

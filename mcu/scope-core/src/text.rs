@@ -7,9 +7,14 @@ pub use cold::rounded;
 /// Fixed text buffer of `N` bytes for one readout line; a piece that does not fit is dropped whole
 /// (Err).
 #[derive(Clone, Copy)]
-pub struct Text<const N: usize> {
-    buf: [u8; N],
+pub struct Text<const N: usize>(Buf<[u8; N]>);
+
+/// The parts of a `Text`: `&mut Buf<[u8]>` is any `Text`, whatever its size (one pointer and the
+/// size, so `append` takes four words, all in registers).
+#[derive(Clone, Copy)]
+struct Buf<B: ?Sized> {
     len: u8,
+    bytes: B,
 }
 
 /// The readout line buffer (24 bytes); `Text32` for the FFT title.
@@ -19,10 +24,10 @@ pub type Text32 = Text<32>;
 impl<const N: usize> Text<N> {
     pub const fn new() -> Text<N> {
         const { assert!(N <= u8::MAX as usize, "Text::len is a u8") };
-        Text { buf: [0; N], len: 0 }
+        Text(Buf { len: 0, bytes: [0; N] })
     }
     pub fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..usize::from(self.len)]).unwrap_or("")
+        core::str::from_utf8(&self.0.bytes[..usize::from(self.0.len)]).unwrap_or("")
     }
 }
 
@@ -49,25 +54,30 @@ impl<const N: usize> Write for Text<N> {
     // the readouts write per character.
     #[inline(always)]
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        append(&mut self.buf, &mut self.len, s)
+        append(&mut self.0, s)
     }
 
-    /// As the default `write_char` (one `write_str` of the UTF8 bytes), spelled out so it inlines
-    /// with `write_str`.
+    /// As the default `write_char`: one `write_str` of the UTF8 bytes.
     #[inline(always)]
     fn write_char(&mut self, c: char) -> core::fmt::Result {
-        self.write_str(c.encode_utf8(&mut [0; 4]))
+        append_char(&mut self.0, c)
     }
 }
 
 /// `Text::write_str` for every buffer size: one copy of the code, not one per call site.
 #[inline(never)]
-fn append(buf: &mut [u8], len: &mut u8, s: &str) -> core::fmt::Result {
-    let (from, end) = (usize::from(*len), usize::from(*len) + s.len());
-    let free = buf.get_mut(from..end).ok_or(core::fmt::Error)?;
+fn append(buf: &mut Buf<[u8]>, s: &str) -> core::fmt::Result {
+    let (from, end) = (usize::from(buf.len), usize::from(buf.len) + s.len());
+    let free = buf.bytes.get_mut(from..end).ok_or(core::fmt::Error)?;
     free.copy_from_slice(s.as_bytes());
-    *len = end as u8; // end <= buf.len() <= 255 (`Text::new`)
+    buf.len = end as u8; // end <= buf.bytes.len() <= 255 (`Text::new`)
     Ok(())
+}
+
+/// `Text::write_char` for every buffer size, one copy as `append`.
+#[inline(never)]
+fn append_char(buf: &mut Buf<[u8]>, c: char) -> core::fmt::Result {
+    append(buf, c.encode_utf8(&mut [0; 4]))
 }
 
 /// `v` in decimal, left-padded with zeros to at least `width` digits (at most 20, the digits of
@@ -99,6 +109,12 @@ fn digits(buf: &mut [u8; 20], v: u64, width: usize) -> &str {
     }
     let from = from.min(buf.len().saturating_sub(width));
     core::str::from_utf8(&buf[from..]).unwrap_or("")
+}
+
+/// `text` before and from byte `at`; the whole text and "" where `at` is no character boundary of
+/// it. The one place where a text is cut: a cut that can panic links the panic text of `core::str`.
+pub fn split(text: &str, at: usize) -> (&str, &str) {
+    text.split_at_checked(at).unwrap_or((text, ""))
 }
 
 /// `-`? `a` / 10^`decimals` with exactly `decimals` digits after the point ("1.234", "-6.0"; 0

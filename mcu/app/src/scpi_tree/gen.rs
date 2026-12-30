@@ -185,7 +185,7 @@ const _: () = assert!(MOD_MODES.len() == ModMode::ALL.len());
 /// The short form of a keyword word: its leading upper-case run ("SWEep" -> "SWE").
 fn short_form(word: &str) -> &str {
     let n = word.bytes().take_while(u8::is_ascii_uppercase).count();
-    &word[..n]
+    scope_core::text::split(word, n).0
 }
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {

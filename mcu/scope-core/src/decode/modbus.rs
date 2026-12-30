@@ -6,7 +6,7 @@
 //! rules: `mcu/scope-core/src/decode/README.md`, section "modbus".
 use crate::decode::byte::{ByteSampler, RawFrame};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::uart::{Bits, Config, Parity};
 use crate::meas_stream::{code, v2};
 
@@ -194,7 +194,7 @@ impl Modbus {
         };
         let (start, held) = (self.held.start[k], &self.held);
         let value = u32::from(held.byte[k]);
-        list.push(Entry::new(kind, start, self.s.frame_end(start), value, held.fault[k]));
+        list.add(kind, start, self.s.frame_end(start), value, held.fault[k]);
     }
 
     /// The frame is over: the held bytes are its CRC, one `Check` entry from the low byte's start
@@ -211,7 +211,7 @@ impl Modbus {
             Fault::None
         };
         let value = u32::from(u16::from_le_bytes(self.held.byte));
-        list.push(Entry::new(Kind::Check, self.held.start[0], self.quiet_from, value, fault));
+        list.add(Kind::Check, self.held.start[0], self.quiet_from, value, fault);
     }
 }
 
@@ -219,6 +219,7 @@ impl Modbus {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
 
     const HI: i8 = 50;
     const LO: i8 = -40;

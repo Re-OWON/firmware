@@ -11,6 +11,7 @@ use scope_core::acq::Sweep;
 use scope_core::channel::ChannelId;
 use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::num::cold::limit;
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
 use scope_core::user;
@@ -505,7 +506,7 @@ fn brightness_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if pct < Dec::int(5) || pct >= Dec::int(105) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
-    i.set_menu(Setting::Brightness, (pct.ratio(Scale::pow10(-1), 100) - 1).clamp(0, 9) as u8)?;
+    i.set_menu(Setting::Brightness, limit(pct.ratio(Scale::pow10(-1), 100) - 1, 0, 9) as u8)?;
     Ok(())
 }
 

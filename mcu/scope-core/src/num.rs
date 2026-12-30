@@ -56,6 +56,13 @@ pub mod cold {
     pub fn div_round(n: i64, d: i64) -> i64 {
         super::div_round(n, d)
     }
+
+    /// `v` limited to `lo`..=`hi` (`lo` <= `hi`), as one function: an `i64::clamp` in place is six
+    /// instructions and its limits.
+    #[inline(never)]
+    pub fn limit(v: i64, lo: i32, hi: i32) -> i32 {
+        v.clamp(i64::from(lo), i64::from(hi)) as i32
+    }
 }
 
 /// `n / d` rounded half up (`d` != 0).

@@ -7,7 +7,8 @@
 //! Amplitude and offset are set at the load (High Z or 1 to 10k ohm); the record's points are
 //! open-circuit mV, V_oc = V_load (R + 50) / R (`Load::open_circuit`).
 
-use crate::{decode, num::cold::div_round, wave_math};
+use crate::num::cold::{div_round, limit};
+use crate::{decode, wave_math};
 
 mod arb;
 pub(crate) mod offset_line;
@@ -329,8 +330,8 @@ impl GenCal {
 
     /// Gain word for an open-circuit amplitude at f (band line, then flatness), clamped to 16 bit.
     pub fn gain(&self, a_mv: u32, f_uhz: u64) -> u16 {
-        band_gain(&self.bands[self.band(a_mv)], self.flat_mode, self.flat_corr(f_uhz), a_mv)
-            .clamp(0, 0xFFFF) as u16
+        let band = &self.bands[self.band(a_mv)];
+        limit(band_gain(band, self.flat_mode, self.flat_corr(f_uhz), a_mv), 0, 0xFFFF) as u16
     }
 
     /// The part of the record that limits the amplitude by frequency (a small `Copy` value).
@@ -533,10 +534,7 @@ pub fn phase_step(f_uhz: u64) -> u64 {
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     let f = g.f_clamped();
     let a = amp_oc(cal, g);
-    let o = g
-        .load
-        .open_circuit(i64::from(g.offset_mv))
-        .clamp(-i64::from(i32::MAX), i64::from(i32::MAX)) as i32;
+    let o = limit(g.load.open_circuit(i64::from(g.offset_mv)), -i32::MAX, i32::MAX);
     GenRegs {
         band_word: cal.bands[cal.band(a)].word,
         band_ref: cal.offset_code(o),
@@ -663,8 +661,8 @@ pub fn same_table(a: &Gen, b: &Gen) -> bool {
 
 /// Open-circuit amplitude (mV) as `regs` uses it (the carrier only; a mode: `gen_mod::mod_step`).
 fn amp_oc(cal: &GenCal, g: &Gen) -> u32 {
-    g.load.open_circuit(i64::from(g.ampl_mv)).clamp(1, i64::from(cal.max_mv_at(g.f_clamped())))
-        as u32
+    let max_mv = cal.max_mv_at(g.f_clamped()) as i32; // a few volts
+    limit(g.load.open_circuit(i64::from(g.ampl_mv)), 1, max_mv) as u32
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! read.
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 
 /// The shortest and the longest level run inside a frame, us.
 pub const RUN_US: (u64, u64) = (300, 1050);
@@ -130,7 +130,7 @@ impl Dali {
             };
             let to = bit(9 + 8 * k);
             let byte = self.word >> (8 * (bytes - 1 - k)) & 0xFF;
-            list.push(Entry::new(kind, from, to - 1, byte, Fault::None));
+            list.add(kind, from, to - 1, byte, Fault::None);
             from = to;
         }
     }
@@ -138,7 +138,7 @@ impl Dali {
     /// The frame is lost: one `Error` from its start bit to the sample before `at`.
     fn error(&mut self, list: &mut EntryList, at: u32, fault: Fault) {
         self.in_frame = false;
-        list.push(Entry::new(Kind::Error, self.start, at - 1, 0, fault));
+        list.add(Kind::Error, self.start, at - 1, 0, fault);
     }
 }
 
@@ -146,6 +146,7 @@ impl Dali {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
     use crate::decode::test_support;
 
     const RATE: u32 = 1_000_000;

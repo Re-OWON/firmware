@@ -6,6 +6,8 @@
 //! counts every entry, so the next page is the same decode again.
 //! RAM: `Entry` 12 B, `EntryList` 784 B (test `ram_size`).
 
+mod cold;
+
 /// Most entries of one decode (the result list holds 64 entries).
 pub const MAX_ENTRIES: usize = 64;
 

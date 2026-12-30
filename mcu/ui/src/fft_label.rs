@@ -639,7 +639,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
             Block::FftPeaks if i >= HEAD_LINES => line.rfind(' ').map_or(0, |space| space + 1),
             _ => 0,
         };
-        (labels[i], values[i]) = line.split_at(level);
+        (labels[i], values[i]) = crate::text::split(line, level);
         n = i + 1;
     }
     let rows = (ROW_TOP, block.last_row());

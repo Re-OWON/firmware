@@ -24,7 +24,7 @@ const HALF_TB: Tb = Tb::Us1;
 const HALF_TRIG_CODE: i32 = 100;
 
 pub(super) fn sat32(v: i64) -> i32 {
-    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    crate::num::cold::limit(v, i32::MIN, i32::MAX)
 }
 
 /// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace

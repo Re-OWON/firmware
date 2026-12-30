@@ -6,7 +6,7 @@
 //! must be at least 20 kS/s. Full rules: `mcu/scope-core/src/decode/README.md`, section "nec".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{Entry, EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind};
 
 /// Leader burst band, us.
 pub const LEADER_US: (u64, u64) = (7000, 11000);
@@ -88,7 +88,7 @@ impl Nec {
                 self.st = St::Space;
             } else if self.st == St::Repeat {
                 if within(run_us, BURST_US) {
-                    list.push(Entry::new(Kind::Repeat, self.lead, at - 1, 0, Fault::None));
+                    list.add(Kind::Repeat, self.lead, at - 1, 0, Fault::None);
                     self.st = St::Idle;
                 } else {
                     self.abort(list, at);
@@ -101,7 +101,7 @@ impl Nec {
         // a high run ended at a falling edge
         match self.st {
             St::Space if within(run_us, SPACE_US) => {
-                list.push(Entry::new(Kind::Start, self.lead, at - 1, 0, Fault::None));
+                list.add(Kind::Start, self.lead, at - 1, 0, Fault::None);
                 self.st = St::Bits;
                 self.n = 0;
                 self.word = 0;
@@ -131,20 +131,20 @@ impl Nec {
         let w = self.word;
         let (a, ai, c, ci) = (w as u8, (w >> 8) as u8, (w >> 16) as u8, (w >> 24) as u8);
         let addr = if ai == !a { u32::from(a) } else { w & 0xFFFF };
-        list.push(Entry::new(Kind::Device, self.bits_at, self.cmd_at - 1, addr, Fault::None));
-        list.push(Entry::new(
+        list.add(Kind::Device, self.bits_at, self.cmd_at - 1, addr, Fault::None);
+        list.add(
             Kind::Command,
             self.cmd_at,
             at - 1,
             u32::from(c),
             if ci == !c { Fault::None } else { Fault::Checksum },
-        ));
+        );
         self.st = St::Idle;
     }
 
     /// A run outside its band: the frame is lost, `Error` from the leader to just before `at`.
     fn abort(&mut self, list: &mut EntryList, at: u32) {
-        list.push(Entry::new(Kind::Error, self.lead, at - 1, 0, Fault::Framing));
+        list.add(Kind::Error, self.lead, at - 1, 0, Fault::Framing);
         self.st = St::Idle;
     }
 }
@@ -153,6 +153,7 @@ impl Nec {
 mod tests {
     use super::*;
     use crate::decode::level::Range;
+    use crate::decode::list::Entry;
     use crate::decode::test_support::pops;
 
     const RATE: u32 = 200_000; // 5 us per sample

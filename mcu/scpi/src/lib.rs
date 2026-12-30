@@ -320,7 +320,8 @@ pub fn keyword_matches(pattern: &str, input: &str) -> bool {
         pattern.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
     // A keyword like "CH1" is all short form; trailing digits after lower case ("MEASurement2") are
     // not used by the tree.
-    input.eq_ignore_ascii_case(pattern) || input.eq_ignore_ascii_case(&pattern[..short_len])
+    input.eq_ignore_ascii_case(pattern)
+        || pattern.get(..short_len).is_some_and(|short| input.eq_ignore_ascii_case(short))
 }
 
 impl<D: Device> Scpi<D> {
