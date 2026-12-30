@@ -99,15 +99,14 @@ pub(super) fn console_screen(
             // REF: shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
             pending.loop_exempt = true;
             let mut kick = hw.time().kick();
-            let q = files.ref_io.query(&mut hw.store().drive_on_event(&mut kick, &mut usb.disk));
+            let q = files.ref_io.query(&mut hw.store().drive(&mut kick, &mut usb.disk));
             super::file_reply(out, super::FileReply::Ref(&q));
         }
         ScreenCmd::CalibQuery => {
             pending.loop_exempt = true; // a file access, as REF?
             let mut kick = hw.time().kick();
             let cal = acquire::generator::calibration();
-            let q =
-                files.calib.query(&mut hw.store().drive_on_event(&mut kick, &mut usb.disk), cal);
+            let q = files.calib.query(&mut hw.store().drive(&mut kick, &mut usb.disk), cal);
             out.say(reply::calib(q));
         }
     }

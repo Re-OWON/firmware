@@ -235,7 +235,7 @@ pub(super) fn hang_due(
             {
                 let mut kick = Time::new(hw.clock, &hw.uptime).kick();
                 files.flush_now(
-                    &mut Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk),
+                    &mut Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk),
                 );
             }
             let clock = hw.clock;

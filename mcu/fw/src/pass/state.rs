@@ -93,24 +93,15 @@ impl<'a> Store<'a> {
     }
 
     /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC
-    /// block (`usb.disk`).
+    /// block (`usb.disk`). Out of line: one copy for all callers. Each of them runs on an event or in
+    /// a pass with file work, never in every pass.
+    #[inline(never)]
     pub(crate) fn drive<'b>(
         self,
         kick: &'a mut dyn FnMut(),
         disk: &'a mut usb_disk::Disk<'b>,
     ) -> crate::drive::Drive<'a, 'b> {
         crate::drive::Drive::new(self.flash(), self.port_a, kick, disk)
-    }
-
-    /// `drive` out of line, for an access that runs on an event (a key, a console command, a file
-    /// step): one copy instead of one per caller. A caller that runs in every pass keeps `drive`.
-    #[inline(never)]
-    pub(crate) fn drive_on_event<'b>(
-        self,
-        kick: &'a mut dyn FnMut(),
-        disk: &'a mut usb_disk::Disk<'b>,
-    ) -> crate::drive::Drive<'a, 'b> {
-        self.drive(kick, disk)
     }
 }
 

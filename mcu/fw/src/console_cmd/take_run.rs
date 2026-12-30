@@ -224,7 +224,7 @@ fn take_run_compare_reply(
     // starts during this handler) so 'composed' models the REF layer
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mask = files.ref_io.shown().mask();
-    let mut drive = Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk);
+    let mut drive = Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk);
     let fpgamap::take_run::CompareBufs { own, arena, lane2 } = acq.take_run.compare_bufs(gen);
     let (words, seen) = match arena {
         Ok((words, seen)) => (Ok(words), Some(seen)),

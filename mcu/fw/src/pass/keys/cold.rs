@@ -31,7 +31,7 @@ pub(crate) fn key_press(
     }
     let Io { fpga, time, store, .. } = hw.io();
     let mut kick = time.kick();
-    let mut drive = store.drive_on_event(&mut kick, &mut usb.disk);
+    let mut drive = store.drive(&mut kick, &mut usb.disk);
     let ref_key = files.ref_io.key_event(
         ui::refs::ref_key(event, &ui.menu),
         acq.app.settings(),
@@ -392,7 +392,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
             None
         }
         ui::menu::Act::CallSetting => {
-            match files.saver.load_slot(slot, &mut store.drive_on_event(&mut kick, &mut usb.disk)) {
+            match files.saver.load_slot(slot, &mut store.drive(&mut kick, &mut usb.disk)) {
                 Ok(Some(st)) => Some(st),
                 Ok(None) => {
                     ui.note.show(ms, Message::SettingEmpty(slot.index()));

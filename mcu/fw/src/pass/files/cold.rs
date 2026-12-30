@@ -194,7 +194,7 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         files.log.push_row(&row, ms);
     }
     let mut kick = time.kick();
-    let mut drive = store.drive_on_event(&mut kick, &mut usb.disk);
+    let mut drive = store.drive(&mut kick, &mut usb.disk);
     if let Some((note, _written)) = files.log.poll(&mut drive, ms) {
         log_end(acq, ui, source, note, ms);
     }

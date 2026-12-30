@@ -179,10 +179,10 @@ fn autoset_reply(out: &mut Line, ui: &UiState) {
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let slots = Slot::ALL.map(|slot| {
-        match files.saver.load_slot(
-            slot,
-            &mut Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk),
-        ) {
+        match files
+            .saver
+            .load_slot(slot, &mut Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk))
+        {
             Ok(Some(_)) => reply::SlotState::Used,
             Ok(None) => reply::SlotState::Empty,
             Err(_) => reply::SlotState::Unknown,
