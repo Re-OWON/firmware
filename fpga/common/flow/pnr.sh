@@ -305,6 +305,9 @@ for S in $SEEDS; do
   else
     echo "PNR FAILED (cross_specs.py: a clock of the board is missing)"; rc=1
   fi
+  # the paths out of the LUT RAMs: analyze lists none of them
+  ( . fpga/common/flow/tables.sh && python3 fpga/common/flow/ram_paths.py $PRJEAGLE_DB $R/sta_domains.json $R/hds.v $R/dec.sdf $CLOCK_LIST ) > $R/ram_paths.txt 2>&1 || { echo "PNR FAILED (ram_paths.py: $R/ram_paths.txt)"; rc=1; }
+  grep '^RAM_PATHS' $R/ram_paths.txt
   [ $rc != 0 ] || echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done

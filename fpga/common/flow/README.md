@@ -71,8 +71,10 @@ arc is the read output `f`, or lies in front of the read multiplexer; the read a
 | any other pair | none, and the pair fails |
 
 A read bit without a capture register, a write side without a read side, a register on the falling edge, a missing delay and
-a chip without a LUT RAM fail too (the restore image may have none). A bit of the colour table goes from the core clock to
-the pixel clock and has no `ram_ns` yet, so a chip with that table fails. Called by hand, not by pnr.sh:
+a chip without a LUT RAM fail too. The restore image takes no rows from the board and may have no LUT RAM: the report is
+then the one line RAM_PATHS PASS. The colour table goes from the core clock to the pixel clock and has one pixel clock
+(`COLOUR_TABLE_NS`, 154 ns), so that a write can mix one pixel only. pnr.sh runs the script on every seed; a FAIL fails
+the seed, the report is `ram_paths.txt` of the run. By hand:
     python3 fpga/common/flow/ram_paths.py DB sta_domains.json hds.v dec.sdf [restore]
 
 ### lane_windows.py
