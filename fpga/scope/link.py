@@ -60,6 +60,7 @@ class Link(wiring.Component):
             "wstream": In(WStream),              # Top.link_writes: valid, addr (8), data (16)
             "status": Out(LinkStatus),           # to Top.link_status
             "adc": Out(AdcIn),                   # a, b: one sample per core clock, to Top.adc; 0 while the link is down
+            "solo": In(2),                       # the core's GenPins.adc_mux, see LvdsCapture
             "sleep_adc": In(1),                  # row 0xB9 bit 0 (Top.top_settings.sleep), 1 = clock on J6 / K5 off
             # ---- PLL0 and the lane pads
             "lanes": In(WORD),                   # domain lane_word: lane n in bits 4n+3:4n, bit 4n first in time
@@ -118,6 +119,7 @@ class Link(wiring.Component):
             capture.pll0_lock.eq(self.pll0_lock),
             capture.link_reset.eq(ctl.link_reset),
             capture.lane_pick.eq(Cat(pick.sample, pick.swap)), capture.snap_word.eq(pick.snap_word),
+            capture.solo.eq(self.solo),
             capture.cmd_lane_clear.eq(row_written("cmd_lane_clear")),
             capture.cmd_lane_snap.eq(row_written("cmd_lane_snap")),
             self.adc.a.eq(capture.adc.a), self.adc.b.eq(capture.adc.b),

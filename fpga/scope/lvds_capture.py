@@ -125,6 +125,7 @@ class LvdsCapture(wiring.Component):
             # domain core: the rows of the window 0xE0
             "link_reset": In(1),                  # 0xE0 [0], power-up 1
             "lane_pick": In(3),                   # 0xE2 [2:0]
+            "solo": In(2),                        # GenPins.adc_mux: 0b01 = only CH1 on, 0b10 = only CH2
             "snap_word": In(SNAP_BITS),           # 0xE2 [6:4]
             "cmd_lane_clear": In(1),              # 0xE3, one clock
             "cmd_lane_snap": In(1),               # 0xE8, one clock
@@ -192,13 +193,24 @@ class LvdsCapture(wiring.Component):
             ]
         m.d.comb += self.link_status.eq(Cat(locked, lock_lost, slip))
 
-        # ---- core: sample lane_pick[1:0] of each group, then the groups on their channels
-        picked = Signal(LANES)
-        group_a, group_b = picked[:LANES // 2], picked[LANES // 2:]
+        # ---- core: the samples for AdcIn. CH1 is group A, with lane_pick bit 2 set group B; CH2 is the
+        # other one. Both channels on: sample lane_pick[1:0] of each group, `a` = CH1. One channel on:
+        # the board has no analog switch that puts it on both groups, so `a` and `b` are the samples s
+        # and s + 2 of its own group, s = lane_pick bit 0. They are 4 ns apart and `a` is the first
+        solo_ch1, solo_ch2 = self.solo == 0b01, self.solo == 0b10
+        upper, swap = self.lane_pick[1], self.lane_pick[2]
+        first = Signal(LANES)              # sample 0 or 1 of the word
+        third = Signal(LANES)              # sample 2 or 3
+        choices = Cat(first[:LANES // 2], third[:LANES // 2], first[LANES // 2:], third[LANES // 2:])
+        a_choice = Signal(2)               # bit 0 = third, bit 1 = group B
+        b_choice = Signal(2)
         m.d.sync += [
-            picked.eq(Cat(word_core.word_select(n, SAMPLES).bit_select(self.lane_pick[:2], 1) for n in range(LANES))),
-            self.adc.a.eq(Mux(link_up, Mux(self.lane_pick[2], group_b, group_a), 0)),
-            self.adc.b.eq(Mux(link_up, Mux(self.lane_pick[2], group_a, group_b), 0)),
+            first.eq(Cat(word_core.word_select(n, SAMPLES)[:2].bit_select(self.lane_pick[0], 1) for n in range(LANES))),
+            third.eq(Cat(word_core.word_select(n, SAMPLES)[2:].bit_select(self.lane_pick[0], 1) for n in range(LANES))),
+            a_choice[0].eq(upper & ~(solo_ch1 | solo_ch2)), b_choice[0].eq(upper | solo_ch1 | solo_ch2),
+            a_choice[1].eq(swap ^ solo_ch2), b_choice[1].eq(~(swap ^ solo_ch1)),
+            self.adc.a.eq(Mux(link_up, choices.word_select(a_choice, LANES // 2), 0)),
+            self.adc.b.eq(Mux(link_up, choices.word_select(b_choice, LANES // 2), 0)),
         ]
 
         snapshot(m, link_up, self.cmd_lane_snap, word_core, self.snap_word, Cat(self.lane_snap))

@@ -32,6 +32,8 @@ class LinkChip(Chip):
         connect(m, core.link_writes, link.wstream)
         m.d.comb += [
             core.link_status.eq(link.status), link.sleep_adc.eq(pads.sleep.sleep_adc),
+            # the board has no analog switch: the capture part puts a channel that is on alone on both lanes
+            link.solo.eq(core.board.adc_mux),
             clocks.link_clk.eq(self.pins["link_clk"]), clocks.link_reset.eq(link.link_reset),
             link.pll0_lock.eq(clocks.lock[1]), link.lanes.eq(pads.lanes),
             pads.link_reset.eq(link.link_reset), pads.adc_clock_off.eq(link.adc_clock_off),
