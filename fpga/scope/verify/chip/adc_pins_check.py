@@ -225,9 +225,14 @@ def lane_errors(text, pins_csv):
     return found + [f"lanes {' '.join(lanes)}: {fault}" for fault, lanes in clocks.items()]
 
 
+def register_of(text, net):
+    """the match of the pin connections of the input register of the pin `net`"""
+    return re.search(rf"^    \.d\({net}\),\n.*?^  \);", text, re.M | re.S)
+
+
 def in_register(text, net, changes):
     """the text with pin connections of the input register of the pin `net` changed: pin -> net"""
-    register = re.search(rf"^    \.d\({net}\),\n.*?^  \);", text, re.M | re.S)
+    register = register_of(text, net)
     body = register[0]
     for pin, new in changes.items():
         body = re.sub(rf"\.{pin}\([^()]*\)", lambda _, pin=pin, new=new: f".{pin}({new})", body)
@@ -243,6 +248,7 @@ def in_pins(pins_csv, one, other):
 def lane_damages(text, pins_csv):
     """one damage per kind of fault: prints the line that names it, returns the kinds not found"""
     outputs = re.search(r"\.d\(lane_b7\),.*?\.q0\(([^()]*)\),.*?\.q1\(([^()]*)\)", text, re.S)
+    clocks = dict(re.findall(r"\.(pclk|sclk)\(([^()]*)\)", register_of(text, "lane_b1")[0]))
     missed = []
     for kind, bad_text, bad_pins, want in (
             ("ball: B3 and B2 exchanged in pins.csv", text, in_pins(pins_csv, "B3", "B2"),
@@ -258,7 +264,7 @@ def lane_damages(text, pins_csv):
             ("bit clock: lane 8 on the core clock", in_register(text, "lane_b0", {"sclk": "core_clk"}), pins_csv,
              "lanes 8: bit clock (sclk): the board has the capture clock on ball K3, the chip takes the PLL with reference ball T7"),
             ("clock pins: both clocks of lane 9 exchanged",
-             in_register(text, "lane_b1", {"pclk": "lane_fast_clk", "sclk": "lane_word_clk"}), pins_csv,
+             in_register(text, "lane_b1", {"pclk": clocks["sclk"], "sclk": clocks["pclk"]}), pins_csv,
              "lanes 9: word clock is not half the bit clock"),
             ("K3: the oscillator as reference of the link PLL", text.replace(".refclk(link_clk)", ".refclk(clk_in_pad)"), pins_csv,
              "lanes 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15: bit clock (sclk): the board has the capture clock on ball K3"),
