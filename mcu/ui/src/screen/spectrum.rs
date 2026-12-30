@@ -2,7 +2,7 @@
 //! lines on the spectrum, made before the bands of a pass, drawn by each of them.
 use super::*;
 use crate::Code;
-use crate::draw::{CELL_H, text_width};
+use crate::draw::{Area, CELL_H, text_width};
 use crate::fft_label::{LabelPart, LabelText, Line};
 use scope_core::fft_mcu::COLUMNS;
 
@@ -85,16 +85,18 @@ impl SpectrumTexts {
         self.place_ranks(width);
     }
 
-    /// The column and the row of the tip of each line of the table; None = no tip in the plot.
+    /// The column and the row of the tip of each line of the table; None = no tip in the plot. A
+    /// tip beside or above the axis numbers counts at `ROW_TOP`, where its number can stand.
     #[inline(never)] // two callers
     #[cfg_attr(target_os = "none", optimize(size))]
     fn tips(&self) -> Tips {
         let mut tips = Tips::default();
         if let Some(LabelInputs { table: Some(t), no_fft: false, .. }) = &self.inputs {
             for (slot, (column, tip)) in tips.iter_mut().zip(t.table.tips()) {
-                let place =
-                    |tip| (cursor::COL_MIN + column as i32, cursor::ROW_MIN + i32::from(tip));
-                *slot = tip.map(place);
+                *slot = tip.map(|tip| {
+                    let row = cursor::ROW_MIN + i32::from(tip);
+                    (cursor::COL_MIN + column as i32, row.max(fft_label::ROW_TOP))
+                });
             }
         }
         tips
@@ -134,7 +136,9 @@ impl SpectrumTexts {
 
     /// Place the numbers of the table's lines at their peaks, from left to right: above the tip; a
     /// number that has the axis numbers or the box there stands under them, right of the spike;
-    /// one that would stand on the number before it goes right beside that.
+    /// one that would stand on the number before it goes right beside that. A number that would
+    /// then stand below its tip or more than a text row beside it has no place: it would be read
+    /// as the number of another line.
     #[inline(never)] // its own frame, only with changed inputs
     #[cfg_attr(target_os = "none", optimize(size))]
     fn place_ranks(&mut self, readout: i32) {
@@ -155,14 +159,18 @@ impl SpectrumTexts {
                 };
                 let above = tip - CELL_H;
                 let mut top = above.max(fft_label::ROW_TOP);
-                for place in &places {
-                    if x + W > place.x0 && top <= place.y1 && top + CELL_H > place.y0 {
-                        top = place.y1 + 1;
+                let mut x0;
+                loop {
+                    x0 = if top == above { x + 2 - W / 2 } else { x + 3 };
+                    if x0 < before.0 + W && (top - before.1).abs() < CELL_H {
+                        x0 = before.0 + W;
                     }
+                    let hit = |p: &&Area| x0 + W > p.x0 && top <= p.y1 && top + CELL_H > p.y0;
+                    let Some(place) = places.iter().find(hit) else { break };
+                    top = place.y1 + 1;
                 }
-                let mut x0 = if top == above { x + 2 - W / 2 } else { x + 3 };
-                if x0 < before.0 + W && (top - before.1).abs() < CELL_H {
-                    x0 = before.0 + W;
+                if top > tip || x0 > x + CELL_H {
+                    continue;
                 }
                 before = (x0, top);
                 *rank = Some(before);

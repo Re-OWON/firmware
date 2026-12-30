@@ -2007,11 +2007,9 @@ fn dirty_fft_label_change_marks_its_rows() {
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
     let label = |top: i32, block: fft_label::Block| rows((top, block.last_row()));
     let table_rows = label(fft_label::BODY_TOP, fft_label::Block::fft(1));
-    // the number of the peak: under the axis numbers, of the one behind the label under the label
-    let number = |top| rows((top, top + crate::draw::CELL_H - 1));
-    let high = number(fft_label::ROW_TOP);
-    let low = number(fft_label::Block::fft(1).last_row() + 1);
-    assert_eq!(screen::dirty(&a, &at(table(200))), table_rows | high | low);
+    // the number of the peak: under the axis numbers
+    let high = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + crate::draw::CELL_H - 1));
+    assert_eq!(screen::dirty(&a, &at(table(20))), table_rows | high);
     assert_eq!(screen::dirty(&a, &at(None)), table_rows | high, "the peak line in its place");
 
     let one = |start_bin, code| Screen {
@@ -2081,6 +2079,50 @@ fn the_number_of_a_peak_moves_with_its_tip() {
         n
     };
     assert_eq!(ink(55, 90), number("12"), "both numbers in full");
+}
+
+/// A number below the box, or pushed aside by others, is read as that of the line it stands at.
+#[test]
+fn a_number_stands_at_its_tip_or_not_at_all() {
+    use scope_core::{fft::Fft, fft_mcu, fft_peaks, fft_view::Trace};
+    let mut o = own();
+    o.shown.ch[1].on = true;
+    let ch1 = scope_core::fft::Source::Ch1;
+    let both = scope_core::fft::Source::Both { next_ch2: false };
+    // (source, columns and codes of the peaks of each channel, how many have a number)
+    let cases = [
+        // cut off at the top; the box leaves the second free, but not the third too
+        (ch1, [(200, 2000), (220, 1700), (260, 1000)], 2),
+        // a few columns apart on both channels: the last two have no room beside their tips
+        (both, [(60, 1000), (65, 990), (70, 980)], 4),
+    ];
+    for (source, peaks, numbers) in cases {
+        let cfg = Fft { on: true, peaks: true, source, ..Default::default() };
+        let mut cols = [0i16; fft_mcu::COLUMNS];
+        for (column, code) in peaks {
+            cols[column] = code;
+        }
+        let mut t = Trace::new();
+        let peak = scope_core::fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+        let table = fft_peaks::ShownPeaks::of(&[t.clone(), t], &cfg, &o.shown, [0; 2]);
+        let fft = FftShown { cfg: Some(cfg), table: Some(table), ..FftShown::default() };
+        let mut texts = SpectrumTexts::default();
+        texts.update(&o.shown, [Probe::X1; 2], &fft);
+        let label = texts.label();
+        let [panel, _] = label.places(label.block().unwrap(), 0);
+        let mut shown = 0;
+        for (rank, (column, tip)) in label.ranks.iter().zip(table.table.tips()) {
+            let (x, y) =
+                (cursor::COL_MIN + column as i32, cursor::ROW_MIN + i32::from(tip.unwrap()));
+            let Some((x0, top)) = *rank else { continue };
+            shown += 1;
+            let cell = crate::draw::CELL_H;
+            assert!((top - y).abs() <= cell + 1 && (x0 - x).abs() <= cell, "{x}, {y}: {x0}, {top}");
+            assert!(!panel.contains(x, y), "{x}, {y}: a hidden tip");
+        }
+        assert_eq!(shown, numbers, "{peaks:?}: {panel:?} {:?}", label.ranks);
+    }
 }
 
 /// The box stands over the peaks the user reads, or jumps from pass to pass as their levels waver.
