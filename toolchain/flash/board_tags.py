@@ -62,6 +62,15 @@ def release_files(path=TABLE):
     return table
 
 
+def models(path=STOCK_TABLE):
+    """Model tag -> the name on the case of the scope, of every row of MODELS of rl_stock.js: the tag of the HDS307S names another model."""
+    with open(path) as f:
+        found = {tag: model for model, tag in re.findall(r'^ *\{model: "([^"]+)", tag: "([^"]+)",', f.read(), re.M)}
+    if set(found) != {tag for tags in boards().values() for tag in tags}:
+        raise BoardError(f"MODELS of {path} and BOARDS do not have the same model tags")
+    return found
+
+
 def tried_tags(path=STOCK_TABLE):
     """The model tags of the scopes on which our RAM loader was started for real: `tried: true` in MODELS of rl_stock.js."""
     with open(path) as f:

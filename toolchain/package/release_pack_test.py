@@ -183,8 +183,9 @@ def writes_the_release(f):
     with open(os.path.join(boot_own_images.MCU, "Cargo.toml"), "rb") as cargo_toml:
         version = tomllib.load(cargo_toml)["workspace"]["package"]["version"]
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
-    same = [sorted(held) == sorted([*names.values(), "manifest.json"]), written == manifest, written["version"] == version,
-            written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), written["loader_packages"] == [],
+    updates = [f"Scope-{model}.upp" for model in ("HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242")]
+    same = [sorted(held) == sorted([*names.values(), *updates, "manifest.json"]), written == manifest, written["version"] == version,
+            written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), [file["name"] for file in written["loader_packages"]] == updates,
             [file["board"] for file in written["files"]] == list(names)]
     for file, board in zip(written["files"], BOARDS):
         parts = {"loader": f.pinned["loader_image"], "bootloader": f.bootloaders[board], "app": f.apps[board], "fpga": f.fpga[board],
@@ -198,7 +199,7 @@ def writes_the_release(f):
 
 
 def makes_a_scope_upp_for_the_boards_of_the_switch(f):
-    """A board of SCOPE_UPP_BOARDS has one for each of its model tags: the original bootloader refuses that of another tag. For a board whose loader never
+    """A board of SCOPE_UPP_BOARDS has one for each of its models: the original bootloader refuses that of another model tag. For a board whose loader never
     ran on a scope the release is refused before the build: behind the update its owner may have a scope that does not start."""
     saved, built = (upp.SCOPE_UPP_BOARDS, board_tags.tried_tags), f.builds
     try:
@@ -206,14 +207,15 @@ def makes_a_scope_upp_for_the_boards_of_the_switch(f):
         upp.SCOPE_UPP_BOARDS = ("parallel", "hds2102_ls")
         ok = [f.refused("SCOPE_UPP_BOARDS names the board hds2102_ls"), f.builds == built]
         upp.SCOPE_UPP_BOARDS = ("parallel",)
-        listed, tags = f.release("switched")["loader_packages"], list(board_tags.boards()["parallel"])
+        listed, tags = f.release("switched")["loader_packages"], {
+            "HDS307S": "HDS272SE_1", "HDS272S": "HDS272S_1", "HDS272": "HDS272_1", "HDS242S": "HDS242S_1", "HDS242": "HDS242_1"}
     finally:
         upp.SCOPE_UPP_BOARDS, board_tags.tried_tags = saved
-    ok.append(sorted(n for n in os.listdir(f.path("switched")) if n.endswith(".upp")) == sorted(f"Scope-{tag}.upp" for tag in tags))
-    for tag, entry in zip(tags, listed, strict=True):
-        with open(f.path("switched", f"Scope-{tag}.upp"), "rb") as file:
+    ok.append(sorted(n for n in os.listdir(f.path("switched")) if n.endswith(".upp")) == sorted(f"Scope-{model}.upp" for model in tags))
+    for (model, tag), entry in zip(tags.items(), listed, strict=True):
+        with open(f.path("switched", f"Scope-{model}.upp"), "rb") as file:
             blob = file.read()
-        ok += [entry == {"name": f"Scope-{tag}.upp", "board": "parallel", "length": len(blob), "sha256": release_pack.sha(blob)},
+        ok += [entry == {"name": f"Scope-{model}.upp", "model": model, "board": "parallel", "length": len(blob), "sha256": release_pack.sha(blob)},
                is_loader_package(blob, f.pinned["loader_image"], tag)]
     return all(ok)
 

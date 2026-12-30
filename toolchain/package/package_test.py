@@ -61,7 +61,7 @@ def check_switch():
     """The original firmware is gone behind this update: on a board whose loader never ran, the owner may be left with a scope that does not start."""
     saved = upp.SCOPE_UPP_BOARDS, board_tags.tried_tags
     assert 'HDS272SE_1' in saved[1](), 'the run on the HDS307S is not read from rl_stock.js'
-    upp.scope_upp_boards()                    # the committed switch stands
+    assert upp.scope_upp_boards() == ('parallel',), 'a release holds a Scope.upp for another board than that of the HDS307S'
     try:
         board_tags.tried_tags = lambda: {'HDS272SE_1'}
         for boards in ((), ('parallel',)):

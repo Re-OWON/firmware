@@ -1,5 +1,6 @@
 # The site of this repository on GitHub Pages: the documentation (docs/mkdocs.yml), and beside it the newest release, which the
-# installer page loads: manifest.json and the update file of each board that it lists. Without a release these files are not there.
+# installer page loads: manifest.json, the update file of each board and each Scope-<model>.upp that it lists. Without a release these
+# files are not there.
 # A pull request only builds the documentation, so that a broken link shows there.
 name: Pages
 on:
@@ -34,7 +35,7 @@ jobs:
           if [ -z "$release" ]; then echo "No release yet: the site goes out without its files."; exit 0; fi
           cd docs/site
           gh release download "$release" --pattern manifest.json
-          files=$(jq -er '.files[] | "\(.length) \(.sha256) \(.name)"' manifest.json)
+          files=$(jq -er '(.files + (.loader_packages // []))[] | "\(.length) \(.sha256) \(.name)"' manifest.json)
           mapfile -t rows <<< "$files"
           for row in "${rows[@]}"; do
             read -r length sha256 name <<< "$row"

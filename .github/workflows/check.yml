@@ -392,8 +392,8 @@ jobs:
           test "$(jq -r .commit manifest.json)" = "$GITHUB_SHA"
           found=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[].ref | select(. == \"refs/tags/$tag\")")
           if [ -n "$found" ]; then echo "no new version: $tag exists"; exit 0; fi
-          # the update file and the ELF of each board
-          names=$(jq -er '(.app_build | split("+")[1]) as $build | .files[] | .name, "\($build)-\(.board)"' manifest.json)
+          # the update file and the ELF of each board, and each Scope-<model>.upp
+          names=$(jq -er '((.app_build | split("+")[1]) as $build | .files[] | .name, "\($build)-\(.board)"), .loader_packages[].name' manifest.json)
           mapfile -t files <<< "$names"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --latest --generate-notes manifest.json "${files[@]}"
           gh workflow run pages.yml --ref main

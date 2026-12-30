@@ -15,10 +15,10 @@ An update file (update_file.py; its name: RELEASE_FILES of rl_session.js) holds 
 FPGA image of the BUNDLE and the restore image are those of the board. The loader and the restore image are the files
 loader_image.bin and <board>-fpga-restore.bin of toolchain/flash and not built here. A .pin file holds the sha256 of its image, and the words `no scope run`
 behind it as long as that image has not run on a scope: then the build says so in a line NOTE.
-For each board of SCOPE_UPP_BOARDS (upp.py; none today) a release also has a Scope-<model tag>.upp for each of its tags: the same RAM loader as an update of
+For each board of SCOPE_UPP_BOARDS (upp.py) a release also has a Scope-<model>.upp for each of its models: the same RAM loader as an update of
 the original bootloader, with the start code of loader_start.py in front. The owner copies it to the drive as Scope.upp.
 manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and in `files` each update file with its board, length and
-sha256 and those of its parts; in `loader_packages` the Scope-<model tag>.upp files the same way.
+sha256 and those of its parts; in `loader_packages` the Scope-<model>.upp files the same way, with their `model`.
 Refused, each with its own message: an uncommitted tree, a board without a BUNDLE or with two, a BUNDLE for a board that BOARDS does not list, a board of SCOPE_UPP_BOARDS
 on whose scopes the loader never ran, a board without a restore image, an FPGA or restore image of another board than the HDS307S without the record that its pads were compared with the original image
 (package.check_pad_record), an app compiled for another register map than the FPGA image, an app without exactly one mark of its
@@ -207,17 +207,23 @@ def build_packs(work, bundles, loader, restores, checked=None):
 
 
 def loader_packages(loader):
-    """{name of the file: (board, bytes)} of every Scope.upp a release holds with the image `loader`: one for each tag of a board of SCOPE_UPP_BOARDS."""
+    """{model: (board, bytes)} of every Scope.upp a release holds with the image `loader`: one for each model of a board of SCOPE_UPP_BOARDS."""
     try:
-        return {f"Scope-{tag}.upp": (board, upp.encode(plain)) for board in upp.scope_upp_boards()
+        models = board_tags.models()
+        return {models[tag]: (board, upp.encode(plain)) for board in upp.scope_upp_boards()
                 for tag, plain in upp.board_packages(loader_start.app_section(loader), board).items()}
     except ValueError as e:
         raise ReleaseError(f"Scope.upp: {e}") from None
 
 
+def loader_file(model):
+    """The name of the Scope.upp of `model` in a release."""
+    return f"Scope-{model}.upp"
+
+
 def loader_entries(updates):
     """The list `loader_packages` of manifest.json for what loader_packages() gives."""
-    return [{"name": name, "board": board, **measure(blob)} for name, (board, blob) in updates.items()]
+    return [{"name": loader_file(model), "model": model, "board": board, **measure(blob)} for model, (board, blob) in updates.items()]
 
 
 def measure(data):
@@ -236,7 +242,7 @@ def write_release(out, packs, updates, facts, nextpnr):
         files.append({"name": names[board], "board": board, **measure(blob),
                       "fpga": {"id": "%04x" % pack.fpga.image_id, "map_rev": pack.fpga.map_rev, "nextpnr": nextpnr[board]},
                       "parts": {name: measure(data) for name, data in parts_of(pack).items()}})
-    blobs.update((name, blob) for name, (_board, blob) in updates.items())
+    blobs.update((loader_file(model), blob) for model, (_board, blob) in updates.items())
     manifest = {**facts, "files": files, "loader_packages": loader_entries(updates)}
     os.makedirs(out)
     for name, data in blobs.items():
