@@ -627,12 +627,12 @@ impl Run {
         }
         let r = rev6(b);
         if r < MEAN_SHARE_FLATTOP.len() {
-            self.less_mean(r, g[0], if r == 0 { g[0] } else { gc[GROUP - 1] }, real, arena);
+            self.less_mean(r, g, &gc, real, arena);
         }
     }
 
     /// The mean of the record comes off the lines 0..=4, so that the position of a trace is not in
-    /// its spectrum: `z`, `zm` = the outputs `r` and M - `r` (r = 0: both output 0) of the read. A
+    /// its spectrum. `g`, `gc` = the rows of the outputs `r` and M - `r` of the read (`pass2_pair`). A
     /// constant under the window has these lines only and line 0 is its size (`mean_shares`); all
     /// are real, so that a mirrored output takes the same share. Not for a record in half the take
     /// or less: its window is cut, `pad_short` has taken its mean in whole codes.
@@ -641,14 +641,15 @@ impl Run {
     fn less_mean(
         &mut self,
         r: usize,
-        z: [i32; 2],
-        zm: [i32; 2],
+        g: &[[i32; 2]; GROUP],
+        gc: &[[i32; 2]; GROUP],
         real: bool,
         arena: &mut [[i16; 2]; M],
     ) {
         if self.size == FftSize::K8 && self.samples <= FftSize::K8.n() / 2 {
             return;
         }
+        let (z, zm) = (g[0], if r == 0 { g[0] } else { gc[GROUP - 1] });
         // the line, its output, its point, and the bits its read is coarser than that of line 0
         let (line, output, point, coarser) = match (real, r) {
             (true, _) => (r << u8::from(self.size == FftSize::K16), r, pair_point(z, zm, r), 0),
