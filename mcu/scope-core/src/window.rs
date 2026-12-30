@@ -953,8 +953,8 @@ mod tests {
     }
 
     /// Whole ratios: K4 at 20 ms/div has 250 samples per division -> zip 10, 600 points; 5 ns/div
-    /// at 250 MSa/s has 15 samples on the screen -> interp 20. The window starts half its span
-    /// before the trigger sample.
+    /// at 250 MSa/s has 15 samples on the screen -> interp 20, on the HDS2202 at 125 MSa/s 7.5
+    /// samples -> interp 40. The window starts half its span before the trigger sample.
     #[test]
     fn whole_ratio_windows_start_half_a_span_before_the_trigger() {
         let a = Acq {
@@ -977,8 +977,10 @@ mod tests {
             lp: 0,
         };
         let w = Window::of(&a);
-        assert_eq!(a.derive().rate_milli_sps(), 250_000_000_000);
-        assert_eq!(w, Window::new(Mode::Interp(20), a.derive().trig_sample - 8, 300));
+        let (rate, ratio, before) =
+            if crate::is_hds2202() { (125_000_000_000, 40, 4) } else { (250_000_000_000, 20, 8) };
+        assert_eq!(a.derive().rate_milli_sps(), rate);
+        assert_eq!(w, Window::new(Mode::Interp(ratio), a.derive().trig_sample - before, 300));
     }
 
     /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313
@@ -1288,8 +1290,9 @@ mod tests {
         assert_eq!(cases, 3 * 3 * 3 * 5);
     }
 
-    /// The records that fit one slot, never deep: S16K DUAL, S16K SINGLE, S16K PEAK, K32 SINGLE.
-    fn slot_fit_acqs() -> [Acq; 4] {
+    /// The records that fit one slot, never deep: S16K DUAL, S16K PEAK, S16K SINGLE, K32 SINGLE;
+    /// the HDS2202 has no SINGLE record.
+    fn slot_fit_acqs() -> Vec<Acq> {
         let single = |depth| {
             Tb::ALL
                 .into_iter()
@@ -1303,7 +1306,6 @@ mod tests {
                     lp: 0,
                 })
                 .find(|a| a.derive().regs.interleave)
-                .unwrap()
         };
         let s16p = Acq {
             tb: Tb::Ms1,
@@ -1315,20 +1317,10 @@ mod tests {
             lp: 0,
         };
         assert!(s16p.derive().peak_active(), "{s16p:?}");
-        [
-            Acq {
-                tb: Tb::Us10,
-                depth: Depth::S16K,
-                ch_on: [true, true],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            },
-            single(Depth::S16K),
-            s16p,
-            single(Depth::K32),
-        ]
+        let s16d = Acq { tb: Tb::Us10, mode: AcqMode::Sample, ..s16p };
+        let singles = [single(Depth::S16K), single(Depth::K32)];
+        assert!(singles.iter().all(|s| s.is_some() != crate::is_hds2202()), "{singles:?}");
+        [s16d, s16p].into_iter().chain(singles.into_iter().flatten()).collect()
     }
 
     /// `Partial::mask` of a K4 slot record reads no row and masks nothing.
@@ -1421,8 +1413,9 @@ mod tests {
                 }
             }
         }
+        // the HDS2202 has no K32 SINGLE: every record here is whole
         assert!(
-            head_seen >= 3 && tail_seen >= 8,
+            crate::is_hds2202() || head_seen >= 3 && tail_seen >= 8,
             "cut records seen: head {head_seen}, tail {tail_seen}"
         );
     }

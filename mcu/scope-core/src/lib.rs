@@ -83,6 +83,14 @@ extern crate self as scope_core;
 #[path = "../examples/fft_ref/reference.rs"]
 mod fft_ref;
 
+/// The board of this build is the HDS2202: each channel has its own converter at 125 MSa/s at
+/// most, so there is no SINGLE record and no 64K. Told by the board the build names, never by the
+/// constant the code under test reads.
+#[cfg(test)]
+pub(crate) fn is_hds2202() -> bool {
+    option_env!("HDS_BOARD") == Some("hds2202_ls")
+}
+
 // meas_stream.rs and fft_mcu.rs against plain references; test builds only.
 #[cfg(test)]
 mod reference_tests;

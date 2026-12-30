@@ -338,6 +338,9 @@ mod tests {
     /// both channels, for a larger and a smaller other half and over the accepted amplitudes.
     #[test]
     fn signal_ratio_is_met_on_the_staircase() {
+        if crate::is_hds2202() {
+            return; // one converter per channel: no halves to compare, `SCAL GAIN` is refused
+        }
         let mut seed = 11;
         for ch in 0..2u8 {
             for slope in [0.009, -0.004, -0.035, 0.0] {
@@ -366,6 +369,9 @@ mod tests {
     /// of 922 / 1024), while the words +-1.0 of the same runs are not.
     #[test]
     fn skew_words_alone_are_biased() {
+        if crate::is_hds2202() {
+            return; // one converter per channel: no halves to compare, `SCAL GAIN` is refused
+        }
         let (d, mut seed) = (staircase(0.009, -1.7), 5);
         let (mut skew, mut probe) = (0f64, 0f64);
         for amp in [57.0, 60.0, 62.0, 66.0, 70.0, 72.0] {
@@ -380,6 +386,9 @@ mod tests {
 
     #[test]
     fn unusable_signals_are_refused_by_name() {
+        if crate::is_hds2202() {
+            return; // one converter per channel: no halves to compare, `SCAL GAIN` is refused
+        }
         let (d, mut seed) = (staircase(0.009, -1.7), 3);
         let mut first = |wave: &dyn Fn(f64) -> f64| {
             let mut cal = master();

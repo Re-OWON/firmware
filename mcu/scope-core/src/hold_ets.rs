@@ -1229,19 +1229,22 @@ mod tests {
     #[test]
     fn locked_ets_rise_time_is_within_10_percent() {
         const RUNS: u64 = 16;
-        let cases = [5u16, 10, 20, 40].map(|r| [1.5f64, 2.5, 4.0].map(|rise| (r, rise)));
-        let mut sums = [0.0; 12];
+        // ratio 5 is 20 ns/div at 250 MSa/s: the HDS2202 has no such rate
+        let ratios: &[u16] = if crate::is_hds2202() { &[10, 20, 40] } else { &[5, 10, 20, 40] };
+        let cases: Vec<_> =
+            ratios.iter().flat_map(|&r| [1.5f64, 2.5, 4.0].map(|rise| (r, rise))).collect();
+        let mut sums = vec![0.0; cases.len()];
         for run in 0..RUNS {
             let mut seed = 0x0e75_3ea5_u64 ^ run.wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut u = move || {
                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
                 ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
             };
-            for (sum, &(ratio, rise)) in sums.iter_mut().zip(cases.as_flattened()) {
+            for (sum, &(ratio, rise)) in sums.iter_mut().zip(&cases) {
                 *sum += locked_rise_error(&MeasRig::of(ratio), rise, &mut u);
             }
         }
-        for (sum, &(ratio, rise)) in sums.iter().zip(cases.as_flattened()) {
+        for (sum, &(ratio, rise)) in sums.iter().zip(&cases) {
             let error = sum / RUNS as f64;
             assert!(error <= 0.1 * rise, "rise {rise} ratio {ratio}: rise error {error:.3}");
         }

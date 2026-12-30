@@ -382,13 +382,14 @@ fn slot_records_are_never_cut() {
     let single = Tb::ALL
         .into_iter()
         .map(|tb| acq_of(tb, Depth::S16K, [true, false], AcqMode::Sample))
-        .find(|a| a.derive().regs.interleave)
-        .unwrap();
+        .find(|a| a.derive().regs.interleave);
+    // the HDS2202 has no SINGLE record
+    assert_eq!(single.is_some(), !crate::is_hds2202());
     let s16p = acq_of(Tb::Ms1, Depth::S16K, [true, true], AcqMode::Peak);
     assert!(s16p.derive().peak_active(), "{s16p:?}");
-    let slot_fit = [acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample), single, s16p];
+    let dual = acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample);
     let mut slot_cases = 0;
-    for a in slot_fit {
+    for a in [dual, s16p].into_iter().chain(single) {
         assert!(!a.derive().deep() && !a.may_be_cut(), "{a:?}");
         let depth = a.depth.samples();
         let dom = a.derive().sample_dom();
@@ -427,7 +428,8 @@ fn slot_records_are_never_cut() {
             }
         }
     }
-    assert_eq!(slot_cases, 3 * 3 * 5 * 3); // S16K DUAL, SINGLE, PEAK
+    let records = if crate::is_hds2202() { 2 } else { 3 }; // S16K DUAL, PEAK, SINGLE
+    assert_eq!(slot_cases, records * 3 * 5 * 3);
 }
 
 /// A record that is not deep: its part changes nothing.
@@ -450,6 +452,9 @@ fn whole_part_of_a_4k_record_changes_nothing() {
 #[test]
 fn full_ring_record_keeps_its_fft() {
     use crate::acq::Depth;
+    if crate::is_hds2202() {
+        return; // no SINGLE record, so none as large as its ring
+    }
     for (depth, seg_choice, size, start) in [
         (Depth::S16K, 2, FftSize::K16, 0),
         (Depth::S16K, 2, FftSize::K8, 604),

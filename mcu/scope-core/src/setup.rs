@@ -807,8 +807,10 @@ mod tests {
                 }
             }
         }
-        // every format the table names is reached (K64 SINGLE only; K32 DUAL / PEAK deep)
-        assert!(seen[..5] == [[true; 3]; 5] && seen[5][1], "{seen:?}");
+        // every format the table names is reached (K64 SINGLE only; K32 DUAL / PEAK deep); the
+        // HDS2202 has SINGLE at no other depth, and its settings refuse K64
+        let formats = [true, !crate::is_hds2202(), true];
+        assert!(seen[..5] == [formats; 5] && seen[5][1], "{seen:?}");
         // roll: one scan record whatever the choice; deep: the choice is inert
         let roll = Setup {
             tb: acq::ROLL_FROM_TB,

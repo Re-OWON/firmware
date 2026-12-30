@@ -992,8 +992,8 @@ mod tests {
             );
             assert_eq!(
                 (s.acq().derive().regs.interleave, s.acq().derive().regs.sample_div),
-                (true, 1),
-                "250 MSa/s"
+                (!crate::is_hds2202(), 1),
+                "the fastest rate"
             );
             let c = s.trig_source.index();
             let mut m = [None; 2];
@@ -1007,6 +1007,9 @@ mod tests {
     }
 
     fn halves_matched(c: usize, invert: bool) {
+        if crate::is_hds2202() {
+            return; // one converter per channel: its two groups cannot differ
+        }
         let master = unit_like_master();
         let mut seed = 7;
         for d in [line(1.018, -1.7), line(0.985, 2.3), stairs()] {
@@ -1132,6 +1135,9 @@ mod tests {
         reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
     )]
     fn sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends() {
+        if crate::is_hds2202() {
+            return; // one converter per channel: its two groups cannot differ
+        }
         let (master, d) = (unit_like_master(), stairs());
         let Progress::Done(corr) = halves_run(&master, &d, &mut 11) else { panic!() };
         for c in 0..2 {
@@ -1182,10 +1188,13 @@ mod tests {
     #[test]
     fn halves_faults_fail_the_run() {
         let master = unit_like_master();
-        assert_eq!(
-            halves_run(&master, &line(0.85, 0.0), &mut 3),
-            Progress::Failed(Fail::Range, ChannelId::Ch1)
-        );
+        // the HDS2202 has one converter per channel: its two groups cannot differ
+        if !crate::is_hds2202() {
+            assert_eq!(
+                halves_run(&master, &line(0.85, 0.0), &mut 3),
+                Progress::Failed(Fail::Range, ChannelId::Ch1)
+            );
+        }
         let sc = SelfCal { range: HALF_RANGE, point: Point::HalfCh2, ..SelfCal::new() };
         let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
         assert_eq!(

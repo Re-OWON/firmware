@@ -1157,7 +1157,9 @@ mod exclusion_tests {
         let mut u = UserSettings::new();
         u.set(Setting::Ch2Switch, 1);
         u.set(Setting::RecordLength, LENGTH_64K);
-        assert_eq!(u.choices().depth, Depth::K64);
+        // the HDS2202 has no 64K: the choice is 32K at once
+        let chosen = if crate::is_hds2202() { Depth::K32 } else { Depth::K64 };
+        assert_eq!(u.choices().depth, chosen);
         u.set_math(1);
         assert_eq!((u.get(Setting::RecordLength), u.choices().depth), (LENGTH_32K, Depth::K32));
         u.set(Setting::RecordLength, LENGTH_64K);

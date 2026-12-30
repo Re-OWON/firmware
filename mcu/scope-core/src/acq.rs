@@ -986,7 +986,7 @@ mod tests {
 
     #[test]
     fn an_odd_split_keeps_the_trigger_on_the_first_sample_of_its_element() {
-        // CH1 alone at the fastest time base: SINGLE, two samples per element
+        // CH1 alone at the fastest time base: SINGLE, two samples per element (the HDS2202: DUAL)
         let even = Acq {
             tb: Tb::Ns5,
             depth: Depth::K4,
@@ -996,9 +996,14 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(even.derive().regs.single());
-        assert_eq!(Acq { split: 101, ..even }.derive(), even.derive());
-        assert_eq!(Acq { split: -99, ..even }.derive(), Acq { split: -100, ..even }.derive());
+        let odd = Acq { split: 101, ..even }.derive();
+        if crate::is_hds2202() {
+            assert_eq!((odd.regs.single(), odd.trig_sample), (false, 2101));
+        } else {
+            assert!(even.derive().regs.single());
+            assert_eq!(odd, even.derive());
+            assert_eq!(Acq { split: -99, ..even }.derive(), Acq { split: -100, ..even }.derive());
+        }
         // DUAL: every sample is an element
         let dual = Acq { ch_on: [true, true], split: 101, ..even }.derive();
         assert_eq!(dual.trig_sample, 2101);
@@ -1119,7 +1124,8 @@ mod tests {
                 let prev = Acq { tb: a.tb.faster(), ..a };
                 assert!(a.derive().rate_milli_sps() <= prev.derive().rate_milli_sps(), "{a:?}");
             }
-            let max_rate = if a.ch_on[0] && a.ch_on[1] { 125_000_000_000 } else { 250_000_000_000 };
+            let two_ch_rate = crate::is_hds2202() || a.ch_on[0] && a.ch_on[1];
+            let max_rate = if two_ch_rate { 125_000_000_000 } else { 250_000_000_000 };
             // samples/div = spd / 1e12 exactly; span = depth / samples per div
             let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(a.tb.ns());
             let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
@@ -1217,15 +1223,19 @@ mod tests {
         }
         .derive()
         .regs;
+        // one channel alone: both converters on it, two samples per element; the HDS2202 has one
+        // converter per channel
+        let (interleave, pre, post) =
+            if crate::is_hds2202() { (false, 2000, 1999) } else { (true, 1000, 1000) };
         assert_eq!(
             fast,
             AcqRegs {
                 ch_enable: 1,
                 sample_div: 1,
-                interleave: true,
+                interleave,
                 samples: 4000,
-                pre: 1000,
-                post: 1000,
+                pre,
+                post,
                 mode: AcqMode::Sample,
                 seg_log2: 0,
                 lp: 0
@@ -1274,7 +1284,7 @@ mod tests {
         }
         .derive()
         .regs;
-        assert_eq!((ch2.ch_enable, ch2.interleave), (2, true));
+        assert_eq!((ch2.ch_enable, ch2.interleave), (2, interleave));
     }
 
     #[test]

@@ -1026,9 +1026,11 @@ mod tests {
     #[test]
     fn hz_per_div_and_range_follow_rate_and_zoom() {
         use crate::acq::Depth;
-        // tb 0 one channel = interleaved 250 MSa/s (acq.rs rate_milli_sps: per_clk 2)
+        // tb 0 one channel = interleaved 250 MSa/s (acq.rs rate_milli_sps: per_clk 2); the HDS2202
+        // has one converter per channel
+        let fastest = if crate::is_hds2202() { 125_000_000_000u64 } else { 250_000_000_000 };
         let cases = [
-            (Tb::Ns5, Depth::K4, 250_000_000_000u64),
+            (Tb::Ns5, Depth::K4, fastest),
             (Tb::Ms1, Depth::K4, 250_000_000),
             (Tb::Ms1, Depth::K32, 2_500_000_000),
         ];
