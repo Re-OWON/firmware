@@ -22,6 +22,9 @@ If a value reads `-`, the record does not contain it. Freq, Period and Duty need
 per division. They can also read `-` for a burst of up to 8 periods that never returns to its rest level: measure its
 period with the cursors, see below.
 
+A `<` before Rise or Fall, for example `<1.6μs`, means that the edge is shorter than the record can tell: choose a
+shorter time per division to see its real time.
+
 ## See how much a value varies
 
 1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
