@@ -154,7 +154,7 @@ SIGNED = tuple(r.addr for r in ROWS if r.signed and r.kind == "W")
 # term for them): {addr: (name, read value, write key or None)}; 0xBE: writing RELOAD_KEY and
 # releasing reboots the FPGA (multiboot)
 STROBE_PATH = {r.addr: (r.name,) + tuple(r.strobe) for r in ROWS if r.strobe}
-# board_pins.py takes the strobe rows from rows_base.py alone
+# strobe_rows.py takes the strobe rows from rows_base.py alone
 assert set(STROBE_PATH) == {r.addr for r in rows_base.ROWS if r.strobe}, "a strobe row outside rows_base.py"
 # the bits of the status row (0x0E) and of the events row (0x0F), named after the fields that fill
 # them

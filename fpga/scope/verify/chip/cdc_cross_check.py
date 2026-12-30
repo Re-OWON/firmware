@@ -757,7 +757,7 @@ def selftest():
         for k, (name, fn, old, new, want) in enumerate(DAMAGES):
             tree = os.path.join(d, "tree%d" % k)
             os.makedirs(tree)
-            subprocess.run("cp --parents fpga/*/*.py toolchain/amaranth_pin.txt " + shlex.quote(tree), shell=True, cwd=root_dir, check=True)
+            subprocess.run("cp --parents fpga/*/*.py fpga/boards/*/*.py toolchain/amaranth_pin.txt " + shlex.quote(tree), shell=True, cwd=root_dir, check=True)
             p = subprocess.run([sys.executable, "-I", os.path.join(root_dir, "fpga/common/verify/module_path.py"), os.path.join(tree, "fpga"), HERE, fn],
                                capture_output=True, text=True, check=True).stdout.strip()
             src = open(p).read()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pad electrical keys from our own pad table, run by the chip flow before place and route.
-PINS.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of pad_table() of common.pins
+PINS.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of pad_table() of the board
 per net (keys != UNSET, in PIN_FILE_KEYS order); the whole row incl. SRMODE goes to PADS.json
 ({ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}}, UNSET = "-" = no term) for the
 option --pads of the bitgen. Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv] (rewrites
@@ -13,7 +13,10 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "fpga"))
-from common.pins import PIN_FILE_KEYS, PAD_KEYS, UNSET, pad_table  # noqa: E402
+from boards import BOARD  # noqa: E402
+
+
+PIN_FILE_KEYS, PAD_KEYS, UNSET = BOARD.pins.PIN_FILE_KEYS, BOARD.pins.PAD_KEYS, BOARD.pins.UNSET
 
 
 def main():
@@ -29,7 +32,7 @@ def main():
             for r in csv.DictReader(open(from_csv)):
                 if r["net"]:
                     f.write("%s %s\n" % (r["net"], r["ball"]))
-    table = pad_table()
+    table = BOARD.pins.pad_table()
     out, pads, seen = [], {}, set()
     for line in open(pins_path).read().split("\n"):
         f = line.split()
@@ -39,7 +42,7 @@ def main():
             continue
         net, ball = f
         if net not in table:
-            raise SystemExit("pins_elec: net %s (ball %s) not in fpga/common/pins.py PINS" % (net, ball))
+            raise SystemExit("pins_elec: net %s (ball %s) not in fpga/boards/hds307s/pins.py PINS" % (net, ball))
         row = table[net]
         out.append(" ".join(f + ["%s=%s" % (k, row[k]) for k in PIN_FILE_KEYS if row[k] != UNSET]))
         pads[ball.upper()] = dict(row, net=net)

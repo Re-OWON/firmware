@@ -5,7 +5,7 @@ PLLs and global clocks, the reset generator, the capture phase stepper, the imag
 reload trigger.
 
 - **Code:** `fpga/scope/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
-  by side: `clocks.py` (`u_clocks`: PLLs, clock buffers, phase stepper; parameters and frequencies in `clock_table.py`),
+  by side: `clocks.py` (`u_clocks`: PLLs, clock buffers, phase stepper; parameters in `fpga/boards/hds307s/clock_params.py`, frequencies in `clock_table.py`),
   `pads.py` (`u_pads`; reload trigger and sleep bits in `multiboot.py`), `top.py` (`u_core`), `testbank.py`
   (`u_testbank`, test and unit images, docs/44).
 - **Verification:** `fpga/scope/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
@@ -31,7 +31,7 @@ reload trigger.
 | board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, display setup bus out0 clock / out2 data / out26 select (row 0xFC `display_word`, 1 at rest, docs/40), band PWM out28/29, gen_off out30 | out* |
 | generator pin | gen_off (out30) = 1 disconnects the generator output and powers up 1: the core clock, and with it the first settings, comes only after the PLL lock | out30 |
 | other pins | out35 = `board.toggle_1k`, a 1 kHz square wave from the front-end control counter (docs/40, role open: HYPOTHESIS); out38/out39 = `board.adc_mux` (docs/40; follows the channel enables; 1/1 at power-up until the firmware writes them) | out35, out38, out39 |
-| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/common/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
+| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/boards/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
 
 **Which clean window to use.** One turn of the phase has 64 steps and two stretches where a lane of the ADC bus is sampled on its
 edge, one per channel, about half a turn apart. The two clean windows between them are not equal: in the window after CH1's bad
@@ -42,7 +42,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
   also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
-  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_table.py`; the sampling edge depends on the display kind, see "LCD sampling edge" below), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
+  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_params.py`; the sampling edge depends on the display kind, see "LCD sampling edge" below), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
@@ -55,7 +55,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
   same 0.125 ns. The domains `core`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable. A fourth clock is not from a PLL: the write strobe pad
-  `exmc_nwe` (domain `nwe`, shortest period 91.7 ns = 11 clocks of 120 MHz, `BUS_CLOCKS` in `clock_table.py`) clocks the two flip-flops of the
+  `exmc_nwe` (domain `nwe`, shortest period 91.7 ns = 11 clocks of 120 MHz, `BUS_CLOCKS` in `clock_params.py`) clocks the two flip-flops of the
   reload trigger, so the reload works while every PLL is down. Its hold is checked on the routed design by
   `fpga/common/flow/nwe_hold.py` (called by `pnr.sh`): the bus keeps data, address and NE0 at least that long after the rise
   of NWE: the bus figure is 8.3 ns (one 120 MHz bus clock) and the check needs the clock path plus hold time minus the

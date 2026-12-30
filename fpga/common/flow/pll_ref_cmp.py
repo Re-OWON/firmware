@@ -16,7 +16,7 @@ from dataclasses import dataclass
 sys.path.insert(0, "toolchain/bitstream")
 sys.path.insert(0, "fpga")
 import eg4_decode  # noqa: E402
-from common import clock_table  # noqa: E402  (stdlib only)
+from boards import BOARD  # noqa: E402  (stdlib only)
 from pll_run import CTL_NAMES, PLL_AT, Void, clk0_sources  # noqa: E402
 from pll_run import pib_neighbour, pin_forms, pll_tiles, tile_mismatches  # noqa: E402
 
@@ -41,7 +41,7 @@ STOCK_DECLARED_ARM = {
         "stock REFCLK_11 from GCLK1; ours REFCLK_10 (pad-T7 arm, read on silicon, TD g1g_T7)",
     "+ARCVAL(REFCLK,REFCLK_10)":
         "pad-T7 arm (read on silicon): gclkio pad T7 behind an explicit GCLK (TD g1g_T7)"}
-# PLL outputs that the factory design runs and ours leaves off (clock_table.PLL_NETS): cell ->
+# PLL outputs that the factory design runs and ours leaves off (BOARD.clock_params.PLL_NETS): cell ->
 # (output, factory-only phase and divider bits of the fields "divider - 1" and "phase", raw record
 # bits). Off = divider 1, phase 1, not enabled, as the vendor tool writes an unused output
 STOCK_OFF = {
@@ -298,7 +298,7 @@ def off_outputs(name):
     """(declared terms, raw bits) of the outputs that the factory design runs and ours leaves off"""
     declared, bits = {}, []
     for k, fields, raw in STOCK_OFF[name]:
-        assert clock_table.PLL_NETS[name.split(".")[1]][k] is None, \
+        assert BOARD.clock_params.PLL_NETS[name.split(".")[1]][k] is None, \
             "%s output %d is in use" % (name, k)
         for a in ["-PROPERTY(PLL.CLKC%d_ENABLE,ENABLE)" % k,
                   "-WIRE(PLL_CLKC%d)" % k] + ["-SELECTOR(PLL,CLKC%d_%s)" % (k, f) for f in fields]:

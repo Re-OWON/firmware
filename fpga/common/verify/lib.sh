@@ -100,11 +100,11 @@ expect_checks() {
   echo "$ok $bad"
 }
 
-# src_copy DIR: a fresh copy of the packages below DIR in the layout of the tree (fpga/<package>/*.py,
+# src_copy DIR: a fresh copy of the packages below DIR in the layout of the tree (fpga/<package>/*.py, boards/*/*.py,
 # toolchain/amaranth_pin.txt: emit.py reads its pin from there); prints its directory fpga/
 src_copy() {
   local t
-  t=$(mktemp -d "$1/src.XXXXXX") && cp --parents fpga/*/*.py toolchain/amaranth_pin.txt "$t/" && echo "$t/fpga"
+  t=$(mktemp -d "$1/src.XXXXXX") && cp --parents fpga/*/*.py fpga/boards/*/*.py toolchain/amaranth_pin.txt "$t/" && echo "$t/fpga"
 }
 # module_path FPGA FILE: the path of the module FILE of a damage table of the bench $V in the copy FPGA
 module_path() { python3 -I fpga/common/verify/module_path.py "$1" "$V" "$2"; }

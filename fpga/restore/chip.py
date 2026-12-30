@@ -8,16 +8,19 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out, connect
 
 from . import text as restore_text
-from common.board_pins import BOARD_PINS, IMAGE_ID, LCD_DE, LCD_F8, LCD_HSYNC, LCD_RGB, LCD_VSYNC, PAD_OF_BIT
-from common.board_pins import REG_BUILD, REG_ID, REG_MAP_REV, REG_READY
+from boards import BOARD
+from common.ranges import within
+from common.strobe_rows import IMAGE_ID, REG_BUILD, REG_ID, REG_MAP_REV, REG_READY
 from common.cdc import cross_flag
 from common.clock_table import HIER, RESTORE_GCLKS
 from common.clocks import LOCK_STABLE, add_gclks, add_pll3
 from common.eg4 import lut_rom, read_port
-from common.lcd_timing import H_START, H_SYNC, H_TOTAL, HEIGHT, LCD_ON_DELAY, V_START, V_SYNC, V_TOTAL, WIDTH, within
 from common.multiboot import MultibootTrigger
-from common.pins import PINS
 from common.regtypes import RESTORE_MAP_REV
+
+board_pins = BOARD.board_pins
+lcd_timing = BOARD.lcd_timing
+pins = BOARD.pins
 
 # level of the board pins by field of BOARD_PINS, bit 0 first: the levels of the product image
 # after its release from reset, before the first write of the firmware. adc_mux: both channels off
@@ -29,15 +32,15 @@ BOARD_LEVELS = {
     ("board", "display_bus"): 0b111,                     # at rest
     ("gen_pins", "band_pwm"): 0, ("gen_pins", "gen_off"): 1,
 }
-BACKLIGHT_PIN, = BOARD_PINS["board", "backlight"]
+BACKLIGHT_PIN, = board_pins.BOARD_PINS["board", "backlight"]
 # output pins that logic drives
-MOVING = {"lcd_pclk", BACKLIGHT_PIN} | {"lcd_%d" % k for k in (*LCD_RGB, LCD_HSYNC, LCD_VSYNC, LCD_DE, LCD_F8)}
+MOVING = {"lcd_pclk", BACKLIGHT_PIN} | {"lcd_%d" % k for k in (*board_pins.LCD_RGB, board_pins.LCD_HSYNC, board_pins.LCD_VSYNC, board_pins.LCD_DE, board_pins.LCD_F8)}
 # every other output pin -> its level for good. Converter clocks low, DAC data 0
 LEVELS = {
     **{pin: 0 for pin in ("adc_clk0", "adc_clk1", "dac_clk", *("dac_d%d" % bit for bit in range(14)))},
-    **{pin: level >> k & 1 for field, level in BOARD_LEVELS.items() for k, pin in enumerate(BOARD_PINS[field])},
+    **{pin: level >> k & 1 for field, level in BOARD_LEVELS.items() for k, pin in enumerate(board_pins.BOARD_PINS[field])},
 }
-assert not MOVING & set(LEVELS) and MOVING | set(LEVELS) == {pin for pin, direction in PINS if direction == "o"}
+assert not MOVING & set(LEVELS) and MOVING | set(LEVELS) == {pin for pin, direction in pins.PINS if direction == "o"}
 
 
 class RestoreClocks(wiring.Component):
@@ -89,33 +92,33 @@ class RestorePicture(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         out = self.out
-        hpos, line = Signal(range(H_TOTAL), name="hpos"), Signal(range(V_TOTAL), name="line")
+        hpos, line = Signal(range(lcd_timing.H_TOTAL), name="hpos"), Signal(range(lcd_timing.V_TOTAL), name="line")
         line_end, de = Signal(name="line_end"), Signal(name="de_here")
-        m.d.comb += [line_end.eq(hpos == H_TOTAL - 1),
-                     de.eq(within(hpos, (H_START, H_START + WIDTH - 1)) & within(line, (V_START, V_START + HEIGHT - 1)))]
+        m.d.comb += [line_end.eq(hpos == lcd_timing.H_TOTAL - 1),
+                     de.eq(within(hpos, (lcd_timing.H_START, lcd_timing.H_START + lcd_timing.WIDTH - 1)) & within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 1)))]
         m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))
         with m.If(line_end):
-            m.d.lcd += line.eq(Mux(line == V_TOTAL - 1, 0, line + 1))
+            m.d.lcd += line.eq(Mux(line == lcd_timing.V_TOTAL - 1, 0, line + 1))
 
         # the pixel at (hpos, line): 1 = white, 0 = black. One bit of the bitmap is 2 x 2 pixels, 256 bits
         # of the memory hold a row; the memory answers one clock after its address, so the address is
         # that of the next column. In text_row the bits from 6 on are 0 only in the 64 lines of the text
         m.submodules.text_bits = bits = lut_rom(1, 256 * len(restore_text.BITMAP), text_words())
         text = read_port(bits, "text", "lcd")
-        next_column, text_row = Signal(9, name="next_column"), Signal(range(V_TOTAL), name="text_row")
+        next_column, text_row = Signal(9, name="next_column"), Signal(range(lcd_timing.V_TOTAL), name="text_row")
         text_pixel = Signal(name="text_pixel")
-        m.d.comb += [next_column.eq(hpos + 1 - H_START), text_row.eq(line - (V_START + restore_text.TOP)),
+        m.d.comb += [next_column.eq(hpos + 1 - lcd_timing.H_START), text_row.eq(line - (lcd_timing.V_START + restore_text.TOP)),
                      text.addr.eq(Cat(next_column[1:], text_row[1:6])), text.en.eq(1),
                      text_pixel.eq(text.data & (text_row[6:] == 0))]
 
         vsync = Signal(name="vsync_here")                # changes at the hpos before hsync
-        with m.If(hpos == H_SYNC[0] - 2):
-            m.d.lcd += vsync.eq(within(line, V_SYNC))
+        with m.If(hpos == lcd_timing.H_SYNC[0] - 2):
+            m.d.lcd += vsync.eq(within(line, lcd_timing.V_SYNC))
         m.d.lcd += [out.rgb.eq((de & text_pixel).replicate(16)), out.de.eq(de),
-                    out.hsync.eq(within(hpos, H_SYNC)), out.vsync.eq(vsync)]
+                    out.hsync.eq(within(hpos, lcd_timing.H_SYNC)), out.vsync.eq(vsync)]
 
         # LCD on after LCD_ON_DELAY pixel clocks, the lamp from the first frame start after that
-        on_left = Signal(range(LCD_ON_DELAY + 1), name="lcd_on_left", init=LCD_ON_DELAY)
+        on_left = Signal(range(lcd_timing.LCD_ON_DELAY + 1), name="lcd_on_left", init=lcd_timing.LCD_ON_DELAY)
         with m.If(on_left != 0):
             m.d.lcd += on_left.eq(on_left - 1)
         m.d.lcd += out.lcd_on.eq(on_left == 0)
@@ -134,9 +137,9 @@ class RestorePads(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         p, picture = self.pins, self.picture
-        m.d.comb += [p["lcd_%d" % pin].eq(picture.rgb[bit]) for bit, pin in enumerate(LCD_RGB)]
-        m.d.comb += [p["lcd_%d" % LCD_HSYNC].eq(picture.hsync), p["lcd_%d" % LCD_VSYNC].eq(picture.vsync),
-                     p["lcd_%d" % LCD_DE].eq(picture.de), p["lcd_%d" % LCD_F8].eq(picture.lcd_on),
+        m.d.comb += [p["lcd_%d" % pin].eq(picture.rgb[bit]) for bit, pin in enumerate(board_pins.LCD_RGB)]
+        m.d.comb += [p["lcd_%d" % board_pins.LCD_HSYNC].eq(picture.hsync), p["lcd_%d" % board_pins.LCD_VSYNC].eq(picture.vsync),
+                     p["lcd_%d" % board_pins.LCD_DE].eq(picture.de), p["lcd_%d" % board_pins.LCD_F8].eq(picture.lcd_on),
                      p[BACKLIGHT_PIN].eq(picture.backlight), p["lcd_pclk"].eq(self.clk_lcd_out)]
         addr = Cat(p["exmc_a%d" % i] for i in range(16, 24))
         read = Signal(name="bus_read")
@@ -149,7 +152,7 @@ class RestorePads(wiring.Component):
             for address, value in rows.items():
                 with m.Case(address):
                     m.d.comb += d_out.eq(value)
-        for bit, pad in enumerate(PAD_OF_BIT):
+        for bit, pad in enumerate(board_pins.PAD_OF_BIT):
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=read)
         m.domains += ClockDomain("nwe", reset_less=True)
         m.d.comb += ClockSignal("nwe").eq(p["exmc_nwe"])
@@ -162,10 +165,10 @@ class RestoreChip(Elaboratable):
     """build = the build word 0x06. Input pins that nothing reads stay open"""
     def __init__(self, build):
         self.build = build
-        self.pins = {name: IOPort(1, name=name) if direction == "io" else Signal(name=name) for name, direction in PINS}
+        self.pins = {name: IOPort(1, name=name) if direction == "io" else Signal(name=name) for name, direction in pins.PINS}
 
     def ports(self):
-        return [self.pins[name] for name, direction in PINS if direction != "io"]
+        return [self.pins[name] for name, direction in pins.PINS if direction != "io"]
 
     def elaborate(self, platform):
         m = Module()

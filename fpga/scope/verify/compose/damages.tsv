@@ -53,9 +53,9 @@ compose.py	self.settings.shot_start < PIXELS	self.settings.shot_start <= PIXELS	
 # settings sent all the time, not once per frame
 compose.py	start=frame_event	start=C(1, 1)	main	setting change inside the frame
 # hsync one clock late against the picture
-compose.py	within(hpos, H_SYNC)	within(hpos - 1, H_SYNC)	main	hsync to picture
+compose.py	within(hpos, lcd_timing.H_SYNC)	within(hpos - 1, lcd_timing.H_SYNC)	main	hsync to picture
 # vsync one line late against the picture
-compose.py	within(self.line, V_SYNC)	within(self.line - 1, V_SYNC)	main	vsync to picture
+compose.py	within(self.line, lcd_timing.V_SYNC)	within(self.line - 1, lcd_timing.V_SYNC)	main	vsync to picture
 # settings hand-over: a start during a pass is not kept
 cdc.py	again.eq(sending)	again.eq(0)	main	hand-over: a start during a pass
 # settings hand-over: the end of a pass drops a start in the same clock

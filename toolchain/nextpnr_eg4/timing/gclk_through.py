@@ -14,10 +14,10 @@ message. They are judged here by structure, on the text after the move and with 
 Every endpoint of the cone through LUT, carry and fx outputs is one of
   synchroniser  the data input of a slice register (mi, or the LUT output f / fx of its own slice) whose cone has no
                 other net; constants are no net
-  status pad    .do of a pad exmc_d* of toolchain/data/pins.csv (the processor reads the level)
+  status pad    .do of a pad exmc_d* of the pin list of the board (the processor reads the level)
   other         everything else, also ce / sr / clk pins, latches, RAM inputs and a slice pin with no known way out
 usage: gclk_through.py HDS.v OUT.v     (needs the pinned prjeagle on PYTHONPATH: toolchain/prjeagle_env.sh)
-reads HDS.v (prjeagle.verilog output) and toolchain/data/pins.csv, writes OUT.v (same text, data loads of buffer
+reads HDS.v (prjeagle.verilog output) and the pin list of the board (HDS_BOARD, fpga/boards/), writes OUT.v (same text, data loads of buffer
 outputs moved) and prints
   GCLK THROUGH <n> buffers with data loads: <buffer> <loads> ...   (info)
   GCLK VOID: <buffer output> <n> data loads (<first pins>), input net <net> has no driver   (one line per buffer)
@@ -31,7 +31,9 @@ import sys
 
 from prjeagle.sta.analyze import OUTS, isnet, pname
 
-PINS_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../data/pins.csv")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga"))
+from boards import BOARD  # noqa: E402
+
 ASYNC_OUTS = {("EG_PHY_PLL", "extlock")}     # (cell type, output pin) without a launching clock
 SLICES = ("EG_PHY_LSLICE", "EG_PHY_MSLICE")
 SLICE_COMB = ("f", "fx", "fco")
@@ -224,7 +226,7 @@ def main(argv):
         return 2
     try:
         text = open(argv[0]).read()
-        with open(PINS_CSV, newline="") as f:
+        with open(BOARD.pins_csv, newline="") as f:
             status_ports = {row["net"] for row in csv.DictReader(f) if row["net"].startswith("exmc_d")}
     except OSError as e:
         print("gclk_through: %s" % e, file=sys.stderr)

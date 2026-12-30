@@ -12,6 +12,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga"))
+from boards import BOARD  # noqa: E402
 from common import clock_table  # noqa: E402  (standard library only)
 
 # A domain finds its net through sta_domains.json (written by fpga/common/flow/pll_post.py for the run: domain -> decoded names),
@@ -19,7 +20,7 @@ from common import clock_table  # noqa: E402  (standard library only)
 # the optional name table (net_names.json, 'pllK.clkc_N', K = instance number) or pllK_clkc_N. Only names declared as wires
 # in HDS.v are timed. The report names the domains and pin clocks without a net and the clocks without an endpoint.
 # domain: (clock name in the reference report, MHz, PLL role, clkc index) of every PLL output with a load, from the clock table
-_REF_NAME = {pre: net for _, pre, net in clock_table.GCLKS}
+_REF_NAME = {pre: net for _, pre, net in BOARD.clock_params.GCLKS}
 # the analysis frequency of the build gate (clock_table.analysis_mhz: the core clock at its sign-off period), not the nominal one
 DOMAINS = {clock_table.short_name(net): (_REF_NAME[net], "%.6g" % clock_table.analysis_mhz(net, mhz), pll, k)
            for pll, k, net, mhz in clock_table.PLL_CLOCKS}
@@ -27,16 +28,16 @@ DOMAINS = {clock_table.short_name(net): (_REF_NAME[net], "%.6g" % clock_table.an
 # global-buffer output; sta_domains.json names it, else it is found in HDS.v by the rule of pll_post.py (pad T7 for clk_in, ipad(<pin>) for a bus pin)
 PIN_MHZ = {pin: "%.6g" % mhz for pin, mhz in clock_table.PIN_CLOCKS}
 CLK_IN_NET = "pad_iol4_t_x20y71_1_di"      # pll_post.py: pad T7 = the oscillator pin
-# the domains an image must time: the design's clock domains of clock_table.DOMAIN_CLOCK (core, lcd, ps) and the bus clock (the write strobe, a pad of
+# the domains an image must time: the design's clock domains of BOARD.clock_params.DOMAIN_CLOCK (core, lcd, ps) and the bus clock (the write strobe, a pad of
 # every image). Every other clock of the table may be without a clock line, each for its reason: 10m = pll3 feedback only, lcd_out = the lcd_pclk pad
 # output (no register endpoint), pll0_fb = pll0 feedback only (PLL outputs without a register load), clk_in = the oscillator
 # pad, a clock only of an image whose global feeds more than the PLL refclks (pll_post.py)
-_PRE = {net: pre for _, pre, net in clock_table.GCLKS}
-REQUIRED = [clock_table.short_name(_PRE[net]) for net in clock_table.DOMAIN_CLOCK.values()] + [pin for pin, _ in clock_table.BUS_CLOCKS]
+_PRE = {net: pre for _, pre, net in BOARD.clock_params.GCLKS}
+REQUIRED = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values()] + [pin for pin, _ in BOARD.clock_params.BUS_CLOCKS]
 # the restore image: the design domains whose clock it has, the bus clock, and clk_in, which clocks its reset and trigger
 _RESTORE_PRE = {net for _, _, net, _ in clock_table.RESTORE_PLL_CLOCKS}
-REQUIRED_RESTORE = [clock_table.short_name(_PRE[net]) for net in clock_table.DOMAIN_CLOCK.values() if _PRE[net] in _RESTORE_PRE] + [
-    pin for pin, _ in clock_table.BUS_CLOCKS] + ["clk_in"]
+REQUIRED_RESTORE = [clock_table.short_name(_PRE[net]) for net in BOARD.clock_params.DOMAIN_CLOCK.values() if _PRE[net] in _RESTORE_PRE] + [
+    pin for pin, _ in BOARD.clock_params.BUS_CLOCKS] + ["clk_in"]
 SUMM = r"(\S+) @ .*?(\d+) endpoints, (\d+) failing, worst slack (\S+) ns.*Fmax (\S+) MHz"
 
 

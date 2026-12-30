@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pad electrical gate, run per seed by the chip flow: the IOL electrical terms of the run
-(<run>/decoded.json, the term list of the bitgen) equal the own pad table (common.pins) per ball.
+(<run>/decoded.json, the term list of the bitgen) equal the own pad table (BOARD.pins) per ball.
     pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest
 Last line PAD_TABLE_CHECK PASS|FAIL. --damage alters one table value before the compare (must FAIL
 on a passing run); --selftest checks a synthetic decode built from the table (PASS), one value
@@ -21,11 +21,12 @@ try:
     import prjeagle_env  # noqa: E402
 except ImportError:
     sys.exit("pad_table_check: toolchain/prjeagle_env.py is missing, the build tools are not in this tree")
-from common.pins import PAD_KEYS, UNSET, pad_table  # noqa: E402
+from boards import BOARD  # noqa: E402
 sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES a clone beside the tag)
 from prjeagle.padtable import SIDE_XY, io_settings  # noqa: E402
 
-ELEC_KEYS = ("MODE",) + PAD_KEYS
+UNSET = BOARD.pins.UNSET
+ELEC_KEYS = ("MODE",) + BOARD.pins.PAD_KEYS
 
 
 def pad_site(pad):
@@ -39,7 +40,7 @@ def pad_site(pad):
 def ball_sites():
     """(ball -> (x, y, iol), net -> ball) from pins.csv"""
     site, net_ball = {}, {}
-    for r in csv.DictReader(open(os.path.join(ROOT, "toolchain/data/pins.csv"))):
+    for r in csv.DictReader(open(BOARD.pins_csv)):
         k = pad_site(r["pad"])
         if not k:
             continue
@@ -51,7 +52,7 @@ def ball_sites():
 
 def expected_rows(damage=None):
     """ball -> table row (net, MODE, PAD_KEYS) per ball of the pad table"""
-    table = pad_table()
+    table = BOARD.pins.pad_table()
     if damage:
         net, kv = damage.split(":", 1)
         k, v = kv.split("=", 1)
@@ -62,11 +63,11 @@ def expected_rows(damage=None):
     rows = {}
     for net, row in table.items():
         if net not in net_ball:
-            raise SystemExit("pad_table_check: net %s has no ball in toolchain/data/pins.csv" % net)
+            raise SystemExit("pad_table_check: net %s has no ball in fpga/boards/hds307s/pins.csv" % net)
         rows[net_ball[net]] = dict(row, net=net)
     for b in rows:
         if b not in site:
-            raise SystemExit("pad_table_check: ball %s has no P<side><n><letter> pad in toolchain/data/pins.csv" % b)
+            raise SystemExit("pad_table_check: ball %s has no P<side><n><letter> pad in fpga/boards/hds307s/pins.csv" % b)
     return rows, site
 
 

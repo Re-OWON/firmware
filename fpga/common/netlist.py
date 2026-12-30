@@ -6,8 +6,8 @@ from importlib import metadata
 
 from amaranth.back import verilog
 
+from boards import BOARD
 from .clock_table import sdc
-from .pins import PINS
 from .port_check import constant_pins, foreign_ports, undriven
 
 CHIP_MODULE = "hds307s_fpga"             # the module name the flow expects
@@ -78,7 +78,7 @@ def chip_text(chip, source):
     refuse_undriven("chip", text, CHIP_MODULE, chip)
     refuse("chip", "ports that are no pin (a clock domain that %s does not define?)" % source,
            foreign_ports(text, CHIP_MODULE, chip.pins))
-    return text, constant_pins(text, CHIP_MODULE, [pin for pin, direction in PINS if direction == "o"])
+    return text, constant_pins(text, CHIP_MODULE, [pin for pin, direction in BOARD.pins.PINS if direction == "o"])
 
 
 def write_netlist(out, target, entry, source, text, pll_clocks=None):

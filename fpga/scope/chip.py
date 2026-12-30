@@ -10,12 +10,15 @@ from amaranth.hdl import ClockDomain, ClockSignal, Elaboratable, IOPort, Module,
 from amaranth.lib.wiring import connect
 
 from . import regmap_v3
-from common.clock_table import DOMAIN_CLOCK, HIER
+from boards import BOARD
+from common.clock_table import HIER
 from common.clocks import Clocks
 from .pads import Pads
-from common.pins import PINS
 from .testbank import LOCAL_DOMAINS, REG_UT_FIRST, UnitTestBank
 from .top import ImageSpec, Top
+
+clock_params = BOARD.clock_params
+pins = BOARD.pins
 
 
 class Chip(Elaboratable):
@@ -24,11 +27,11 @@ class Chip(Elaboratable):
             raise TypeError("Chip(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
         self.pins = {}
-        for name, direction in PINS:
+        for name, direction in pins.PINS:
             self.pins[name] = IOPort(1, name=name) if direction == "io" else Signal(name=name)
 
     def ports(self):
-        return [self.pins[name] for name, direction in PINS if direction != "io"]
+        return [self.pins[name] for name, direction in pins.PINS if direction != "io"]
 
     def elaborate(self, platform):
         m = Module()
@@ -41,7 +44,7 @@ class Chip(Elaboratable):
         # The shared clock domains belong here: a domain that one part defines does not exist in the
         # parts beside it, and its clock and reset would become two more ports of the chip there
         # (port_check.py foreign_ports refuses that)
-        for domain, net in DOMAIN_CLOCK.items():
+        for domain, net in clock_params.DOMAIN_CLOCK.items():
             # `core` has no domain reset: with some 7000 flip-flops its reset needs a register per
             # block (top.py)
             m.domains += ClockDomain(domain, reset_less=domain == "core")

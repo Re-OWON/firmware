@@ -3,13 +3,17 @@
 #   python -m scope.emit_store make STORE     STORE is new: every target of targets(), one emit each
 #   python3 -I scope/emit_store.py check STORE
 # With HDS_VERILOG=STORE (absolute), emit.py copies its output from there when the package it runs
-# from is the one the store was made of; a changed copy of the package (a damage run) is emitted.
+# from and its board (HDS_BOARD) are those of the store; a changed copy of the package (a damage run)
+# is emitted.
 # Exit: 0 = made / good, 1 = an emit failed / STORE is of other sources or a file differs, 2 = usage.
 import glob, hashlib, os, re, shutil, subprocess, sys
 
 PACKAGE = os.path.dirname(os.path.abspath(__file__))
 FPGA = os.path.dirname(PACKAGE)
 PINS = os.path.join(FPGA, "..", "toolchain")
+sys.path.insert(0, FPGA)
+from boards import NAME as BOARD_NAME  # noqa: E402
+
 SUMS, SOURCE = "SHA256SUMS", "source.sha256"
 # HDS_BUILD of fpga/scope/verify/chip/verify.sh
 CHECK_BUILD = "C0DE"
@@ -21,12 +25,14 @@ def file_sum(path):
 
 
 def source_sum():
-    """sha256 over the names and contents of the modules emit.py is made of (this package and the
-    package common) and the Amaranth pin"""
+    """sha256 over the names and contents of the modules emit.py is made of (this package, common and
+    boards), the Amaranth pin and the name of the board"""
     files = {"amaranth_pin.txt": os.path.join(PINS, "amaranth_pin.txt")}
-    for path in glob.glob(os.path.join(glob.escape(PACKAGE), "*.py")) + glob.glob(os.path.join(glob.escape(FPGA), "common", "*.py")):
-        files[os.path.relpath(path, FPGA)] = path
-    return hashlib.sha256("".join("%s  %s\n" % (file_sum(files[n]), n) for n in sorted(files)).encode()).hexdigest()
+    for package in ("scope", "common", "boards", "boards/*"):
+        for path in glob.glob(os.path.join(glob.escape(FPGA), package, "*.py")):
+            files[os.path.relpath(path, FPGA)] = path
+    text = "".join("%s  %s\n" % (file_sum(files[n]), n) for n in sorted(files))
+    return hashlib.sha256((text + "board %s\n" % BOARD_NAME).encode()).hexdigest()
 
 
 def key(blk, spec=None):

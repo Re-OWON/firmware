@@ -2,12 +2,12 @@
 
 The board around the FPGA: ball and pad roles, pad settings, the clock input, the PLL chain and what each pin does on
 the board. The board facts were found by studying the original device. The design's pin list is
-`fpga/common/pins.py` (port names and directions), the balls are in the tables below, and the pad
+`fpga/boards/hds307s/pins.py` (port names and directions), the balls are in the tables below, and the pad
 electrical settings are in `pins.py` (`pad_table()`, docs/43). This document is the board fact sheet behind those
 files: a pin is found here by the net name used in the design (`adc_d3`, `exmc_a19`, `out20`, ...). Statements
 marked HYPOTHESIS are not measured on the board.
-The balls and pads (T7, PT20B, ...) of every net are also in `toolchain/data/pins.csv`, the pin table the chip build
-reads; `fpga/common/pins.py` carries the net names and directions.
+The balls and pads (T7, PT20B, ...) of every net are also in `fpga/boards/hds307s/pins.csv`, the pin table the chip build
+reads; `fpga/boards/hds307s/pins.py` carries the net names and directions.
 
 ## Summary
 
@@ -82,11 +82,11 @@ and only PLL3 has output C4 enabled, so the bottom `PLL0` is PLL3 (HYPOTHESIS).
 
 Both PLLs use external feedback through the clock tree from their own output C0 (`FEEDBK_PATH = "CLKC0_EXT"`), so
 output C0 runs at the reference frequency and the VCO at the C0 divider times that. PLL0 runs from a PLL3 output. The
-global clock buffers and the nets they carry are listed in `fpga/common/clock_table.py` (`GCLKS`).
+global clock buffers and the nets they carry are listed in `fpga/boards/hds307s/clock_params.py` (`GCLKS`).
 
 ### PLL settings
 
-The dividers (`PLL3_PARAMS`, `PLL0_PARAMS` in `clock_table.py`) follow from the clocks the design needs: a 125 MHz
+The dividers (`PLL3_PARAMS`, `PLL0_PARAMS` in `clock_params.py`) follow from the clocks the design needs: a 125 MHz
 core, capture, DAC and ADC clock from the 10 MHz oscillator, and a 6.49 MHz pixel clock. `REFCLK_DIV` and `FBCLK_DIV`
 are 1 on both PLLs.
 
@@ -248,11 +248,11 @@ edge by one eighth of the 1 GHz VCO period.
 | lcd_15 | H14 | PL29D | 2 | out | green bit 0 of the RGB565 pixel, registered on the pixel clock |
 | lcd_16 | H15 | PL32C | 2 | out | green bit 2 of the RGB565 pixel, registered on the pixel clock |
 | lcd_17 | H16 | PL32D | 2 | out | green bit 1 of the RGB565 pixel, registered on the pixel clock |
-| lcd_18 | J12 | PL35D | 2 | out | LCD-on pin: low for 1000 pixel clocks after every image load (`LCD_ON_DELAY` in `fpga/common/lcd_timing.py`), then high; which pin of the controller: UNKNOWN |
+| lcd_18 | J12 | PL35D | 2 | out | LCD-on pin: low for 1000 pixel clocks after every image load (`LCD_ON_DELAY` in `fpga/boards/hds307s/lcd_timing.py`), then high; which pin of the controller: UNKNOWN |
 | lcd_19 | K14 | PL35B | 2 | out | green bit 4 of the RGB565 pixel, registered on the pixel clock |
 | lcd_pclk | N16 | PL50B | 1 | out | pixel clock, driven directly by PLL3 output C2 |
 
-The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/common/board_pins.py`: bits 0..4 blue, 5..10 green,
+The LCD pad order is the one used by `LCD_RGB` and the sync constants in `fpga/boards/hds307s/board_pins.py`: bits 0..4 blue, 5..10 green,
 11..15 red of the RGB565 pixel, then HSYNC, VSYNC and DE. All data pads are registered on the pixel clock.
 
 ### Control outputs (27)

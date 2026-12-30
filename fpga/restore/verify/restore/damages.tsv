@@ -25,22 +25,22 @@ chip.py	i=d_in_bit[bit]	i=d_in_bit[pad]	main	reload of slot A
 multiboot.py	slot.replicate(8) & address_b	slot.replicate(8) & address_a	main	reload of slot B
 
 # hsync one clock late
-chip.py	within(hpos, H_SYNC)	within(hpos - 1, H_SYNC)	main	LCD hsync pin
+chip.py	within(hpos, lcd_timing.H_SYNC)	within(hpos - 1, lcd_timing.H_SYNC)	main	LCD hsync pin
 
 # vsync one line too long
-chip.py	within(line, V_SYNC)	within(line, (V_SYNC[0], V_SYNC[1] + 1))	main	LCD vsync pin
+chip.py	within(line, lcd_timing.V_SYNC)	within(line, (lcd_timing.V_SYNC[0], lcd_timing.V_SYNC[1] + 1))	main	LCD vsync pin
 
 # the picture has one column too few
-chip.py	H_START + WIDTH - 1	H_START + WIDTH - 2	main	LCD data enable pin
+chip.py	lcd_timing.H_START + lcd_timing.WIDTH - 1	lcd_timing.H_START + lcd_timing.WIDTH - 2	main	LCD data enable pin
 
 # white outside the picture
 chip.py	(de & text_pixel)	(~de)	main	LCD colour is not the two text lines, white on black
 
 # the text one pixel to the right
-chip.py	next_column.eq(hpos + 1 - H_START)	next_column.eq(hpos - H_START)	main	LCD colour is not the two text lines, white on black
+chip.py	next_column.eq(hpos + 1 - lcd_timing.H_START)	next_column.eq(hpos - lcd_timing.H_START)	main	LCD colour is not the two text lines, white on black
 
 # the LCD-on pin rises one clock early
-chip.py	init=LCD_ON_DELAY)	init=LCD_ON_DELAY - 1)	main	lcd_18 does not rise LCD_ON_DELAY pixel clocks after the start of the scan
+chip.py	init=lcd_timing.LCD_ON_DELAY)	init=lcd_timing.LCD_ON_DELAY - 1)	main	lcd_18 does not rise LCD_ON_DELAY pixel clocks after the start of the scan
 
 # the lamp goes on at a line start, in the middle of a frame
 chip.py	out.lcd_on & (hpos == 0) & (line == 0)	out.lcd_on & (hpos == 0)	main	backlight pin does not rise at the first frame start after lcd_18

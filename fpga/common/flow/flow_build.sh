@@ -5,10 +5,10 @@
 #   placement: pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode ->
 #   hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
 #   usage: flow_build.sh NETLIST.v OUTDIR NAME
-# Own sources: pad keys = fpga/common/pins.py pad_table() via flow/pins_elec.py (pins.txt +
+# Own sources: pad keys = pad_table() of the board's pins.py via flow/pins_elec.py (pins.txt +
 # pads.json for prjeagle.bitgen --pads); header = hds307s_header ($W/params_own.json); no
 # configuration of another device is read. env (set by pnr.sh): NPNR DB META YOSYS ABC TIMEBIN
-# PNR_LUT NPNR_ARGS, optional SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
+# PNR_LUT NPNR_ARGS, optional SYNTH_CACHE, HDS_BOARD, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
@@ -16,6 +16,9 @@ R=$PWD; T=toolchain/nextpnr_eg4
 # the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses a clone beside the tag
 . toolchain/prjeagle_env.sh || exit 1
 DB_DIR=$PRJEAGLE_DB
+# pin list and PLL input frequencies of the board
+PINS_CSV=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.pins_csv)') || exit 1
+PLL_FIN=$(cd fpga && python3 -m common.clock_table pll_fin) || exit 1
 TIMEBIN=${TIMEBIN:-$GTIME}
 python3 toolchain/nextpnr_eg4/chk_chipdb.py $META > /dev/null || exit 1     # stale chipdb -> fail
 # a stale binary fails the build (EG4_NPNR_STALE_OK=1: only a warning)
@@ -69,10 +72,10 @@ else
   python3 $T/eg4_legalize.py $W/synth0.json $W/synth.json > $W/legalize.log; cat $W/legalize.log
   ff_init
 fi
-# pins.txt + our pad table (fpga/common/pins.py pad_table()): IOTYPE / DRIVE / SLEWRATE / PULLMODE
+# pins.txt + our pad table (pad_table() of the board's pins.py): IOTYPE / DRIVE / SLEWRATE / PULLMODE
 # per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row
 # incl. SRMODE into pads.json for prjeagle.bitgen --pads
-python3 fpga/common/flow/pins_elec.py $W/pins.txt $W/pads.json --from-csv toolchain/data/pins.csv || exit 1
+python3 fpga/common/flow/pins_elec.py $W/pins.txt $W/pads.json --from-csv $PINS_CSV || exit 1
 # unit-test images (docs/developer/44-unittest.md) check the TDC cells before placement
 [ "${HDS_IMAGE:-}" != unit ] || python3 fpga/common/flow/tdc_cells.py $W/synth.json || exit 1
 # router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by
@@ -139,5 +142,5 @@ cat $W/bitgen.log
 python3 toolchain/bitstream/eg4_decode.py $W/fpga.bin $W --sha
 # the global-clock list of our own decoded image (nets through a gclk_ctmux), no other image's list
 python3 fpga/common/flow/gclk_from_nl.py $W/nl $W/gclk_drivers.json > $W/gclk.log || exit 1
-python3 -m prjeagle.verilog $DB_DIR $W/nl --pins toolchain/data/pins.csv --sim --top hds307s_fpga --pll-fin pll3=10.000,pll0=125.000 --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
+python3 -m prjeagle.verilog $DB_DIR $W/nl --pins $PINS_CSV --sim --top hds307s_fpga --pll-fin $PLL_FIN --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
   --gclk $W/gclk_drivers.json -o fpga/build/pnr/hdssim/hds_$NAME.v > $W/verilog.log 2>&1

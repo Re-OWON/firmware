@@ -23,7 +23,8 @@ from pll_run import ARM_FUNC, ARM_PAD, CTL_NAMES, NL, SITE_K, Report, Run, Void 
 import ioclk_kinds  # noqa: E402
 import noreg_loads  # noqa: E402
 import pll_ref_cmp  # noqa: E402
-from common import clock_table  # noqa: E402  (stdlib only)
+from boards import BOARD  # noqa: E402  (stdlib only)
+from common import clock_table  # noqa: E402
 
 TIMING = "toolchain/nextpnr_eg4"
 # the only site where the vendor tool builds DYNCFG
@@ -273,10 +274,10 @@ def pll_clocks(run, report, clocks):
 
 
 def bus_clocks(report, clocks, hds):
-    """clocks from a bus pin (clock_table.BUS_CLOCKS), found by the ball name of the pad; returns
+    """clocks from a bus pin (BOARD.clock_params.BUS_CLOCKS), found by the ball name of the pad; returns
     their nets"""
     found = []
-    for pin, period in clock_table.BUS_CLOCKS:
+    for pin, period in BOARD.clock_params.BUS_CLOCKS:
         nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
         n_load = len(re.findall(r"\.clk\(%s\)" % nets[0], hds)) if len(nets) == 1 else 0
         if not n_load:
@@ -311,7 +312,7 @@ def pad_clocks(run, report, clocks, hds, bus_nets):
         # cell inputs: without the output of the buffer
         n_load = len(re.findall(r"\(%s\)" % net, hds)) - 1
         n_ref = len(re.findall(r"\.refclk\(%s\)" % net, hds))
-        clocks.args.append("%s=%.6g" % (net, clock_table.CLK_IN_MHZ))
+        clocks.args.append("%s=%.6g" % (net, BOARD.clock_params.CLK_IN_MHZ))
         if n_load == n_ref >= 1:
             report.line("PLL INFO pad GCLK %s: only PLL refclk loads (%d), no clk_in STA domain (0 endpoints checked)" % (net, n_ref))
             clocks.idle.append(net)

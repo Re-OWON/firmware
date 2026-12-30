@@ -12,7 +12,9 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .cdc import cross_flag, pulse_to
-from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
+from boards import BOARD
+
+clock_params = BOARD.clock_params
 
 # `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a step
 # after some 4 clocks (simulation model); the time limit only keeps a missing answer from stopping
@@ -45,7 +47,7 @@ def pll_controls(**used):
 def pll_outputs(pll, net):
     """clkc[4:0] of a PLL: the nets of the clock table that `net` (name -> Signal) has, an own net
     for an output without a load"""
-    return Cat(net[name] if name in net else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
+    return Cat(net[name] if name in net else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(clock_params.PLL_NETS[pll]))
 
 
 def add_pll3(m, net, lock):
@@ -54,7 +56,7 @@ def add_pll3(m, net, lock):
     that buffer: T7 -> gclk_clk_in -> REFCLK_10 of the PLL at X40Y71. The PLL locks over this route
     for this pad and site only; pll_post.py refuses every other REFCLK_10 combination"""
     m.submodules.pll3 = Instance(
-        "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL3_PARAMS.items()},
+        "EG_PHY_PLL", **{"p_" + k: v for k, v in clock_params.PLL3_PARAMS.items()},
         o_clkc=pll_outputs("pll3", net), o_extlock=lock,
         **pll_controls(i_fbclk=net["clk_10m"], i_refclk=net["clk_in_pad"], i_reset=0))
 
@@ -69,9 +71,9 @@ class Clocks(wiring.Component):
     def __init__(self):
         super().__init__({
             "clk_in": In(1),                             # pin: 10 MHz oscillator
-            **{net: Out(1) for _, _, net in GCLKS},      # the global clocks
+            **{net: Out(1) for _, _, net in clock_params.GCLKS},      # the global clocks
             # one per domain, in its clock: 0 = held in reset, 1 from the release on
-            **{domain + "_released": Out(1) for domain in DOMAIN_CLOCK},
+            **{domain + "_released": Out(1) for domain in clock_params.DOMAIN_CLOCK},
             # core: absolute capture phase, bit 8 = direction
             "cap_phase": In(9),
             "cmd_cap_phase": In(1),                      # core: one-clock pulse, apply cap_phase
@@ -85,14 +87,14 @@ class Clocks(wiring.Component):
             "pll0_psstep": Out(1),                       # `ps`: PLL0 step request
         })
         # the same ports by the names of the clock table
-        self.clk = {net: getattr(self, net) for _, _, net in GCLKS}
-        self.released = {domain: getattr(self, domain + "_released") for domain in DOMAIN_CLOCK}
+        self.clk = {net: getattr(self, net) for _, _, net in clock_params.GCLKS}
+        self.released = {domain: getattr(self, domain + "_released") for domain in clock_params.DOMAIN_CLOCK}
 
     def elaborate(self, platform):
         m = Module()
         # clock nets: exactly the names of the buffer table, so a misspelt one is a KeyError and not
         # a new net without driver
-        net = {**self.clk, **{pre: Signal(name=pre) for _, pre, _ in GCLKS}}
+        net = {**self.clk, **{pre: Signal(name=pre) for _, pre, _ in clock_params.GCLKS}}
         pll3_lock, pll0_lock = Signal(name="pll3_lock"), Signal(name="pll0_lock")
         pll0_reset = Signal(init=1, name="pll0_reset")   # 1 from configuration until PLL3 is stable
         pll0_psclksel = Signal(3, name="pll0_psclksel")
@@ -101,12 +103,12 @@ class Clocks(wiring.Component):
         m.d.comb += net["clk_in_pad"].eq(self.clk_in)
         add_pll3(m, net, pll3_lock)
         m.submodules.pll0 = Instance(
-            "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL0_PARAMS.items()},
+            "EG_PHY_PLL", **{"p_" + k: v for k, v in clock_params.PLL0_PARAMS.items()},
             o_clkc=pll_outputs("pll0", net), o_extlock=pll0_lock, o_psdone=self.pll0_psdone,
             **pll_controls(i_fbclk=net["pll0_fb"], i_psclk=net["clk_125_pll0ref"], i_psclksel=pll0_psclksel,
                            i_psdown=pll0_psdown, i_psstep=self.pll0_psstep, i_refclk=net["clk_125_pll0ref"],
                            i_reset=pll0_reset))
-        add_gclks(m, net, GCLKS)
+        add_gclks(m, net, clock_params.GCLKS)
         m.d.comb += self.lock.eq(Cat(pll3_lock, pll0_lock))
 
         # ---- reset generator

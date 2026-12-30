@@ -8,23 +8,15 @@ from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, IOBufferInstance,
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from common.board_pins import BOARD_PINS, IMAGE_ID, LCD_DE, LCD_F8, LCD_HSYNC, LCD_RGB, LCD_VSYNC, PAD_OF_BIT
-from common.board_pins import REG_ID, REG_LOCK_LOST, REG_READY
+from boards import BOARD
+from common.strobe_rows import IMAGE_ID, REG_ID, REG_LOCK_LOST, REG_READY
 from common.cdc import cross_flag
 from .iface import AdcIn, Board, Exmc, GenPins, Lcd
-from common.lcd_timing import LCD_ON_DELAY
 from common.multiboot import MultibootTrigger
 
-# ADC data pads (IDDR on the capture clock) by core input bit: CH1 (`adc.a`, fifo_a) = adc_d8..d15,
-# CH2 (`adc.b`, fifo_b) = adc_d7 d6 d5 d4 d3 d2 d0 d1; the instance name is the pad site
-ADC_IDDR = {
-    0: "pad_iol4_r_x40y11_3", 1: "pad_iol4_r_x40y2_1", 2: "pad_iol4_r_x40y17_3", 3: "pad_iol4_r_x40y11_2",
-    4: "pad_iol4_r_x40y17_2", 5: "pad_iol4_r_x40y14_3", 6: "pad_iol4_r_x40y20_1", 7: "pad_iol4_r_x40y23_1",
-    8: "pad_iol4_r_x40y32_3", 9: "pad_iol4_r_x40y32_2", 10: "pad_iol4_r_x40y44_3", 11: "pad_iol4_r_x40y44_2",
-    12: "pad_iol4_r_x40y47_3", 13: "pad_iol4_r_x40y47_2", 14: "pad_iol4_r_x40y53_3", 15: "pad_iol4_r_x40y53_0",
-}
-ADC_A = (8, 9, 10, 11, 12, 13, 14, 15)
-ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)
+board_pins = BOARD.board_pins
+converter_pads = BOARD.converter_pads
+lcd_timing = BOARD.lcd_timing
 
 # packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with
 # data.View(SleepRow, value) at the use
@@ -62,13 +54,13 @@ class Pads(wiring.Component):
         # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more
         #      rising-edge stage; q1 unused)
         adc_q = {}
-        for bit, inst in ADC_IDDR.items():
+        for bit, inst in converter_pads.ADC_IDDR.items():
             adc_q[bit] = Signal(name="adc_d%d_q0" % bit)
             m.submodules[inst] = Instance(
                 "EG_LOGIC_IDDR", p_ASYNCRST="ENABLE", p_PIPEMODE="PIPED",
                 o_q1=Signal(name="adc_d%d_q1_unused" % bit), o_q0=adc_q[bit], i_clk=ClockSignal("core"),
                 i_d=p["adc_d%d" % bit], i_rst=0)
-        m.d.comb += [self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))]
+        m.d.comb += [self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_B))]
 
         # ---- clock-forwarding pads and the DAC data pads. ODDR order, stated here once: d0 goes
         # out after the rising edge of its clock, d1 after the falling edge, so a clock pad with
@@ -92,15 +84,15 @@ class Pads(wiring.Component):
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
         cross_flag(m, self.board.adc_clk0_inv, adc_clk0_inv, "ps", name="adc_clk0_inv_sync")
-        oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
-        oddr("pad_iol4_r_x40y35_1", "adc_clk1", "ps", adc_on, 0)
+        oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
+        oddr(converter_pads.CLOCK_PADS["adc_clk1"], "adc_clk1", "ps", adc_on, 0)
         # DAC: the data pads change at the rising edge of `core`; by the ODDR order above the clock
         # pad rises in the middle of the clock, so the DAC takes a word in the middle of the time it
         # stands on the pads. It stays low until the core is released: gen asks for the clock while
         # it is held in reset, when the PLL may not have locked yet
         dac_clk_run = Signal(name="dac_clk_run")         # its own register, near the pad
         m.d.core += dac_clk_run.eq(self.dac_clk_on & self.core_released & ~self.sleep.sleep_dac)
-        oddr("pad_iol4_b_x17y0_2", "dac_clk", "core", dac_clk_run, 0)
+        oddr(converter_pads.CLOCK_PADS["dac_clk"], "dac_clk", "core", dac_clk_run, 0)
         for bit in range(14):                            # the same word on both edges
             oddr("dacq_d%d" % bit, "dac_d%d" % bit, "core", self.dac[bit], self.dac[bit])
         m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)
@@ -108,19 +100,19 @@ class Pads(wiring.Component):
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter
         #      that starts at the release from reset, pin = registered 'counter at zero'; it is
         #      not preset again after that
-        for k, pin in enumerate(LCD_RGB):
+        for k, pin in enumerate(board_pins.LCD_RGB):
             m.d.comb += p["lcd_%d" % pin].eq(self.lcd.rgb[k])
-        m.d.comb += [p["lcd_%d" % LCD_HSYNC].eq(self.lcd.hsync), p["lcd_%d" % LCD_VSYNC].eq(self.lcd.vsync),
-                     p["lcd_%d" % LCD_DE].eq(self.lcd.de)]
-        lcd_on_left = Signal(range(LCD_ON_DELAY + 1), name="lcd_on_left", init=LCD_ON_DELAY)
+        m.d.comb += [p["lcd_%d" % board_pins.LCD_HSYNC].eq(self.lcd.hsync), p["lcd_%d" % board_pins.LCD_VSYNC].eq(self.lcd.vsync),
+                     p["lcd_%d" % board_pins.LCD_DE].eq(self.lcd.de)]
+        lcd_on_left = Signal(range(lcd_timing.LCD_ON_DELAY + 1), name="lcd_on_left", init=lcd_timing.LCD_ON_DELAY)
         lcd_on = Signal(name="lcd_on", init=0)
         with m.If(lcd_on_left != 0):
             m.d.lcd += lcd_on_left.eq(lcd_on_left - 1)
         m.d.lcd += lcd_on.eq(lcd_on_left == 0)
-        m.d.comb += p["lcd_%d" % LCD_F8].eq(lcd_on)
+        m.d.comb += p["lcd_%d" % board_pins.LCD_F8].eq(lcd_on)
 
         # ---- board pins
-        for (port, field), pins in BOARD_PINS.items():
+        for (port, field), pins in board_pins.BOARD_PINS.items():
             value = getattr(getattr(self, port), field)
             for k, pin in enumerate(pins):
                 m.d.comb += p[pin].eq(value[k])
@@ -154,7 +146,7 @@ class Pads(wiring.Component):
         d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd | lost_rd, Mux(ready_rd, ready, clock_state),
                                           Mux(self.bank_rd, self.bank_d, x.d_out)))
         for bit in range(16):
-            pad = PAD_OF_BIT[bit]
+            pad = board_pins.PAD_OF_BIT[bit]
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
                 p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=x.d_oe)
 

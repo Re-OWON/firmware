@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Host test of the own pad table (parts D3 and D4; light, cwd = the tree root).
-D3: the pad table of the design package (common.pins) = pins.csv mode / iotype / drive per net (113
+D3: the pad table of the design package (BOARD.pins) = pins.csv mode / iotype / drive per net (113
 nets, UNSET = empty cell); every row has all PAD_KEYS; flow/pad_clk.txt = its pad_clk_text().
 D4: the pin file the flow makes from pins.csv (option --from-csv of the pad key script) against
 the recorded output pins_elec_ref/product.txt: every line equal except IN / BI lines that gain
@@ -16,13 +16,15 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "../../..")
 sys.path.insert(0, os.path.join(ROOT, "fpga"))
-from common.pins import PAD_KEYS, UNSET, pad_clk_text, pad_table  # noqa: E402
+from boards import BOARD  # noqa: E402
+
+PAD_KEYS, UNSET, pad_clk_text, pad_table = BOARD.pins.PAD_KEYS, BOARD.pins.UNSET, BOARD.pins.pad_clk_text, BOARD.pins.pad_table
 
 bad = []
 
 
 def check_csv(table):
-    rows = [r for r in csv.DictReader(open(os.path.join(ROOT, "toolchain/data/pins.csv"))) if r["net"]]
+    rows = [r for r in csv.DictReader(open(BOARD.pins_csv)) if r["net"]]
     nets = {r["net"] for r in rows}
     if nets != set(table):
         bad.append("pins.csv nets != table: %s" % sorted(nets ^ set(table)))
@@ -47,7 +49,7 @@ def run_pins_elec():
     d = tempfile.mkdtemp(prefix="pad_table_test_")
     p, j = os.path.join(d, "pins.txt"), os.path.join(d, "pads.json")
     r = subprocess.run([sys.executable, os.path.join(HERE, "pins_elec.py"), p, j, "--from-csv",
-                        os.path.join(ROOT, "toolchain/data/pins.csv")], capture_output=True, text=True)
+                        BOARD.pins_csv], capture_output=True, text=True)
     print((r.stdout + r.stderr).strip())
     if r.returncode:
         bad.append("pins_elec.py exit %d" % r.returncode)

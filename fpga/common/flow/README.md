@@ -51,15 +51,15 @@ usage: gclk_from_nl.py NL_DIR OUT.json
 
 Pad electrical gate (light; called by pnr.sh per seed):
 the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
-prjeagle.padtable io_settings) equal the own pad table fpga/common/pins.py pad_table() per ball.
+prjeagle.padtable io_settings) equal the own pad table fpga/boards/hds307s/pins.py pad_table() per ball.
 Needs the clone of the prjeagle fork (toolchain/prjeagle_env.py finds it); without it neither the check nor its --selftest
-runs. The pin table is toolchain/data/pins.csv (package pins of the chip with the net names of the board).
+runs. The pin table is fpga/boards/hds307s/pins.csv (package pins of the chip with the net names of the board).
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
 term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (it is in no
 expression of the database of TD, the vendor tool) and is not this checker's input. The pull-up needs no
-bit (fpga/common/pins.py; the pull of the silicon is not measured, see there). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
+bit (fpga/boards/hds307s/pins.py; the pull of the silicon is not measured, see there). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
 --selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
@@ -70,7 +70,7 @@ Usage: pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest
 ### pins_elec.py
 
 Pad electrical keys from our own pad table (light; called by flow_build.sh).
-pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/common/pins.py pad_table() per net (keys
+pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/boards/hds307s/pins.py pad_table() per net (keys
 != UNSET, in pins.py PIN_FILE_KEYS order): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
 uarch/eg4.cc) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned
 pad keys. SRMODE is not written into the pin file (the fork would copy it onto the PAD cells, and the timing signature
@@ -166,7 +166,7 @@ RTL endpoint names (sta_names.py). One emit, the seeds in parallel (run names s7
 fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
   bash fpga/common/flow/pnr.sh [SEED...]   (in a fresh copy of the tree, by the job script of the build tools; default seeds 1-6)
 Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every
-seed passed. Own sources only: pad table fpga/common/pins.py pad_table()
+seed passed. Own sources only: pad table pad_table() of the board's pins.py
 (pins_elec.py -> pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script
 hds307s_header, per-seed gate pad_table_check.py. Knobs (env): PNR_NO_STOCK_REF=1 (no reference STA table: no failing endpoint is allowed),
 PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300; the fork's own
@@ -179,7 +179,8 @@ eg4_legalize) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -
 (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset),
 HDS_IMAGE=product|debug|unit|restore (default product; debug = page 1 of the unit test bank, unit = the
 whole bank, restore = the restore chip, docs/43; an unknown value is refused); both reach the log line below and the stamp DEVIATIONS
-line (image=..., build=...).
+line (image=..., build=...). HDS_BOARD=<package of fpga/boards/> (default hds307s; an unknown name is refused)
+chooses the pins, the pad table, the pin list and the clocks; it reaches the log line `PNR image:`, not the stamp.
 The restore image has no PLL0, no core clock and no register behind its bus reads. Its run takes the
 clock list `RESTORE_PLL_CLOCKS` and prints one line "check not asked of the restore image" for each
 check that needs those parts: the crossings of the core and `ps` clocks (asked instead: oscillator clock

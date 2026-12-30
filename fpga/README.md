@@ -9,7 +9,8 @@ register address, 16-bit data). Every command below runs from the directory that
 | path | what |
 |---|---|
 | `fpga/scope/` | the Amaranth package of the scope: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
-| `fpga/common/` | what the scope and the restore chip share: pins, clocks, chip primitives, flash map; `flow/`: place and route |
+| `fpga/boards/` | the constants of the board: pins, pad settings, clock parameters, LCD scan |
+| `fpga/common/` | what the scope and the restore chip share: clocks, chip primitives, flash map; `flow/`: place and route |
 | `fpga/restore/` | the restore image (flash slot B): code, bench, pin and built file, see `fpga/restore/README.md` |
 | `fpga/*/verify/` | the benches of a package; the shared scripts and the formats: see `fpga/common/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
@@ -128,12 +129,16 @@ counts.
 | `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |
 | `rows_frontend.py`, `rows_trigger.py`, `rows_trigser.py`, `rows_recorder.py`, `rows_readout.py`, `rows_xy.py`, `rows_stats.py`, `rows_compose.py`, `rows_gen.py`, `rows_fectl.py`, `rows_pads.py`, `rows_unit_test.py` | one file of rows of the register table per owner window (one per block, the pad layer and the unit-test image); the base window is in `fpga/common/` | docs/46 | `regmap_v3.py` `check()` |
 | `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/scope/verify/chip/mk_held_vh.py` |
-| `emit_store.py` | the Verilog of the undamaged design made once (`make`), taken by `emit.py` with `HDS_VERILOG=<store>`; other sources or a changed byte are refused | - | every `fpga/*/verify/<block>/verify.sh` run with `HDS_VERILOG` |
+| `emit_store.py` | the Verilog of the undamaged design made once (`make`), taken by `emit.py` with `HDS_VERILOG=<store>`; other sources, another board or a changed byte are refused | - | every `fpga/*/verify/<block>/verify.sh` run with `HDS_VERILOG` |
 | `scope/emit.py` | Verilog emit of the blocks, the core top and the chip top (below) | - | `fpga/common/verify/emit_check.sh` |
 | `scope/__init__.py` | marks the package (empty) | - | - |
+| **`fpga/boards/`** | **the constants of the board, read as `from boards import BOARD`; imports no other package** | | |
+| `boards/__init__.py` | the board of the build, chosen by `HDS_BOARD=<board>` (default `hds307s`; another name than a package below `fpga/boards/` is refused); `__init__.py` of the board's package makes the object `BOARD` | - | - |
+| `pins.py`, `board_pins.py` | in `fpga/boards/hds307s/`: the pins of the chip with their pad settings (balls: `pins.csv` beside it); which pin carries which signal of the LCD, the board and the bus | docs/43, docs/09 | `fpga/common/flow/pad_table_test.py`, `fpga/scope/verify/chip/` |
+| `converter_pads.py`, `clock_params.py`, `lcd_timing.py` | in `fpga/boards/hds307s/`: pad sites of the ADC and DAC interface; oscillator, PLL parameters and clock buffers; the LCD scan | docs/43, docs/09, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
 | **`fpga/common/`** | **what both images use, see `fpga/common/README.md`** | | |
-| `pins.py`, `clocks.py`, `clock_table.py`, `multiboot.py` | the pins of the chip with their pad settings; PLLs, clock buffers, PLL0 start and phase stepper; the clock lists of both images; reload trigger | docs/43, docs/09 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
-| `board_pins.py`, `lcd_timing.py` | constants that the chip top and the restore chip share: LCD, board and bus pin tables with the rows answered at the pads; timing of the LCD scan with `within` | docs/09, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
+| `clocks.py`, `clock_table.py`, `multiboot.py` | PLLs, clock buffers, PLL0 start and phase stepper; the clock lists of both images, computed from the clock parameters of the board; reload trigger | docs/43 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
+| `strobe_rows.py`, `ranges.py` | the bus rows answered at the pads; `within`, a position between two bounds | docs/46, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
 | `eg4.py` | EG4 helpers: `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `lut_rom`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `kept_inverter` (an inverter the synthesis keeps), `keep_reg` | - | - |
 | `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), a level to another domain (`cross_flag`), register chain (`delayed`); every synchroniser is made here | docs/31, Settings, commands, write streams | (blocks that cross domains) |
 | `rows_base.py`, `regtypes.py`, `flash_map.py` | base rows every image answers; the `Row` type and image constants; the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it, the MCU constants take it from there) | docs/46, docs/18 | `regmap_v3.py` `check()`, `mcu/regs` tests |

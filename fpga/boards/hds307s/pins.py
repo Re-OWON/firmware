@@ -85,4 +85,4 @@ PAD_CLK = (("lcd_pclk", "I"), ("exmc_d0", "O"))
 
 
 def pad_clk_text():
-    return "# = fpga/common/pins.py PAD_CLK (own list; pad_table_test.py asserts equality)\n" + "".join("%s =%s\n" % e for e in PAD_CLK)
+    return "# = fpga/boards/hds307s/pins.py PAD_CLK (own list; pad_table_test.py asserts equality)\n" + "".join("%s =%s\n" % e for e in PAD_CLK)

@@ -3,7 +3,7 @@
 # block = a key of classes() below; name=int: constructor parameters (a class whose __init__ takes
 # them; default = the values the top builds). top / chip: the image is one top.ImageSpec built from
 # the environment (image_spec). HDS_IMAGE=product|debug|unit (default product) and HDS_BUILD=<hex>
-# (build word 0x06, 0 when unset). A block with a status record is wrapped in Packed (below).
+# (build word 0x06, 0 when unset). HDS_BOARD=<board> (fpga/boards/__init__.py). A block with a status record is wrapped in Packed (below).
 # HDS_VERILOG=<store>: copies the text of the unchanged package from there (emit_store.py).
 # Writes OUTDIR/<block>.v (chip: module hds307s_fpga, the name the flow expects). The output is
 # generated, never edit it by hand: comments and line numbers do not reach the Verilog, names do.

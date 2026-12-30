@@ -11,10 +11,10 @@ chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps move d
 chip_map.vh	`define R_UT_TDC_HOLD_LUT 8'hDA	`define R_UT_TDC_HOLD_LUT 8'hDC	unit	A1 counts 32768 when inverted
 
 # two ADC bits swapped (CH2 bits 6 and 7)
-pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
+boards/hds307s/converter_pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
 
 # CH1 and CH2 swapped behind the pads
-pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
 
 # one ADC bit stuck at 0 (CH1 bit 3)
 chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never changes
@@ -132,7 +132,7 @@ frontend.py	m.d.comb += d.eq(lowpass.filtered[lane])	m.d.comb += d.eq(Mux(st.int
 frontend.py	elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),	elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, pair_a, mean["b"])),	product	packed SINGLE: the low and high byte of a word are swapped
 
 # LCD: two entries of the RGB pad order swapped (B0 and B1)
-board_pins.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
+boards/hds307s/board_pins.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
 
 # the DAC clock pad follows the setting row and not the applied one: it stops before the mid code
 top.py	self.dac_clk_on.eq(b.gen.dac_clk_on)	self.dac_clk_on.eq(b.facade.gen_settings.gen_on)	product	mid code is clocked into the DAC at switch-off: the row alone stops the clock
@@ -147,7 +147,7 @@ pads.py	self.dac_clk_on & self.core_released & 	self.dac_clk_on & 	product	power
 gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order
 
 # board: two gain pads of CH1 swapped
-board_pins.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+boards/hds307s/board_pins.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
 
 # the record ends one element too late after the trigger
 record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	product	trigger: the record does not end POST elements after the CH1 step
@@ -162,16 +162,16 @@ readout.py	first.eq(trigger_sample + settings.win_offset)	first.eq(trigger_sampl
 readout.py	self.status.record_ready.eq(filled & ~ready)	self.status.record_ready.eq(0)	product	signal path: events [1] record_ready not set by the taken record
 
 # board: CH1 coupling and CH1 attenuator pads swapped
-board_pins.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+boards/hds307s/board_pins.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
 
 # bus: the data pads are driven by a read strobe while NE0 is high
 facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high
 
 # the first ADC clock is never turned over: with one channel both converters sample at the same time
-pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
 
 # the first ADC clock is turned over in the wrong mode, with both channels on
-pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
 
 # sleep: the clock pads of the ADC run on
 pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b011: adc_clk0 / dac_clk not held low
@@ -186,28 +186,28 @@ fectl.py	st.buzzer[0] & (tone_cnt < TONE_HIGH)	(tone_cnt < TONE_HIGH)	product	ou
 fectl.py	aux.power & aux_high	aux.power	product	out18 / out19 aux switch: gated clock on out18, pattern bit on out19
 
 # LCD hsync one pixel clock too long
-lcd_timing.py	H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52	H_TOTAL, H_SYNC, H_START = 375, (3, 7), 52	product	LCD hsync pad: not 4 pixel clocks high every 375
+boards/hds307s/lcd_timing.py	H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52	H_TOTAL, H_SYNC, H_START = 375, (3, 7), 52	product	LCD hsync pad: not 4 pixel clocks high every 375
 
 # LCD hsync active low
-compose.py	self.lcd.hsync.eq(within(hpos, H_SYNC))	self.lcd.hsync.eq(~within(hpos, H_SYNC))	product	LCD hsync pad: not 4 pixel clocks high every 375
+compose.py	self.lcd.hsync.eq(within(hpos, lcd_timing.H_SYNC))	self.lcd.hsync.eq(~within(hpos, lcd_timing.H_SYNC))	product	LCD hsync pad: not 4 pixel clocks high every 375
 
 # LCD vsync one line too long
-lcd_timing.py	V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17	V_TOTAL, V_SYNC, V_START = 264, (1, 5), 17	product	LCD vsync pad: not high for 4 lines
+boards/hds307s/lcd_timing.py	V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17	V_TOTAL, V_SYNC, V_START = 264, (1, 5), 17	product	LCD vsync pad: not high for 4 lines
 
 # LCD vsync active low
 compose.py	self.lcd.vsync.eq(vsync)	self.lcd.vsync.eq(~vsync)	product	LCD vsync pad: not high for 4 lines
 
 # LCD data enable ends one pixel early
-compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync
+compose.py	de.eq(within(hpos, (lcd_timing.H_START, lcd_timing.H_START + lcd_timing.WIDTH - 1))	de.eq(within(hpos, (lcd_timing.H_START, lcd_timing.H_START + lcd_timing.WIDTH - 2))	product	LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync
 
 # the last line of the LCD picture is dropped: the wait for the picture ends by its limit
-compose.py	within(line, (V_START, V_START + HEIGHT - 1))	within(line, (V_START, V_START + HEIGHT - 2))	product	LCD picture: 240 lines not complete 16 ms after the reset release
+compose.py	within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 1))	within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 2))	product	LCD picture: 240 lines not complete 16 ms after the reset release
 
 # the same fault, seen in the line count
-compose.py	within(line, (V_START, V_START + HEIGHT - 1))	within(line, (V_START, V_START + HEIGHT - 2))	product	LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync
+compose.py	within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 1))	within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 2))	product	LCD data enable pad: not 240 lines of 320 pixels, 49 clocks after hsync
 
 # the LCD-on flag comes after half the pixel clocks
-lcd_timing.py	LCD_ON_DELAY = 1000	LCD_ON_DELAY = 500	product	lcd_18 on 1000 px after the reset release
+boards/hds307s/lcd_timing.py	LCD_ON_DELAY = 1000	LCD_ON_DELAY = 500	product	lcd_18 on 1000 px after the reset release
 
 # the LCD-on flag gives one early pulse, its last rising edge is at the right time
 pads.py	m.d.lcd += lcd_on.eq(lcd_on_left == 0)	m.d.lcd += lcd_on.eq((lcd_on_left == 0) | (lcd_on_left == 500))	product	lcd_18: not exactly one rising edge since power-up
@@ -312,7 +312,7 @@ chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(
 pads.py	lcd_on = Signal(name="lcd_on", init=0)	lcd_on = Signal(name="lcd_on", init=1)	product	lcd_18 high during the reset
 
 # the first ADC clock pad is at a constant level
-pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", Const(0, 1), Const(0, 1))	product	adc_clk0: no edge within 1 us
+pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", Const(0, 1), Const(0, 1))	product	adc_clk0: no edge within 1 us
 
 # the second ADC clock pad is at a constant level
 pads.py	"adc_clk1", "ps", adc_on, 0)	"adc_clk1", "ps", Const(0, 1), 0)	product	clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency
@@ -333,7 +333,7 @@ gen.py	dac_code.eq(Mux(play, clamped, MID_SCALE))	dac_code.eq(MID_SCALE)	product
 pads.py	adc_on = ~adc_asleep	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); adc_on = ~(adc_asleep | adc_was)	product	sleep 0: adc_clk0 / dac_clk not restored
 
 # the ADC clock comes back turned over after a sleep
-pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", (~adc_clk0_inv ^ adc_was) & adc_on, (adc_clk0_inv ^ adc_was) & adc_on)	product	sleep 0: dac_clk vs adc_clk0 phase changed
+pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", (~adc_clk0_inv ^ adc_was) & adc_on, (adc_clk0_inv ^ adc_was) & adc_on)	product	sleep 0: dac_clk vs adc_clk0 phase changed
 
 # sleep: the clock pads of the ADC run on, seen with all three bits
 pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b111: adc_clk0 / dac_clk not held low
@@ -354,7 +354,7 @@ iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1, init=0)	product	generator o
 gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(0)	product	out30 gen_off: not low with gen_output 1 or high with 0
 
 # display bus: clock and data pads swapped
-board_pins.py	("out0", "out2", "out26")	("out2", "out0", "out26")	product	display bus: a word does not arrive as its frame
+boards/hds307s/board_pins.py	("out0", "out2", "out26")	("out2", "out0", "out26")	product	display bus: a word does not arrive as its frame
 
 # display bus: the words for the one-time memory go out
 fectl.py	& ~word[15] & ~word[13:15].all())	& ~word[15])	product	display bus: a refused word moves a pin
@@ -378,7 +378,7 @@ fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(ofs_h
 fectl.py	self.board.ofs_pwm[ch].eq(ofs_high[ch])	self.board.ofs_pwm[ch].eq(ofs_high[0])	product	out47 offset PWM CH2: not high at FFFF or low at 0
 
 # board: the two band PWM pads swapped
-board_pins.py	("out28", "out29")	("out29", "out28")	product	out28 / out29 band PWMs: pad order or levels (word FFFF/ref 0, then swapped)
+boards/hds307s/board_pins.py	("out28", "out29")	("out29", "out28")	product	out28 / out29 band PWMs: pad order or levels (word FFFF/ref 0, then swapped)
 
 # the 1 kHz pad stands still
 fectl.py	toggle_1k.eq(~self.board.toggle_1k)	toggle_1k.eq(self.board.toggle_1k)	product	out35 does not toggle
@@ -405,7 +405,7 @@ facade.py	(rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid)	rd_end & at_f
 chip.v	assign lcd_19 = lcd__rgb[9];	assign lcd_19 = 1'h0;	product	LCD pads: a colour bit pad is stuck, not seen at 0 and at 1
 
 # LCD: two entries of the RGB pad order swapped, seen against the core colour
-board_pins.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: the pad colour is not the core colour on every pixel
+boards/hds307s/board_pins.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: the pad colour is not the core colour on every pixel
 
 # a span swap is never reported as waiting
 compose.py	self.status.span_pending.eq(self.filled ^ front_core)	self.status.span_pending.eq(0)	product	status [6] span_pending after span_ptr + span_data + cmd_span_swap
@@ -417,16 +417,16 @@ compose.py	self.front.eq(filled_lcd)	self.front.eq(self.front)	product	status [6
 chip.v	re:^  assign (\\\$\d+ ) = shot_idle & \\\$\d+ ;$	  assign \g<1> = 1'h0;	product	shot_ready within one LCD frame
 
 # two ADC bits swapped (CH1 bits 0 and 1)
-pads.py	ADC_A = (8, 9, 10,	ADC_A = (9, 8, 10,	product	CH1 signal path: a sample on the bus is not the code at the pins
+boards/hds307s/converter_pads.py	ADC_A = (8, 9, 10,	ADC_A = (9, 8, 10,	product	CH1 signal path: a sample on the bus is not the code at the pins
 
 # one ADC bit stuck at 0 (CH2 bit 3)
 chip.v	.d(adc_d4),	.d(1'h0),	product	CH2 signal path: a sample bit never changes
 
 # CH1 and CH2 swapped behind the pads, seen in CH2 and in the long record
-pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH2 signal path: the words read do not follow the CH2 pins
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_A))	product	CH2 signal path: the words read do not follow the CH2 pins
 
 # the same fault, seen in the next row
-pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	32K record: the first window does not follow the pins of both channels
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_A))	product	32K record: the first window does not follow the pins of both channels
 
 # the trigger event never fires, seen in the other records
 trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	signal path: no finished record (status [0] stopped, [1] record there)

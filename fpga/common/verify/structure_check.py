@@ -15,12 +15,12 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ELABORATE_LIMIT = 150
 # the packages of the design below fpga/; a tree holds one or more of them
-PACKAGES = ('common', 'scope', 'restore')
+PACKAGES = ('boards', 'common', 'scope', 'restore')
 # directories of a package that hold no design: only rule 8 reads them
 NO_DESIGN = ('verify', 'flow')
 # Rule 8: the packages that a file of a package never imports, and the packages whose files name no
 # path of `scope`
-NO_IMPORT = {'common': ('scope', 'restore'), 'restore': ('scope',), 'scope': ('restore',)}
+NO_IMPORT = {'boards': ('common', 'scope', 'restore'), 'common': ('scope', 'restore'), 'restore': ('scope',), 'scope': ('restore',)}
 NO_SCOPE_PATH = ('common', 'restore')
 # the files that hold the construct today (a new file in a list needs a reason in the commit)
 CORE_DOMAINS = ('sync', 'core')       # the core clock: `sync` in a block, `core` beside the core

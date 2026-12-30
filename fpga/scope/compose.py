@@ -15,7 +15,10 @@ from .iface import *
 from common.cdc import cross_flag, handover_words
 from .noreset import holds, read_under
 from common.eg4 import block_ram, lut_ram, read_port, write_port
-from common.lcd_timing import H_START, H_SYNC, H_TOTAL, HEIGHT, V_START, V_SYNC, V_TOTAL, WIDTH, within
+from common.ranges import within
+from boards import BOARD
+
+lcd_timing = BOARD.lcd_timing
 
 # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each). Lane 2 is a third live trace: the MCU
 # fills it with any spans it wants drawn (empty at power-up), in the colour of palette_10, under
@@ -26,7 +29,7 @@ REF_LANE0, REF_SLOTS = LIVE_LANES, 4
 # span_ptr lane 7 does not exist: a pointer to it is an overrun
 LANES = REF_LANE0 + REF_SLOTS
 
-PIXELS = WIDTH * HEIGHT                          # 76800 overlay pixels = 19200 words of 0x01
+PIXELS = lcd_timing.PIXELS                      # 76800 overlay pixels = 19200 words of 0x01
 # graticule (LCD frame): solid frame cols 10 / 311 x rows 19 / 220; 5-pixel ticks
 # 2 pixels deep inside the frame on cols 15..305 (rows 20/21, 218/219) and rows 24..214 (cols 11/12,
 # 309/310); grid lines x = 35..285 / y = 44..194 every 25 (dots on the 5-pixel ticks); centre axes 3
@@ -268,8 +271,8 @@ class Compose(wiring.Component):
     def _scan(self, m):
         """position counters. hpos, line, col, row and pixel are the present position; the pins
         show it one clock later."""
-        self.hpos = hpos = Signal(range(H_TOTAL))
-        self.line = line = Signal(range(V_TOTAL))
+        self.hpos = hpos = Signal(range(lcd_timing.H_TOTAL))
+        self.line = line = Signal(range(lcd_timing.V_TOTAL))
         # screen column / row, valid while `de`
         self.col = col = Signal(9)
         self.row = row = Signal(8)
@@ -277,15 +280,15 @@ class Compose(wiring.Component):
         self.line_end = line_end = Signal()
         self.frame_start = frame_start = Signal()
         m.d.comb += [
-            line_end.eq(hpos == H_TOTAL - 1),
+            line_end.eq(hpos == lcd_timing.H_TOTAL - 1),
             frame_start.eq((hpos == 0) & (line == 0)),
-            col.eq(hpos - H_START),
-            row.eq(line - V_START),
-            de.eq(within(hpos, (H_START, H_START + WIDTH - 1)) & within(line, (V_START, V_START + HEIGHT - 1))),
+            col.eq(hpos - lcd_timing.H_START),
+            row.eq(line - lcd_timing.V_START),
+            de.eq(within(hpos, (lcd_timing.H_START, lcd_timing.H_START + lcd_timing.WIDTH - 1)) & within(line, (lcd_timing.V_START, lcd_timing.V_START + lcd_timing.HEIGHT - 1))),
         ]
         m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))
         with m.If(line_end):
-            m.d.lcd += line.eq(Mux(line == V_TOTAL - 1, 0, line + 1))
+            m.d.lcd += line.eq(Mux(line == lcd_timing.V_TOTAL - 1, 0, line + 1))
 
         # index of the present pixel, 0..76799, and of the next one (the overlay read address)
         self.pixel = pixel = Signal(range(PIXELS))
@@ -314,12 +317,12 @@ class Compose(wiring.Component):
         gx5 = Signal(range(5))
         gy25 = Signal(range(25))
         gy5 = Signal(range(5))
-        with m.If(self.hpos == H_START - 1):                     # column 0 of the line comes next
+        with m.If(self.hpos == lcd_timing.H_START - 1):                     # column 0 of the line comes next
             m.d.lcd += [gx25.eq(-GRID_COL0 % 25), gx5.eq(-GRID_COL0 % 5)]
         with m.Elif(self.de):
             m.d.lcd += [gx25.eq(Mux(gx25 == 24, 0, gx25 + 1)), gx5.eq(Mux(gx5 == 4, 0, gx5 + 1))]
         with m.If(self.frame_start):                             # line 0
-            m.d.lcd += [gy25.eq(-(GRID_ROW0 + V_START) % 25), gy5.eq(-(GRID_ROW0 + V_START) % 5)]
+            m.d.lcd += [gy25.eq(-(GRID_ROW0 + lcd_timing.V_START) % 25), gy5.eq(-(GRID_ROW0 + lcd_timing.V_START) % 5)]
         with m.Elif(self.line_end):
             m.d.lcd += [gy25.eq(Mux(gy25 == 24, 0, gy25 + 1)), gy5.eq(Mux(gy5 == 4, 0, gy5 + 1))]
 
@@ -408,7 +411,7 @@ class Compose(wiring.Component):
             m.d.lcd += xy_row_addr.eq(0)
         with m.Elif(self.line_end & within(row, XY_ROWS)):
             m.d.lcd += xy_row_addr.eq(xy_row_addr + XY_ROW_BITS)
-        m.d.comb += xy_addr_next.eq(Mux(hpos == H_START - 1, xy_row_addr, xy_addr + (in_box & second_col)))
+        m.d.comb += xy_addr_next.eq(Mux(hpos == lcd_timing.H_START - 1, xy_row_addr, xy_addr + (in_box & second_col)))
         m.d.lcd += xy_addr.eq(xy_addr_next)
         m.d.comb += xy_r.addr.eq(Cat(xy_front, xy_addr_next))
         xy_hit = xy_on & in_box & xy_r.data
@@ -437,14 +440,14 @@ class Compose(wiring.Component):
 
         # vsync at the present position: loaded so that it changes at the hpos before hsync
         vsync = Signal()
-        with m.If(hpos == H_SYNC[0] - 2):
-            m.d.lcd += vsync.eq(within(self.line, V_SYNC))
+        with m.If(hpos == lcd_timing.H_SYNC[0] - 2):
+            m.d.lcd += vsync.eq(within(self.line, lcd_timing.V_SYNC))
         colour_r = read_port(self.colours, "lcd_colour_read", domain="comb")
         m.d.comb += colour_r.addr.eq(shown_index)
         m.d.lcd += [
             self.lcd.rgb.eq(colour_r.data),
             self.lcd.de.eq(de),
-            self.lcd.hsync.eq(within(hpos, H_SYNC)),                     # syncs active high
+            self.lcd.hsync.eq(within(hpos, lcd_timing.H_SYNC)),                     # syncs active high
             self.lcd.vsync.eq(vsync),
         ]
         return picture

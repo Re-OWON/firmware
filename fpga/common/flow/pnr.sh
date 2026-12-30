@@ -4,7 +4,7 @@
 # sta_names.py.
 #   bash fpga/common/flow/pnr.sh [SEED...]   (default seeds 1-6, run in parallel)
 # Needs HDS_BUILD=<4 hex digits of the image commit>; HDS_IMAGE=product|debug|unit|restore
-# (default product). Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code
+# (default product); HDS_BOARD=<board> (default: fpga/boards/__init__.py). Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code
 # 0 = every seed passed. Own sources only. Flow, knobs (env) and the netlist per fork:
 # flow/README.md.
 set -u
@@ -14,6 +14,9 @@ export HDS_BUILD
 case "${HDS_IMAGE:-product}" in product|debug|unit|restore) ;;
   *) echo "PNR refused: HDS_IMAGE='$HDS_IMAGE' is not product, debug, unit or restore"; exit 1;; esac
 export HDS_IMAGE=${HDS_IMAGE:-product}
+# the name that fpga/boards/__init__.py settles on; it says on stderr why it refuses one
+HDS_BOARD=$(cd fpga && python3 -c 'from boards import NAME; print(NAME)') || { echo "PNR refused: HDS_BOARD"; exit 1; }
+export HDS_BOARD
 # the restore image has no PLL0 and no core clock: pll_post.py takes its clock list by this word
 CLOCK_LIST=; EMIT="scope.emit chip"; [ $HDS_IMAGE != restore ] || { CLOCK_LIST=restore; EMIT=restore.emit; }
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
@@ -107,7 +110,7 @@ python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/
 # Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them
 # (eg4_synthopt); without them every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
-echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=$PNR_FORK"
+echo "PNR image: HDS_BOARD=$HDS_BOARD HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=$PNR_FORK"
 # carry chains as LSLICE ripples (l, default) or MSLICE (m, kept as an A/B reference). Stock LSLICE
 # ripples use one INIT template only: an image with free-form LSLICE ripples is dead on the chip
 # although its decoded netlist simulates correctly. l therefore legalizes to the template of the
@@ -164,7 +167,7 @@ DEV="DEVIATIONS: fork=$PNR_FORK carry=1 ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_
 # cmp2lut=0: fixed (every compare on a carry chain); the token stays because the stamps of older
 # images say cmp2lut=1
 DEV="$DEV abc9=$EG4_ABC9 cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
-# pad electrical keys: own table fpga/common/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen
+# pad electrical keys: own table pad_table() of the board's pins.py (pins_elec.py -> prjeagle.bitgen
 # --pads)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
@@ -239,7 +242,7 @@ for S in $SEEDS; do
   # check (nextpnr td_hard_block) -> refused here
   N=$(grep -c "td_hard_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_hard_nodata hard-block arcs / checks without TD data: learn the configuration)"; grep -m3 "td_hard_nodata:" $L | cut -c1-200; rc=1; }
   # pad electrical terms of the bitgen's term list ($R/decoded.json) = the own pad table per ball
-  # (fpga/common/pins.py pad_table(), every image);
+  # (pad_table() of the board's pins.py, every image);
   # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
   PT=$(python3 fpga/common/flow/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4

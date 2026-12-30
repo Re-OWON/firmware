@@ -11,10 +11,6 @@ H_TOTAL, H_SYNC, H_START = 375, (3, 6), 52       # hsync = hpos 3..6, picture co
 # its edges come one pixel clock before an hsync
 V_TOTAL, V_SYNC, V_START = 264, (1, 4), 17
 WIDTH, HEIGHT = 320, 240
+PIXELS = WIDTH * HEIGHT
 # the LCD-on pin (lcd_18) is low for this many pixel clocks after power-up
 LCD_ON_DELAY = 1000
-
-
-def within(x, bounds):
-    """x lies in bounds = (first, last), both included"""
-    return (x >= bounds[0]) & (x <= bounds[1])
