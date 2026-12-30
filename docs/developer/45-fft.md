@@ -114,7 +114,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, each on the scale of the channel it reads; with CH1+CH2 `cur_a_ch` and
   `cur_b_ch` 1 or 2 name that channel),
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
-- **Place of the label:** at the top, or below the listed tips that it and the cursor box would hide there. It moves only where that shows a tip more, so it stands still from run to run; other settings bring it back to the top (`SpectrumTexts::place_box`).
+- **Place of the label:** at the top, or below the listed tips that it and the cursor box would hide there. It moves only where that shows a tip more, so it stands still from run to run; another axis or head of the label brings it back to the top (`SpectrumTexts::free_place`).
 - **Box of the FFT cursors:** right below the label, or at the top above a label that leaves no room below it, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
   with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a

@@ -659,12 +659,11 @@ impl LabelText {
         self.block
     }
 
-    /// Become the text of `l`; returns the part to draw again, None = nothing.
+    /// Become the text of `l`; returns the part to draw again, None = nothing. The block keeps its
+    /// first row while the axis and the head read the same: only a run changes the rest.
     pub fn set(&mut self, l: Option<&FftLabel>) -> Option<LabelPart> {
-        let first = self.block.map_or(ROW_TOP, Block::first_row);
-        let block = l.map(|l| Block::fft(l.body_len()).at(first));
-        let (mut head, mut body) = (self.block != block, false);
-        self.block = block;
+        let (mut head, mut body) = (false, false);
+        let mut block = None;
         if let Some(l) = l {
             for (i, slot) in self.axis.iter_mut().enumerate() {
                 let mut number = Line::new();
@@ -688,15 +687,18 @@ impl LabelText {
                 *part |= renew(slot, line) | (self.inks[i] != ink);
                 self.inks[i] = ink;
             }
+            let first = self.block.filter(|_| !head).map_or(ROW_TOP, Block::first_row);
+            block = Some(Block::fft(l.body_len()).at(first));
             head |= self.width != width;
             self.width = width;
         }
+        head |= self.block != block;
+        self.block = block;
         if head { Some(LabelPart::All) } else { body.then_some(LabelPart::Body) }
     }
 
-    /// Stand at `first` or at the nearest row that is a place of the block.
-    pub(crate) fn put(&mut self, first: i32) {
-        self.block = self.block.map(|b| b.at(first));
+    pub(crate) fn put(&mut self, block: Block) {
+        self.block = Some(block);
     }
 
     /// The places of the box at `block` and of the cursor readout, `readout` columns wide (0 =
