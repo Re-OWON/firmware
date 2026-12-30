@@ -168,11 +168,12 @@ module tb_lvds_capture_paired;
   initial begin #8_000_000; $display("TIMEOUT"); $finish; end    // a void run: no RESULT line
 
   initial begin
-    // ---- equal rates at eight phases, the first with the edges of both clocks at the same time: the
-    // ramp without a step, each channel its group. lane_word late and early in turn
+    // ---- equal rates at eight phases of lane_word, the first with its edge and that of the core at the
+    // same time (there the lead goes to and fro): the ramp without a step, each channel its group.
+    // lane_word late and early in turn
     for (k = 0; k < 8; k = k + 1) begin
       word_late = k % 2 ? -0.5 : 0.5;
-      restart(k * 1.0, 2.0); run(6000);
+      restart(k * 1.0 - word_late, 2.0); run(6000);
       check("rest", steps_up + steps_down, 0); check("drift steps", jumps, 0);
       check("groups", pair_bad, 0); check("drift status", status, 1);
       check("crossing room", tight, 0);
