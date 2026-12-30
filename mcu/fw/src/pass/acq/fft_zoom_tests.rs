@@ -13,7 +13,7 @@ const NOW: usize = 20;
 /// 20 dB in codes of 1/64 octave of power.
 const DB20: i32 = 425;
 
-/// Loop runs on a record of a sine of `period` samples until `count` of them brought a new spectrum.
+/// Loop runs on a record of a sine of `period` samples until `count` of them took a spectrum.
 fn spectra(h: &mut Harness, ms: &mut u32, period: usize, count: u32) {
     let setup = h.s.acq.app.acq_setup().expect("the running setup");
     let sine = |k: usize, _| {
@@ -50,8 +50,8 @@ fn over_the_rest(h: &Harness, period: usize, tones: &[usize]) -> (u8, i32) {
 }
 
 /// Average and Max hold start afresh with a change of zoom: the next spectrum draws only the signal
-/// of now, in the column of its frequency. A held trace kept over the change would show lines at frequencies that are not
-/// in the signal.
+/// of now, in the column of its frequency. A held trace kept over the change would show lines at
+/// frequencies that are not in the signal.
 #[test]
 fn average_and_max_hold_start_afresh_with_a_change_of_zoom() {
     for mode in ["AVERage", "MAXHold"] {

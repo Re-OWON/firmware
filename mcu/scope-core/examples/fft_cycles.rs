@@ -2,9 +2,9 @@
 //! `ComputeStep`s) for qemu-arm user mode. Build it for thumbv7em-none-eabihf with `--release
 //! --features cycle-proxy` (the profile of the fw), run it under qemu-arm with one instruction per
 //! translation block and count the instructions between the marker syscalls (a getpid before the
-//! load of each read, before each compute step, before the trace takes the spectrum and at the end),
-//! weighted with the Cortex-M4 cycle table. argv[1] = window (r / h / f), size (8 = 8K, 6 = 16K) and
-//! zoom index (0 to 3), default `h60`. Prints the peak bin, the peak code and a checksum of columns.
+//! load of each read, each compute step and the trace update, and at the end), weighted with the
+//! Cortex-M4 cycle table. argv[1] = window (r / h / f), size (8 = 8K, 6 = 16K) and zoom index
+//! (0 to 3), default `h60`. Prints the peak bin, the peak code and a checksum of the columns.
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(not(target_os = "none"))]
