@@ -173,3 +173,38 @@ lvds_capture.py	Mux(~link_up | lead_bad, written - (LEAD_START - 1), read_count 
 
 # bit 3 of a pad taken as the first in time
 lvds_capture.py	word.eq(arriving)	word.eq(Cat(arriving.word_select(n, SAMPLES)[::-1] for n in range(LANES)))	main	pad order
+
+# ---- 8 samples a word (variant paired, tb_lvds_capture_paired.v)
+
+# the two pad words of a word in the wrong order of time
+lvds_capture.py	arriving = Cat(pad_before, self.lanes)	arriving = Cat(self.lanes, pad_before)	paired	pair order
+
+# a step in the wrong direction: the read position runs away from the drift
+lvds_capture.py	ahead.eq(step_now & (fine > FINE_HIGH)), behind.eq(step_now & (fine < FINE_LOW))	ahead.eq(step_now & (fine < FINE_LOW)), behind.eq(step_now & (fine > FINE_HIGH))	paired	drift direction
+
+# the rows show the other pad word of the snapshot
+lvds_capture.py	read.data.word_select(half, WORD)	read.data.word_select(~half, WORD)	paired	snap in a row
+
+# no band: steps although the rates are equal
+lvds_capture.py	(fine < FINE_LOW)	(fine < FINE_HIGH)	paired	rest
+
+# a step ahead of two samples
+lvds_capture.py	Mux(ahead, SAMPLES_PAIRED + 1,	Mux(ahead, SAMPLES_PAIRED + 2,	paired	drift steps
+
+# both channels carry the group of CH1
+lvds_capture.py	b_group.eq(~(swap ^ solo_ch1))	b_group.eq(swap ^ solo_ch2)	paired	groups
+
+# the groups swapped the wrong way round
+lvds_capture.py	swap = self.lane_pick[2]	swap = ~self.lane_pick[2]	paired	swap
+
+# only CH2 on: `a` is not the sample of its own group
+lvds_capture.py	a_group.eq(swap ^ solo_ch2)	a_group.eq(swap)	paired	solo group
+
+# the lane check of group B looks at the lanes of group A (the text is shared: this damage hits main too, it is judged for paired)
+lvds_capture.py	self.lane_samples(word, 8 * group + k)	self.lane_samples(word, k)	paired	check late
+
+# a step only every 65536 clocks: 40 ppm are not followed
+lvds_capture.py	STEP_WAIT_BITS = 8	STEP_WAIT_BITS = 16	paired	drift status
+
+# a drift that the steps do not follow is not told
+lvds_capture.py	slip.eq(slip | (link_up & lead_bad))	slip.eq(0)	paired	drift slip

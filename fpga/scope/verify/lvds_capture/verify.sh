@@ -10,6 +10,7 @@ set -e
 B=lvds_capture; O=fpga/build/verify_$B; V=fpga/scope/verify/$B; mkdir -p $O/full
 . fpga/common/verify/lib.sh; . fpga/common/verify/damage.sh
 python3 -I fpga/common/verify/check_names.py $V/damages.tsv main $V/tb_$B.v
+python3 -I fpga/common/verify/check_names.py $V/damages.tsv paired $V/tb_${B}_paired.v
 (cd fpga && $PY -m scope.emit $B "$ABS/$O/full" && $PY -m scope.emit $B "$ABS/$O/full/paired" samples=8)
 dut() {
   case $1 in

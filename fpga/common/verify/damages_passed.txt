@@ -7,7 +7,7 @@ fectl be79e18ed912 GitHub run 52724134206, every damage caught
 frontend 56552f4d8b3b GitHub run 52724134206, every damage caught
 gen 167273a072e4 GitHub run 52724134206, every damage caught
 link 51f43b750b4a run s7_link_join6, every damage caught
-lvds_capture e649f79c64f2 run s7_lvds_capture_join6, every damage caught
+lvds_capture 80b57d93e875 run s7_lvds8cap_f1, every damage caught
 prefetch fc3cb667dcb8 GitHub run 52724134206, every damage caught
 readout 058edc0e0973 GitHub run 52724134206, every damage caught
 record_capture 9886d107c5b5 GitHub run 52724134206, every damage caught
