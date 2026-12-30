@@ -7,8 +7,10 @@
 use fat::Sector;
 
 use fpgamap::refwave;
-use scope_core::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
-use scope_core::refwave::{COLS, Info, SLOTS, Stale};
+use scope_core::ref_shown::{
+    BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown, ShownRef,
+};
+use scope_core::refwave::{COLS, Info, SLOTS, SpectrumView, Stale};
 use scope_core::user::{Setting, UserSettings};
 use settings::Error;
 use settings::nref::RefStore;
@@ -16,7 +18,7 @@ use settings::nref::RefStore;
 use crate::Lend;
 use fpgamap::Bus;
 use fpgamap::image::scope_image;
-use fpgamap::take_run::TakeRunner;
+use fpgamap::take_run::{TakeRunner, ViewKey};
 use scope_core::channel::ChannelId;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::setup::Setup;
@@ -94,6 +96,10 @@ pub trait TakeRunView {
     fn picture_tb(&self) -> Option<Tb>;
     /// The shown spans of `ch`, those of its marked columns `Span::hidden`.
     fn trace(&self, ch: ChannelId) -> &[Span];
+    /// The view of the spectrum `trace` of `ch` is; None = a time trace.
+    fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView>;
+    /// Another one after every change of `spectrum`.
+    fn view_key(&self) -> ViewKey;
 }
 
 impl TakeRunView for TakeRunner<'_> {
@@ -108,6 +114,13 @@ impl TakeRunView for TakeRunner<'_> {
     }
     fn trace(&self, ch: ChannelId) -> &[Span] {
         self.shown_trace(ch)
+    }
+    fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView> {
+        self.shown_spectrum(ch)
+    }
+    #[inline(always)] // a load, asked in every pass
+    fn view_key(&self) -> ViewKey {
+        self.shown_view_key()
     }
 }
 
@@ -164,16 +177,19 @@ pub(crate) mod shown_write {
     use super::*;
 
     /// Display On / the end of a Save: upload slot `slot` (refwave::upload) and show it with
-    /// `info`.
+    /// `what`; a spectrum is not drawn before `RefIo::follow_view`.
     pub fn show<B: Bus>(
         shown: &mut RefShown,
         bus: &mut B,
         slot: usize,
-        info: Info,
+        what: ShownRef,
         words: impl IntoIterator<Item = u16>,
     ) {
         refwave::upload(bus, shown.fpga_mask(), slot, words);
-        shown.set_shown(slot, info);
+        shown.set_shown(slot, what);
+        if matches!(what, ShownRef::HiddenSpectrum(_)) {
+            refwave::show_only(bus, shown.fpga_mask());
+        }
     }
 
     /// Hold = Mask has a band: draw it in R4 with one upload (`words`, 300 columns); R4's own state
@@ -183,7 +199,7 @@ pub(crate) mod shown_write {
         bus: &mut B,
         words: impl IntoIterator<Item = u16>,
     ) {
-        refwave::upload(bus, shown.mask(), BAND_SLOT, words);
+        refwave::upload(bus, shown.drawn_mask(), BAND_SLOT, words);
         shown.set_band_on();
     }
 
@@ -192,7 +208,7 @@ pub(crate) mod shown_write {
     /// words from NREF.BIN (`RefIo::mask_band_end`).
     pub fn band_end<B: Bus>(shown: &mut RefShown, bus: &mut B) -> bool {
         if shown.leave_band() == Band::On {
-            refwave::hide(bus, shown.mask(), BAND_SLOT);
+            refwave::hide(bus, shown.drawn_mask(), BAND_SLOT);
         }
         shown.band() != Band::Reload
     }
@@ -222,11 +238,22 @@ pub struct RefIo {
     save: Option<PendingSave>,
     /// The shown REF state (main loop only; draw_screen reads it).
     shown: RefShown,
+    /// The views of the saved spectra among the shown slots.
+    views: [Option<SpectrumView>; SLOTS],
+    /// The view the shown slots were last compared with; None = a slot was loaded since.
+    followed: Option<ViewKey>,
 }
 
 impl RefIo {
     pub const fn new() -> RefIo {
-        RefIo { store: None, cause: Missing::NoDrive, save: None, shown: RefShown::new() }
+        RefIo {
+            store: None,
+            cause: Missing::NoDrive,
+            save: None,
+            shown: RefShown::new(),
+            views: [None; SLOTS],
+            followed: None,
+        }
     }
 
     /// Boot only, before USB connects (may create SYSTEM/NREF.BIN), right after Saver::open with
@@ -259,6 +286,26 @@ impl RefIo {
     /// The shown REF state (main loop only).
     pub fn shown(&self) -> &RefShown {
         &self.shown
+    }
+
+    /// Neither the shown view nor a slot changed since `follow_view`.
+    #[inline(always)] // part of the hot stub
+    pub fn view_followed(&self, take_run: &impl TakeRunView) -> bool {
+        self.followed == Some(take_run.view_key())
+    }
+
+    /// The view or a slot changed: a saved spectrum is drawn only over a spectrum of its own view.
+    #[inline(never)] // `files_body` is built for speed
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn follow_view(&mut self, take_run: &impl TakeRunView, fpga: &mut impl Bus) {
+        self.followed = Some(take_run.view_key());
+        // the CH2 lane holds a spectrum in every view with one
+        let view = take_run.spectrum(ChannelId::Ch2);
+        let before = self.shown.fpga_mask();
+        self.shown.draw_spectra(self.views.iter().map(|saved| *saved == view));
+        if self.shown.fpga_mask() != before {
+            refwave::show_only(fpga, self.shown.fpga_mask());
+        }
     }
 
     /// Reference > Display = the mask bit of Reference > Target: after a Target change, after every
@@ -339,17 +386,23 @@ impl RefIo {
         drive: &mut impl Lend,
         fpga: &mut impl Bus,
     ) -> Result<(), Missing> {
-        let shown = &mut self.shown;
+        let (shown, view) = (&mut self.shown, &mut self.views[slot.min(SLOTS - 1)]);
+        self.followed = None;
         let unavailable = if self.store.is_some() { Missing::NoDrive } else { self.cause };
         match (self.store.as_mut(), drive.present()) {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| {
+                    *view = scope_core::refwave::spectrum(buf);
+                    let what = match view {
+                        Some(v) => ShownRef::HiddenSpectrum(v.hz_per_div()),
+                        None => ShownRef::Trace(info),
+                    };
                     shown_write::show(
                         shown,
                         &mut *fpga,
                         slot,
-                        info,
+                        what,
                         scope_core::refwave::words(buf),
                     );
                 }) {
@@ -366,7 +419,7 @@ impl RefIo {
     /// Slot `slot` was not loaded: the info line says why. A slot shown before (a Save into a shown
     /// slot whose read-back failed) must not keep its old words.
     fn not_loaded(&mut self, slot: usize, why: Missing, fpga: &mut impl Bus) {
-        if self.shown.info(slot).is_some() && why != Missing::NoLayer {
+        if self.shown.slot(slot).is_some() && why != Missing::NoLayer {
             shown_write::hide(&mut self.shown, fpga, slot);
         }
         self.shown.not_shown(slot, why);
@@ -474,6 +527,7 @@ impl RefIo {
         if !(now.ch[ch].on && s.ch[ch].on && trace.iter().any(|c| *c != EMPTY)) {
             return Some(SaveEnd::note(RefSaved::NoWave));
         }
+        let spectrum = take_run.spectrum(ChannelId::BOTH[ch]);
         let info = Info { source: p.source, range: s.ch[ch].range, tb, probe: p.probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
@@ -486,6 +540,9 @@ impl RefIo {
                 if !scope_core::refwave::encode(&info, trace, buf) {
                     // a span out of the plot rows: never write a record a load rejects
                     return Err(RefSaved::NoWave);
+                }
+                if let Some(view) = &spectrum {
+                    scope_core::refwave::encode_spectrum(view, buf);
                 }
                 store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
             })
@@ -502,7 +559,7 @@ impl RefIo {
                 // The recall path shows it (Display On of this slot, read back from the file)
                 self.show_slot(slot, drive, fpga);
                 menu = Some(self.sync_menu(u));
-                if self.shown.info(slot).is_some() {
+                if self.shown.slot(slot).is_some() {
                     RefSaved::Shown
                 } else {
                     RefSaved::Missing(Missing::ReadError)

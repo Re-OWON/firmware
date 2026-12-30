@@ -59,6 +59,8 @@ These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segm
 1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target).
 2. Press F4 (Save), then F3 (Display) for On.
 
+A saved spectrum is drawn only over a spectrum with the same start, frequency per division and level scale. Otherwise its line reads, for example, `R1 hidden 50.0kHz/div`; set the FFT as it was at the save to see it again.
+
 ## When the PC must repair the drive
 
 While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.

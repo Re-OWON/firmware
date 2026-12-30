@@ -10,8 +10,8 @@ use super::raw;
 use crate::ReplyText;
 use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
-use scope_core::ref_shown::Missing;
-use scope_core::refwave::Info;
+use scope_core::ref_shown::{Missing, ShownRef};
+use scope_core::refwave::{HzPerDiv, Info};
 use scope_core::timebase::Tb;
 
 /// A value of the table: what it takes in the record, and both directions.
@@ -338,18 +338,34 @@ impl<'a, T: Fields<'a> + Copy + Default, const N: usize> Fields<'a> for [T; N] {
     }
 }
 
-/// A shown REF slot is one word: source | range << 8 | tb << 16 | probe << 24.
-impl<'a> Fields<'a> for Info {
+/// A shown REF slot is one word. A time trace: source, range, time base, probe. A spectrum: 2
+/// (drawn) or 3 (not drawn), then its Hz per division: exp, digits.
+#[inline(always)]
+pub fn ref_bytes(shown: ShownRef) -> [u8; 4] {
+    match shown {
+        ShownRef::Trace(i) => [i.source, i.range, i.tb as u8, i.probe],
+        ShownRef::Spectrum(hz) => [2, hz.exp as u8, hz.digits[0], hz.digits[1]],
+        ShownRef::HiddenSpectrum(hz) => [3, hz.exp as u8, hz.digits[0], hz.digits[1]],
+    }
+}
+
+impl<'a> Fields<'a> for ShownRef {
     const WORDS: usize = 1;
     #[inline(always)]
     fn put(&self, p: &mut Put<'_, 'a>) {
-        p.word(u32::from_le_bytes([self.source, self.range, self.tb as u8, self.probe]));
+        p.word(u32::from_le_bytes(ref_bytes(*self)));
     }
     fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
         let [source, range, tb, probe] = s.bytes()?;
+        let hz = HzPerDiv { digits: [tb, probe], exp: range as i8 };
+        match source {
+            2 => return Ok(ShownRef::Spectrum(hz)),
+            3 => return Ok(ShownRef::HiddenSpectrum(hz)),
+            _ => {}
+        }
         let tb = Tb::from_index(tb.into())
             .ok_or(BadWord { field: "time base", value: u32::from(tb) })?;
-        Ok(Info { source, range, tb, probe })
+        Ok(ShownRef::Trace(Info { source, range, tb, probe }))
     }
 }
 

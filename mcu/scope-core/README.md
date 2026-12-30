@@ -250,7 +250,9 @@ Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 - 0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8
   time/div index (`timebase::Tb`), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 /
   100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC32 (IEEE, = crc32::crc32) of
-  bytes 0..610; the rest of the cluster 0xFF.
+  bytes 0..610; the rest of the cluster 0xFF. A spectrum has its
+  view behind that: 614..634 `SpectrumView`, 634..638 CRC32 of bytes 0..634. A record without
+  it (0xFF at 614) reads as a time trace; so does one with it in a firmware that does not know it.
 
 Anything else is a `Stale` slot: no magic (erased, zeroed) = Empty, another version =
 OtherFormat, a wrong CRC or a field or word out of range = Lost.

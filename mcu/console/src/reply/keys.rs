@@ -10,8 +10,7 @@ use fpgamap::image::ImageId;
 use scope_core::autoset::Seen;
 use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
-use scope_core::ref_shown::Missing;
-use scope_core::refwave::Info;
+use scope_core::ref_shown::{Missing, ShownRef};
 use scope_core::setup::Setup;
 use scope_core::slow_str;
 use scope_core::text::{Signed, write_dec};
@@ -180,7 +179,7 @@ pub struct Setup2 {
     /// The FFT view the label draws, None = off.
     pub fft: Option<FftView> => "fft",
     /// The shown REF slots R1..R4, None = not shown.
-    pub refs: [Option<Info>; 4] => "r1" "r2" "r3" "r4",
+    pub refs: [Option<ShownRef>; 4] => "r1" "r2" "r3" "r4",
     /// The last Display On that found nothing: (slot, why).
     pub missing: Option<(u8, Missing)> => "miss",
     /// Hold = Mask runs (the readout "Mask failed/tested" shows).
@@ -448,6 +447,7 @@ mod tests {
     use crate::reply::text;
     use scope_core::acq::{Depth, Slope, Sweep};
     use scope_core::fe::{Channel, Coupling};
+    use scope_core::refwave::Info;
     use scope_core::setup::AcqMode;
     extern crate alloc;
     use alloc::format;
@@ -621,8 +621,8 @@ mod tests {
         );
     }
 
-    fn slot([source, range, tb, probe]: [u8; 4]) -> Info {
-        Info { source, range, tb: Tb::from_index(tb.into()).unwrap(), probe }
+    fn slot([source, range, tb, probe]: [u8; 4]) -> ShownRef {
+        ShownRef::Trace(Info { source, range, tb: Tb::from_index(tb.into()).unwrap(), probe })
     }
 
     #[test]
@@ -680,7 +680,7 @@ mod tests {
                 zoom: u16::MAX,
                 start_bin: u16::MAX,
             }),
-            refs: [Some(Info { tb: Tb::SLOWEST, ..slot([u8::MAX, u8::MAX, 0, u8::MAX]) }); 4],
+            refs: [Some(slot([u8::MAX, u8::MAX, Tb::SLOWEST as u8, u8::MAX])); 4],
             missing: Some((u8::MAX, Missing::ReadError)),
             mask: true,
             invert: [u8::MAX; 2],

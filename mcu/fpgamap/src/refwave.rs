@@ -38,7 +38,12 @@ pub fn upload<B: Bus>(
 /// All slots hidden: ref_show = 0 (after an FPGA image load / at boot,
 /// `files::refs::ShownWrite::image_loaded`).
 pub fn clear<B: Bus>(bus: &mut B) {
-    bus.set(regs::REF_SHOW, 0);
+    show_only(bus, 0);
+}
+
+/// Show exactly the slots of `mask`, each with the words of its last `upload`.
+pub fn show_only<B: Bus>(bus: &mut B, mask: u8) {
+    bus.set(regs::REF_SHOW, u16::from(mask));
 }
 
 /// Hide slot `slot`: one ref_show write with its bit cleared; returns the new mask.

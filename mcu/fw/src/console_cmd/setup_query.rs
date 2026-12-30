@@ -55,7 +55,7 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
             zoom: u16::from(f.zoom),
             start_bin: f.start_bin,
         }),
-        refs: core::array::from_fn(|k| shown.info(k)),
+        refs: core::array::from_fn(|k| shown.slot(k)),
         missing: missing.as_ref().map(|(slot, why)| (*slot, *why)),
         mask: ui.readout.mask().is_some(),
         invert: scope_core::channel::ChannelId::each(|c| st.invert(c)),

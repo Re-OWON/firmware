@@ -1,0 +1,270 @@
+//! One tone, every place that shows or sends its frequency: records of the tone go through the
+//! passes of the fw (`Harness`), each reader is the fw's own. A reader that places the spectrum by
+//! another rule names the user another frequency than the axis he reads it against.
+use super::capture_list::Capture;
+use super::host_harness::{Harness, drive_with};
+use super::save_cut_tests::file;
+use app::command::Command;
+use scope_core::channel::ChannelId;
+use scope_core::fft_mcu::COLUMNS;
+use scope_core::spans::EMPTY;
+use scope_core::user::Setting;
+use std::{string::String, vec::Vec};
+use ui::menu::Act;
+
+/// The FFT view of the test: CH1, Hann, no marker (its tick would hide the column it stands in).
+fn view_line(zoom: u8, start: u16) -> String {
+    std::format!("FFT 1 HANN 1 4 {zoom} {start} N 0 0 0 950 7706")
+}
+
+/// Points of its spectrum (size code 4).
+const POINTS: f64 = 16384.0;
+
+/// A sample rate with the spectrum on, and the settings that give it.
+struct Rate {
+    hz: f64,
+    time_base: &'static str,
+    /// The spectrum is of a 32K record that RUN/STOP holds; else of the running records, which the
+    /// view makes 16K long.
+    held: bool,
+}
+
+/// The scope with records of `tone_hz` coming in at `rate`.
+struct Bench {
+    h: Harness,
+    tone_hz: f64,
+    held: bool,
+}
+
+impl Bench {
+    fn new(rate: &Rate, tone_hz: f64) -> Bench {
+        let mut h = Harness::boot_changed(drive_with(&[]), None, fpgamap::regs::MAP_REV_V3, |hw| {
+            hw.fpga.ungated().2 = Some(Capture::by_hand());
+        });
+        h.line(":ACQuire:DEPMem 32K");
+        h.line(&std::format!(":HORizontal:SCALe {}", rate.time_base));
+        h.passes(30);
+        let mut b = Bench { h, tone_hz, held: false };
+        b.records();
+        if rate.held {
+            b.h.line("KEY RUNSTOP");
+            b.held = true;
+        }
+        b
+    }
+
+    fn rate_hz(&self) -> f64 {
+        let setup = self.h.s.acq.app.acq_setup().expect("set up");
+        setup.acq().derive().rate_milli_sps() as f64 / 1000.0
+    }
+
+    /// Records until the spectrum on the screen is one of the present view.
+    fn records(&mut self) {
+        let tone_hz = self.tone_hz;
+        if self.held {
+            return self.h.passes(200);
+        }
+        for _ in 0..4 {
+            let fpga = self.h.s.hw.fpga.ungated();
+            fpga.2.as_mut().unwrap().finish(&fpga.0, |t| {
+                (40.0 * (core::f64::consts::TAU * tone_hz * t).sin()).round() as i8
+            });
+            self.h.passes(60);
+        }
+    }
+
+    /// The text of body line `i` of the FFT label: the peak line or row `i` of the peak table.
+    fn label_line(&self, i: usize) -> String {
+        let (acq, ui) = (&*self.h.s.acq, &*self.h.s.ui);
+        let shown = acq.app.acq_setup().expect("set up");
+        let fft = crate::pass::screen::fft_shown(acq, &shown, &ui.cursors);
+        let probe = ChannelId::each(|c| acq.app.settings().probe(c));
+        let inputs = ui::screen::LabelInputs::new(&shown, probe, &fft).expect("a view");
+        let mut text = String::new();
+        ui::screen::fft_label_of(&inputs).expect("on").body_line(i, &mut text).unwrap();
+        text
+    }
+
+    /// The first column of the highest span drawn.
+    fn drawn(&self) -> usize {
+        let spans = &self.h.s.acq.take_run.shown_trace(ChannelId::Ch2)[..COLUMNS];
+        let top = spans.iter().map(|s| s.top).max().unwrap();
+        spans.iter().position(|s| *s != EMPTY && s.top == top).unwrap()
+    }
+
+    fn set(&mut self, setting: Setting, value: u8) {
+        let acq = &mut *self.h.s.acq;
+        let mut v = acq.app.settings().values();
+        v[setting as usize] = value;
+        let (app, mut ports) = acq.app_view(&mut self.h.s.hw.fpga);
+        assert!(app.apply(Command::MenuValues(&v), &mut ports).is_ok());
+    }
+
+    /// Save > Reference of CH2 (the lane of the spectrum) into `slot`.
+    fn save_reference(&mut self, slot: u8) {
+        self.set(Setting::RefSource, 1);
+        self.set(Setting::RefSlot, slot);
+        self.h.s.ui.act = Some(Act::SaveReference);
+        self.h.passes(100);
+    }
+
+    /// The slots the FPGA draws (bit n = R(n+1)), and the info line of `slot`.
+    fn reference(&mut self, slot: usize) -> (u16, String) {
+        let ref_show = self.h.s.hw.fpga.ungated().0.written().get(fpgamap::regs::addr::REF_SHOW);
+        let refs = self.h.s.files.ref_io.shown();
+        let mut text = scope_core::text::Text24::new();
+        let info = refs.slot(slot).expect("Display On");
+        ui::main_screen::ref_info_line(&mut text, slot, &info).unwrap();
+        (ref_show.expect("written"), text.as_str().into())
+    }
+
+    /// The rows of an FFT.CSV exported now: frequency and level (an empty one = below the floor).
+    fn csv(&mut self) -> Vec<(f64, f64)> {
+        self.h.s.ui.act = Some(Act::FftExport);
+        self.h.passes(200);
+        let text = String::from_utf8(file("FFT.CSV").expect("exported")).unwrap();
+        let rows = text.lines().skip(1).take_while(|l| !l.starts_with("Peak"));
+        rows.map(|l| {
+            let (hz, level) = l.trim().split_once(',').unwrap();
+            (hz.parse().unwrap(), level.parse().unwrap_or(f64::MIN))
+        })
+        .collect()
+    }
+}
+
+/// The number after `name` in a console reply.
+fn field(reply: &str, name: &str) -> f64 {
+    let mut words = reply.split_whitespace().skip_while(|w| *w != name);
+    words.nth(1).unwrap_or_else(|| panic!("no {name} in {reply:?}")).parse().unwrap()
+}
+
+/// The first frequency in a label line, in Hz.
+fn label_hz(text: &str) -> f64 {
+    for (unit, factor) in [("MHz", 1e6), ("kHz", 1e3), ("Hz", 1.0)] {
+        if let Some((number, _)) = text.split_once(unit) {
+            let from = number.rfind(' ').map_or(0, |at| at + 1);
+            return number[from..].parse::<f64>().unwrap() * factor;
+        }
+    }
+    panic!("no frequency in {text:?}")
+}
+
+/// `tone_hz` in the view of `zoom` from bin `start` on, drawn at column `column`: every reader
+/// names it within one line of the spectrum (a text also within half its last digit).
+fn every_reader_names(rate: &Rate, tone_hz: f64, (zoom, start): (u8, u16), column: usize) {
+    let mut b = Bench::new(rate, tone_hz);
+    b.h.line(&view_line(zoom, start));
+    b.set(Setting::CursorType, 4);
+    b.records();
+    assert_eq!(b.rate_hz(), rate.hz);
+    let line_hz = rate.hz / POINTS;
+    let mut wrong = Vec::new();
+    let mut check = |reader: &str, hz: f64, text_hz: f64| {
+        if (hz - tone_hz).abs() > line_hz + text_hz {
+            wrong.push(std::format!("{reader} {hz}"));
+        }
+    };
+
+    let drawn = b.drawn();
+    assert!(drawn.abs_diff(column) <= 1, "drawn at {drawn}, not {column}");
+    // line A on the tone, line B three columns below it
+    b.h.s.ui.cursors.cols = [drawn, drawn - 3].map(|c| ui::cursor::COL_MIN + c as i32);
+
+    let peak = b.label_line(0);
+    // four digits
+    let last_digit = 10f64.powf(tone_hz.log10().floor() - 3.0);
+    check("peak line", label_hz(&peak), last_digit / 2.0);
+    let reply = b.h.line("FFT?");
+    check("FFT? peak", field(&reply, "peak_hz"), 0.0);
+    check("FFT? cursor A", field(&reply, "cur_a_hz"), 0.0);
+    let line_b = field(&reply, "cur_b_hz");
+    let scpi = b.h.line(":FFT:PEAK?");
+    check("SCPI", scpi.split(',').next().unwrap().trim().parse().unwrap(), tone_hz * 1e-6);
+
+    let rows = b.csv();
+    let strongest = (0..rows.len()).max_by(|&i, &k| rows[i].1.total_cmp(&rows[k].1)).unwrap();
+    assert_eq!(strongest, drawn, "the strongest row of FFT.CSV is the drawn column");
+    let column_hz = rows[1].0 - rows[0].0;
+    check("FFT.CSV", rows[drawn].0, column_hz / 2.0);
+    // a line steps onto a peak of the table within one column
+    let off = (line_b - rows[drawn - 3].0).abs();
+    assert!(off <= 1.5 * column_hz + line_hz, "cursor B {line_b}, {:?}", rows[drawn - 3]);
+    // the ends the axis is numbered from
+    let (from, to) = (field(&reply, "start_hz"), field(&reply, "stop_hz"));
+    let by_axis = from + (to - from) * (drawn as f64 + 0.5) / rows.len() as f64;
+    check("axis", by_axis, column_hz / 2.0);
+
+    let f = b.h.s.acq.take_run.fft_view_cfg().unwrap();
+    let with_table = scope_core::fft::Fft { peaks: true, ..f };
+    let acq = &mut *b.h.s.acq;
+    let (app, mut ports) = acq.app_view(&mut b.h.s.hw.fpga);
+    app.apply_fft_view(&mut ports, &mut b.h.s.ui.menu, &with_table);
+    b.records();
+    check("peak table", label_hz(&b.label_line(0)), last_digit / 2.0);
+    assert!(wrong.is_empty(), "{tone_hz} Hz: {wrong:?}");
+}
+
+const MSPS_1: Rate = Rate { hz: 1e6, time_base: "500us", held: false };
+const MSPS_1_25: Rate = Rate { hz: 1.25e6, time_base: "2ms", held: true };
+
+#[test]
+fn every_reader_names_a_tone_in_the_whole_spectrum() {
+    every_reader_names(&MSPS_1, 160e3, (0, 0), 80);
+    every_reader_names(&MSPS_1_25, 160e3, (0, 0), 64);
+}
+
+/// The last view of x10: 440 to 500 kHz and 550 to 625 kHz.
+#[test]
+fn every_reader_names_a_tone_near_half_the_sample_rate_at_the_closest_zoom() {
+    every_reader_names(&MSPS_1, 490.1e3, (3, 8191), 250);
+    every_reader_names(&MSPS_1_25, 612.6e3, (3, 8191), 250);
+}
+
+/// Save > Reference of the spectrum: the slot holds the drawn columns, and nothing where the
+/// spectrum has none. Else the magenta trace shows a level at frequencies that do not exist.
+#[test]
+fn a_saved_spectrum_has_the_columns_of_the_drawn_one() {
+    let mut b = Bench::new(&MSPS_1, 160e3);
+    b.h.line(&view_line(0, 0));
+    b.records();
+    b.save_reference(0);
+    let slots = file("SYSTEM/NREF.BIN").expect("made at the start");
+    let (slot, _) = slots.split_first_chunk().unwrap();
+    assert!(scope_core::refwave::decode(slot).is_some(), "saved");
+    let saved: Vec<u16> = scope_core::refwave::words(slot).collect();
+    let spans = b.h.s.acq.take_run.shown_trace(ChannelId::Ch2);
+    let drawn: Vec<u16> = spans[..COLUMNS].iter().map(|s| scope_core::refwave::word(*s)).collect();
+    assert_eq!(saved, drawn);
+    assert!(saved[250..].iter().all(|w| *w == scope_core::refwave::EMPTY_RECORD_WORD));
+}
+
+/// A saved spectrum is drawn over a spectrum of its own view only: over another one its tone stands
+/// at a frequency it does not have. A time trace saved before stays.
+#[test]
+fn a_saved_spectrum_is_drawn_only_over_its_own_view() {
+    let mut b = Bench::new(&MSPS_1, 160e3);
+    b.save_reference(1);
+    let (_, time_trace) = b.reference(1);
+    assert!(!time_trace.contains("FFT"), "{time_trace}");
+    b.h.line(&view_line(0, 0));
+    b.records();
+    b.save_reference(0);
+    let shown = |text: &str| (0b11, String::from(text));
+    let hidden = (0b10, String::from("R1 hidden 50.0kHz/div"));
+    assert_eq!(b.reference(0), shown("R1 FFT 50.0kHz/div"));
+    let column = b.drawn();
+    for (what, line) in [
+        ("zoom", view_line(3, 0)),
+        ("start", view_line(1, 8191)),
+        ("dB per division", view_line(0, 0).replace("7706", "3853")),
+        ("FFT off", String::from(":FFT:DISPlay OFF")),
+    ] {
+        b.h.line(&line);
+        b.records();
+        assert_eq!(b.reference(0), hidden, "{what}");
+        b.h.line(&view_line(0, 0));
+        b.records();
+        assert_eq!((b.reference(0), b.drawn()), (shown("R1 FFT 50.0kHz/div"), column), "{what}");
+    }
+    assert_eq!(b.reference(1), (0b11, time_trace));
+}

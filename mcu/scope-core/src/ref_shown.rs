@@ -6,7 +6,7 @@
 //! Reference > Display always equals the mask bit of Reference > Target (`sync_menu`): the fw calls
 //! it after a Target change, after every menu value replace (recall, Default, Factory, SCPI) and at
 //! boot.
-use crate::refwave::{Info, SLOTS, Stale};
+use crate::refwave::{HzPerDiv, Info, SLOTS, Stale};
 use crate::user::{Setting, UserSettings};
 
 /// The menu write Reference I/O hands back (not applied by the I/O itself): Reference > Display =
@@ -151,6 +151,25 @@ impl RefSaved {
     }
 }
 
+/// What a shown slot prints and draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownRef {
+    /// A time trace with the scales of its source.
+    Trace(Info),
+    Spectrum(HzPerDiv),
+    /// A spectrum that is not drawn: the screen shows another view than its own.
+    HiddenSpectrum(HzPerDiv),
+}
+
+// `ui::screen::Drawn` holds four of them and has no byte left
+const _: () = assert!(core::mem::size_of::<[Option<ShownRef>; SLOTS]>() == 4 * SLOTS);
+
+impl From<Info> for ShownRef {
+    fn from(info: Info) -> ShownRef {
+        ShownRef::Trace(info)
+    }
+}
+
 /// The shown REF slots: `info` = the scales of each shown slot (None = not shown; `mask` is made
 /// from it), `missing` = the last Display On that found nothing (slot, why) until the next REF
 /// change, a Target change or the menu bar leaving Save > Reference (the info line answers that
@@ -158,10 +177,10 @@ impl RefSaved {
 /// with them. A slot argument counts modulo `SLOTS` (`slot_index`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefShown {
-    info: [Option<Info>; SLOTS],
+    slots: [Option<ShownRef>; SLOTS],
     missing: Option<(u8, Missing)>,
     /// The Mask band on slot R4 (`Band`): the FPGA's ref_show has bit 3 set for it (`fpga_mask`),
-    /// `info` stays the user's (what Display shows, what returns at Mask off)
+    /// `slots` stays the user's (what Display shows, what returns at Mask off)
     band: Band,
 }
 
@@ -203,33 +222,52 @@ const fn slot_index(slot: usize) -> usize {
 impl RefShown {
     /// Nothing shown (boot).
     pub const fn new() -> RefShown {
-        RefShown { info: [None; SLOTS], missing: None, band: Band::None }
+        RefShown { slots: [None; SLOTS], missing: None, band: Band::None }
     }
 
-    /// The state a unit reports (`SETUP2?`): the scales of its shown slots and its info line.
-    pub fn reported(info: [Option<Info>; SLOTS], missing: Option<(u8, Missing)>) -> RefShown {
+    /// The state a unit reports (`SETUP2?`): its shown slots and its info line.
+    pub fn reported(slots: [Option<ShownRef>; SLOTS], missing: Option<(u8, Missing)>) -> RefShown {
         let missing = missing.map(|(slot, why)| (slot_index(usize::from(slot)) as u8, why));
-        RefShown { info, missing, band: Band::None }
+        RefShown { slots, missing, band: Band::None }
     }
 
     /// The user's ref_show value (bit n = R(n+1) shown), without the Mask band.
     pub fn mask(&self) -> u8 {
-        self.info.iter().rev().fold(0, |m, i| m << 1 | u8::from(i.is_some()))
+        self.slots.iter().rev().fold(0, |m, i| m << 1 | u8::from(i.is_some()))
     }
 
-    /// The ref_show value the FPGA has: the user's, R4 shown for the band and hidden for a reload.
+    /// `mask` without the slots that are not drawn.
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
-    pub fn fpga_mask(&self) -> u8 {
-        match self.band {
-            Band::On => self.mask() | 1 << BAND_SLOT,
-            Band::Reload => self.mask() & !(1 << BAND_SLOT),
-            Band::None | Band::Replaced => self.mask(),
+    pub fn drawn_mask(&self) -> u8 {
+        self.slots.iter().rev().fold(0, |m, s| {
+            m << 1 | u8::from(!matches!(s, None | Some(ShownRef::HiddenSpectrum(_))))
+        })
+    }
+
+    /// Each shown spectrum is drawn or not, as `drawn` says of its slot.
+    pub fn draw_spectra(&mut self, drawn: impl Iterator<Item = bool>) {
+        use ShownRef::{HiddenSpectrum, Spectrum};
+        for (slot, drawn) in self.slots.iter_mut().zip(drawn) {
+            if let Some(Spectrum(hz) | HiddenSpectrum(hz)) = *slot {
+                *slot = Some(if drawn { Spectrum(hz) } else { HiddenSpectrum(hz) });
+            }
         }
     }
 
-    /// Slot `slot` shows a waveform with the scales `info`.
-    pub fn set_shown(&mut self, slot: usize, info: Info) {
-        self.set_slot(slot, Some(info));
+    /// The ref_show value the FPGA has: the drawn slots, R4 shown for the band and
+    /// hidden for a reload.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
+    pub fn fpga_mask(&self) -> u8 {
+        match self.band {
+            Band::On => self.drawn_mask() | 1 << BAND_SLOT,
+            Band::Reload => self.drawn_mask() & !(1 << BAND_SLOT),
+            Band::None | Band::Replaced => self.drawn_mask(),
+        }
+    }
+
+    /// Slot `slot` shows a waveform.
+    pub fn set_shown(&mut self, slot: usize, shown: impl Into<ShownRef>) {
+        self.set_slot(slot, Some(shown.into()));
     }
 
     /// Slot `slot` shows nothing.
@@ -238,12 +276,12 @@ impl RefShown {
     }
 
     /// A change of R4 by the user replaces the Mask band or ends its reload.
-    fn set_slot(&mut self, slot: usize, info: Option<Info>) {
+    fn set_slot(&mut self, slot: usize, shown: Option<ShownRef>) {
         let slot = slot_index(slot);
         if slot == BAND_SLOT {
             self.band = if self.band.settled() { Band::Replaced } else { Band::None };
         }
-        self.info[slot] = info;
+        self.slots[slot] = shown;
         self.missing = None;
     }
 
@@ -254,7 +292,7 @@ impl RefShown {
 
     /// Mask is left: the band state before. The user's R4 under the band waits for its reload.
     pub fn leave_band(&mut self) -> Band {
-        let reload = self.band != Band::Replaced && self.info[BAND_SLOT].is_some();
+        let reload = self.band != Band::Replaced && self.slots[BAND_SLOT].is_some();
         core::mem::replace(&mut self.band, if reload { Band::Reload } else { Band::None })
     }
 
@@ -263,9 +301,17 @@ impl RefShown {
         self.band = Band::None;
     }
 
-    /// Slot `slot` is shown: its scales.
+    /// Slot `slot` is shown: what it holds.
+    pub fn slot(&self, slot: usize) -> Option<ShownRef> {
+        self.slots.get(slot).copied().flatten()
+    }
+
+    /// Slot `slot` shows a time trace: its scales.
     pub fn info(&self, slot: usize) -> Option<Info> {
-        self.info.get(slot).copied().flatten()
+        match self.slot(slot) {
+            Some(ShownRef::Trace(info)) => Some(info),
+            _ => None,
+        }
     }
 
     pub fn missing(&self) -> Option<(u8, Missing)> {
@@ -292,7 +338,7 @@ impl RefShown {
         if self.missing.is_some_and(|(s, _)| s as usize != slot) {
             self.missing = None;
         }
-        RefMenuWrite { display: u8::from(self.info[slot].is_some()) }
+        RefMenuWrite { display: u8::from(self.slots[slot].is_some()) }
     }
 
     /// After a menu key or the menu time: `missing` ends once the bar does not show Save >

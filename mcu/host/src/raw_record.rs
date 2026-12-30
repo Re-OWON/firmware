@@ -215,7 +215,10 @@ mod table_text {
             opt(
                 o,
                 key,
-                slot.map(|i| format!("{} {} {} {}", i.source, i.range, i.tb.index(), i.probe)),
+                slot.map(|s| {
+                    let [a, b, c, d] = console::reply::fields::ref_bytes(s);
+                    format!("{a} {b} {c} {d}")
+                }),
             );
         }
         opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {}", why.name())));

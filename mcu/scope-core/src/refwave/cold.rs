@@ -30,6 +30,20 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     true
 }
 
+/// The record in `out` (of `encode`) is of a spectrum of the view `view`.
+#[inline(always)] // a part of its one caller, the save
+pub fn encode_spectrum(view: &SpectrumView, out: &mut [u8; CLUSTER]) {
+    out[SPECTRUM_AT..SPECTRUM_CRC_AT].copy_from_slice(view.stored());
+    let crc = crc(&out[..SPECTRUM_CRC_AT]);
+    out[SPECTRUM_CRC_AT..SPECTRUM_CRC_AT + 4].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// The view of the spectrum a record holds (valid after `decode`); None = a time trace.
+#[inline(always)] // a part of its one caller, the load
+pub fn spectrum(b: &[u8; CLUSTER]) -> Option<SpectrumView> {
+    b[SPECTRUM_AT..].first_chunk().and_then(SpectrumView::of_stored)
+}
+
 /// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
 /// not read.
 // Use: key / console path.
@@ -46,8 +60,10 @@ pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
         return Err(Stale::Lost);
     };
     let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb, probe: b[PROBE_AT] };
-    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]])
-        == crc(&b[..CRC_AT])
+    let sealed =
+        |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) == crc(&b[..at]);
+    let ok = sealed(CRC_AT)
+        && (b[SPECTRUM_AT] > 1 || sealed(SPECTRUM_CRC_AT))
         && info.valid()
         && words(b).all(word_ok);
     if ok { Ok(info) } else { Err(Stale::Lost) }

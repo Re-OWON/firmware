@@ -55,8 +55,17 @@ fn setup2_state(s: ScopeState, fine: [i8; 2]) {
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
     assert_eq!(s.held.to_string(), "menu,seg,image,note");
     assert_eq!(s.mask_counts, Some(scope_core::hold::MaskCounts { failed: 37, tested: 4100 }));
-    assert_eq!(s.fft_peak, Some(RunPeak { peak: Peak { bin: 1234, code: -57, fine: fine[0] }, of_view: true }));
-    assert_eq!(s.fft_lanes, [Some(Peak { bin: 10, code: -3, fine: fine[1] }), Some(Peak { bin: 700, code: -99, fine: 0 })]);
+    assert_eq!(
+        s.fft_peak,
+        Some(RunPeak { peak: Peak { bin: 1234, code: -57, fine: fine[0] }, of_view: true })
+    );
+    assert_eq!(
+        s.fft_lanes,
+        [
+            Some(Peak { bin: 10, code: -3, fine: fine[1] }),
+            Some(Peak { bin: 700, code: -99, fine: 0 })
+        ]
+    );
     assert_eq!(s.counter, (1, Some(0x1_2a05_f200)));
 }
 
@@ -192,6 +201,21 @@ fn a_bad_value_of_the_setup_text_is_refused() {
     refused_as("missing", &t, "running true ", "", "running");
     for t in ["", "SETUP3", TEXT2, &format!("SETUPX tb 1 {TEXT2}")] {
         assert!(setup_of_reply(t).err().unwrap().contains("not a SETUP? reply"), "{t}");
+    }
+}
+
+/// The picture of a unit names a saved spectrum as one, drawn or not, with its Hz per division.
+#[test]
+fn a_ref_slot_of_a_spectrum_reaches_the_picture() {
+    use scope_core::{ref_shown::ShownRef, refwave::HzPerDiv};
+    let hz = |exp| HzPerDiv { digits: 50_000u16.to_le_bytes(), exp };
+    for (word, slot) in [
+        (0xc350_0002_u32, ShownRef::Spectrum(hz(0))),
+        (0xc350_fd03, ShownRef::HiddenSpectrum(hz(-3))),
+    ] {
+        assert_eq!(console::reply::fields::ref_bytes(slot), word.to_le_bytes());
+        let s = state_of(&[&SETUP2.replace("10f0900", &format!("{word:x}"))]);
+        assert_eq!(s.refs.slot(0), Some(slot));
     }
 }
 

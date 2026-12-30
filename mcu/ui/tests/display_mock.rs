@@ -308,12 +308,13 @@ fn ref_info_lines() {
     use ui::refs::{Missing, RefShown};
     let info = Info { source: 0, range: 7, tb: Tb::Us500, probe: 1 }; // 100 mV/div at the BNC x 10X
     let mut t = ui::text::Text24::new();
-    ref_info_line(&mut t, 0, &info).unwrap();
+    ref_info_line(&mut t, 0, &info.into()).unwrap();
     // the chrome formats: "1.00V" / "500μs"
     let (one_volt, hundred_volt, micro_tb) = ("1.00V", "100V", "500μs");
     assert_eq!(t.as_str(), std::format!("R1 CH1 {one_volt} {micro_tb}"));
     let mut t = ui::text::Text24::new();
-    ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: Tb::S1000, probe: 1 }).unwrap();
+    ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: Tb::S1000, probe: 1 }.into())
+        .unwrap();
     assert_eq!(t.as_str(), std::format!("R4 CH2 {hundred_volt} 1000s"));
     let plain = main_frame();
     let render = |r: &RefShown| {
@@ -353,7 +354,7 @@ fn ref_info_lines() {
         *rows.first().unwrap() >= ROW_TOP && *rows.last().unwrap() < ROW_TOP + REF_INFO_PITCH,
         "one line: {rows:?}"
     );
-    let four = RefShown::reported([Some(info); 4], None);
+    let four = RefShown::reported([Some(info.into()); 4], None);
     let (rows, _) = changed(&render(&four));
     assert!(
         *rows.last().unwrap() >= ROW_TOP + 3 * REF_INFO_PITCH

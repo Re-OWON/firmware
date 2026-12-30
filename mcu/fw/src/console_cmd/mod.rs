@@ -22,6 +22,8 @@ mod cosim;
     )
 )]
 mod device;
+#[cfg(all(test, feature = "debug-cmds"))]
+mod fft_frequency_tests;
 mod file_lines;
 #[cfg(test)]
 mod file_lines_tests;

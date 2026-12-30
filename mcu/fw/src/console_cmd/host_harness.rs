@@ -454,7 +454,7 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery /
-    /// AutosetQuery, device.rs
+    /// AutosetQuery / FftQuery, device.rs
     /// `console_device` DmmRead, screen.rs `console_screen` NoteQuery /
     /// CalibQuery / Shot, flash.rs Spi1Crc / Reload, scpi.rs `console_scpi`, the
     /// starts of keys.rs ACQ / FFT, take_run.rs SHADOW .. and selfcal.rs SCAL GAIN / TRIM, PHASE
@@ -466,7 +466,9 @@ impl Harness {
         match self.check.feed(b'\n') {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery)
+            | Action::Keys(
+                KeyCmd::Press(_) | KeyCmd::SetupQuery(_) | KeyCmd::AutosetQuery | KeyCmd::FftQuery,
+            )
             | Action::Device(DeviceCmd::DmmRead)
             | Action::Screen(ScreenCmd::NoteQuery | ScreenCmd::CalibQuery | ScreenCmd::Shot(_))
             | Action::Flash(FlashCmd::Spi1Id | FlashCmd::Spi1Crc { .. } | FlashCmd::Reload(_))

@@ -189,6 +189,12 @@ impl TakeRunView for Run {
     fn trace(&self, ch: ChannelId) -> &[Span] {
         &self.spans[ch as usize]
     }
+    fn spectrum(&self, _: ChannelId) -> Option<scope_core::refwave::SpectrumView> {
+        None
+    }
+    fn view_key(&self) -> fpgamap::take_run::ViewKey {
+        fpgamap::take_run::ViewKey::default()
+    }
 }
 
 fn run_of(setup: &Setup) -> Run {

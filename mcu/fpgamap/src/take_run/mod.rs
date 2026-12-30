@@ -35,6 +35,7 @@ mod cold;
 #[cfg(feature = "debug-cmds")]
 mod debug_reads;
 mod done;
+pub use done::ViewKey;
 mod fft_state;
 mod pops;
 mod request;
@@ -209,6 +210,7 @@ struct Results {
     math: MathChoice,
     /// Measure Source Math as the fw set it (`set_math`); used with an op only (`measures_math`).
     math_measured: bool,
+    view_key: ViewKey,
 }
 
 /// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu probe
@@ -271,6 +273,7 @@ impl Results {
             times: StepTimes::new(),
             math: MathChoice { op: None, probe: [1, 1] },
             math_measured: false,
+            view_key: ViewKey(0),
         }
     }
 
@@ -531,6 +534,7 @@ impl<'a> TakeRunner<'a> {
     /// Sets the FFT view config (every console FFT site of the fw).
     pub fn set_fft_view(&mut self, f: &fft::Fft) {
         self.res.view.set(f);
+        self.res.view_key = self.res.view_key.changed();
     }
 
     /// The Math option (None = lane 1 shows CH2) and the menu probe factors of CH1 / CH2; the runs
@@ -545,6 +549,7 @@ impl<'a> TakeRunner<'a> {
             return;
         }
         self.res.math = math;
+        self.res.view_key = self.res.view_key.changed();
         // A Math value published before is not one of this choice: `latest_math` gives none (the
         // run's setup, generation and FFT stay), and the next run measures again.
         // The channels' values do not depend on the choice.
@@ -691,11 +696,6 @@ impl<'a> TakeRunner<'a> {
     /// (`spans_owed`), also after later runs ended without a frame.
     pub fn shown_setup(&self) -> Option<&Setup> {
         self.res.latest_meas.as_ref().map(|l| &l.setup)
-    }
-
-    /// The time base of the picture of `shown_setup`'s frame.
-    pub fn shown_tb(&self) -> Option<Tb> {
-        self.res.latest_meas.as_ref().map(|l| l.picture_tb)
     }
 
     /// Span lane 2 as last written to the span port (FRAME? S 3 lines).

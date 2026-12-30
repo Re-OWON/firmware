@@ -349,7 +349,7 @@ pub(crate) fn frame_command(
         rows: 0, // filled by frame_dump
         sum: 0,  // filled by frame_dump
         progress: s.progress,
-        refs: s.view.screen.refs.mask(),
+        refs: s.view.screen.refs.drawn_mask(),
         lanes_valid: s.take_run.shown_all_valid(),
     };
     let r = frame_dump(

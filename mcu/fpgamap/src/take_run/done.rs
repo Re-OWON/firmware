@@ -253,10 +253,35 @@ pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft
     }
 }
 
+/// A key of the view of the last finished run (0 = no spectrum), another one from a change of a
+/// setting on. Two views of one key would keep a saved spectrum drawn or hidden until the next
+/// change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewKey(pub(super) u32);
+
+impl ViewKey {
+    pub(super) fn changed(self) -> ViewKey {
+        ViewKey(!self.0)
+    }
+}
+
+impl TakeRunner<'_> {
+    /// Another one after every change of `shown_spectrum`.
+    #[inline(always)] // a load, asked in every pass
+    pub fn shown_view_key(&self) -> ViewKey {
+        self.res.view_key
+    }
+}
+
 /// The finished run's FFT summary into `latest_fft`; a run without a finished spectrum (FFT off,
 /// RAW) clears it.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
-pub(super) fn publish_latest_fft(res: &Results, bufs: &mut TakeRunBufs) {
+pub(super) fn publish_latest_fft(res: &mut Results, bufs: &mut TakeRunBufs) {
     bufs.latest_fft = res.fft.as_ref().and_then(FftState::summary);
+    let key = bufs.latest_fft.and_then(|l| l.view).zip(res.latest_meas.as_ref());
+    res.view_key = ViewKey(key.map_or(0, |((cfg, _), of)| {
+        let rate = of.setup.acq().derive().rate_milli_sps() as u32;
+        res.view.drawn_key(&cfg, &of.setup, res.math.probe) ^ rate
+    }));
 }

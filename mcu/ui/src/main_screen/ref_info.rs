@@ -9,6 +9,7 @@ use crate::quantity::{chrome3, timebase_text};
 use crate::refs::RefShown;
 use crate::{Frame, carbon, menu};
 use embedded_graphics::prelude::*;
+use scope_core::ref_shown::ShownRef;
 
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
@@ -85,24 +86,34 @@ pub fn left_texts(
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing"
 /// line.
 pub fn ref_info_lines(refs: &RefShown) -> usize {
-    (0..scope_core::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
+    (0..scope_core::refwave::SLOTS).filter(|&s| refs.slot(s).is_some()).count()
         + usize::from(refs.missing().is_some())
 }
 
 /// The REF info line of shown slot `slot`: "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
 /// "R1 CH1 1.00V 500μs" (the chrome V/div format `chrome3` and the time/div text `timebase_text`,
-/// as the bottom and top bars).
+/// as the bottom and top bars). Of a spectrum "R1 FFT 50.0kHz/div", or "R1 hidden 50.0kHz/div"
+/// while it is not drawn.
 pub fn ref_info_line(
     w: &mut crate::text::Text24,
     slot: usize,
-    info: &scope_core::refwave::Info,
+    shown: &ShownRef,
 ) -> core::fmt::Result {
-    let range = (info.range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
-    let probe = scope_core::user::Probe::of_option(info.probe);
     use crate::text::write_dec;
     use core::fmt::Write;
     w.write_char('R')?;
     write_dec(w, slot as u64 + 1, 0)?;
+    let info = match shown {
+        ShownRef::Trace(info) => info,
+        ShownRef::Spectrum(hz) | ShownRef::HiddenSpectrum(hz) => {
+            let hidden = matches!(shown, ShownRef::HiddenSpectrum(_));
+            w.write_str(if hidden { " hidden " } else { " FFT " })?;
+            chrome3(w, i64::from(u16::from_le_bytes(hz.digits)), i32::from(hz.exp), "Hz")?;
+            return w.write_str("/div");
+        }
+    };
+    let range = (info.range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
+    let probe = scope_core::user::Probe::of_option(info.probe);
     w.write_str(" CH")?;
     write_dec(w, u64::from(info.source) + 1, 0)?;
     w.write_char(' ')?;
@@ -146,9 +157,9 @@ pub(crate) fn ref_info_through(
         crate::draw::text_cell(f, t.as_str(), at.x, at.y, carbon::MAGENTA, carbon::SURFACE);
     };
     for slot in 0..scope_core::refwave::SLOTS {
-        if let Some(info) = refs.info(slot) {
+        if let Some(shown) = refs.slot(slot) {
             put(&mut |t| {
-                let _ = ref_info_line(t, slot, &info);
+                let _ = ref_info_line(t, slot, &shown);
             });
         }
     }

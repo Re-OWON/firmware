@@ -37,6 +37,9 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
+    if !files.ref_io.view_followed(&acq.take_run) {
+        files.ref_io.follow_view(&acq.take_run, fpga);
+    }
     let settings = acq.app.settings();
     let band_end =
         mask_band_step(acq.take_run.hold(), &mut files.ref_io, settings, &mut drive, fpga);

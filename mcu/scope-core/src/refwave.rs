@@ -10,8 +10,11 @@ use crate::timebase::Tb;
 
 use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 
+mod spectrum;
+pub use spectrum::{HzPerDiv, SpectrumView};
+
 mod cold;
-pub use cold::{classify, encode};
+pub use cold::{classify, encode, encode_spectrum, spectrum};
 
 /// REF slots R1..R4.
 pub const SLOTS: usize = 4;
@@ -45,6 +48,12 @@ const CRC_AT: usize = WORDS_AT + 2 * COLS;
 
 /// Record length with its CRC.
 pub const RECORD_LEN: usize = CRC_AT + 4;
+
+/// The view of a saved spectrum with a CRC of the cluster up to it; the 0xFF fill of a time trace
+/// has none.
+const SPECTRUM_AT: usize = RECORD_LEN;
+
+const SPECTRUM_CRC_AT: usize = SPECTRUM_AT + SpectrumView::BYTES;
 
 /// Probe options (menu PROBE 1X / 10X / four current scales: user::PROBE_FACTOR).
 const PROBES: u8 = crate::user::PROBE_FACTOR.len() as u8;
@@ -230,6 +239,22 @@ mod tests {
         b[SOURCE_AT] = 2;
         assert_eq!(classify(&b), Err(Stale::Lost));
         assert_eq!(classify(&good), Ok(info()));
+    }
+
+    /// A spectrum keeps its view; what an older firmware reads of the record is the same. A damaged
+    /// view would show the trace at wrong frequencies.
+    #[test]
+    fn a_spectrum_record_keeps_its_view() {
+        let setup = crate::setup::Setup::default();
+        let view = SpectrumView::of(&crate::fft::Fft::default(), &setup, [1; 2]);
+        let mut time = [0u8; CLUSTER];
+        assert!(encode(&info(), &spans(), &mut time));
+        let mut b = time;
+        encode_spectrum(&view, &mut b);
+        assert_eq!((decode(&b), spectrum(&b)), (Some(info()), Some(view)));
+        assert_eq!((spectrum(&time), &b[..RECORD_LEN]), (None, &time[..RECORD_LEN]));
+        b[SPECTRUM_AT + 1] ^= 2;
+        assert_eq!(classify(&b), Err(Stale::Lost));
     }
 
     #[test]

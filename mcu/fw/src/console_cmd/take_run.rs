@@ -223,7 +223,7 @@ fn take_run_compare_reply(
     // REF: the shown REF slots' words into the arena (no run is active: the outcome is Spans; none
     // starts during this handler) so 'composed' models the REF layer
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
-    let mask = files.ref_io.shown().mask();
+    let mask = files.ref_io.shown().drawn_mask();
     let mut drive = Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk);
     let fpgamap::take_run::CompareBufs { own, arena, lane2 } = acq.take_run.compare_bufs(gen);
     let (words, seen) = match arena {
