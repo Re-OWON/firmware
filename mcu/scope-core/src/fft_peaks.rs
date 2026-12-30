@@ -1,10 +1,11 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
-//! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what
-//! is on the screen, so Average / Max hold show their own table). A peak is one of the 300 view
-//! columns: a local maximum outside the DC lobe, at least MIN_SEP columns from a stronger one,
-//! within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10 dB) above the trace minimum.
-//! THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power). Column resolution,
-//! harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section "fft_peaks".
+//! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`:
+//! what is on the screen, so Average / Max hold show their own table). A peak is the strongest
+//! line of one of the 300 view columns: a local maximum outside the DC lobe, at least MIN_SEP
+//! columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10
+//! dB) above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental
+//! power). Harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section
+//! "fft_peaks".
 
 use crate::fft::{self, Fft, PeakLevel};
 use crate::fft_mcu::COLUMNS;
@@ -23,25 +24,25 @@ const NOISE_CODES: i32 = 213;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
-/// The peaks, strongest first: screen column and level of each, THD. Packed (the table is copied
-/// into the screen view and the label: columns instead of 64-bit frequencies keep it at 32 bytes,
-/// fw stack frames); the frequency of a row is the centre of its column in the shown span (`row`),
-/// the strongest peak's own bin when it lies in its column.
+/// The peaks, strongest first: FFT line and level of each, THD. Packed (the table is copied into
+/// the screen view and the label: lines instead of 64-bit frequencies keep it small, fw stack
+/// frames).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
-    col: [u16; ROWS],
+    /// Bins from the first of the shown span (`Trace::row_line`).
+    line: [u16; ROWS],
     tenth_db: [i16; ROWS],
-    /// Row 0's exact bin frequency minus its column centre (mHz); 0 = the column centre.
-    exact0: i32,
     /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or
     /// none above the threshold.
     thd1: u32,
     /// Rows in use (rows 0..n).
     n: u8,
+    /// The shown span is 2^log2_span bins.
+    log2_span: u8,
 }
 
 /// Centre of column `c` in the span `start_milli_hz..stop_milli_hz`.
-#[inline(never)] // one copy: the table rows and the FFT.CSV columns (files::fft_csv)
+#[inline(never)] // one copy: the cursor lines and the FFT.CSV columns (files::fft_csv)
 pub fn centre(c: u16, start_milli_hz: u64, stop_milli_hz: u64) -> u64 {
     start_milli_hz
         + (2 * u64::from(c) + 1) * (stop_milli_hz - start_milli_hz) / (2 * COLUMNS as u64)
@@ -50,16 +51,30 @@ pub fn centre(c: u16, start_milli_hz: u64, stop_milli_hz: u64) -> u64 {
 impl PeakTable {
     /// No peak (= `Default`, usable in a const).
     pub const EMPTY: PeakTable =
-        PeakTable { col: [0; ROWS], tenth_db: [0; ROWS], exact0: 0, thd1: 0, n: 0 };
+        PeakTable { line: [0; ROWS], tenth_db: [0; ROWS], thd1: 0, n: 0, log2_span: 0 };
 
     /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`; None = no such peak.
     pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<PeakLevel> {
         if n >= self.n as usize {
             return None;
         }
-        let c = centre(self.col[n], start_milli_hz, stop_milli_hz);
-        let milli_hz = if n == 0 { c.saturating_add_signed(i64::from(self.exact0)) } else { c };
+        let offset = u64::from(self.line[n]) * (stop_milli_hz - start_milli_hz);
+        // rounded as `fft::bin_milli_hz`
+        let milli_hz = start_milli_hz + ((offset + (1 << self.log2_span) / 2) >> self.log2_span);
         Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
+    }
+
+    /// The row whose line lies in the view column `c`; None = no row there.
+    pub fn in_column(
+        &self,
+        c: usize,
+        start_milli_hz: u64,
+        stop_milli_hz: u64,
+    ) -> Option<PeakLevel> {
+        // a line of 0 behind the last row is no row: `row` says so
+        let column = |line: u16| (usize::from(line) * COLUMNS) >> self.log2_span;
+        let n = self.line.iter().position(|&line| column(line) == c)?;
+        self.row(n, start_milli_hz, stop_milli_hz)
     }
 
     /// Rows in use.
@@ -75,16 +90,6 @@ impl PeakTable {
     /// above the threshold.
     pub fn thd_centi(&self) -> Option<u32> {
         self.thd1.checked_sub(1)
-    }
-
-    fn push(&mut self, col: usize, exact_off: i32, tenth_db: i32) {
-        let n = self.n as usize;
-        self.col[n] = col as u16;
-        self.tenth_db[n] = tenth_db as i16;
-        if n == 0 {
-            self.exact0 = exact_off;
-        }
-        self.n += 1;
     }
 }
 
@@ -119,22 +124,30 @@ fn first_peak_column(start: u32, span: u32, dc: u32) -> usize {
     }
 }
 
-/// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace
-/// without a run.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
-    let mut out = PeakTable::default();
-    if !t.is_valid() {
-        return out;
+/// The peaks of a trace: their columns, strongest first, and the threshold.
+pub(crate) struct Peaks {
+    cols: [usize; ROWS],
+    n: usize,
+    /// Least code of a peak; above the code floor 0 (a column without a level).
+    floor: i32,
+}
+
+impl Peaks {
+    pub(crate) fn columns(&self) -> &[usize] {
+        &self.cols[..self.n]
     }
-    let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
-    let dc = t.dc_bins(f);
+}
+
+/// The peaks of trace `t` at view `f`.
+#[inline(never)] // one copy: the trace update and the table
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
-    let first_col = first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), dc as u32);
+    let first_col =
+        first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), t.dc_bins(f) as u32);
     let code = |c: usize| t.code(c);
     let min_code = (0..COLUMNS).map(code).min().unwrap_or(0);
     let top = (first_col..COLUMNS).map(code).max().unwrap_or(0);
-    // the threshold; above the code floor 0 (a column without a level)
     let floor = (top - WINDOW_CODES).max(min_code + NOISE_CODES);
     let is_max = |c: usize| {
         let v = code(c);
@@ -144,48 +157,51 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
             // equal columns are one top or, with a higher one after them, a shoulder
             && (c + 1..COLUMNS).map(code).find(|&l| l != v).is_none_or(|l| v > l)
     };
-    // the exact bin of the run's peak counts when it lies in the strongest peak's column
-    let exact = t.peak_column(f);
-    let mut cols = [usize::MAX; ROWS];
-    for n in 0..ROWS {
+    let mut out = Peaks { cols: [0; ROWS], n: 0, floor };
+    while out.n < ROWS {
         let best = (first_col..COLUMNS)
-            .filter(|&c| is_max(c) && cols[..n].iter().all(|&p| p.abs_diff(c) >= MIN_SEP))
+            .filter(|&c| is_max(c) && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP))
             .max_by_key(|&c| (code(c), core::cmp::Reverse(c)));
         let Some(c) = best else { break };
-        cols[n] = c;
-        let mid = centre(c as u16, start_milli_hz, stop_milli_hz);
-        let milli_hz = match exact {
-            Some((bin, col)) if n == 0 && col == c => {
-                fft::bin_milli_hz(bin, rate_milli_sps, f.points())
-            }
-            _ => mid,
-        };
-        out.push(
-            c,
-            (milli_hz as i64 - mid as i64) as i32,
-            fft::code_db_tenths((code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16),
-        );
+        out.cols[out.n] = c;
+        out.n += 1;
     }
-    let is_exact = exact.is_some_and(|(_, col)| col == cols[0]);
-    if let (Some(p), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
+    out
+}
+
+/// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace
+/// without a run.
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
+    if !t.is_valid() {
+        return PeakTable::EMPTY;
+    }
+    let log2_span = fft::span_bins(f).trailing_zeros();
+    let peaks = find(t, f);
+    let mut out = PeakTable { n: peaks.n as u8, log2_span: log2_span as u8, ..PeakTable::EMPTY };
+    for (n, &c) in peaks.columns().iter().enumerate() {
+        out.line[n] = t.row_line(n, c, log2_span);
+        out.tenth_db[n] =
+            fft::code_db_tenths((t.code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16) as i16;
+    }
+    let span = fft::range_milli_hz(f, rate_milli_sps);
+    if let Some(p) = out.row(0, span.0, span.1) {
         // a column holds at least span / COLUMNS bins: the main lobe (dc bins to each side of the
         // fundamental's peak bin) reaches at most this many columns to each side
-        let lobe_cols = dc.div_ceil((fft::span_bins(f) as usize / COLUMNS).max(1));
-        let span = (start_milli_hz, stop_milli_hz);
-        out.thd1 = thd(t, c0, p.milli_hz, is_exact, lobe_cols, span, floor)
+        let lobe_cols = t.dc_bins(f).div_ceil((fft::span_bins(f) as usize / COLUMNS).max(1));
+        out.thd1 = thd(t, peaks.cols[0], p.milli_hz, lobe_cols, span, peaks.floor)
             .map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
-/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz (of its exact bin, else of the column
-/// centre): harmonics 2..=HARMONICS inside the span `(start, stop)` mHz. The `lobe_cols` columns to
-/// each side of `c0` may hold the main lobe of the fundamental: no search reaches them.
+/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz: harmonics 2..=HARMONICS inside the
+/// span `(start, stop)` mHz. The `lobe_cols` columns to each side of `c0` may hold the main lobe
+/// of the fundamental: no search reaches them.
 fn thd(
     t: &Trace,
     c0: usize,
     f0: u64,
-    is_exact: bool,
     lobe_cols: usize,
     (start_milli_hz, stop_milli_hz): (u64, u64),
     floor: i32,
@@ -202,14 +218,12 @@ fn thd(
         }
         let ch =
             ((fh - start_milli_hz) * COLUMNS as u64 / (stop_milli_hz - start_milli_hz)) as usize;
-        let (reach, nearest) =
-            if is_exact { (1, 0) } else { (h.div_ceil(2) as usize, HARMONICS as usize + 1) };
-        // the search range ch - reach..=ch + reach clear of the lobe columns c0 -+ lobe_cols
-        if ch.abs_diff(c0) < nearest.max(reach + lobe_cols + 1) {
+        // the search range ch - 1..=ch + 1 clear of the lobe columns c0 -+ lobe_cols
+        if ch.abs_diff(c0) < lobe_cols + 2 {
             return None;
         }
         seen = true;
-        let lh = (ch.saturating_sub(reach)..(ch + reach + 1).min(COLUMNS)).map(|c| t.code(c)).max();
+        let lh = (ch.saturating_sub(1)..(ch + 2).min(COLUMNS)).map(|c| t.code(c)).max();
         if let Some(lh) = lh.filter(|&l| l >= floor) {
             sum += ratio_q32(l1 - lh);
         }

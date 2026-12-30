@@ -311,16 +311,15 @@ FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS)
 harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what
 is on the screen, so Average / Max hold show their own table).
 
-Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so
-its frequency is the column centre, span / 300 wide; the strongest peak takes the exact bin of
-the last run (`Trace::peak`) when that bin lies in its column. A peak is a local maximum outside
+Resolution: a peak is the strongest bin of one of the 300 view columns, and its frequency is that
+of the bin: a run gives the bin of each column's level (`fft_mcu::Lines`), the trace those of the
+table's rows (`Trace::keep_lines`); with Average and Max hold a row names the last run's
+strongest bin in the column of the peak. A peak is a local maximum outside
 the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
 WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
 THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
 of the harmonics that lie inside the shown span and clear the same threshold. The harmonic's level
-is the strongest of its column and the two next to it. Without the exact bin the fundamental lies
-anywhere in its column, so harmonic h is searched h / 2 columns (rounded up) to each side, and a
-harmonic less than HARMONICS + 1 columns from the fundamental gives no THD.
+is the strongest of its column and the two next to it.
 
 The DC lobe columns take no part in the comparison of a column with its left neighbour, so
 the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the

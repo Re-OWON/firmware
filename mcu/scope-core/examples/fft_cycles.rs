@@ -19,7 +19,7 @@ mod qemu;
 #[cfg(target_os = "none")]
 mod thumb {
     use scope_core::fft::Window;
-    use scope_core::fft_mcu::{Fold, M, Run};
+    use scope_core::fft_mcu::{COLUMNS, Fold, Lines, M, Run};
     use scope_core::take::{ComputeStep, FftSize};
 
     use crate::qemu::{exit, mark, put, put_hex};
@@ -33,8 +33,14 @@ mod thumb {
     }
 
     #[inline(never)]
-    fn compute(run: &mut Run, read: u8, step: ComputeStep, arena: &mut [[i16; 2]; M]) {
-        run.compute(read, step, arena);
+    fn compute(
+        run: &mut Run,
+        read: u8,
+        step: ComputeStep,
+        arena: &mut [[i16; 2]; M],
+        lines: &mut Lines,
+    ) {
+        run.compute(read, step, arena, lines);
     }
 
     static mut ARENA: [[i16; 2]; M] = [[0; 2]; M];
@@ -68,7 +74,7 @@ mod thumb {
             let v = tri + (lcg >> 30) as i32 - 2;
             *p = (v as i8 as u8 as u16) | 0x0300;
         }
-        let mut run = Run::view(size, win, Fold::default());
+        let (mut run, mut lines) = (Run::view(size, win, Fold::default()), [0; COLUMNS]);
         for read in 0..reads {
             mark();
             for (i, piece) in pops[..n].chunks(64).enumerate() {
@@ -76,7 +82,7 @@ mod thumb {
             }
             for step in ComputeStep::ALL {
                 mark();
-                compute(&mut run, read, step, arena);
+                compute(&mut run, read, step, arena, &mut lines);
             }
         }
         mark();

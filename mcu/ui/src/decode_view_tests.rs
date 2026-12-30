@@ -448,7 +448,7 @@ fn per_protocol_menus_input_and_setup_items() {
     use scope_core::decode::menu::Protocol;
     let titles = |m: &Menu, i: usize| match m.current().unwrap().0.pages[0][i] {
         Item::Field { title, options, .. } => (title, options.to_vec()),
-        Item::Sub { title, .. } => (title, std::vec![]),
+        Item::Sub { title, .. } | Item::Action { title, .. } => (title, std::vec![]),
         Item::Empty => ("", std::vec![]),
         other => panic!("{other:?}"),
     };

@@ -1,0 +1,166 @@
+//! What the cursor lines read on the spectrum of the FFT view (`Kind::Freq`).
+use super::*;
+use scope_core::fft::{self, Fft};
+use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::fft_view::Trace;
+
+/// What one line reads: the frequency and level of its column.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Reading {
+    pub milli_hz: i64,
+    /// In tenths of a dBFS; None = no spectrum yet or below the code floor.
+    pub tenth_db: Option<i32>,
+}
+
+impl Reading {
+    /// Of the lines `cursors` on `trace` in the view `f`, whose peak table is `peaks`: in the
+    /// column of a table row the row's frequency and level, else the centre of the line's column
+    /// and the level there.
+    #[inline(never)] // only with the lines on the spectrum
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(crate) fn of_lines(
+        cursors: &Cursors,
+        peaks: &PeakTable,
+        trace: &Trace,
+        f: &Fft,
+        rate_milli_sps: u64,
+    ) -> [Reading; 2] {
+        let (start, stop) = fft::range_milli_hz(f, rate_milli_sps);
+        cursors.cols.map(|col| {
+            let c = (col - COL_MIN) as usize;
+            if let Some(row) = peaks.in_column(c, start, stop) {
+                return Reading { milli_hz: row.milli_hz as i64, tenth_db: Some(row.tenth_db) };
+            }
+            let code = trace.is_valid().then(|| trace.dbfs_code(c)).flatten();
+            Reading {
+                milli_hz: fft_peaks::centre(c as u16, start, stop) as i64,
+                tenth_db: code.map(|code| fft::code_db_tenths(code as i16)),
+            }
+        })
+    }
+}
+
+/// The readout lines "A:", "B:", `DELTA_F`: "<frequency> <level>" on `scale` (None = dBFS), the
+/// difference in dB.
+#[inline(never)] // only with the lines on the spectrum
+pub(super) fn readouts([a, b]: &[Reading; 2], scale: Option<&LevelScale>) -> [Text24; 4] {
+    let delta = Reading {
+        milli_hz: b.milli_hz - a.milli_hz,
+        tenth_db: a.tenth_db.zip(b.tenth_db).map(|(a, b)| b - a),
+    };
+    let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
+    let lines = [(LINE_LABELS[0], a, scale), (LINE_LABELS[1], b, scale), (DELTA_F, &delta, None)];
+    for (t, (name, r, scale)) in out.iter_mut().zip(lines) {
+        let _ = t
+            .write_str(name)
+            .and_then(|()| crate::fft_label::freq_level(t, r.milli_hz, r.tenth_db, scale));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use crate::screen::fft_read;
+    use scope_core::fft::{Size, Source, Window};
+    use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
+    use scope_core::setup::Setup;
+    use scope_core::take::{ComputeStep, FftSize};
+
+    /// The trace of an 8K FFT over five tones of different level, at the view `f`.
+    fn trace_of_five_tones(f: &Fft) -> Trace {
+        let tones = [(301.0, 0.4), (704.0, 0.2), (503.0, 0.1), (110.0, 0.05), (907.0, 0.03)];
+        let sample = |i: usize| {
+            let turn = core::f64::consts::TAU * i as f64 / 8192.0;
+            let v: f64 =
+                tones.iter().map(|&(bin, amp): &(f64, f64)| amp * (turn * bin).sin()).sum();
+            u16::from((127.0 * v).round() as i8 as u8)
+        };
+        let pops: std::vec::Vec<u16> = (0..8192).map(sample).collect();
+        let mut arena = std::boxed::Box::new([[0i16; 2]; M]);
+        let mut lines = [0; COLUMNS];
+        let mut run = Run::view(FftSize::K8, f.window, Fold { start: 0, zoom: f.zoom });
+        for (i, chunk) in pops.chunks(2048).enumerate() {
+            run.load(0, i * 2048, chunk, &mut arena);
+        }
+        for step in ComputeStep::ALL {
+            run.compute(0, step, &mut arena, &mut lines);
+        }
+        let mut trace = Trace::new();
+        trace.update_from(&run, &lines, f);
+        trace
+    }
+
+    /// A line on a peak reads another frequency or level than the peak's row of the table: the user
+    /// sees two values for one signal. CH1, and CH1+CH2 with CH2 as the spectrum shown; the same
+    /// with the table not shown. Beside the peaks a line reads the centre of its column.
+    #[test]
+    fn a_line_on_a_peak_reads_as_its_row_of_the_peak_table() {
+        let (ch1, mut ch2) = (Setup::default(), Setup::default());
+        (ch2.ch[0].on, ch2.ch[1].on) = (false, true);
+        let mut user = crate::menu::UserSettings::new();
+        user.set(Setting::CursorType, 4);
+        for (shown, source, lane) in
+            [(ch1, Source::Ch1, 0), (ch2, Source::Both { next_ch2: false }, 1)]
+        {
+            let f = Fft {
+                on: true,
+                peaks: true,
+                zoom: 1,
+                size: Size::K8,
+                window: Window::Hann,
+                source,
+                ..Fft::DEFAULT
+            };
+            let mut traces = [Trace::new(), Trace::new()];
+            traces[lane] = trace_of_five_tones(&f);
+            let (start, stop) = fft::range_milli_hz(&f, shown.acq().derive().rate_milli_sps());
+            let read = |cols: [usize; 2], peaks| {
+                let cols = cols.map(|c| COL_MIN + c as i32);
+                let c = Cursors { cols, ..Cursors::default() };
+                let cfg = Some(Fft { peaks, ..f });
+                fft_read(&user, &c, &shown, cfg, &traces)
+            };
+            // column 290 has no row; zoom 1 shows the bins 0..2048
+            for (n, bin) in [301, 704, 503, 110, 907].into_iter().enumerate() {
+                let cols = [bin * COLUMNS / 2048, 290];
+                let (table, lines) = read(cols, true);
+                let table = table.expect("the Peaks item is on");
+                assert_eq!(table.lane, lane);
+                let row = table.table.row(n, start, stop).expect("a row for each tone");
+                let at = Reading { milli_hz: row.milli_hz as i64, tenth_db: Some(row.tenth_db) };
+                let beside = Reading {
+                    milli_hz: (start + (2 * 290 + 1) * (stop - start) / 600) as i64,
+                    tenth_db: traces[lane].dbfs_code(290).map(|c| fft::code_db_tenths(c as i16)),
+                };
+                assert_eq!(lines, Some([at, beside]), "{source:?} row {n}");
+                let (table, lines) = read(cols, false);
+                assert!(table.is_none() && lines == Some([at, beside]), "{source:?} row {n}");
+            }
+        }
+    }
+
+    /// A wrong sign, unit or a number where no level is known.
+    #[test]
+    fn readout_shows_both_lines_in_the_unit_and_the_distance_in_db() {
+        let at = |milli_hz, tenth_db| Reading { milli_hz, tenth_db };
+        let show = |r, scale: Option<LevelScale>| {
+            let t = readouts(&r, scale.as_ref());
+            t.map(|t| std::string::String::from(t.as_str()))
+        };
+        let pair = [at(30_000_000, Some(-155)), at(10_000_000, Some(-60))];
+        assert_eq!(
+            show(pair, None),
+            ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB", ""]
+        );
+        // 1 V/div, probe 1X: 0 dBFS = 11.2 dBV
+        let range = scope_core::fe::VDIV_UV.iter().position(|&v| v == 1_000_000).unwrap() as u8;
+        let dbv = LevelScale::of(range, scope_core::user::Probe::X1);
+        let half = [at(30_000_000, None), pair[1]];
+        assert_eq!(
+            show(half, Some(dbv)),
+            ["A:30.00kHz -", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz -", ""]
+        );
+    }
+}

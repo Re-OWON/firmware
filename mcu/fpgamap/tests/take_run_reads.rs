@@ -65,6 +65,18 @@ fn run_with<R>(
     );
     let arena: &mut Arena = arena.as_mut_slice().try_into().unwrap();
     let mut sh = TakeRunner::new(arena, &mut bufs, &readout, || 0);
+    one_run(&mut sh, s, b, extra, sink);
+    result(&sh)
+}
+
+/// A run of `sh` to its end.
+fn one_run(
+    sh: &mut TakeRunner,
+    s: &Setup,
+    b: &mut RegFile<Take>,
+    extra: Extra,
+    sink: &mut impl DecodeSink,
+) {
     let fft = extra.fft.map(|take| fft::FftRequest::new(take, fft::Window::Hann));
     let record = RunRecord { setup: Some(s), view: REC };
     let reads = RunReads { fft, decode: extra.decode, ..Default::default() };
@@ -77,7 +89,6 @@ fn run_with<R>(
         sh.poll(b, Some(s), 0, REC, sink);
     }
     assert!(matches!(sh.outcome(), Outcome::Spans { .. }), "the run ends with spans");
-    result(&sh)
 }
 
 /// A setup with the channels `on` whose record is neither a roll nor deep: the first timebase with
@@ -264,6 +275,72 @@ fn fft_16k_run_reads_each_point_once_per_read() {
         // the CH2 source: 4, and no pass of CH2 beyond the two of the FFT)
         let passes = 2 + 1 + usize::from(source != FftSource::Ch1);
         assert_eq!((b.burst_pops, b.writes_to(addr::CMD_TAKE)), (passes * 16384, 1), "{source:?}");
+    }
+}
+
+/// A horizontal position beyond both ends of a record: `FAR` is clamped to its first samples,
+/// `-FAR` to its last.
+const FAR: i64 = 1_000_000_000_000_000;
+
+/// The 16K FFT take of `held_64k`.
+const FFT_16K: Extra =
+    Extra { fft: Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 }), decode: None };
+
+/// A held 64K record of 600 periods in 16384 samples in its first half and 1200 in its second, with
+/// the display window at `h_pos_ps`.
+fn held_64k(h_pos_ps: i64) -> (Setup, RegFile<Take>) {
+    let s = Tb::ALL
+        .into_iter()
+        .map(|tb| {
+            let mut s = Setup { depth: Depth::K64, tb, h_pos_ps, ..Setup::default() };
+            (s.ch[0].on, s.ch[1].on) = (true, false);
+            s
+        })
+        .find(|s| {
+            let r = s.acq().derive().regs;
+            r.single() && !r.mode.is_peak() && !s.roll()
+        })
+        .expect("a setup");
+    let a = s.record_acq(REC.split);
+    let mut x = tone(65536, 300);
+    x[32768..].copy_from_slice(&tone(32768, 600));
+    let d = a.derive();
+    let trigger = Some((d.trig_sample as usize / 2, 0));
+    let record = Record::new(Fmt::Single, d.regs.ring_log2(), 100, [&x, &[]], trigger);
+    let take = Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY);
+    (s, RegFile::with(take))
+}
+
+/// A held record longer than the FFT, moved on the screen: the spectrum is the one of the part
+/// shown, up to both ends of the record.
+#[test]
+fn fft_of_a_held_64k_record_is_that_of_the_part_on_the_screen() {
+    let peak = |h_pos_ps| {
+        let (s, mut b) = held_64k(h_pos_ps);
+        run_with(&s, &mut b, FFT_16K, &mut (), |sh| sh.fft().expect("a spectrum").summary.peak_bin)
+    };
+    assert_eq!((peak(FAR), peak(-FAR)), (600, 1200));
+}
+
+/// Average and Max hold of a held record start anew on another part of it: the spectrum shown is
+/// that of the part on the screen, without the line of the part before.
+#[test]
+fn average_and_max_hold_of_a_held_record_start_anew_on_another_part() {
+    let shown = |mode, positions: &[i64]| {
+        let (mut arena, mut bufs, readout) =
+            (Box::new([[0i16; 2]; 4096]), Box::new(TakeRunBufs::new()), ReadOut::new());
+        let mut sh = TakeRunner::new(&mut arena, &mut bufs, &readout, || 0);
+        let size = fft::Size::K16;
+        sh.set_fft_view(&fft::Fft { on: true, size, mode, avg_k: 2, ..fft::Fft::DEFAULT });
+        for &h_pos_ps in positions {
+            let (s, mut b) = held_64k(h_pos_ps);
+            one_run(&mut sh, &s, &mut b, FFT_16K, &mut ());
+        }
+        std::array::from_fn::<i32, 300, _>(|c| sh.fft_traces()[0].code(c))
+    };
+    for mode in [fft::Mode::Average, fft::Mode::MaxHold] {
+        assert_ne!(shown(mode, &[FAR]), shown(mode, &[-FAR]), "{mode:?}");
+        assert_eq!(shown(mode, &[FAR, -FAR]), shown(mode, &[-FAR]), "{mode:?}");
     }
 }
 

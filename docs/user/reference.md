@@ -106,7 +106,7 @@ A field that does not apply is hidden, and the fields after it move up. The numb
 | page | field | leads to |
 |---|---|---|
 | 1 | Auto | Show (Off, On, Stats, All), Source (CH1, CH2, Math), Type, Trend (Off, On) |
-| 1 | Cursor | Type (None, CH1 V, CH2 V, Time), then A, B or AB: the line that the arrow keys move |
+| 1 | Cursor | Type (None, CH1 V, CH2 V, Time; FFT with the FFT on), then A, B or AB: the line that the arrow keys move |
 | 1 | FFT | the table below |
 | 2 | Decode | the table below |
 | 2 | Bode | Start, Stop, Points (50, 100, 150, 300); page 2: Go, Export |

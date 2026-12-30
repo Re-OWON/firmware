@@ -58,7 +58,7 @@ acts! {
     /// FFT item): choosing one owner of span lane 1 switches the previous one off
     /// (spans::LaneOwner).
     Lane1,
-    /// Save > File with Type Log csv: F4 starts the data log (the file LOG<n>.CSV).
+    /// Save > File with Type Log csv or Decode log: F4 starts the log (the file LOG<n>.CSV).
     LogStart,
     /// F4 while the log runs: stops it (rows flushed, file cut to length).
     LogStop,
@@ -104,6 +104,9 @@ acts! {
     /// `UserSettings::table_restore`): the fw writes the file again from this scope's calibration
     /// (`fw::drive::restore_table`).
     Restore,
+    /// Measure > Decode > Setup (UART) Find: Baud from the pulses of the input
+    /// (`DecodeJob::find_baud`).
+    BaudFind,
 }
 
 impl Act {
@@ -147,6 +150,7 @@ impl Act {
             | Act::ListPageDown
             | Act::ListJump
             | Act::ListNextFault
+            | Act::BaudFind
             | Act::Unsafe => false,
         }
     }
@@ -703,7 +707,7 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
             item: Field::Decode(DecodeItem::Parity),
             options: &["None", "Even", "Odd"],
         },
-        Item::Empty,
+        Item::Action { title: "Find", label: "", act: Act::BaudFind, confirm: false },
     ]],
 };
 
@@ -891,7 +895,7 @@ pub static CURSOR: MenuDef = MenuDef {
         Item::Choice {
             title: "Type",
             setting: Setting::CursorType,
-            options: &["None", "CH1 V", "CH2 V", "Time"],
+            options: &["None", "CH1 V", "CH2 V", "Time", "FFT"],
         },
         Item::Radio { title: "A", setting: Setting::CursorActive, value: 0 },
         Item::Radio { title: "B", setting: Setting::CursorActive, value: 1 },
@@ -1207,7 +1211,7 @@ pub static SAVE_FILE: MenuDef = MenuDef {
         Item::Choice {
             title: "Type",
             setting: Setting::FileKind,
-            options: &["Wave csv", "Image bmp", "Log csv"],
+            options: &["Wave csv", "Image bmp", "Log csv", "Decode log"],
         },
         Item::Choice { title: "File no.", setting: Setting::FileNumber, options: SLOTS_8 },
         Item::Choice { title: "Source", setting: Setting::FileSource, options: CH_SRC },
@@ -1432,7 +1436,9 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
         {
             return HOR_ON_FAIL;
         }
-        Item::Action { act: Act::SaveFile, .. } if u.file_kind() == FileKind::Log => {
+        Item::Action { act: Act::SaveFile, .. }
+            if matches!(u.file_kind(), FileKind::Log | FileKind::DecodeLog) =>
+        {
             return if u.log_running() { LOG_STOP } else { LOG_START };
         }
         Item::Action { act: Act::BodeGo, .. } if u.bode_running() => return BODE_STOP,
@@ -1444,10 +1450,10 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
             u.trigger_kind() == TrigKind::Serial
         }
         Item::Choice { title, setting, .. } => match setting {
-            // The source applies to Wave only; Log has its Interval there.
+            // The source applies to Wave only; Log has its Interval there, the decode log none.
             Setting::FileSource => match u.file_kind() {
                 FileKind::Wave => true,
-                FileKind::Image => false,
+                FileKind::Image | FileKind::DecodeLog => false,
                 FileKind::Log => return LOG_INTERVAL,
             },
             // The corner frequencies follow the channel count (both on = DUAL).

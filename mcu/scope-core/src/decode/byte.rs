@@ -2,8 +2,10 @@
 //! falling-edge frame start and the per-bit centre sampling of one frame.
 
 use crate::decode::edges::Edge;
-use crate::decode::level::{CfgError, MIN_SAMPLES_PER_BIT, Threshold, bit_period_q8};
-use crate::decode::uart::{Bits, Config, Parity};
+use crate::decode::level::{MIN_SAMPLES_PER_BIT, Threshold};
+use crate::decode::uart::Parity;
+
+mod cold;
 
 /// One frame the byte sampler read: first / last sample (as `Entry::uart`), the byte, the parity
 /// check, the stop bit.
@@ -60,28 +62,6 @@ enum Phase {
 const _: () = assert!(core::mem::size_of::<ByteSampler>() <= 32);
 
 impl ByteSampler {
-    pub(crate) fn new(cfg: Config, th: Threshold) -> Result<ByteSampler, CfgError> {
-        let period_q8 = bit_period_q8(cfg.sample_rate, cfg.baud)?;
-        let data_bits = match cfg.bits {
-            Bits::Seven => 7,
-            Bits::Eight => 8,
-        };
-        let frame_bits = 1 + data_bits + u8::from(cfg.parity != Parity::None) + 1;
-        Ok(ByteSampler {
-            th,
-            period_q8,
-            idx: 0,
-            next: 0,
-            start_q8: 0,
-            shift: 0,
-            data_bits,
-            parity: cfg.parity,
-            frame_bits,
-            level: None,
-            phase: Phase::Idle,
-        })
-    }
-
     pub(crate) const fn empty() -> ByteSampler {
         ByteSampler {
             th: Threshold { lo2: 0, hi2: 0 },
@@ -146,7 +126,7 @@ impl ByteSampler {
 
     /// One sample (`meas_stream::v2`); `armed` false = a falling edge starts no frame (the caller's
     /// list is full). Returns the frame finished at this sample.
-    #[inline(always)]
+    #[inline(always)] // the body of the per-sample loops: no extra call
     pub(crate) fn step(&mut self, v: i16, armed: bool) -> Option<RawFrame> {
         let prev = self.level;
         let level = self.th.level(v, prev);

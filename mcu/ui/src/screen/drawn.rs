@@ -41,6 +41,9 @@ pub struct Drawn {
     /// The Measure > FFT items' options (of the FFT view config).
     fft_items: scope_core::fft::MenuOptions,
     cursors: cursor::Cursors,
+    /// Change key of what the lines on the spectrum read (0 = no such lines): every FFT run may
+    /// change it.
+    cursor_key: u32,
     shown: Setup,
     /// A resume changes it without the setup (the record window of the chrome).
     split: i16,
@@ -107,6 +110,37 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
             key_mix(key_mix(h, u64::from(v.count)), shape)
         }),
     }
+}
+
+/// The FFT label and the readout box of the cursor lines on the spectrum, where their texts differ
+/// (`dirty`: everything else of the scope page is equal).
+fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
+    use crate::band_mask;
+    let Some(k) = new.fft else { return 0 };
+    let mut m = 0;
+    if old.fft != new.fft {
+        // the same block: the label's rows, and the range text (a moved start bin changes it alone;
+        // the readouts it is stacked below are equal here)
+        let kind = cursor::Kind::from_menu(&new.user);
+        let (first, last) = fft_label::range_rows(left_tops(kind, &new.cursors, true, &new.refs).0);
+        m |= band_mask(fft_label::ROW_TOP, k.block.last_row()) | band_mask(first, last);
+    }
+    if old.cursor_key != new.cursor_key {
+        // at its left place or below the label
+        let rows = 12 * cursor::readout_lines(cursor::Kind::Freq);
+        for top in [cursor::READOUT_TOP, k.block.last_row() + 1] {
+            m |= band_mask(top, top + rows - 1);
+        }
+    }
+    m
+}
+
+/// The readings of the cursor lines on the spectrum.
+fn cursor_key(lines: &[cursor::Reading; 2]) -> u32 {
+    lines.iter().fold(0, |h, r| {
+        let level = r.tenth_db.unwrap_or(i32::MAX);
+        key_mix(key_mix(h, r.milli_hz as u64), level as u64)
+    }) as u32
 }
 
 /// The measure readout's values.
@@ -211,6 +245,7 @@ impl Drawn {
             user: *v.user,
             fft_items: fft_items(v.fft.cfg),
             cursors: *v.cursors,
+            cursor_key: v.fft.cursors.as_ref().map_or(0, cursor_key),
             shown: *v.shown,
             split: v.split,
             tb: v.tb,
@@ -320,13 +355,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     {
         return ALL_BANDS;
     }
-    if let (true, Some(k)) = (old.fft != new.fft, new.fft) {
-        // the same block: the label's rows, and the range text (a moved start bin changes it alone;
-        // the readouts it is stacked below are equal here)
-        let (range_top, _) = left_tops(&new.user, &new.cursors, true, &new.refs);
-        m |=
-            rows((fft_label::ROW_TOP, k.block.last_row())) | rows(fft_label::range_rows(range_top));
-    }
+    m |= fft_text_bands(old, new);
     if old.trig_mean != new.trig_mean {
         // `main_screen::live` reads the mean only for the level marker's row (shown, so the level's
         // pixels, are equal here); the marker is inside the bands of its old and new row

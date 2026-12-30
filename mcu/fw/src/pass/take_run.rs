@@ -235,7 +235,7 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
     // claim): held runs read until the job is Done, RUN runs paced (decode::job)
     let want = decode_want(p.fpga, p.acq);
     let acq = &mut *p.acq;
-    acq.decode.note_idle(want.err());
+    acq.decode.note_idle(want.err(), p.ms);
     let action = acq.take_loop.tick(app::take_loop::LoopInputs {
         ms: p.ms,
         stepped,

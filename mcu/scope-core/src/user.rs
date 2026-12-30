@@ -228,7 +228,7 @@ pub const SHOWN_MAX: u32 = 6;
 mod options;
 /// The pure functions of the stored value bytes (see `values.rs`).
 mod values;
-pub use options::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, FileKind, SHUTDOWN_UNLIMITED};
+pub use options::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, CURSOR_NONE, FileKind, SHUTDOWN_UNLIMITED};
 pub use values::{
     LENGTH_32K, LENGTH_64K, coerce_length, length_64k_allowed, put_choices, saved_form,
     serial_data_top,
@@ -627,7 +627,7 @@ impl UserSettings {
         self.bode_running = on;
     }
 
-    /// A data log runs (the F4 item of Save > File with Type Log csv reads Stop); runtime only.
+    /// A data log runs (the F4 item of Save > File with a log Type reads Stop); runtime only.
     pub fn log_running(&self) -> bool {
         self.log_running
     }

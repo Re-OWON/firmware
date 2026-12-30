@@ -21,7 +21,6 @@ mod drawn;
 pub use drawn::{Drawn, FftMemo, dirty};
 
 mod cold;
-pub use cold::fft_table;
 use cold::{draw_dmm, draw_gen, fft_label_table};
 
 /// Which screen the pass shows.
@@ -211,8 +210,10 @@ pub struct FftShown {
     pub peak: Option<RunPeak>,
     /// The peak of each CH1+CH2 view trace (TakeRunner::fft_lane_peaks).
     pub lanes: [Option<Peak>; 2],
-    /// `fft_table`; None = the Peaks item is off.
+    /// `fft_read`; None = the Peaks item is off.
     pub table: Option<LaneTable>,
+    /// `fft_read`; None = no cursor lines on the spectrum.
+    pub cursors: Option<[cursor::Reading; 2]>,
     /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`, computed once per
     /// picture by the fw): the label says why.
     pub no_fft: bool,
@@ -234,6 +235,29 @@ pub struct LaneTable {
     /// The trace's index (`fft_label::FftLabel::table_lane`).
     pub lane: usize,
     pub table: scope_core::fft_peaks::PeakTable,
+}
+
+/// The peak table of the label (Peaks item On) and what the cursor lines on the spectrum read
+/// (Cursor Type FFT, the FFT view on), both of the first shown spectrum's trace (CH1's, else CH2's
+/// of a CH1+CH2 view). One table for both, built only when one of them is shown.
+#[inline(never)] // its own frame in the pass
+pub fn fft_read(
+    user: &menu::UserSettings,
+    cursors: &cursor::Cursors,
+    shown: &Setup,
+    cfg: Option<scope_core::fft::Fft>,
+    traces: &[scope_core::fft_view::Trace; 2],
+) -> (Option<LaneTable>, Option<[cursor::Reading; 2]>) {
+    let Some(f) = cfg.filter(|f| f.on) else { return (None, None) };
+    let on_lines = cursor::Kind::from_menu(user) == cursor::Kind::Freq;
+    if !(f.peaks || on_lines) {
+        return (None, None);
+    }
+    let lane = fft_label::FftLabel::table_lane(&f, [shown.ch[0].on, shown.ch[1].on], traces);
+    let (trace, rate) = (&traces[lane], shown.acq().derive().rate_milli_sps());
+    let table = LaneTable { lane, table: scope_core::fft_peaks::build(trace, &f, rate) };
+    let read = on_lines.then(|| cursor::Reading::of_lines(cursors, &table.table, trace, &f, rate));
+    (f.peaks.then_some(table), read)
 }
 
 /// The decode list the bus row draws (`NONE` = no list: RUN, decode Off, a decode not finished).
@@ -372,30 +396,32 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame), work);
             main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
             let cursor_kind = cursor::Kind::from_menu(user);
-            // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text
-            // under M:, before the cursors (drawn last) the range text and the REF info lines stack
-            // below the readout box
-            let (range_top, ref_top) = left_tops(user, cursors, v.fft.is_on(), &v.refs);
+            // the range text and the REF info lines stack below the readout box
+            let (range_top, ref_top) = left_tops(cursor_kind, cursors, v.fft.is_on(), &v.refs);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
-            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
             let math_label = math_label(user, shown, v.fft.is_on());
-            fft_label::draw_math(
-                frame,
-                scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
-                math_label,
-                user.math_level_unit(),
-                work,
-            );
+            let mut scale = cursor_scale(user, shown, v.tb);
+            scale.spectrum = v.fft.cursors.zip(label.as_ref().map(|l| l.marker_scale()));
             // A readout box dodged to the top right starts below the label block's last row the
             // active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,
                 cursors,
                 cursor_kind,
-                (&cursor_scale(user, shown, v.tb), work),
+                (&scale, work),
                 cursor::Active::from_menu(user),
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
+            );
+            // The label block (top right) and the range text under M: lie over the cursor lines: a
+            // line through a digit makes it another one
+            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
+            fft_label::draw_math(
+                frame,
+                scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
+                math_label,
+                user.math_level_unit(),
+                work,
             );
             // REF: the REF info lines upper left, below the cursor readout box and the FFT range
             // text
@@ -510,13 +536,13 @@ pub fn meas_bottom(menu: &menu::Menu) -> i32 {
 /// (first row of the FFT range box, first row of the first REF info line) of a screen
 /// (main_screen::left_stack of the cursor readout rows, FFT on, the REF lines shown).
 pub fn left_tops(
-    user: &menu::UserSettings,
+    kind: cursor::Kind,
     cursors: &cursor::Cursors,
     fft_on: bool,
     refs: &crate::refs::RefShown,
 ) -> (i32, i32) {
     main_screen::left_stack(
-        cursor::readout_rows(cursors, cursor::Kind::from_menu(user)),
+        cursor::readout_rows(cursors, kind),
         fft_on,
         main_screen::ref_info_lines(refs),
     )
@@ -551,7 +577,7 @@ pub struct LabelInputs {
     peak: Option<Peak>,
     /// The peak of each CH1+CH2 view trace.
     lanes: [Option<Peak>; 2],
-    /// `fft_table`; None = the Peaks item is off.
+    /// `fft_read`; None = the Peaks item is off.
     table: Option<LaneTable>,
     /// `FftShown::no_fft`.
     no_fft: bool,
@@ -632,7 +658,7 @@ fn probes(user: &menu::UserSettings) -> [Probe; 2] {
 }
 
 /// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with
-/// the peak table when `fft_table` built one (the hot path never enters the cold
+/// the peak table when `fft_read` built one (the hot path never enters the cold
 /// `fft_label_table`).
 #[inline]
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
@@ -748,5 +774,6 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup, tb: Tb) -> cursor::Sca
         vdiv_uv: ChannelId::each(|c| tip_vdiv_uv(user, s, c)),
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
         amp: ChannelId::each(|c| user.probe(c).amp()),
+        spectrum: None,
     }
 }

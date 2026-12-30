@@ -80,7 +80,9 @@ PASS_EVENT = {
     r'PairEdges>::missed))': 'end of a measure read',
     r'^<scope_core::decode::(dali::Dali|ws2812::Ws2812|modbus::Modbus)>::finish':
         'end of a decode read',
-    r'^<scope_core::decode::job::Decoder>::new': 'start of a decode read',
+    r'^<scope_core::decode::job::(Decoder>::new|DecodeJob>::decoder$)': 'start of a decode read',
+    r'^<scope_core::decode::job::DecodeJob>::(end|stop)_find$|^hds307s_fw::pass::acq::cold::tasks_baud_found$':
+        'end of a search for the baud rate',
     r'^scope_core::trig_align::cold::': 'the display read of a run with ETS',
     r'^<scope_core::trig_align::HeldTrace>::(known_)?skip$': 'a picture of a stopped record',
     # generator, DMM

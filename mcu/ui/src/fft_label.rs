@@ -308,6 +308,15 @@ impl FftLabel {
         self.dbv.as_ref()?.get(c)
     }
 
+    /// The scale of the spectrum the marker stands on (`table_lane`).
+    pub(crate) fn marker_scale(&self) -> Option<LevelScale> {
+        let channel = match self.body {
+            Body::Peak(s, _) | Body::Table(s, _) => s.channel(),
+            Body::Both(_) => 0,
+        };
+        self.scale(channel).copied()
+    }
+
     /// "FFT CH1 Hann 2.50kHz/div"
     pub fn line1<W: Write>(&self, w: &mut W) -> core::fmt::Result {
         let win = match self.window {
@@ -375,8 +384,29 @@ impl FftLabel {
 
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz>
     /// peak_hz <Hz|-> peak_db <dB|->", Hz with three decimals (mHz resolution), dB with one; in the
-    /// dBV Unit each peak ends with " peak_unit <dBV|dBA>", without it the levels are dBFS.
-    pub fn query(&self, w: &mut dyn Write) -> core::fmt::Result {
+    /// dBV Unit each peak ends with " peak_unit <dBV|dBA>", without it the levels are dBFS. The
+    /// cursor lines on the spectrum follow in the same unit:
+    /// " cur_a_hz <Hz> cur_a_db <dB|-> cur_b_hz <Hz> cur_b_db <dB|->".
+    pub fn query(
+        &self,
+        w: &mut dyn Write,
+        cursors: Option<&[crate::cursor::Reading; 2]>,
+    ) -> core::fmt::Result {
+        self.query_view(w)?;
+        let scale = self.marker_scale();
+        for (names, r) in [" cur_a_", " cur_b_"].into_iter().zip(cursors.into_iter().flatten()) {
+            w.write_str(names)?;
+            w.write_str("hz ")?;
+            scope_core::text::rounded(w, r.milli_hz, 3, 3)?;
+            w.write_str(names)?;
+            w.write_str("db ")?;
+            db_or_dash(w, r.tenth_db, scale.as_ref())?;
+        }
+        Ok(())
+    }
+
+    /// `query` without the cursor lines.
+    fn query_view(&self, w: &mut dyn Write) -> core::fmt::Result {
         w.write_str("FFT hz_per_div ")?;
         milli(w, self.hz_per_div_milli)?;
         w.write_str(" start_hz ")?;
@@ -417,10 +447,7 @@ fn peak_fields(
         None => w.write_str("-")?,
     }
     w.write_str(db)?;
-    match peak {
-        Some(p) => scope_core::text::rounded(w, i64::from(level_tenths(p, scale)), 1, 1)?,
-        None => w.write_str("-")?,
-    }
+    db_or_dash(w, peak.map(|p| p.tenth_db), scale)?;
     if scale.is_some() {
         w.write_str(unit)?;
         w.write_str(unit_text(scale))?;
@@ -428,14 +455,21 @@ fn peak_fields(
     Ok(())
 }
 
-/// A peak's level on `scale`, in tenths.
-fn level_tenths(p: PeakLevel, scale: Option<&LevelScale>) -> i32 {
-    p.tenth_db + scale.map_or(0, |s| s.off_tenths)
+/// A level of the `FFT?` reply on `scale`, one decimal; "-" = none.
+fn db_or_dash(
+    w: &mut dyn Write,
+    tenth_db: Option<i32>,
+    scale: Option<&LevelScale>,
+) -> core::fmt::Result {
+    match tenth_db {
+        Some(db) => scope_core::text::rounded(w, i64::from(on_scale(db, scale)), 1, 1),
+        None => w.write_str("-"),
+    }
 }
 
-/// The number of a peak's level on `scale`, one decimal.
-fn level<W: Write>(w: &mut W, p: PeakLevel, scale: Option<&LevelScale>) -> core::fmt::Result {
-    tenths(w, level_tenths(p, scale))
+/// A level in tenths of a dBFS on `scale`, in tenths.
+fn on_scale(tenth_db: i32, scale: Option<&LevelScale>) -> i32 {
+    tenth_db + scale.map_or(0, |s| s.off_tenths)
 }
 
 /// "THD 0.35%" (two decimals below 10 %, one below 1000 %); "THD -" = none.
@@ -459,21 +493,42 @@ fn pk_line<W: Write>(
 ) -> core::fmt::Result {
     w.write_str(tag)?;
     let Some(p) = peak else { return w.write_char('-') };
-    freq(w, p.milli_hz, 4)?;
+    freq_level(w, mhz(p.milli_hz), Some(p.tenth_db), scale)
+}
+
+/// "<f> <level><unit>" of a level in tenths of a dBFS on `scale` ("<f> -" without one).
+pub(crate) fn freq_level<W: Write>(
+    w: &mut W,
+    milli_hz: i64,
+    tenth_db: Option<i32>,
+    scale: Option<&LevelScale>,
+) -> core::fmt::Result {
+    signed_freq(w, milli_hz, 4)?;
     w.write_char(' ')?;
-    level(w, p, scale)?;
+    let Some(db) = tenth_db else { return w.write_char('-') };
+    tenths(w, on_scale(db, scale))?;
     w.write_str(unit_text(scale))
 }
 
 /// `v` mHz with `digits` significant digits (truncated) and a lower-case SI prefix on Hz:
 /// "2.50kHz", "1.000kHz", "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
+    signed_freq(w, mhz(v), digits)
+}
+
+/// The largest frequency an i64 holds is far above every sample rate.
+fn mhz(v: u64) -> i64 {
+    v.min(i64::MAX as u64) as i64
+}
+
+/// `freq` of a frequency or a difference of two.
+fn signed_freq<W: Write>(w: &mut W, v: i64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use scope_core::numfmt::Cut;
     const CUT: Cut =
         Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2, raise: false };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
-    si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
+    si(w, v, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
 
 /// mHz as "<Hz>.<3 decimals>" (`FFT?` only: the shared `rounded`, no digit writer of its own).
@@ -650,7 +705,7 @@ mod tests {
         l.line1(&mut a).unwrap();
         l.body_line(0, &mut b).unwrap();
         l.body_line(1, &mut c).unwrap();
-        l.query(&mut q).unwrap();
+        l.query(&mut q, None).unwrap();
         assert!(a.starts_with("FFT CH1+2 "), "{a}");
         assert!(b.starts_with("Pk1 ") && c.starts_with("Pk2 "), "{b} / {c}");
         let Body::Both([Some(ch1), Some(ch2)]) = l.body else { panic!("{l:?}") };
@@ -666,7 +721,7 @@ mod tests {
         {
             let l = base.with_lanes(&f, rate, on, lanes);
             let mut q = String::new();
-            l.query(&mut q).unwrap();
+            l.query(&mut q, None).unwrap();
             assert!(
                 l.body
                     == Body::Peak(
@@ -937,7 +992,7 @@ mod tests {
     /// version gave ~+84 dB with Hann).
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
-        use scope_core::fft_mcu::{Fold, M, Run};
+        use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
         use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
@@ -959,7 +1014,7 @@ mod tests {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(read, step, &mut arena);
+                        r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
                     }
                 }
                 let sp = r.spectrum();
@@ -991,7 +1046,7 @@ mod tests {
     /// 10X reads +20 dB; the table rows take the same offset; dBFS and Linear keep the dBFS level.
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
-        use scope_core::fft_mcu::{Fold, M, Run};
+        use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
         use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
@@ -1017,7 +1072,7 @@ mod tests {
                     r.load(read, i * 2048, chunk, &mut arena);
                 }
                 for step in ComputeStep::ALL {
-                    r.compute(read, step, &mut arena);
+                    r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
                 }
             }
             let peak = shown_peak(run(r.peak_dbfs(), true));
@@ -1044,7 +1099,7 @@ mod tests {
                 );
                 let (mut s, mut q) = (String::new(), String::new());
                 d.body_line(0, &mut s).unwrap();
-                d.query(&mut q).unwrap();
+                d.query(&mut q, None).unwrap();
                 assert!(s.ends_with("dBV"), "{s}");
                 let want = std::format!(
                     " peak_db {}{}.{} peak_unit dBV",
@@ -1089,7 +1144,7 @@ mod tests {
             assert_eq!(l.body, Body::Peak(Spectrum::Ch1, None));
             assert_eq!(s(|t| l.body_line(0, t)), "Pk -");
             let mut q = String::new();
-            l.query(&mut q).unwrap();
+            l.query(&mut q, None).unwrap();
             assert!(q.ends_with(" peak_hz - peak_db -"), "{q}");
         }
     }
@@ -1160,7 +1215,7 @@ mod tests {
         assert_eq!(
             {
                 let mut q = String::new();
-                l.query(&mut q).unwrap();
+                l.query(&mut q, None).unwrap();
                 q
             },
             // peak: bin 100 x 250 kSa/s / 8192 = 3051.758 Hz
@@ -1267,8 +1322,8 @@ mod tests {
         for (f, l) in bodies() {
             let flagged = FftLabel { no_fft: true, ..l };
             let (mut a, mut b) = (String::new(), String::new());
-            l.query(&mut a).unwrap();
-            flagged.query(&mut b).unwrap();
+            l.query(&mut a, None).unwrap();
+            flagged.query(&mut b, None).unwrap();
             assert_eq!(a, b, "FFT? with the flag set and clear: {f:?}");
             assert_eq!(Block::of_fft(&flagged), Block::Fft, "{f:?}");
             assert_eq!(flagged.body_len(), 1);

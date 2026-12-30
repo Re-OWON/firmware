@@ -25,7 +25,7 @@ fn users() -> Vec<UserSettings> {
         u.set_decode(DecodeItem::Decode.put(u.decode(), protocol));
         users.push(u);
     }
-    for kind in 1..=FileKind::Log as u8 {
+    for kind in 1..=FileKind::DecodeLog as u8 {
         let mut u = new();
         u.set(Setting::FileKind, kind);
         users.push(u);

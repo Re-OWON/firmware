@@ -174,9 +174,16 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] 
 }
 
 /// The later put sites of the table: their tone and time.
-fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 7] {
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
     const UNTIL_KEY: Option<u32> = None;
     [
+        ("Baud set to 115200", Message::BaudFind(Ok(115_200)), Tone::Info, Some(INFO_MS)),
+        (
+            "Baud not found: use a faster time base",
+            Message::BaudFind(Err(scope_core::decode::baud_find::NotFound::TooSlow)),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
         ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
         ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
         (
@@ -246,12 +253,13 @@ fn variant_of(m: &Message) -> usize {
         Message::DriveUnprotected => 27,
         Message::AutoNoSignal => 28,
         Message::AutoNoFrequency => 29,
+        Message::BaudFind(_) => 30,
     }
 }
 
 /// Every `Message` variant has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=29 {
+    for v in 0..=30 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"

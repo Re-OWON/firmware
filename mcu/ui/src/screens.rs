@@ -59,6 +59,7 @@ fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
         vdiv_uv: [1_000_000; 2],
         zero_row: [centre.1; 2],
         amp: [false; 2],
+        spectrum: None,
     };
     draw_stacked(
         f,

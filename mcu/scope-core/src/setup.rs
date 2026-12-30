@@ -267,10 +267,10 @@ impl Setup {
     pub fn trig_at(&self, heights: [Option<acq::Height>; 2]) -> Trig {
         let mut trig = self.trig();
         let c = trig.source.index();
-        let range = self.ch[c].range;
-        let height = heights[c].and_then(|h| h.at(range));
+        let (range, bw_limit) = (self.ch[c].range, self.bw_limit[c]);
+        let height = heights[c].and_then(|h| h.at(range, bw_limit));
         if let (Some(height), TrigKind::Edge | TrigKind::Pulse) = (height, trig.qual.kind) {
-            trig.hyst[c] = acq::Hyst::of_height(range, self.bw_limit[c], height);
+            trig.hyst[c] = acq::Hyst::of_height(range, bw_limit, height);
         }
         trig
     }
@@ -543,8 +543,8 @@ mod tests {
             let mut s = Setup { slope, ..Setup::default() };
             s.ch[0].range = range;
             s.trig_qual.kind = kind;
-            let seen = acq::RecordHeight { range: seen_at, codes, clipped: false };
-            let trig = s.trig_at([acq::Height::after(None, seen, false); 2]);
+            let seen = acq::RecordHeight::of(seen_at, false, codes, false);
+            let trig = s.trig_at([seen.map(|r| acq::Height::after(None, r, false)); 2]);
             assert_eq!(trig.levels_within(Ch2, 127, 0), s.trig().levels_within(Ch2, 127, 0));
             trig.levels_within(Ch1, 127, 0)
         };
@@ -556,8 +556,39 @@ mod tests {
         assert_eq!(words(6, 6, 9, Rising, Edge), [4, -4], "50 mV/div: more noise");
         assert_eq!(words(9, 9, 24, Rising, Edge), [0, -12], "a division tall");
         assert_eq!(words(9, 9, 4, Rising, Edge), [0, -12], "noise alone");
-        assert_eq!(words(4, 4, 10, Rising, Edge), [0, -24], "10 mV/div");
         assert_eq!(words(9, 9, 6, Rising, Timeout), [0, -12], "timeout");
+    }
+
+    /// At 10 and 20 mV/div a sine of 10 mVpp with the level at its middle triggers on its own edge:
+    /// its noise carries it over both thresholds, and they are further apart than the noise alone
+    /// is tall. The noise alone and a tall signal keep the full hysteresis before the level.
+    #[test]
+    fn a_sine_of_10_mvpp_passes_both_thresholds_at_the_smallest_ranges() {
+        // range, limit, height of 10 mVpp, of the noise alone in a record, the full hysteresis
+        for (range, limit, sine, noise, full) in [
+            (4, false, 25, 28, 24),
+            (4, true, 25, 9, 12),
+            (5, false, 13, 16, 12),
+            (5, true, 13, 6, 12),
+        ] {
+            let words = |codes| {
+                let mut s = Setup::default();
+                s.ch[0].range = range;
+                s.bw_limit[0] = limit;
+                let seen = acq::RecordHeight::of(range, limit, codes, false);
+                let trig = s.trig_at([seen.map(|r| acq::Height::after(None, r, false)), None]);
+                trig.levels_within(ChannelId::Ch1, 127, 0)
+            };
+            let what = (range, limit);
+            // the noise adds from half to all of its height to a low sine
+            for codes in [sine + noise / 2, sine + noise] {
+                let ([hi, lo], top) = (words(codes), i16::from(codes) / 2);
+                assert!(hi <= top && lo >= -top, "{what:?} {codes}: {hi} {lo}");
+                assert!(hi - lo >= i16::from(noise), "{what:?} {codes}: {hi} {lo}");
+            }
+            assert_eq!(words(noise), [0, -full], "{what:?}, noise alone");
+            assert_eq!(words(60), [0, -full], "{what:?}, tall");
+        }
     }
 
     /// After a V/div step the height of the last record serves the new range: in Normal sweep a low
@@ -568,8 +599,8 @@ mod tests {
         let hyst_of = |range, codes, clipped, to| {
             let mut s = Setup::default();
             s.ch[0].range = to;
-            let seen = acq::RecordHeight { range, codes, clipped };
-            let trig = s.trig_at([acq::Height::after(None, seen, false), None]);
+            let seen = acq::RecordHeight::of(range, false, codes, clipped);
+            let trig = s.trig_at([seen.map(|r| acq::Height::after(None, r, false)), None]);
             (trig.hyst[0].codes, trig.hyst[0].past)
         };
         let hyst = |seen_at, codes, range| hyst_of(seen_at, codes, false, range);
@@ -594,9 +625,10 @@ mod tests {
     fn the_height_does_not_swing() {
         let after = |start: u8, records: &[u8]| {
             let see = |h, &codes: &u8| {
-                acq::Height::after(h, acq::RecordHeight { range: 9, codes, clipped: false }, false)
+                let seen = acq::RecordHeight::of(9, false, codes, false);
+                seen.map(|r| acq::Height::after(h, r, false)).or(h)
             };
-            records.iter().fold(see(None, &start), see).unwrap().at(9).unwrap()
+            records.iter().fold(see(None, &start), see).unwrap().at(9, false).unwrap()
         };
         assert_eq!(after(22, &[25, 19, 26, 18, 24, 20, 18, 18, 18, 18]), 22, "noise");
         assert_eq!(after(100, &[6, 6, 6, 100, 6, 6, 6]), 100, "bursts");

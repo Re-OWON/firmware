@@ -221,7 +221,7 @@ fn runs_of_plain_plans_are_unchanged() {
         "plain",
         |c| c,
         None,
-        [(53592, 0xe265_86c4_d01b_e701, 0), (3192, 0x3a79_7d8a_9d1e_748d, 0)],
+        [(53592, 0x809f_d9f1_4f2c_5f69, 0), (3192, 0x3a79_7d8a_9d1e_748d, 0)],
     );
 }
 
@@ -234,13 +234,13 @@ fn runs_with_a_decode_read_are_unchanged() {
         "held",
         with(held),
         None,
-        [(86208, 0x9163_20b9_e471_03f9, 0), (4488, 0x30f1_4300_5234_4815, 0)],
+        [(86208, 0x7117_df85_2296_de79, 0), (4488, 0x30f1_4300_5234_4815, 0)],
     );
     check(
         "live",
         with(live),
         None,
-        [(59016, 0x6559_a9da_aa35_1c71, 312), (3864, 0xd382_2da3_65d2_c365, 48)],
+        [(59016, 0x1ae6_d252_2401_8af9, 312), (3864, 0xd382_2da3_65d2_c365, 48)],
     );
 }
 
@@ -252,13 +252,13 @@ fn runs_that_measure_one_due_lane_are_unchanged() {
         "lane 2 due",
         aged(due),
         None,
-        [(43128, 0xb925_fcd2_f29e_6cfd, 0), (2676, 0x1407_45a6_09fb_fb75, 0)],
+        [(43128, 0xf4cc_e0b0_89f5_7845, 0), (2676, 0x1407_45a6_09fb_fb75, 0)],
     );
     check(
         "none due",
         aged(none),
         None,
-        [(32392, 0xbebf_c848_d8ed_0dbd, 0), (2144, 0xd418_4684_3928_cbf5, 0)],
+        [(32392, 0x9eb3_1146_5240_361d, 0), (2144, 0xd418_4684_3928_cbf5, 0)],
     );
 }
 
@@ -280,7 +280,7 @@ fn runs_with_math_are_unchanged() {
         "math",
         math,
         Some(read),
-        [(59264, 0xd18e_1c9d_d001_47d9, 540), (4792, 0xdc93_6649_a241_6065, 72)],
+        [(59264, 0x5e3f_5664_3959_8fa1, 540), (4792, 0xdc93_6649_a241_6065, 72)],
     );
 }
 

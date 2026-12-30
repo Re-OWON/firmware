@@ -5,8 +5,12 @@ use super::{file, ram};
 use crate::FileResult;
 use crate::logger::{FLUSH_MS, INTERVALS, LogSource, Logger, Row, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit};
+use scope_core::decode::job::{Key, LiveList};
+use scope_core::decode::list::{Entry, Fault, LIVE_ENTRIES};
+use scope_core::decode::menu::{Format, PackedOptions};
 use scope_core::measure::{Kind, LevelUnit, Source, Value};
 use scope_core::user::{Probe, SINGLE_KINDS};
+use scope_core::window::{Mode, Window};
 use std::{string::String, vec::Vec};
 
 const VOLT: LevelUnit = LevelUnit::Probe(Probe::X1);
@@ -447,4 +451,94 @@ fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
         let row = scope_row(5000, mask, Some(&values), VOLT, VOLT);
         assert_eq!(row.as_str(), std::format!("5.000,{number}\r\n"), "{kind:?}");
     }
+}
+
+/// A live list of frames at record samples `starts` (1 MS/s, a record of 8192 samples).
+fn live(count: u32, entries: &[Entry], done_ms: u32) -> LiveList<'_> {
+    let options = PackedOptions::DEFAULT.get();
+    let key = Key::new(1, options, Window::new(Mode::Pass, 0, 600), 1_000_000).with_live(true);
+    LiveList { count, entries, unsure: 0, done_ms, key: Some(key) }
+}
+
+fn frames(n: usize) -> Vec<Entry> {
+    (0..n as u32).map(|k| Entry::uart(192 + 100 * k, 280 + 100 * k, k as u8, Fault::None)).collect()
+}
+
+/// A decode log on a RAM drive from `lists`: each is on hand for `passes` passes of 5 ms.
+fn decode_log(lists: &[LiveList], passes: u32) -> Vec<String> {
+    let mut d = ram();
+    let mut l = Logger::new();
+    l.start("LOG1.CSV", 0, LogSource::Decode { after: 7 }, 1_000).unwrap();
+    let mut ms = 1_000;
+    for list in lists {
+        for _ in 0..passes {
+            l.push_decoded(list, Format::Hex, 8192, ms);
+            assert_eq!(l.poll(&mut d, ms), None);
+            ms += 5;
+        }
+    }
+    assert!(matches!(l.finish(&mut d, ms), Some((FileResult::Saved, _))));
+    let t = text(file(&mut d, "LOG1.CSV").unwrap());
+    t.split_terminator("\r\n").map(String::from).collect()
+}
+
+/// The list on hand at the start is of a record before the log; one that stays on hand, or is
+/// decoded to equal frames from the next record, gives each frame of each record once.
+#[test]
+fn a_decode_log_has_each_frame_of_each_record_once() {
+    let f = frames(3);
+    let rows = decode_log(&[live(7, &f, 900), live(8, &f, 2_000), live(9, &f, 3_000)], 40);
+    assert_eq!(rows[0], "Elapsed s,Bus,Type,Data,Error");
+    // the record ended at the finish: sample 192 of 8192 is 8 ms before it
+    assert!(rows[1].starts_with("0.992000,UART,") && rows[1].ends_with(",00,"), "{}", rows[1]);
+    assert!(rows[2].starts_with("0.992100,UART,"), "{}", rows[2]);
+    assert!(rows[4].starts_with("1.992000,UART,"), "{}", rows[4]);
+    assert_eq!(rows.len(), 1 + 6, "{rows:?}");
+}
+
+/// Lists that come faster than the rows go out, a setting that empties the list, and frames out of
+/// step at the record's start: the file says how many frames are missing.
+#[test]
+fn a_decode_log_tells_the_frames_it_lost() {
+    let f = frames(9);
+    let gone = LiveList { entries: &[], ..live(9, &f, 1_010) };
+    let unsure = LiveList { unsure: 2, ..live(10, &f, 1_020) };
+    // 3 passes: 6 of 9 rows are queued before the next list
+    let rows = decode_log(&[live(8, &f, 1_000), live(9, &f, 1_010), gone, unsure], 3);
+    let lost: Vec<u32> = rows
+        .iter()
+        .filter_map(|r| r.split_once(",,Lost,")?.1.trim_end_matches(',').parse().ok())
+        .collect();
+    let written = rows.iter().filter(|r| r.contains(",UART,")).count();
+    assert_eq!(lost, [3, 4, 2], "{rows:?}");
+    assert_eq!(written, 6 + 5 + 5, "{rows:?}");
+}
+
+/// More frames in a record than the live list holds.
+#[test]
+fn a_decode_log_tells_a_full_list() {
+    let rows = decode_log(&[live(8, &frames(LIVE_ENTRIES), 1_000)], 40);
+    assert_eq!(rows.len(), 1 + LIVE_ENTRIES + 1);
+    assert!(rows.last().unwrap().ends_with(",,List full,32,"), "{rows:?}");
+}
+
+/// A power cut leaves a decode log at its full length: the next start cuts it to its rows.
+#[test]
+fn a_decode_log_at_its_full_length_is_cut_to_its_rows_at_the_next_start() {
+    let f = frames(3);
+    let list = live(8, &f, 2_000);
+    let mut d = ram();
+    let mut l = Logger::new();
+    l.start("LOG1.CSV", 0, LogSource::Decode { after: 7 }, 1_000).unwrap();
+    for ms in (1_000..31_000).step_by(5) {
+        l.push_decoded(&list, Format::Hex, 8192, ms);
+        assert_eq!(l.poll(&mut d, ms), None);
+    }
+    assert_eq!(file(&mut d, "LOG1.CSV").unwrap().len(), 256 * 4096, "the reserved length");
+    crate::logger::recover(&mut d, &mut [0; fat::SECTOR]);
+    let left = text(file(&mut d, "LOG1.CSV").unwrap());
+    let rows: Vec<_> = left.split_terminator("\r\n").collect();
+    assert!(left.ends_with("\r\n"));
+    assert_eq!(rows, decode_log(&[list], 40));
+    assert_eq!(rows.len(), 1 + f.len());
 }

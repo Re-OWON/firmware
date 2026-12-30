@@ -5,7 +5,8 @@ use super::*;
 impl DecodeItem {
     /// `o` with this item's option set to `v` (clamped to the last option).
     pub const fn put(self, mut o: DecodeOptions, v: u8) -> DecodeOptions {
-        let v = if v < self.options_in(o) { v } else { self.options_in(o) - 1 };
+        let last = self.options_in(o) - 1;
+        let v = if v < last { v } else { last };
         match self {
             DecodeItem::Decode => {
                 o.on = v != 0;

@@ -58,7 +58,8 @@ pub(super) fn poll_done(
                 // FFT view: trace state update (a trace-settings change restarts it), then the
                 // composite's CH2 spans = the FFT trace (the FFT notes: FFT on replaces the CH2
                 // trace).
-                res.view.update(&mut bufs.view_trace, &cfg, f);
+                res.view.takes_from(plan.fft_start());
+                res.view.update(&mut bufs.view_trace, &bufs.fft_lines, &cfg, f);
                 bufs.hold.new_spectrum();
                 f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s);
             }

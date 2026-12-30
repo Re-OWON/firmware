@@ -122,10 +122,10 @@ impl PackedOptions {
 
 /// The Baud list in units of 50 baud (the Baud list; a u16 table is half the flash of `BAUDS`); the
 /// default is index 3 = 9600. Indexes 0..7 are the list of LIN, 8..15 are UART / Modbus only.
-const BAUD_UNITS: [u16; 16] = [
+pub(crate) const BAUD_UNITS: [u16; 16] = [
     24, 48, 96, 192, 384, 768, 1152, 2304, 4608, 5000, 9216, 10_000, 18_432, 20_000, 30_000, 40_000,
 ];
-const BAUD_UNIT: u32 = 50;
+pub(crate) const BAUD_UNIT: u32 = 50;
 /// The Baud list in baud (the SCPI Baud list; the menu text reads `BAUD_UNITS` through `baud`).
 pub const BAUDS: [u32; 16] = {
     let mut b = [0; 16];

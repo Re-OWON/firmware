@@ -50,7 +50,8 @@ A record holds more than the screen shows.
 1. Set the generator to Sine, 50 kHz. Press HOR, F1 (Acquisition) for Sample and F2 (Length) for 32K, and set 2 ms per
    division: the sine is a solid band. 64K needs one channel off, and neither Peak nor Math.
 2. Press Run/Stop. The box at the top left reads Stop once the record is complete, after half a
-   second at the latest.
+   second at the latest. With no finished record within half a second, for example without a trigger or at a slow time
+   base, the scope holds the part taken so far.
 3. Press Up or Down to change the time per division of the picture, Left or Right to move through the record. At
    10 μs per division you see single periods.
 

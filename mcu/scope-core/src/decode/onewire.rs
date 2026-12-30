@@ -124,6 +124,7 @@ impl OneWire {
     }
 
     /// The line is high for `run` samples: past the presence window no presence pulse came.
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn high(&mut self, list: &mut EntryList, run: u32) {
         match self.st {
             St::Presence { start, rise } if run >= self.presence_end => {
@@ -217,6 +218,7 @@ impl OneWire {
 
     /// A byte in progress is cut by a reset or an odd pulse: the bytes after it have no known
     /// place in a ROM code.
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn cut(&mut self, list: &mut EntryList) {
         if self.n != 0 {
             list.push(Entry::new(

@@ -21,9 +21,19 @@ fn trace_with_peak(lines: &[(usize, i32)], floor: i32, (bin, code): (u16, i16)) 
     for &(c, l) in lines {
         cols[c] = (l + i32::from(OFF)) as i16;
     }
+    // the peak's line in the whole 16K span; every other level is of its column's first line
+    let mut line = [0; COLUMNS];
+    let col = usize::from(bin) * COLUMNS / 8192;
+    line[col] = (usize::from(bin) - (col * 8192).div_ceil(COLUMNS)) as u8;
     let mut t = Trace::new();
     t.update(&cols, Mode::Normal, 0, Peak { bin, code });
+    t.keep_lines(&line, &fft());
     t
+}
+
+/// Frequency of the first line of column `c` in the whole 16K span `a..b` mHz.
+fn first_line(c: usize, a: u64, b: u64) -> u64 {
+    a + (c as u64 * 8192).div_ceil(COLUMNS as u64) * (b - a) / 8192
 }
 
 /// Codes of a level `db` below 0 dBFS (1 code = 3.0103 / 64 dB).
@@ -32,7 +42,7 @@ fn code(db: f64) -> i32 {
 }
 
 #[test]
-fn five_peaks_strongest_first_with_column_centre_frequency() {
+fn five_peaks_strongest_first_with_the_frequency_of_their_line() {
     let f = fft();
     // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250;
     // a sixth (column 150) clears the noise floor (code 213) and the 60 dB window, but the table
@@ -47,8 +57,7 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     for (n, c) in cols.iter().enumerate() {
         let mhz = p.row(n, start, stop).expect("row").milli_hz;
-        let centre = start + (2 * c + 1) * (stop - start) / 600;
-        assert_eq!(mhz, centre, "row {n}");
+        assert_eq!(mhz, first_line(*c as usize, start, stop), "row {n}");
     }
     assert_eq!(p.row(0, start, stop).unwrap().tenth_db, fft::code_db_tenths(-600));
     assert_eq!(p.row(4, start, stop).unwrap().tenth_db, fft::code_db_tenths(-1550));
@@ -58,19 +67,6 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
         (0..4).all(|n| p.row(n, start, stop).unwrap().tenth_db
             > p.row(n + 1, start, stop).unwrap().tenth_db)
     );
-}
-
-#[test]
-fn exact_bin_of_the_run_peak_replaces_the_column_centre() {
-    let f = fft();
-    // column 100 = bins 2731..=2757 (first_bin = ceil(c 8192 / 300)); the run's peak bin 2740 =
-    // 274.0 kHz
-    let (a, b) = fft::range_milli_hz(&f, RATE);
-    let t = trace_with_peak(&[(100, -600)], -3000, (2740, -600));
-    assert_eq!(build(&t, &f, RATE).row(0, a, b).unwrap().milli_hz, 274_000_000);
-    // a peak bin outside that column: the centre
-    let t = trace_with_peak(&[(100, -600)], -3000, (5000, -600));
-    assert_ne!(build(&t, &f, RATE).row(0, a, b).unwrap().milli_hz, 500_000_000);
 }
 
 #[test]
@@ -109,11 +105,11 @@ fn second_peak_needs_min_sep_columns_and_the_60_db_window() {
 
 #[test]
 fn zoomed_view_places_rows_in_the_shown_span() {
-    // zoom x4 from bin 1024: the span is 2048 bins, column 100 sits at its own centre
+    // zoom x4 from bin 1024: the span is 2048 bins, column 100 starts at its bin 683
     let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(100, -600)], -3000), &f, RATE);
-    assert_eq!(p.row(0, a, b).unwrap().milli_hz, centre(100, a, b));
+    assert_eq!(p.row(0, a, b).unwrap().milli_hz, fft::bin_milli_hz(1024 + 683, RATE, f.points()));
     let whole = fft::range_milli_hz(&fft(), RATE);
     assert!(a > whole.0 && b < whole.1, "the zoomed span lies inside the whole one");
 }
@@ -147,7 +143,7 @@ fn a_shoulder_on_a_slope_is_no_peak() {
         let table = build(&trace(&[&shape[..], &[(200, -500)]].concat(), -3000), &f, RATE);
         (0..ROWS).filter_map(|n| table.row(n, a, b)).map(|r| r.milli_hz).collect::<Vec<_>>()
     };
-    let at = |c| centre(c, a, b);
+    let at = |c| first_line(c, a, b);
     assert_eq!(columns([5, 7, 7, 9]), [at(200), at(103)], "rising");
     assert_eq!(columns([9, 7, 7, 5]), [at(200), at(100)], "falling");
     assert_eq!(columns([5, 7, 7, 5]), [at(200), at(101)], "top");
@@ -157,10 +153,9 @@ fn a_shoulder_on_a_slope_is_no_peak() {
     assert_eq!((table.len(), table.row(0, a, b).unwrap().milli_hz), (1, at(105)));
 }
 
-/// Without the exact bin the fundamental may lie anywhere in its column, so harmonic h may lie h /
-/// 2 columns from h times the column centre.
+/// Wherever the fundamental lies in its column, its line finds every harmonic.
 #[test]
-fn thd_without_an_exact_bin_finds_every_harmonic() {
+fn thd_finds_every_harmonic_from_any_line_of_a_column() {
     let f = fft();
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     let col = |bin: u32| {
@@ -173,12 +168,11 @@ fn thd_without_an_exact_bin_finds_every_harmonic() {
         let mut lines = vec![(40, -500)];
         lines.extend((2..=6).map(|h| (col(h * bin), -500 - code(40.0))));
         // five harmonics of 1 % each: sqrt(5) %
-        let thd = build(&trace(&lines, -5000), &f, RATE).thd_centi().unwrap();
+        let thd = build(&trace_with_peak(&lines, -5000, (bin as u16, -500)), &f, RATE)
+            .thd_centi()
+            .unwrap();
         assert!(thd.abs_diff(224) <= 1, "bin {bin}: THD {thd} (0.01 %)");
     }
-    // the search ranges of neighbouring harmonics would overlap: no value
-    let t = trace(&[(5, -500), (11, -500 - code(40.0))], -5000);
-    assert_eq!(build(&t, &f, RATE).thd_centi(), None);
 }
 
 #[test]
@@ -303,7 +297,7 @@ fn tone_in_the_first_column_after_the_dc_lobe_is_row_zero() {
     let f = fft();
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(0, -100), (1, -600)], -4000), &f, RATE);
-    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(centre(1, a, b)), "{p:?}");
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1, a, b)), "{p:?}");
     // with the run's peak bin (column 1 = bins 28..=54) the row is that bin: table and marker agree
     let t = trace_with_peak(&[(0, -100), (1, -600)], -4000, (30, -600));
     let p = build(&t, &f, RATE);
@@ -318,5 +312,5 @@ fn dc_skirt_in_the_first_column_is_row_zero_like_the_marker() {
     let f = fft();
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(0, -100), (1, -300), (2, -400)], -4000), &f, RATE);
-    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(centre(1, a, b)), "{p:?}");
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1, a, b)), "{p:?}");
 }

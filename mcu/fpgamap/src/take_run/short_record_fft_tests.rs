@@ -135,7 +135,9 @@ fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {
                 let rate = s.acq().derive().rate_milli_sps();
                 let (start, stop) = fft::range_milli_hz(&v, rate);
                 let row = fft_peaks::build(trace, &v, rate).row(0, start, stop).expect("a peak");
-                assert_eq!(row.milli_hz, fft::bin_milli_hz(bin, rate, v.points()), "{at}");
+                // the row counts from the start of the span, itself rounded to 1 mHz
+                let line = fft::bin_milli_hz(bin, rate, v.points());
+                assert!(row.milli_hz.abs_diff(line) <= 1, "{at}: {} {line}", row.milli_hz);
             }
         }
     }

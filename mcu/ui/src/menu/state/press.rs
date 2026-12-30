@@ -28,9 +28,14 @@ impl Menu {
                     Event::Ignored
                 }
             }
-            Item::Choice { setting, options, .. } => {
-                self.choice_step(u, setting, options.len(), slot, false, now_ms)
-            }
+            Item::Choice { setting, options, .. } => self.choice_step(
+                u,
+                setting,
+                lists::choices(setting, options, fft),
+                slot,
+                false,
+                now_ms,
+            ),
             Item::Radio { setting, value, .. } => {
                 u.set(setting, value);
                 Event::Set(setting, value)

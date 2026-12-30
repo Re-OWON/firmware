@@ -69,7 +69,7 @@ pub fn mcu_spectrum(codes: &[i8], win: Window, f: &Fft) -> Spectrum {
             r.load(read, i * 64, chunk, &mut arena);
         }
         for step in ComputeStep::ALL {
-            r.compute(read, step, &mut arena);
+            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
         }
     }
     r.spectrum()

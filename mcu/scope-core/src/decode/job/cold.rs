@@ -47,6 +47,7 @@ impl Decoder {
             Decoder::Ws2812(d) => d.feed_pops(list, pops),
             Decoder::Dali(d) => d.feed_pops(list, pops),
             Decoder::Modbus(d) => d.feed_pops(list, pops),
+            Decoder::BaudFind(d) => d.feed_pops(pops),
             // `feed` takes these
             Decoder::Uart(_)
             | Decoder::I2c(_)
@@ -58,6 +59,61 @@ impl Decoder {
 }
 
 impl DecodeJob {
+    /// Measure > Decode > Setup (UART) > Find: the job starts again, its next whole read is
+    /// searched for the rate (`baud_found`), then it decodes again. `ms` = now.
+    pub fn find_baud(&mut self, ms: u32) {
+        (self.find, self.key, self.state) = (Find::Asked(super::find_clock(ms)), None, State::Idle);
+    }
+
+    /// A search is under way: a held record is read whole (`Key::listing_part`).
+    pub fn finds_baud(&self) -> bool {
+        matches!(self.find, Find::Asked(_))
+    }
+
+    /// A key of other options, or of no UART, drops the search: the user went on.
+    #[inline(never)]
+    pub(super) fn drop_find(&mut self, want: Option<Key>) {
+        let stays = want.is_some_and(|w| {
+            w.options.get().protocol == Protocol::Uart
+                && self.key.is_none_or(|k| k.options == w.options)
+        });
+        if self.finds_baud() && !stays {
+            self.find = Find::Off;
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn end_find(&mut self, outcome: Outcome) {
+        let end = match (outcome, &self.dec) {
+            (Outcome::List, Decoder::BaudFind(d)) => d.found(),
+            (Outcome::Refused(_), _) => Err(NotFound::TooSlow),
+            _ => Err(NotFound::FewPulses),
+        };
+        self.stop_find(end);
+    }
+
+    /// A decode log starts: a search would take records from it and change the rate in the file.
+    pub fn log_starts(&mut self) {
+        if self.finds_baud() {
+            self.stop_find(Err(NotFound::DecodeLog));
+        }
+    }
+
+    /// The search is over: a read under way is dropped, the next one decodes.
+    #[inline(never)]
+    pub(super) fn stop_find(&mut self, end: Result<u8, NotFound>) {
+        (self.find, self.key, self.state) = (Find::Ended(end), None, State::Idle);
+    }
+
+    /// What reads the samples of `k`: the search while it is asked, else the protocol's decoder.
+    #[inline(never)]
+    pub(super) fn decoder(&self, k: &Key, th: [Threshold; 2]) -> Result<Decoder, CfgError> {
+        if self.finds_baud() {
+            return BaudFind::new(k.sample_rate(), th[0]).map(Decoder::BaudFind);
+        }
+        Decoder::new(k.options.get(), k.sample_rate(), th)
+    }
+
     /// Event list: show page `page` (entries page x MAX_ENTRIES ..). A different page of a done
     /// list key re-decodes the record with the kept thresholds (the next run read); false = not now
     /// (no list key, or a read in progress: ask again next pass). The fw asks each pass with the

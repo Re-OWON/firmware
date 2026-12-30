@@ -17,6 +17,8 @@ pub enum FileKind {
     Image,
     /// The data log as CSV.
     Log,
+    /// The decoded frames as CSV, while the scope runs.
+    DecodeLog,
 }
 
 /// Backlight time (30s, 60s, 120s, Unlimited): Unlimited.
@@ -26,13 +28,14 @@ pub const SHUTDOWN_UNLIMITED: u8 = 3;
 /// Auto dim (Off, ...): Off.
 pub const AUTO_DIM_OFF: u8 = 0;
 /// Cursor Type (None, ...): no cursor line.
-const CURSOR_NONE: u8 = 0;
+pub const CURSOR_NONE: u8 = 0;
 
 impl UserSettings {
     pub fn file_kind(&self) -> FileKind {
         match self.get(Setting::FileKind) {
             1 => FileKind::Image,
             2 => FileKind::Log,
+            3 => FileKind::DecodeLog,
             _ => FileKind::Wave,
         }
     }

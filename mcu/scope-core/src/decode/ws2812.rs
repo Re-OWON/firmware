@@ -100,6 +100,7 @@ impl Ws2812 {
     }
 
     /// One bit: the last high pulse, which ended before sample `at`, and `low` samples after it.
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn bit(&mut self, list: &mut EntryList, at: u32, low: u32) {
         let (high_ns, low_ns) = (self.e.ns(self.high), self.e.ns(low));
         let one = if low_ns > PAUSE_NS {
@@ -127,6 +128,7 @@ impl Ws2812 {
     }
 
     /// The frame ends before sample `at`: the bits of an unfinished LED are one `Error`.
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn cut(&mut self, list: &mut EntryList, at: u32) {
         if self.in_frame && self.n != 0 {
             list.push(Entry::new(Kind::Error, self.led_at, at - 1, 0, Fault::Framing));

@@ -17,14 +17,17 @@ pub const fn edge_hyst(range: u8, bw_limit: bool) -> i16 {
     if range == RANGE_MIN && !bw_limit { TRIG_HYST_NOISY } else { TRIG_HYST }
 }
 
-/// The smallest hysteresis at `range`, by the noise of the range: with less, the noise alone passes
-/// both thresholds on a slow edge.
+/// Above the height of a record of the noise alone, in codes: a lower record shows no signal, and
+/// with a smaller hysteresis the noise alone passes both thresholds on a slow edge.
 #[inline(never)] // three callers: one copy
-const fn least_hyst(range: u8) -> i16 {
+const fn noise_height(range: u8, bw_limit: bool) -> u8 {
+    const MV_20: u8 = RANGE_MIN + 1;
     const MV_50: u8 = RANGE_MIN + 2;
     const MV_100: u8 = RANGE_MIN + 3;
     match range {
-        0..MV_50 => TRIG_HYST_NOISY,
+        0..MV_50 if bw_limit => 12,
+        0..MV_20 => 29,
+        MV_20 => 17,
         MV_50 => 8,
         MV_100 => 6,
         _ => 5,
@@ -46,13 +49,18 @@ impl Hyst {
         Hyst { codes: edge_hyst(range, bw_limit) as i8, past: 0 }
     }
 
-    /// For a signal whose record is `height` codes tall, its noise included: half of that around
-    /// the level where it is less than `edge_hyst`, so that a low signal passes both thresholds
-    /// with the level at its middle. A noisy signal looks taller and gets more.
+    /// For a signal whose record is `height` codes tall, its noise included. A low one, half of
+    /// whose height is less than `edge_hyst` or the noise, gets that half, at least the noise,
+    /// around the level, so that it passes both thresholds with the level at its middle: where the
+    /// noise is as tall as the signal, with its help. A noisy signal looks taller and gets more.
     pub fn of_height(range: u8, bw_limit: bool, height: u8) -> Self {
         let full = Self::full(range, bw_limit);
-        let codes = (height / 2).max(least_hyst(range) as u8) as i8; // at most 127
-        if codes < full.codes { Hyst { codes, past: codes / 2 } } else { full }
+        let (half, noise) = (height / 2, noise_height(range, bw_limit)); // at most 127
+        if half >= noise.max(full.codes as u8) {
+            return full;
+        }
+        let codes = half.max(noise) as i8;
+        Hyst { codes, past: codes / 2 }
     }
 }
 
@@ -64,6 +72,13 @@ pub struct RecordHeight {
     pub codes: u8,
     /// The record reaches an end of the codes: the signal is at least so tall.
     pub clipped: bool,
+}
+
+impl RecordHeight {
+    /// None for a record of the noise alone.
+    pub fn of(range: u8, bw_limit: bool, codes: u8, clipped: bool) -> Option<Self> {
+        (codes >= noise_height(range, bw_limit)).then_some(Self { range, codes, clipped })
+    }
 }
 
 /// The height that the records of a channel show, for its hysteresis (`Hyst::of_height`).
@@ -80,17 +95,13 @@ impl Height {
     const LOWER_RECORDS: u8 = 4;
 
     /// `last` after a record that shows a signal as tall as `seen`. It stays within
-    /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff, and over records
-    /// too low for any hysteresis (no signal in them). A lower record that the user `forced` counts
-    /// at once: without a trigger no other one follows it.
-    pub fn after(last: Option<Self>, seen: RecordHeight, forced: bool) -> Option<Self> {
-        if i16::from(seen.codes) < least_hyst(seen.range) {
-            return last;
-        }
+    /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff. After a
+    /// Trigger Force (`forced`) a lower one counts at once: without a trigger no other follows it.
+    pub fn after(last: Option<Self>, seen: RecordHeight, forced: bool) -> Self {
         let new = Height { seen, lower: 0 };
-        let Some(kept) = last.filter(|k| k.seen.range == seen.range) else { return Some(new) };
+        let Some(kept) = last.filter(|k| k.seen.range == seen.range) else { return new };
         let by = i16::from(seen.codes) - i16::from(kept.seen.codes);
-        Some(if by > MEAN_DEAD_BAND {
+        if by > MEAN_DEAD_BAND {
             new
         } else if by >= -MEAN_DEAD_BAND {
             Height { seen: RecordHeight { codes: kept.seen.codes, ..seen }, lower: 0 }
@@ -98,17 +109,17 @@ impl Height {
             Height { lower: kept.lower + 1, ..kept }
         } else {
             new
-        })
+        }
     }
 
     /// Codes of a height that are the noise of the front end: no V/div changes them.
     const OWN_NOISE: u32 = 2;
 
     /// The height in codes at `range`: at another V/div than the one it was seen at, the same
-    /// signal and its own noise in the codes of that one. None where it is too low there for any
-    /// hysteresis, and at a larger V/div for a clipped record: the signal can be taller than seen,
+    /// signal and its own noise in the codes of that one. None where the noise of that range hides
+    /// it, and at a larger V/div for a clipped record: the signal can be taller than seen,
     /// and with too small a hysteresis its noise triggers on both edges.
-    pub fn at(&self, range: u8) -> Option<u8> {
+    pub fn at(&self, range: u8, bw_limit: bool) -> Option<u8> {
         let seen = self.seen;
         if range == seen.range {
             return Some(seen.codes);
@@ -120,7 +131,7 @@ impl Height {
         let signal = u32::from(seen.codes).saturating_sub(Self::OWN_NOISE) * vdiv_uv(seen.range)
             / vdiv_uv(range);
         let codes = (signal + Self::OWN_NOISE).min(u32::from(u8::MAX)) as u8;
-        (i16::from(codes) >= least_hyst(range)).then_some(codes)
+        (codes >= noise_height(range, bw_limit)).then_some(codes)
     }
 }
 
@@ -412,8 +423,9 @@ impl Trig {
     /// arms the other types is clamped to the codes, with less hysteresis. The set level is not
     /// changed by the mean (the clamp is on the placed words only).
     pub fn levels_within(&self, ch: ChannelId, top_code: i16, mean: i16) -> [i16; 2] {
+        // a calibration record with a wrong gain can end the samples below the dead band
         let (mean, top) =
-            if self.relative { (mean, top_code - MEAN_DEAD_BAND) } else { (0, top_code) };
+            if self.relative { (mean, (top_code - MEAN_DEAD_BAND).max(0)) } else { (0, top_code) };
         let l = self.level + mean;
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {

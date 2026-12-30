@@ -35,8 +35,9 @@ Connect the ground of the probe to the ground of the circuit, and set Probe to t
 With the two lines swapped, change Inputs (F2) instead of the cables. SPI is read without the chip select, so
 connect the bus while only one chip is in use.
 
-Wrong bytes or errors on a UART mostly mean a wrong Baud. Measure the shortest pulse with a cursor: 1/ΔT is the baud
-rate.
+Wrong bytes or errors on a UART mostly mean a wrong Baud. If you do not know the baud rate, press Find (F4) in
+the UART setup. Find needs a signal that triggers: it reads two records, and gives up after 5 s without them. While a
+decode log runs, Find is refused: stop the log first. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
 
 ## Find one frame in a long record
 

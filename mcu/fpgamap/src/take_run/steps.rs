@@ -555,7 +555,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let f = if self.run.deferred { res.fft_next.as_mut() } else { res.fft.as_mut() };
         let Some(f) = f else { return StepEnd::Failed(Fail::FftComputeIdle) };
         if !f.is_raw() {
-            f.run.compute(read, step, self.arena);
+            f.run.compute(read, step, self.arena, &mut self.bufs.fft_lines);
         }
         StepEnd::Finished
     }

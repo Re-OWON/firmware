@@ -460,6 +460,10 @@ pub struct TakeRunBufs {
     meas: [MeasState; 2],
     /// FFT view trace state across take runs (fft_view::Trace).
     view_trace: [Trace; 2],
+    /// The lines of the computing FFT, until its trace takes those of its peaks. One for both FFT
+    /// slots: a run computes in `Results::fft` only without an `fft_next` (`pace_fft` drops it),
+    /// and a new `fft_next` waits until the one before is published (`FftWait`).
+    fft_lines: fft_mcu::Lines,
     /// The FFT summary of the newest finished FFT run (kept while later runs restart
     /// `Results::fft`); here, not in `Results`: AcqState's size budget (fw pass/state.rs).
     latest_fft: Option<LatestFft>,
@@ -473,8 +477,8 @@ pub struct TakeRunBufs {
 // kept setup of the held frames + 8 B for the count of statistics resets the Trend ring follows (1
 // B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
-// all buffers together, on the 64-bit host (the thumb target is smaller)
-const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8000);
+// all buffers together, on the 64-bit host (the thumb target is smaller); 300 B are `fft_lines`
+const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8288);
 
 impl TakeRunBufs {
     pub const fn new() -> Self {
@@ -482,6 +486,7 @@ impl TakeRunBufs {
             frame: crate::spans::FrameUpload::new(),
             meas: [MeasState::Idle, MeasState::Idle],
             view_trace: [Trace::new(), Trace::new()],
+            fft_lines: [0; fft_mcu::COLUMNS],
             latest_fft: None,
             hold: Hold::new(),
         }
@@ -502,6 +507,7 @@ impl TakeRunBufs {
             let traces = addr_of_mut!((*p).view_trace) as *mut Trace;
             traces.write(Trace::new());
             traces.add(1).write(Trace::new());
+            addr_of_mut!((*p).fft_lines).write([0; fft_mcu::COLUMNS]);
             addr_of_mut!((*p).latest_fft).write(None);
             // in place: a Hold value write is a 2.4 KB temporary in init_bufs (stack_frames limit
             // 1024 B)

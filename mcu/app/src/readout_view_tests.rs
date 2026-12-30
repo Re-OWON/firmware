@@ -590,16 +590,29 @@ fn events_of_a_range_change_are_no_frequency_and_auto_waits_for_their_end() {
 fn reads_after_a_change(
     reads: &[(StatsRaw, Option<u8>, u32)],
 ) -> std::vec::Vec<(Option<u64>, bool)> {
+    reads_between_changes(&[], 10_000, reads)
+}
+
+/// The same with the reads `before` it, `gap_ms` after another change.
+fn reads_between_changes(
+    before: &[(StatsRaw, Option<u8>, u32)],
+    gap_ms: u32,
+    after: &[(StatsRaw, Option<u8>, u32)],
+) -> std::vec::Vec<(Option<u64>, bool)> {
     let (mut hold, user, mut s) = (CounterHold::NEW, UserSettings::new(), setup(true, false));
     hold.track(&s, &user, 0);
-    s.ch[0].range += 1;
-    hold.track(&s, &user, 10_000);
-    let read = |&(raw, latches, ms): &(StatsRaw, Option<u8>, u32)| {
-        hold.track(&s, &user, 10_000 + ms);
-        let shown = hold.filter(ChannelId::Ch1, raw, latches, 10_000 + ms);
+    let mut read = |s: &Setup, &(raw, latches, ms): &(StatsRaw, Option<u8>, u32), from_ms: u32| {
+        hold.track(s, &user, from_ms + ms);
+        let shown = hold.filter(ChannelId::Ch1, raw, latches, from_ms + ms);
         (measure::counter_milli_hz(&shown), shown.counter_unsure())
     };
-    reads.iter().map(read).collect()
+    for r in before {
+        read(&s, r, 0);
+    }
+    s.ch[0].range += 1;
+    let first = after.first().map_or(StatsRaw::default(), |r| r.0);
+    read(&s, &(first, before.last().and_then(|r| r.1), 0), gap_ms);
+    after.iter().map(|r| read(&s, r, gap_ms)).collect()
 }
 
 /// 1 Hz from 500 to 200 mV/div: many false events in the counter window of the change make a pair
@@ -655,9 +668,50 @@ fn a_slow_signal_has_no_value_until_the_pair_with_a_false_event_is_replaced() {
     let reads = [(pair(322), None, 1000), (pair(500), None, 1550), (pair(500), None, 2597)];
     assert_eq!(reads_after_a_change(&reads), [unsure, unsure, (Some(2000), false)]);
     // a pair that never changes counts once a false event cannot be left for any period
-    let settled_ms = measure::counter_settled_ms(0);
+    let settled_ms = measure::counter_settled_ms(0, 0);
     let reads = [1400, settled_ms - 1, settled_ms].map(|ms| (pair(500), Some(3), ms));
     assert_eq!(reads_after_a_change(&reads), [unsure, unsure, (Some(2000), false)]);
+}
+
+/// Below 3.73 Hz the FPGA has edge levels of two blocks, so their fourth load after a V/div change
+/// can still give a false event: a pair of it and the next real one was shown as the frequency.
+#[test]
+fn a_false_event_of_levels_of_two_blocks_is_no_frequency() {
+    let pair = |ms: u32| StatsRaw { events: 1, ticks: ms * 125_000, extremes: None };
+    let (unsure, empty) = ((None, true), StatsRaw::default());
+    // 3.7 Hz, 750 ms after another change: event at 882 ms, the next real one at 1039 ms
+    let before = [(pair(270), Some(1), 100), (pair(270), Some(2), 700)];
+    let after = [
+        (pair(270), Some(3), 875),
+        (empty, Some(4), 975),
+        (empty, Some(4), 1075),
+        (pair(156), Some(5), 1175),
+        (pair(156), Some(5), 1575),
+        (pair(270), Some(6), 1675),
+    ];
+    let shown = reads_between_changes(&before, 750, &after);
+    assert_eq!(shown[3..], [unsure, unsure, (Some(3703), false)]);
+    // 2.5 Hz, known before: event at 832 ms, its pair stays until 2039 ms
+    let before = [(pair(400), Some(1), 8_900), (pair(400), Some(2), 9_700)];
+    let after = [
+        (pair(400), Some(3), 825),
+        (empty, Some(4), 925),
+        (pair(354), Some(5), 1325),
+        (pair(354), Some(5), 2025),
+        (pair(400), Some(6), 2125),
+    ];
+    let shown = reads_between_changes(&before, 10_000, &after);
+    assert_eq!(shown[2..], [unsure, unsure, (Some(2500), false)]);
+    // 4 Hz can have two long pairs only after the change: its wait is that of one block
+    let before = [(pair(250), Some(1), 9_000), (pair(250), Some(2), 9_600)];
+    let after = [
+        (pair(321), Some(3), 125),
+        (pair(500), Some(4), 825),
+        (pair(500), Some(4), 1225),
+        (pair(250), Some(5), 1325),
+    ];
+    let shown = reads_between_changes(&before, 10_000, &after);
+    assert_eq!(shown[1..], [unsure, unsure, (Some(4000), false)]);
 }
 
 /// Source Math, AxB: a probe going from V to A changes unit and scale of the values, so the shown

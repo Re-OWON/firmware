@@ -16,7 +16,7 @@ mod counter;
 pub use cold::{Power, pair_gain, pair_value};
 pub use counter::{
     COUNTED_CODES, COUNTER_CLEAR_MS, COUNTER_EMPTY_MS, COUNTER_HOLD_MS, LEVEL_BLOCK_MS,
-    counter_passed_ms, counter_settled_ms, counter_wait_ms,
+    LEVELS_FALSE_MS, LevelBlocks, counter_passed_ms, counter_settled_ms, counter_wait_ms,
 };
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa (period_ps = PS_MILLI_SPS /

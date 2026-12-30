@@ -20,8 +20,12 @@ fn tones(amps: &[(f64, f64)]) -> Vec<u16> {
         .collect()
 }
 
-/// One finished run of `pops` for the view `cfg`.
-fn finished(cfg: &fft::Fft, source: scope_core::take::FftSource, pops: &[u16]) -> FftState {
+/// One finished run of `pops` for the view `cfg`, and its lines.
+fn finished(
+    cfg: &fft::Fft,
+    source: scope_core::take::FftSource,
+    pops: &[u16],
+) -> (FftState, fft_mcu::Lines) {
     let size = if cfg.size == fft::Size::K16 { FftSize::K16 } else { FftSize::K8 };
     let mut f = fft_state(
         fft::FftRequest::new(FftTake { size, source }, cfg.window),
@@ -29,16 +33,16 @@ fn finished(cfg: &fft::Fft, source: scope_core::take::FftSource, pops: &[u16]) -
         &setup(),
         LOOP_GEN,
     );
-    let a = arena();
+    let (a, mut lines) = (arena(), [0; COLUMNS]);
     for read in 0..size.reads() {
         for (i, piece) in pops[..size.n() as usize].chunks(64).enumerate() {
             f.run.load(read, 64 * i, piece, a);
         }
         for step in ComputeStep::ALL {
-            f.run.compute(read, step, a);
+            f.run.compute(read, step, a, &mut lines);
         }
     }
-    f
+    (f, lines)
 }
 
 fn fnv(values: impl Iterator<Item = i32>) -> u32 {
@@ -97,8 +101,8 @@ fn view_levels_equal_the_recorded_levels() {
             (&soft, scope_core::take::FftSource::Ch2),
             (&silent, scope_core::take::FftSource::Ch1),
         ] {
-            let f = finished(cfg, source, pops);
-            view.update(&mut traces, cfg, &f);
+            let (f, lines) = finished(cfg, source, pops);
+            view.update(&mut traces, &lines, cfg, &f);
             let i = view_index(cfg, &f.asked.take);
             writeln!(log, "{i} {}", seen(&traces[i], cfg)).unwrap();
         }

@@ -1,8 +1,9 @@
 //! Data log of the app: the row text, the interval and the flush policy on the `log::LogWriter`.
 //! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain
 //! numbers in the header's unit (no value = empty field); DMM mode: elapsed seconds, the reading
-//! text, its unit and the range text. Host-tested (tests/logger.rs); the fw feeds it the clock, the
-//! values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
+//! text, its unit and the range text; decode log: one row per decoded frame. Host-tested
+//! (tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass files.rs) and
+//! starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
@@ -35,6 +36,11 @@ const fn scope_row_max(types: usize) -> usize {
 }
 /// Longest DMM row (bytes): three texts of the DMM screen.
 const DMM_ROW_MAX: usize = ELAPSED_MAX + 3 * (1 + size_of::<Text24>()) + LINE_END.len();
+/// Longest row of the decode log (bytes): the time with 6 decimals, the bus, type, data and error.
+const DECODE_ROW_MAX: usize = ELAPSED_MAX + 4 + 4 * (1 + size_of::<Text24>()) + LINE_END.len();
+/// Rows the decode log makes in one pass: their text is at most that of the data log's longest row.
+const DECODE_ROWS_PER_PASS: usize = 2;
+const _: () = assert!(DECODE_ROWS_PER_PASS * DECODE_ROW_MAX <= ROW_MAX);
 /// Longest row (bytes): the `SINGLE_KINDS` types of Show = All. Every header is shorter.
 pub const ROW_MAX: usize = scope_row_max(SINGLE_KINDS);
 const _: () = assert!(SHOWN_MAX as usize <= SINGLE_KINDS && DMM_ROW_MAX <= ROW_MAX);
@@ -68,6 +74,26 @@ pub enum LogSource {
     Scope { mask: u32, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
+    /// The frames of the live decodes after the one of `LiveList::count` `after`.
+    Decode { after: u32 },
+}
+
+/// Where the decode log stands in the last live list it saw.
+#[derive(Clone, Copy)]
+struct Place {
+    /// `LiveList::count` of the list.
+    list: u32,
+    /// Its rows (one per entry, one more for a full list) and the next one to queue.
+    rows: usize,
+    next: usize,
+    /// Rows left out or gone before they were queued, not told in the file yet.
+    lost: u32,
+}
+
+impl Place {
+    const fn after(list: u32) -> Place {
+        Place { list, rows: 0, next: 0, lost: 0 }
+    }
 }
 
 /// One text row under construction.
@@ -110,14 +136,19 @@ fn elapsed(r: &mut Row, ms: u32) {
 }
 
 /// Every log's first bytes (`header`; `recover` knows a log by them).
-const HEADER_START: &str = "Elapsed s (interval ";
+const HEADER_START: &str = "Elapsed s";
 /// The columns of a DMM log.
 const DMM_COLUMNS: &str = ",Reading,Unit,Range";
+/// The columns of a decode log.
+const DECODE_COLUMNS: &str = ",Bus,Type,Data,Error";
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
 pub fn header(src: LogSource, interval: usize) -> Row {
     let mut r = Row::new();
-    let _ = write!(r, "{HEADER_START}{})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
+    let _ = r.write_str(HEADER_START);
+    if !matches!(src, LogSource::Decode { .. }) {
+        let _ = write!(r, " (interval {})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
+    }
     match src {
         LogSource::Scope { mask, unit, .. } => {
             for (k, kind) in chosen(mask) {
@@ -130,6 +161,9 @@ pub fn header(src: LogSource, interval: usize) -> Row {
         }
         LogSource::Dmm => {
             let _ = r.write_str(DMM_COLUMNS);
+        }
+        LogSource::Decode { .. } => {
+            let _ = r.write_str(DECODE_COLUMNS);
         }
     }
     let _ = r.write_str(LINE_END);
@@ -222,6 +256,7 @@ pub struct Logger {
     start_ms: u32,
     next_ms: u32,
     last_flush_ms: u32,
+    decoded: Place,
     /// The file ran full: the log ends LogFull.
     full: bool,
 }
@@ -241,6 +276,7 @@ impl Logger {
             start_ms: 0,
             next_ms: 0,
             last_flush_ms: 0,
+            decoded: Place::after(0),
             full: false,
         }
     }
@@ -270,6 +306,7 @@ impl Logger {
         match self.src {
             LogSource::Scope { mask, .. } => scope_row_max(mask.count_ones() as usize),
             LogSource::Dmm => DMM_ROW_MAX,
+            LogSource::Decode { .. } => DECODE_ROW_MAX,
         }
     }
 
@@ -293,6 +330,9 @@ impl Logger {
         self.interval_ms = INTERVALS[interval].1;
         (self.start_ms, self.next_ms, self.last_flush_ms) = (ms, ms, ms);
         self.full = false;
+        if let LogSource::Decode { after } = src {
+            self.decoded = Place::after(after);
+        }
         let _ = self.writer.push(header(src, interval).bytes());
         Ok(())
     }
@@ -308,17 +348,22 @@ impl Logger {
     }
 
     /// Queue the due row (call after `due`): the next row is one interval after the last one's due
-    /// time. A full pending buffer keeps the row due and forces a flush; a full file ends the log
-    /// (LogFull).
+    /// time. A row that `queue` did not take stays due.
     pub fn push_row(&mut self, row: &Row, ms: u32) {
-        match self.writer.push(row.bytes()) {
-            Push::Queued => {
-                self.next_ms = self.next_ms.wrapping_add(self.interval_ms);
-                if ms.wrapping_sub(self.next_ms) < 1 << 31 {
-                    // behind (a long pass): no burst of rows
-                    self.next_ms = ms.wrapping_add(self.interval_ms);
-                }
+        if self.queue(row, ms) {
+            self.next_ms = self.next_ms.wrapping_add(self.interval_ms);
+            if ms.wrapping_sub(self.next_ms) < 1 << 31 {
+                // behind (a long pass): no burst of rows
+                self.next_ms = ms.wrapping_add(self.interval_ms);
             }
+        }
+    }
+
+    /// Queue `row`; false = not taken. A full pending buffer forces a flush; a full file ends the
+    /// log (LogFull).
+    fn queue(&mut self, row: &Row, ms: u32) -> bool {
+        match self.writer.push(row.bytes()) {
+            Push::Queued => return true,
             Push::Wait => self.last_flush_ms = ms.wrapping_sub(FLUSH_MS),
             Push::FileFull => {
                 self.full = true;
@@ -326,6 +371,7 @@ impl Logger {
             }
             Push::Refused => {}
         }
+        false
     }
 
     /// End the log: the rows waiting are flushed, the file is cut to its length (by `poll`s); no
@@ -347,8 +393,11 @@ impl Logger {
 /// included: their first line has no end, or it is the header and a row in one and ends in a value.
 fn has_whole_header(block: &[u8]) -> bool {
     let line = block.split_inclusive(|&b| b == b'\n').next().unwrap_or(&[]);
-    line.strip_suffix(LINE_END.as_bytes())
-        .is_some_and(|l| l.ends_with(b")") || l.ends_with(DMM_COLUMNS.as_bytes()))
+    line.strip_suffix(LINE_END.as_bytes()).is_some_and(|l| {
+        l.ends_with(b")")
+            || l.ends_with(DMM_COLUMNS.as_bytes())
+            || l.ends_with(DECODE_COLUMNS.as_bytes())
+    })
 }
 
 /// The end of the text of log file `entry`, which the first 0xFF follows: the last line end, as a

@@ -11,6 +11,7 @@ use crate::controls::NO_MEANS;
 use scope_core::acq::{Depth, OtherLevel, TrigKind};
 use scope_core::decode::menu::DecodeItem;
 use scope_core::fft::{Fft, Source};
+use scope_core::user::CURSOR_NONE;
 use ui::menu::{Key, Setting, UserSettings};
 use ui::refs::RefMenuWrite;
 
@@ -284,6 +285,24 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     u.scpi_between("*RST", |app| app.set_log_running(true));
     assert_eq!(*u.app.settings, want);
     assert!(!u.app.menu_apply(&u.engine, NO_MEANS, None), "the Setup is the reset choices'");
+}
+
+/// Cursor Type FFT without a spectrum: the menu reads FFT, no line is on the screen and the arrows
+/// move nothing.
+#[test]
+fn cursor_type_fft_ends_at_none_with_the_fft_view_off() {
+    let mut u = Unit::boot();
+    let fft = |on| Fft { on, ..Default::default() };
+    let cursor = |u: &Unit| u.app.settings.get(Setting::CursorType);
+    u.app.settings.set(Setting::CursorType, 4);
+    let stored = u.app.saved_state();
+    recall(&mut u, &stored);
+    assert_eq!(cursor(&u), CURSOR_NONE, "stored, the view off");
+    u.console_fft_view(&fft(true));
+    recall(&mut u, &stored);
+    assert_eq!(cursor(&u), 4, "stored, the view on");
+    u.console_fft_view(&fft(false));
+    assert_eq!(cursor(&u), CURSOR_NONE, "the view switched off");
 }
 
 /// A recalled state brings its own Invert, Default Setting ends it Off; Segments are not stored and

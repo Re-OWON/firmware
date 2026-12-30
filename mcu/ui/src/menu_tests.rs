@@ -1095,6 +1095,20 @@ fn visible_if_language_item_is_gone() {
     );
 }
 
+/// Cursor Type FFT offered without a spectrum on the screen: a press that draws no line.
+#[test]
+fn cursor_type_steps_to_fft_only_with_the_fft_on() {
+    for (on, after_time) in [(false, 0), (true, 4)] {
+        let mut m = Menu::new();
+        m.fft = scope_core::fft::Fft { on, ..Default::default() };
+        m.set(Setting::CursorType, 3);
+        m.key(Key::Measure, 0);
+        m.key(Key::F2, 10);
+        let got = m.key(Key::F1, 20);
+        assert_eq!(got, Event::Set(Setting::CursorType, after_time), "FFT on: {on}");
+    }
+}
+
 /// Cursor A/B/AB hidden while Type is None:
 /// with Type None the Cursor menu shows only Type; F2..F4 do nothing. Type CH1 Voltage shows A / B
 /// / AB again.
@@ -1138,7 +1152,12 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
     );
     assert_eq!(m.key(Key::F4, 2001), Event::Ignored, "Image: F4 empty");
     assert_eq!(m.key(Key::F1, 2002), Event::Set(Setting::FileKind, 2), "Type -> Log csv");
-    assert_eq!(m.key(Key::F1, 2003), Event::Set(Setting::FileKind, 0), "Type -> Wave");
+    assert_eq!(m.key(Key::F1, 2003), Event::Set(Setting::FileKind, 3), "Type -> Decode log");
+    assert_eq!(m.key(Key::F3, 2500), Event::Do(Act::LogStart), "Decode log: no Source, F3 = Start");
+    m.user.set_log_running(true);
+    assert_eq!(m.key(Key::F3, 2700), Event::Do(Act::LogStop), "running: F3 = Stop");
+    m.user.set_log_running(false);
+    assert_eq!(m.key(Key::F1, 2800), Event::Set(Setting::FileKind, 0), "Type -> Wave");
     assert_eq!(m.key(Key::F3, 3000), Event::Set(Setting::FileSource, 0), "Source is back");
 }
 
@@ -1174,6 +1193,7 @@ fn act_has_fw_handler(a: Act) -> bool {
         | Act::ListJump
         | Act::ListNextFault
         | Act::DecodeExport
+        | Act::BaudFind
         | Act::BodeExport
         | Act::FftExport
         | Act::Unsafe

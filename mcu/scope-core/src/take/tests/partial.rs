@@ -101,11 +101,11 @@ fn roll_measure_reads_the_written_part_only() {
     assert_eq!(starts[0], (0, depth as u16), "the whole record from sample 0");
 }
 
-/// FFT: on a roll record the FFT takes the newest N samples (window start depth - N) and only
-/// when N are written; a shorter written part skips the FFT (fft_skipped_n). A non-roll record
-/// reads from sample 0.
+/// FFT: on a roll record the FFT takes the N written samples nearest to the display window
+/// (its middle is sample 300), and only when N are written; a shorter written part skips the FFT
+/// (fft_skipped_n).
 #[test]
-fn roll_fft_takes_the_newest_n_when_written() {
+fn roll_fft_takes_the_n_written_samples_nearest_to_the_window() {
     let a = Acq {
         tb: crate::acq::ROLL_FROM_TB,
         depth: crate::acq::Depth::K32,
@@ -118,23 +118,23 @@ fn roll_fft_takes_the_newest_n_when_written() {
     let depth = a.depth.samples();
     let fft = Some(FftTake { size: FftSize::K8, source: FftSource::Ch1 });
     let record = vec![1u8; depth as usize];
-    for (take_len, expect_fft) in
-        [(0u16, false), (8_191, false), (8_192, true), (20_000, true), (0xFFFF, true)]
-    {
+    for (take_len, start) in [
+        (0u16, None),
+        (8_191, None),
+        (8_192, Some(24_576)),
+        (20_000, Some(12_768)),
+        (0xFFFF, Some(0)),
+    ] {
         let (_, _, wins, pops) = roll_walk(&a, take_len, &record, fft);
-        if expect_fft {
+        if let Some(start) = start {
             assert_eq!((wins.len(), pops), (1, 8192), "take_len {take_len}");
-            assert_eq!(
-                (wins[0].first(), wins[0].win_len),
-                ((depth - 8192) as i32, 8192),
-                "take_len {take_len}"
-            );
+            assert_eq!((wins[0].first(), wins[0].win_len), (start, 8192), "take_len {take_len}");
         } else {
             assert_eq!((wins.len(), pops), (0, 0), "take_len {take_len}");
         }
         let mut plan = Plan::new(cfg_roll(&a, fft)).unwrap();
         plan.set_partial(&a, crate::setup::Partial::Roll { take_len });
-        assert_eq!(plan.fft_skipped_n().is_some(), !expect_fft, "take_len {take_len}");
+        assert_eq!(plan.fft_skipped_n().is_some(), start.is_none(), "take_len {take_len}");
     }
     let mut plan = Plan::new(cfg(depth, [true, false], false, fft)).unwrap();
     let mut starts = Vec::new();
@@ -143,7 +143,7 @@ fn roll_fft_takes_the_newest_n_when_written() {
             starts.push(w.first());
         }
     });
-    assert_eq!(starts, [0], "not roll: the first N samples");
+    assert_eq!(starts, [604], "not roll: the N samples around the window");
 }
 
 fn cfg_roll(a: &Acq, fft: Option<FftTake>) -> Config {
@@ -337,10 +337,10 @@ fn cut_deep_measure_reads_the_written_part_only() {
     }
 }
 
-/// The FFT of a cut deep record takes the newest N written samples [hi - N, hi) when N are
-/// written (a complete record from 0), else it is skipped and nothing is popped for it.
+/// The FFT of a cut deep record takes the N written samples nearest to the display window (its
+/// middle is sample 4700) when N are written, else it is skipped and nothing is popped for it.
 #[test]
-fn cut_deep_fft_takes_the_newest_written_samples() {
+fn cut_deep_fft_takes_the_written_samples_nearest_to_the_window() {
     let acqs = deep_acqs();
     let mut cut_ffts = 0;
     for (n, short, len, lo, hi) in CUT_ROWS {
@@ -353,9 +353,10 @@ fn cut_deep_fft_takes_the_newest_written_samples() {
             let ctx = std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {size:?}");
             match size {
                 Some(s) if valid >= u32::from(s.n()) => {
-                    let start = if complete { 0 } else { hi_w - u32::from(s.n()) };
+                    let around = if s == FftSize::K8 { 604 } else { 0 };
+                    let start = around.min(hi - i32::from(s.n())).max(lo);
                     assert!(
-                        r.f_wins.iter().all(|w| (w.first(), w.win_len) == (start as i32, s.n())),
+                        r.f_wins.iter().all(|w| (w.first(), w.win_len) == (start, s.n())),
                         "{ctx}: {:?}",
                         r.f_wins
                     );
@@ -443,16 +444,17 @@ fn whole_part_of_a_4k_record_changes_nothing() {
 }
 
 /// A SINGLE record as large as its ring holds one sample less for certain. Its FFT is that of a
-/// whole record: N points from sample 0, also when N is the record's length; measure and its
-/// replay leave the last sample out. Table: the 16K and 8K records in segments, the 64K record.
+/// whole record: N points around the display window, also when N is the record's length; measure
+/// and its replay leave the last sample out. Table: the 16K and 8K records in segments, the 64K
+/// record.
 #[test]
 fn full_ring_record_keeps_its_fft() {
     use crate::acq::Depth;
-    for (depth, seg_choice, size) in [
-        (Depth::S16K, 2, FftSize::K16),
-        (Depth::S16K, 2, FftSize::K8),
-        (Depth::S8K, 3, FftSize::K8),
-        (Depth::K64, 0, FftSize::K16),
+    for (depth, seg_choice, size, start) in [
+        (Depth::S16K, 2, FftSize::K16, 0),
+        (Depth::S16K, 2, FftSize::K8, 604),
+        (Depth::S8K, 3, FftSize::K8, 0),
+        (Depth::K64, 0, FftSize::K16, 0),
     ] {
         let a = Tb::ALL
             .into_iter()
@@ -488,7 +490,7 @@ fn full_ring_record_keeps_its_fft() {
                 _ => None,
             })
             .collect();
-        assert_eq!(starts, vec![0; size.reads() as usize], "{a:?} {size:?}");
+        assert_eq!(starts, vec![start; size.reads() as usize], "{a:?} {size:?}");
         // every row measures, by pops or (the FFT lane is the measured one) by the replay of
         // its FFT input codes; neither reaches the record's last sample
         let mut measured = 0;
@@ -521,7 +523,7 @@ fn the_last_point_of_a_full_ring_does_not_change_the_spectrum() {
         for read in 0..size.reads() {
             r.load(read, 0, &pops, &mut arena);
             for step in ComputeStep::ALL {
-                r.compute(read, step, &mut arena);
+                r.compute(read, step, &mut arena, &mut [0; crate::fft_mcu::COLUMNS]);
             }
         }
         *r.cols()

@@ -750,6 +750,27 @@ mod tests {
         }
     }
 
+    /// A damaged record that `usable` lets pass can end the samples next to code 0: the level of an
+    /// AC trigger is held there and the acquisition starts.
+    #[test]
+    fn a_record_with_a_wrong_gain_still_places_an_ac_trigger_level() {
+        use crate::setup::Setup;
+        let mut s = Setup { trig_ac: true, trig_level_px: 20, ..Setup::default() };
+        s.ch[1].on = false;
+        let gain_at = OFS_GAIN + 2 * s.ch[0].range as usize;
+        let gain = u16::from_le_bytes([TABLE[gain_at], TABLE[gain_at + 1]]);
+        for (what, at, word) in
+            [("gain word 32", gain_at, 32), ("skew takes all gain", OFS_SKEW, gain.wrapping_neg())]
+        {
+            let mut rec = TABLE.to_vec();
+            rec[at..at + 2].copy_from_slice(&word.to_le_bytes());
+            let cal = Cal::parse(&rec).expect(what);
+            let top = front_end(&cal, &s.ch).top_code();
+            assert!(top < crate::acq::MEAN_DEAD_BAND, "{what}: samples end at {top}");
+            assert_eq!(s.trig().levels_within(ChannelId::Ch1, top, 5), [-5, -5], "{what}");
+        }
+    }
+
     /// The instrument's two copies of its record agree.
     #[recorded("../../work/testdata/calib_master.bin", "testdata/TABLE.BIN")]
     #[test]

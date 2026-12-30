@@ -58,9 +58,14 @@ impl Menu {
             return None;
         }
         match shown_page_for(def, page, u)[slot as usize] {
-            Item::Choice { setting, options, .. } => {
-                Some(self.choice_step(u, setting, options.len(), slot, key == Key::Up, now_ms))
-            }
+            Item::Choice { setting, options, .. } => Some(self.choice_step(
+                u,
+                setting,
+                choices(setting, options, fft),
+                slot,
+                key == Key::Up,
+                now_ms,
+            )),
             Item::Field { item, .. } => {
                 let event = self.field_step(u, fft, item, key == Key::Up);
                 self.field_peek(u, slot, item, now_ms);
@@ -106,4 +111,13 @@ impl Menu {
         self.armed = Some(Armed::Peek(slot, now_ms));
         Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
     }
+}
+
+/// The options a step goes through: Cursor Type FFT, the last one, only with the FFT view on.
+pub(super) fn choices(
+    setting: Setting,
+    options: &[&str],
+    fft: scope_core::fft::MenuOptions,
+) -> usize {
+    options.len() - usize::from(setting == Setting::CursorType && !fft_on(fft))
 }

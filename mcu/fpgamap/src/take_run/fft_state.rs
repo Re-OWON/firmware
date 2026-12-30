@@ -355,14 +355,15 @@ impl<'a> TakeRunner<'a> {
         }
         // the deferred read: the last one (16K read 1; Run keeps read 0's columns, peak and
         // exponents)
-        f.run.compute(f.asked.take.size.reads() - 1, *step, &mut *self.arena);
+        let read = f.asked.take.size.reads() - 1;
+        f.run.compute(read, *step, &mut *self.arena, &mut bufs.fft_lines);
         if let Some(next) = step.next() {
             *step = next;
             return;
         }
         if let Some(cfg) = f.view {
             // no restart is pending here (it dropped the deferred FFT above)
-            res.view.update(&mut bufs.view_trace, &cfg, f);
+            res.view.update(&mut bufs.view_trace, &bufs.fft_lines, &cfg, f);
             bufs.hold.new_spectrum();
             // no run follows yet (loop gated): the CH2 spans + marker of the new result now, as the
             // kept Done path does; a running run draws them at its Done
@@ -391,13 +392,15 @@ pub(super) struct ViewState {
     /// `set` touched the trace settings, or `restart` was asked, since the last trace update: the
     /// next one restarts the traces.
     restart: bool,
+    /// First record sample of the last trace update's take (`Plan::fft_start`).
+    first_sample: u16,
     /// The config set by the fw (console FFT / FFT view); None = not set since boot.
     cfg: Option<fft::Fft>,
 }
 
 impl ViewState {
     pub(super) const fn new() -> Self {
-        ViewState { last: None, restart: false, cfg: None }
+        ViewState { last: None, restart: false, first_sample: 0, cfg: None }
     }
 
     pub(super) fn cfg(&self) -> Option<fft::Fft> {
@@ -426,19 +429,34 @@ impl ViewState {
         self.restart &= self.cfg.is_some_and(|c| c.on);
     }
 
+    /// The next trace update is of a take from record sample `first` on: another part of a held
+    /// record starts Average and Max hold anew. Not asked for a deferred take: it has the setup of
+    /// the last result (`fft_pace`), so the same part.
+    pub(super) fn takes_from(&mut self, first: u32) {
+        let first = first as u16; // the ring has at most 65536 samples
+        self.restart |= first != self.first_sample;
+        self.first_sample = first;
+    }
+
     /// The trace update of a fresh finished result `f` with view `cfg` (poll's Done, the deferred
     /// publish in `TakeRunner::compute_step`): a changed trace setting or a pending restart
     /// (consumed) restarts both traces, then the trace of `f`'s take gets its columns and peak, and
     /// the live CH1+CH2 config turns to the other channel: the next take is that one's.
     /// A result of a view that differs from the live one in a restart key (the user turned the view
     /// during its run) keeps the restart: the next run takes an FFT of the live view.
-    pub(super) fn update(&mut self, traces: &mut [Trace; 2], cfg: &fft::Fft, f: &FftState) {
+    pub(super) fn update(
+        &mut self,
+        traces: &mut [Trace; 2],
+        lines: &fft_mcu::Lines,
+        cfg: &fft::Fft,
+        f: &FftState,
+    ) {
         if self.restart || self.last.is_none_or(|l| fft_view::restarts(&l, cfg)) {
             traces.iter_mut().for_each(Trace::restart);
         }
         self.restart &= self.cfg.is_some_and(|live| fft_view::restarts(&live, cfg));
         let trace = &mut traces[view_index(cfg, &f.asked.take)];
-        trace.update_from(&f.run, cfg.mode, cfg.avg_k);
+        trace.update_from(&f.run, lines, cfg);
         self.last = Some(*cfg);
         if let Some(v) = self.cfg.as_mut().filter(|v| cfg.source.is_both() && v.source.is_both()) {
             *v = v.next_turn();

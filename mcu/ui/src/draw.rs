@@ -304,6 +304,7 @@ mod fresh_view_tests {
                 vdiv_uv: [1_000_000; 2],
                 zero_row: [69, 169],
                 amp: [false; 2],
+                spectrum: None,
             },
         );
         for focused in [false, true] {

@@ -68,7 +68,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
-    let (range_top, ref_top) = screen::left_tops(user, cursors, v.fft.is_on(), &v.refs);
+    let (range_top, ref_top) = screen::left_tops(cursor_kind, cursors, v.fft.is_on(), &v.refs);
     let label = label_of(shown, &v.fft);
     fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, Direct);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
@@ -1216,7 +1216,8 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
     let label = label_of(v.shown, &v.fft);
     if label.is_some() {
-        let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
+        let range_top =
+            screen::left_tops(cursor::Kind::from_menu(v.user), v.cursors, true, &v.refs).0;
         rows.push((range_top, range_top + main_screen::RANGE_H - 1));
     }
     // One last row (single spectrum, both spectra, Math label) for the block and the dodged box
@@ -1248,7 +1249,8 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
         rows.push(measure_view::TREND_ROWS);
     }
     let lines = main_screen::ref_info_lines(&v.refs);
-    let ref_top = screen::left_tops(v.user, v.cursors, v.fft.is_on(), &v.refs).1;
+    let ref_top =
+        screen::left_tops(cursor::Kind::from_menu(v.user), v.cursors, v.fft.is_on(), &v.refs).1;
     for i in 0..lines {
         let y = ref_top + main_screen::REF_INFO_PITCH * i as i32;
         rows.push((y, y + main_screen::REF_INFO_PITCH - 1));
@@ -1328,7 +1330,7 @@ fn current_probe_fft_levels_read_dba() {
         let [mut a, mut b, mut q] = [(); 3].map(|()| std::string::String::new());
         l.body_line(0, &mut a).unwrap();
         l.body_line(1, &mut b).unwrap();
-        l.query(&mut q).unwrap();
+        l.query(&mut q, None).unwrap();
         assert!(a.ends_with(" 8.2dBV"), "{a}");
         assert!(b.ends_with(&std::format!(" {ampere}dBA")), "probe option {option}: {b}");
         assert!(q.contains(" peak_db 8.2 peak_unit dBV peak2_hz "), "{q}");
@@ -1419,7 +1421,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
             let (c, user) = (&o.cursors, &o.menu.user);
             for fft_on in [false, true] {
                 for refs in [&refs::RefShown::new(), &two, &missing] {
-                    let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
+                    let (range_top, ref_top) =
+                        screen::left_tops(cursor::Kind::from_menu(user), c, fft_on, refs);
                     let label = label_of(
                         &o.shown,
                         &FftShown {
@@ -1691,7 +1694,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             let (c, user) = (&d.o.cursors, &d.o.menu.user);
             let kind = cursor::Kind::Time;
             for refs in [&refs::RefShown::new(), &two] {
-                let (range_top, ref_top) = screen::left_tops(user, c, d.fft_on, refs);
+                let (range_top, ref_top) =
+                    screen::left_tops(cursor::Kind::from_menu(user), c, d.fft_on, refs);
                 let block = label_block_ink(&d, range_top, &blank);
                 let refl = ink_over(&blank, &render(|f| main_screen::ref_info(f, refs, ref_top)));
                 let area =
@@ -2176,11 +2180,12 @@ fn overlay_about_beats_image() {
 /// `Drawn::update` holds twice on its fw stack frame (fw stack-frame check: update <= 960 B). Host
 /// sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within
 /// its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on
-/// the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
+/// the host; 840 with the key of the cursor readings on the spectrum, +8 B); the fw's are smaller
+/// (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
     assert!(
-        core::mem::size_of::<screen::Drawn>() <= 832,
+        core::mem::size_of::<screen::Drawn>() <= 840,
         "Drawn {} B",
         core::mem::size_of::<screen::Drawn>()
     );
@@ -2211,6 +2216,31 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
     o.dmm_ui.stats_toggle(); // Return: Min / Max / Avg on
     let b = drawn(&view(&o, Page::Dmm, Overlay::None));
     assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
+}
+
+/// A new level of a cursor line on a running spectrum: a stale readout, or a full redraw at every
+/// FFT run.
+#[test]
+fn dirty_spectrum_cursor_change_marks_the_readout_box() {
+    let mut o = own();
+    o.menu.set(menu::Setting::CursorType, 4);
+    let cfg = scope_core::fft::Fft { on: true, ..Default::default() };
+    let mut memo = screen::FftMemo::new();
+    let mut at = |tenth_db| {
+        let line = cursor::Reading { milli_hz: 1_000_000, tenth_db: Some(tenth_db) };
+        let fft = FftShown { cfg: Some(cfg), cursors: Some([line; 2]), ..FftShown::default() };
+        screen::Drawn::first(
+            &mut memo,
+            &Screen { fft, ..view(&o, Page::Scope, Overlay::None) },
+            false,
+        )
+    };
+    let a = at(-60);
+    assert_eq!(screen::dirty(&a, &at(-60)), 0);
+    let top = cursor::READOUT_TOP;
+    let below = crate::fft_label::ROW_BOTTOM + 1;
+    let want = rows((top, top + 35)) | rows((below, below + 35));
+    assert_eq!(screen::dirty(&a, &at(-61)), want);
 }
 
 /// Another peak value, peak table or start bin marks the rows it is drawn on, not the screen; a
@@ -2352,8 +2382,8 @@ fn no_fft_bool_redraws_and_names_the_reason() {
                 std::string::String::new(),
                 std::string::String::new(),
             );
-            l0.query(&mut a).unwrap();
-            l1.query(&mut b).unwrap();
+            l0.query(&mut a, None).unwrap();
+            l1.query(&mut b, None).unwrap();
             assert_eq!(a, b, "{unit:?} peaks {table}");
             l1.body_line(0, &mut t).unwrap();
             assert_eq!(t, "No FFT: press RUN/STOP");

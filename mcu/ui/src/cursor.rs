@@ -1,13 +1,15 @@
-//! Cursor measurement: type CH1 Voltage / CH2 Voltage / Time / None (`Setting::CursorType` 0 None,
-//! 1 CH1 V, 2 CH2 V, 3 Time); arrow keys move line A, B or both (`Setting::CursorActive` 0 A, 1 B,
-//! 2 AB). Readouts: both lines, their difference and, for Time, 1/difference.
+//! Cursor measurement: type CH1 Voltage / CH2 Voltage / Time / FFT / None (`Setting::CursorType` 0
+//! None, 1 CH1 V, 2 CH2 V, 3 Time, 4 FFT: on the spectrum, `spectrum`); arrow keys move line A,
+//! B or both (`Setting::CursorActive` 0 A, 1 B, 2 AB). Readouts: both lines, their difference
+//! and, for Time, 1/difference.
 //! Lines are MCU overlay pixels in the trace area (no FPGA register carries a cursor coordinate).
-//! Up/Down move voltage lines, Left/Right time lines, 1 px per press; start positions +-2 div
+//! Up/Down move voltage lines, Left/Right the upright ones, 1 px per press; start positions +-2 div
 //! around the centre; the active line is solid, the other dashed (2 on, 2 off).
-//! Colour (`colour`): voltage lines in their channel's colour, time lines in `look::CURSOR_TIME`
+//! Colour (`colour`): voltage lines in their channel's colour, upright lines in `look::CURSOR_TIME`
 //! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
 use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA, hline, rect, text, text_width, vline};
+use crate::fft_label::LevelScale;
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
 use crate::{BAND_ROWS, Code, Frame, carbon};
@@ -15,6 +17,8 @@ use core::fmt::Write;
 use scope_core::channel::ChannelId;
 
 mod cold;
+mod spectrum;
+pub use spectrum::Reading;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame
 /// lines).
@@ -36,6 +40,8 @@ pub enum Kind {
     None,
     Volt(ChannelId),
     Time,
+    /// On the spectrum the FFT view shows.
+    Freq,
 }
 
 impl Kind {
@@ -44,8 +50,14 @@ impl Kind {
             1 => Kind::Volt(ChannelId::Ch1),
             2 => Kind::Volt(ChannelId::Ch2),
             3 => Kind::Time,
+            4 => Kind::Freq,
             _ => Kind::None,
         }
+    }
+
+    /// The lines are upright (columns).
+    const fn upright(self) -> bool {
+        matches!(self, Kind::Time | Kind::Freq)
     }
 }
 
@@ -95,10 +107,13 @@ pub struct Scale {
     /// Per channel: a current probe (the voltage lines read in A, the micro-unit counts are the
     /// same).
     pub amp: [bool; 2],
+    /// The lines on the spectrum (`Kind::Freq`): their reading and the scale of its levels (None =
+    /// dBFS).
+    pub spectrum: Option<([Reading; 2], Option<LevelScale>)>,
 }
 
 /// Line positions: voltage lines A/B as rows (shared by CH1 and CH2 voltage), time lines a/b as
-/// columns.
+/// columns, shared by time and FFT.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cursors {
     pub rows: [i32; 2],
@@ -118,7 +133,7 @@ impl Cursors {
     pub fn values(&self, kind: Kind, s: &Scale) -> Option<[i64; 2]> {
         let px = i64::from(PX_PER_DIV);
         match kind {
-            Kind::None => None,
+            Kind::None | Kind::Freq => None,
             Kind::Time => Some(self.cols.map(|c| {
                 i64::from(c).saturating_sub(s.trig_col).saturating_mul(s.tb_ps as i64) / px
             })),
@@ -136,17 +151,22 @@ const LINE_LABELS: [&str; 2] = ["A:", "B:"];
 const DELTA_T: &str = "\u{394}T:";
 const DELTA_V: &str = "\u{394}V:";
 const DELTA_A: &str = "\u{394}A:";
+const DELTA_F: &str = "\u{394}F:";
 const INV_DELTA_T: &str = "1/\u{394}T:";
 
 /// Bytes of the label of readout line i (`readouts`: the label is written first, then the value);
-/// the Volt lines 0..3 have the Time lines' label lengths.
+/// the Volt and FFT lines 0..3 have the Time lines' label lengths.
 const LABEL_LEN: [usize; 4] =
     [LINE_LABELS[0].len(), LINE_LABELS[1].len(), DELTA_T.len(), INV_DELTA_T.len()];
 const _: () = assert!(DELTA_V.len() == DELTA_T.len() && DELTA_A.len() == DELTA_T.len());
+const _: () = assert!(DELTA_F.len() == DELTA_T.len());
 
-/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`. Unused
-/// lines stay empty.
+/// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`; FFT
+/// `spectrum::readouts`. Unused lines stay empty.
 pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
+    if let (Kind::Freq, Some((reading, scale))) = (kind, &s.spectrum) {
+        return spectrum::readouts(reading, scale.as_ref());
+    }
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     let Some([a, b]) = c.values(kind, s) else { return out };
     let d = b - a;
@@ -170,8 +190,8 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     out
 }
 
-/// Line colour: a voltage line in its channel's colour (it measures that channel), time lines in
-/// `look::CURSOR_TIME` (they measure no channel; fresh: not the trigger's orange).
+/// Line colour: a voltage line in its channel's colour (it measures that channel), upright lines in
+/// `look::CURSOR_TIME` (fresh: not the trigger's orange).
 pub fn colour(kind: Kind) -> Code {
     match kind {
         Kind::Volt(ChannelId::Ch1) => carbon::CH1,
@@ -292,24 +312,24 @@ fn place_cols(lines: &[Text24; 4], place: Place) -> (i32, i32) {
     (x0, x0 + w - 1)
 }
 
-/// Lines of the readout box: Time A, B, delta, 1/delta; Volt A, B, delta (what `readouts` fills;
-/// none for no cursors).
+/// Lines of the readout box: Time A, B, delta, 1/delta; Volt and FFT A, B, delta (what
+/// `readouts` fills; none for no cursors).
 pub fn readout_lines(kind: Kind) -> i32 {
     match kind {
         Kind::None => 0,
-        Kind::Volt(_) => 3,
+        Kind::Volt(_) | Kind::Freq => 3,
         Kind::Time => 4,
     }
 }
 
 /// The place of the readout box: the first of top left, top right and top centre with no active
-/// time line in its columns, so the box never hides a line being moved. Voltage lines are full
+/// upright line in its columns, so the box never hides a line being moved. Voltage lines are full
 /// width: the box moves down instead (`readout_top`), never sideways.
 pub fn readout_place(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> Place {
-    if kind == Kind::Time { place_of(c, &readouts(c, kind, s), active) } else { Place::Left }
+    if kind.upright() { place_of(c, &readouts(c, kind, s), active) } else { Place::Left }
 }
 
-/// `readout_place` of the already formatted time `lines` (`readouts`).
+/// `readout_place` of the already formatted `lines` (`readouts`) of upright lines.
 fn place_of(c: &Cursors, lines: &[Text24; 4], active: Active) -> Place {
     let clear = |place: &Place| {
         let (x0, x1) = place_cols(lines, *place);
@@ -319,8 +339,8 @@ fn place_of(c: &Cursors, lines: &[Text24; 4], active: Active) -> Place {
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled "A"/"B" (both
-/// kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
-/// an active line is inside its columns, top right or centre (`readout_place`).
+/// kinds) in small text at the top (upright) / left (voltage) end, the readout box top left or,
+/// while an active line is inside its columns, top right or centre (`readout_place`).
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block
@@ -339,19 +359,19 @@ pub fn draw_stacked(
         return;
     }
     let code = colour(kind);
-    let time = kind == Kind::Time;
-    let pos = if time { c.cols } else { c.rows };
-    let (lo, hi) = if time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
+    let upright = kind.upright();
+    let pos = if upright { c.cols } else { c.rows };
+    let (lo, hi) = if upright { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
     for (i, p) in pos.into_iter().enumerate() {
         if active.has(i) {
-            if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
+            if upright { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
-            dashed(f, time, p, (lo, hi), code);
+            dashed(f, upright, p, (lo, hi), code);
         }
         // end label: right of the line's top end (left of it at the right frame), above the line's
         // left end (below it at the top frame)
         let name = ["A", "B"][i];
-        let (x, top) = if time {
+        let (x, top) = if upright {
             let w = text_width(name);
             (if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }, ROW_MIN)
         } else {
@@ -363,9 +383,9 @@ pub fn draw_stacked(
     // this band, no format.
     let box_rows = 12 * readout_lines(kind);
     let box_top = readout_top(c, kind, box_rows);
-    // the box may sit under the label block instead (beside the left place, time lines only): that
-    // decision needs the texts, so the band guard takes both places
-    let below_label = right_top_below(label_last_row).filter(|_| kind == Kind::Time);
+    // the box may sit under the label block instead (beside the left place, upright lines
+    // only): that decision needs the texts, so the band guard takes both places
+    let below_label = right_top_below(label_last_row).filter(|_| upright);
     if !f.rows_hit(box_top, box_top + box_rows - 1)
         && !below_label.is_some_and(|top| f.rows_hit(top, top + box_rows - 1))
     {
@@ -374,7 +394,7 @@ pub fn draw_stacked(
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (carbon::SURFACE, code) };
     let lines = work.format(|| readouts(c, kind, s));
-    let place = if time { place_of(c, &lines, active) } else { Place::Left };
+    let place = if upright { place_of(c, &lines, active) } else { Place::Left };
     let Some(area) = readout_box(c, kind, &lines, place, label_last_row) else { return };
     if focused {
         rect(f, area, fill);
@@ -394,10 +414,10 @@ pub fn draw_stacked(
     }
 }
 
-/// The inactive line at `p` (a column for `time`, else a row) over `lo..=hi`: 2 pixels on, 2 off,
+/// The inactive line at `p` (a column if `upright`, else a row) over `lo..=hi`: 2 pixels on, 2 off,
 /// only where it meets the band (the pattern is by absolute position).
-fn dashed(f: &mut Frame, time: bool, p: i32, (lo, hi): (i32, i32), code: Code) {
-    let (lo, hi) = if time {
+fn dashed(f: &mut Frame, upright: bool, p: i32, (lo, hi): (i32, i32), code: Code) {
+    let (lo, hi) = if upright {
         let top = f.y0() as i32;
         (lo.max(top), hi.min(top + BAND_ROWS as i32 - 1))
     } else if f.rows_hit(p, p) {
@@ -406,7 +426,7 @@ fn dashed(f: &mut Frame, time: bool, p: i32, (lo, hi): (i32, i32), code: Code) {
         return;
     };
     for q in (lo..=hi).filter(|&q| q & 3 < 2) {
-        if time {
+        if upright {
             f.set(p as usize, q as usize, code);
         } else {
             f.set(q as usize, p as usize, code);
@@ -466,6 +486,7 @@ pub(crate) mod tests {
                 vdiv_uv: [1_000_000; 2],
                 zero_row: [69, 169],
                 amp: [false; 2],
+                spectrum: None,
             },
         );
         for kind in [CH1_V, CH2_V, Kind::Time] {
@@ -484,7 +505,7 @@ pub(crate) mod tests {
         let mut user = crate::menu::UserSettings::new();
         user.set(Setting::CursorType, 0);
         let c = Cursors::default();
-        let tops = crate::screen::left_tops(&user, &c, true, &crate::refs::RefShown::new());
+        let tops = crate::screen::left_tops(Kind::None, &c, true, &crate::refs::RefShown::new());
         assert_eq!(tops, (crate::main_screen::RANGE_TOP, crate::main_screen::REF_INFO_ROW));
     }
 
@@ -542,6 +563,7 @@ pub(crate) mod tests {
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false, true],
+            spectrum: None,
         };
         let v = readouts(&c, CH2_V, &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
@@ -561,6 +583,7 @@ pub(crate) mod tests {
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
+            spectrum: None,
         };
         let r = readouts(&c, Kind::Time, &scale);
         let r: std::vec::Vec<&str> = r.iter().map(|t| t.as_str()).collect();
@@ -592,8 +615,14 @@ pub(crate) mod tests {
     fn draw_stays_inside_the_trace_area() {
         let mut c = Cursors::default();
         while c.key_repeat(Kind::Time, Active::A, Key::Left, 0) {}
-        let scale =
-            Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
+        let scale = Scale {
+            tb_ps: 1,
+            trig_col: 0,
+            vdiv_uv: [1, 1],
+            zero_row: [0, 0],
+            amp: [false; 2],
+            spectrum: None,
+        };
         let f = crate::tests::image(|b| {
             draw_stacked(b, &c, Kind::Time, (&scale, Direct), Active::Both, false, None);
         });
@@ -632,6 +661,7 @@ pub(crate) mod tests {
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
+            spectrum: None,
         }
     }
 
@@ -992,6 +1022,7 @@ pub(crate) mod tests {
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [60, 180],
             amp: [false; 2],
+            spectrum: None,
         };
         let c = Cursors::default();
         assert_eq!(c.values(CH1_V, &s), Some([-360_000, -4_360_000]));
@@ -1005,8 +1036,14 @@ pub(crate) mod tests {
         let c = Cursors { cols: [COL_MIN, COL_MAX], ..Cursors::default() };
         for (h_pos_ps, end) in [(-i64::MAX, i64::MAX), (i64::MAX, i64::MIN)] {
             let trig_col = crate::main_screen::trig_col(h_pos_ps, 1);
-            let s =
-                Scale { tb_ps: 1, trig_col, vdiv_uv: [1; 2], zero_row: [0; 2], amp: [false; 2] };
+            let s = Scale {
+                tb_ps: 1,
+                trig_col,
+                vdiv_uv: [1; 2],
+                zero_row: [0; 2],
+                amp: [false; 2],
+                spectrum: None,
+            };
             let end = end / i64::from(PX_PER_DIV);
             let near = |v: i64| v.abs_diff(end) <= crate::WIDTH as u64;
             assert!(c.values(Kind::Time, &s).unwrap().into_iter().all(near), "{h_pos_ps} ps");

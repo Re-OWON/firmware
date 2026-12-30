@@ -4,6 +4,7 @@
 //! options `menu`, the result list `list` with its text `text` and table `table`. The scheduler is
 //! `job`; `patterns` holds the pattern lines that the generator and the tests use.
 
+pub mod baud_find;
 mod byte;
 pub mod can;
 pub mod dali;

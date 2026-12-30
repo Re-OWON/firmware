@@ -89,12 +89,13 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   bin x sample rate / N.
 - **Label:** "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat) and "Pk <f> <dB>dB" ("Pk1" with CH1+CH2) at the top right of the trace area; the shown span under the
   `M:` box; with CH1+CH2 a third line "Pk2 <f> <dB>dB" for the second peak. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
-  `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra),
+  `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
+  `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, of the spectrum the peak marker is on),
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
-  least 10 dB above the trace minimum; its frequency is the column centre (the strongest keeps its bin when it lies in
-  its column). THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
+  least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column. A cursor line
+  (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /

@@ -1,8 +1,12 @@
 //! Host tests of a restart or a power-off while a file is being written (FWHOST harness: the fw's
 //! own passes on a RAM drive): what the drive holds afterwards.
-use super::host_harness::{Harness, drive_with};
+use super::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
+use crate::pass::take_run::decode_want;
+use app::command::Command;
 use files::logger::LogSource;
+use scope_core::decode::job::{Key, LIVE_PERIOD_MS};
+use scope_core::decode::menu::{BAUDS, DEFAULT, DecodeItem};
 
 /// The root file `name` of the drive image as it is now.
 fn file(name: &str) -> Option<Vec<u8>> {
@@ -84,7 +88,7 @@ fn a_log_holds_a_row_per_second() {
         let mask = (1u32 << types) - 1;
         let source = LogSource::Scope { mask, ch: scope_core::measure::Source::CH1, unit };
         h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
-        h.passes(14_500 / super::host_harness::PASS_MS);
+        h.passes(14_500 / PASS_MS);
         assert!(h.s.files.log.logging(), "{types} types: the log runs");
         end(&mut h, End::Restart);
         let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
@@ -124,7 +128,7 @@ fn no_file_is_made_after_the_power_off() {
     h.s.power.auto_off_due = false;
     h.passes(3);
     assert_eq!(file("IMAGE1.BMP").map(|b| b.len()), None);
-    h.passes(2_000 / super::host_harness::PASS_MS);
+    h.passes(2_000 / PASS_MS);
     assert!(!h.s.files.exports.shot.active(), "the save ends");
 }
 
@@ -142,7 +146,7 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let writes = h.s.files.saver.writes;
     h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
     assert_eq!((h.s.files.log.active(), h.s.files.exports.shot.active()), (true, true));
-    h.passes(20_000 / super::host_harness::PASS_MS);
+    h.passes(20_000 / PASS_MS);
     assert!(h.s.files.log.active() && !h.s.files.exports.shot.active());
     assert_eq!(h.s.files.saver.writes, writes + 1);
     let picture = file("IMAGE1.BMP").expect("the picture is on the drive");
@@ -158,7 +162,7 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
 /// The power key held for `ms`; the power stays, as on the unit until the key is let go.
 fn hold_power_key(h: &mut Harness, ms: u32) {
     h.s.hw.port_a.host_power_key(true);
-    h.passes(ms / super::host_harness::PASS_MS);
+    h.passes(ms / PASS_MS);
 }
 
 /// Longer than the hold time of the power key, shorter than the debounce of a settings save.
@@ -187,14 +191,102 @@ fn a_held_power_key_tries_a_failing_save_once() {
         drive_flash::host::wear_out();
         h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
         if failed_before {
-            h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
+            h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         }
         let errors = h.s.files.saver.errors;
         assert_eq!(errors, u32::from(failed_before));
+        // no file work in every pass while the change waits for the power-off
+        let host_blocks = h.s.usb.disk.blocks_written();
+        assert_eq!(h.s.files.saver.quiet(host_blocks), failed_before);
         hold_power_key(&mut h, LONG_PRESS_MS);
         assert_eq!(h.s.files.saver.errors, errors + 1, "failed before: {failed_before}");
         let wear = drive_flash::host::wear();
         h.passes(10);
         assert_eq!(drive_flash::host::wear(), wear, "failed before: {failed_before}");
     }
+}
+
+fn apply(h: &mut Harness, command: Command) {
+    let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+    app.apply(command, &mut ports).unwrap();
+}
+
+/// The FIFO words of the decode read of `key`: an idle line, and in the last third the bytes from
+/// `first` on (8N1): none may be read out of step.
+fn uart_words(key: &Key, first: u8) -> Vec<u16> {
+    let mut bits = Vec::new();
+    for byte in first..first + 40 {
+        bits.push(false);
+        bits.extend((0..8).map(|i| (byte >> i) & 1 == 1));
+        bits.extend([true; 4]);
+    }
+    let baud = u64::from(BAUDS[usize::from(key.options.get().baud)]);
+    let (len, rate) = (u64::from(key.take().len), u64::from(key.sample_rate()));
+    (0..len)
+        .map(|n| n.checked_sub(len * 2 / 3).map(|n| (n * baud / rate) as usize))
+        .map(|bit| bit.and_then(|bit| bits.get(bit)).unwrap_or(&true))
+        .map(|&high| i16::from(if high { 50i8 } else { -50 }) as u16)
+        .collect()
+}
+
+/// The next record of the running setup, bytes from `first` on, is decoded (the harness's FPGA
+/// gives none): the reads that the take loop asks the job for, until one gives a list. Its bytes.
+fn decode_record(h: &mut Harness, first: u8) -> Vec<u32> {
+    let done = h.s.acq.decode.live_stats(0).0;
+    while h.s.acq.decode.live_stats(0).0 == done {
+        h.passes(LIVE_PERIOD_MS / PASS_MS + 1);
+        let key = decode_want(&mut h.s.hw.fpga, h.s.acq).expect("the decode has a key");
+        let job = &mut *h.s.acq.decode;
+        let take = job.run_take(Some(key), h.ms).expect("a live read");
+        job.run_begin(h.ms, take, 0);
+        job.feed(&uart_words(&key, first));
+        job.run_end(h.ms, 0);
+    }
+    h.s.acq.decode.live_list().entries.iter().map(|e| e.value).collect()
+}
+
+/// The view and the decode settings changed while a decode log runs: a list that stays on hand goes
+/// on where it was, one that the change ends is not written again, and what it still had to give is
+/// told as lost.
+#[test]
+fn a_decode_log_holds_each_frame_once_over_changes_of_view_and_setting() {
+    let mut h = Harness::boot(drive_with(&[]));
+    let mut decode = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7);
+    apply(&mut h, Command::SetDecode(decode));
+    h.passes(30);
+    let _ = decode_record(&mut h, 0x10); // before the log
+    let source = LogSource::Decode { after: h.s.acq.decode.live_stats(0).0 };
+    h.s.files.log.start("LOG1.CSV", 0, source, h.ms).unwrap();
+
+    // the format, then the parity, two rows after each other: the list stays until the next run
+    let a = decode_record(&mut h, 0x20);
+    h.passes(1);
+    decode = DecodeItem::Format.put(decode, 2);
+    apply(&mut h, Command::SetDecode(decode));
+    h.passes(1);
+    apply(&mut h, Command::SetDecode(DecodeItem::Parity.put(decode, 1)));
+    h.passes(10);
+    assert_eq!(h.s.acq.decode.live_list().entries.len(), a.len());
+    apply(&mut h, Command::SetDecode(decode));
+    // the time base after two rows: the run starts again, and the list ends
+    let b = decode_record(&mut h, 0x50);
+    h.passes(1);
+    let mut setup = h.s.acq.app.acq_setup().unwrap();
+    setup.tb = setup.tb.faster();
+    apply(&mut h, Command::SetUser(setup));
+    h.passes(10);
+    assert!(h.s.acq.decode.live_list().entries.is_empty());
+    let c = decode_record(&mut h, 0x80);
+    h.passes(10);
+    end(&mut h, End::Restart);
+
+    assert!(a.len() > 4 && b.len() > 2 && c.len() > 2, "{a:?} {b:?} {c:?}");
+    let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
+    let rows: Vec<String> =
+        text.lines().skip(1).map(|r| r.splitn(3, ',').nth(2).unwrap().into()).collect();
+    let hex = a[..2].iter().map(|v| format!("Data,{v:02X},"));
+    let dec = a[2..].iter().chain(&b[..2]).map(|v| format!("Data,{v},"));
+    let lost = [format!("Lost,{},", b.len() - 2)];
+    let after = c.iter().map(|v| format!("Data,{v},"));
+    assert_eq!(rows, hex.chain(dec).chain(lost).chain(after).collect::<Vec<_>>());
 }
