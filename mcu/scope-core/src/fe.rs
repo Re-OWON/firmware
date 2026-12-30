@@ -887,9 +887,9 @@ mod tests {
     #[test]
     fn a_record_with_adc_trims_shows_the_right_volts() {
         let mut rec = TABLE.to_vec();
-        for (cell, n) in rec[OFS_GAIN..OFS_GAIN + 64].chunks_exact_mut(2).zip(16usize..) {
+        for (cell, n) in rec[OFS_GAIN..OFS_GAIN + 64].as_chunks_mut::<2>().0.iter_mut().zip(16usize..) {
             let trim = 8 * ((n - usize::from(RANGE_MIN)) % 16) as u16;
-            cell.copy_from_slice(&trim.to_le_bytes());
+            *cell = trim.to_le_bytes();
         }
         for (cell, word) in [(OFS_SKEW, 5i16), (OFS_ADC_LO, -30), (OFS_ADC_HI, 90)] {
             rec[cell..cell + 2].copy_from_slice(&word.to_le_bytes());
@@ -901,8 +901,8 @@ mod tests {
         for (on, pos) in on.into_iter().flat_map(|on| pos.map(|pos| (on, pos))) {
             let ch = on.map(|on| Channel { on, coupling: Coupling::Dc, range, pos, invert: false });
             let fe = front_end(&trims, &ch);
-            for c in 0..2 {
-                let shown_px = 3 * PX_PER_DIV * i32::from(fe.gain[c] as i16) / 1024;
+            for (c, gain) in fe.gain.into_iter().enumerate() {
+                let shown_px = 3 * PX_PER_DIV * i32::from(gain as i16) / 1024;
                 let shown_uv = shown_px * vdiv_uv(range) as i32 / PX_PER_DIV;
                 assert_eq!(shown_uv, 3_000_000, "{on:?} group {c}");
             }

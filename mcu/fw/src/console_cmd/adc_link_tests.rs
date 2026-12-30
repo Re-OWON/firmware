@@ -388,7 +388,7 @@ fn one_channel_on_runs_at_250_msa_and_two_at_125() {
         // 12 divisions of 1 us
         let on_screen = 12 * derived.rate_milli_sps() / 1_000_000_000;
         assert_eq!(on_screen, if interleave == 1 { 3000 } else { 1500 }, "{on:?}");
-        assert!(u64::from(derived.regs.samples) >= on_screen as u64, "{on:?}");
+        assert!(u64::from(derived.regs.samples) >= on_screen, "{on:?}");
         assert_eq!((row(addr::PRE), row(addr::POST)), (derived.regs.pre, derived.regs.post));
         let head = h.line(":DATA:WAVE:SCREEN:HEAD?");
         assert!(head.contains(&format!("\"SAMPLERATE\":\"{rate}\"")), "{on:?}: {head}");
