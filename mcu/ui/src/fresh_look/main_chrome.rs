@@ -334,13 +334,13 @@ fn level_marker(f: &mut Frame, row: i32) {
 }
 
 /// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns):
-/// the number in the M face and the SI prefix + unit in the S face on the M baseline at
-/// every level text the format can produce, so the face never flips while the level knob turns. The widest split text "-20.0mV" is 50 pen columns (M "-20.0" + S
-/// "mV") and fills the slot exactly; its last column is the blank right bearing of the S face's "V"
-/// (advance 8), so the ink ends at x0+60. The coupling icon starts at x0+64 (the same 7 px right
-/// cell margin as the channel cells), so at least 3 blank ink columns separate text and icon. The
-/// trigger source is not a digit: the edge icon at x0+3 carries the source identity colour (CH1 /
-/// CH2), which frees the columns.
+/// the number in the M face and the SI prefix + unit in the S face on the M baseline at every level
+/// text the format can produce, so the face never flips while the level knob turns. The widest
+/// split text "-20.0mV" is 50 pen columns (M "-20.0" + S "mV") and fills the slot exactly; its last
+/// column is the blank right bearing of the S face's "V" (advance 8), so the ink ends at x0+60. The
+/// coupling icon starts at x0+64 (the same 7 px right cell margin as the channel cells), so at
+/// least 3 blank ink columns separate text and icon. The trigger source is not a digit: the edge
+/// icon at x0+3 carries the source identity colour (CH1 / CH2), which frees the columns.
 pub(crate) const LEVEL_SLOT: (i32, i32) = (12, 61);
 
 /// Column of the TRIG cell's coupling icon relative to the cell (the icon is 7 columns wide, cell
