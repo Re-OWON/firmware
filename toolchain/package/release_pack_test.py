@@ -214,10 +214,10 @@ def refuses_the_image_of_another_board(f):
     """An FPGA image of the wrong board drives outputs against outputs of the chips around it from the next power-on. The image id and the map revision
     are the same on every board, so only the stamp tells them apart. The release takes the image of its own board, and an old stamp is the HDS307S."""
     ok, was = [], (board_tags.FPGA_BOARD, board_tags.BOARD)
-    for tree, name in (("hds307s", "parallel"), ("hds2102_ls", "hds2102_ls")):
+    for tree, name in (("hds307s", "parallel"), ("hds2102_ls", "hds2102_ls"), ("hds2202_ls", "hds2202_ls")):
         board_tags.FPGA_BOARD, board_tags.BOARD = tree, name
         f.pin("restore", f.pinned["restore"])
-        for stamped in ("hds307s", "hds2102_ls", None):
+        for stamped in ("hds307s", "hds2102_ls", "hds2202_ls", None):
             f.bundle(board=stamped)
             own = (stamped or "hds307s") == tree
             ok.append(takes(f) if own else f.refused(f"for the board {stamped or 'hds307s'}", f"built for the board {tree}"))
@@ -229,18 +229,19 @@ def refuses_the_image_of_another_board(f):
 def takes_the_restore_image_of_the_board(f):
     """The installer writes the restore image into every scope, and the FPGA starts from it when slot A is damaged: the one of the HDS307S in a file for
     another board drives the wrong pins at the moment the scope needs its rescue."""
-    built, was = f.builds, (board_tags.FPGA_BOARD, board_tags.BOARD)
-    board_tags.FPGA_BOARD, board_tags.BOARD = "hds2102_ls", "hds2102_ls"
-    f.bundle(board="hds2102_ls")
-    ok = [f.refused("no restore image for the board hds2102_ls") and f.builds == built]
-    other = plant(f.pinned["restore"], 0x700, b"other board")
-    f.pin("restore", other)
-    f.release("lvds")
-    with open(os.path.join(f.tmp, "lvds", "REOWON.UPP"), "rb") as file:
-        pack = update_file.parse(file.read())
-    with open(os.path.join(f.tmp, "lvds", "manifest.json")) as text:
-        ok.append((pack.board, json.load(text)["board"], pack.restore) == ("hds2102_ls", "hds2102_ls", other))
-    print("  %s the release of the other board names it and holds its restore image" % ("ok   " if ok[-1] else "WRONG"))
+    ok, was = [], (board_tags.FPGA_BOARD, board_tags.BOARD)
+    for board in ("hds2102_ls", "hds2202_ls"):
+        built, board_tags.FPGA_BOARD, board_tags.BOARD = f.builds, board, board
+        f.bundle(board=board)
+        ok.append(f.refused(f"no restore image for the board {board}") and f.builds == built)
+        other = plant(f.pinned["restore"], 0x700, board.encode())
+        f.pin("restore", other)
+        f.release(board)
+        with open(os.path.join(f.tmp, board, "REOWON.UPP"), "rb") as file:
+            pack = update_file.parse(file.read())
+        with open(os.path.join(f.tmp, board, "manifest.json")) as text:
+            ok.append((pack.board, json.load(text)["board"], pack.restore) == (board, board, other))
+        print("  %s the release of the board %s names it and holds its restore image" % ("ok   " if ok[-1] else "WRONG", board))
     board_tags.FPGA_BOARD, board_tags.BOARD = was
     f.bundle()
     return all(ok)
