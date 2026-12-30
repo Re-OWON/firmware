@@ -110,8 +110,11 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for a peak more than one bin from the strongest even bin.
 - **Level of the peak:** the bin of a tone between two bins is below the tone, by offset^2 x 5.6 dB (Hann, 1.4 dB at half a bin) or x 15.4 dB (Rect, 3.9 dB); flat top has no such loss. `Run::peak_dbfs` adds
   it (`Run::rise`), with the smaller one of the offsets by the two neighbours: they agree for one tone, and a second tone close by moves them apart. Without an offset nothing is added. Label, `FFT?`, the peak table and with it the
-  cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns, the THD,
-  `SHADOWF?` and the rows of the table but that of the run's peak keep the level of the bin.
+  cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns and
+  `SHADOWF?` keep the level of the bin, and so does the THD for a harmonic without a row.
+- **Every row of the table** has an offset and a level of its own (`Run::find_tones`): the line of each second column that may be a peak gets
+  them after the last fold. With 16384 points the even bins are gone when the odd ones are known, so read 0 leaves the level of the even bin
+  beyond the strongest one of each column (`Lines::beside`, 1 byte in steps of 3 codes). The rows are chosen and ordered by the level of the tone.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the vertical axis,
   "<n>dB/div", in dBV "dBV <n>dB/div" (Unit Linear: "Lin <level of the top grid line>"), below them
   "Pk <f> <dB>dB", with CH1+CH2 "CH1 .." and "CH2 ..", or the peak table; these two in the colour of the spectrum they are read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
@@ -125,7 +128,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a
   local maximum column, the bins of the DC lobe left out, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
   least 18.3 dB above the level a quarter of the lines of the whole spectrum are below (12.9 dB above the mean of white noise; one value at
-  every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. Of two columns side by side within 0.5 dB, which a tone half way between two bins has, the one of the run's peak is the peak.
+  every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column with the offset. Of two columns side by side within 0.5 dB, which a tone half way between two bins has, the one of the run's peak is the peak.
   Of the records of one tone in noise at most 0.5 % have a row of noise with Hann or Flat top. The price is 1.2 dB: the weakest tone, one that has its row in half of the records, is 17.7 dB above that level (before: 16.5 dB), at 16K points and 0.4 codes rms of noise an amplitude of 0.040 codes with Hann (before: 0.035) and 0.061 with Flat top (before: 0.053).
   With Rect a maximum more than 30 dB below the strongest shown one is a peak only if it is at least 9 dB above the lower one of the columns two to its left and two to its right: the skirt of a tone falls slowly and has bumps of noise.
   A second tone with Rect, 6 columns or more from the first, has its row from 14 dB above the skirt at its place on, at 318 bins from 16 dB (the skirt of a tone half way between two bins, the highest: 34, 40, 50, 60 dB below the tone at 16, 32, 100, 318 bins):
