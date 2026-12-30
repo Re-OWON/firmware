@@ -90,7 +90,7 @@ The other way round, balls that an image drives and the HDS307S image does not:
 | 52D0CDF5, 65393868 | F10 F2 M5 N4 P5 R5 T4 T5, and A3, which the HDS307S image reads as a converter data line | 9 |
 | the six older parallel images | none | 0 |
 
-With the HDS307S image these lines would stay undriven. Their roles: the set-up buses, clock outputs and control lines of the tables below; front-end control for the rest is a GUESS.
+With the HDS307S image these lines would stay undriven. Their roles: the set-up buses, ([boards](boards.md#6-set-up-buses-of-the-lvds-boards)), clock outputs and the control lines of the table below; front-end control for the rest is a GUESS.
 
 ## MCU bus
 
@@ -104,19 +104,21 @@ The same in every image; the order was confirmed on 62732C27, 6B9C037A and 1A827
 
 ## Control outputs that follow one register bit
 
+The functions are those on the HDS307S. PWM: the ball is high while a counter is below the 16-bit value of the register.
+
 | Register | 62732C27 | 6B9C037A | 1A8279E0 |
 |---|---|---|---|
-| 0x29 | balls B3, N1 | balls T6 (bit 0), C6 (bit 2) | balls C6, T6 |
+| 0x29, coupling | balls B3, N1 | balls T6 (bit 0), C6 (bit 2) | balls C6, T6 |
 | 0x2A, relays | balls C3, K3 | balls C5 (bit 0), M5 (bit 1) | balls C5, M5 |
 | 0x2E, bandwidth | balls D3, M3 | balls M3 (bit 0), F7 (bit 1) | balls F7, M3 |
 | 0x58, gain code | balls E3 F3 F4 L3 L4 M4 | not read | balls D5 E4 E6 L4 M4 N4 |
 | 0xB8, generator | ball E6 | ball F10 | ball F10 |
 | 0xAA, meter | balls T13, T14 | not read | balls T13, T14 |
-| 0x27 | ball G3 | not read | no ball found |
-| 0xF9 | none found | balls R7 (bit 1), P7 (bit 2) | balls P7, R7, R5 (R5 also follows 0x6F) |
-| 0x54, 16-bit compare | ball C5 | not read | ball T9 |
-| 0x56, 16-bit compare | ball D5 | not read | ball R9 |
-| 0x50, 0x51, 16-bit compare | balls N5, P4 | not read | balls N5, P4 |
+| 0x27, channels on (converter input switch) | ball G3 | not read | no ball found |
+| 0xF9, function not known; bit 0 resets the link in the LS images | none found | balls R7 (bit 1), P7 (bit 2) | balls P7, R7, R5 (R5 also follows 0x6F) |
+| 0x54, generator band select, PWM | ball C5 | not read | ball T9 |
+| 0x56, generator band select, PWM | ball D5 | not read | ball R9 |
+| 0x50, 0x51, vertical offset, PWM | balls N5, P4 | not read | balls N5, P4 |
 
 Thirteen of these outputs sit on other balls in 1A8279E0 than in 62732C27. In the original firmware for the `_LS` boards the two channels change places in the relay and gain registers and the bandwidth bit is inverted (SEEN in the firmware).
 
@@ -136,8 +138,6 @@ Thirteen of these outputs sit on other balls in 1A8279E0 than in 62732C27. In th
 | 1A8279E0 | 9497 | 8398 | 57 + 6 | 13 | 15 | 139 |
 | 52D0CDF5 | 9325 | 8132 | 57 + 6 | 13 | 23 | 119 |
 | 65393868 | 9354 | 8132 | 57 + 6 | 13 | 23 | 119 |
-
-Every image puts 5 PLL clocks on logic cells, 65C83F62 4.
 
 ## How far the decode can be trusted
 

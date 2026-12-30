@@ -1,31 +1,26 @@
 # Boards and FPGA images of the handheld line
 
-OWON sells a line of handheld scopes with the same FPGA (EG4X20BG256) and the same MCU. Twelve original FPGA images from OWON's update packages were compared: pad directions and settings, PLL settings, the register decode, and for the LVDS images the path of the samples. This page gives the results by subject; the ball tables are in [Balls by FPGA image](board-pins.md). The HDS307S itself is described in [FPGA pins and clocks](../09-fpga-pinout.md).
+Twelve original FPGA images from OWON's update packages for its handheld scopes were compared; all are for the EG4X20. Compared were pad directions and settings, PLL settings, the register decode, and for the LVDS images the path of the samples. This page gives the results by subject; the ball tables are in [Balls by FPGA image](board-pins.md). The HDS307S itself is described in [FPGA pins and clocks](../09-fpga-pinout.md).
 
 Some facts come from the original firmware of these versions instead; its application part is called "the app" of a version here.
 
 **Nothing on this page was tried on another scope than the HDS307S.** An image shows how OWON uses a ball, not what is soldered on the board.
 
-Grades, given with each statement or table:
-
-- SEEN = read from the decoded image (pad setting, PLL setting, connection).
-- SIMULATED = shown by a simulation of the decoded image.
-- GUESS = concluded, not shown.
-- OPEN = not known; the line says what settles it.
+Grades, given with each statement or table: as on the [overview](index.md#grades).
 
 ## 1. Images and board groups
 
 An image is named by the CRC-32 of its file. The version is the one of the package it came in; version numbers count per product line, not in time.
 
-| Group | Image | Version | Models (package names) |
+| Group | Image | Version | Tags of the files |
 |---|---|---|---|
-| parallel | 62732C27 | V8.8.2 | HDS242_1, HDS242S_1, HDS272_1, HDS272S_1, HDS272S, HDS307S |
-| parallel | AD27BB6C | V5.6.2 | HDS272S_1 |
-| parallel | 2B7C123F | V5.6.3, V5.7.1 | HDS272S_1 |
-| parallel | ABEE3D3F | V6.1.0 | HDS272S_1 |
-| parallel | E2D087CB | V3.3.3 | HDS272S_1 |
+| parallel | 62732C27 | V8.8.2 | HDS272SE_1 (HDS307S), HDS272S_1, HDS272_1, HDS242S_1, HDS242_1 |
+| parallel | AD27BB6C | V5.6.2zz | HDS272S_1 |
+| parallel | 2B7C123F | V5.6.3, V5.7.1 | HDS272S_1; V5.7.1 also HDS242S_1 |
+| parallel | ABEE3D3F | V6.1.0 | HDS272S_1, HDS242S_1 |
+| parallel | E2D087CB | V3.3.3 | HDS272S_1, HDS272_1 |
 | parallel | A60655C3 | V4.6.1 | HDS242_1, HDS242S_1, HDS272_1, HDS272S_1 |
-| parallel | 65C83F62 | V1.7.0 | HDS242S, HDS272S |
+| parallel | 65C83F62 | V1.7.0, V1.7.0zz | HDS242S, HDS272S |
 | LS-4 | 6B9C037A | V4.7.1 | HDS2102_LS, HDS2102S_LS, HDS2102SE_LS |
 | LS-4 | 13B04F4A | V2.0.4 | HDS2102_LS, HDS2102S_LS |
 | LS-8 | 1A8279E0 | V2.5.1 | HDS2202_LS, HDS2202S_LS, HDS2202SE_LS |
@@ -38,7 +33,7 @@ All SEEN. The group names are ours: "parallel" = a converter with parallel data 
 - **LS-4 and LS-8:** one pin-out except the two LVDS clock outputs, which LS-8 does not have. The two LS-4 images differ only in a driver setting of the generator DAC balls.
 - **Nine-pair:** a pin-out of its own, between the parallel one and LS-4. The two images differ in one pad register.
 
-The same in all twelve (SEEN): the MCU bus (16 data, 8 address, 3 strobe balls), the 10 MHz clock input on ball T7, the four configuration balls, the 14 data balls of the generator DAC and the display balls (R14 as above). The verdict names two more models for the LVDS groups, HDS310S with LS-4 and HDS3202S with LS-8; no image of a package with those names was compared.
+The same in all twelve (SEEN): the MCU bus (16 data, 8 address, 3 strobe balls), the clock input on ball T7, the four configuration balls, the 14 data balls of the generator DAC and the display balls (R14 as above). The files with the tags `HDS2102SE_LS` and `HDS2202SE_LS` are the ones that OWON offers for the HDS310S and the HDS3202S.
 
 ## 2. Converters and sample formats
 
@@ -47,11 +42,16 @@ The same in all twelve (SEEN): the MCU bus (16 data, 8 address, 3 strobe balls),
 | Data inputs | 16 single-ended | 16 LVDS pairs, 130 ohm termination in the pad | the same 16 pairs | 9 LVDS pairs | SEEN |
 | Pad register | one bit per clock edge of the FPGA's clock; 65C83F62: the 1:4 register, of which one output is read | 1:4, 4 bits per word clock | 1:4, 4 bits per word clock | 1:4 | SEEN; that 65C83F62 uses it as a single-rate register: GUESS |
 | Meaning of a line | one bit of a sample | one lane = one bit weight of the sample; one lane bit = one sample | the same | 8 data lanes and a frame clock: GUESS | SEEN for the two LS groups |
-| Samples per channel and main clock | 1 | 4 | 8 | not read | SIMULATED (LS-4, LS-8) |
+| Samples per channel and main clock | 1 (2 with one channel on) | 4 | 8 | not read | SIMULATED (LS-4, LS-8) |
 | Sample clock | sent by the FPGA (balls F1, H3) | sent by the FPGA as LVDS (balls J6, K5) | not from the FPGA | sent by the FPGA as LVDS (ball F2) | SEEN |
 | Capture clock | the FPGA's own | from the board, LVDS pair K3 / J4 | from the board, pair K3 / J4 | from the board, pair K3 / J4 | SEEN |
 | Rate per channel | 125 MSa/s | 500 MSa/s | 1 GSa/s | not read | HDS307S measured; the others GUESS from the PLL settings |
-| Converter | MXT2088 (teardown of the HDS307S) | the LS08D1500 family (GUESS: nearly the same set-up words as LS-8) | Linsi Micro LS08D1500 (SEEN, photo of an HDS2202S) | HAD1511 (SEEN, photo) | in the cells; an image cannot name a chip |
+| Converter | MXT2088 (teardown of the HDS272S; likely on the HDS307S) | the LS08D1500 family (GUESS: nearly the same set-up words as LS-8) | Linsi Micro LS08D1500 (SEEN, photo of an HDS2202S) | HAD1511 (SEEN, photo) | in the cells; an image cannot name a chip |
+
+- A 1:4 register is the input register of a pad that takes 4 bits in a row from one line and hands them on together, once per
+  word clock.
+- The main clock is the clock of the sample logic, 125 MHz (GUESS on other boards, section 3). In LS-4 it is the word clock; in LS-8 the word clock is twice as
+  fast.
 
 ### Lanes of the two LS groups
 
@@ -73,7 +73,7 @@ The pairs of the nine-pair boards sit on balls B2 C1 C3 H4 J3 K2 K5 L3 M2 (SEEN)
 
 ## 3. Clock plans
 
-Every image uses two of the four PLLs. PLL3 always takes ball T7 as its reference. Dividers are SEEN; every frequency is a GUESS from 10 MHz at T7 (measured on no other board) and, for the capture clock, from an oscillator of 1 GHz in PLL0 as on the HDS307S.
+Every image uses two of the four PLLs. PLL3 always takes ball T7 as its reference. Dividers are SEEN; every frequency is a GUESS from 10 MHz at T7 (an oscillator marked 10.000M sits beside the FPGA on a photo of an HDS2202S; measured on no other board) and, for the capture clock, from an oscillator of 1 GHz in PLL0 as on the HDS307S.
 
 | Images | PLL3 dividers (feedback, then outputs 1 to 4) | PLL0 reference | PLL0 dividers (outputs 0 to 4) | Main clock |
 |---|---|---|---|---|
@@ -109,6 +109,8 @@ All block RAM of all twelve images starts as zero, apart from the two PLL settin
 
 ## 5. Registers
 
+Addresses are those of OWON's images. Our image has a [register map](../../developer/46-register-map.md) of its own: the phase registers 0xD0 and 0xD1, for example, are 0xB0 and 0xB1 there.
+
 The MCU bus and its address order are the same, so an address means the same register cell in every image that has it. "Same" below means the same decode and the same bits, not a proven same function.
 
 | Address | 62732C27 (HDS307S) | LS-4 (6B9C037A) | LS-8 (1A8279E0) |
@@ -131,7 +133,7 @@ The MCU bus and its address order are the same, so an address means the same reg
 All SEEN. Counts for LS-4: 112 write addresses and 62 read addresses are common with 62732C27, 11 writes are absent, 4 writes and 1 read are new, 3 are wider. LS-8 differs from 62732C27 in 20 addresses; all 63 readable addresses of 62732C27 are readable there.
 
 - 0x0A and 0x0B: in neither image they select a mode. 0x0B read 0 at every point of both simulations (SIMULATED). In LS-8 one of the two flags follows a function of 7 flip-flops near the lanes of the first group; a check of the lane data after a clear is a GUESS. OPEN: what sets the flag.
-- The older parallel images hold a subset of the registers of 62732C27; 65C83F62 has none from 0xD0 up (SEEN, from the apps that drive them).
+- The older apps write a subset of the registers that V8.8.2 writes, V1.7.0 none from 0xD0 up (SEEN in the apps). That their images hold no others is a GUESS.
 
 ## 6. Set-up buses of the LVDS boards
 
@@ -142,13 +144,13 @@ Two serial buses leave the FPGA for chips of the converter side. They are named 
 | S24 | ball T4 | ball P5 | balls T5, P6 | - | 24 bits | 0xFE low, 0xFF high |
 | S32 | ball E8 | ball D8 | ball E7 | ball D6 | 32 bits | 0xFA low, 0xFB high |
 
-- Balls and registers: SEEN in both LS groups. The eight balls carry the pad class that reads as 2.5 V or 3.3 V at 4 mA (see the pin page). The nine-pair images drive balls T4, T5, P5 and M5 too and none of the S32 balls; their buses were not read.
+- Balls and registers: SEEN in both LS groups. The eight balls carry the pad class that reads as 2.5 V or 3.3 V at 4 mA ([how to read a cell](board-pins.md#how-to-read-a-cell)). Of the S24 balls the nine-pair images drive T4, T5 and P5, of the S32 balls only E7, as the generator DAC clock; their buses were not read.
 - **Frame (SIMULATED on 6B9C037A):** the frame line goes low, the word leaves high bit first, a bit is taken at the rising clock edge, 3.2 us per bit. S24: ball T5 low, ball P6 stays 1. S32: ball E7 low, ball D6 stays 1. Both run on the 10 MHz clock of PLL3.
+- **Two halves of the converter on S24:** one more bit above the 24, which is not sent, picks the frame line: 0 = T5, the half of CH2; 1 = P6, the half of CH1 (SAID by the project FreeHDS, in use on one HDS2202S).
 - On 1A8279E0 the start of a frame looks the same, but there both T5 and P6 went low (SIMULATED, first 13 bits only; the full word was not recorded).
 - The word arrives on the wire with data bits 13 and 14 of the MCU bus exchanged. This is the exchange of the two bus data balls known from the HDS307S; it is on these boards too (SIMULATED).
-- What the chips are: S24 = the converter (its registers are the ones the original firmware writes its converter set-up to), S32 = a clock chip. GUESS until a board photo.
-- **How many words the original firmware sends at boot (SIMULATED, a boot with default settings):** HDS2102 `_LS`: 32 converter set-up words and 12 gain words. HDS2202 `_LS`: the same and 16 more on the second bus. The values are not given here.
-- An image without these buses leaves the converter and the clock chip without set-up.
+- What the chips are: S32 = the clock chip 8V97051 of the LS-8 boards; its words have the form of that chip's registers and carry its chip ID (SEEN in the words, read with the data sheet). S24 = the converter: the original firmware sends its converter set-up there (GUESS until the lines are traced on a board).
+- **How many words the original firmware sends at boot (SIMULATED, a boot with default settings):** with the record of an HDS307S, HDS2102 `_LS`: 32 converter set-up words and 12 gain words; with the record of a real HDS2102S only the 12 gain words, and the set-up with [a later start](firmware.md#a-boot-per-tag). HDS2202 `_LS`: the same and 16 more on the second bus. The values are not given here.
 
 ## 7. Display port
 
@@ -173,19 +175,7 @@ SIMULATED, one run per column.
 | 16 bits; 0xFD is a strobe without data | ABEE3D3F, 1A8279E0, 6B9C037A | SEEN |
 | Neither register | 65C83F62, E2D087CB | SEEN |
 
-The apps choose the set-up by a kind letter in the identity record of the scope:
-
-| Panel kind | Frames | Apps |
-|---|---|---|
-| Letter U | 1 frame of 16 bits | all but V1.7.0 |
-| Letter Z | none | all but V1.7.0 |
-| Any other letter | 6 words of 32 bits: an index word, then a data word, for 3 panel registers | all but V1.7.0 |
-| Type 1, type 2 | 48 frames of 16 bits; the two types differ in 3 registers | V8.8.2 only |
-
-- SEEN in the apps. V1.7.0 sends nothing: its panel needs no set-up or keeps its power-on state (GUESS).
-- V8.8.2 sends the six 32-bit words as two 16-bit writes each. Its own FPGA image puts only the high half on the wire, so it cannot set up an "other letter" panel. That an HDS307S with such a panel exists is not shown.
-- The lamp follows one curve in all apps; letter U adds 13 %.
-- Our firmware sends nothing to an "other letter" panel. Such a panel may stay dark or pale with it (GUESS).
+Which panel kind gets which words, and from which app: [Display kinds](firmware.md#4-display-kinds).
 
 ## 8. Generator and meter lines
 
@@ -216,16 +206,16 @@ The meter protocol is the same in all ten older apps that were read (SEEN); that
 | Other models and versions | no file was obtained | not known |
 
 - **The image for the HDS307S must never be started on a board of the three LVDS groups.** It would drive against the outputs of the converter from power-on. The directions are SEEN; that a converter drives those balls is a GUESS until a photo.
-- The display scan of our image needs DE: its back porches are longer than a scan without DE allows. On a board where R14 is not wired the picture may sit wrong; the two oldest images also use an 8 MHz pixel clock.
+- Our image relies on the DE line to tell the panel where a picture line starts. On a board where R14 is not wired the picture may sit wrong; the two oldest images also use an 8 MHz pixel clock.
 - A row "nothing found against it" needs one owner with a memory dump and a board photo before anybody installs.
 
 ## 10. What our source would have to change per board
 
-The board facts of the HDS307S sit in one package, `fpga/boards/hds307s/`: pin list and pad table (`pins.py`, `pins.csv`), converter pads (`converter_pads.py`), clock numbers (`clock_params.py`), display scan (`lcd_timing.py`) and the roles of the control outputs (`board_pins.py`). The core of the design, the register map, the MCU bus pads, the picture and the meter protocol are the same on every board that was read.
+The board facts of the HDS307S sit in one package, `fpga/boards/hds307s/`: pin list and pad table (`pins.py`, `pins.csv`), converter pads (`converter_pads.py`), clock numbers (`clock_params.py`), display scan (`lcd_timing.py`) and the roles of the control outputs (`board_pins.py`). The core of the design, the register map, the MCU bus pads, the picture and the meter protocol can stay the same for every image that was read.
 
 | Board | FPGA side | MCU side |
 |---|---|---|
-| Parallel, same image (HDS242, HDS272) | nothing | model name; generator limit; meter ranges; frequency limit; the ranges and the rate table of the scope |
+| Parallel, same image (HDS242, HDS272) | nothing | model name; generator limit; meter ranges; frequency limit |
 | Parallel, older (V1.7.0 to V6.1.0) | a display scan without DE and perhaps another pixel clock, where R14 is not wired | as above; PC3 and the second analog channel are OPEN (photo or measurement of such a board) |
 | LS-4 | board package of its own: 16 LVDS lanes with 1:4 registers, PLL0 fed from K3, LVDS clock out on J6 / K5, buses S24 and S32, DAC clock on C8, control outputs on other balls | start order of the link, the set-up words, model limits; no gain trim and no phase search |
 | LS-8 | as LS-4, without the clock output, with reference dividers of 2, and the clock chip set up before the link starts | as LS-4 with the words for the clock chip |
@@ -233,20 +223,16 @@ The board facts of the HDS307S sit in one package, `fpga/boards/hds307s/`: pin l
 
 **The sample path of the core is one sample per channel and clock.** `AdcIn` in `fpga/scope/iface.py` carries two 8-bit samples, one per group. The LVDS boards deliver 4 or 8 samples per channel and clock. A board package can pick one sample of each word and hand it to `AdcIn`; that gives 125 MSa/s and below and leaves the core untouched. The full rate needs a wider sample path in the core: front end, trigger and recorder. The rate table of the firmware already notes it: in `mcu/scope-core/src/acq.rs` the two fastest rate codes need 8 and 4 samples per clock and are unused on the HDS307S. The plan for LS-4, with its steps and what the tool flow lacks, is the [design page of the LVDS board](../../developer/50-lvds-board.md).
 
-Two more points hold for every other board:
-
-- **Guard against the wrong board.** The FPGA loads its image from flash by itself, so the app cannot stop a wrong one; only the installer can, before its first write.
-- **Panel kinds.** `mcu/fpgamap/src/glass/panel_setup.rs` sends nothing for the "other letter" kind, and the frame sender in `fpga/scope/fectl.py` makes 16-bit frames with guards that belong to the panel of the HDS307S.
-
 ## 11. Open points
 
 | Point | What settles it |
 |---|---|
-| What is soldered: converters, clock chip, bank voltages | a board photo of each group |
+| What is soldered: the converter of an LS-4 board, and the converter on a V8 board | a board photo |
+| Bank voltages of the FPGA | a measurement on a board of each group |
 | Lane R2; the word boundary of a lane on the chip; the K3 frequency | a unit |
 | Which input socket is on which lane group | a unit with a signal on one channel |
 | What 0x0B reports | a unit, or the netlist read further |
-| Which frame line of S24 the LS-8 board needs; the role of ball D6 | words recorded on the balls |
+| Whether T5 and P6 both frame a word on LS-8; the role of ball D6 | words recorded on the balls |
 | The link of the nine-pair boards | its image read as the two LS images were |
 | PC3, and the second analog channel of V1.7.0 | a photo or measurement of an old HDS242S or HDS272S board |
 | Which panels carry which kind letter | the identity record of a second scope |
