@@ -249,7 +249,9 @@ touched, and its emitted text for the HDS307S stays byte-equal.
 16 lane pads (1:4, lane_fast / lane_word)
   -> 64-bit word, registered on lane_word
   -> crossing: 8-entry store, written on lane_word, read on core
-  -> pick: sample lane_pick[1:0] of each group, groups swapped by lane_pick[2]
+  -> pick: groups swapped by lane_pick[2], then
+       both channels on: sample lane_pick[1:0] of each group
+       one channel on:   samples s and s + 2 of its own group, s = lane_pick[0]
   -> AdcIn: a, b
 ```
 
@@ -271,11 +273,14 @@ touched, and its emitted text for the HDS307S stays byte-equal.
   slip while they are taken breaks the row of samples; `link_status` bit 2 tells it.
 - One register of the `core` clock takes the word out of the store in every clock. The pick and the snapshot both read this
   register, so the store has one reader and the 64 bits cross once.
-- Rates: 125 MSa/s per channel and every slower rate of the core. The single-channel 250 MSa/s mode of the core
-  (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, a second pick that
-  the first image leaves out.
+- One channel on: the core takes `a` and `b` as two samples in a row of that channel (`interleave`, 0x22). On the
+  HDS307S an analog switch puts the channel on both converter halves; this board has none, so the pick does it. With
+  only CH1 or only CH2 on (`ch_enable`, through the core signal `adc_mux` that drives that switch), `a` = sample s and
+  `b` = sample s + 2 of the group of this channel, s = `lane_pick` [0]. The two are 4 ns apart and in order of time.
+  `lane_pick` [1] is ignored then: s + 2 would lie in the next word. With no channel on the pick is that of two.
+- Rates: 125 MSa/s per channel with both on, 250 MSa/s with one channel on, and every slower rate of the core.
 - Limit of this step: the ADC still samples at 500 MSa/s and three of four samples are dropped without a filter, so a
-  signal above 62.5 MHz aliases. The wide record removes it.
+  signal above 62.5 MHz aliases, with one channel on at 250 MSa/s one above 125 MHz. The wide record removes it.
 
 ## 4. Set-up buses
 
@@ -340,7 +345,7 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 |---|---|---|---|
 | 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] level of ball R5, power-up 1 (section 4). [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
 | 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost after it had stood for 2,048 core clocks since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty while the link was up (stays). `link_reset` = 1 and `cmd_lane_clear` clear both. [3] a frame runs on S24. [4] a frame runs on S32 |
-| 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b`. [3] unused. [6:4] which of the 8 words of the snapshot 0xE9 to 0xEC show, 0 = the first in time |
+| 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core; with one channel on, samples [0] and [0] + 2 of its group go there and bit 1 is ignored (section 3). [2] 1 = group B on `a` and group A on `b`. [3] unused. [6:4] which of the 8 words of the snapshot 0xE9 to 0xEC show, 0 = the first in time |
 | 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b`, and lock lost and slip of `link_status` |
 | 0xE4 | setup24_lo | W | bits 15:0 of the S24 word |
 | 0xE5 | setup24_hi | W | [7:0] bits 23:16 of the word; [8] T5 low during the frame (half of CH2, SAID); [9] P6 low during the frame (half of CH1, SAID). The write sends the word |
@@ -422,7 +427,7 @@ the same stream the same way. It does not mean that the stream is the one of the
 
 | Subject | Shown with the ADC model (grade MODEL) | Only a unit shows |
 |---|---|---|
-| Capture | the MCU bus reads sample k of each word for `lane_pick` = k (0 to 3); bit 2 swaps the groups; the record equals the one of the original image after one constant shift | which input socket is on which lane group; lane R2 |
+| Capture | the MCU bus reads sample k of each word for `lane_pick` = k (0 to 3); bit 2 swaps the groups; with CH2 alone the record at 250 MSa/s and the one of 64K hold the ramp of its group only; the record equals the one of the original image after one constant shift | which input socket is on which lane group; lane R2 |
 | Image as built | the same run on our built image, decoded like the original one, and not only on the source | - |
 | Lane check | pattern on: both masks 0, both toggle bits 1. One lane one sample late: only that lane's bit reads 1. Pattern off and a ramp: the masks are not 0 | that the lanes of the real ADC turn over together; a shift between the two groups |
 | Clock plan, K3 stopped | 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 | the lock of PLL0 on K3 |
