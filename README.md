@@ -21,7 +21,7 @@ The crates, fonts and tools of other projects that this tree uses: [docs/THIRD-P
 
 ## Quick start
 
-Five steps for the FPGA, in the order of the flow; the commands and the table of fork addresses are in
+The steps for the FPGA; the commands and the table of fork addresses are in
 `fpga/README.md` ("Quick start").
 
 | step | what | from this tree today |
@@ -32,8 +32,6 @@ Five steps for the FPGA, in the order of the flow; the commands and the table of
 | 4 | place and route: `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh`, then `bash toolchain/ci/fpga_image.sh DATA_DIR` | yes, with the chip data of step 5 |
 | 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
 
-The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
-
 ## Requirements
 
 - MCU: the Rust nightly of `mcu/rust-toolchain.toml` with target `thumbv7em-none-eabihf`, Python 3 and git.
@@ -42,8 +40,7 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
   `cd mcu && cargo check -p hds307s-fw` checks the firmware. The bootloader `mcu/boot` builds from this tree too
   (`cargo build --profile boot -p hds307s-boot`; its reset stub is `mcu/boot/src/reset_stub.S`; checked on a copy
   with only the published files).
-- FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
-  the testbenches.
+- FPGA: the tools of step 1 above, and the Python packages of `fpga/requirements.txt`.
 
 ## Pull requests and releases
 
@@ -75,7 +72,7 @@ On a PC: the `run:` lines of that file, one after the other, from this directory
 
 ## What is missing
 
-- The chip data of the EG4X20 and the script that makes it from your copy of the vendor tool. Without the data no FPGA image can be built.
+- The chip data of the EG4X20 and the script that makes it from your copy of the vendor tool.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
   the master record of the calibration, the recordings of the arbitrary-waveform generator, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
   `reported.bin` is read by no test.
