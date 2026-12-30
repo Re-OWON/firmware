@@ -371,3 +371,194 @@ fn every_zoom_lists_the_tones_and_none_of_the_noise() {
         assert!(floors.iter().all(|&floor| floor == floors[0]), "{floors:?}");
     }
 }
+
+/// The trace of one run of `f` over the 16K record `pops`: a view below 16K is of its first half.
+fn trace_of(f: &Fft, pops: &[u16], mut t: Trace) -> Trace {
+    use crate::fft_mcu::{Fold, Run, tests::finished};
+    use crate::take::FftSize;
+    let take = if f.size == fft::Size::K16 { FftSize::K16 } else { FftSize::K8 };
+    let fold = Fold { start: f.start_bin, zoom: f.zoom };
+    let run = Run::view_shifted(take, f.window, fold, f.size, FftSize::K8.n());
+    let (run, lines) = finished(run, &pops[..usize::from(take.n())]);
+    t.update_from(&run, &lines, f);
+    t
+}
+
+/// The two rows of two tones, both moved in steps of a tenth of a line over two columns, read the
+/// tones: the first one, with the offset of the run's peak, within a quarter of a line, the
+/// other one within a line. The marker and the label stand on the first row. A tone half way
+/// between the last line of a column and the first one of the next has two columns of one level.
+fn rows_follow_two_tones(window: fft::Window) {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (size, zoom) in [Size::K16, Size::K4].into_iter().flat_map(|s| [0, 1, 2, 3].map(|z| (s, z)))
+    {
+        let f = Fft { window, size, zoom, ..fft() };
+        let view = fft::columns(&f);
+        let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+        let (from, to) = (view.first_bin(60), view.first_bin(62));
+        for tenth in 10 * from..=10 * to {
+            let strong = tenth as f64 / 10.0;
+            let tones = [strong, strong + view.first_bin(90) as f64 + 0.37];
+            let pops = noisy_record(&[(tones[0] * line, 40.0), (tones[1] * line, 8.0)]);
+            let t = trace_of(&f, &pops, Trace::new());
+            let table = build(&t, &f, RATE);
+            let mut errors = [f64::MAX; 2];
+            for (n, error) in errors.iter_mut().enumerate() {
+                if let Some(row) = table.row(n) {
+                    *error = (row.milli_hz as f64 / 1e5 / line - tones[n]).abs();
+                }
+            }
+            let peak = t.peak().unwrap().milli_hz(RATE, f.points());
+            let marker = t.peak_column(&f).map(|(_, column)| column);
+            let one = (Some(peak), marker) == (table.row(0).map(|r| r.milli_hz), table.column(0));
+            let limit = if size == Size::K16 { 0.25 } else { 1.0 };
+            if errors[0] > limit || errors[1] > 1.0 || !one {
+                wrong.push((size, zoom, strong, errors, one));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{window:?}: {} wrong, {:.2?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(12)]
+    );
+}
+
+/// With average and max hold as well, where the two columns waver around one level: a tone that
+/// moves by 0.03 line around the middle of the last line of a column and the first of the next.
+#[test]
+fn average_and_hold_read_a_tone_between_two_columns() {
+    let mut wrong = Vec::new();
+    for window in [fft::Window::Hann, fft::Window::Rect, fft::Window::FlatTop] {
+        for (mode, column) in [Mode::Average, Mode::MaxHold].map(|m| [(m, 60), (m, 61)]).concat() {
+            let f = Fft { window, mode, avg_k: 2, size: fft::Size::K16, ..fft() };
+            let middle = fft::columns(&f).first_bin(column) as f64 - 0.5;
+            let mut t = Trace::new();
+            for run in 0..16 {
+                let tone = middle + 0.03 * f64::from(run * 7).sin();
+                t = trace_of(&f, &noisy_record(&[(tone, 40.0)]), t);
+                let read = build(&t, &f, RATE).row(0).unwrap().milli_hz as f64 / 1e5;
+                if (read - tone).abs() > 0.25 {
+                    wrong.push((window, mode, tone, read));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong, {:.2?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// The record `pops` moved up by `codes`: a DC offset.
+fn raised(pops: &[u16], codes: i8) -> Vec<u16> {
+    pops.iter().map(|&p| u16::from((p as u8 as i8 + codes) as u8)).collect()
+}
+
+const WINDOWS: [fft::Window; 3] = [fft::Window::Hann, fft::Window::Rect, fft::Window::FlatTop];
+
+/// A tone near the left edge shares its column with DC. It is the first row, at its frequency and
+/// level and where the marker stands, whatever the DC offset (75 codes = 3 divisions); neither DC
+/// nor the tone's skirt in the next column is a row. Far down on the wide skirt of the rectangular
+/// window (50 dB and more below the tone) noise may make one.
+#[test]
+fn a_tone_beside_dc_in_one_column_is_row_zero() {
+    const RATE: u64 = 2_500_000_000; // 2.5 MSa/s
+    const AMP: f64 = 25.0;
+    let mut wrong = Vec::new();
+    for window in WINDOWS {
+        for (hz, offset) in [1e3, 2e3, 3e3, 5e3].map(|hz| [0, 5, 75, -75].map(|o| (hz, o))).concat()
+        {
+            let f = Fft { window, size: fft::Size::K16, ..fft() };
+            let line_hz = RATE as f64 / 1e3 / 16384.0;
+            let pops = raised(&noisy_record(&[(hz / line_hz, AMP)]), offset);
+            let t = trace_of(&f, &pops, Trace::new());
+            let table = build(&t, &f, RATE);
+            let peak = t.peak().unwrap().milli_hz(RATE, f.points());
+            let marker = t.peak_column(&f).map(|(_, column)| column);
+            let row = table.row(0).unwrap_or(PeakLevel { milli_hz: 0, tenth_db: 0 });
+            let off_hz = (row.milli_hz as f64 / 1e3 - hz).abs();
+            let off_db = f64::from(row.tenth_db) / 10.0 - 20.0 * (AMP / 128.0).log10();
+            let one = (peak, marker) == (row.milli_hz, table.column(0));
+            let second = table.row(1).map(|r| r.tenth_db - row.tenth_db);
+            let (max_db, alone) = match window {
+                fft::Window::Rect => (1.0, second.is_none_or(|below| below < -500)),
+                _ => (0.5, second.is_none()),
+            };
+            if off_hz > line_hz / 4.0 || off_db.abs() > max_db || !one || !alone {
+                wrong.push((window, hz, offset, off_hz, off_db, one, second));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// The weaker one of two tones beside a DC level above both: from the DC lobe on over the first two
+/// columns it has the second row, in every zoom, in a view of merged lines, with average and max
+/// hold.
+#[test]
+fn a_weak_tone_beside_dc_has_its_row() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (window, size) in WINDOWS.map(|w| [Size::K16, Size::K4].map(|s| (w, s))).concat() {
+        for (zoom, mode) in [0, 1, 2, 3]
+            .map(|z| (z, Mode::Normal))
+            .into_iter()
+            .chain([(0, Mode::Average), (0, Mode::MaxHold)])
+        {
+            let f = Fft { window, size, zoom, mode, avg_k: 2, ..fft() };
+            let view = fft::columns(&f);
+            let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+            let from = dc_bins(window, size.shift()) + 1;
+            for step in 0..=4 * (view.first_bin(2).max(from + 4) - from) {
+                let weak = from as f64 + step as f64 / 4.0;
+                let strong = view.first_bin(90) as f64 + 0.37;
+                let pops = noisy_record(&[(strong * line, 40.0), (weak * line, 8.0)]);
+                let mut t = Trace::new();
+                for offset in [60, 62] {
+                    t = trace_of(&f, &raised(&pops, offset), t);
+                }
+                let rows = [0, 1].map(|n| build(&t, &f, RATE).row(n));
+                let read = |n: usize| rows[n].map_or(0.0, |r| r.milli_hz as f64 / 1e5 / line);
+                // the line of a tone between two lines is below the tone (`Run::rise`)
+                let db = rows[1].map_or(0.0, |r| f64::from(r.tenth_db) / 10.0) + 24.1;
+                if (read(0) - strong).abs() > 1.0
+                    || (read(1) - weak).abs() > 1.0
+                    || !(-4.5..0.5).contains(&db)
+                {
+                    wrong.push((window, size, zoom, mode, weak, read(1), db));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// DC is no peak and leaves none beside it, at any level and in any view.
+#[test]
+fn dc_alone_has_no_row() {
+    for (window, zoom) in WINDOWS.map(|w| [0, 1, 2, 3].map(|z| (w, z))).concat() {
+        for size in [fft::Size::K16, fft::Size::K4] {
+            for offset in [5, 75, 120] {
+                let f = Fft { window, size, zoom, ..fft() };
+                let t = trace_of(&f, &raised(&noisy_record(&[]), offset), Trace::new());
+                let table = build(&t, &f, RATE);
+                assert_eq!(table.len(), 0, "{window:?} {size:?} zoom {zoom} {offset}: {table:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn rows_follow_two_tones_hann() {
+    rows_follow_two_tones(fft::Window::Hann);
+}
+
+#[test]
+fn rows_follow_two_tones_rect() {
+    rows_follow_two_tones(fft::Window::Rect);
+}
+
+#[test]
+fn rows_follow_two_tones_flat_top() {
+    rows_follow_two_tones(fft::Window::FlatTop);
+}

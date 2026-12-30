@@ -65,7 +65,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
     for (row, &c) in out.rows.iter_mut().zip(peaks.columns()) {
         let line = t.peak_line(c, view);
-        let (mut code, mut fine) = (t.code(c) - i32::from(fft::ZERO_DBFS_CODE), 0);
+        let (mut code, mut fine) = (peaks.code(t, c) - i32::from(fft::ZERO_DBFS_CODE), 0);
         if line == run_peak.bin {
             (code, fine) = (t.tone_code(code, f.mode), run_peak.fine);
         }
@@ -77,23 +77,22 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         // fundamental's peak bin) reaches at most this many columns to each side
         let lobe_cols = t.dc_bins(f).div_ceil(view.least_bins());
         let harmonic = |h| view.column_at(p.milli_hz * h, rate_milli_sps);
-        out.thd1 = thd(t, peaks.cols[0], harmonic, lobe_cols, peaks.floor)
-            .map_or(0, |v| v.saturating_add(1));
+        out.thd1 = thd(t, &peaks, harmonic, lobe_cols).map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
-/// THD (0.01 %) of the fundamental in column `c0`: the harmonics 2..=HARMONICS whose column
-/// `harmonic` tells, those inside the view. The `lobe_cols` columns to each side of `c0` may hold
-/// the main lobe of the fundamental: no search reaches them.
+/// THD (0.01 %) of the fundamental, the first of `peaks` in column c0: the harmonics
+/// 2..=HARMONICS whose column `harmonic` tells, those inside the view. The `lobe_cols` columns to
+/// each side of c0 may hold the main lobe of the fundamental: no search reaches them.
 fn thd(
     t: &Trace,
-    c0: usize,
+    peaks: &Peaks,
     harmonic: impl Fn(u64) -> Option<usize>,
     lobe_cols: usize,
-    floor: i32,
 ) -> Option<u32> {
-    let l1 = t.code(c0);
+    let c0 = peaks.cols[0];
+    let l1 = peaks.code(t, c0);
     let (mut sum, mut seen) = (0u64, false);
     for ch in (2..=HARMONICS).filter_map(harmonic) {
         // the search range ch - 1..=ch + 1 clear of the lobe columns c0 -+ lobe_cols
@@ -102,7 +101,7 @@ fn thd(
         }
         seen = true;
         let lh = (ch.saturating_sub(1)..(ch + 2).min(COLUMNS)).map(|c| t.code(c)).max();
-        if let Some(lh) = lh.filter(|&l| l >= floor) {
+        if let Some(lh) = lh.filter(|&l| l >= peaks.floor) {
             sum += ratio_q32(l1 - lh);
         }
     }

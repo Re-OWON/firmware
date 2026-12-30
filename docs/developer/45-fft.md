@@ -122,9 +122,13 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 - **Box of the FFT cursors:** right below the label, or at the top above a label that leaves no room below it, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
   with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a
-  local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
+  local maximum column, the bins of the DC lobe left out, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
   least 17.4 dB above the level a quarter of the lines of the whole spectrum are below (12 dB above the mean of white noise; one value at
-  every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
+  every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. Of two columns side by side within 0.5 dB, which a tone half way between two bins has, the one of the run's peak is the peak.
+  The last column with a bin of the DC lobe can hold tones as well: at x1 with 16384 points it has the bins 0 to 32 (the lobe of Hann is 0 and 1), so at 2.5 MSa/s those below
+  5 kHz. A run gives the level of its bins outside the lobe apart from the column (`BESIDE_DC`, `mcu/scope-core/src/fft_mcu.rs`), the trace averages
+  and holds it like a column, and the table takes it for that column. DC is never a row, and a tone beside it has its own frequency and level at any DC
+  offset. The drawn column shows the higher one of the two, so with a large offset the number of the row stands at the tip of DC. A cursor line
   (Cursor Type FFT) within one column of a row, of either channel, reads the row's frequency and level, of several rows the highest level shown
   (`Reading::of_lines`, `mcu/ui/src/cursor/spectrum.rs`); elsewhere the centre of its column and the spectrum that is drawn there, of two the first. Each line has the scale and the ink of its channel (`Reading::ink`;
   with the focus on the box only the name A or B has it), the line Δ the difference of the frequencies and of the levels shown. Where no spectrum is drawn at the column (`fft_view::row` gives `BELOW`) it reads "---". At column code 0 it reads

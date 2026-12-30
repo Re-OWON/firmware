@@ -7,7 +7,7 @@
 //! "fft_peaks".
 
 use crate::fft::{self, Fft, Mode, PeakLevel};
-use crate::fft_mcu::{COLUMNS, Columns};
+use crate::fft_mcu::{BESIDE_DC, COLUMNS, Columns};
 use crate::fft_view::Trace;
 
 mod cold;
@@ -31,6 +31,9 @@ const NOISE_CODES: i32 = 370;
 /// ... and with max hold at least this many codes (10 dB) above the lowest shown level: the held
 /// noise of many runs stands above that of one.
 const HELD_CODES: i32 = 213;
+/// A tone half way between two lines may have them in two columns of about one level: within this
+/// many codes (0.5 dB; an average wavers) the one with the line of the run's peak is the peak.
+const TWIN_CODES: i32 = 11;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
@@ -154,6 +157,8 @@ impl ShownPeaks {
 pub(crate) struct Peaks {
     cols: [usize; ROWS],
     n: usize,
+    /// The first column without a line of the DC lobe.
+    first_clear: usize,
     /// Least code of a peak; above the code floor 0 (a column without a level).
     floor: i32,
 }
@@ -162,34 +167,40 @@ impl Peaks {
     pub(crate) fn columns(&self) -> &[usize] {
         &self.cols[..self.n]
     }
+
+    /// The code of column `c` of trace `t` without the DC lobe; `c` = one of `columns`.
+    pub(crate) fn code(&self, t: &Trace, c: usize) -> i32 {
+        t.code(if c < self.first_clear { BESIDE_DC } else { c })
+    }
 }
 
 /// The peaks of trace `t` at view `f`.
 #[inline(never)] // one copy: the trace update and the table
 pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
-    // columns holding a bin of the DC lobe (below `first_col`) are no peaks
     let (view, dc) = (fft::columns(f), t.dc_bins(f));
     let shown = view.shown();
-    let first_col = (0..shown).find(|&c| view.first_bin(c) >= dc).unwrap_or(shown);
+    let first_clear = (0..shown).find(|&c| view.first_bin(c) >= dc).unwrap_or(shown);
+    // the DC lobe is no peak: the last column with a line of it counts with its other lines, the
+    // columns before that one not at all
+    let first_col = first_clear.saturating_sub(1);
+    let mut out = Peaks { cols: [0; ROWS], n: 0, first_clear, floor: 0 };
     let (mut lowest, mut top) = (i32::MAX, 0);
     for c in 0..shown {
-        let v = t.code(c);
-        lowest = lowest.min(v);
+        lowest = lowest.min(t.code(c));
         if c >= first_col {
-            top = top.max(v);
+            top = top.max(out.code(t, c));
         }
     }
     let held = if f.mode == Mode::MaxHold { lowest + HELD_CODES } else { 1 };
-    let floor = (top - WINDOW_CODES).max(t.noise_code() + NOISE_CODES).max(held);
+    out.floor = (top - WINDOW_CODES).max(t.noise_code() + NOISE_CODES).max(held);
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
-    // left neighbour, and the first different level on its right is lower. DC columns (before
-    // `first_col`) take no part: a higher DC skirt hides no tone. Two tops never touch.
+    // left neighbour, and the first different level on its right is lower. Two tops never touch.
     let mut tops = [0u16; COLUMNS / 2];
     let (mut n, mut right, mut falls) = (0, -1, false);
     for c in (first_col..shown).rev() {
-        let v = t.code(c);
+        let v = out.code(t, c);
         if v != right {
-            if v < right && falls && right >= floor {
+            if v < right && falls && right >= out.floor {
                 tops[n] = c as u16 + 1;
                 n += 1;
             }
@@ -197,22 +208,23 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
             right = v;
         }
     }
-    if falls && right >= floor {
+    if falls && right >= out.floor {
         tops[n] = first_col as u16;
         n += 1;
     }
-    let mut out = Peaks { cols: [0; ROWS], n: 0, floor };
+    let run_peak = t.peak().and_then(|p| view.column(p.bin)).filter(|&c| c >= first_col);
     while out.n < ROWS {
         // from the right: of equal levels the leftmost stays
-        let (mut best, mut level) = (None, floor);
+        let (mut best, mut level) = (None, out.floor);
         for c in tops[..n].iter().map(|&c| usize::from(c)) {
-            let v = t.code(c);
+            let v = out.code(t, c);
             if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP) {
                 (best, level) = (Some(c), v);
             }
         }
         let Some(c) = best else { break };
-        out.cols[out.n] = c;
+        let twin = |&p: &usize| p.abs_diff(c) == 1 && out.code(t, p) + TWIN_CODES >= level;
+        out.cols[out.n] = run_peak.filter(twin).unwrap_or(c);
         out.n += 1;
     }
     out

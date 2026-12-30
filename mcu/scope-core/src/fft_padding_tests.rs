@@ -163,11 +163,12 @@ fn run_of(e: &[i16], samples: usize, win: Window) -> (Run, Box<[[i16; 2]; M]>) {
     x.copy_from_slice(e);
     let mut run = new_run(win, samples);
     run.exp = 0;
-    run.sum_w = match win {
+    let sum_w: i64 = match win {
         Window::Rect => apply_window_rect(x) / e.len() as i64 * samples as i64,
         Window::Hann => apply_window_hann(x),
         Window::FlatTop => apply_window_flattop(x),
     };
+    run.sum_w = sum_w as i32;
     finish(&mut run, &mut arena);
     (run, arena)
 }

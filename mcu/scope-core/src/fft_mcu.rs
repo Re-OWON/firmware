@@ -136,6 +136,7 @@ use bins::{
     PF_MANT, code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
     pf_log2_parts, rev6, slot_get, slot_put,
 };
+pub(crate) use columns::{BESIDE_DC, LEVELS};
 pub use columns::{Columns, DIVS_ACROSS, Fold, ZOOMS};
 use fine::EvenLines;
 use mean::MEAN_SHARE_FLATTOP;
@@ -182,8 +183,8 @@ const fn level_offset(load_shift: i32) -> i32 {
 /// peak, `Run::peak_dbfs` removes it again.
 const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 
-/// The FFT line of each view column: the bin the column's level is of, counted from the column's
-/// first (`Columns::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
+/// The strongest bin of each view column outside the DC lobe, counted from the column's first
+/// (`Columns::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
 pub type Lines = [u8; COLUMNS];
 
 /// The strongest bin of a run: its number, the offset of its tone (`Peak::fine`) and its Q16 level.
@@ -200,8 +201,8 @@ struct Strongest {
 pub struct Run {
     size: FftSize,
     win: Window,
-    /// Sum of the window weights over the N samples, Q15.
-    sum_w: i64,
+    /// Sum of the window weights over the N samples, Q15: at most 2^14 weights up to 2^15 = 2^29.
+    sum_w: i32,
     /// Block exponent of the current read (stage shifts so far; the fused store may make it
     /// negative).
     exp: i16,
@@ -221,7 +222,7 @@ pub struct Run {
     /// `compute` aligns first when a pass 2 step comes before pass 1 finished (a safe pub fn: any
     /// step order), so `align_left` is never stale for `row_stages`.
     aligned: bool,
-    cols: [i16; COLUMNS],
+    pub(crate) levels: [i16; LEVELS],
     /// The column code of `noise_power` in steps of 16 codes (0.75 dB): a byte, for the static RAM.
     noise: i8,
     /// None until a non-empty bin of the search range; its `fine` stands after the last read.
@@ -297,7 +298,7 @@ impl Run {
             line0: 0,
             align_left: true,
             aligned: true,
-            cols: [FLOOR_CODE; COLUMNS],
+            levels: [FLOOR_CODE; LEVELS],
             noise: i8::MIN,
             peak: None,
             rise: 0,
@@ -334,7 +335,7 @@ impl Run {
                 if first == 0 {
                     self.sum_w = 0; // the read starts over: its weights count once
                 }
-                self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win);
+                self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win) as i32;
             }
             FftSize::K16 => {
                 dif4_add(first, pops, arena, self.win);
@@ -376,12 +377,12 @@ impl Run {
 
     /// The view columns of `spectrum` by reference (no Spectrum copy on a small stack frame).
     pub fn cols(&self) -> &[i16; COLUMNS] {
-        &self.cols
+        self.levels.first_chunk().expect("LEVELS is above COLUMNS")
     }
 
     pub fn spectrum(&self) -> Spectrum {
         let peak = self.peak();
-        Spectrum { cols: self.cols, peak_bin: peak.bin, peak_code: peak.code }
+        Spectrum { cols: *self.cols(), peak_bin: peak.bin, peak_code: peak.code }
     }
 
     /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns: the level of the
@@ -452,12 +453,13 @@ impl Run {
                     pad_short(x, samples);
                 }
                 let x = &mut x[..samples.next_power_of_two()];
-                self.sum_w = match self.win {
+                let sum_w = match self.win {
                     // the record alone: its level is over its own samples
                     Window::Rect => apply_window_rect(&mut x[..samples]),
                     Window::Hann => apply_window_hann(x),
                     Window::FlatTop => apply_window_flattop(x),
                 };
+                self.sum_w = sum_w as i32;
             }
             // Read 0: the load windowed the folded record (`fold2_add`).
             FftSize::K16 if read == 0 => {}
@@ -741,9 +743,14 @@ impl Run {
             if open.0 > best.0.0 {
                 best = (open, c);
             }
-            let max = if lobe.0 > open.0 { lobe } else { open };
-            if self.flush(c, max.0, base) {
-                *line = (bin_of(max) - first_bin(c)) as u8;
+            let first = first_bin(c);
+            let mut at = c;
+            if first < dc {
+                self.flush(c, lobe.0.max(open.0), base);
+                at = BESIDE_DC;
+            }
+            if self.flush(at, open.0, base) {
+                *line = (bin_of(open) - first) as u8;
             }
             k0 = k1;
         }
@@ -766,7 +773,7 @@ impl Run {
         }
     }
 
-    /// cols[col] = the larger of itself and the code of the column's strongest bin power `e`
+    /// levels[col] = the larger of itself and the code of the column's strongest bin power `e`
     /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset. True when it rose. A 16K
     /// column gets three folds: read 0 one, read 1 two.
     #[inline(always)]
@@ -776,9 +783,9 @@ impl Run {
         }
         let (msb, m) = pf_log2_parts(e);
         let code = code_of(log2_of_parts(msb, m) + base);
-        let rose = code > self.cols[col];
+        let rose = code > self.levels[col];
         if rose {
-            self.cols[col] = code;
+            self.levels[col] = code;
         }
         rose
     }

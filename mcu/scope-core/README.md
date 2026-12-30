@@ -319,26 +319,32 @@ is on the screen, so Average / Max hold show their own table).
 screen, the cursor lines and the keys read that one copy.
 
 Resolution: a peak is the strongest bin of one of the 300 view columns, and its frequency is that
-of the bin: a run gives the bin of each column's level (`fft_mcu::Lines`), the trace those of the
-table's rows (`Trace::keep_lines`); with Average and Max hold a row names the last run's
-strongest bin in the column of the peak. A peak is a local maximum outside
-the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
+of the bin: a run gives the strongest bin of each column outside the DC lobe (`fft_mcu::Lines`),
+the trace those of the table's rows (`Trace::keep_lines`); with Average and Max hold a row names
+the last run's strongest bin in the column of the peak. A tone half way between two bins may have
+them in two columns of about one level: within TWIN_CODES (0.5 dB) the column of the run's peak is
+the peak, so that the row has its offset and stands at the marker. A peak is a local maximum
+outside the DC lobe (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
 WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (17.4 dB) above the noise
-of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the whole
-spectrum are below, 5.4 dB below the mean power of white noise: the same at every zoom. The lowest
-shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at x10, and
-lies some 11 dB lower there. With Max hold the threshold is also at least HELD_CODES (10 dB) above
-the lowest shown column, since the held noise rises with the number of runs.
+of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the
+whole spectrum are below, 5.4 dB below the mean power of white noise: the same at every zoom. The
+lowest shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at
+x10, and lies some 11 dB lower there. With Max hold the threshold is also at least HELD_CODES (10
+dB) above the lowest shown column, since the held noise rises with the number of runs.
 THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
 of the harmonics that lie inside the shown span and clear the same threshold. The harmonic's level
 is the strongest of its column and the two next to it.
 
-The DC lobe columns take no part in the comparison of a column with its left neighbour, so
-the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the
-strongest bin outside the lobe). A column that can hold a bin of the main lobe of the
-fundamental is never read as a harmonic: the lobe reaches `dc_bins` bins to each side of the
-peak bin, a column holds at least span / COLUMNS bins, so that many columns (rounded up) to
-each side; a harmonic whose search range reaches them gives no THD.
+The bins of the DC lobe take no part in the search. The last column with one of them may hold
+other bins too, at x1 with 16K points and Hann 31 of its 33: a run and its trace keep the level of
+these beside the 300 of the columns (`fft_mcu::BESIDE_DC`), averaged and held like them, and the
+search reads it for that column (`Peaks::code`). So a tone there has its row whatever the DC
+level, the column after it is no peak by the skirt of that tone, and row 0 is the marker's peak
+(`Trace::peak`: the strongest bin outside the lobe). The trace on the screen shows the column with
+DC. A column that can hold a bin of the main lobe of the fundamental is never read as a harmonic:
+the lobe reaches `dc_bins` bins to each side of the peak bin, a column holds at least span /
+COLUMNS bins, so that many columns (rounded up) to each side; a harmonic whose search range
+reaches them gives no THD.
 
 ### serial_rows
 

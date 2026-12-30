@@ -6,7 +6,7 @@
 use core::num::NonZeroU16;
 
 use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
-use crate::fft_mcu::{COLUMNS, Columns, Lines, Run, dc_bins};
+use crate::fft_mcu::{COLUMNS, Columns, LEVELS, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS, ROWS_OF_TWO};
 use crate::setup::Setup;
 use crate::spans::{EMPTY, Span};
@@ -40,10 +40,10 @@ pub const FRAC_BITS: u32 = 4;
 /// Largest average weight k of `Trace::update` (the fraction bits).
 const AVG_K_MAX: u8 = FRAC_BITS as u8;
 
-/// Per-column trace state s = code x 2^4 (12 + 4 bits).
+/// Trace state s = code x 2^4 (12 + 4 bits) of each column and of the level beside DC (`LEVELS`).
 #[derive(Clone, Debug)]
 pub struct Trace {
-    s: [u16; COLUMNS],
+    s: [u16; LEVELS],
     /// The peak of the run that last updated this trace (Run::peak_dbfs).
     /// `peak_bin` also carries the trace state (no own bool, static RAM): NO_PEAK = no update since
     /// the restart.
@@ -71,7 +71,7 @@ impl Trace {
     )]
     pub const fn new() -> Self {
         Trace {
-            s: [0; COLUMNS],
+            s: [0; LEVELS],
             peak_bin: NO_PEAK,
             peak_code: 0,
             peak_fine: 0,
@@ -124,8 +124,8 @@ impl Trace {
     /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
     /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16). `peak` = the
     /// run's (bin, dBFS code) (`Run::peak_dbfs`; the code is FLOOR_CODE with no bin above the
-    /// floor).
-    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8, peak: Peak) {
+    /// floor). `cols` without the level beside DC: DC is alone in its columns.
+    pub fn update(&mut self, cols: &[i16], mode: Mode, avg_k: u8, peak: Peak) {
         let first = !self.is_valid();
         for (s, &c) in self.s.iter_mut().zip(cols) {
             let c4 = (i32::from(c).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
@@ -147,7 +147,7 @@ impl Trace {
     /// `update` with the columns, the peak, the DC lobe and the peak lines of `run` of the view
     /// `f`; `lines` = those the run computed.
     pub fn update_from(&mut self, run: &Run, lines: &Lines, f: &Fft) {
-        self.update(run.cols(), f.mode, f.avg_k, run.peak_dbfs());
+        self.update(&run.levels, f.mode, f.avg_k, run.peak_dbfs());
         self.peak_rise = run.peak_rise();
         self.dc_lobe = run.dc_lobe();
         self.noise = run.noise();
@@ -195,7 +195,7 @@ impl Trace {
         self.peak_bin != NO_PEAK
     }
 
-    /// Column code (s >> 4) of column `c`.
+    /// Column code (s >> 4) of column `c`, or of `BESIDE_DC`.
     pub fn code(&self, c: usize) -> i32 {
         i32::from(self.s[c] >> FRAC_BITS)
     }

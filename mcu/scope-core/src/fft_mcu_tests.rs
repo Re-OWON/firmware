@@ -282,7 +282,7 @@ fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M], zero_q16: i32) {
 /// The reference flush: the column's code from the full 16-bit log2 of the decoded power.
 fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<i32>) {
     if let Some(l) = level(p) {
-        let c = &mut run.cols[col];
+        let c = &mut run.levels[col];
         *c = (*c).max(code_of(l));
     }
 }
@@ -321,11 +321,11 @@ fn flush_equals_full_log2() {
             _ => code.saturating_add((next() % 5) as i16 - 2),
         };
         let mut want = run.clone();
-        want.cols[7] = before;
+        want.levels[7] = before;
         flush_full(&mut want, 7, p, &level);
-        run.cols[7] = before;
+        run.levels[7] = before;
         run.flush(7, e, base);
-        assert_eq!(run.cols[7], want.cols[7], "e {e:#x} base {base} before {before}");
+        assert_eq!(run.levels[7], want.levels[7], "e {e:#x} base {base} before {before}");
         not_raised += u32::from(before >= code);
     }
     assert!(not_raised > 100_000);
@@ -1161,9 +1161,14 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
 
 /// `run_whole` with the line of each column.
 pub(crate) fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> (Run, Lines) {
+    finished(Run::view(size, win, fold), pops)
+}
+
+/// The new run `r` with the record `pops` computed, and its lines.
+pub(crate) fn finished(mut r: Run, pops: &[u16]) -> (Run, Lines) {
     let mut arena = Box::new([[0i16; 2]; M]);
-    let (mut r, mut lines) = (Run::view(size, win, fold), [0; COLUMNS]);
-    for read in 0..size.reads() {
+    let mut lines = [0; COLUMNS];
+    for read in 0..r.size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
         }
@@ -2079,7 +2084,7 @@ fn fnv(h: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
 /// The arena and the weight sum after a load or a compute step, as one number.
 fn digest(h: u64, run: &Run, arena: &[[i16; 2]; M]) -> u64 {
     let points = arena.as_flattened().iter().flat_map(|v| v.to_le_bytes());
-    fnv(fnv(h, points), run.sum_w.to_le_bytes())
+    fnv(fnv(h, points), i64::from(run.sum_w).to_le_bytes())
 }
 
 /// Digests of `load_and_window_bits_are_pinned`: per size (8K, 16K) and window (Rect, Hann,

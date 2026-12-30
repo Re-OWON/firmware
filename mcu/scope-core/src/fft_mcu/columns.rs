@@ -2,6 +2,11 @@
 
 use super::COLUMNS;
 
+/// Levels of a run: one per view column, then that of the lines outside the DC lobe in the last
+/// column that has a line of the lobe (`BESIDE_DC`).
+pub(crate) const LEVELS: usize = COLUMNS + 1;
+pub(crate) const BESIDE_DC: usize = COLUMNS;
+
 /// Plot columns of one screen division.
 const DIV_COLUMNS: usize = 25;
 /// Divisions across the view.
