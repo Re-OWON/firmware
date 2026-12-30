@@ -1,8 +1,14 @@
-# The recipe of the FPGA image: toolchain/ci/fpga_image.sh builds it. Edited by hand. A change of the FPGA design brings a new
-# build word (register 0x06, 4 hex digits). The versions of the tools are in toolchain/*_pin.txt,
+# The recipes of the FPGA images, one for each board: toolchain/ci/fpga_image.sh builds the one of HDS_BOARD. Edited by hand. A change
+# of the FPGA design brings a new build word (register 0x06, 4 hex digits). The versions of the tools are in toolchain/*_pin.txt,
 # toolchain/ci/tools.pin and fpga/common/flow/forks.tsv.
-# New chip data: write the output of `sha256sum < DATA_DIR/SHA256SUMS` as chipdata, in the commit of the image built with it.
+# New chip data: write the output of `sha256sum < DATA_DIR/SHA256SUMS` as chipdata, in the commit of the images built with it.
+chipdata=e2b0ed3a72a408d9021d6ce42975c1342e2f32ce5620566dd5dea640633c5337
+# hds307s, the board that is built without HDS_BOARD
 image_kind=product
 build=3cc8
 seed=6
-chipdata=e2b0ed3a72a408d9021d6ce42975c1342e2f32ce5620566dd5dea640633c5337
+# every other board: BOARD.KEY, BOARD as in fpga/boards/. nextpnr = a row of forks.tsv; without this key it is the default row.
+hds2102_ls.image_kind=product
+hds2102_ls.build=bf2c
+hds2102_ls.seed=7
+hds2102_ls.nextpnr=8520994n7
