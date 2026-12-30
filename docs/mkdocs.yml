@@ -69,6 +69,7 @@ nav:
           - FPGA design: developer/30-amaranth-fpga.md
           - Interfaces between the blocks: developer/31-interfaces.md
           - Register map: developer/46-register-map.md
+          - Firmware state: developer/firmware-state.md
       - Capture and display:
           - Sample front end: developer/32-frontend.md
           - Trigger: developer/33-trigger.md
@@ -87,7 +88,6 @@ nav:
           - Relays, buzzer and display bus: developer/40-fectl.md
           - Chip top: developer/43-top.md
           - Test image: developer/44-unittest.md
-          - LVDS board (design): developer/50-lvds-board.md
       - Flash and start-up:
           - MCU flash and bootloader: developer/17-dualboot-mcu.md
           - FPGA configuration flash: developer/18-fpga-multiboot.md
@@ -103,11 +103,6 @@ nav:
       - Screen and menus: reverse-engineering/screen.md
       - USB and SCPI: reverse-engineering/usb-scpi.md
       - Starting our code on the original firmware: reverse-engineering/stock-ram-launch.md
-      - Other devices:
-          - Devices and groups: reverse-engineering/devices/index.md
-          - Firmware of the devices: reverse-engineering/devices/firmware.md
-          - Boards and FPGA images: reverse-engineering/devices/boards.md
-          - Balls by FPGA image: reverse-engineering/devices/board-pins.md
       - Where the facts come from: reverse-engineering/PROVENANCE.md
   - Glossary: GLOSSARY.md
   - Licences: THIRD-PARTY.md

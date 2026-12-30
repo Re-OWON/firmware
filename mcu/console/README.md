@@ -78,7 +78,9 @@ Every build (rescue set):
 From the first `RAMLOAD` on the staging buffer, which is the acquisition memory, belongs to the take, and the scope never returns to the acquisition: the take ends in the loader or, on `RAMLOADX`, the 5 s time-out or a refused `RAMLOADGO`, in a restart as `REBOOT` (files and settings flushed; a running drive transfer is waited for; `RAMLOAD` meanwhile: `ERR RAMLOAD restarting`). During the take the glass keeps its last frame, keys (but the power key), USBTMC and file saves rest, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
 
 Test commands, in builds with `debug-cmds` only. The generator is set and read over SCPI; `set_generator` of the
-unit tools (not published) does both for a test script.
+unit tools (not published) does both for a test script. No query is added for a value
+that is only stored: `MEM?` reads it, and `state.py` of the same tools gives it by its name in the map file
+`state_paths.toml` (`docs/developer/firmware-state.md`).
 
 | Command | What it does | Reply |
 |---|---|---|
