@@ -16,12 +16,13 @@ timeout 3000 bash fpga/common/flow/flow_build.sh $P/chip.v $O $NAME > $O.out 2>&
 echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E 'overused=0' $O/pnr.log | tail -1 | grep -oE 'iter=[0-9]+')"
 grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 [ -f $P/hdssim/hds_$NAME.v ] || exit 1
-. toolchain/timing_tables.sh || exit 1
-# sets PRJEAGLE, PYTHONPATH, PRJEAGLE_DB; refuses a clone that is not at the tag in
-# prjeagle_pin.txt
-. toolchain/prjeagle_env.sh || exit 1
+# sets PRJEAGLE, PYTHONPATH, PRJEAGLE_DB, IOPATH_JSON, CHECKS_JSON; refuses a clone that is not at the
+# tag in prjeagle_pin.txt
+. fpga/common/flow/tables.sh || exit 1
+PINS_CSV=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.pins_csv)') || exit 1
+bank_voltages "$PINS_CSV" $O/pins.adc || exit 1
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
-  -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
+  --adc $O/pins.adc -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
 # every clock of the image in fpga/common/clock_table.py
 RESTORE=; [ "${HDS_IMAGE:-product}" != restore ] || RESTORE=restore
 STA_CLOCKS=$(cd fpga && python3 -m common.clock_table sta $RESTORE) || exit 1
@@ -29,7 +30,7 @@ STA_CLOCKS=$(cd fpga && python3 -m common.clock_table sta $RESTORE) || exit 1
 # the loads of a PLL lock, which it skips, are judged here (GCLK VOID or ASYNC FAIL = exit 1)
 python3 toolchain/nextpnr_eg4/timing/gclk_through.py $P/hdssim/hds_$NAME.v $O/hds_thru.v > $O/gclk_through.txt 2>&1 \
   || { cat $O/gclk_through.txt; exit 1; }
-python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1; rc=$?
+python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf --adc $O/pins.adc $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1; rc=$?
 # 3 = a finding of the analysis (hold, untimed register): pll_post.py judges it on its own run;
 # anything else is a broken run
 case $rc in 0|3) ;; *) echo "STA FAIL (prjeagle.sta.analyze rc=$rc: $O/sta.txt)"; tail -3 $O/sta.txt; exit 1 ;; esac

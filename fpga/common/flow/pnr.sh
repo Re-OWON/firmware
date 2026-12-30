@@ -86,7 +86,7 @@ unset NPNR_EXPECT_VERSION
 case "$TAR" in fork-version=*) export NPNR_EXPECT_VERSION=${TAR#fork-version=}; echo "PNR $BIN must be fork version $NPNR_EXPECT_VERSION";; esac
 # the uarch timing tables are generated per run from the current eg4_iopath.json / eg4_checks.json
 # (a stale copy would miss later timing-model changes); pip classes from the run's chipdb meta
-(. toolchain/prjeagle_env.sh && . toolchain/timing_tables.sh && python3 -m prjeagle.uarch_timing $PRJEAGLE_DB toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
+(. fpga/common/flow/tables.sh && python3 -m prjeagle.uarch_timing $PRJEAGLE_DB toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
   $IOPATH_JSON $CHECKS_JSON -o $O/td_timing.txt) \
   > $O/td_timing.log || { echo "PNR mk_uarch_timing failed"; exit 1; }
 # the P lines (pip class index -> name) of td_timing.txt must be the pip class table of THIS run's
@@ -298,7 +298,7 @@ for S in $SEEDS; do
   # run; a clock that is not found fails the seed
   if python3 fpga/common/flow/cross_specs.py $R/sta_domains.json $R/hds.v $CLOCK_LIST > $R/cross_specs.txt; then
     CK=$(sed -n 's/^clock //p' $R/cross_specs.txt); XS=$(sed -n 's/^cross //p' $R/cross_specs.txt); SPECS=$(sed -n 's/^specs //p' $R/cross_specs.txt)
-    ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CK $XS ) > $R/cross.txt 2>&1 \
+    ( . fpga/common/flow/tables.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --adc $R/pins.adc --clock $CK $XS ) > $R/cross.txt 2>&1 \
       || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
     python3 fpga/common/flow/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
     grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
