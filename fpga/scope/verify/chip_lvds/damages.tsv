@@ -31,7 +31,7 @@ facade.py	Const(self.kind_word, 16)	Const(self.kind_word & 255, 16)	product	star
 facade.py	rm.image_kind_word(kind), build	rm.image_kind_word(kind), build ^ 1	product	start: build without link_clk
 
 # the clock for the ADC at a quarter of the oscillator
-boards/hds2102_ls/clock_params.py	CLKC1_ENABLE="ENABLE")	CLKC1_ENABLE="ENABLE", CLKC1_DIV=4)	product	start: the clocks to the ADC are not 500 MHz
+boards/hds2102_ls/clock_params.py	CLKC1_DIV=1, CLKC1_FPHASE=0	CLKC1_DIV=4, CLKC1_FPHASE=0	product	start: the clocks to the ADC are not 500 MHz
 
 # line_r7 is 0 from power-up
 link.py	level_r7=1, level_p7=1	level_r7=0, level_p7=1	product	start: levels of the link lines at power-up
