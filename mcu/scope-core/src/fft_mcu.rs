@@ -133,8 +133,9 @@ mod scale;
 mod stages;
 mod window;
 
+pub(crate) use bins::log2_q16;
 use bins::{
-    PF_MANT, code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
+    PF_MANT, code_of, line_slot, log2_of_parts, pair_pf, pair_rows, pf_dec, pf_enc_point,
     pf_log2_parts, rev6, slot_get, slot_put,
 };
 pub(crate) use columns::{BESIDE_DC, LEVELS};
@@ -407,6 +408,11 @@ impl Run {
     /// The noise of the whole record as a column code / 16.
     pub fn noise(&self) -> i8 {
         self.noise
+    }
+
+    /// Samples of a record shorter than its take, which zeros follow; 0 = a full one.
+    pub(crate) fn padded(&self) -> u16 {
+        if self.samples < FftSize::K8.n() { self.samples } else { 0 }
     }
 
     /// Bins of the DC main lobe in the take's own bins: a window of half the take has lobes of

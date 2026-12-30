@@ -879,3 +879,83 @@ fn dc_and_noise_have_the_strongest_line_as_peak_and_no_row() {
     }
     assert!(wrong.is_empty(), "{} wrong: {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
 }
+
+/// The table of a record of the first `samples` of `pops`.
+fn short_table(f: &Fft, pops: &[u16], samples: u16) -> PeakTable {
+    use crate::fft_mcu::{Fold, Run, tests::finished};
+    use crate::take::FftSize;
+    let fold = Fold { start: f.start_bin, zoom: f.zoom };
+    let run = Run::view_shifted(FftSize::K8, f.window, fold, f.size, samples);
+    let (run, lines) = finished(run, &pops[..usize::from(samples)]);
+    let mut t = Trace::new();
+    t.update_from(&run, &lines, f);
+    build(&t, f, RATE)
+}
+
+/// Views of a short record: samples, window, size, zoom.
+fn short_views() -> impl Iterator<Item = (u16, Fft)> {
+    use crate::fft::Size;
+    [8000, 4000].into_iter().flat_map(|samples| {
+        WINDOWS.into_iter().flat_map(move |window| {
+            [Size::K16, Size::K8, Size::K4, Size::K1].into_iter().flat_map(move |size| {
+                (0..4).map(move |zoom| (samples, Fft { window, size, zoom, ..fft() }))
+            })
+        })
+    })
+}
+
+/// A record of 4000 or 8000 samples (record length 4K, 8K) has zeros after it: the skirt of its
+/// tone has bumps between the zeros of the sinc, which stood in the table as tones.
+#[test]
+fn one_tone_of_a_short_record_is_one_row() {
+    let mut wrong = Vec::new();
+    for (samples, f) in short_views() {
+        let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+        for codes in [25.0, 60.0, 100.0] {
+            let more = |n: &u32| {
+                let tone = fft::columns(&f).first_bin(100) as f64 + f64::from(*n) * 0.54;
+                let pops = record_with_noise(u64::from(n + 100), &[(tone * line, codes)]);
+                short_table(&f, &pops, samples).len() != 1
+            };
+            let seen = (0..32).filter(more).count();
+            if seen > 0 {
+                wrong.push((samples, f.window, f.size, f.zoom, codes, seen));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "of 32: {} {wrong:?}", wrong.len());
+}
+
+/// The rule against those bumps leaves a second tone its row: 10 dB below the first one 4 columns
+/// from it, 20 dB at 10 columns, 30 dB at 60.
+#[test]
+fn a_second_tone_of_a_short_record_has_its_row() {
+    let mut wrong = Vec::new();
+    for (samples, f) in short_views() {
+        let view = fft::columns(&f);
+        let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+        for (columns, below) in [(4, 10.0), (10, 20.0), (60, 30.0)] {
+            // the main lobe of flat top is 5 lines of the record wide on each side
+            let apart =
+                (view.first_bin(100 + columns) - view.first_bin(100)) * usize::from(samples);
+            if f.window == fft::Window::FlatTop && apart < 5 * f.points() as usize {
+                continue;
+            }
+            let lost = |n: &u32| {
+                let first = view.first_bin(100) as f64 + f64::from(*n) * 0.54;
+                let second = first + (view.first_bin(100 + columns) - view.first_bin(100)) as f64;
+                let weak = 60.0 * 10f64.powf(-below / 20.0);
+                let tones = [(first * line, 60.0), (second * line, weak)];
+                let table =
+                    short_table(&f, &record_with_noise(u64::from(n + 100), &tones), samples);
+                let at = |n| table.row(n).map_or(0.0, |r| r.milli_hz as f64 / 1e5 / line);
+                (at(1) - second).abs() > 1.0 + view.first_bin(1) as f64
+            };
+            let seen = (0..32).filter(lost).count();
+            if seen > 0 {
+                wrong.push((samples, f.window, f.size, f.zoom, columns, seen));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "of 32: {} {wrong:?}", wrong.len());
+}

@@ -112,7 +112,7 @@ pub(super) fn log2_of_parts(msb: u32, m: u32) -> i32 {
 
 /// log2(p) in Q16 (p > 0).
 #[inline(never)] // one copy for the few levels of a run
-pub(super) fn log2_q16(p: u64) -> i32 {
+pub(crate) fn log2_q16(p: u64) -> i32 {
     let msb = 63 - p.leading_zeros();
     log2_of_parts(msb, (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32)
 }

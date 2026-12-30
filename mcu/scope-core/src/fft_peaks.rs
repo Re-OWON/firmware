@@ -38,6 +38,14 @@ const SKIRT_BELOW: i32 = 638;
 /// ... at least this many codes (9 dB) above the lower one of the columns two to its left and two
 /// to its right (the next one may hold the tone as well).
 const SKIRT_CODES: i32 = 191;
+/// Zeros after a short record part the zeros of a tone's skirt from the lines: the skirt has
+/// bumps as high as 1 / (pi d) of the tone with the rectangular window, d = the distance in lines
+/// of the record alone, and 1 / (pi d^3) with the others. A top is a peak there only if it is above
+/// this skirt of every stronger one, at d = 1 this many codes (3.3 dB) below that one: 6.6 dB over
+/// 1 / pi, for a tone between two lines (3.9 dB), the width of a column and noise ...
+const PADDED_BELOW: i32 = 71;
+/// ... which counts more, this many codes (3.8 dB), for a top `SKIRT_BELOW` under the strongest.
+const PADDED_NOISE: i32 = 80;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
@@ -232,7 +240,10 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
         let (mut best, mut level) = (None, out.floor);
         for (c, v) in tops[..n].iter().map(|&(c, v)| (usize::from(c), i32::from(v))) {
             // tops never touch: this leaves out the listed ones and their twins
-            if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) > 1) {
+            if v >= level
+                && out.columns().iter().all(|&p| p.abs_diff(c) > 1)
+                && !(t.padded != 0 && out.in_skirt(t, f, c, v))
+            {
                 (best, level) = (Some(c), v);
             }
         }

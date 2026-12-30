@@ -333,6 +333,12 @@ whole spectrum are below, 5.4 dB below the mean power of white noise: the same a
 lowest shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at
 x10, and lies some 11 dB lower there. With Max hold the threshold is also at least HELD_CODES (10
 dB) above the lowest shown column, since the held noise rises with the number of runs.
+A record of 4000 or 8000 samples has zeros after it (`Trace::padded`): its lines are not those of the
+record, and the skirt of a tone has bumps with dips between them, in Rect at every zoom from x2 on,
+with 4000 samples at x10 in Hann too. A maximum counts there only above the skirt each stronger row
+may have at its distance d (in lines of the record): 1 / (pi d) of that row in Rect, 1 / (pi d^3)
+else, and 6.6 dB, 10.3 dB for one more than 30 dB under the strongest (`PADDED_BELOW`,
+`PADDED_NOISE`, `Peaks::in_skirt`).
 With the rectangular window the skirt of a tone carries the noise over that threshold: 50 dB below
 the tone at 100 lines, 60 dB at 318. A maximum more than SKIRT_BELOW (30 dB) under the strongest
 shown one is a peak there only if it stands SKIRT_CODES (9 dB) above the lower one of the columns

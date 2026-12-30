@@ -78,6 +78,8 @@ pub struct Trace {
     peak_lines: [PeakLine; ROWS],
     /// `Run::noise` of the last run; before one the lowest.
     noise: i8,
+    /// Samples of a record shorter than the take of the last run (`Run::padded`); 0 = a full one.
+    pub(crate) padded: u16,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -98,6 +100,7 @@ impl Trace {
             dc_lobe: 0,
             peak_lines: [PeakLine::NONE; ROWS],
             noise: i8::MIN,
+            padded: 0,
         }
     }
 
@@ -159,6 +162,7 @@ impl Trace {
         self.update(&run.levels, f.mode, f.avg_k, run.peak_dbfs());
         self.dc_lobe = run.dc_lobe();
         self.noise = run.noise();
+        self.padded = run.padded();
         let view = crate::fft::columns(f);
         self.keep_lines(f, &|trace, c| {
             let (at, fine, level) = run.tone(view, lines, c);
