@@ -2,6 +2,12 @@
 //! domain; cold: mcu/README.md, flash placement).
 use crate::Hw;
 use crate::pass::state::{DiagState, Pass, PowerState, Work};
+#[cfg(feature = "debug-cmds")]
+use crate::{
+    acquire,
+    pass::screen::ScanPage,
+    pass::state::{AcqState, UiState},
+};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, Line, ScreenCmd};
 
@@ -220,6 +226,25 @@ pub(crate) fn console_dispatch(
         }
         queue_reply(w.usb.cdc_tx, out.as_bytes());
     }
+}
+
+/// Starts the acquisition for a command. A scan before the start shows its page, and the screen is
+/// drawn again after it.
+#[cfg(feature = "debug-cmds")]
+#[inline(never)]
+fn start_acquisition(
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    start: app::command::Start,
+) -> acquire::Outcome {
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let outcome = app.start(start, &mut ports);
+    if page.shown {
+        ui.redraw.request();
+    }
+    outcome
 }
 
 pub(crate) use file_lines::FileReply;

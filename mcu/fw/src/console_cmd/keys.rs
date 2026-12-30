@@ -1,9 +1,8 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup queries (cold:
 //! mcu/README.md, flash placement).
-use super::setup_query;
+use super::{setup_query, start_acquisition};
 use crate::pass::keys::cold::key_press;
 use crate::pass::keys::fft_view_apply;
-use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{
     AcqState, AutosetPass, FileState, Pass, Store, Time, UiState, UsbState, Work,
@@ -12,6 +11,7 @@ use crate::pass::timers::key_acts;
 use crate::settings_io::SlotOp;
 use crate::{Hw, acquire};
 use app::autoset::Next;
+use app::command::Start;
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
 use scope_core::autoset::Found;
@@ -90,13 +90,7 @@ fn acquire_reply(
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // the user Setup when it started; a running autoset ends
-    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);
-    if page.shown {
-        ui.redraw.request();
-    }
-    match outcome {
+    match start_acquisition(hw, acq, ui, Start::Acquire(setup)) {
         acquire::Outcome::Started => {
             out.say(reply::acq(reply::AcqOutcome::Started { tb: setup.tb }));
         }

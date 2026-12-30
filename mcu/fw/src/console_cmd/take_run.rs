@@ -1,5 +1,5 @@
 //! Console domain handler: take runs (cold: mcu/README.md, flash placement).
-use crate::pass::screen::{ScanPage, draw_screen, screen_view};
+use crate::pass::screen::{draw_screen, screen_view};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, PowerState, Store, Time, UiState, Work};
 use crate::{Hw, shot_compare, take_run};
@@ -162,12 +162,8 @@ fn take_run_depth_reply(
         {
             // before the restart
             selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
-            if page.shown {
-                ui.redraw.request();
-            }
+            // a running autoset ends
+            let _ = super::start_acquisition(hw, acq, ui, app::command::Start::Restart);
         }
         out.say(reply::depth(acq.app.user().depth.samples(), acq.app.acq_setup().is_some()));
     }

@@ -1,10 +1,12 @@
 //! Console domain handler: Self-cal and generator calibration (cold: mcu/README.md, flash
 //! placement).
+use super::start_acquisition;
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire};
+use app::command::Start;
 use console::{Line, SelfcalCmd, lit, reply_lit};
 use scope_core::channel::ChannelId;
 use scope_core::fe::GainCell;
@@ -138,12 +140,7 @@ fn half_gain_reply(
             if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
                 acq.acquire.set_correction(c);
                 if acq.app.acq_setup().is_some() {
-                    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-                    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-                    let _ = app.start(app::command::Start::Restart, &mut ports);
-                    if page.shown {
-                        ui.redraw.request();
-                    }
+                    let _ = start_acquisition(hw, acq, ui, Start::Restart);
                 }
             }
             out.say(gain(ch, Gain::Done { h, in_force, has_store: files.saver.has_store() }));
@@ -184,13 +181,8 @@ fn phase_scan_reply(
         acq.acquire.engine.rescan_phase();
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
-        if page.shown {
-            ui.redraw.request();
-        }
-        match outcome {
+        // a running autoset ends
+        match start_acquisition(hw, acq, ui, Start::Restart) {
             // AdcDown: a board without a phase stepper, `PHASE none`
             acquire::Outcome::Started | acquire::Outcome::AdcDown(_) => {
                 phase_reply(out, &acq.acquire);
@@ -305,14 +297,9 @@ pub(crate) fn selfcal_set_cell(
             let was = in_force.cell(cell.ch, cell.range as usize, cell.cell);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
-                let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-                let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
                 // a running autoset ends too. A refused restart (NoCal: the master is there;
                 // ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
-                let started = app.start(app::command::Start::Restart, &mut ports);
-                if page.shown {
-                    ui.redraw.request();
-                }
+                let started = start_acquisition(hw, acq, ui, Start::Restart);
                 if let acquire::Outcome::NotClean { id, map_rev } = started {
                     return out.say(set(SetOutcome::NotClean { id, map_rev }));
                 }
