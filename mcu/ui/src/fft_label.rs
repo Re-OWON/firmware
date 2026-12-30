@@ -710,7 +710,7 @@ pub fn draw_axis(f: &mut Frame, t: &LabelText, free: impl Fn((i32, i32)) -> bool
         let w = text_width(number);
         let x = line - w / 2;
         if w > 0 && free((x, x + w - 1)) {
-            text_cell(f, number, x, AXIS_TOP, carbon::GREY1, Code::BLACK);
+            text_cell(f, number, x, AXIS_TOP, carbon::GREY2, Code::BLACK);
         }
     }
 }
