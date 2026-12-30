@@ -203,10 +203,8 @@ update takes only a file with the same first number of the version. Such a scope
 before anything can be said about our firmware on it. The installer asks its owner for the model, the version and a photo
 of the board.
 
-Known gaps: the table of models in our app (`mcu/scope-core/src/model.rs`) has the five `_1` tags only. With an `_LS` tag
-the app shows `unknown model` and offers no generator. The
-loader does not hold the ID of the FPGA flash against a known one before it writes an image. An FPGA loads its image
-by itself at power-on, so a wrong image cannot be stopped by the MCU after it was written.
+Known gap: the loader does not hold the ID of the FPGA flash against a known one before it writes an image. An FPGA loads
+its image by itself at power-on, so a wrong image cannot be stopped by the MCU after it was written.
 
 ## Sources
 
