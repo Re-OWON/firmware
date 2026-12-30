@@ -653,10 +653,6 @@ impl Run {
     /// real, so X[N - n] = conj X[n] and the output k >= 2048 of read 1 (bin 4k + 1 >= N / 2) has
     /// the power of bin N - (4k + 1) = 4 (4095 - k) + 3.
     #[cfg_attr(target_os = "none", optimize(speed))]
-    #[expect(
-        clippy::match_same_arms,
-        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-    )]
     fn post(&mut self, read: u8, arena: &[[i16; 2]; M], lines: &mut Lines) {
         match (self.size, read) {
             (FftSize::K8, _) => self.fold_bins(arena, lines, 0, 0),
