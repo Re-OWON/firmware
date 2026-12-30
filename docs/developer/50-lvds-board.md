@@ -460,8 +460,13 @@ end with one `VERDICT` line, and a wrong image gives `FAIL` there.
 |---|---|---|
 | Netlist mode, lanes | the 16 lanes of the image arrive at their own bits of the record | a `BAD` line of the lane rows. Two lanes exchanged in a copy of the netlist must be caught, or the verdict is `FAIL` |
 | Netlist mode, bits | the 4 samples of a lane word are in their order in time | a `BAD` line of the lane bit rows. Two samples of one lane exchanged in a copy must be caught too |
-| Pad bits (`pad_bits.py`) | every bit of the pad cells and of their clock switches equals the original image, at every pin of the board | one line per bit with `FAULT`, below the ball. `explained` is no fault: another global IO clock line, or the reset mode of a pad without a register |
+| Pad bits (`pad_bits.py`) | every bit of the pad cells and of their clock switches equals the original image, at every pin of the board | one line per bit with `FAULT`, below the ball. `explained` is no fault: another global IO clock line, the reset mode of a pad without a register, or the register of the DAC data pads (below) |
 | Word clock (`lane_ipclk.py`) | each of the 16 lanes is a 1:4 register on an IO clock line, and no leg uses the second clock switch `IPCLKSWI` | the ball with `FAULT` and the term that is wrong or missing |
+
+The 14 DAC data pads `dac_d0` to `dac_d13` have an output register clocked by `core`, as on the HDS307S, where the original
+image drives them without one: the check wants exactly this register mode there, on no other pad, and at `dac_clk` (ball C8)
+the register that both images have. By design a data word changes 4 ns, half a clock of 125 MHz, before the rising edge of
+`dac_clk`; the check compares the mode of the pads and measures no time.
 
 What they do not show: the timing of the lanes on the chip, the lock of PLL0, and what a line does on the board. The
 analog margin of a lane is seen only on a unit.

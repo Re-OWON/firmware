@@ -53,7 +53,7 @@ def main():
     positions = unpack_ref.tile_bit_positions(db, chipdb.DEFAULT_LAYOUT)
     balls = lane_balls(BOARD)
     lanes = faults = tried = missed = 0
-    for ball, x, y, k in pad_bits.sites(BOARD, SIDE_XY):
+    for ball, _, x, y, k in pad_bits.sites(BOARD, SIDE_XY):
         if ball not in balls:   # no lane, or the second leg, which is judged with the first
             continue
         tile = pad_bits.site_bits(db, positions, x, y, k)[0]
