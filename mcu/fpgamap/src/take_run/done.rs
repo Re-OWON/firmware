@@ -53,7 +53,8 @@ pub(super) fn poll_done(
             if let Some(cfg) = f.view.filter(|_| f.kept) {
                 // FFT pacing: the kept FFT trace replaces this run's CH2 spans again (no trace
                 // update)
-                f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s);
+                f.view_marker =
+                    res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s, res.math.probe);
             } else if let Some(cfg) = f.view {
                 // FFT view: trace state update (a trace-settings change restarts it), then the
                 // composite's CH2 spans = the FFT trace (the FFT notes: FFT on replaces the CH2
@@ -61,7 +62,8 @@ pub(super) fn poll_done(
                 res.view.takes_from(plan.fft_start());
                 res.view.update(&mut bufs.view_trace, &bufs.fft_lines, &cfg, f);
                 bufs.hold.new_spectrum();
-                f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s);
+                f.view_marker =
+                    res.view.draw(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, s, res.math.probe);
             }
         }
         // The Hold mode over the displayed spans (lane 1 as drawn: CH2, Math or the FFT trace)
@@ -226,7 +228,7 @@ pub(super) fn hold_frame(
         stepped,
         ms,
         lane1: owner,
-        fft: view.map(|v| res.view.drawn_key(v)),
+        fft: view.map(|v| res.view.drawn_key(v, s, res.math.probe)),
     };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }

@@ -4,9 +4,10 @@
 //! trace + the peak marker tick.
 
 use crate::channel::ChannelId;
-use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
+use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
 use crate::fft_mcu::{COLUMNS, Fold, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS};
+use crate::setup::Setup;
 use crate::spans::{EMPTY, Span};
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
@@ -289,8 +290,8 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 }
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
-/// of one key draw the same record the same way. dBV (label only), the CH1+CH2 turn and
-/// the peak table are not in it: `peak_columns` go out of the held picture.
+/// of one key draw the same record the same way. dBV (its effect on the trace is `lanes_lower`), the
+/// CH1+CH2 turn and the peak table are not in it: `peak_columns` go out of the held picture.
 /// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
@@ -310,13 +311,30 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
     (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1)
 }
 
+/// How far each lane of the view `f` of the setup `s` is drawn lower, in power codes: with CH1+CH2
+/// in dBV both spectra stand on one dBV axis, that of the channel with the higher full-scale level
+/// (V/div and probe factor `probe`), so equal voltages have equal height. Else 0.
+#[inline(never)] // two callers, once per finished frame: size over speed
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn lanes_lower(f: &Fft, s: &Setup, probe: [u16; 2]) -> [u16; 2] {
+    if !(f.source.is_both() && f.unit == Unit::DbV && s.ch[0].on && s.ch[1].on) {
+        return [0; 2];
+    }
+    let level = [0, 1].map(|i| level_offset_tenths(s.ch[i].range, probe[i]));
+    let highest = level[0].max(level[1]);
+    // 64 codes per 3.0103 dB = 2177 / 1024 codes per tenth of a dB
+    level.map(|l| (((highest - l) * 2177) >> 10) as u16)
+}
+
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own
-/// channel colour, EMPTY while that channel is off or its trace has no run yet The peak marker (one
-/// marker) is on the first shown lane. Returns the marker column.
+/// channel colour, `lower[i]` codes lower (`lanes_lower`), EMPTY while that channel is off or its
+/// trace has no run yet. The peak marker (one marker) is on the first shown lane. Returns the
+/// marker column.
 pub fn view_spans_both(
     traces: &[Trace; 2],
     f: &Fft,
     ch_on: [bool; 2],
+    lower: [u16; 2],
     out: &mut [[Span; crate::spans::SPAN_COLS]; 2],
 ) -> Option<usize> {
     let shown = [0, 1].map(|i| ch_on[i] && traces[i].is_valid());
@@ -327,7 +345,8 @@ pub fn view_spans_both(
             lane.fill(EMPTY);
             continue;
         }
-        let m = view_spans(&traces[i], &Fft { marker: f.marker && i == first, ..*f }, lane);
+        let (marker_here, ref_code) = (f.marker && i == first, f.ref_code + lower[i]);
+        let m = view_spans(&traces[i], &Fft { marker: marker_here, ref_code, ..*f }, lane);
         marker = marker.or(m);
     }
     marker
@@ -360,7 +379,7 @@ pub fn peak_columns<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fft::{Source, Unit, Window};
+    use crate::fft::{Source, Window};
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
     const NO_BIN: Peak = Peak::NONE;
@@ -521,7 +540,7 @@ mod tests {
         t[0].update(&c0, Mode::Normal, 0, peak_in(10));
         t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
         let mut out = [[EMPTY; crate::spans::SPAN_COLS]; 2];
-        let m = view_spans_both(&t, &f, [true, true], &mut out);
+        let m = view_spans_both(&t, &f, [true, true], [0; 2], &mut out);
         assert_eq!(m, Some(10));
         let mut want0 = [EMPTY; crate::spans::SPAN_COLS];
         let mut want1 = [EMPTY; crate::spans::SPAN_COLS];
@@ -530,14 +549,56 @@ mod tests {
         assert!(out[0] == want0 && out[1] == want1);
         assert_ne!(out[0][0], out[1][0]);
         // CH1 off: lane 0 EMPTY, the marker moves to lane 1 (its peak = column 20)
-        let m = view_spans_both(&t, &f, [false, true], &mut out);
+        let m = view_spans_both(&t, &f, [false, true], [0; 2], &mut out);
         assert!(out[0].iter().all(|s| *s == EMPTY) && out[1][0] != EMPTY);
         assert_eq!(m, Some(20));
         // both traces restarted by a view change (restarts): nothing shown
         t.iter_mut().for_each(Trace::restart);
         let _ = Trace::restart;
-        view_spans_both(&t, &f, [true, true], &mut out);
+        view_spans_both(&t, &f, [true, true], [0; 2], &mut out);
         assert!(out.iter().all(|l| l.iter().all(|s| *s == EMPTY)));
+    }
+
+    /// The trace of an 8K FFT of a sine of `amp` codes at line 1000.
+    fn trace_of_sine(f: &Fft, amp: f64) -> Trace {
+        let sample = |i: usize| (amp * (core::f64::consts::TAU * i as f64 / 8.192).sin()).round();
+        let pops: Vec<u16> = (0..8192).map(|i| u16::from(sample(i) as i8 as u8)).collect();
+        let mut arena = Box::new([[0i16; 2]; crate::fft_mcu::M]);
+        let mut lines = [0; COLUMNS];
+        let mut run = Run::view(crate::take::FftSize::K8, f.window, Fold::default());
+        for (i, chunk) in pops.chunks(2048).enumerate() {
+            run.load(0, i * 2048, chunk, &mut arena);
+        }
+        for step in crate::take::ComputeStep::ALL {
+            run.compute(0, step, &mut arena, &mut lines);
+        }
+        let mut trace = Trace::new();
+        trace.update_from(&run, &lines, f);
+        trace
+    }
+
+    /// The same 1 Vpp sine on CH1 at 500 mV/div and on CH2 at 1 V/div or 100 mV/div with a 10X
+    /// probe: in dBV both peaks have one height, as both levels read -9 dBV; the channel with the
+    /// higher full-scale level is drawn as alone. In dB or with one channel off no lane moves.
+    #[test]
+    fn equal_voltages_have_equal_height_in_dbv() {
+        let source = Source::Both { next_ch2: false };
+        let dbv = Fft { on: true, source, unit: Unit::DbV, ..Fft::default() };
+        let t = [trace_of_sine(&dbv, 25.0), trace_of_sine(&dbv, 12.5)];
+        for (range, probe) in [(10, [1, 1]), (7, [1, 10])] {
+            let mut s = Setup::default();
+            ((s.ch[0].on, s.ch[0].range), (s.ch[1].on, s.ch[1].range)) = ((true, 9), (true, range));
+            let lower = lanes_lower(&dbv, &s, probe);
+            let mut out = [[EMPTY; crate::spans::SPAN_COLS]; 2];
+            view_spans_both(&t, &dbv, [true; 2], lower, &mut out);
+            let top = |lane: &[Span]| lane[..COLUMNS].iter().map(|s| s.top).max().unwrap();
+            let tops = [top(&out[0]), top(&out[1])];
+            assert!(tops[0].abs_diff(tops[1]) <= 1, "peak tops {tops:?}");
+            assert_eq!(tops[1], t[1].rows(&dbv).into_iter().max().unwrap());
+            assert_eq!(lanes_lower(&Fft { unit: Unit::Db, ..dbv }, &s, probe), [0; 2]);
+            s.ch[1].on = false;
+            assert_eq!(lanes_lower(&dbv, &s, probe), [0; 2]);
+        }
     }
 
     /// The lane and the columns of the table's rows: a wrong one colours a line the table does not

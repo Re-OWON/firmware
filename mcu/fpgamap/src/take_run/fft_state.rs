@@ -368,10 +368,12 @@ impl<'a> TakeRunner<'a> {
             // no run follows yet (loop gated): the CH2 spans + marker of the new result now, as the
             // kept Done path does; a running run draws them at its Done
             if let (false, Outcome::Spans { setup, .. }) = (active, self.outcome) {
-                f.view_marker = res.view.draw(&bufs.view_trace, bufs.frame.redraw(), &cfg, &setup);
+                let probe = res.math.probe;
+                let frame = bufs.frame.redraw();
+                f.view_marker = res.view.draw(&bufs.view_trace, frame, &cfg, &setup, probe);
                 // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
                 if !setup.xy && !cfg.source.is_both() {
-                    let fft = res.view.drawn_key(&cfg);
+                    let fft = res.view.drawn_key(&cfg, &setup, probe);
                     bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1], fft);
                 }
                 done::colour_peaks(res, bufs, &cfg, &setup);
@@ -466,7 +468,7 @@ impl ViewState {
 
     /// The view `cfg` as drawn now into the finished frame: lane 1 = the trace; with CH1+CH2 lane 0
     /// = the CH1 trace and lane 1 the CH2 trace, an off channel's lane EMPTY. Returns the marker
-    /// column.
+    /// column. `probe` = the probe factors of the channels.
     #[inline(never)]
     pub(super) fn draw(
         &self,
@@ -474,11 +476,13 @@ impl ViewState {
         frame: &mut scope_core::spans::Frame,
         cfg: &fft::Fft,
         s: &Setup,
+        probe: [u16; 2],
     ) -> Option<usize> {
         let drawn = self.drawn(cfg);
         if drawn.source.is_both() {
             let on = [s.ch[0].on, s.ch[1].on];
-            return fft_view::view_spans_both(traces, &drawn, on, frame);
+            let lower = fft_view::lanes_lower(&drawn, s, probe);
+            return fft_view::view_spans_both(traces, &drawn, on, lower, frame);
         }
         fft_view::view_spans(&traces[0], &drawn, &mut frame[1])
     }
@@ -488,9 +492,11 @@ impl ViewState {
         fft_view::drawn_cfg(cfg, self.cfg.as_ref())
     }
 
-    /// `fft_view::drawn_key` of view `cfg` as drawn now.
-    pub(super) fn drawn_key(&self, cfg: &fft::Fft) -> u32 {
-        fft_view::drawn_key(cfg, self.cfg.as_ref())
+    /// `fft_view::drawn_key` of view `cfg` as drawn now over the setup `s`, with the place of its
+    /// lanes: a new one (Unit, probe) restarts the hold.
+    pub(super) fn drawn_key(&self, cfg: &fft::Fft, s: &Setup, probe: [u16; 2]) -> u32 {
+        let [lower1, lower2] = fft_view::lanes_lower(&self.drawn(cfg), s, probe).map(u32::from);
+        fft_view::drawn_key(cfg, self.cfg.as_ref()) ^ (lower1 | lower2 << 16)
     }
 }
 
