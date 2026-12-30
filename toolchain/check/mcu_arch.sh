@@ -15,7 +15,8 @@
 #     that names it except its own definition (crate edges: the quick gate)
 #   4 no `<file>.rs:<line>` reference in a comment (line numbers rot)
 #   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1
-#     KB | taken-flag | static-lifetime (a value a `&'static` borrow needs), in a comment on the
+#     KB | taken-flag | static-lifetime (a value a `&'static` borrow needs) | release mark (a value
+#     that only the release check reads out of the image), in a comment on the
 #     same line or in the comment / attribute block directly above it
 #   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no
 #     symbol of a memory.x cold-block pattern below HOT_END (toolchain/flash/flashmap.py), no
@@ -106,7 +107,7 @@ report 4 ".rs:<line> reference in a comment" $V
 : > $V
 for f in $(SRC | grep "^$MCU/fw/"); do
   awk -v F="${f#$ROOT/}" '
-    function reasoned(s) { return s ~ /ISR-shared|debugger-read|buffer >= 1 ?KB|taken-flag|static-lifetime/ }
+    function reasoned(s) { return s ~ /ISR-shared|debugger-read|buffer >= 1 ?KB|taken-flag|static-lifetime|release mark/ }
     /^[ \t]*(pub([ \t]*\([^)]*\))?[ \t]+)?static([ \t]+mut)?[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/ {
       ok = reasoned($0) || reasoned(block); if (!ok) print F ":" NR ": " $0; block = ""; next }
     /^[ \t]*(\/\/|#\[)/ { block = block "\n" $0; next }
