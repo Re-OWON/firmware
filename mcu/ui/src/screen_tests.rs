@@ -65,7 +65,8 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::TextBlocks::ALL,
     );
     // The look's status cells over an open menu (above the tray)
-    let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
+    let math_shown = screen::math_label(user, shown, v.fft.is_on()).is_some();
+    let live = main_screen::MainView { menu_open: menu.is_open(), math_shown, ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
     let label = label_of(shown, &v.fft);

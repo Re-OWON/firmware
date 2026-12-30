@@ -94,6 +94,8 @@ pub struct MainView<'a> {
     /// The top bar's power symbol (USB plug, battery bars, bolt, low-battery marks).
     pub power: PowerShown,
     pub ch: [ChannelView<'a>; 2],
+    /// The Math trace is on the screen: its zero marker "M" stands at the screen centre.
+    pub math_shown: bool,
     /// The knob focus: the selected channel box (`selected`); HOR: the `M:` and `T:` boxes, TRIG:
     /// the trigger box and the `T:` box are drawn as the selected box (light grey, black text).
     pub focus: Focus,
@@ -167,6 +169,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
             zero_row: 169,
         },
     ],
+    math_shown: false,
     focus: Focus::Channel(scope_core::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
     trig_source: ChannelId::Ch1,
@@ -539,6 +542,7 @@ pub(crate) fn live_through<'a>(
         running: inp.running,
         timebase: t.timebase.view(),
         ch: [channel(0, t.scale[0].view()), channel(1, t.scale[1].view())],
+        math_shown: false,
         sample_rate: t.rate.as_str(),
         trig_source: inp.trig_source,
         trig_label: t.trig_label.as_str(),

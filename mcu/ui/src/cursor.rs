@@ -38,16 +38,17 @@ const VOLT_LETTER_X: i32 = COL_MIN + 1;
 /// Left edge of the texts at the left of the plot: the readout box, the REF info lines and the
 /// measurements.
 pub const LEFT_TEXT_X: i32 = COL_MIN + 12;
-// the letters of the voltage lines stay readable beside every text
+// the letters of the voltage lines, one free pixel round them, end left of every text
 const _: () = {
     let face = crate::face::FACE_S;
     let a = (b'A' - face.first) as usize;
-    assert!(VOLT_LETTER_X + face.glyphs[a].adv as i32 <= LEFT_TEXT_X);
-    assert!(VOLT_LETTER_X + face.glyphs[a + 1].adv as i32 <= LEFT_TEXT_X);
+    assert!(VOLT_LETTER_X + face.glyphs[a].adv as i32 + 2 <= LEFT_TEXT_X);
+    assert!(VOLT_LETTER_X + face.glyphs[a + 1].adv as i32 + 2 <= LEFT_TEXT_X);
 };
 /// The upright grid line in the middle: the columns left and right of it are not equally many.
 const COL_CENTRE: i32 = TRIG_COL;
-const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
+/// The row in the middle of the plot: the zero of a trace at position 0 and of the Math trace.
+pub const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -207,19 +208,26 @@ pub fn colour(kind: Kind) -> Code {
     }
 }
 
-/// Rows of a line's end label: a capital letter of the text face, without the rows of descenders.
-const LABEL_ROWS: i32 = 8;
+/// Rows of a line's end label: a capital letter of the text face (8 rows, no descenders) and one
+/// free pixel round it.
+const LABEL_ROWS: i32 = 10;
 
 /// Rows each voltage line keeps clear of the readout box: its end label (`LABEL_ROWS` above the
-/// line, below it at the top frame), the free row between them and the line itself, so the box
-/// never crosses a full-width line, active or dashed.
-const LINE_CLEAR_ROWS: i32 = LABEL_ROWS + 2;
+/// line, below it at the top frame) and the free row between them, so the box never crosses a
+/// full-width line, active or dashed.
+const LINE_CLEAR_ROWS: i32 = LABEL_ROWS + 1;
 
-/// The opaque end label `name` of a line: its cell starts at column `x`, row `top`.
-fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, ink: Code) {
-    let cell = Area { x0: x, x1: x + text_width(name) - 1, y0: top, y1: top + LABEL_ROWS - 1 };
-    rect(f, cell, carbon::SURFACE);
-    text(f, name, x, top + LABEL_ROWS, ink);
+/// Columns of the end label `name`.
+fn label_width(name: &str) -> i32 {
+    text_width(name) + 2
+}
+
+/// The end label `name` of a line, black on a cell in the line's `colour`; the cell starts at
+/// column `x`, row `top`.
+fn end_label(f: &mut Frame, name: &str, x: i32, top: i32, colour: Code) {
+    let cell = Area { x0: x, x1: x + label_width(name) - 1, y0: top, y1: top + LABEL_ROWS - 1 };
+    rect(f, cell, colour);
+    text(f, name, x + 1, top + LABEL_ROWS - 1, Code::BLACK);
 }
 
 /// First row of the box of the voltage lines where no line is near: it uses the rows above
@@ -310,7 +318,7 @@ pub fn draw_stacked(
         // left end (below it at the top frame)
         let name = ["A", "B"][i];
         let (x, top) = if upright {
-            let w = text_width(name);
+            let w = label_width(name);
             (if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }, ROW_MIN)
         } else {
             (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
@@ -615,19 +623,19 @@ pub(crate) mod tests {
         }
     }
 
-    /// The end label `name` drawn in FACE_S on a SURFACE cell at `at`: the expected picture of a
-    /// line end.
+    /// The end label `name` at `at`, black in FACE_S on a cell of the line's colour with one free
+    /// pixel round the letter: the expected picture of a line end.
     fn glyph(kind: Kind, name: &str, at: Point) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| {
-            let x1 = at.x + text_width(name) - 1;
-            rect(b, Area { x0: at.x, x1, y0: at.y, y1: at.y + 7 }, carbon::SURFACE);
-            crate::face::text(b, crate::face::FACE_S, name, at.x, at.y + 8, colour(kind));
+            let x1 = at.x + text_width(name) + 1;
+            rect(b, Area { x0: at.x, x1, y0: at.y, y1: at.y + 9 }, colour(kind));
+            crate::face::text(b, crate::face::FACE_S, name, at.x + 1, at.y + 9, Code::BLACK);
         })
     }
 
     fn same_cell(a: &crate::Image, b: &crate::Image, at: Point) -> bool {
-        (0..8).all(|dy| {
-            (0..text_width("A")).all(|dx| {
+        (0..10).all(|dy| {
+            (0..text_width("A") + 2).all(|dx| {
                 a.get((at.x + dx) as usize, (at.y + dy) as usize)
                     == b.get((at.x + dx) as usize, (at.y + dy) as usize)
             })
@@ -640,7 +648,7 @@ pub(crate) mod tests {
         // voltage lines: the label sits above the line's left end
         let img = render(&c, CH1_V, Active::A);
         for (i, name) in ["A", "B"].into_iter().enumerate() {
-            let at = Point::new(COL_MIN + 1, c.rows[i] - 9);
+            let at = Point::new(COL_MIN + 1, c.rows[i] - 11);
             assert!(same_cell(&img, &glyph(CH1_V, name, at), at), "voltage label {name}");
             let other = if name == "A" { "B" } else { "A" };
             assert!(!same_cell(&img, &glyph(CH1_V, other, at), at), "{name} is not {other}");
@@ -658,9 +666,9 @@ pub(crate) mod tests {
         top.rows[0] = ROW_MIN + 2;
         let at = Point::new(COL_MIN + 1, top.rows[0] + 2);
         assert!(same_cell(&render(&top, CH2_V, Active::A), &glyph(CH2_V, "A", at), at));
-        // the label is above the line while it fits (line row 29 -> label row 20) and below it from
-        // row 28 up
-        for (row, label_row) in [(28, 30), (29, 20)] {
+        // the label is above the line while it fits (line row 31 -> label row 20) and below it from
+        // row 30 up
+        for (row, label_row) in [(30, 32), (31, 20)] {
             let mut v = c;
             v.rows[0] = row;
             let at = Point::new(COL_MIN + 1, label_row);
@@ -671,7 +679,7 @@ pub(crate) mod tests {
         }
         // time lines: the label is right of the line while its cell fits left of the right frame,
         // else left of it
-        let w = text_width("A");
+        let w = text_width("A") + 2;
         let last_right = COL_MAX - 2 - w;
         for p in [last_right, last_right + 1, 307, 310] {
             let mut t = c;
@@ -911,23 +919,22 @@ pub(crate) mod tests {
     }
 
     /// The voltage readout box (36 rows) sits at the first of: row 22, just below the upper line
-    /// (row + 11), just below the lower line, that leaves 10 free rows to both lines; at row 22 too
+    /// (row + 12), just below the lower line, that leaves 11 free rows to both lines; at row 22 too
     /// if the rows from `end` down are taken.
     #[test]
     fn voltage_readout_box_row_follows_the_clearance_rule() {
         for (lines, end, want) in [
-            ([69, 169], 217, 22), // the default lines
-            ([68, 169], 217, 22), // box ends on 57: 10 free rows above the upper line
-            ([67, 169], 217, 78), // 9 free rows only: below the upper line
-            ([23, 169], 217, 34),
-            ([30, 40], 217, 51), // the lower line is in the way below the upper one
-            ([60, 117], 217, 71), // box ends on 106: 10 free rows above the lower line
-            ([60, 116], 217, 127), // 9 free rows only: below the lower line
-            ([180, 60], 217, 71), // line A is the lower one
-            ([60, 117], 107, 71),
-            ([60, 117], 106, 22),
-            ([60, 116], 163, 127),
-            ([60, 116], 162, 22),
+            ([69, 169], 217, 22), // the default lines: box ends on 57, 11 free rows above the upper
+            ([68, 169], 217, 80), // 10 free rows only: below the upper line
+            ([23, 169], 217, 35),
+            ([30, 40], 217, 52), // the lower line is in the way below the upper one
+            ([60, 119], 217, 72), // box ends on 107: 11 free rows above the lower line
+            ([60, 118], 217, 130), // 10 free rows only: below the lower line
+            ([180, 60], 217, 72), // line A is the lower one
+            ([60, 119], 108, 72),
+            ([60, 119], 107, 22),
+            ([60, 118], 166, 130),
+            ([60, 118], 165, 22),
         ] {
             let c = Cursors { rows: lines, ..Cursors::default() };
             let got = readout_rows(&c, CH2_V, &|(_, last)| last < end);

@@ -46,6 +46,7 @@ pub(super) fn peek(f: &mut Frame, p: &PeekView) {
         let (y, e) = (first + PEEK_ROW * i as i32, start + i);
         let ink = peek_row(f, x0, x1, y, i + 1 == shown, e == usize::from(p.current));
         face::text(f, FACE_S, p.entries[e], x0 + PEEK_TEXT_X, y + PEEK_BASELINE, ink);
+        more_mark(f, (x1, y), e, (start, shown, p.entries.len()), ink);
     }
 }
 
@@ -79,6 +80,30 @@ fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Co
     }
 }
 
+/// A small triangle at the right end of the first / last shown row while the list goes on above /
+/// below the window (`start`, `shown`) of its `n` entries: row `y` of the entry `e`, the column's
+/// last column `x1`, in the ink of the row.
+fn more_mark(
+    f: &mut Frame,
+    (x1, y): (i32, i32),
+    e: usize,
+    (start, shown, n): (usize, usize, usize),
+    ink: Code,
+) {
+    let widths = if e == start && start > 0 {
+        [1, 3, 5]
+    } else if e + 1 == start + shown && e + 1 < n {
+        [5, 3, 1]
+    } else {
+        return;
+    };
+    crate::main_chrome::triangle(f, x1 - MORE_MARK.0, y + MORE_MARK.1, &widths, ink);
+}
+
+/// The centre column of the triangle left of the column's last column and its first row from the
+/// entry's first row.
+const MORE_MARK: (i32, i32) = (5, 4);
+
 /// The Type list popup in the look of the peek list: the peek column of 13 entries over the
 /// list's cell (`peek_window(13, at)`: column rows 26..183, entry k from row 28 + 12 k), the
 /// highlighted type on WHITE with BLACK ink, the others GREY2; a 7 x 7 tick square at x0 + 4 per
@@ -105,11 +130,11 @@ pub(super) fn list(f: &mut Frame, l: &ListView) {
             tick_square(f, x0 + LIST_SQUARE_X, y + LIST_SQUARE_DY, l.measures & (1 << k) != 0, ink);
         }
         face::text(f, FACE_S, name, x0 + LIST_TEXT_X, y + PEEK_BASELINE, ink);
+        more_mark(f, (x1, y), k, (start, shown, MEASURE_LIST.len()), ink);
     }
 }
 
-// More entries than the column holds (15 types + Clear all): `list` shows the peek window around
-// the highlight.
+// More entries than the column holds: `list` shows the peek window around the highlight.
 const _: () = assert!(MEASURE_LIST.len() > PEEK_MAX);
 /// Type list entry layout from the column's first column / the entry's first row: the square (top =
 /// the S face cap top, baseline - 8) and the name's pen.

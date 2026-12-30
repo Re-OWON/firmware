@@ -47,7 +47,7 @@ Left + Right together put the trigger position to the centre, except in the FFT.
 ## The oscilloscope screen
 
 - **Top line:** the trigger state, the sample rate, the record length, the place of the screen in the record, the trigger position, the battery.
-- **Marks at the edge:** left, the zero line of each channel; right, the trigger level; top, the trigger point.
+- **Marks at the edge:** left, the zero line of each channel and of the Math trace (M); right, the trigger level; top, the trigger point.
 - **Boxes at the bottom:** volts per division of channel 1 and 2, time per division (H) with the acquisition mode, and the trigger level.
 
 The texts of the trigger state are explained in [a steady picture](trigger.md#what-the-box-at-the-top-left-says).

@@ -6,7 +6,7 @@
 
 use crate::band_work::BandWork;
 use crate::cursor::LEFT_TEXT_X;
-use crate::draw::{Area, CELL_BASE, KEY_AREA, rect, slot_text, text_cell, text_width};
+use crate::draw::{Area, CELL_BASE, KEY_AREA, TEXT_END, rect, slot_text, text_cell, text_width};
 use crate::quantity::{LabelBuf, chrome3};
 use crate::text::{Text24, write_dec};
 use crate::text::{eng, eng_short};
@@ -93,7 +93,7 @@ fn source_colour(source: Source) -> crate::Code {
 /// (`text_width(MATH_TAG)` is below it).
 const MATH_TAG_PX: i32 = 28;
 // the On / All panel ends left of the tag
-const _: () = assert!(panel_cols(3).1 <= KEY_AREA.x1 - 2 - MATH_TAG_PX);
+const _: () = assert!(panel_cols(3).1 <= TEXT_END - MATH_TAG_PX);
 
 /// Fills the panel, `width` columns wide and ending at `bottom` (clipped to the key area), and
 /// returns its top row.
@@ -326,7 +326,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let width = (shown - 1) / v.lines * COLUMN_PITCH + LINE_SLOT_W;
     let top = panel(f, v, bottom, width);
     let mut tag = |text: &str, y| {
-        text_cell(f, text, KEY_AREA.x1 - 2 - text_width(text), y, code, carbon::SURFACE);
+        text_cell(f, text, TEXT_END - text_width(text), y, code, carbon::SURFACE);
     };
     if v.ch == Source::Math {
         tag(MATH_TAG, top);
@@ -384,7 +384,6 @@ pub fn draw_trend_labels(
     let Some((hi, lo)) = labels else { return };
     crate::draw::label_block(
         f,
-        KEY_AREA.x1 - 3,
         TREND_ROWS,
         TREND_TOP + crate::draw::CELL_BASE,
         (&[hi.parts().0, lo.parts().0], &[hi.parts().1, lo.parts().1]),
@@ -403,7 +402,6 @@ pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl
     let t = work.format(|| bode_label::bode_label_text(label));
     crate::draw::label_block(
         f,
-        KEY_AREA.x1 - 3,
         rows,
         TREND_TOP + crate::draw::CELL_BASE,
         (&["Bode "], &[t.as_str()]),
@@ -412,7 +410,7 @@ pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl
 }
 
 /// Columns (x0, x1 inclusive) the measure panel can reach for `Show` = `show` (1 On, 2 Stats,
-/// 3 All): Stats has the cells of `STAT_ENDS`, On and All `COLUMNS` columns. The host
+/// 3 All): Stats reaches the last trace column, On and All have `COLUMNS` columns. The host
 /// scope check masks the panel values (the SETUP? read-back does not carry them) over
 /// these columns.
 pub const fn panel_cols(show: u8) -> (i32, i32) {
@@ -426,12 +424,14 @@ pub const fn panel_cols(show: u8) -> (i32, i32) {
 /// Stats panel lines: the header and one per chosen type.
 pub const STATS_LINES: i32 = 1 + SHOWN_MAX as i32;
 /// Ends (exclusive, px from the panel's left edge) of the Stats panel's cells: type and current
-/// value, avg, min, max, n; the last ends with the blocks at the right of the plot.
+/// value, avg, min, max, n; the last ends with the texts at the right of the plot.
 pub(crate) const STAT_ENDS: [i32; 5] = {
     let avg = LINE_SLOT_W + STAT_PITCH;
-    [LINE_SLOT_W, avg, avg + STAT_PITCH, avg + 2 * STAT_PITCH, KEY_AREA.x1 - 2 - LEFT_TEXT_X]
+    [LINE_SLOT_W, avg, avg + STAT_PITCH, avg + 2 * STAT_PITCH, TEXT_END - LEFT_TEXT_X]
 };
-const STATS_WIDTH: i32 = STAT_ENDS[4];
+/// The Stats panel's fill reaches the last trace column: no trace shows right of it, and the
+/// pointer of the trigger level marker in the frame column stays.
+const STATS_WIDTH: i32 = TEXT_END + 2 - LEFT_TEXT_X;
 
 /// The widest value of a type; the levels are those of AxB, wider than any in V or A.
 const fn widest(kind: Kind) -> &'static str {
@@ -715,7 +715,7 @@ mod tests {
     fn math_source_is_green_with_a_math_tag() {
         let math = Source::Math;
         let st = scope_core::measure::Stats::new();
-        let tag_x = KEY_AREA.x1 - 2 - 6 * MATH_TAG.len() as i32;
+        let tag_x = TEXT_END - 6 * MATH_TAG.len() as i32;
         let tag_ink = |f: &crate::Image, y0: i32| {
             (tag_x..KEY_AREA.x1)
                 .any(|x| (y0..y0 + LINE_H).any(|y| f.get(x as usize, y as usize) == carbon::GREEN))
@@ -895,5 +895,5 @@ mod tests {
         assert_eq!(h, GOLD);
     }
     /// Taken from the guarded drawing.
-    const GOLD: [u64; 3] = [0x862dee94eaf28617, 0x5bf1e4a9a5efa2fd, 0xee053da7e738d555];
+    const GOLD: [u64; 3] = [0x862dee94eaf28617, 0xcd4d950062ab00bd, 0xee053da7e738d555];
 }

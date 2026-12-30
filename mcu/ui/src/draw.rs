@@ -8,6 +8,9 @@ use embedded_graphics::primitives::Rectangle;
 
 /// The FPGA graticule rectangle (frame lines included) = the only key area of the main screen.
 pub const KEY_AREA: Area = Area { x0: 10, x1: 311, y0: 19, y1: 220 };
+/// Pen end (exclusive) of the texts at the right edge of the trace area. A panel there reaches one
+/// column further, the last trace column: no trace and no cursor line shows right of it.
+pub(crate) const TEXT_END: i32 = crate::cursor::COL_MAX - 1;
 
 /// An inclusive pixel rectangle.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,12 +110,11 @@ pub(crate) fn slot_text(
     text(f, value, x_end.max(x + lw + vw) - vw, row, c);
 }
 
-/// A panel block ending at column `right`: the widest of the `lines` (values) and their `labels`
-/// (none = no labels) sets its width, the panel fills `rows` (first, last), line i has its baseline
-/// on `base + CELL_H * i`; texts end at `right`.
+/// A panel block at the right edge of the trace area: the widest of the `lines` (values) and their
+/// `labels` (none = no labels) sets its width, the panel fills `rows` (first, last), line i has its
+/// baseline on `base + CELL_H * i`; texts end at `TEXT_END`.
 pub(crate) fn label_block(
     f: &mut Frame,
-    right: i32,
     rows: (i32, i32),
     base: i32,
     (labels, lines): (&[&str], &[&str]),
@@ -124,15 +126,15 @@ pub(crate) fn label_block(
     }
     rect(
         f,
-        Area { x0: right - w - 1, x1: right + 1, y0: rows.0, y1: rows.1 },
+        Area { x0: TEXT_END - w - 1, x1: TEXT_END + 1, y0: rows.0, y1: rows.1 },
         crate::carbon::SURFACE,
     );
     for (i, s) in lines.iter().enumerate() {
         slot_text(
             f,
             (labels.get(i).copied().unwrap_or(""), s),
-            right - w,
-            right,
+            TEXT_END - w,
+            TEXT_END,
             base + CELL_H * i as i32,
             ink,
         );
@@ -325,14 +327,13 @@ mod fresh_view_tests {
             FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
         let img =
             crate::tests::image(|f| fft_label::draw(f, Some(&l), &Default::default(), Direct));
-        let right = KEY_AREA.x1 - 3;
         for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
         {
             ends_at_slot_end(
                 &img,
                 Code::WHITE,
                 KEY_AREA.x0 + 120,
-                right,
+                TEXT_END,
                 y0,
                 y0 + CELL_H - 1,
                 what,
@@ -341,7 +342,7 @@ mod fresh_view_tests {
         only_inside(
             &img,
             carbon::SURFACE,
-            Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 },
+            Area { x0: KEY_AREA.x0, x1: TEXT_END + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 },
             "label panels",
         );
     }

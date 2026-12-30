@@ -6,7 +6,7 @@
 //! trigger-position bar starts at col 105). Every number comes from the pure fns
 //! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
 //! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
-use crate::draw::{Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text_width};
+use crate::draw::{Area, CELL_BASE, CELL_H, TEXT_END, label_block, rect, slot_text, text_width};
 use crate::main_screen::RANGE_GAP;
 use crate::text::{Text24, Text32};
 
@@ -25,15 +25,12 @@ use scope_core::user::{Probe, ProbeUnit};
 mod cold;
 use cold::draw_table;
 
-/// Label rows and the right margin inside the trace-area frame.
+/// Label rows inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
 pub const ROW_BOTTOM: i32 = 56;
 /// The rows (first, last) of the `Pk` lines: line 2 and the CH2 line 3 of `Block::FftBoth`.
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const PK_ROWS: (i32, i32) = (ROW_TOP + CELL_H, Block::FftBoth.last_row());
-const RIGHT: i32 = KEY_AREA.x1 - 3;
-/// Last column of the label block (`label_block`).
-pub const LAST_COL: i32 = RIGHT + 1;
 /// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
 /// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).
 const fn base(line: i32) -> i32 {
@@ -571,7 +568,7 @@ pub fn draw_math(
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
     let _ = work.format(|| crate::main_screen::math_scale_text(&mut a, u, level));
-    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
+    label_block(f, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
@@ -603,7 +600,6 @@ pub fn draw(
             let lines = [title.as_str(), a.as_str(), b.as_str()];
             label_block(
                 f,
-                RIGHT,
                 (ROW_TOP, bottom),
                 base(0),
                 (&[], &lines[..1 + l.body_len()]),
@@ -616,13 +612,14 @@ pub fn draw(
         let mut r = Text24::new();
         let _ = work.format(|| l.range(&mut r));
         let base = range_rows.0 + CELL_BASE;
-        label_block(f, RIGHT, range_rows, base, (&[], &[r.as_str()]), Code::WHITE);
+        label_block(f, range_rows, base, (&[], &[r.as_str()]), Code::WHITE);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draw::KEY_AREA;
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
     use scope_core::timebase::Tb;
@@ -817,17 +814,17 @@ mod tests {
         let img = render(Some(l));
         let mut title = Line::new();
         l.line1(&mut title).unwrap();
-        let left = RIGHT - text_width(title.as_str());
+        let left = TEXT_END - text_width(title.as_str());
         for i in 0..fft_peaks::ROWS {
             let row = s(|t| l.body_line(i, t));
             let (front, level) = row.rsplit_once(' ').unwrap();
-            let level_x = RIGHT - text_width(level);
+            let level_x = TEXT_END - text_width(level);
             let want = crate::tests::image(|b| {
                 crate::draw::text(b, front, left, base(1 + i as i32), Code::WHITE);
                 crate::draw::text(b, level, level_x, base(1 + i as i32), Code::WHITE);
             });
             let top = ROW_TOP + CELL_H * (1 + i as i32);
-            for (x, y) in (top..top + CELL_H).flat_map(|y| (left..RIGHT).map(move |x| (x, y))) {
+            for (x, y) in (top..top + CELL_H).flat_map(|y| (left..TEXT_END).map(move |x| (x, y))) {
                 let white = |img: &crate::Image| img.get(x as usize, y as usize) == Code::WHITE;
                 assert_eq!(white(&img), white(&want), "{row} at {x},{y}");
             }
@@ -993,11 +990,11 @@ mod tests {
             }
         }
         assert!(n > 100);
-        // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room
-        // for the trace area
+        // the panel spans TEXT_END - w - 1 ..= TEXT_END + 1; it stays right of the left screen edge
+        // with room for the trace area
         std::println!("longest label text {longest} px");
         assert!(
-            RIGHT - longest > KEY_AREA.x0 + 100,
+            TEXT_END - longest > KEY_AREA.x0 + 100,
             "label {longest} px too wide for the trace area"
         );
     }

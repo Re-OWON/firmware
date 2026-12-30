@@ -786,20 +786,14 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
     );
 }
 
-/// The main view with both channels on, CH1's zero row `a`, CH2's `b`, CH2 tagged `tag2`; `on` =
-/// which channels are shown.
-fn zero_pair_view(
-    a: i32,
-    b: i32,
-    tag2: &'static str,
-    on: [bool; 2],
-) -> crate::main_screen::MainView<'static> {
+/// The main view with both channels on, CH1's zero row `a`, CH2's `b`; `on` = which
+/// channels are shown.
+fn zero_pair_view(a: i32, b: i32, on: [bool; 2]) -> crate::main_screen::MainView<'static> {
     use crate::main_screen::{LiveText, TextBlocks, live};
     let t = std::boxed::Box::leak(std::boxed::Box::new(LiveText::new()));
     let mut v = live(&marker_input([0, 0], 0, 25), t, TextBlocks::ALL);
     v.ch[0].zero_row = a;
     v.ch[1].zero_row = b;
-    v.ch[1].tag = tag2;
     v.ch[0].on = on[0];
     v.ch[1].on = on[1];
     v
@@ -824,11 +818,12 @@ fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
     ink
 }
 
-/// Two zero rows 0, 5 and 10 apart (the tabs would overlap), with the "2" and the Math "M" tag, and
-/// both clamped to the top or bottom of the trace area: both tabs show in full (11 rows of their
-/// colour in cols 0..=7), both tags ink exactly as when drawn alone, each pointer (col 9) sits on
-/// its own zero row (equal rows: CH1's tip, CH2's pointer just below it), the bevel col 8 holds the
-/// channel colour on rows tab-4..=tab+4, and every marker pixel stays in cols 0..=9.
+/// Two zero rows 0, 5 and 10 apart (the tabs would overlap), and both clamped to the top or
+/// bottom of the trace area: both tabs show in full (11 rows of their colour in cols 0..=7), both
+/// tags ink exactly as when drawn alone, each pointer (col 9) sits on its own zero row (equal
+/// rows: CH1's tip, CH2's pointer just below it), the bevel col 8 holds the channel colour on
+/// rows tab-4..=tab+4, and every marker pixel stays in cols 0..=9. With the Math marker at the
+/// screen centre all three tabs show in full, in the order of their zero rows.
 #[test]
 fn near_zero_markers_stack_both_tabs() {
     use crate::cursor::{ROW_MAX, ROW_MIN};
@@ -846,53 +841,63 @@ fn near_zero_markers_stack_both_tabs() {
     ];
     let ident = [carbon::CH1, carbon::CH2];
     for (a, b) in cases {
-        for tag2 in ["2", "M"] {
-            let v = zero_pair_view(a, b, tag2, [true, true]);
-            let img = image(|f| draw(f, &v));
-            let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
-            for x in 0..crate::WIDTH {
-                for y in ROW_MIN as usize..=ROW_MAX as usize {
-                    if img.get(x, y) != none.get(x, y) {
-                        assert!(
-                            x <= 9,
-                            "rows {a},{b}: marker pixel at col {x} row {y} in the plot"
-                        );
-                    }
+        let v = zero_pair_view(a, b, [true, true]);
+        let img = image(|f| draw(f, &v));
+        let none = image(|f| draw(f, &zero_pair_view(a, b, [false, false])));
+        for x in 0..crate::WIDTH {
+            for y in ROW_MIN as usize..=ROW_MAX as usize {
+                if img.get(x, y) != none.get(x, y) {
+                    assert!(x <= 9, "rows {a},{b}: marker pixel at col {x} row {y} in the plot");
                 }
             }
-            for k in 0..2 {
-                let tab_rows = (ROW_MIN..=ROW_MAX)
-                    .filter(|&y| (0..=7usize).any(|x| img.get(x, y as usize) == ident[k]));
-                let first = tab_rows.clone().next().expect("tab rows");
-                assert_eq!(tab_rows.count(), 11, "rows {a},{b} tag {tag2:?}: ch{k} tab rows shown");
-                // The bevel col 8 holds the own colour on rows tab-4..=tab+4 and not on tab-5 and
-                // tab+5
-                for y in first..first + 11 {
-                    let bevel = (first + 1..=first + 9).contains(&y);
-                    assert_eq!(
-                        img.get(8, y as usize) == ident[k],
-                        bevel,
-                        "rows {a},{b} tag {tag2:?}: ch{k} bevel col 8 row {y}"
-                    );
-                }
-                let mut on = [false, false];
-                on[k] = true;
-                let alone = zero_tag_ink(zero_pair_view(a, b, tag2, on), k);
-                assert!(alone > 0);
-                assert_eq!(zero_tag_ink(v, k), alone, "rows {a},{b} tag {tag2:?}: ch{k} tag ink");
-            }
-            let tip = |row: i32| img.get(9, row as usize);
-            if a == b {
-                assert_eq!(tip(a), carbon::CH1, "equal rows {a}: CH1 tip");
+        }
+        for k in 0..2 {
+            let tab_rows = (ROW_MIN..=ROW_MAX)
+                .filter(|&y| (0..=7usize).any(|x| img.get(x, y as usize) == ident[k]));
+            let first = tab_rows.clone().next().expect("tab rows");
+            assert_eq!(tab_rows.count(), 11, "rows {a},{b}: ch{k} tab rows shown");
+            // The bevel col 8 holds the own colour on rows tab-4..=tab+4 and not on tab-5 and
+            // tab+5
+            for y in first..first + 11 {
+                let bevel = (first + 1..=first + 9).contains(&y);
                 assert_eq!(
-                    img.get(9, a as usize + 1),
-                    carbon::CH2,
-                    "equal rows {a}: CH2 pointer below the tip"
+                    img.get(8, y as usize) == ident[k],
+                    bevel,
+                    "rows {a},{b}: ch{k} bevel col 8 row {y}"
                 );
-            } else {
-                assert_eq!(tip(a), carbon::CH1, "rows {a},{b}: CH1 tip");
-                assert_eq!(tip(b), carbon::CH2, "rows {a},{b}: CH2 tip");
             }
+            let mut on = [false, false];
+            on[k] = true;
+            let alone = zero_tag_ink(zero_pair_view(a, b, on), k);
+            assert!(alone > 0);
+            assert_eq!(zero_tag_ink(v, k), alone, "rows {a},{b}: ch{k} tag ink");
+        }
+        let tip = |row: i32| img.get(9, row as usize);
+        if a == b {
+            assert_eq!(tip(a), carbon::CH1, "equal rows {a}: CH1 tip");
+            assert_eq!(
+                img.get(9, a as usize + 1),
+                carbon::CH2,
+                "equal rows {a}: CH2 pointer below the tip"
+            );
+        } else {
+            assert_eq!(tip(a), carbon::CH1, "rows {a},{b}: CH1 tip");
+            assert_eq!(tip(b), carbon::CH2, "rows {a},{b}: CH2 tip");
+        }
+    }
+    let centre = crate::cursor::ROW_CENTRE;
+    for (a, b) in [(0, 0), (-8, 6), (-4, -14), (3, 20), (95, 95), (-95, 12)] {
+        let mut v = zero_pair_view(centre + a, centre + b, [true, true]);
+        v.math_shown = true;
+        let img = image(|f| draw(f, &v));
+        let mut marks = [(a, carbon::CH1), (b, carbon::CH2), (0, crate::fft_label::MATH_INK)];
+        marks.sort_by_key(|m| m.0);
+        let mut above = ROW_MIN as usize - 1;
+        for (_, colour) in marks {
+            let tab = |&y: &usize| (0..=7usize).any(|x| img.get(x, y) == colour);
+            let rows: std::vec::Vec<usize> = (above + 1..=ROW_MAX as usize).filter(tab).collect();
+            assert_eq!(rows.len(), 11, "rows {a},{b} of the centre: {colour:?} tab rows shown");
+            above = rows[10];
         }
     }
 }
@@ -902,17 +907,15 @@ fn near_zero_markers_stack_both_tabs() {
 fn distant_zero_markers_unchanged() {
     use crate::main_screen::draw;
     for (a, b) in [(100, 111), (111, 100), (100, 112), (60, 160)] {
-        for tag2 in ["2", "M"] {
-            let both = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, true])));
-            let one = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, false])));
-            let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));
-            let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
-            for x in 0..=9usize {
-                for y in 0..crate::HEIGHT {
-                    let today =
-                        if two.get(x, y) != none.get(x, y) { two.get(x, y) } else { one.get(x, y) };
-                    assert_eq!(both.get(x, y), today, "rows {a},{b} tag {tag2:?}: col {x} row {y}");
-                }
+        let both = image(|f| draw(f, &zero_pair_view(a, b, [true, true])));
+        let one = image(|f| draw(f, &zero_pair_view(a, b, [true, false])));
+        let two = image(|f| draw(f, &zero_pair_view(a, b, [false, true])));
+        let none = image(|f| draw(f, &zero_pair_view(a, b, [false, false])));
+        for x in 0..=9usize {
+            for y in 0..crate::HEIGHT {
+                let today =
+                    if two.get(x, y) != none.get(x, y) { two.get(x, y) } else { one.get(x, y) };
+                assert_eq!(both.get(x, y), today, "rows {a},{b}: col {x} row {y}");
             }
         }
     }

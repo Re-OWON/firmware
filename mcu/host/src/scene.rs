@@ -109,6 +109,7 @@ pub(crate) fn scope_view(
         trig_col_bar: 172,
         power: PowerShown { external: true, battery_bars: Some(3), ..PowerShown::default() },
         ch: [ch(true, "1", 69), ch(ch2_on, "2", 169)],
+        math_shown: false,
         focus,
         sample_rate: "250kSa/s",
         trig_source: ChannelId::Ch1,

@@ -346,16 +346,19 @@ fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl Ban
         return;
     }
     let mut text = main_screen::LiveText::new();
-    let live = scope_live(v, held, &mut text, CELL_TEXTS, work);
-    main_screen::menu_cells(frame, &main_screen::MainView { menu_open: true, ..live });
+    let mut live = scope_live(v, held, &mut text, CELL_TEXTS, work);
+    live.menu_open = true;
+    main_screen::menu_cells(frame, &live);
 }
 
 /// The main screen under the texts of the plot. `held` = `draw`'s run-and-held state.
 #[inline(never)] // own stack frame: `draw` keeps no MainView over its later stages
 fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     let mut text = main_screen::LiveText::new();
-    let live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame), work);
-    main_screen::draw(frame, &main_screen::MainView { menu_open: v.menu.is_open(), ..live });
+    let mut live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame), work);
+    live.menu_open = v.menu.is_open();
+    live.math_shown = v.user.math() != 0 && !v.fft.is_on();
+    main_screen::draw(frame, &live);
 }
 
 /// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the

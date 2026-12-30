@@ -4,7 +4,7 @@
 use crate::Frame;
 use crate::band_work::BandWork;
 use crate::carbon;
-use crate::draw::{KEY_AREA, text_cell, text_width};
+use crate::draw::{KEY_AREA, TEXT_END, text_cell, text_width};
 use crate::measure_view::put_value;
 use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
@@ -46,7 +46,7 @@ pub fn draw_counter(f: &mut Frame, ch: ChannelId, milli_hz: Option<u64>, work: i
     text_cell(
         f,
         t.as_str(),
-        KEY_AREA.x1 - 2 - text_width(t.as_str()),
+        TEXT_END - text_width(t.as_str()),
         COUNTER_ROWS.0,
         code,
         carbon::SURFACE,
@@ -73,7 +73,7 @@ pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
     }
     let code = if failed == 0 { carbon::GREEN } else { carbon::RED };
     let t = work.format(|| mask_line(failed, tested));
-    let x = KEY_AREA.x1 - 2 - COUNTER_SLOT_W - text_width(t.as_str());
+    let x = TEXT_END - COUNTER_SLOT_W - text_width(t.as_str());
     text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, carbon::SURFACE);
 }
 
@@ -139,7 +139,7 @@ pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
     text_cell(
         f,
         t.as_str(),
-        KEY_AREA.x1 - 2 - text_width(t.as_str()),
+        TEXT_END - text_width(t.as_str()),
         SEG_ROWS.0,
         carbon::GREEN,
         carbon::SURFACE,

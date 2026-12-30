@@ -50,8 +50,8 @@ const MENU_CELLS_Y: i32 = 196;
 /// The fresh look draws the status cells at the menu stage while a menu is open (`screen::draw`).
 pub const MENU_CELLS: bool = true;
 
-/// A downward triangle: row `y0 + i` is `widths[i]` wide, centred on `cx`.
-fn down_triangle(f: &mut Frame, cx: i32, y0: i32, widths: &[i32], c: Code) {
+/// A triangle: row `y0 + i` is `widths[i]` wide, centred on `cx`.
+pub(crate) fn triangle(f: &mut Frame, cx: i32, y0: i32, widths: &[i32], c: Code) {
     for (i, w) in widths.iter().enumerate() {
         hline(f, cx - w / 2, cx + w / 2, y0 + i as i32, c);
     }
@@ -145,7 +145,7 @@ fn top_strip(f: &mut Frame, v: &MainView) {
     vline(f, m1, 6, 12, GREY1);
     rect(f, Area { x0: v.window.0, x1: v.window.1, y0: 8, y1: 10 }, WHITE);
     if v.trig_pos_shown {
-        down_triangle(f, v.trig_col_bar, 3, &[7, 5, 3, 1], ORANGE);
+        triangle(f, v.trig_col_bar, 3, &[7, 5, 3, 1], ORANGE);
     }
     // delay: HOR / TRIG focus chips the delay in that cell role's identity colour (one focus colour
     // per role, the same fill as its focused status cell body), black ink
@@ -228,33 +228,60 @@ pub(crate) fn ink_cols(face: &face::PFont, s: &str) -> (i32, i32) {
 /// unstacked.
 const ZERO_TAB_PITCH: i32 = 2 * ZERO_MARKER_HALF + 1;
 
-/// Where a channel's zero marker goes: the centre row of its tab and the rows its arrow may ink
-/// (both ends inclusive).
+/// A shown zero marker.
 #[derive(Clone, Copy)]
-struct ZeroPlace {
+struct ZeroMark<'a> {
+    zero_row: i32,
+    /// The centre row of the tab.
     tab_row: i32,
-    arrow_rows: (i32, i32),
+    tag: &'a str,
+    colour: Code,
 }
 
-/// Zero marker places of CH1 and CH2: two tabs closer than `ZERO_TAB_PITCH` stack edge to edge (CH1
-/// above on equal rows), centred on the two zero rows inside the trace area, and the pointers split
-/// at the middle row (equal rows give the pointer rows up to the middle to the upper tab, the rest
-/// to the lower); else each tab sits on its row.
-fn zero_places(v: &MainView) -> [ZeroPlace; 2] {
-    use crate::cursor::{ROW_MAX, ROW_MIN};
-    let rows = [v.ch[0].zero_row, v.ch[1].zero_row];
-    let mut places = rows.map(|tab_row| ZeroPlace { tab_row, arrow_rows: (i32::MIN, i32::MAX) });
-    let (upper, lower) = if rows[1] < rows[0] { (1, 0) } else { (0, 1) };
-    let gap = rows[lower] - rows[upper];
-    if !(v.ch[0].on && v.ch[1].on) || gap >= ZERO_TAB_PITCH {
-        return places;
+/// The zero markers of `v`: the shown channels' at their zero rows and the Math trace's "M" at the
+/// screen centre. Tabs closer than `ZERO_TAB_PITCH` stack edge to edge in the order of their rows
+/// (equal rows: CH1, CH2, Math from the top), centred on their zero rows inside the trace area, and
+/// the pointers split at the middle row between neighbours; else each tab sits on its row.
+fn zero_markers(f: &mut Frame, v: &MainView) {
+    use crate::cursor::{ROW_CENTRE, ROW_MAX, ROW_MIN};
+    let mark = |zero_row, tag, colour| ZeroMark { zero_row, tab_row: zero_row, tag, colour };
+    let mut marks = [mark(ROW_CENTRE, "M", crate::fft_label::MATH_INK); 3];
+    let mut n = 0;
+    for (k, ch) in v.ch.iter().enumerate() {
+        if ch.on {
+            marks[n] = mark(ch.zero_row, ch.tag, IDENT[k]);
+            n += 1;
+        }
     }
-    let top = (rows[upper] - (ZERO_TAB_PITCH - gap) / 2)
-        .clamp(ROW_MIN + ZERO_MARKER_HALF, ROW_MAX - ZERO_MARKER_HALF - ZERO_TAB_PITCH);
-    let middle = rows[upper] + gap / 2;
-    places[upper] = ZeroPlace { tab_row: top, arrow_rows: (i32::MIN, middle) };
-    places[lower] = ZeroPlace { tab_row: top + ZERO_TAB_PITCH, arrow_rows: (middle + 1, i32::MAX) };
-    places
+    let marks = &mut marks[..n + usize::from(v.math_shown)];
+    for i in [1, 2, 1] {
+        if i < marks.len() && marks[i].zero_row < marks[i - 1].zero_row {
+            marks.swap(i, i - 1);
+        }
+    }
+    // each round halves what is left of an overlap: three part any three tabs
+    let last = marks.len() as i32 - 1;
+    for _ in 0..3 {
+        for i in 1..marks.len() {
+            let overlap = ZERO_TAB_PITCH - (marks[i].tab_row - marks[i - 1].tab_row);
+            if overlap > 0 {
+                marks[i - 1].tab_row -= overlap / 2;
+                marks[i].tab_row = marks[i - 1].tab_row + ZERO_TAB_PITCH;
+            }
+        }
+        for (i, m) in (0..).zip(marks.iter_mut()) {
+            m.tab_row = m
+                .tab_row
+                .max(ROW_MIN + ZERO_MARKER_HALF + i * ZERO_TAB_PITCH)
+                .min(ROW_MAX - ZERO_MARKER_HALF - (last - i) * ZERO_TAB_PITCH);
+        }
+    }
+    let mut first = i32::MIN;
+    for (i, m) in marks.iter().enumerate() {
+        let last = marks.get(i + 1).map_or(i32::MAX, |next| (m.zero_row + next.zero_row) / 2);
+        zero_marker(f, m, (first, last));
+        first = last.wrapping_add(1);
+    }
 }
 
 /// Pen column that centres the ink of `s` in `face` on the columns `tab` = (first, last), both
@@ -274,12 +301,11 @@ pub(crate) const LEVEL_TAB: (i32, i32) = (312, 319);
 /// The trigger-state pill in every state; the host scope check masks this live state.
 pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
 
-/// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black,
-/// the pointer col 9 on the zero row (run on to the tab's bevel rows when stacked) inside
-/// `place.arrow_rows`.
-fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
-    let tab = place.tab_row;
-    let (lo, hi) = place.arrow_rows;
+/// A zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black,
+/// the pointer col 9 on the zero row (run on to the tab's bevel rows when stacked) inside the rows
+/// `lo..=hi`.
+fn zero_marker(f: &mut Frame, mark: &ZeroMark, (lo, hi): (i32, i32)) {
+    let &ZeroMark { zero_row: row, tab_row: tab, tag, colour: c } = mark;
     let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
     // the tab and its tag (rows tab - HALF ..= tab + 6) and the pointer rows
     let (top, bottom) = (tab - ZERO_MARKER_HALF, tab + ZERO_MARKER_HALF.max(6));
@@ -461,15 +487,20 @@ fn tag_box(f: &mut Frame, (x0, y0): (i32, i32)) {
 }
 
 /// A CH cell: the tag in the identity colour (on its own GROUND box when focused, the value stays
-/// black), the scale and the coupling icon; an OFF channel shows "CHn OFF" only.
+/// black), the scale and the coupling icon; an OFF channel shows its tag and "OFF" only, grey,
+/// black when focused.
 fn ch_cell(f: &mut Frame, v: &MainView, k: usize, at: (i32, i32), focused: bool) {
     let (x0, y0) = at;
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
-    let ink = if focused { BLACK_INK } else { WHITE };
     let ch = &v.ch[k];
+    let ink = match (focused, ch.on) {
+        (true, _) => BLACK_INK,
+        (false, true) => WHITE,
+        (false, false) => GREY1,
+    };
     if !ch.on {
-        let w = face::text(f, FACE_S, ch.tag, x0 + CELL_TEXT_X, s_base, GREY1);
-        face::text(f, FACE_S, " OFF", x0 + CELL_TEXT_X + w, s_base, GREY1);
+        let w = face::text(f, FACE_S, ch.tag, x0 + CELL_TEXT_X, s_base, ink);
+        face::text(f, FACE_S, " OFF", x0 + CELL_TEXT_X + w, s_base, ink);
         return;
     }
     if focused {
@@ -527,15 +558,10 @@ pub fn draw(f: &mut Frame, v: &MainView) {
     if f.rows_hit(0, TOP_STRIP_END) {
         top_strip(f, v);
     }
-    let places = zero_places(v);
-    for (i, ch) in v.ch.iter().enumerate() {
-        if ch.on {
-            zero_marker(f, ch.zero_row, places[i], ch.tag, IDENT[i]);
-        }
-    }
+    zero_markers(f, v);
     level_marker(f, v.trig_level_row);
     if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
-        down_triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
+        triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {
         for k in 0..4 {
