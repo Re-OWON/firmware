@@ -1,6 +1,6 @@
 # 50 - LVDS board: design before any code
 
-Some scopes of the same maker carry the same FPGA and MCU but an ADC that sends its samples over LVDS lanes
+Some other handheld scopes of OWON carry the same FPGA and MCU but an ADC that sends its samples over LVDS lanes
 (models with a name ending in `_LS`). This page is the plan for an FPGA image of our own for the first of these boards,
 the one of the HDS2102 models (package name `hds2102_ls`). **Nothing of it is built, and no such scope has been on the
 desk.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
@@ -8,7 +8,7 @@ Which models these are, their update files, bootloaders and what the original ap
 [Other OWON devices](../reverse-engineering/devices/index.md) and
 [Firmware of the devices](../reverse-engineering/devices/firmware.md).
 
-- **Grades:** SEEN = read from the decoded image of the maker for this board (pad directions, pad settings, clock
+- **Grades:** SEEN = read from the decoded original FPGA image for this board (pad directions, pad settings, clock
   routes). SIMULATED = seen in a simulation of that image. HYPOTHESIS = not proven. OPEN = not known; the line says what
   settles it.
 - **Not in this page:** the meaning of the set-up words of the ADC and of the clock chip (the page says where they
@@ -22,12 +22,13 @@ Which models these are, their update files, bootloaders and what the original ap
 | Subject | HDS307S | LVDS board | Grade |
 |---|---|---|---|
 | ADC data | 16 single-ended inputs, one sample per channel and clock | 16 LVDS pairs (130 ohm termination in the pad), each lane one bit of the sample: lanes B3 B2 C1 C3 D3 E2 F2 G3 = bits 0 to 7 of group A, H2 J3 K2 L3 M2 N3 P2 R2 = bits 0 to 7 of group B | SEEN |
-| Samples per lane | - | the pad register takes 4 bits per word clock; the 4 bits are 4 samples one after another | SEEN; which of the 4 is the first in time: SIMULATED with an assumed pad model, so HYPOTHESIS on the chip |
+| Samples per lane | - | the pad register takes 4 bits per word clock; the 4 bits are 4 samples one after another | SEEN; bit 0 of a lane word is the first in time: SIMULATED (the original image's own read-out gives the samples in order). Which 4 bits in a row share one word on the chip: OPEN, a unit |
 | ADC clock | the FPGA sends it (F1, H3) | the FPGA sends a clock on the LVDS outputs J6 and K5 and receives the capture clock from the ADC side on the pair K3 / J4 | SEEN; 500 MHz out and 250 MHz back: HYPOTHESIS |
 | Pair H4 / H3 | - | an LVDS input that nothing has to read | SEEN |
 | Set-up of the ADC side | none | two serial buses, section 4 | SEEN (pins), SIMULATED (frames) |
 | Generator DAC clock | E7 | C8; E7 is a line of a set-up bus | SEEN |
-| Which lane group is CH1 | - | - | OPEN: a unit with a signal on one channel (row `lane_snap`, section 5) |
+| Which lane group is CH1 | - | the original image reads group B at 0x4B and group A at 0x4C (SIMULATED); 0x4B is CH1 on the HDS307S | HYPOTHESIS that group B is CH1; which input socket drives which lanes is OPEN: a unit with a signal on one channel (row `lane_snap`, section 5) |
+| Lane R2 (bit 7 of group B) | - | the decode shows no fast clock at its pad; the simulation connected it by hand | OPEN: a unit |
 
 Ten balls that the HDS307S image drives are inputs of the ADC link here: B3 C3 D3 G3 K3 L3 and F1 H3 J4 N1. An image
 for the wrong board therefore drives against the ADC from power-on. The board package must refuse at emit any output
@@ -103,10 +104,11 @@ touched, and its emitted text for the HDS307S stays byte-equal.
 
 - The crossing carries the whole 64-bit word, so the second step (section 6) needs no new crossing. Read and write
   pointer start half a store apart after the lock; the store running full or empty sets `slip` and starts it again.
-- The pick is a row and not a constant because two facts are OPEN (order of the 4 samples in time, which group is
-  CH1); for one sample in four any of the 4 serves, and the swap bit spares a new image.
+- The pick is a row and not a constant because two facts are OPEN (which 4 bits in a row share one lane word on the
+  chip, which input socket is on which group); the order inside a word is known (bit 0 first, SIMULATED). For one
+  sample in four any of the 4 serves, and the swap bit spares a new image.
 - `lane_snap` (0xE8 to 0xEC) reads one whole 64-bit word. With a known signal on one channel it settles both OPEN
-  facts on a unit before the wide record exists.
+  facts, and lane R2, on a unit before the wide record exists.
 - Rates: 125 MSa/s per channel and every slower rate of the core. The single-channel 250 MSa/s mode of the core
   (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, which waits for the
   sample order.
@@ -123,14 +125,14 @@ the chips are is a HYPOTHESIS: the ADC on S24, a clock chip on S32):
 | S24 | T4 | P5 | T5, P6 | - | 24 bits |
 | S32 | E8 | D8 | E7 | D6 | 32 bits |
 
-Frame (SIMULATED on the maker's image): the frame line goes low, the word leaves high bit first, a bit is valid at
+Frame (SIMULATED on the original FPGA image): the frame line goes low, the word leaves high bit first, a bit is valid at
 the rising clock edge, 3.2 us per bit. Which of T5 / P6 frames a word on S24, and what D6 does, is OPEN; so the
 frame lines of S24 are two bits of the word row and the level of that ball is a row bit (power-up 1, the level seen).
 Both senders run on `core` and send one word per write of the high row; a write while a frame runs is ignored
 (`link_status` bits 3 and 4 show a running frame). All eight balls are 2.5 V outputs of 4 mA.
 
 The words are sent as the MCU wrote them: the pad layer undoes the swap of bus bits 13 / 14 for every row. A word list
-taken from a recording of the maker's image must be given as it is on the wire, not as it was written there.
+taken from a recording of the original FPGA image must be given as it is on the wire, not as it was written there.
 
 ## 5. Rows added to interface v3
 
@@ -183,14 +185,14 @@ time. Each of the four points is a change of the core and gets its own page sect
 The own flow (yosys, nextpnr, bitstream writer) has built one board. Grades: TABLE = the setting is decoded
 already, the builder needs an entry; FLOW = code in the flow; UNIT = cannot be shown without a scope; LATER = not
 needed for `hds2102_ls`. Proof for TABLE and FLOW: a small design built in the own flow decodes to the same pad and
-PLL settings as the maker's image on the 18 LVDS pairs and the PLL0 reference.
+PLL settings as the original FPGA image on the 18 LVDS pairs and the PLL0 reference.
 
 | # | Item | Grade | What it needs | Risk if wrong |
 |---|---|---|---|---|
 | 1 | LVDS input pair with 130 ohm termination (16 lanes, K3, H4) | TABLE | pad setting for both legs of a pair in the pin table and the bitstream writer | lanes read noise; seen in `lane_snap` |
-| 2 | 1:4 input register with two clocks | FLOW + UNIT | cell for synthesis and packing, placement of both clocks at the pad, a simulation model; the order of the 4 bits in time is an assumption of the model | step one works with any order; the wide record needs it from a unit |
+| 2 | 1:4 input register with two clocks | FLOW + UNIT | cell for synthesis and packing, placement of both clocks at the pad, a simulation model. The order of the 4 bits in time is bit 0 first (SIMULATED on the original FPGA image); the word boundary on the chip is OPEN | step one works with any boundary; the wide record needs it from a unit |
 | 3 | LVDS output (J6, K5) with output DDR register | FLOW | pad setting and the pairing of the two legs | no ADC clock, no lock: `link_status` |
-| 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the maker's image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
+| 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the original FPGA image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
 | 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 | - |
 | 6 | 2.5 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 3.3 V class, so the bank voltage is a fact of the board (photo), not of the image | wrong level on a set-up bus: no set-up, no lock |
 | 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it | bit errors on the lanes; seen in `lane_snap` with a steady input |
@@ -203,8 +205,8 @@ Order: 1, 3, 6 (tables), then 2 and 4, then 7. Item 4 decides whether the board 
 |---|---|
 | Tool flow | the compare of section 7: 0 differing rows, or each one named with its cause |
 | No contention | the emit fails when a ball of section 1 that is an input on this board is made an output (shown once by hand) |
-| Capture | simulation with a ramp on the lanes in the maker's lane format: the MCU bus reads every fourth sample |
-| Clock plan | simulation with K3 stopped: 0xBE, 0x04, 0x05, 0x07, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 |
+| Capture | simulation with a ramp on the lanes in the lane format of the original FPGA image: the MCU bus reads every fourth sample |
+| Clock plan | simulation with K3 stopped: 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 |
 | HDS307S untouched | the emitted design of the HDS307S is byte-equal |
 
-Only a unit shows: the lock of PLL0 on K3, the lane margin, `slip` = 0, which group is CH1, the order of the samples.
+Only a unit shows: the lock of PLL0 on K3, the lane margin, `slip` = 0, which input socket is on which lane group, lane R2, the word boundary of a lane, the K3 frequency. The order of the samples inside a lane word is SIMULATED: bit 0 first.
