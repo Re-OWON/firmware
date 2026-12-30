@@ -31,10 +31,10 @@ link.py	row_written("cmd_lane_snap")	0	main	snap word
 link.py	row_written("cmd_lane_snap")	1	main	snap kept
 
 # lane_pick has no effect
-link.py	capture.lane_pick.eq(Cat(pick.sample, pick.swap))	capture.lane_pick.eq(0)	main	lane_pick sample
+link.py	else Cat(pick.sample, pick.swap)	else 0	main	lane_pick sample
 
 # no swap of the groups
-link.py	capture.lane_pick.eq(Cat(pick.sample, pick.swap))	capture.lane_pick.eq(pick.sample)	main	lane_pick sample
+link.py	else Cat(pick.sample, pick.swap)	else pick.sample	main	lane_pick sample
 
 # the rows show the word of the snapshot that the sample bits name
 link.py	capture.snap_word.eq(pick.snap_word)	capture.snap_word.eq(pick.sample)	main	snap words by lane_pick
