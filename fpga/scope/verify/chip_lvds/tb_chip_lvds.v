@@ -45,7 +45,7 @@ module tb;
   reg [7:0] addr = 0;
   reg [15:0] wdata = 0, q;
   wire [15:0] bus = drv ? wdata : 16'hzzzz;            // MCU side, MCU bit order
-  wire s24_data, s24_clock, s32_data, s32_clock, s32_select, line_r7, line_p7, link_run;
+  wire s24_data, s24_clock, s32_data, s32_clock, s32_select, line_r7, line_p7, line_r5;
   wire [1:0] s24_select_n;                             // T5, P6
   hds2102_ls_fpga dut (
     .clk_in(clk_in), .link_clk(link_clk), .adc_clk0(adc_clk0), .adc_clk1(adc_clk1),
@@ -63,7 +63,7 @@ module tb;
     .exmc_d14(bus[13]), .exmc_d15(bus[15]),
     .s24_data(s24_data), .s24_clock(s24_clock), .s24_select_0(s24_select_n[0]), .s24_select_1(s24_select_n[1]),
     .s32_data(s32_data), .s32_clock(s32_clock), .s32_select(s32_select),
-    .line_r7(line_r7), .line_p7(line_p7), .link_run(link_run));
+    .line_r7(line_r7), .line_p7(line_p7), .line_r5(line_r5));
   // bus cycles of the firmware: chip/tb_chip.v, tasks wr and rd
   task wr(input [7:0] a, input [15:0] d); begin
     addr = a; ncs = 0; wdata = d; drv = 1; #41.667 nwe = 0; #41.667 nwe = 1; #8.333 ncs = 1; drv = 0; #8.333;
@@ -97,7 +97,7 @@ module tb;
   // ---- start of the link: release, then the lock, then the lane rows (a turn of lane 0), which
   // the chip may hold back until the lock has been steady. Leaves the last status in q
   task link_start; begin
-    wr(`R_LINK_CTL, 16'h000D); #2000; wr(`R_LINK_CTL, 16'h000C);
+    wr(`R_LINK_CTL, 16'h000F); #2000; wr(`R_LINK_CTL, 16'h000E);
     q = 0; k = 0; while (q[0] !== 1'b1 && k < 200) begin #1000; rd(`R_LINK_STATUS, q); k = k + 1; end
     if (q[0] === 1'b1) begin
       q = 0; k = 0; while (q[8] !== 1'b1 && k < 200) begin #1000; rd(`R_LANE_ALIGN_A, q); k = k + 1; end

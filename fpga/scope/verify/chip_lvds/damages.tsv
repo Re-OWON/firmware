@@ -48,8 +48,11 @@ link.py	self.status.s32_busy.eq(setup.s32_busy)	self.status.s32_busy.eq(0)	produ
 # the two halves of the S32 word change places
 link.py	setup.s32_word.eq(Cat(s32_lo, s32_hi))	setup.s32_word.eq(Cat(s32_hi, s32_lo))	product	S32: the word is not the one written
 
-# link_run is link_reset, not its inverse
-link.py	self.link_run.eq(~ctl.link_reset)	self.link_run.eq(ctl.link_reset)	product	start: link_run is not the inverse of link_reset
+# line_r5 stays 1
+link.py	self.line_r5.eq(ctl.level_r5)	self.line_r5.eq(1)	product	start: line_r5 does not follow link_ctl
+
+# line_r5 falls with link_reset
+link.py	self.line_r5.eq(ctl.level_r5)	self.line_r5.eq(ctl.level_r5 & ctl.link_reset)	product	start: the release of link_reset moves line_r5
 
 # link_status shows the lock of PLL3
 link_chip.py	link.pll0_lock.eq(clocks.lock[1])	link.pll0_lock.eq(clocks.lock[0])	product	link: link_status without link_clk is not 0

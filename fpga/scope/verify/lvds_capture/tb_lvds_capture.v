@@ -15,7 +15,7 @@ module tb_lvds_capture;
   reg clk = 0, lane_ideal = 0, lane_clk = 0, lane_on = 0;
   real lane_half = 4.0, phase = 0.0;
   always #4 clk = ~clk;                                   // core 125 MHz
-  always #(lane_half) lane_ideal = ~lane_ideal;
+  always begin : ideal #(lane_half) lane_ideal = ~lane_ideal; end
   // 0.256 ns of jitter, centred on the phase; the 8 ns in front keep the delay positive
   always @(lane_ideal) lane_clk <= #(7.872 + phase + ($random & 255) * 0.001) lane_ideal & lane_on;
 
@@ -95,11 +95,13 @@ module tb_lvds_capture;
   task clear; begin lane_clear = 1; clocks(1); lane_clear = 0; clocks(40); end endtask
   task shoot; begin take_snap = 1; clocks(1); take_snap = 0; clocks(4); end endtask
   task lane_clock(input on); begin @(negedge lane_ideal) lane_on = on; clocks(4); end endtask
+  // phase 0.0 = edges of both clocks at the same time, whatever the lane clock did before
+  task align; begin @(posedge clk) disable ideal; lane_ideal = 1; end endtask
   // the order of the firmware: link_reset 1, new clock, link_reset 0, lock
   task restart(input real new_phase, input real new_half);
     begin
       link_reset = 1; clocks(4); lock = 0; lane_clock(0);
-      phase = new_phase; lane_half = new_half; clocks(8);
+      phase = new_phase; lane_half = new_half; align; clocks(8);
       lane_clock(1); clocks(20); link_reset = 0; clocks(10); lock = 1; clocks(SETTLE);
     end
   endtask

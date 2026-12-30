@@ -11,11 +11,13 @@
     n0 = n_clk0; n1 = n_clk1; #1000;
     chk(n_clk0 - n0 >= 499 && n_clk0 - n0 <= 501 && n_clk1 - n1 >= 499 && n_clk1 - n1 <= 501,
         "start: the clocks to the ADC are not 500 MHz");
-    chk({link_run, line_r7, line_p7} === 3'b011, "start: levels of the link lines at power-up");
+    chk({line_r5, line_r7, line_p7} === 3'b111, "start: levels of the link lines at power-up");
     wr(`R_LINK_CTL, 16'h0005); #100;
-    chk({link_run, line_r7, line_p7} === 3'b010, "start: line_p7 does not follow link_ctl");
+    chk({line_r5, line_r7, line_p7} === 3'b010, "start: line_p7 does not follow link_ctl");
     wr(`R_LINK_CTL, 16'h0009); #100;
-    chk({link_run, line_r7, line_p7} === 3'b001, "start: line_r7 does not follow link_ctl");
+    chk({line_r5, line_r7, line_p7} === 3'b001, "start: line_r7 does not follow link_ctl");
+    wr(`R_LINK_CTL, 16'h0003); #100;
+    chk({line_r5, line_r7, line_p7} === 3'b100, "start: line_r5 does not follow link_ctl");
     // a word for each half, one for the clock chip; the bits differ in every byte
     send24(24'hA5C31E, 2'b01); rd(`R_LINK_STATUS, q); chk(q[4:3] === 2'b01, "start: link_status does not show the frame on S24");
     sent(3);
@@ -29,7 +31,7 @@
     chk(n32 == 1 && bits32 == 32 && word32 === 32'hB1873C5A, "S32: the word is not the one written");
     // released without link_clk: no lock, no other bit
     link_start;
-    chk(link_run === 1'b1, "start: link_run is not the inverse of link_reset");
+    chk(line_r5 === 1'b1, "start: the release of link_reset moves line_r5");
     chk(q === 16'h0000, "link: link_status without link_clk is not 0");
     rd(`R_LANE_SNAP_0, q); chk(q === 16'h0000, "link: a lane row without link_clk is not 0");
     adc_on = 1; link_start;

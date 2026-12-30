@@ -18,7 +18,7 @@ BOARD_PINS = {
 }
 # port of the link block (fpga/scope/link.py) -> pins, bit 0 first
 LINK_PINS = {
-    "line_r5": ("link_run",),             # ball R5
+    "line_r5": ("line_r5",),
     "s24_data": ("s24_data",), "s24_clock": ("s24_clock",), "s24_select_n": ("s24_select_0", "s24_select_1"),
     "s32_data": ("s32_data",), "s32_clock": ("s32_clock",), "s32_select_n": ("s32_select",),
     "line_r7": ("line_r7",), "line_p7": ("line_p7",),

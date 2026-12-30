@@ -15,8 +15,8 @@ LVDS_OUTPUTS = ("adc_clk0", "adc_clk1")
 OUTPUTS_25 = ("s24_data", "s24_clock", "s24_select_0", "s24_select_1", "s32_data", "s32_clock", "s32_select",
               "toggle_1k", "line_r7", "line_p7", "coupling_0", "coupling_1", "atten_0", "atten_1",
               "bw_limit_0", "bw_limit_1")
-# link_run = ball R5, a level bit of the row link_ctl
-OUTPUTS_18 = tuple("gain_%d" % k for k in range(6)) + ("gen_off", "band_pwm_0", "band_pwm_1", "link_run")
+# line_r5 = ball R5, a level bit of the row link_ctl
+OUTPUTS_18 = tuple("gain_%d" % k for k in range(6)) + ("gen_off", "band_pwm_0", "band_pwm_1", "line_r5")
 
 PINS = tuple((net, d) for net, d in base.PINS if net.startswith(_SHARED_PREFIX) or net in _SHARED) \
     + tuple((net, "i") for net in LVDS_INPUTS) + tuple((net, "o") for net in LVDS_OUTPUTS + OUTPUTS_25 + OUTPUTS_18)
