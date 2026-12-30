@@ -57,6 +57,15 @@ fn arrows_in_the_cursor_focus_move_the_lines_and_not_the_setup() {
     assert_eq!(starts(&u), 0);
 }
 
+/// Cursor Type FFT: Left / Right move the line on the spectrum.
+#[test]
+fn arrows_move_a_spectrum_line() {
+    let mut u = cursor_unit(4, 0);
+    let was = u.cursors;
+    assert_eq!(after(&mut u, Key::Right, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.cursors.cols, [was.cols[0] + 1, was.cols[1]]);
+}
+
 #[test]
 fn a_key_the_menu_took_does_not_move_the_lines() {
     let mut u = cursor_unit(1, 0);

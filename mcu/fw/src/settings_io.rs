@@ -299,11 +299,12 @@ impl Saver {
         }
     }
 
-    /// Nothing to write (no change since the last write): takes `host_blocks` (the drive's host
-    /// block write count) as `poll` would, so the pass may skip `poll`. With a change waiting the
-    /// count is left to `poll`, which compares it.
+    /// Nothing to write now (no change since the last write, or `hold` after a flash error: a
+    /// power-off or reboot calls `poll` itself): takes `host_blocks` (the drive's host block write
+    /// count) as `poll` would, so the pass may skip `poll`. With a change waiting the count is left
+    /// to `poll`, which compares it.
     pub fn quiet(&mut self, host_blocks: u32) -> bool {
-        let quiet = self.dirty_at.is_none();
+        let quiet = self.dirty_at.is_none() || self.hold;
         if quiet {
             self.host_blocks = host_blocks;
         }

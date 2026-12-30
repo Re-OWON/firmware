@@ -25,6 +25,16 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 
 The scope switches itself off after some time. For a long log set System > System > Shutdown to Unlimited.
 
+## Write the decoded frames over hours
+
+A decode log does not hold everything that was on the bus. The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. Frames between two records are missing in the file.
+
+It fits a slow bus, for example a sensor that reports once a second. It does not fit a bus with steady traffic. Times between two records are right to about 0.1 s.
+
+The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`, and the rows written so far are kept.
+
+A decode log needs a running scope with Decode on. Otherwise Start shows a note: `Decode off`; `No decode` when Acquisition is Peak, an input of the bus is off or the timebase is too slow for the bus; `Scope stopped`; or `Roll mode`. A change to a rolling timebase ends a running decode log.
+
 ## Copy the files to the PC
 
 1. Connect the USB cable. The scope appears as a drive with the saved files.

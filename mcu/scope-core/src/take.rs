@@ -103,12 +103,12 @@ use walk::Cursor;
 ///     result is MEAS_RENEW_MS old, the channels the same way; a run with an FFT take (16K and 8K)
 ///     measures at most one lane, and only one whose published result is MEAS_RENEW_MS old
 ///     (`Config::meas_age`);
-///  4. FFT: N consecutive samples of the source lane from the record start (the FFT row's record
-///     has depth N): 8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re /
-///     im of complex point k); 16K = two reads of the held record: read 0 folds the windowed halves
-///     into the arena (`fft_mcu::fold2_add`) and runs the 8K real path (the even bins), read 1
-///     accumulates the radix-4 decimation-in-frequency first stage of the bins 4k + 1
-///     (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
+///  4. FFT: N consecutive samples of the source lane from `Plan::fft_start` on: 8K = one read
+///     straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re / im of complex point k); 16K
+///     = two reads of the held record: read 0 folds the windowed halves into the arena
+///     (`fft_mcu::fold2_add`) and runs the 8K real path (the even bins), read 1 accumulates the
+///     radix-4 decimation-in-frequency first stage of the bins 4k + 1 (`fft_mcu::dif4_add`,
+///     windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
 ///  5. release (once, after the last FIFO read).
 ///
 /// Capacity of a take list. The kinds of entry are the first read of display, decode, measure and
@@ -399,14 +399,19 @@ impl Plan {
         self.cfg.fft.filter(|_| self.fft().is_none()).map(|f| f.size.n())
     }
 
-    /// First sample of the FFT window: the newest valid samples of a partly written record, as many
-    /// as the take reads (roll: the record end; cut deep record: the stop), the first ones of a
-    /// complete record.
-    fn fft_start(&self, f: FftTake) -> u32 {
-        match self.valid {
-            Some(s) if !self.one_short() => s.hi - f.samples(self.cfg.depth),
-            _ => 0,
-        }
+    /// First sample of the FFT's: they lie around the middle of the display window, moved into the
+    /// written part. A record as long as the FFT, the one a running FFT view takes
+    /// (`focus::fft_depth`), leaves one place for them. Even, so that a PEAK pair stays whole,
+    /// except at an odd end of the written part. 0 without an FFT take.
+    pub fn fft_start(&self) -> u32 {
+        let Some(f) = self.fft() else { return 0 };
+        let samples = f.samples(self.cfg.depth);
+        let first = self.valid_start();
+        // `one_short`: the take may be one sample longer than the written part
+        let last = (first + self.valid()).saturating_sub(samples);
+        let window = &self.cfg.display;
+        let middle = (window.first() + window.half_span() as i32).max(0) as u32;
+        (middle.saturating_sub(samples / 2) & !1).min(last).max(first)
     }
 
     /// Shared FFT pops: the lane whose levels (measure read 0) are fed from its FFT read 0 pops

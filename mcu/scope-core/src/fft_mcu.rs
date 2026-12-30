@@ -41,6 +41,12 @@ impl Fold {
         (self.start.min(((1u32 << log2_b) - (1 << l)) as u16) as usize, l)
     }
 
+    /// The first bin of column `c`, counted from the start bin of a span of 2^log2_span bins.
+    #[inline(always)]
+    pub(crate) fn first_bin(c: usize, log2_span: u32) -> usize {
+        (c << log2_span).div_ceil(COLUMNS)
+    }
+
     /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B -
     /// span.
     pub fn clamped_start(self, n: u32) -> u16 {
@@ -207,6 +213,10 @@ const fn level_offset(load_shift: i32) -> i32 {
 /// peak, `Run::peak_dbfs` removes it again.
 const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 
+/// The FFT line of each view column: the bin the column's level is of, counted from the column's
+/// first (`Fold::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
+pub type Lines = [u8; COLUMNS];
+
 /// One take-run FFT run on one held record: `load` the pops of each read, then
 /// `compute(read, 0..FFT_COMPUTE_STEPS)`.
 #[cfg_attr(test, derive(Clone))]
@@ -319,11 +329,23 @@ impl Run {
         }
     }
 
-    /// Compute step `step` of read `read`.
+    /// Compute step `step` of read `read`. `lines` = those of this run from its first step to its
+    /// last (`Pre` of read 0 clears them).
     #[cfg_attr(target_os = "none", optimize(speed))]
-    pub fn compute(&mut self, read: u8, step: ComputeStep, arena: &mut [[i16; 2]; M]) {
+    pub fn compute(
+        &mut self,
+        read: u8,
+        step: ComputeStep,
+        arena: &mut [[i16; 2]; M],
+        lines: &mut Lines,
+    ) {
         match step {
-            ComputeStep::Pre => self.pre(read, arena),
+            ComputeStep::Pre => {
+                if read == 0 {
+                    lines.fill(0);
+                }
+                self.pre(read, arena);
+            }
             ComputeStep::Columns0 | ComputeStep::Columns1 => {
                 self.pass1(step as usize - ComputeStep::Columns0 as usize, arena);
             }
@@ -335,7 +357,7 @@ impl Run {
                 let quarter = step as usize - ComputeStep::Rows0 as usize;
                 self.pass2(quarter, self.size == FftSize::K8 || read == 0, arena);
             }
-            ComputeStep::Post => self.post(read, arena),
+            ComputeStep::Post => self.post(read, arena, lines),
         }
     }
 
@@ -589,14 +611,14 @@ impl Run {
         clippy::match_same_arms,
         reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
     )]
-    fn post(&mut self, read: u8, arena: &[[i16; 2]; M]) {
+    fn post(&mut self, read: u8, arena: &[[i16; 2]; M], lines: &mut Lines) {
         match (self.size, read) {
-            (FftSize::K8, _) => self.fold_bins(arena, 0, 0),
+            (FftSize::K8, _) => self.fold_bins(arena, lines, 0, 0),
             (FftSize::K16, 1) => {
-                self.fold_bins(arena, 1, 0);
-                self.fold_bins(arena, 3, M - 1);
+                self.fold_bins(arena, lines, 1, 0);
+                self.fold_bins(arena, lines, 3, M - 1);
             }
-            (FftSize::K16, _) => self.fold_bins(arena, 0, 0),
+            (FftSize::K16, _) => self.fold_bins(arena, lines, 0, 0),
         }
     }
 
@@ -608,7 +630,13 @@ impl Run {
     /// the k from k_dc on. Bin k's power sits in the slot of output k ^ slot_flip (flip = M - 1:
     /// the mirrored outputs, output M - 1 - k).
     #[cfg_attr(target_os = "none", optimize(speed))]
-    fn fold_bins(&mut self, arena: &[[i16; 2]; M], phase: usize, slot_flip: usize) {
+    fn fold_bins(
+        &mut self,
+        arena: &[[i16; 2]; M],
+        lines: &mut Lines,
+        phase: usize,
+        slot_flip: usize,
+    ) {
         let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
             (FftSize::K8, _) if !self.half_bins => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
@@ -625,7 +653,7 @@ impl Run {
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
         let base = ((2 * self.exp + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
-        let first_bin = |c: usize| start + (c << log2_span).div_ceil(COLUMNS);
+        let first_bin = |c: usize| start + Fold::first_bin(c, log2_span);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins` (a
         // view bin is 2^shift 8K bins; shift 0 for 16K)
         let k_of = |bin: usize| {
@@ -637,57 +665,74 @@ impl Run {
         // decoded once per column / peak: a u64 decode of every bin would be most of the post
         // cost).
         let power = |k: usize| slot_get(&arena[rev(k) ^ slot_flip]);
-        // the strongest bin power of the k range, four bins per step
+        // the strongest bin power of the k range, four bins per step, and the first k of its step
         let strongest = |from: usize, to: usize| {
-            let (mut k, mut max) = (from, 0u32);
-            while k + 4 <= to {
-                max = max.max(power(k)).max(power(k + 1)).max(power(k + 2)).max(power(k + 3));
-                k += 4;
-            }
+            let (mut k, mut max, mut at) = (from, 0u32, from);
             while k < to {
-                max = max.max(power(k));
-                k += 1;
+                let (step, p) = if k + 4 <= to {
+                    (4, power(k).max(power(k + 1)).max(power(k + 2)).max(power(k + 3)))
+                } else {
+                    (1, power(k))
+                };
+                if p > max {
+                    (max, at) = (p, k);
+                }
+                k += step;
             }
-            max
+            (max, at)
+        };
+        // the bin of the maximum `strongest` found (the first of equal ones)
+        let bin_of = |(max, at): (u32, usize)| {
+            let k = (at..at + 3).find(|&k| power(k) == max).unwrap_or(at + 3);
+            ((k << stride_log2) + phase) >> shift
         };
         let k_dc = k_of(dc);
-        // The strongest bin outside the DC lobe (p = 0: none yet): the bin loop only keeps the
-        // maxima; the first column part whose maximum beats every earlier one holds the bin (the
-        // first k of the largest power), found by one more scan of that part after the loop.
-        let (mut best_from, mut best_p) = (0usize, 0u32);
+        // the strongest bin outside the DC lobe (power 0: none yet) and its column
+        let mut best = ((0u32, 0usize), 0usize);
         let mut k0 = k_of(first_bin(0));
-        for c in 0..COLUMNS {
+        for (c, line) in lines.iter_mut().enumerate() {
             let k1 = k_of(first_bin(c + 1));
             let split = k_dc.clamp(k0, k1);
             let (lobe, open) = (strongest(k0, split), strongest(split, k1));
-            if open > best_p {
-                (best_from, best_p) = (split, open);
+            if open.0 > best.0.0 {
+                best = (open, c);
             }
-            self.flush(c, lobe.max(open), base);
+            let max = if lobe.0 > open.0 { lobe } else { open };
+            if self.flush(c, max.0, base) {
+                *line = (bin_of(max) - first_bin(c)) as u8;
+            }
             k0 = k1;
         }
-        let best_k = (best_from..bins).find(|&k| power(k) == best_p).unwrap_or(best_from);
-        if let Some(l) = level(pf_dec(best_p)) {
-            let best_bin = (((best_k << stride_log2) + phase) >> shift) as u16;
+        let (max, best_col) = best;
+        if let Some(l) = level(pf_dec(max.0)) {
+            let best_bin = bin_of(max) as u16;
             let better = match self.peak {
                 None => true,
                 Some((b0, l0)) => l > l0 || (l == l0 && best_bin < b0),
             };
             if better {
                 self.peak = Some((best_bin, l));
+                // of two bins of one code the peak's: the table and the marker name one line
+                lines[best_col] = (usize::from(best_bin) - first_bin(best_col)) as u8;
             }
         }
     }
 
     /// cols[col] = the larger of itself and the code of the column's strongest bin power `e`
-    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset. A 16K column gets three
-    /// folds: read 0 one, read 1 two.
+    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset. True when it rose. A 16K
+    /// column gets three folds: read 0 one, read 1 two.
     #[inline(always)]
-    fn flush(&mut self, col: usize, e: u32, base: i32) {
-        if e != 0 {
-            let (msb, m) = pf_log2_parts(e);
-            self.cols[col] = self.cols[col].max(code_of(log2_of_parts(msb, m) + base));
+    fn flush(&mut self, col: usize, e: u32, base: i32) -> bool {
+        if e == 0 {
+            return false;
         }
+        let (msb, m) = pf_log2_parts(e);
+        let code = code_of(log2_of_parts(msb, m) + base);
+        let rose = code > self.cols[col];
+        if rose {
+            self.cols[col] = code;
+        }
+        rose
     }
 }
 

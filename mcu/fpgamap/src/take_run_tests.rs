@@ -183,10 +183,12 @@ fn bufs_init_matches_new() {
         slot.as_mut_ptr().cast::<u8>().write_bytes(0xAA, core::mem::size_of::<TakeRunBufs>());
     }
     let b = Box::new(TakeRunBufs::new());
-    let TakeRunBufs { frame, meas, view_trace, latest_fft, hold: _ } = TakeRunBufs::init(&mut slot);
+    let TakeRunBufs { frame, meas, view_trace, fft_lines, latest_fft, hold: _ } =
+        TakeRunBufs::init(&mut slot);
     assert!(latest_fft.is_none() && b.latest_fft.is_none());
     assert!(meas.iter().all(|m| matches!(m, MeasState::Idle)));
     assert!(view_trace.iter().all(|t| !t.is_valid() && t.peak().is_none()));
+    assert_eq!(*fft_lines, [0; fft_mcu::COLUMNS]);
     assert!(frame.cur() == b.frame.cur() && frame.shown() == b.frame.shown());
 }
 
@@ -336,7 +338,7 @@ fn full_run_equals_direct() {
     let a = arena();
     direct.load(0, 0, &lane_pops(&m, 0, FftSize::K8.n() as usize), a);
     for step in ComputeStep::ALL {
-        direct.compute(0, step, a);
+        direct.compute(0, step, a, &mut [0; fft_mcu::COLUMNS]);
     }
     {
         let f = sh.fft();
@@ -626,7 +628,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
         let a = arena();
         r.load(0, 0, &lane_pops(&model(&s), 0, FftSize::K8.n() as usize), a);
         for step in ComputeStep::ALL {
-            r.compute(0, step, a);
+            r.compute(0, step, a, &mut [0; fft_mcu::COLUMNS]);
         }
         let mut t = fft_view::Trace::new();
         t.update(r.cols(), cfg.mode, cfg.avg_k, r.peak_dbfs());
@@ -1397,7 +1399,7 @@ fn overlap_direct(k: usize) -> Spectrum {
     let a = arena();
     direct.load(0, 0, &lane_pops(&m, 0, FftSize::K8.n() as usize), a);
     for step in ComputeStep::ALL {
-        direct.compute(0, step, a);
+        direct.compute(0, step, a, &mut [0; fft_mcu::COLUMNS]);
     }
     direct.spectrum()
 }

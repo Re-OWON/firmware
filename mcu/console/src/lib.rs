@@ -124,11 +124,15 @@ impl Default for Console {
 /// The `FFT?` reply: `FFT off`, or
 /// `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed by
 /// ui::fft_label::FftLabel::query, the same values the screen label and range text show. `label` =
-/// `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (no view = no peak).
-pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyText + '_ {
+/// `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (no view = no peak);
+/// `cursors` = the lines on the spectrum.
+pub fn fft_query_reply<'a>(
+    label: Option<&'a ui::fft_label::FftLabel>,
+    cursors: Option<&'a [ui::cursor::Reading; 2]>,
+) -> impl ReplyText + 'a {
     move |out: &mut Line| match label {
         Some(l) => out.say(reply::line(move |out| {
-            let _ = l.query(out);
+            let _ = l.query(out, cursors);
         })),
         None => out.say(reply_lit(lit!(b"FFT off"))),
     }

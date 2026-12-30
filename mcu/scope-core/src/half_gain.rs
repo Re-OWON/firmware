@@ -8,7 +8,7 @@
 use crate::channel::ChannelId;
 use crate::fe::HalfMatch;
 use crate::measure::Update;
-use crate::num::div_round;
+use crate::num::{div_round, isqrt};
 use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, Sample, half_setup};
 use crate::setup::Setup;
 
@@ -114,7 +114,7 @@ impl GainRun {
         };
         let (re, im) = (i64::from(bin.re), i64::from(bin.im));
         // <= 128 x 32768 x 2, RECORDS of them < 2^27
-        let mag = ((re * re + im * im) as u64).isqrt() as u32;
+        let mag = isqrt((re * re + im * im) as u64) as u32;
         if self.kind == 0 {
             if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, &s) {
                 return GainStep::Failed(f);
@@ -138,6 +138,7 @@ impl GainRun {
 }
 
 /// A record with the sum words holds the sine asked for: `amp` = its bin's amplitude (milli-codes).
+#[cfg_attr(target_os = "none", optimize(size))]
 fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
     if s.clipped() {
         return Err(GainFail::Clipped);
@@ -156,6 +157,7 @@ fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
 
 /// The ratio from the summed magnitudes S, P, K (module header); None = off by more than
 /// HALF_GAIN_MAX.
+#[cfg_attr(target_os = "none", optimize(size))]
 fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
     let (s, p, k) = (i64::from(s), i64::from(p), i64::from(k));
     let e5 = |num: i64, den: i64| {

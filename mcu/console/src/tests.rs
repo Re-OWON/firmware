@@ -1096,14 +1096,20 @@ fn fft_query_reply_prints_the_label_values() {
     // -3.0 dB) the console-only 8K view
     let f = Fft { on: true, zoom: 2, size: scope_core::fft::Size::K8, ..Fft::default() };
     let l = ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64 }));
-    let a = fft_query_reply(l.as_ref());
+    let a = fft_query_reply(l.as_ref(), None);
     assert_eq!(
         reply_text(a),
         b"FFT hz_per_div 2604.167 start_hz 0.000 stop_hz 31250.000 peak_hz 3051.758 peak_db -3.0\r\n"
     );
-    assert_eq!(reply_text(fft_query_reply(None)), b"FFT off\r\n");
+    assert_eq!(reply_text(fft_query_reply(None, None)), b"FFT off\r\n");
     let none = ui::fft_label::FftLabel::new(&f, 250_000_000, None);
-    assert!(reply_text(fft_query_reply(none.as_ref())).ends_with(b"peak_hz - peak_db -\r\n"));
+    assert!(reply_text(fft_query_reply(none.as_ref(), None)).ends_with(b"peak_hz - peak_db -\r\n"));
+    // the cursor lines on the spectrum: mHz and 0.1 dB
+    let line = |milli_hz, tenth_db| ui::cursor::Reading { milli_hz, tenth_db };
+    let cursors = [line(10_000_125, Some(-95)), line(30_000_000, None)];
+    assert!(reply_text(fft_query_reply(l.as_ref(), Some(&cursors))).ends_with(
+        b" peak_db -3.0 cur_a_hz 10000.125 cur_a_db -9.5 cur_b_hz 30000.000 cur_b_db -\r\n"
+    ));
 }
 
 /// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and

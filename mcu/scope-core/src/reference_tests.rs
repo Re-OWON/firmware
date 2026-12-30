@@ -540,7 +540,7 @@ fn fft_new(
             rn.load(read, i, &p[i..i + k], &mut an);
         }
         for step in crate::take::ComputeStep::ALL {
-            rn.compute(read, step, &mut an);
+            rn.compute(read, step, &mut an, &mut [0; new_fft::COLUMNS]);
         }
     }
     new_fft::tests::dbfs(rn.spectrum())

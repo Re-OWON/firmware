@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use app::command::Command;
 
 /// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
 /// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
@@ -33,6 +34,32 @@ pub(super) fn tasks_store_phase(
         files.saver.update(ms, |s| s.phase = stored);
     }
     acq.acquire.set_stored_phase(stored);
+}
+
+/// The end of Find (Measure > Decode > Setup of UART): the rate goes into the Baud item, the note
+/// names it or says why there is none.
+#[inline(never)]
+pub(super) fn tasks_baud_found(
+    fpga: &mut crate::Fpga,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    end: Result<u8, scope_core::decode::baud_find::NotFound>,
+    ms: u32,
+) {
+    use scope_core::decode::menu::{BAUDS, DecodeItem, Protocol};
+    let options = acq.app.settings().decode();
+    // the user chose another protocol since: its Baud item has another list
+    if options.protocol != Protocol::Uart {
+        return;
+    }
+    let end = end.map(|k| {
+        let (app, mut ports) = acq.app_view(fpga);
+        // this command has no error
+        let _ = app.apply(Command::SetDecode(DecodeItem::Baud.put(options, k)), &mut ports);
+        BAUDS[usize::from(k)]
+    });
+    ui.note.show(ms, ui::note::Message::BaudFind(end));
+    ui.redraw.request();
 }
 
 /// A due restart (console REBOOT, the end of the unsafe drive): every file is ended before the

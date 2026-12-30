@@ -15,6 +15,7 @@ use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
+use scope_core::decode::baud_find::NotFound;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
 
@@ -225,6 +226,8 @@ pub enum Message<'a> {
     FpgaClockFault,
     /// Measure > Bode did not start, or ended before its last point.
     Bode(BodeRefused),
+    /// The end of Measure > Decode > Setup > Find: the rate now set, or why Baud stays.
+    BaudFind(Result<u32, NotFound>),
 }
 
 impl Message<'_> {
@@ -234,6 +237,7 @@ impl Message<'_> {
             Message::SettingSaved(_)
             | Message::SettingRecalled(_)
             | Message::File(FileResult::Saved, _)
+            | Message::BaudFind(Ok(_))
             | Message::TableRestored(true) => (Tone::Info, Span::Timed),
             Message::File(
                 FileResult::NoData
@@ -259,6 +263,7 @@ impl Message<'_> {
             | Message::AutoNoFrequency
             | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range)
+            | Message::BaudFind(Err(_))
             | Message::DriveUnprotected
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
@@ -351,6 +356,15 @@ impl fmt::Display for Message<'_> {
             Message::FpgaClockFault => note_text!("FPGA clock fault: switch off and on"),
             Message::Bode(BodeRefused::Range) => note_text!("Bode: Stop must be above Start"),
             Message::Bode(BodeRefused::Generator(why)) => why.text(),
+            Message::BaudFind(Ok(baud)) => return write!(f, "Baud set to {baud}"),
+            Message::BaudFind(Err(why)) => match why {
+                NotFound::FewPulses => note_text!("Baud not found: too few pulses"),
+                NotFound::NoRate => note_text!("Baud not found: no rate of the list fits"),
+                NotFound::TooSlow => note_text!("Baud not found: use a faster time base"),
+                NotFound::NoInput => note_text!("Baud not found: input is not decoded"),
+                NotFound::NoRecords => note_text!("Baud not found: no 2 records in 5 s"),
+                NotFound::DecodeLog => note_text!("Baud not found: a decode log runs"),
+            },
         };
         f.write_str(fixed)
     }

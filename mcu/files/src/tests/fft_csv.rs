@@ -275,11 +275,11 @@ fn the_longest_frequency_and_levels_of_either_sign_are_written_whole() {
     let top = scope_core::fft_view::CODE_MAX as i16;
     // column codes (base, line); offset; the texts of base and line
     let levels = [((1, 215), -348, ["-119.0", "-109.0"]), ((1, top), 912, ["7.0", "199.5"])];
-    // bin 8176 of 8192 lies in the last column; its frequency; the longest row
-    let bin = 8176;
+    // bin 8165 of 8192 is the first of the last column; its frequency; the longest row
+    let bin = 8165;
     let views = [
-        (false, 250_000_000_000, "Hz,CH1 dBV\r\n", "124755859.375", 22),
-        (true, 125_000_000_000, "Hz,CH1 dBV,CH2 dBV\r\n", "62377929.688", 26),
+        (false, 250_000_000_000, "Hz,CH1 dBV\r\n", "124588012.695", 22),
+        (true, 125_000_000_000, "Hz,CH1 dBV,CH2 dBV\r\n", "62294006.348", 26),
     ];
     for (both, rate, header, peak_hz, want_longest) in views {
         assert_eq!(highest_rate(both), rate, "both channels: {both}");

@@ -4,8 +4,8 @@ use super::*;
 
 /// The decode job's key now, or why there is none (the conditions live in `decode::job::want`,
 /// shared with `DECODE?`). The held check reads the bus only when every earlier condition holds.
-/// With Measure > Decode List on, a held key becomes the event list's whole-record key of the
-/// record's written part (`listing_key`).
+/// With Measure > Decode List on, or while the UART rate is searched, a held key becomes the event
+/// list's whole-record key of the record's written part (`listing_key`).
 pub(crate) fn decode_want(
     fpga: &mut impl fpgamap::Bus,
     acq: &AcqState,
@@ -20,7 +20,7 @@ pub(crate) fn decode_want(
         |setup| acq.acquire.engine.held(&mut *fpga, setup),
     )?;
     match setup {
-        Some(s) if acq.app.settings().decode_list() && !key.live => {
+        Some(s) if !key.live && (acq.app.settings().decode_list() || acq.decode.finds_baud()) => {
             Ok(listing_key(fpga, key, s, rec.split))
         }
         _ => Ok(key),

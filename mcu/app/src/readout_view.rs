@@ -6,7 +6,7 @@ use scope_core::channel::ChannelId;
 use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
-    measure::{self, Kind, LevelUnit, Power, Source, Stats, StatsRaw, Update, Value},
+    measure::{self, Kind, LevelBlocks, LevelUnit, Power, Source, Stats, StatsRaw, Update, Value},
     setup::Setup,
 };
 use ui::menu::UserSettings;
@@ -18,8 +18,9 @@ mod cold;
 /// redraw and upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 
-/// A counter reading counts after a few seconds whatever the rows read (810 + 3 x 537 = 2421 ms).
-const _: () = assert!(measure::counter_settled_ms(u32::MAX) <= 4_000);
+/// A counter reading counts after a few seconds whatever the rows read (1122 + 2 x 34 + 3 x 537 =
+/// 2801 ms).
+const _: () = assert!(measure::counter_settled_ms(u32::MAX, measure::LEVELS_FALSE_MS) <= 4_000);
 
 /// What the counter readings of a channel depend on.
 #[derive(Clone, Copy, PartialEq)]
@@ -51,6 +52,7 @@ pub struct CounterHold {
     read_ms: [u32; 2],
     /// The FPGA was seen to latch a pair of the new signal (`StatsRaw::counter_replaced`).
     replaced: [bool; 2],
+    levels: [LevelBlocks; 2],
     /// The last readings that `filter` gave.
     last: [StatsRaw; 2],
 }
@@ -64,6 +66,7 @@ impl CounterHold {
         latches: [None; 2],
         read_ms: [0; 2],
         replaced: [false; 2],
+        levels: [LevelBlocks::NEW; 2],
         last: [StatsRaw { events: 0, ticks: 0, extremes: None }; 2],
     };
 
@@ -96,8 +99,9 @@ impl CounterHold {
         let c = ch.index();
         let before = core::mem::replace(&mut self.latches[c], latches);
         let before_ms = core::mem::replace(&mut self.read_ms[c], ms).wrapping_sub(self.since[c]);
+        self.levels[c].read(&raw, before, latches, ms.wrapping_sub(self.since[c]));
         if before.zip(latches).is_some_and(|(then, now)| then != now) {
-            self.replaced[c] |= raw.counter_replaced(before_ms);
+            self.replaced[c] |= raw.counter_replaced(before_ms, self.levels[c].false_until_ms());
         }
         self.last[ch.index()] = self.usable(ch, raw, ms);
         self.last[ch.index()]
@@ -108,7 +112,9 @@ impl CounterHold {
             return StatsRaw::default();
         }
         let since_ms = ms.wrapping_sub(self.since[ch.index()]);
-        let settled = since_ms >= measure::counter_settled_ms(self.period_ms[ch.index()]);
+        let false_until_ms = self.levels[ch.index()].false_until_ms();
+        let settled =
+            since_ms >= measure::counter_settled_ms(self.period_ms[ch.index()], false_until_ms);
         let steady = self.latches[ch.index()].is_none()
             && raw.counter_steady()
             && since_ms >= measure::counter_passed_ms(self.period_ms[ch.index()]);

@@ -61,6 +61,14 @@ pub enum Note {
     Stopping,
     /// A log stop or start with nothing to log.
     NoLogHere,
+    /// A decode log start refused: Decode is off.
+    DecodeOff,
+    /// A decode log start refused: the decode cannot read the record (the bus row says why).
+    NoDecode,
+    /// A decode log start refused: the record is stopped.
+    Stopped,
+    /// A decode log start refused: the picture rolls.
+    Rolls,
     /// A log start refused, or a log ended: how (the file result's word).
     File(FileResult),
 }

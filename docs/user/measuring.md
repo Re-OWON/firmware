@@ -19,7 +19,8 @@ Up to 6 values fit. F3 on a marked value takes it away, "Clear all" at the end o
 For channel 2 press F2 (Source).
 
 If a value reads `-`, the record does not contain it. Freq, Period and Duty need whole periods: choose a longer time
-per division.
+per division. They can also read `-` for a burst of up to 8 periods that never returns to its rest level: measure its
+period with the cursors, see below.
 
 ## See how much a value varies
 

@@ -11,6 +11,7 @@ use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
 use crate::{acquire, display, drive_flash, gpio, instrument, settings_io, take_run, tmc, uptime};
 use console::Console;
+use core::hint::black_box;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -639,7 +640,9 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
             readout: &*addr_of!(READOUT),
             take_run: staging_mem(),
         };
-        (&mut *addr_of_mut!(OWNERS), bufs)
+        // black_box: every pass gets the address as a value in a register. A constant address is
+        // built anew at each use when registers are short (8 B each)
+        (&mut *black_box(addr_of_mut!(OWNERS)), bufs)
     }
 }
 

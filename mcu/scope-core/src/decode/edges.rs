@@ -53,6 +53,11 @@ impl Edges {
         self.level
     }
 
+    /// Samples per second.
+    pub(crate) fn rate(&self) -> u32 {
+        self.rate
+    }
+
     /// `n` samples in microseconds.
     pub(crate) fn us(&self, n: u32) -> u64 {
         u64::from(n) * 1_000_000 / u64::from(self.rate)

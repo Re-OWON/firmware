@@ -17,9 +17,20 @@ one line; further lines are distortion or something that leaks into the signal.
 
 - For higher frequencies choose a shorter time per division, for low ones a longer time.
 - Left and Right move along the frequencies, Up and Down move the level.
-- To read the lines as numbers, set Peaks (page 3) to On.
+- To read the lines as numbers, set Peaks (page 3) to On. Each row gives the frequency of the FFT line itself; the step
+  is the sample rate divided by the FFT points.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
+Of a longer stopped record it uses the 16K samples around the middle of the screen. Move the record and the spectrum follows.
+Vpp and the other measurements use the whole record.
+
+## Measure between two lines
+
+1. With the FFT on press Measure, F2 (Cursor), then F1 (Type) until it reads FFT.
+2. Choose A with F2 and move it with Left and Right. Then choose B with F3 and move it.
+
+A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
+same values as its row in the table of Peaks. With CH1+CH2 the cursors read channel 1, or channel 2 when channel 1 is off.
 
 ## Find a weak line
 

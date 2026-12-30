@@ -294,11 +294,13 @@ pub(super) fn file_act(
     }
 }
 
-/// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the
-/// table cursor within the done page's total, the jump puts the selected frame in the screen centre
+/// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport, Act::BaudFind): the
+/// arrows move the table cursor within the done page's total, the jump puts the selected frame in
+/// the screen centre
 /// (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
+    use scope_core::decode::baud_find::NotFound;
     use scope_core::decode::table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
@@ -311,6 +313,16 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
         let o = files.exports.decode_csv.request(acq.decode, options, shown, ms);
         super::super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
+        return;
+    }
+    if a == Act::BaudFind {
+        let source = files.log.source();
+        if files.log.logging() && matches!(source, files::logger::LogSource::Decode { .. }) {
+            ui.note.show(ms, ui::note::Message::BaudFind(Err(NotFound::DecodeLog)));
+            ui.redraw.request();
+        } else {
+            acq.decode.find_baud(ms); // `tasks_baud_found` ends it
+        }
         return;
     }
     if a == Act::BodeExport {

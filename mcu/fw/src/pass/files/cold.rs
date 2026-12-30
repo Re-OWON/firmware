@@ -152,10 +152,11 @@ pub(super) fn render_failed(
     ui.redraw.request();
 }
 
-/// One pass of a running data log: a mode change away from the logged mode stops it, a due row is
-/// built (the only per-interval work) and queued, the writer steps (a sector write only when its
-/// flush policy says so), the end shows its word (menu item box in scope mode, the DMM note line in
-/// DMM mode).
+/// One pass of a running data log: a mode change away from the logged mode stops it (the decode
+/// log: also a setup that rolls, whose records share samples), a due row is
+/// built (the only per-interval work) and queued (the decode log: rows of a new live list), the
+/// writer steps (a sector write only when its flush policy says so), the end shows its word (menu
+/// item box in scope mode, the DMM note line in DMM mode).
 #[inline(never)]
 pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::logger::{LogSource, dmm_row, scope_row};
@@ -170,14 +171,24 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if files.log.logging() && mode != log_mode(source) {
         files.log.stop();
     }
-    if files.log.due(ms) {
+    if let LogSource::Decode { .. } = source {
+        let setup = acq.app.acq_setup();
+        if setup.is_some_and(|s| s.roll()) {
+            files.log.stop();
+        }
+        if let Some(setup) = setup.filter(|_| files.log.logging()) {
+            let format = acq.app.settings().decode().format;
+            let samples = setup.acq().depth.samples();
+            files.log.push_decoded(&acq.decode.live_list(), format, samples, ms);
+        }
+    } else if files.log.due(ms) {
         let t = files.log.elapsed_ms(ms);
         let row = match source {
             LogSource::Scope { mask, ch, unit } => {
                 let values = ui.readout.meas().of(ch);
                 scope_row(t, mask, values, unit, acq.app.settings().level_unit())
             }
-            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref()),
+            _ => dmm_row(t, ui.dmm_ui.shown().as_ref()),
         };
         files.log.push_row(&row, ms);
     }

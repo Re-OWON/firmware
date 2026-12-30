@@ -1575,6 +1575,81 @@ mod tests {
         assert_eq!(h.s.ui.menu.drawn_change(&menu), MenuChange::Same);
     }
 
+    /// Measure > Decode > Setup (UART) > Find.
+    fn find(h: &mut Harness) {
+        let ms = h.ms;
+        let (hw, mut work, ..) = h.s.split();
+        crate::pass::keys::cold::list_act(hw, &mut work, ms, ui::menu::Act::BaudFind);
+    }
+
+    fn decode_on(h: &mut Harness) {
+        use scope_core::decode::menu::{DEFAULT, DecodeItem};
+        let on = app::command::Command::SetDecode(DecodeItem::Decode.put(DEFAULT, 1));
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.apply(on, &mut ports).is_ok());
+    }
+
+    fn baud_and_note(h: &Harness) -> (u8, Option<String>) {
+        let options = h.s.acq.app.settings().decode();
+        let baud = scope_core::decode::menu::DecodeItem::Baud.get(options);
+        (baud, h.s.ui.note.text().map(String::from))
+    }
+
+    /// Find in the UART setup with a wrong Baud: the rate of the record is set and the note says
+    /// it. With the input not decoded Baud stays, and the note says that.
+    #[test]
+    fn fwhost_find_sets_the_baud_rate_of_the_record() {
+        let mut h = Harness::boot(drive_with(&[]));
+        find(&mut h);
+        h.passes(2);
+        let stays = "Baud not found: input is not decoded";
+        assert_eq!(baud_and_note(&h), (3, Some(stays.into())));
+
+        decode_on(&mut h);
+        find(&mut h);
+        let (key, rec) = listed_record(&[]);
+        let j = &mut *h.s.acq.decode;
+        while j.finds_baud() {
+            let t = j.run_take(Some(key), 0).expect("Find reads the record");
+            j.run_begin(0, t, 0);
+            rec.chunks(64).for_each(|p| j.feed(p));
+            j.run_end(0, 0);
+        }
+        h.passes(1);
+        assert_eq!(baud_and_note(&h), (7, Some("Baud set to 115200".into())));
+    }
+
+    /// Find with no trigger: it does not wait for records that come minutes later and change Baud
+    /// then.
+    #[test]
+    fn fwhost_find_without_records_ends_after_5_s() {
+        let mut h = Harness::boot(drive_with(&[]));
+        decode_on(&mut h);
+        h.passes(2);
+        find(&mut h);
+        h.passes(4800 / PASS_MS);
+        assert!(h.s.acq.decode.finds_baud());
+        h.passes(400 / PASS_MS);
+        assert!(!h.s.acq.decode.finds_baud());
+        let stays = "Baud not found: no 2 records in 5 s";
+        assert_eq!(baud_and_note(&h), (3, Some(stays.into())));
+    }
+
+    /// Find while a decode log runs: it would take records from the log and change the rate in the
+    /// middle of the file.
+    #[test]
+    fn fwhost_find_is_refused_while_a_decode_log_runs() {
+        let mut h = Harness::boot(drive_with(&[]));
+        decode_on(&mut h);
+        h.passes(2);
+        let source = files::logger::LogSource::Decode { after: 0 };
+        h.s.files.log.start("LOG1.CSV", 0, source, h.ms).unwrap();
+        find(&mut h);
+        assert!(!h.s.acq.decode.finds_baud());
+        let stays = "Baud not found: a decode log runs";
+        assert_eq!(baud_and_note(&h), (3, Some(stays.into())));
+    }
+
     #[test]
     fn fwhost_the_event_list_jump_shows_the_page_before_a_scan() {
         let mut h = Harness::boot(drive_with(&[]));

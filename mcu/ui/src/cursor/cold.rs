@@ -12,8 +12,8 @@ impl Cursors {
         let (pos, lo, hi, dir) = match (kind, key) {
             (Kind::Volt(_), Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
             (Kind::Volt(_), Key::Down) => (&mut self.rows, ROW_MIN, ROW_MAX, 1),
-            (Kind::Time, Key::Left) => (&mut self.cols, COL_MIN, COL_MAX, -1),
-            (Kind::Time, Key::Right) => (&mut self.cols, COL_MIN, COL_MAX, 1),
+            (Kind::Time | Kind::Freq, Key::Left) => (&mut self.cols, COL_MIN, COL_MAX, -1),
+            (Kind::Time | Kind::Freq, Key::Right) => (&mut self.cols, COL_MIN, COL_MAX, 1),
             _ => return false,
         };
         let which = active.lines();
@@ -35,13 +35,13 @@ impl Cursors {
     }
 
     /// Up+Down in the Cursor focus: the active line(s) to the centre of the trace area (voltage
-    /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true = a
-    /// line moved.
+    /// lines: the centre row, upright lines: the centre column; both lines of AB land on
+    /// it). true = a line moved.
     #[inline(never)] // never a part of a hot caller
     pub fn centre(&mut self, kind: Kind, active: Active) -> bool {
         let (pos, to) = match kind {
             Kind::Volt(_) => (&mut self.rows, ROW_CENTRE),
-            Kind::Time => (&mut self.cols, COL_CENTRE),
+            Kind::Time | Kind::Freq => (&mut self.cols, COL_CENTRE),
             Kind::None => return false,
         };
         let was = *pos;

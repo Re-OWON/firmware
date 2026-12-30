@@ -104,8 +104,8 @@ SECTIONS
     /* the multimeter page */
     *(.text.*2ui10dmm_screen* .text.*3dmm4text* .text.*3dmm5stats*);
     *(.rodata.*2ui10dmm_screen*);
-    /* FFT peak table (Peaks item On), tone and Bode results (once per sweep point) */
-    *(.text.*10scope_core9fft_peaks* .text.*10scope_core4tone* .text.*10scope_core4bode*);
+    /* tone and Bode results (once per sweep point) */
+    *(.text.*10scope_core4tone* .text.*10scope_core4bode*);
     /* the parts of the 1-Wire, NEC, Modbus RTU, WS2812 and DALI decoders outside `Decoder::feed_cold`,
        entered only while one is selected, and the event list (List On). HYPOTHESIS: the slow
        fetch costs a few us per decode pass; the pass time in the DECODE? reply would prove it */
@@ -179,7 +179,6 @@ SECTIONS
 /* HOT-ALLOWLIST-BEGIN
    <dmm::stats::Stats>::shown
    <scope_core::decode::job::DecodeJob>::page
-   <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
    scope_core::decode::text::cold::entry_text_cold::<scope_core::text::Text<24: usize>>
    ui::about::cold::draw
@@ -193,7 +192,6 @@ SECTIONS
    ui::screen::cold::draw_dmm
    ui::screen::cold::draw_gen::<ui::band_work::Direct>
    ui::screen::cold::fft_label_table
-   ui::screen::cold::fft_table
 HOT-ALLOWLIST-END */
 /* The GD32F303 reads flash without wait states only below _fast_flash_end; toolchain/flash/flashmap.py
    takes the limit from this line. The fast block ends at least _fast_flash_reserve bytes below it.

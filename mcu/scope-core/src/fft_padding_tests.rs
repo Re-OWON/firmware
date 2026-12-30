@@ -145,10 +145,12 @@ fn new_run(win: Window, samples: usize) -> Run {
     Run::view_shifted(FftSize::K8, win, Fold::default(), Size::K8, samples as u16)
 }
 
-fn finish(run: &mut Run, arena: &mut [[i16; 2]; M]) {
+fn finish(run: &mut Run, arena: &mut [[i16; 2]; M]) -> Lines {
+    let mut lines = [0; COLUMNS];
     for step in ComputeStep::ALL.into_iter().filter(|&s| s != ComputeStep::Pre) {
-        run.compute(0, step, arena);
+        run.compute(0, step, arena, &mut lines);
     }
+    lines
 }
 
 /// The run over the window's elements `e`: `Run::pre` with any place and padding.
@@ -294,7 +296,7 @@ fn product_path_is_this_run(x: &[i16], win: Window, run: &Run) {
     let pops: Vec<u16> = x.iter().map(|&v| u16::from(v as i8 as u8)).collect();
     assert_eq!(i16::from(code(pops[0])), x[0], "the pop format");
     product.load(0, 0, &pops, &mut arena);
-    product.compute(0, ComputeStep::Pre, &mut arena);
+    product.compute(0, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
     finish(&mut product, &mut arena);
     assert_eq!(product.spectrum(), run.spectrum());
 }
@@ -381,11 +383,11 @@ fn stray_rows(size: Size, win: Window, samples: usize, zoom: u8, offset: f64) ->
     let fold = Fold { start: 0, zoom };
     let mut run = Run::view_shifted(FftSize::K8, win, fold, size, samples as u16);
     run.load(0, 0, &pops, &mut arena);
-    run.compute(0, ComputeStep::Pre, &mut arena);
-    finish(&mut run, &mut arena);
+    run.compute(0, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
+    let lines = finish(&mut run, &mut arena);
     let mut trace = crate::fft_view::Trace::new();
-    trace.update_from(&run, crate::fft::Mode::Normal, 0);
     let f = crate::fft::Fft { on: true, window: win, size, zoom, ..crate::fft::Fft::default() };
+    trace.update_from(&run, &lines, &f);
     let table = crate::fft_peaks::build(&trace, &f, RATE_MILLI_SPS);
     let (start, stop) = crate::fft::range_milli_hz(&f, RATE_MILLI_SPS);
     let column = (stop - start) as f64 / COLUMNS as f64 / 1e6;

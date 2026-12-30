@@ -2,10 +2,11 @@
 """size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[:BYTES][,CRATE...]] | --crates ELF | --inlined ELF [--top N | --callee TEXT] | --selftest
 
 BASE NEW: the hot-end and image-end deltas (end_lines), the N (default 30) largest flash symbol growths and shrinks between two release fw
-ELFs with their zone (parse_nm), and the per-crate sum. --expect-change: exit 3 REFUSE when a named crate did not change (unchanged).
+ELFs with their zone (parse_nm), and the per-crate sum. A growth of 100 B or more also shows how often the function builds a RAM address,
+base>new (ram_pairs): many more = the compiler rebuilds a constant address at each use, not new code. --expect-change: exit 3 REFUSE when a named crate did not change (unchanged).
 --crates ELF: the flash bytes of one ELF per crate (symbol sizes, fast / slow / total), largest first, and the sum.
 --inlined ELF: the functions inlined into two or more cold callers, largest total first (inlined_table); --callee TEXT lists the cold copies
-of the callees named like TEXT. Reads the ELFs (nm, readelf, llvm-dwarfdump), writes nothing."""
+of the callees named like TEXT. Reads the ELFs (nm, objdump, readelf, llvm-dwarfdump), writes nothing."""
 import os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -13,6 +14,9 @@ sys.path.insert(0, HERE)
 import flashmap
 
 NM = 'arm-none-eabi-nm'
+RAM_COLUMN_FROM = 100   # bytes of growth from which the report shows the RAM addresses a function builds
+DIS_HEAD = re.compile(r'^[0-9a-f]{8} <(.*)>:$')
+DIS_MOVT = re.compile(r'\tmovt[a-z]*\t\w+, #(\d+)')   # with the condition of an IT block: movtne
 
 
 def norm(name):
@@ -68,12 +72,32 @@ def per_crate(deltas):
     return c
 
 
-def report(deltas, top):
-    lines = ['%d largest symbol growths (bytes, zone = symbol address vs 0x08040000, symbol):' % top]
+def ram_pairs(lines):
+    """`objdump -d -C --no-show-raw-insn` lines -> {name: movw/movt pairs that build a RAM address (0x2.......)}; names as in parse_nm.
+    Only the movt is counted: it holds the upper half of the address, and each pair has one."""
+    out, name = {}, None
+    for line in lines:
+        m = DIS_HEAD.match(line)
+        if m:
+            name = norm(m.group(1))
+        elif name and (m := DIS_MOVT.search(line)) and int(m.group(1)) >> 12 == 2:
+            out[name] = out.get(name, 0) + 1
+    return out
+
+
+def elf_ram_pairs(elf):
+    txt = subprocess.run(['arm-none-eabi-objdump', '-d', '-C', '--no-show-raw-insn', elf], check=True, capture_output=True, text=True).stdout
+    return ram_pairs(txt.splitlines())
+
+
+def report(deltas, top, base_ram, new_ram):
+    lines = ['%d largest symbol growths (bytes, zone = symbol address vs 0x08040000, RAM addresses built base>new from +%d B, symbol):'
+             % (top, RAM_COLUMN_FROM)]
     for (name, zone), v in sorted(deltas.items(), key=lambda kv: (-kv[1], kv[0]))[:top]:
         if v <= 0:
             break
-        lines.append('%+8d  %-4s  %s' % (v, zone, name[:140]))
+        ram = '%d>%d' % (base_ram.get(name, 0), new_ram.get(name, 0)) if v >= RAM_COLUMN_FROM else ''
+        lines.append('%+8d  %-4s  %7s  %s' % (v, zone, ram, name[:140]))
     lines.append('')
     lines.append('%d largest symbol shrinks (bytes, zone, symbol):' % top)
     for (name, zone), v in sorted(deltas.items(), key=lambda kv: (kv[1], kv[0]))[:top]:
@@ -333,7 +357,12 @@ def selftest():
     assert unchanged(b, d, ['ui:256', 'files', 'settings']) == [('files', 0, 5)]
     assert unchanged(b, d, ['ui']) == [] and unchanged(b, d, ['ui:400']) == [('ui', 320, 400)]
     assert unchanged(b, diff(b, b), ['ui']) == [('ui', 0, 2)]
-    r = report(d, 3).splitlines()
+    # lines of `pass_take_run` in a release ELF; the peripheral address (movt 16384) is no RAM address
+    ram = ram_pairs(['080300e4 <ui::tray::cell>:', ' 80300e8:\tmovw\tr0, #19136\t@ 0x4ac0', ' 80300ec:\tmovt\tr0, #8192\t@ 0x2000',
+                     ' 80300f0:\tmovt\tr1, #16384\t@ 0x4000', '08031000 <OUTLINED_FUNCTION_7>:', ' 8031000:\tmovt\tr2, #8193\t@ 0x2001'])
+    assert ram == {'ui::tray::cell': 1, 'OUTLINED_FUNCTION': 1}, ram
+    r = report(d, 4, {}, ram).splitlines()
+    assert r[3].split()[2:] == ['0>1', 'ui::tray::cell'] and r[4].split()[2:] == ['<ui::X', 'as', 'core::fmt::Debug>::fmt'], r
     assert r[1].split()[0] == '+2048' and r[1].split()[1] == 'slow' and r[2].split()[:2] == ['+1146', 'slow'] and r[3].split()[0] == '+256', r
     rs = '\n'.join(['  [ 2] .rodata_fast      PROGBITS        0800c930 00c930 032600 00 AXMS  0   0  8',
                     '  [ 5] .rodata           PROGBITS        0807b888 07b888 000000 00   A  0   0  4',
@@ -343,7 +372,7 @@ def selftest():
     sec2 = dict(sec, **{'.rodata_fast': (0x0800c930, 0x32600 + 1448), '.rodata': (0x0807b888 - 4224, 0)})
     el = end_lines(sec, sec2)
     assert el[0].split()[2] == '+1448' and el[1].split()[2] == '-4224', el
-    sh = r[r.index('3 largest symbol shrinks (bytes, zone, symbol):') + 1].split()
+    sh = r[r.index('4 largest symbol shrinks (bytes, zone, symbol):') + 1].split()
     # settings::fixed_file::open moved out of fast (zone move)
     assert sh[:2] == ['-1146', 'fast'], sh
     inlined_selftest()
@@ -384,7 +413,7 @@ def main(argv):
     print('\n'.join(end_lines(sections(argv[1]), sections(argv[2]))))
     base = nm_symbols(argv[1])
     d = diff(base, nm_symbols(argv[2]))
-    print(report(d, top))
+    print(report(d, top, elf_ram_pairs(argv[1]), elf_ram_pairs(argv[2])))
     stale = unchanged(base, d, expect)
     for c, changed, floor in stale:
         print('REFUSE: crate %s changed %d B < %d B: stale build? (touch its src/lib.rs, rebuild, re-run)' % (c, changed, floor))

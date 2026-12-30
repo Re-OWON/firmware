@@ -4,7 +4,8 @@
 //! trace + the peak marker tick.
 
 use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
-use crate::fft_mcu::{COLUMNS, Fold, Run, dc_bins};
+use crate::fft_mcu::{COLUMNS, Fold, Lines, Run, dc_bins};
+use crate::fft_peaks::{self, ROWS};
 use crate::spans::{EMPTY, Span};
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
@@ -47,6 +48,8 @@ pub struct Trace {
     peak_code: i16,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
+    /// The line of each peak table row in the last run: bins from the first of the row's column.
+    row_lines: [u8; ROWS],
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -59,7 +62,7 @@ impl Trace {
         reason = "the constructor is const and the value is built once into a static; no caller needs Default, and the impl would be dead code in the image"
     )]
     pub const fn new() -> Self {
-        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, dc_lobe: 0 }
+        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, dc_lobe: 0, row_lines: [0; ROWS] }
     }
 
     /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start
@@ -116,10 +119,28 @@ impl Trace {
         self.peak_code = peak.code;
     }
 
-    /// `update` with the columns, the peak and the DC lobe of `run`.
-    pub fn update_from(&mut self, run: &Run, mode: Mode, avg_k: u8) {
-        self.update(run.cols(), mode, avg_k, run.peak_dbfs());
+    /// `update` with the columns, the peak, the DC lobe and the peak lines of `run` of the view
+    /// `f`; `lines` = those the run computed.
+    pub fn update_from(&mut self, run: &Run, lines: &Lines, f: &Fft) {
+        self.update(run.cols(), f.mode, f.avg_k, run.peak_dbfs());
         self.dc_lobe = run.dc_lobe();
+        self.keep_lines(lines, f);
+    }
+
+    /// Keeps the lines of the table's rows out of `lines` (of the run): one per column would be
+    /// 300 B of static RAM for each trace. With average and max hold the line is the last run's
+    /// strongest in the column of the peak.
+    pub(crate) fn keep_lines(&mut self, lines: &Lines, f: &Fft) {
+        let peaks = fft_peaks::find(self, f);
+        for (line, &c) in self.row_lines.iter_mut().zip(peaks.columns()) {
+            *line = lines[c];
+        }
+    }
+
+    /// The line of row `n` of the peak table, a peak in column `c`: bins from the first of the
+    /// 2^log2_span shown bins.
+    pub(crate) fn row_line(&self, n: usize, c: usize, log2_span: u32) -> u16 {
+        Fold::first_bin(c, log2_span) as u16 + u16::from(self.row_lines[n])
     }
 
     /// The DC main lobe in the bins of the view `f`: the wider one of a short record.

@@ -150,9 +150,15 @@ pub fn csv_entry(
 ) -> core::fmt::Result {
     let mut e = *e;
     e.start = e.start.saturating_add(offset);
+    csv_row(w, number, &e, trig_sample, rate_milli_sps, data_text(&e, format).as_str())
+}
+
+/// The data text of `e` in a CSV row (`csv_entry`).
+#[inline(never)]
+pub fn data_text(e: &Entry, format: Format) -> Text24 {
     let mut data = Text24::new();
-    let _ = entry_text(&mut data, &e, if format == Format::Ascii { Format::Hex } else { format });
-    csv_row(w, number, &e, trig_sample, rate_milli_sps, data.as_str())
+    let _ = entry_text(&mut data, e, if format == Format::Ascii { Format::Hex } else { format });
+    data
 }
 
 /// One CSV export row: entry number (1-based), time from the trigger in seconds (12 decimals = 1
@@ -171,12 +177,18 @@ pub fn csv_row(
     rounded(w, i64::from(number) + 1, 0, 0)?;
     w.write_char(',')?;
     rounded(w, time_ps(e.start, trig_sample, rate_milli_sps), 12, 12)?;
-    w.write_char(',')?;
-    w.write_str(e.kind.name())?;
-    w.write_char(',')?;
-    w.write_str(data)?;
-    w.write_char(',')?;
-    w.write_str(e.fault.name())
+    entry_columns(w, e, data)
+}
+
+/// The columns Type, Data and Error of a row, each behind its comma.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn entry_columns(w: &mut dyn Write, e: &Entry, data: &str) -> core::fmt::Result {
+    for column in [e.kind.name(), data, e.fault.name()] {
+        w.write_char(',')?;
+        w.write_str(column)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

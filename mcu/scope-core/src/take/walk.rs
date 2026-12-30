@@ -116,7 +116,7 @@ impl Plan {
         let window = match purpose {
             Purpose::Display => self.display_take(),
             Purpose::Measure => part(self.valid_start()),
-            Purpose::Fft => part(self.fft().map_or(0, |f| self.fft_start(f))),
+            Purpose::Fft => part(self.fft_start()),
             Purpose::Decode => part(self.decode_part().map_or(0, |(start, _)| start)),
         };
         Step::Take { purpose, window, read, rewindow }

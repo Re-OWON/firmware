@@ -53,7 +53,7 @@ pub(super) fn console_keys(out: &mut Line, cmd: KeyCmd, hw: &mut Hw, w: &mut Wor
         }
         KeyCmd::Acquire(tb) => acquire_reply(out, hw, acq, ui, files, tb),
         KeyCmd::Measure(ch) => measure_reply(out, acq, ch),
-        KeyCmd::FftQuery => fft_query_reply(out, acq),
+        KeyCmd::FftQuery => fft_query_reply(out, acq, &ui.cursors),
         KeyCmd::Fft(on) => {
             let view = scope_core::fft::Fft { on, ..Default::default() };
             fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &view);
@@ -126,18 +126,16 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
     }
 }
 
-/// `FFT?`: the FFT label of the shown setup.
-fn fft_query_reply(out: &mut Line, acq: &AcqState) {
+/// `FFT?`: the FFT label of the shown setup and the cursor lines on the spectrum.
+fn fft_query_reply(out: &mut Line, acq: &AcqState, cursors: &ui::cursor::Cursors) {
     let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
     let fft = FftShown {
-        cfg: acq.take_run.fft_view_cfg(),
-        peak: acq.take_run.fft_peak(),
-        lanes: acq.take_run.fft_lane_peaks(),
-        ..FftShown::default()
+        table: None, // the marker's peaks, not the table's first row
+        ..crate::pass::screen::fft_shown(acq, &shown, cursors)
     };
     let probe = ChannelId::each(|c| acq.app.settings().probe(c));
     let label = LabelInputs::new(&shown, probe, &fft).and_then(|i| fft_label_of(&i));
-    out.say(console::fft_query_reply(label.as_ref()));
+    out.say(console::fft_query_reply(label.as_ref(), fft.cursors.as_ref()));
 }
 
 fn key_reply(

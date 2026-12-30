@@ -32,7 +32,7 @@ fn run_view(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Spectrum {
             r.load(read, i * 2048, chunk, &mut arena);
         }
         for step in ComputeStep::ALL {
-            r.compute(read, step, &mut arena);
+            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
         }
     }
     r.spectrum()
@@ -448,11 +448,11 @@ fn post_equals_per_bin_post() {
                 run.load(read, i * 2048, chunk, &mut arena);
             }
             for &step in &ComputeStep::ALL[..7] {
-                run.compute(read, step, &mut arena);
+                run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
             }
             let mut reference = run.clone();
             post_per_bin(&mut reference, read, &arena, ZERO_DBFS_Q16);
-            run.compute(read, ComputeStep::Post, &mut arena);
+            run.compute(read, ComputeStep::Post, &mut arena, &mut [0; COLUMNS]);
             assert_eq!(
                 run.spectrum(),
                 reference.spectrum(),
@@ -665,7 +665,7 @@ fn read_0_loaded_again_keeps_the_level() {
                 }
             }
             for step in ComputeStep::ALL {
-                run.compute(read, step, &mut arena);
+                run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
             }
         }
         run.spectrum()
@@ -1026,7 +1026,7 @@ fn a_low_tone_of_a_short_view_is_the_peak() {
             let mut arena = Box::new([[0i16; 2]; M]);
             r.load(0, 0, &pops_of(&codes), &mut arena);
             for step in ComputeStep::ALL {
-                r.compute(0, step, &mut arena);
+                r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
             }
             assert_eq!(usize::from(r.peak().bin), v, "{shown:?} {win:?}");
         }
@@ -1057,7 +1057,7 @@ fn small_n_view_peak_bin() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(0, step, &mut arena);
+                        r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
                     }
                     let s = r.spectrum();
                     assert_eq!(s.peak_bin as usize, v, "{shift} {win:?} v {v} off {off}");
@@ -1076,7 +1076,7 @@ fn small_n_view_peak_bin() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(0, step, &mut arena);
+                        r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
                     }
                     let z = r.spectrum();
                     let zcol = ((v - start) * COLUMNS) >> 9;
@@ -1100,7 +1100,7 @@ fn run_reference_dbfs(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
     for read in 0..size.reads() {
         r.load(read, 0, pops, &mut arena);
         for &step in &ComputeStep::ALL[..7] {
-            r.compute(read, step, &mut arena);
+            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
         }
         post_per_bin(&mut r, read, &arena, 0);
     }
@@ -1133,17 +1133,22 @@ fn column_codes_are_dbfs_codes_plus_the_zero_code() {
 
 /// One whole run of `pops` (every read and compute step), the Run itself (peak_dbfs).
 fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
+    run_and_lines(size, win, fold, pops).0
+}
+
+/// `run_whole` with the line of each column.
+fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> (Run, Lines) {
     let mut arena = Box::new([[0i16; 2]; M]);
-    let mut r = Run::view(size, win, fold);
+    let (mut r, mut lines) = (Run::view(size, win, fold), [0; COLUMNS]);
     for read in 0..size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
         }
         for step in ComputeStep::ALL {
-            r.compute(read, step, &mut arena);
+            r.compute(read, step, &mut arena, &mut lines);
         }
     }
-    r
+    (r, lines)
 }
 
 /// fft::ZERO_DBFS_CODE (the linear default reference) is the offset peak_dbfs removes from the
@@ -1253,6 +1258,36 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                     "{size:?} amp {amp}: label {seen:?}"
                 );
                 assert!((w.4 - seen[0].4).abs() <= 1, "{size:?} amp {amp}: cursor {seen:?}");
+            }
+        }
+    }
+}
+
+/// Every row of the peak table has the frequency of its own FFT line, at every zoom, size and trace
+/// mode: a tone in a wide column read up to half a column wrong.
+#[test]
+fn every_table_peak_is_its_own_line() {
+    use crate::fft::{Fft, Mode, Size, bin_milli_hz, range_milli_hz};
+    const RATE: u64 = 1_638_400_000;
+    // even bins and both kinds of odd ones (the three folds of a 16K FFT), strongest first
+    let tones = [(301.0, 0.4), (704.0, 0.2), (503.0, 0.1), (110.0, 0.05), (907.0, 0.03)];
+    // the zooms whose span holds every tone
+    for (take, size, zooms) in [(FftSize::K16, Size::K16, 4), (FftSize::K8, Size::K8, 3)] {
+        let pops = pops_of(&sine(size.points() as usize, 127.0, &tones));
+        for zoom in 0..zooms {
+            for mode in [Mode::Normal, Mode::Average, Mode::MaxHold] {
+                let f = Fft { on: true, size, zoom, mode, avg_k: 3, ..Fft::default() };
+                let fold = Fold { start: 0, zoom };
+                let (r, lines) = run_and_lines(take, Window::Hann, fold, &pops);
+                let mut t = crate::fft_view::Trace::new();
+                (0..2).for_each(|_| t.update_from(&r, &lines, &f));
+                let table = crate::fft_peaks::build(&t, &f, RATE);
+                let (a, b) = range_milli_hz(&f, RATE);
+                for (n, (bin, _)) in tones.iter().enumerate() {
+                    let hz = table.row(n, a, b).expect("a row for each tone").milli_hz;
+                    let want = bin_milli_hz(*bin as u16, RATE, f.points());
+                    assert!(hz.abs_diff(want) <= 1, "{size:?} zoom {zoom} {mode:?} row {n}: {hz}");
+                }
             }
         }
     }
@@ -1729,7 +1764,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
                     for s in ComputeStep::ALL {
-                        r.compute(read, s, &mut arena);
+                        r.compute(read, s, &mut arena, &mut [0; COLUMNS]);
                         step(&arena);
                     }
                 }
@@ -1961,7 +1996,7 @@ fn compute_any_step_order_is_defined() {
                 if step >= 3 && std::mem::replace(&mut done[step as usize], true) {
                     continue;
                 }
-                r.compute(0, ComputeStep::at(u32::from(step)), &mut arena);
+                r.compute(0, ComputeStep::at(u32::from(step)), &mut arena, &mut [0; COLUMNS]);
             }
         }
     }
@@ -2024,10 +2059,10 @@ fn load_and_window_bits_are_pinned() {
                             first += len;
                         }
                         h = digest(h, &run, &arena);
-                        run.compute(read, ComputeStep::Pre, &mut arena);
+                        run.compute(read, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
                         h = digest(h, &run, &arena);
                         for &step in &ComputeStep::ALL[1..] {
-                            run.compute(read, step, &mut arena);
+                            run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
                         }
                     }
                     let s = run.spectrum();

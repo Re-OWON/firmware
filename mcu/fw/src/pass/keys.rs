@@ -255,6 +255,25 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
     }
 }
 
+/// The source of a decode log that starts now: it holds the lists of the decodes that finish from
+/// here on. Refused with the reason where none would come: the decode has nothing to read, the
+/// record is stopped, or the picture rolls (a roll record shares samples with the one before).
+fn decode_log(acq: &AcqState, ms: u32) -> Result<files::logger::LogSource, dmm::Note> {
+    use scope_core::decode::job::Idle;
+    match acq.decode.idle() {
+        Some(Idle::Off) => return Err(dmm::Note::DecodeOff),
+        Some(_) => return Err(dmm::Note::NoDecode),
+        None => {}
+    }
+    if acq.acquire.engine.record().stopped {
+        return Err(dmm::Note::Stopped);
+    }
+    if acq.app.acq_setup().is_some_and(|s| s.roll()) {
+        return Err(dmm::Note::Rolls);
+    }
+    Ok(files::logger::LogSource::Decode { after: acq.decode.live_stats(ms).0 })
+}
+
 /// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while
 /// one runs): the act does what it says. Stop ends a running log (its end note comes from
 /// `pass_files`), Start starts a log into LOG<File no.>.CSV at the Interval; an existing file is
@@ -262,7 +281,7 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
 /// (a stale menu item) change nothing and only resync the menu's running flag. A Start while the
 /// old log is still stopping starts none, says "Stopping" and leaves the flag as it is. A log whose
 /// end was told and whose file cut still waits (`State::Cutting`) is not active: the writer refuses
-/// the Start (Busy).
+/// the Start (Busy). A decode log that could get no row starts not (`decode_log`).
 #[inline(never)]
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
@@ -285,24 +304,28 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     } else {
         let u = acq.app.settings();
         let src = match mode {
-            Mode::Dmm => Some(LogSource::Dmm),
-            Mode::Osc => Some(LogSource::Scope {
+            Mode::Dmm => Ok(LogSource::Dmm),
+            Mode::Osc if u.file_kind() == ui::menu::FileKind::DecodeLog => decode_log(acq, ms),
+            Mode::Osc => Ok(LogSource::Scope {
                 mask: u.measures_shown(),
                 ch: u.measure_source(),
                 unit: u.level_unit(),
             }),
-            _ => None,
+            _ => Err(dmm::Note::NoLogHere),
         };
         let name = LOG_FILE_NAMES[(u.get(ui::menu::Setting::FileNumber) as usize).min(7)];
-        match src
-            .map(|s| files.log.start(name, u.get(ui::menu::Setting::LogInterval) as usize, s, ms))
-        {
-            Some(Ok(())) => {
+        let interval = u.get(ui::menu::Setting::LogInterval) as usize;
+        let started =
+            src.and_then(|src| files.log.start(name, interval, src, ms).map_err(dmm::Note::File));
+        match started {
+            Ok(()) => {
+                if matches!(files.log.source(), LogSource::Decode { .. }) {
+                    acq.decode.log_starts();
+                }
                 acq.app.set_log_running(true);
                 dmm::Note::Logging
             }
-            Some(Err(e)) => dmm::Note::File(e),
-            None => dmm::Note::NoLogHere,
+            Err(note) => note,
         }
     };
     log_note(ui, mode == Mode::Dmm, a, note);

@@ -137,10 +137,11 @@ impl Acquire {
         for (c, u) in meas.iter().enumerate() {
             if !setup.ch[c].on {
                 self.heights[c] = None;
-            } else if let Some((u, codes)) = u.as_ref().and_then(|u| Some((u, u.height(rate)?))) {
+            } else if let Some(seen) = u.as_ref().and_then(|u| {
                 let clipped = i16::from(u.levels.max).max(-i16::from(u.levels.min)) >= top;
-                let seen = RecordHeight { range: setup.ch[c].range, codes, clipped };
-                self.heights[c] = Height::after(self.heights[c], seen, forced);
+                RecordHeight::of(setup.ch[c].range, setup.bw_limit[c], u.height(rate)?, clipped)
+            }) {
+                self.heights[c] = Some(Height::after(self.heights[c], seen, forced));
             }
         }
     }

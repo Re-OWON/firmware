@@ -7,10 +7,13 @@
 //! `LIVE_PERIOD_MS` at most. One-lane protocols use `feed`, I2C and SPI `feed_pairs`.
 //! RAM: one `EntryList` and one `Decoder` within the 928 B bound (test `ram_size`).
 mod key;
+mod live;
 mod state;
 
 pub use self::key::{Key, Lanes, Reads};
+pub use self::live::LiveList;
 use self::state::{Outcome, State};
+use crate::decode::baud_find::{BaudFind, NotFound};
 use crate::decode::can::Can;
 use crate::decode::dali::Dali;
 use crate::decode::dmx::Dmx;
@@ -147,11 +150,23 @@ pub enum Decoder {
     Modbus(Modbus),
     Ws2812(Ws2812),
     Dali(Dali),
+    /// Lists nothing: the job's search for the UART rate (`DecodeJob::find_baud`).
+    BaudFind(BaudFind),
 }
 
 /// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs
 /// like Timing per sample, 8192 samples x 1-2.4 us).
 pub const LIVE_PERIOD_MS: u32 = 100;
+
+/// A search for the UART rate that has not read its two records this long after the key press ends
+/// (5 s, in steps of `find_clock`): a rate set later would surprise the user.
+const FIND_STEPS: u8 = 20;
+
+/// The time in steps of 256 ms, one byte (`DecodeJob` is at its size budget). It wraps after 65 s,
+/// a search is asked in every pass.
+fn find_clock(ms: u32) -> u8 {
+    (ms >> 8) as u8
+}
 
 /// RAM bound of `Decoder`: a decoder state may take up to 64 B (8-aligned); the job is 928 B with
 /// it (test `ram_size`).
@@ -258,6 +273,15 @@ pub struct Page<'a> {
     pub offset: u32,
 }
 
+/// The search for the UART rate (`DecodeJob::find_baud`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Find {
+    Off,
+    /// The next reads of the key are searched, not decoded; `find_clock` of the key press.
+    Asked(u8),
+    Ended(Result<u8, NotFound>),
+}
+
 pub struct DecodeJob {
     key: Option<Key>,
     state: State,
@@ -284,6 +308,7 @@ pub struct DecodeJob {
     live_done: u32,
     /// The time of the last one (None = none yet).
     live_done_ms: Option<u32>,
+    find: Find,
 }
 
 // RAM of one static, nearly all of it the list and the decoder (`DECODER_MAX`). A budget, no
@@ -312,6 +337,7 @@ impl DecodeJob {
             live_begun_ms: None,
             live_done: 0,
             live_done_ms: None,
+            find: Find::Off,
         }
     }
 
@@ -333,9 +359,16 @@ impl DecodeJob {
     }
 
     /// Record `want`'s verdict of this pass (the fw loop pass calls it each pass; the screen reads
-    /// it with `idle`, so it adds no bus read).
-    pub fn note_idle(&mut self, why: Option<Idle>) {
+    /// it with `idle`, so it adds no bus read). A search ends here when its input goes off or its
+    /// records do not come (`FIND_STEPS`). `ms` = the pass's time.
+    pub fn note_idle(&mut self, why: Option<Idle>, ms: u32) {
         self.idle = why;
+        let Find::Asked(since) = self.find else { return };
+        if why.is_some() {
+            self.stop_find(Err(NotFound::NoInput));
+        } else if find_clock(ms).wrapping_sub(since) >= FIND_STEPS {
+            self.stop_find(Err(NotFound::NoRecords));
+        }
     }
 
     /// Live decodes finished with a list since power-up (wrapping) and ms since the last one at
@@ -418,6 +451,7 @@ impl DecodeJob {
             let carry =
                 matches!((want, self.key), (Some(w), Some(k)) if w.live && w.same_but_gen(&k));
             if !carry {
+                self.drop_find(want);
                 self.thresholds = None;
                 // The shown live half belongs to the old key; an event list key keeps the page
                 // asked (`set_page`)
@@ -468,7 +502,7 @@ impl DecodeJob {
         // taken, not copied: a read that is aborted leaves no thresholds for the next one
         let th = self.thresholds.take();
         (self.range, self.at) = ([Range::new(); 2], 0);
-        match th.map(|th| Decoder::new(k.options.get(), k.sample_rate(), th)) {
+        match th.map(|th| self.decoder(&k, th)) {
             Some(Ok(d)) => {
                 (self.dec, self.state) = (d, State::Decoding);
                 if k.starts_inside(skip) {
@@ -509,7 +543,7 @@ impl DecodeJob {
                 // samples before the read
                 self.list.shift(skip.saturating_sub(k.preroll()));
                 self.finish(Outcome::List);
-                if k.live {
+                if k.live && self.has_list() {
                     self.live_done = self.live_done.wrapping_add(1);
                     self.live_done_ms = Some(ms);
                 }
@@ -521,6 +555,10 @@ impl DecodeJob {
     }
 
     fn finish(&mut self, outcome: Outcome) {
+        if self.finds_baud() {
+            self.end_find(outcome);
+            return;
+        }
         // A finished live decode shows its half (a flat / refused live record shows an empty one);
         // Live moves the redraw stamp only when the shown half's entries changed, held at every
         // finish
@@ -536,6 +574,15 @@ impl DecodeJob {
         if changed {
             self.stamp = self.stamp.wrapping_add(1);
         }
+    }
+
+    /// The end of the search, once: the index in `BAUDS`, or why no rate is named.
+    /// The fw asks in every pass.
+    #[inline]
+    pub fn baud_found(&mut self) -> Option<Result<u8, NotFound>> {
+        let Find::Ended(end) = self.find else { return None };
+        self.find = Find::Off;
+        Some(end)
     }
 
     /// `list` is the decoded list of the key.
@@ -685,6 +732,61 @@ mod tests {
             assert!(runs < 100);
         }
         runs
+    }
+
+    /// Find after the wrong rate: the rate of the held record, or of the next one in RUN, and the
+    /// frames decode with it at once.
+    #[test]
+    fn find_names_the_rate_and_the_row_decodes_again() {
+        let mut rec = line(8000);
+        // 12 more frames: the record of `line` alone has too few pulses
+        for (i, p) in rec.iter_mut().enumerate().skip(4500) {
+            let bit = (i - 4500) * 9600 / RATE as usize;
+            *p = i16::from(if bit % 2 == 0 { -50i8 } else { 50 }) as u16;
+        }
+        let wrong = DecodeItem::Baud.put(on(), 7);
+        for live in [false, true] {
+            let mut j = DecodeJob::new();
+            let mut ms = 0;
+            let mut read = |j: &mut DecodeJob, gen, o| {
+                ms += LIVE_PERIOD_MS;
+                let win = Window::new(Mode::Pass, 100, 7900);
+                let t = j.run_take(Some(Key::new(gen, o, win, RATE).with_live(live)), ms).unwrap();
+                j.run_begin(ms, t, 0);
+                j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
+                j.run_end(ms, 0);
+            };
+            let gen = |n: u32| if live { n } else { 1 };
+            read(&mut j, 1, wrong);
+            j.find_baud(0);
+            read(&mut j, gen(2), wrong);
+            assert_eq!(j.baud_found(), None);
+            read(&mut j, gen(3), wrong);
+            assert_eq!(j.baud_found(), Some(Ok(3)), "live {live}");
+            assert_eq!(j.baud_found(), None, "told once");
+            read(&mut j, gen(4), DecodeItem::Baud.put(wrong, 3));
+            read(&mut j, gen(5), DecodeItem::Baud.put(wrong, 3));
+            assert_eq!(j.entries().0[0].value, b'A'.into(), "live {live}");
+        }
+    }
+
+    /// Another protocol chosen while Find waits: its rate list is not the UART's, so nothing is
+    /// set. An input that is switched off and a decode log that starts end Find with a reason.
+    #[test]
+    fn find_ends_with_its_protocol_its_input_and_a_decode_log() {
+        let mut j = DecodeJob::new();
+        j.find_baud(0);
+        assert!(j.run_take(Some(key(1, on())), 0).is_some() && j.finds_baud());
+        let can = crate::decode::menu::with_protocol(on(), Protocol::Can);
+        assert!(j.run_take(Some(key(1, can)), 0).is_some() && !j.finds_baud());
+        assert_eq!(j.baud_found(), None);
+        j.find_baud(0);
+        j.note_idle(Some(Idle::InputOff), 0);
+        assert_eq!(j.baud_found(), Some(Err(NotFound::NoInput)));
+        // a decode log started meanwhile keeps its records and its rate
+        j.find_baud(0);
+        j.log_starts();
+        assert_eq!(j.baud_found(), Some(Err(NotFound::DecodeLog)));
     }
 
     /// A Modbus record that ends inside a frame shows every byte up to its end, none as a CRC
@@ -1568,7 +1670,7 @@ mod tests {
         let mut reads = 0;
         for pass in 0..100u32 {
             let k = key(pass / 4 + 1, on()).with_live(true);
-            j.note_idle(None);
+            j.note_idle(None, 0);
             assert_eq!(j.idle(), None);
             if pass % 4 == 0 {
                 if let Some(t) = j.run_take(Some(k), pass * 16) {

@@ -14,8 +14,10 @@ use scope_core::channel::ChannelId;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
 use scope_core::setup::Setup;
+use scope_core::user::CURSOR_NONE;
+use ui::cursor::Kind;
 use ui::gen_screen::GenUi;
-use ui::menu::{Key, KeyResult, Menu, UserSettings};
+use ui::menu::{Key, KeyResult, Menu, Setting, UserSettings};
 use ui::note::Message;
 use ui::refs::RefMenuWrite;
 
@@ -271,7 +273,7 @@ impl App {
     ) -> Setup {
         load_settings(&mut self.settings, st, sync);
         let mut user = st.setup;
-        controls::apply_menu(&mut user, &menu_choices(&self.settings, view), means, None);
+        controls::apply_menu(&mut user, &self.view_choices(view), means, None);
         user
     }
 
@@ -422,7 +424,18 @@ impl App {
         means: Means,
         held: Option<&HeldRecord>,
     ) -> bool {
-        controls::apply_menu(&mut self.user, &menu_choices(&self.settings, view), means, held)
+        let choices = self.view_choices(view);
+        controls::apply_menu(&mut self.user, &choices, means, held)
+    }
+
+    /// `menu_choices` of the view. Every switch of the FFT view and every loaded state pass here:
+    /// with the view off Cursor Type FFT, whose lines stand on the spectrum, ends at None.
+    fn view_choices<V: FftView + ?Sized>(&mut self, view: &V) -> scope_core::focus::AcqChoices {
+        let choices = menu_choices(&self.settings, view);
+        if choices.runtime.fft.is_none() && Kind::from_menu(&self.settings) == Kind::Freq {
+            self.settings.set(Setting::CursorType, CURSOR_NONE);
+        }
+        choices
     }
 }
 

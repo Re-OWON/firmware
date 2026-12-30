@@ -453,6 +453,18 @@ fn stats_of_a_new_quantity_while_held_use_its_unit() {
     );
 }
 
+/// Start of a decode log refused: its reason stands in the menu item's box, not over the next one.
+#[test]
+fn a_decode_log_refusal_fits_the_item_box() {
+    use dmm::Note::{DecodeOff, NoDecode, Rolls, Stopped};
+    let (x0, x1) = crate::softkeys::box_cols(3);
+    for note in [DecodeOff, NoDecode, Rolls, Stopped] {
+        let text = note_text(Some(note));
+        let width = crate::draw::text_width(text);
+        assert!(width <= x1 - x0 + 1, "{text}: {width} px");
+    }
+}
+
 /// A failed save on the DMM screen reads as it does on the scope screen ("Drive full - not saved"),
 /// not as the bare word ("Full"): the text is the one `note.rs` owns.
 #[test]
