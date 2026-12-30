@@ -266,41 +266,41 @@ ended: Ok(false) bus
   run 339569e5 flags 0c545979 results 1bc51648
 ended: Ok(true) bus fft new 3bd21983
   run 32930a50 flags 0c545979 results fb92ec40
-1 x Ok(true) bus fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 29a4da81 results 8c604c8c
-5 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+5 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 29a4da81 results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 445b0358 results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags cf6cdfab results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 07a1da52 results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 37b2221d results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags b342f074 results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags dc506fd7 results 8c604c8c
-1 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 5484df8e results 8c604c8c
-5 x Ok(true) bus w59=1 fft kept 4fe9e57f next new 3bd21983
+5 x Ok(true) bus w59=1 fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 0c545979 results 8c604c8c
-1 x Ok(true) bus fft kept 4fe9e57f next new 3bd21983
+1 x Ok(true) bus fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 0c545979 results 8c604c8c
-ended: Ok(true) bus fft kept 4fe9e57f next new 3bd21983
+ended: Ok(true) bus fft kept 5c673f1f next new 3bd21983
   run 833aef4f flags 29a4da81 results 8c604c8c
 Ok(true) bus fft new 3bd21983
   run 7ca453ff flags 0c545979 results fb92ec40
-Ok(false) bus fft kept 4fe9e57f
+Ok(false) bus fft kept 5c673f1f
   run a49be271 flags 0c545979 results fb92ec40
-Ok(true) bus fft kept 4fe9e57f next new 3bd21983
+Ok(true) bus fft kept 5c673f1f next new 3bd21983
   run cde91881 flags 0c545979 results fb92ec40
-Ok(false) bus fft kept 4fe9e57f
+Ok(false) bus fft kept 5c673f1f
   run a49be271 flags 0c545979 results fb92ec40
 Ok(true) bus fft new 3bd21983
   run 7ca453ff flags 0c545979 results fb92ec40
-Ok(false) bus fft kept 4fe9e57f
+Ok(false) bus fft kept 5c673f1f
   run ba007bdd flags 0c545979 results fb92ec40
 Ok(false) bus
   run a49be271 flags 0c545979 results fb92ec40
@@ -312,16 +312,16 @@ Ok(true) bus fft new c9f606c2
   run 7ca453ff flags 0c545979 results fb92ec40
 Ok(true) bus fft new 6cd190da
   run 4afd3c7f flags 0c545979 results fb92ec40
-Ok(false) bus fft kept 8b926890
+Ok(false) bus fft kept 1a75d7be
   run 7c5196d4 flags 0c545979 results 5fd50035
-Ok(false) bus fft kept 5e6cdec1
-  run 9d55e7f2 flags 0c545979 results 93fd1c61
+Ok(false) bus fft kept b04dbec1
+  run 9d55e7f2 flags 0c545979 results 292e7147
 Ok(true) bus fft new 414ac2c6
-  run 32930a50 flags e743e5ce results 93fd1c61
+  run 32930a50 flags e743e5ce results 292e7147
 Ok(true) bus fft new 414ac2c6
-  run 32930a50 flags e743e5ce results 93fd1c61
+  run 32930a50 flags e743e5ce results 292e7147
 Ok(true) bus fft new 3bd21983
-  run 32930a50 flags 0c545979 results 93fd1c61
+  run 32930a50 flags 0c545979 results 292e7147
 Ok(true) bus fft new 3bd21983
   run 7ca453ff flags 0c545979 results fb92ec40
 Ok(true) bus fft new 3bd21983
@@ -356,15 +356,15 @@ Ok(true) bus fft new 3bd21983
   run 32930a50 flags 0c545979 results fb92ec40
 Ok(true) bus fft new 3bd21983
   run 6545c48d flags c15c08fa results 8c604c8c
-Ok(false) bus fft kept 4fe9e57f
+Ok(false) bus fft kept 5c673f1f
   run 96abbf8b flags c15c08fa results 8c604c8c
-Ok(true) bus fft kept 4fe9e57f next new 3bd21983
+Ok(true) bus fft kept 5c673f1f next new 3bd21983
   run 25236816 flags 29a4da81 results 8c604c8c
-Ok(false) bus fft kept 4fe9e57f next new 3bd21983
+Ok(false) bus fft kept 5c673f1f next new 3bd21983
   run ab7d5f33 flags c15c08fa results 8c604c8c
 Ok(true) bus fft new 3bd21983
   run 6545c48d flags c15c08fa results 8c604c8c
-Ok(false) bus fft kept 4fe9e57f
+Ok(false) bus fft kept 5c673f1f
   run 2b7c4762 flags c15c08fa results 8c604c8c
 Ok(false) bus
   run 96abbf8b flags c15c08fa results 8c604c8c
@@ -376,16 +376,16 @@ Ok(true) bus fft new c9f606c2
   run 6545c48d flags c15c08fa results 8c604c8c
 Ok(true) bus fft new 6cd190da
   run 4afd3c7f flags c15c08fa results 8c604c8c
-Ok(false) bus fft kept 8b926890 next new 859ed988
+Ok(false) bus fft kept 1a75d7be next new 859ed988
   run a521c338 flags c15c08fa results da847f91
-Ok(false) bus fft kept 5e6cdec1 next new 07de4619
-  run e6c0571c flags c15c08fa results 34c66c8d
+Ok(false) bus fft kept b04dbec1 next new 07de4619
+  run e6c0571c flags c15c08fa results c32018e7
 Ok(true) bus fft new 414ac2c6
-  run ab57be25 flags a775d827 results 34c66c8d
+  run ab57be25 flags a775d827 results c32018e7
 Ok(true) bus fft new 414ac2c6
-  run ab57be25 flags a775d827 results 34c66c8d
+  run ab57be25 flags a775d827 results c32018e7
 Ok(true) bus fft new 3bd21983
-  run ab57be25 flags c15c08fa results 34c66c8d
+  run ab57be25 flags c15c08fa results c32018e7
 Ok(true) bus fft new 84d17d0f
   run c3e7ac30 flags e743e5ce results 1bc51648
 Ok(true) bus fft new 598d1bc5
@@ -410,7 +410,7 @@ Ok(false) bus
   run 977730ad flags 0c545979 results 1bc51648
 Err("no acquisition") bus
   run c175a5b9 flags 0c545979 results fb92ec40
-Err("read-out busy") bus fft held 4fe9e57f
+Err("read-out busy") bus fft held 5c673f1f
   run 710b77c9 flags 0c545979 results c23a62ec
 Ok(true) bus fft new 38ac6d83
   run d7161f3b flags 0c545979 results 145d5bff

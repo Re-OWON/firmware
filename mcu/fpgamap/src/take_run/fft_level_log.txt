@@ -1,65 +1,65 @@
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 238 levels e6e5d071 rows 90ba13e4 table Some((24414063, -22)) 6a63e9b5 thd Some(1034)
-0 Some((169, -270)) top Some(-270) of 279 levels e75a584f rows ab8bdfc1 table Some((10314941, -127)) e1105d59 thd Some(10)
+0 Some((400, -46)) top Some(-46) of 215 levels ac134635 rows ee1ed197 table Some((24414063, -22)) 6a63e9b5 thd Some(1034)
+0 Some((169, -270)) top Some(-270) of 241 levels b0ddf76a rows c9691977 table Some((10314941, -127)) e1105d59 thd Some(12)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 271 levels 6a573c03 rows ac73252a table Some((24414063, -22)) ed4ee487 thd Some(1040)
-0 Some((169, -268)) top Some(-269) of 282 levels f8b76cdb rows d7d2b0fd table Some((10309219, -126)) cc0c8ce4 thd None
+0 Some((400, -46)) top Some(-46) of 231 levels 71be2bc5 rows 92b059d3 table Some((24414063, -22)) ed4ee487 thd Some(1040)
+0 Some((169, -268)) top Some(-269) of 245 levels 36b04b1a rows ca382085 table Some((10309219, -126)) cc0c8ce4 thd None
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 296 levels 988f990f rows 41d9517d table Some((24414063, -22)) 9d045872 thd Some(1045)
-0 Some((169, -268)) top Some(-268) of 299 levels 7e1f5628 rows d27e406c table Some((10309696, -126)) 2c5dd13f thd None
+0 Some((400, -46)) top Some(-46) of 249 levels 0c7d9304 rows b66eb080 table Some((24414063, -22)) 9d045872 thd Some(1045)
+0 Some((169, -268)) top Some(-268) of 250 levels 3949923b rows daf68393 table Some((10309696, -126)) 2c5dd13f thd None
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((200, -46)) top Some(-46) of 286 levels 622d89b7 rows 09283650 table Some((24414063, -22)) 6c2cf7a0 thd Some(1042)
-0 Some((84, -268)) top Some(-335) of 292 levels 62f6b651 rows 04a921de table Some((10309219, -126)) 173eabeb thd Some(55)
+0 Some((200, -46)) top Some(-46) of 245 levels 39c5f47c rows 6552ba32 table Some((24414063, -22)) 6c2cf7a0 thd Some(1042)
+0 Some((84, -268)) top Some(-335) of 249 levels 0cdc9432 rows c44736b6 table Some((10309219, -126)) 173eabeb thd Some(59)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((200, -46)) top Some(-46) of 284 levels 3b2f6586 rows 99cdb976 table Some((24414063, -22)) 411439dd thd Some(1043)
-0 Some((84, -268)) top Some(-293) of 294 levels dec2236d rows db762dad table Some((10309219, -126)) 181e64de thd None
+0 Some((200, -46)) top Some(-46) of 240 levels d392aa81 rows 436a6590 table Some((24414063, -22)) 411439dd thd Some(1043)
+0 Some((84, -268)) top Some(-293) of 246 levels dbeba3c1 rows 7178a7bd table Some((10309219, -126)) 181e64de thd None
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((200, -46)) top Some(-46) of 297 levels d8512640 rows e43e8771 table Some((24414063, -22)) ffe7d78c thd Some(1044)
-0 Some((84, -268)) top Some(-268) of 298 levels 1935213a rows 15757617 table Some((10310173, -126)) 2c66fc86 thd None
+0 Some((200, -46)) top Some(-46) of 249 levels c7cc2d9f rows 727e95db table Some((24414063, -22)) ffe7d78c thd Some(1044)
+0 Some((84, -268)) top Some(-268) of 249 levels 25267d43 rows 4f242e93 table Some((10310173, -126)) 2c66fc86 thd Some(51)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((50, -46)) top Some(-46) of 283 levels 3cdb2ef1 rows a75adffd table Some((24414063, -22)) b158234e thd Some(1042)
-0 Some((21, -335)) top Some(-335) of 293 levels f16d6058 rows 95383709 table Some((10253906, -158)) 70e2c4e4 thd Some(55)
+0 Some((50, -46)) top Some(-46) of 243 levels 3258618b rows 1186e524 table Some((24414063, -22)) b158234e thd Some(1042)
+0 Some((21, -335)) top Some(-335) of 249 levels 36c8071d rows 473b98b6 table Some((10253906, -158)) 70e2c4e4 thd Some(59)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((50, -46)) top Some(-46) of 285 levels c0cc3294 rows e1222230 table Some((24414063, -22)) 1fe4cdc7 thd Some(1043)
-0 Some((21, -293)) top Some(-293) of 293 levels 3e3a67fd rows b3505101 table Some((10253906, -138)) 3bff3690 thd None
+0 Some((50, -46)) top Some(-46) of 241 levels 1fe75cce rows 21f4f00f table Some((24414063, -22)) 1fe4cdc7 thd Some(1043)
+0 Some((21, -293)) top Some(-293) of 246 levels 14c8d471 rows 1d869fe4 table Some((10253906, -138)) 3bff3690 thd Some(1720)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((50, -46)) top Some(-46) of 297 levels ada0a308 rows 157175a0 table Some((24414063, -22)) bb778b56 thd Some(1044)
-0 Some((21, -268)) top Some(-268) of 298 levels b727291c rows 1fc830e1 table Some((10253906, -126)) 1ba499b5 thd None
+0 Some((50, -46)) top Some(-46) of 250 levels 6806d5d6 rows 8aea43c4 table Some((24414063, -22)) bb778b56 thd Some(1044)
+0 Some((21, -268)) top Some(-268) of 249 levels 602f5e33 rows abcfb0d9 table Some((10253906, -126)) 1ba499b5 thd Some(2909)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 271 levels 6a573c03 rows ac73252a table Some((24414063, -22)) ed4ee487 thd Some(1040)
-0 Some((169, -268)) top Some(-157) of 299 levels 8e5432bc rows 19c54914 table Some((24414063, -74)) 86ed6f53 thd Some(382)
-0 Some((0, -4252)) top Some(-566) of 299 levels 4bcd8090 rows b2a4d670 table Some((23376465, -266)) 78cc316f thd Some(913)
-restart None top Some(-566) of 299 levels 4bcd8090 rows b2a4d670 table None 811c9dc5 thd None
+0 Some((400, -46)) top Some(-46) of 231 levels 71be2bc5 rows 92b059d3 table Some((24414063, -22)) ed4ee487 thd Some(1040)
+0 Some((169, -268)) top Some(-157) of 250 levels 4e49ec6a rows 6d065d45 table Some((24414063, -74)) 86ed6f53 thd Some(382)
+0 Some((0, -4252)) top Some(-566) of 250 levels d2aa57f7 rows b3db022a table Some((24047852, -266)) e0e8147a thd Some(913)
+restart None top Some(-566) of 250 levels d2aa57f7 rows b3db022a table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 928395d5 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 271 levels 6a573c03 rows 68e56c3e table Some((24414063, -22)) ed4ee487 thd Some(1040)
-0 Some((169, -268)) top Some(-46) of 299 levels 6ae91456 rows ec8fc82a table Some((24414063, -22)) c1079495 thd Some(1040)
-0 Some((0, -4252)) top Some(-46) of 299 levels 6ae91456 rows ec8fc82a table Some((23376465, -22)) 762242d1 thd Some(1040)
-restart None top Some(-46) of 299 levels 6ae91456 rows ec8fc82a table None 811c9dc5 thd None
+0 Some((400, -46)) top Some(-46) of 231 levels 71be2bc5 rows 20970da8 table Some((24414063, -22)) ed4ee487 thd Some(1040)
+0 Some((169, -268)) top Some(-46) of 250 levels 30809b22 rows d9fdd554 table Some((24414063, -22)) c1079495 thd Some(1040)
+0 Some((0, -4252)) top Some(-46) of 250 levels 30809b22 rows d9fdd554 table Some((24047852, -22)) ff55b4e0 thd Some(1040)
+restart None top Some(-46) of 250 levels 30809b22 rows d9fdd554 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 143 levels 30c6dcc1 rows 1ec44c24 table Some((24414063, -22)) 065b085e thd Some(1040)
-0 Some((400, -490)) top Some(-490) of 157 levels 398ee930 rows fc86128a table Some((24414063, -230)) 2b1bc8ad thd None
+0 Some((400, -46)) top Some(-46) of 141 levels 42cb3083 rows 050ecec3 table Some((24414063, -22)) 065b085e thd Some(1040)
+0 Some((400, -490)) top Some(-490) of 161 levels 2f5d117e rows 96a3bfed table Some((24414063, -230)) 2b1bc8ad thd None
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
-0 Some((400, -46)) top Some(-46) of 271 levels 6a573c03 rows ac73252a table Some((24414063, -22)) ed4ee487 thd Some(1040)
-1 Some((169, -268)) top Some(-269) of 282 levels f8b76cdb rows d7d2b0fd table Some((10309219, -126)) cc0c8ce4 thd None
+0 Some((400, -46)) top Some(-46) of 231 levels 71be2bc5 rows 92b059d3 table Some((24414063, -22)) ed4ee487 thd Some(1040)
+1 Some((169, -268)) top Some(-269) of 245 levels 36b04b1a rows ca382085 table Some((10309219, -126)) cc0c8ce4 thd None
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 5d95cb35 table None 811c9dc5 thd None
