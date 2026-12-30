@@ -55,14 +55,36 @@ pub struct Columns {
 
 impl Columns {
     /// Of no spectrum.
-    pub(crate) const NONE: Columns = Columns { first_div: 0, zoom: 0, log2_b: 0 };
+    pub const NONE: Columns = Columns { first_div: 0, zoom: 0, log2_b: 0 };
 
-    /// The frequency of bin `bin` with the offset `fine` (`Peak::fine`) in mHz, the plot being
-    /// `width_milli_hz` wide.
-    pub(crate) fn milli_hz(self, bin: u16, fine: i8, width_milli_hz: u64) -> u64 {
-        let rate_milli_sps =
-            width_milli_hz * 2 * u64::from(self.half_rate_div()) / u64::from(DIVS_ACROSS);
+    /// The frequency of bin `bin` with the offset `fine` (`Peak::fine`) in mHz.
+    pub(crate) fn milli_hz(self, bin: u16, fine: i8, rate_milli_sps: u64) -> u64 {
         crate::fft::fine_milli_hz(bin, fine, rate_milli_sps, 2 << self.log2_b)
+    }
+
+    /// The number of columns with a bin: those below half the sample rate. The columns behind them
+    /// show nothing.
+    pub fn shown(self) -> usize {
+        COLUMNS.min(DIV_COLUMNS * (self.half_rate_div() - self.first_div()) as usize)
+    }
+
+    /// Columns from 0 Hz to the sample rate.
+    fn rate_columns(self) -> u64 {
+        u64::from(self.half_rate_div()) * (2 * DIV_COLUMNS as u64)
+    }
+
+    /// The frequency in mHz of the middle of column `c`.
+    #[inline(never)] // one copy: the cursor lines and the FFT.CSV columns (files::fft_csv)
+    pub fn centre_milli_hz(self, c: usize, rate_milli_sps: u64) -> u64 {
+        let half_columns = 2 * (DIV_COLUMNS * usize::from(self.first_div) + c) + 1;
+        half_columns as u64 * rate_milli_sps / (2 * self.rate_columns())
+    }
+
+    /// The column of a frequency; None = not shown.
+    pub(crate) fn column_at(self, milli_hz: u64, rate_milli_sps: u64) -> Option<usize> {
+        let from_0_hz = (milli_hz * self.rate_columns() / rate_milli_sps) as usize;
+        let c = from_0_hz.checked_sub(DIV_COLUMNS * usize::from(self.first_div))?;
+        (c < self.shown()).then_some(c)
     }
 
     /// The zoom factor.

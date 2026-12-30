@@ -1,21 +1,19 @@
 //! Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root. The text is made
-//! from what the screen shows and nothing else (no FFT run): the 300 view columns of the shown
-//! trace(s) and the peak table of the label. Every line is exactly `SHORT_ROW` bytes (the two
+//! from what the screen shows and nothing else (no FFT run): the view columns of the shown trace(s)
+//! up to half the sample rate and the peak table of the label. Every line is exactly `SHORT_ROW` bytes (the two
 //! header lines without padding, CRLF ended), so the length is known at the open. The layout sample
 //! and the level units are in README.md, section "fft_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
 use scope_core::fft::{self, Fft, Source, Unit};
-use scope_core::fft_mcu::COLUMNS;
+use scope_core::fft_mcu::Columns;
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::fft_view::Trace;
 use scope_core::text::rounded;
 
 /// The export file.
 pub const NAME: &str = "FFT.CSV";
-/// The header lines: of the columns, of the peak table.
-const HEADS: [usize; 2] = [0, COLUMNS + 1];
 
 /// The channel a spectrum column is named after.
 #[derive(Clone, Copy)]
@@ -43,9 +41,9 @@ pub struct Head {
     lane: [u8; 2],
     lanes: u8,
     channel: [Channel; 2],
-    /// Shown span in mHz.
-    start_mhz: u64,
-    stop_mhz: u64,
+    /// The view columns and the sample rate their frequencies come from.
+    view: Columns,
+    rate_milli_sps: u64,
     /// The peak table of the first lane and its row count.
     table: PeakTable,
     rows: u8,
@@ -71,7 +69,13 @@ const DBFS: Scale = Scale { off_tenths: 0, unit: "dBFS" };
 impl Head {
     /// Lines of the file: header, the columns, the peak section (header + rows).
     fn lines(&self) -> usize {
-        1 + COLUMNS + if self.rows > 0 { 1 + self.rows as usize } else { 0 }
+        let [_, peaks] = self.heads();
+        peaks + if self.rows > 0 { 1 + self.rows as usize } else { 0 }
+    }
+
+    /// The header lines: of the columns, of the peak table.
+    fn heads(&self) -> [usize; 2] {
+        [0, self.view.shown() + 1]
     }
 }
 
@@ -98,7 +102,6 @@ impl Head {
         if lanes == 0 {
             return None;
         }
-        let (start_mhz, stop_mhz) = fft::range_milli_hz(&f, rate_milli_sps);
         let table = fft_peaks::build(&traces[lane[0] as usize], &f, rate_milli_sps);
         let mut head = Head {
             lane,
@@ -110,8 +113,8 @@ impl Head {
                 Source::Both { .. } if lane[k] == 1 => Channel::Ch2,
                 Source::Ch1 | Source::Both { .. } => Channel::Ch1,
             }),
-            start_mhz,
-            stop_mhz,
+            view: fft::columns(&f),
+            rate_milli_sps,
             table,
             rows: table.len(),
             sum: 0,
@@ -147,18 +150,20 @@ fn level(t: &Trace, c: usize) -> Option<i32> {
 fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
     let mut s = 0x9E37_79B9u32;
     for &i in &h.lane[..h.lanes as usize] {
-        for c in 0..COLUMNS {
+        for c in 0..h.view.shown() {
             s = (s.rotate_left(5) ^ traces[i as usize].code(c) as u32).wrapping_mul(0x9E37_79B1);
         }
     }
     s
 }
 
-/// Line `r` of the file: `SHORT_ROW` bytes, a header line (`HEADS`) its text only (`fixed` =
+/// Line `r` of the file: `SHORT_ROW` bytes, a header line (`Head::heads`) its text only (`fixed` =
 /// scope_core::text::rounded: mHz as Hz with 3 decimals, tenths of a dB with 1).
 fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
+    let heads = h.heads();
+    let [_, peaks] = heads;
     let fits = (|| -> fmt::Result {
         if r == 0 {
             l.write_str("Hz")?;
@@ -168,24 +173,19 @@ fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usi
                 l.write_str(" ")?;
                 l.write_str(h.scale[k].unit)?;
             }
-        } else if r <= COLUMNS {
-            rounded(
-                &mut l,
-                fft_peaks::centre((r - 1) as u16, h.start_mhz, h.stop_mhz) as i64,
-                3,
-                3,
-            )?;
+        } else if r < peaks {
+            rounded(&mut l, h.view.centre_milli_hz(r - 1, h.rate_milli_sps) as i64, 3, 3)?;
             for (k, &i) in lanes.iter().enumerate() {
                 l.write_str(",")?;
                 if let Some(t) = level(&traces[i as usize], r - 1) {
                     rounded(&mut l, i64::from(t + h.scale[k].off_tenths), 1, 1)?;
                 }
             }
-        } else if r == COLUMNS + 1 {
+        } else if r == peaks {
             l.write_str("Peak,Hz,")?;
             l.write_str(h.scale[0].unit)?;
-        } else if let Some(p) = h.table.row(r - COLUMNS - 2, h.start_mhz, h.stop_mhz) {
-            rounded(&mut l, (r - COLUMNS - 1) as i64, 0, 0)?;
+        } else if let Some(p) = h.table.row(r - peaks - 1) {
+            rounded(&mut l, (r - peaks) as i64, 0, 0)?;
             l.write_str(",")?;
             rounded(&mut l, p.milli_hz as i64, 3, 3)?;
             l.write_str(",")?;
@@ -195,7 +195,7 @@ fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usi
     })();
     // a row that does not fit is cut by `finish` (CRLF kept); no spectrum has such a value
     debug_assert!(fits.is_ok(), "FFT row does not fit");
-    l.finish(if HEADS.contains(&r) { Pad::None } else { Pad::Left }, out)
+    l.finish(if heads.contains(&r) { Pad::None } else { Pad::Left }, out)
 }
 
 impl FftCsvIo {
@@ -204,8 +204,8 @@ impl FftCsvIo {
             lane: [0; 2],
             lanes: 0,
             channel: [Channel::Ch1; 2],
-            start_mhz: 0,
-            stop_mhz: 0,
+            view: Columns::NONE,
+            rate_milli_sps: 0,
             table: PeakTable::EMPTY,
             rows: 0,
             sum: 0,
@@ -260,7 +260,7 @@ impl FftCsvIo {
         });
         let head = &self.head;
         let line = &mut |r: usize, dst: &mut [u8; MAX_ROW]| line(dst, r, head, traces);
-        let layout = Layout { row: SHORT_ROW, lines: head.lines(), heads: &HEADS };
+        let layout = Layout { row: SHORT_ROW, lines: head.lines(), heads: &head.heads() };
         let mut text = Rows { layout, line };
         step(&mut self.save, drive, ms, end, &mut text)
     }

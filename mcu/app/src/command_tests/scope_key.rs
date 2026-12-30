@@ -73,7 +73,7 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     use scope_core::fft::{Mode, Peak};
     use ui::cursor::{COL_MAX, COL_MIN};
     // strongest first; every other column is the floor of the spectrum
-    let peaks = [(150, 1700), (40, 1600), (290, 1500), (110, 1400), (220, 1300)];
+    let peaks = [(150, 1700), (40, 1600), (240, 1500), (110, 1400), (220, 1300)];
     let mut codes = [100i16; scope_core::fft_mcu::COLUMNS];
     for (c, code) in peaks {
         codes[c] = code;

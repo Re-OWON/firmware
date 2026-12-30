@@ -43,9 +43,8 @@ fn tone_is_shown(s: &Setup, sh: &TakeRunner, v: &fft::Fft, at: &str) {
     // 60 of 128 codes = -6.6 dBFS; Hann reads a tone between two bins up to 1.4 dB lower
     let tenths = fft::code_db_tenths(peak.peak.code);
     assert!((-82..=-62).contains(&tenths), "{at}: {tenths} tenths of a dBFS");
-    let (start, stop) = fft::range_milli_hz(v, rate);
     let table = fft_peaks::build(&sh.fft_traces()[0], v, rate);
-    let row = table.row(0, start, stop).expect("a peak");
+    let row = table.row(0).expect("a peak");
     assert!(near(row.milli_hz), "{at}: {} mHz in the table", row.milli_hz);
 }
 
@@ -105,10 +104,9 @@ fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
                 tone_is_shown(&s, &of_k16, &k16, &at);
             }
             let rows = |sh: &TakeRunner, v: &fft::Fft| -> Vec<_> {
-                let (start, stop) = fft::range_milli_hz(v, rate);
                 let table = fft_peaks::build(&sh.fft_traces()[0], v, rate);
                 (0..fft_peaks::ROWS)
-                    .map_while(|n| table.row(n, start, stop))
+                    .map_while(|n| table.row(n))
                     .map(|r| (r.milli_hz, r.tenth_db))
                     .collect()
             };
@@ -133,8 +131,7 @@ fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {
                 let highest = (0..300).max_by_key(|&c| trace.code(c)).unwrap();
                 assert_eq!(trace.code(column), trace.code(highest), "{at}: {column}, {highest}");
                 let rate = s.acq().derive().rate_milli_sps();
-                let (start, stop) = fft::range_milli_hz(&v, rate);
-                let row = fft_peaks::build(trace, &v, rate).row(0, start, stop).expect("a peak");
+                let row = fft_peaks::build(trace, &v, rate).row(0).expect("a peak");
                 // the row counts from the start of the span, itself rounded to 1 mHz
                 let peak = trace.peak().expect("a peak").milli_hz(rate, v.points());
                 assert!(row.milli_hz.abs_diff(peak) <= 1, "{at}: {} {peak}", row.milli_hz);

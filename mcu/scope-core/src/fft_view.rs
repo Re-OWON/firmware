@@ -262,16 +262,17 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
     key(a) != key(b)
 }
 
-/// The composite's CH2 spans while the FFT is on (the FFT replaces the CH2 trace): plot columns
-/// 0..300 = `spans` of the trace rows with the marker tick in its column, columns past the plot
-/// EMPTY. Returns the marker column.
+/// The composite's CH2 spans while the FFT is on (the FFT replaces the CH2 trace): the plot columns
+/// with a bin = `spans` of the trace rows with the marker tick in its column, the columns from half
+/// the sample rate on and those past the plot EMPTY. Returns the marker column.
 pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
     let y = trace.rows(f);
     let m = marker(&y, trace.peak_column(f).map(|(_, c)| c), f);
+    let shown = crate::fft::columns(f).shown();
     for (c, o) in out.iter_mut().enumerate() {
         *o = match m {
             Some((mc, (top, bottom))) if mc == c => Span { top, bottom },
-            _ if c < COLUMNS => {
+            _ if c < shown => {
                 let (top, bottom) = column_span(&y, c);
                 Span { top, bottom }
             }
@@ -756,7 +757,12 @@ mod tests {
                 Span { top: 20, bottom: 0 }
             )
         );
-        assert!(out[300..].iter().all(|s| *s == EMPTY));
+        // zoom x1: half the sample rate is at column 250
+        assert!(out[..250].iter().all(|s| *s != EMPTY) && out[250..].iter().all(|s| *s == EMPTY));
+        let zoomed = Fft { zoom: 1, start_bin: 8191, ..f };
+        view_spans(&t, &zoomed, &mut out);
+        assert!(out[..300].iter().all(|s| *s != EMPTY) && out[300..].iter().all(|s| *s == EMPTY));
+        view_spans(&t, &f, &mut out);
         assert_eq!(view_spans(&t, &Fft { marker: false, ..f }, &mut out), None);
         assert_eq!(out[7], Span { top: 50, bottom: 0 });
         for g in [

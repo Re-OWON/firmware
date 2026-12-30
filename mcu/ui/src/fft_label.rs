@@ -357,7 +357,7 @@ impl FftLabel {
             Body::Table(s, t) => {
                 w.write_char((b'1' + i as u8) as char)?;
                 w.write_char(' ')?;
-                ("", t.row(i, self.start_milli, self.stop_milli), s.channel())
+                ("", t.row(i), s.channel())
             }
         };
         pk_line(w, tag, peak, self.scale(channel))
@@ -429,7 +429,7 @@ impl FftLabel {
                 peak_fields(w, &PEAK2, *p2, self.scale(1))
             }
             Body::Table(s, t) => {
-                let strongest = t.row(0, self.start_milli, self.stop_milli);
+                let strongest = t.row(0);
                 peak_fields(w, &PEAK, strongest, self.scale(s.channel()))
             }
         }

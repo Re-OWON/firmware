@@ -57,8 +57,7 @@ fn fnv(values: impl Iterator<Item = i32>) -> u32 {
 fn seen(t: &Trace, cfg: &fft::Fft) -> String {
     let level = |c: usize| t.dbfs_code(c);
     let table = fft_peaks::build(t, cfg, RATE_MILLI_SPS);
-    let (start, stop) = fft::range_milli_hz(cfg, RATE_MILLI_SPS);
-    let rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n, start, stop));
+    let rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n));
     std::format!(
         "{:?} top {:?} of {} levels {:08x} rows {:08x} table {:?} {:08x} thd {:?}",
         t.peak().map(|p| (p.bin, p.code)),
@@ -66,7 +65,7 @@ fn seen(t: &Trace, cfg: &fft::Fft) -> String {
         (0..COLUMNS).filter_map(level).count(),
         fnv((0..COLUMNS).map(|c| level(c).unwrap_or(i32::MIN))),
         fnv(t.rows(cfg).iter().map(|&y| i32::from(y))),
-        table.row(0, start, stop).map(|p| (p.milli_hz, p.tenth_db)),
+        table.row(0).map(|p| (p.milli_hz, p.tenth_db)),
         fnv(rows.flat_map(|p| [(p.milli_hz >> 32) as i32, p.milli_hz as i32, p.tenth_db])),
         table.thd_centi(),
     )

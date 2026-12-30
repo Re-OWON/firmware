@@ -1241,9 +1241,8 @@ fn the_level_of_a_tone_between_two_lines_is_that_of_the_tone() {
                         trace.restart();
                     }
                     trace.update_from(&run, &lines, &f);
-                    let (start, stop) = crate::fft::range_milli_hz(&f, RATE_MILLI_SPS);
                     let table = fft_peaks::build(&trace, &f, RATE_MILLI_SPS);
-                    let row = table.row(0, start, stop).expect("a peak").tenth_db;
+                    let row = table.row(0).expect("a peak").tenth_db;
                     let label = code_db_tenths(run.peak_dbfs().code);
                     let error = [label, row].map(|t| f64::from(t) / 10.0 - true_db);
                     println!(
@@ -1440,7 +1439,7 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
 /// mode: a tone in a wide column read up to half a column wrong.
 #[test]
 fn every_table_peak_is_its_own_line() {
-    use crate::fft::{Fft, Mode, Size, bin_milli_hz, range_milli_hz};
+    use crate::fft::{Fft, Mode, Size, bin_milli_hz};
     const RATE: u64 = 1_638_400_000;
     // even bins and both kinds of odd ones (the three folds of a 16K FFT), strongest first
     let tones = [(301.0, 0.4), (704.0, 0.2), (503.0, 0.1), (110.0, 0.05), (907.0, 0.03)];
@@ -1455,9 +1454,8 @@ fn every_table_peak_is_its_own_line() {
                 let mut t = crate::fft_view::Trace::new();
                 (0..2).for_each(|_| t.update_from(&r, &lines, &f));
                 let table = crate::fft_peaks::build(&t, &f, RATE);
-                let (a, b) = range_milli_hz(&f, RATE);
                 for (n, (bin, _)) in tones.iter().enumerate() {
-                    let hz = table.row(n, a, b).expect("a row for each tone").milli_hz;
+                    let hz = table.row(n).expect("a row for each tone").milli_hz;
                     let want = bin_milli_hz(*bin as u16, RATE, f.points());
                     assert!(hz.abs_diff(want) <= 1, "{size:?} zoom {zoom} {mode:?} row {n}: {hz}");
                 }

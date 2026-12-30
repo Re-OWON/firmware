@@ -3067,13 +3067,12 @@ fn fft_peak_query_gives_the_peak_table() {
         b.facts.fft.unit = unit;
         let (view, rate) = (b.facts.fft, shown.acq().derive().rate_milli_sps());
         let table = scope_core::fft_peaks::build(&b.facts.fft_traces[0], &view, rate);
-        let (start, stop) = fft::range_milli_hz(&view, rate);
         let reply = b.run(":FFT:PEAK?");
         std::println!("{unit:?} {reply}");
         let got: Vec<f64> = reply.split(',').map(|v| v.parse().expect("a number")).collect();
         assert_eq!(got.len(), 4, "two peaks: {reply}");
         for (n, pair) in got.chunks(2).enumerate() {
-            let row = table.row(n, start, stop).expect("a row");
+            let row = table.row(n).expect("a row");
             let hz = row.milli_hz as f64 / 1e3;
             assert!((pair[0] - hz).abs() <= hz * 1e-6, "row {n}: {reply}");
             assert_eq!(pair[1], f64::from(row.tenth_db + offset) / 10.0, "row {n}: {reply}");

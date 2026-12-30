@@ -521,12 +521,13 @@ pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
     (rate_milli_sps + half) / (2 * half)
 }
 
-/// (start, stop) frequency of the plot's left and right edge in mHz. Both stand on an even
-/// division: whole mHz at every rate of `acq::RATE_DIV`.
+/// (start, stop) frequency of the shown spectrum in mHz: of the plot's left and right edge, the
+/// stop at most half the sample rate. Both stand on an even division: whole mHz at every rate of
+/// `acq::RATE_DIV`.
 pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
     let view = columns(f);
     let at = |div| u64::from(div) * rate_milli_sps / (2 * u64::from(view.half_rate_div()));
-    (at(view.first_div()), at(view.first_div() + DIVS_ACROSS))
+    (at(view.first_div()), at((view.first_div() + DIVS_ACROSS).min(view.half_rate_div())))
 }
 
 /// The FFT a take run is asked for (console `SHADOW FFT`, the FFT view: `view_take`).
@@ -1016,8 +1017,8 @@ mod tests {
         (Fft { zoom, ..Fft::default() }, a.derive().rate_milli_sps())
     }
 
-    /// Hz/div and range at three timebases x two zooms (N = 8192: B = 4096 bins, span = B >> zoom;
-    /// 25 columns/div).
+    /// Hz/div and range at three timebases x two zooms: at x1 the spectrum stops at half the sample
+    /// rate, division 10, at x5 at the right edge of the plot, division 12.
     #[test]
     fn hz_per_div_and_range_follow_rate_and_zoom() {
         use crate::acq::Depth;
@@ -1032,7 +1033,7 @@ mod tests {
             assert_eq!(r0, rate, "tb {tb:?} {depth:?}");
             // zoom 0: 20 divisions of the sample rate; zoom 2 (x5): 100
             assert_eq!(hz_per_div_milli(&f0, r0), r0 / 20, "zoom 0 tb {tb:?}");
-            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 20 * 12), "zoom 0 range tb {tb:?}");
+            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 2), "zoom 0 range tb {tb:?}");
             let (f2, r2) = at(tb, depth, 2);
             assert_eq!(hz_per_div_milli(&f2, r2), r2 / 100, "zoom 2 tb {tb:?}");
             assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 100 * 12), "zoom 2 range tb {tb:?}");

@@ -838,7 +838,7 @@ fn fft_query_reply_prints_the_label_values() {
     let a = fft_query_reply(l.as_ref(), None);
     assert_eq!(
         reply_text(a),
-        b"FFT hz_per_div 2604.167 start_hz 0.000 stop_hz 31250.000 peak_hz 3051.758 peak_db -3.0\r\n"
+        b"FFT hz_per_div 2500.000 start_hz 0.000 stop_hz 30000.000 peak_hz 3051.758 peak_db -3.0\r\n"
     );
     assert_eq!(reply_text(fft_query_reply(None, None)), b"FFT off\r\n");
     let none = ui::fft_label::FftLabel::new(&f, 250_000_000, None);

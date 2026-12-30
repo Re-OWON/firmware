@@ -392,10 +392,9 @@ fn stray_rows(size: Size, win: Window, samples: usize, zoom: u8, offset: f64) ->
     let f = crate::fft::Fft { on: true, window: win, size, zoom, ..crate::fft::Fft::default() };
     trace.update_from(&run, &lines, &f);
     let table = crate::fft_peaks::build(&trace, &f, RATE_MILLI_SPS);
-    let (start, stop) = crate::fft::range_milli_hz(&f, RATE_MILLI_SPS);
-    let column = (stop - start) as f64 / COLUMNS as f64 / 1e6;
+    let column = crate::fft::hz_per_div_milli(&f, RATE_MILLI_SPS) as f64 / 25.0 / 1e6;
     (0..usize::from(table.len()))
-        .filter_map(|n| table.row(n, start, stop))
+        .filter_map(|n| table.row(n))
         .map(|r| (r.milli_hz as f64 / 1e6, f64::from(r.tenth_db) / 10.0))
         .filter(|r| (r.0 - TONE).abs() > lobe(win, samples) as f64 + column)
         .collect()

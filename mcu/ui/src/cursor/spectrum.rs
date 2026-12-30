@@ -2,13 +2,14 @@
 use super::*;
 use crate::fft_label::{LevelScale, Line};
 use scope_core::fft::{self, Fft};
-use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::fft_peaks::PeakTable;
 use scope_core::fft_view::Trace;
 
 /// A level on the spectrum in tenths of a dBFS.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
-    /// No spectrum yet; of the distance of two lines: one of them has no number.
+    /// No spectrum there: no run yet, or the line is beyond half the sample rate; of the distance
+    /// of two lines: one of them has no number.
     Unknown,
     /// At or below the code floor (`fft::TRACE_FLOOR_CODE`).
     BelowFloor,
@@ -50,18 +51,18 @@ impl Reading {
         f: &Fft,
         rate_milli_sps: u64,
     ) -> [Reading; 2] {
-        let (start, stop) = fft::range_milli_hz(f, rate_milli_sps);
+        let view = fft::columns(f);
         cursors.cols.map(|col| {
             let c = (col - COL_MIN) as usize;
-            if let Some(row) = peaks.in_column(c, start, stop) {
+            if let Some(row) = peaks.in_column(c) {
                 return Reading { milli_hz: row.milli_hz as i64, level: Level::Db(row.tenth_db) };
             }
             let level = match trace.dbfs_code(c) {
-                _ if !trace.is_valid() => Level::Unknown,
+                _ if !trace.is_valid() || c >= view.shown() => Level::Unknown,
                 None => Level::BelowFloor,
                 Some(code) => Level::Db(fft::code_db_tenths(code as i16)),
             };
-            Reading { milli_hz: fft_peaks::centre(c as u16, start, stop) as i64, level }
+            Reading { milli_hz: view.centre_milli_hz(c, rate_milli_sps) as i64, level }
         })
     }
 }
@@ -152,28 +153,27 @@ mod tests {
             };
             let mut traces = [Trace::new(), Trace::new()];
             traces[lane] = trace_of_five_tones(&f);
-            let (start, stop) = fft::range_milli_hz(&f, shown.acq().derive().rate_milli_sps());
+            let rate = shown.acq().derive().rate_milli_sps();
             let label_peak = traces[lane].peak().expect("a run");
             assert!((36..=40).contains(&label_peak.fine), "{label_peak:?}"); // 0.3 line
-            let label_milli_hz =
-                label_peak.milli_hz(shown.acq().derive().rate_milli_sps(), f.points());
+            let label_milli_hz = label_peak.milli_hz(rate, f.points());
             let read = |cols: [usize; 2], peaks| {
                 let cols = cols.map(|c| COL_MIN + c as i32);
                 let c = Cursors { cols, ..Cursors::default() };
                 let cfg = Some(Fft { peaks, ..f });
                 fft_read(&user, &c, &shown, cfg, &traces)
             };
-            // column 290 has no row; zoom 1 shows the bins 0..2048
+            // column 290 has no row; zoom x2 has half the sample rate at column 500
             for (n, bin) in [301, 704, 503, 110, 907].into_iter().enumerate() {
-                let cols = [bin * COLUMNS / 2048, 290];
+                let cols = [bin * 500 / 4096, 290];
                 let (table, lines) = read(cols, true);
                 let table = table.expect("the Peaks item is on");
                 assert_eq!(table.lane, lane);
-                let row = table.table.row(n, start, stop).expect("a row for each tone");
+                let row = table.table.row(n).expect("a row for each tone");
                 assert!(n > 0 || row.milli_hz == label_milli_hz, "{row:?} {label_milli_hz}");
                 let at = Reading { milli_hz: row.milli_hz as i64, level: Level::Db(row.tenth_db) };
                 let beside = Reading {
-                    milli_hz: (start + (2 * 290 + 1) * (stop - start) / 600) as i64,
+                    milli_hz: ((2 * 290 + 1) * rate / 2000) as i64,
                     level: traces[lane]
                         .dbfs_code(290)
                         .map_or(Level::BelowFloor, |c| Level::Db(fft::code_db_tenths(c as i16))),
@@ -187,6 +187,19 @@ mod tests {
                 assert!(table.is_none() && lines == Some(both), "{source:?} row {n}");
             }
         }
+    }
+
+    /// A line beyond half the sample rate reads as below the floor: a level of a spectrum that is
+    /// not there. The last column with a bin has a level.
+    #[test]
+    fn a_line_beyond_half_the_sample_rate_has_no_level() {
+        let f = Fft { on: true, size: Size::K8, ..Fft::DEFAULT };
+        let trace = trace_of_five_tones(&f);
+        let cursors = Cursors { cols: [249, 250].map(|c| COL_MIN + c), ..Cursors::default() };
+        let [last, beyond] =
+            Reading::of_lines(&cursors, &PeakTable::EMPTY, &trace, &f, 1_000_000_000);
+        assert_ne!(last.level, Level::Unknown);
+        assert_eq!(beyond, Reading { milli_hz: 501_000_000, level: Level::Unknown });
     }
 
     /// A wrong sign, unit or a number where no level is known; the other channel's name; a level

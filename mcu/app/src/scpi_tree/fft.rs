@@ -67,8 +67,7 @@ fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     let off_tenths = channel
         .filter(|_| view.unit == Unit::DbV)
         .map_or(0, |c| fft::level_offset_tenths(shown.ch[c.index()].range, i.probe(c).factor()));
-    let (start, stop) = fft::range_milli_hz(&view, rate_milli_sps);
-    let mut rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n, start, stop)).peekable();
+    let mut rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n)).peekable();
     if rows.peek().is_none() {
         out.write_str("9.91e37,9.91e37")?;
     }

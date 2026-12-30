@@ -1,7 +1,7 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`:
 //! what is on the screen, so Average / Max hold show their own table). A peak is the strongest
-//! line of one of the 300 view columns: a local maximum outside the DC lobe, at least MIN_SEP
+//! line of one of the view columns with a bin: a local maximum outside the DC lobe, at least MIN_SEP
 //! columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10
 //! dB) above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental
 //! power). Harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section
@@ -42,13 +42,7 @@ pub struct PeakTable {
     fine_row: u8,
     /// The columns of the view.
     view: Columns,
-}
-
-/// Centre of column `c` in the span `start_milli_hz..stop_milli_hz`.
-#[inline(never)] // one copy: the cursor lines and the FFT.CSV columns (files::fft_csv)
-pub fn centre(c: u16, start_milli_hz: u64, stop_milli_hz: u64) -> u64 {
-    start_milli_hz
-        + (2 * u64::from(c) + 1) * (stop_milli_hz - start_milli_hz) / (2 * COLUMNS as u64)
+    rate_milli_sps: u64,
 }
 
 impl PeakTable {
@@ -61,28 +55,22 @@ impl PeakTable {
         fine: 0,
         fine_row: 0,
         view: Columns::NONE,
+        rate_milli_sps: 0,
     };
 
-    /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`; None = no such peak.
-    pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<PeakLevel> {
+    /// Row `n`; None = no such peak.
+    pub fn row(&self, n: usize) -> Option<PeakLevel> {
         if n >= self.n as usize {
             return None;
         }
         let fine = if n == usize::from(self.fine_row) { self.fine } else { 0 };
-        let milli_hz = self.view.milli_hz(self.line[n], fine, stop_milli_hz - start_milli_hz);
+        let milli_hz = self.view.milli_hz(self.line[n], fine, self.rate_milli_sps);
         Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
     }
 
     /// The row whose line lies in the view column `c`; None = no row there.
-    pub fn in_column(
-        &self,
-        c: usize,
-        start_milli_hz: u64,
-        stop_milli_hz: u64,
-    ) -> Option<PeakLevel> {
-        // a line of 0 behind the last row is no row: `row` says so
-        let n = self.line.iter().position(|&line| self.view.column(line) == Some(c))?;
-        self.row(n, start_milli_hz, stop_milli_hz)
+    pub fn in_column(&self, c: usize) -> Option<PeakLevel> {
+        (0..usize::from(self.n)).find(|&n| self.column(n) == Some(c)).and_then(|n| self.row(n))
     }
 
     /// The view column the line of row `n` lies in; None = no such peak.
@@ -149,9 +137,10 @@ impl Peaks {
 pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
     let (view, dc) = (fft::columns(f), t.dc_bins(f));
-    let first_col = (0..COLUMNS).find(|&c| view.first_bin(c) >= dc).unwrap_or(COLUMNS);
+    let shown = view.shown();
+    let first_col = (0..shown).find(|&c| view.first_bin(c) >= dc).unwrap_or(shown);
     let (mut min_code, mut top) = (i32::MAX, 0);
-    for c in 0..COLUMNS {
+    for c in 0..shown {
         let v = t.code(c);
         min_code = min_code.min(v);
         if c >= first_col {
@@ -164,7 +153,7 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     // `first_col`) take no part: a higher DC skirt hides no tone. Two tops never touch.
     let mut tops = [0u16; COLUMNS / 2];
     let (mut n, mut right, mut falls) = (0, -1, false);
-    for c in (first_col..COLUMNS).rev() {
+    for c in (first_col..shown).rev() {
         let v = t.code(c);
         if v != right {
             if v < right && falls && right >= floor {
@@ -205,7 +194,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     }
     let view = fft::columns(f);
     let peaks = find(t, f);
-    let mut out = PeakTable { n: peaks.n as u8, view, ..PeakTable::EMPTY };
+    let mut out = PeakTable { n: peaks.n as u8, view, rate_milli_sps, ..PeakTable::EMPTY };
     let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
     for (n, &c) in peaks.columns().iter().enumerate() {
         out.line[n] = t.peak_line(c, view);
@@ -216,40 +205,30 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         }
         out.tenth_db[n] = fft::code_db_tenths(code as i16) as i16;
     }
-    let span = fft::range_milli_hz(f, rate_milli_sps);
-    if let Some(p) = out.row(0, span.0, span.1) {
+    if let Some(p) = out.row(0) {
         // a column holds at least `least_bins` bins: the main lobe (dc bins to each side of the
         // fundamental's peak bin) reaches at most this many columns to each side
         let lobe_cols = t.dc_bins(f).div_ceil(view.least_bins());
-        out.thd1 = thd(t, peaks.cols[0], p.milli_hz, lobe_cols, span, peaks.floor)
+        let harmonic = |h| view.column_at(p.milli_hz * h, rate_milli_sps);
+        out.thd1 = thd(t, peaks.cols[0], harmonic, lobe_cols, peaks.floor)
             .map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
-/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz: harmonics 2..=HARMONICS inside the
-/// span `(start, stop)` mHz. The `lobe_cols` columns to each side of `c0` may hold the main lobe
-/// of the fundamental: no search reaches them.
+/// THD (0.01 %) of the fundamental in column `c0`: the harmonics 2..=HARMONICS whose column
+/// `harmonic` tells, those inside the view. The `lobe_cols` columns to each side of `c0` may hold
+/// the main lobe of the fundamental: no search reaches them.
 fn thd(
     t: &Trace,
     c0: usize,
-    f0: u64,
+    harmonic: impl Fn(u64) -> Option<usize>,
     lobe_cols: usize,
-    (start_milli_hz, stop_milli_hz): (u64, u64),
     floor: i32,
 ) -> Option<u32> {
     let l1 = t.code(c0);
     let (mut sum, mut seen) = (0u64, false);
-    for h in 2..=HARMONICS {
-        let fh = f0 * h;
-        if fh >= stop_milli_hz {
-            break;
-        }
-        if fh < start_milli_hz {
-            continue;
-        }
-        let ch =
-            ((fh - start_milli_hz) * COLUMNS as u64 / (stop_milli_hz - start_milli_hz)) as usize;
+    for ch in (2..=HARMONICS).filter_map(harmonic) {
         // the search range ch - 1..=ch + 1 clear of the lobe columns c0 -+ lobe_cols
         if ch.abs_diff(c0) < lobe_cols + 2 {
             return None;
