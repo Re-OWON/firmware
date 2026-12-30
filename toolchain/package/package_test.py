@@ -93,7 +93,7 @@ def main():
             subprocess.run([sys.executable, upp.__file__, *arguments], check=True, stdout=subprocess.DEVNULL)
         assert open(os.path.join(parts, 'mcu_app.bin'), 'rb').read() == app
         assert open(again, 'rb').read() == open(file, 'rb').read()
-        # RECHECK-PKG-REFUSED 11: a right header CRC and a wrong section CRC is no package to judge: unpack exits non-zero (preflash_sta.sh stops on it)
+        # A right header CRC and a wrong section CRC: unpack has to exit non-zero, a script behind it would go on with a damaged image.
         bad = bytearray(scope)
         bad[0xC8 + 3] ^= 1
         struct.pack_into('<I', bad, 0, zlib.crc32(bytes(bad[4:])))
