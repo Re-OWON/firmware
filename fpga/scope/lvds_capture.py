@@ -118,20 +118,26 @@ def drifting_read(m, restart, written, lead):
     """The read position of a word of SAMPLES_PAIRED samples: the read count with the place of the
     sample in the word as its lowest digit. It goes on by one word per core clock, and by one sample
     more or less when `fine` is outside its band, at most once in 2**STEP_WAIT_BITS clocks. Over the
-    end of a word the count then skips a word or reads one again. Returns the read count and the place"""
+    end of a word the count then skips a word or reads one again. Returns the read count and the place.
+
+    A step takes two clocks, the band and then the position, so `fine` is one clock old in it. The
+    step before is far longer ago and thus counted. Only a restart in the clock between can be
+    followed by a step for the lead it has ended: one sample, which stays inside the band"""
     position = Signal(COUNT_BITS + PLACE_BITS, name="read_position")
     place = position[:PLACE_BITS]
     fine = Signal(signed(PLACE_BITS + LEAD_BITS + 1), name="fine")
     step_wait = Signal(STEP_WAIT_BITS, name="step_wait")
     step_now = Signal(name="step_now")
+    above, below = Signal(name="fine_above"), Signal(name="fine_below")     # the band
     ahead, behind = Signal(name="step_ahead"), Signal(name="step_behind")
     m.d.comb += [
         fine.eq(Cat(Const(0, PLACE_BITS), lead[:LEAD_BITS]) - place),
-        ahead.eq(step_now & (fine > FINE_HIGH)), behind.eq(step_now & (fine < FINE_LOW)),
+        ahead.eq(step_now & above), behind.eq(step_now & below),
     ]
     # the lead is LEAD_START in the clock after the start
     start = Cat(Const(PLACE_START, PLACE_BITS), (written + (1 - LEAD_START))[:COUNT_BITS])
     m.d.sync += [
+        above.eq(fine > FINE_HIGH), below.eq(fine < FINE_LOW),
         step_wait.eq(step_wait + 1), step_now.eq(step_wait == 2**STEP_WAIT_BITS - 1),
         position.eq(Mux(restart, start, position + Mux(ahead, SAMPLES_PAIRED + 1,
                                                        Mux(behind, SAMPLES_PAIRED - 1, SAMPLES_PAIRED)))),

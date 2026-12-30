@@ -186,7 +186,10 @@ lvds_capture.py	load_pair.eq(near_common)	load_pair.eq(~near_common)	paired	cros
 lvds_capture.py	ClockDomain("lane_pad_fall", clk_edge="neg"	ClockDomain("lane_pad_fall", clk_edge="pos"	paired	crossing room
 
 # a step in the wrong direction: the read position runs away from the drift
-lvds_capture.py	ahead.eq(step_now & (fine > FINE_HIGH)), behind.eq(step_now & (fine < FINE_LOW))	ahead.eq(step_now & (fine < FINE_LOW)), behind.eq(step_now & (fine > FINE_HIGH))	paired	drift direction
+lvds_capture.py	ahead.eq(step_now & above), behind.eq(step_now & below)	ahead.eq(step_now & below), behind.eq(step_now & above)	paired	drift direction
+
+# `fine` once above its band counts as above for good: the steps go on past the drift
+lvds_capture.py	above.eq(fine > FINE_HIGH)	above.eq(above | (fine > FINE_HIGH))	paired	drift direction
 
 # the rows show the other pad word of the snapshot
 lvds_capture.py	read.data.word_select(half, WORD)	read.data.word_select(~half, WORD)	paired	snap in a row
