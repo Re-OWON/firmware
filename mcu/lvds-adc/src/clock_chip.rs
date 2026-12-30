@@ -27,6 +27,8 @@ pub(crate) enum ClockFrame {
 pub(crate) struct ClockChip {
     levels: Option<ClockChipLevels>,
     receiver: FrameReceiver,
+    /// Index = the register.
+    written: [bool; 8],
 }
 
 impl ClockChip {
@@ -46,8 +48,16 @@ impl ClockChip {
             if frame.bits != WORD_BITS {
                 return ClockFrame::Bad(frame.bits);
             }
-            ClockFrame::Word(ClockWord(frame.word))
+            let word = ClockWord(frame.word);
+            self.written[word.register()] = true;
+            ClockFrame::Word(word)
         });
         (before, frame)
+    }
+
+    /// The ADC gets its sample clock: every register was written. HYPOTHESIS: the chip needs all
+    /// eight and no order of them; K3 on an instrument with a word left out.
+    pub(crate) fn clock_runs(&self) -> bool {
+        self.written.iter().all(|written| *written)
     }
 }

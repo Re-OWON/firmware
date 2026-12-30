@@ -24,14 +24,15 @@ pub struct SetupPort {
     receivers: [FrameReceiver; 2],
     registers: [Registers; 2],
     restart_needed: bool,
-    /// None = the board has none.
+    /// None = the board has none: the sample clock never waits for one.
     clock_chip: Option<ClockChip>,
     running: bool,
     record: Record,
 }
 
 impl SetupPort {
-    /// A board with the clock chip on S32; `default()` is one without it.
+    /// The board HDS2202: K3 and the lanes run only after the set-up words of the clock chip.
+    /// `default()` is a board without one.
     pub fn with_clock_chip() -> Self {
         SetupPort { clock_chip: Some(ClockChip::default()), ..SetupPort::default() }
     }
@@ -50,6 +51,7 @@ impl SetupPort {
             Some(ClockFrame::Bad(bits)) => self.log(at_ps, What::BadClockChipFrame(bits)),
             None => {}
         }
+        self.run_or_stop(at_ps);
     }
 
     /// The levels of the slow balls from `at_ps` on. Call it at each change; bits are taken with
@@ -87,7 +89,7 @@ impl SetupPort {
                 && !SetupBall::PowerDownR7.of(&levels)
                 && !SetupBall::PowerDownP7.of(&levels)
         });
-        let running = adc_on;
+        let running = adc_on && self.clock_chip.is_none_or(|chip| chip.clock_runs());
         if running != self.running {
             self.running = running;
             self.log(at_ps, What::LanesRun(running));
