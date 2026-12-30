@@ -3,42 +3,32 @@
 
 use crate::band_work::BandWork;
 use crate::draw::KEY_AREA;
+use crate::fft_label::ROW_TOP;
 use crate::quantity::{chrome3, timebase_text};
 use crate::{Frame, carbon};
 use embedded_graphics::prelude::*;
 
-/// First row of the REF info lines (top of the cell, Baseline::Top): inside the plot below the top
-/// bar (rows 0..=18) and the frame row 19 + its 2-pixel ticks, as the cursor readout (cursor.rs
-/// ROW_MIN + 2).
-pub const REF_INFO_ROW: i32 = KEY_AREA.y0 + 3;
 /// Left column of the REF info lines (cursor readout column, cursor.rs COL_MIN + 2).
 pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
-/// First row and height of the FFT range text's box (under the `M:` box of the top bar) when
-/// nothing is above it.
-pub const RANGE_TOP: i32 = KEY_AREA.y0 + 1;
+/// Height of the FFT range text's box.
 pub const RANGE_H: i32 = 13;
 
-/// The texts at the top left of the plot stack top-down instead of overlapping: the cursor readout
-/// box (`cursor::readout_rows`), the FFT range text (`fft` = FFT on), the REF info lines
-/// (`ref_lines`). A text whose rows would hit one above it starts right below that one. Returns
-/// (first row of the range box, first row of the first REF info line); with no cursors and no FFT
-/// the REF lines stay at REF_INFO_ROW. Rows only (no value formatted), so the placement is the same
-/// in every band and does not follow the readout box dodging to the right.
+/// The texts at the top left of the plot: the FFT range text (`fft` = the FFT view is on) right
+/// below the cursor readout box (`cursor::readout_rows`), without a box from `ROW_TOP` down; the
+/// `ref_lines` REF info lines from `ROW_TOP` down, or right below the texts their rows would hit.
+/// Above `ROW_TOP` are the letters of the upright cursor lines and the trigger-time marker.
+/// Returns (first row of the range box, first row of the first REF info line). Rows only (no value
+/// formatted), so the placement is the same in every band.
 pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (i32, i32) {
-    let hit = |a: (i32, i32), b: (i32, i32)| a.0 <= b.1 && b.0 <= a.1;
-    let mut range_top = RANGE_TOP;
-    if let Some(r) = readout.filter(|&r| hit((range_top, range_top + RANGE_H - 1), r)) {
-        range_top = r.1 + 1;
-    }
-    let mut taken = [readout, fft.then_some((range_top, range_top + RANGE_H - 1))];
-    taken.sort_unstable_by_key(|t| t.map(|r| r.0));
+    let range_top = readout.map_or(ROW_TOP, |(_, last)| last + 1);
+    let range = fft.then_some((range_top, range_top + RANGE_H - 1));
     let h = ref_lines as i32 * REF_INFO_PITCH;
-    let mut ref_top = REF_INFO_ROW;
-    for r in taken.into_iter().flatten() {
-        if h > 0 && hit((ref_top, ref_top + h - 1), r) {
-            ref_top = r.1 + 1;
+    let mut ref_top = ROW_TOP;
+    for (first, last) in readout.into_iter().chain(range) {
+        if h > 0 && first < ref_top + h && ref_top <= last {
+            ref_top = last + 1;
         }
     }
     (range_top, ref_top)

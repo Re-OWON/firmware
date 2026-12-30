@@ -122,22 +122,23 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
         // the same block: the label's rows, and the range text (a moved start bin changes it alone;
         // the readouts it is stacked below are equal here)
         let kind = cursor::Kind::from_menu(&new.user);
-        let (first, last) = fft_label::range_rows(left_tops(kind, &new.cursors, true, &new.refs).0);
+        let (first, last) =
+            fft_label::range_rows(left_tops(kind, &new.cursors, Some(k.block), &new.refs).0);
         m |= band_mask(fft_label::ROW_TOP, k.block.last_row()) | band_mask(first, last);
     }
     if old.cursor_key != new.cursor_key {
-        // at its left place or below the label
-        let rows = 12 * cursor::readout_lines(cursor::Kind::Freq);
-        for top in [cursor::READOUT_TOP, k.block.last_row() + 1] {
-            m |= band_mask(top, top + rows - 1);
+        let kind = cursor::Kind::from_menu(&new.user);
+        if let Some((first, last)) = cursor::readout_rows(&new.cursors, kind, Some(k.block)) {
+            m |= band_mask(first, last);
         }
     }
     m
 }
 
-/// The readings of the cursor lines on the spectrum.
-fn cursor_key(lines: &[cursor::Reading; 2]) -> u32 {
-    lines.iter().fold(0, |h, r| {
+/// The readings of the cursor lines on the spectrum and the channel their labels name.
+fn cursor_key(readings: &cursor::Readings) -> u32 {
+    let channel = readings.channel.map_or(0, |c| 1 + c as u64);
+    readings.lines.iter().fold(channel, |h, r| {
         let level = r.tenth_db.unwrap_or(i32::MAX);
         key_mix(key_mix(h, r.milli_hz as u64), level as u64)
     }) as u32

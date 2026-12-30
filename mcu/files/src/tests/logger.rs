@@ -514,16 +514,23 @@ fn a_decode_log_tells_the_frames_it_lost() {
     assert_eq!(written, 6 + 5 + 5, "{rows:?}");
 }
 
-/// The row that tells lost frames stands in the time order of the frames around it.
+/// The rows that tell lost frames and a full list stand in the time order of the frames.
 #[test]
-fn the_time_column_of_a_decode_log_never_steps_back_at_a_lost_row() {
+fn the_time_column_of_a_decode_log_never_steps_back() {
     let f = frames(9);
     let unsure = LiveList { unsure: 2, ..live(10, &f, 1_030) };
     // 3 passes of 5 ms: 6 of 9 rows are queued before the next list
-    let rows = decode_log(&[live(8, &f, 1_000), live(9, &f, 1_015), unsure], 3);
-    assert_eq!(rows.iter().filter(|r| r.contains(",,Lost,")).count(), 2, "{rows:?}");
-    let times = rows[1..].iter().map(|r| r.split(',').next().unwrap().parse::<f64>().unwrap());
-    assert!(times.is_sorted(), "{rows:?}");
+    let lost = decode_log(&[live(8, &f, 1_000), live(9, &f, 1_015), unsure], 3);
+    // 17 passes queue the 33 rows of a full list, the last one at 1080 ms: the first frame of the
+    // next record is of 1077 ms
+    let all = frames(LIVE_ENTRIES);
+    let unsure = LiveList { unsure: LIVE_ENTRIES, ..live(10, &all, 1_170) };
+    let full = decode_log(&[live(8, &all, 1_000), live(9, &all, 1_085), unsure], 17);
+    for (rows, what, count) in [(lost, ",,Lost,", 2), (full, ",,List full,", 3)] {
+        assert_eq!(rows.iter().filter(|r| r.contains(what)).count(), count, "{rows:?}");
+        let time = |r: &String| r.split(',').next().unwrap().parse::<f64>().unwrap();
+        assert!(rows[1..].iter().map(time).is_sorted(), "{rows:?}");
+    }
 }
 
 /// More frames in a record than the live list holds.

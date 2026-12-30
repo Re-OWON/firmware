@@ -12,6 +12,15 @@ pub struct Reading {
     pub tenth_db: Option<i32>,
 }
 
+/// What both lines read, and of which spectrum.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Readings {
+    pub lines: [Reading; 2],
+    /// The channel of the spectrum they stand on in a CH1+CH2 view (`FftLabel::table_lane`): the
+    /// labels name it. None = the view has one spectrum.
+    pub channel: Option<ChannelId>,
+}
+
 impl Reading {
     /// Of the lines `cursors` on `trace` in the view `f`, whose peak table is `peaks`: in the
     /// column of a table row the row's frequency and level, else the centre of the line's column
@@ -40,16 +49,22 @@ impl Reading {
     }
 }
 
-/// The readout lines "A:", "B:", `DELTA_F`: "<frequency> <level>" on `scale` (None = dBFS), the
-/// difference in dB.
+/// The readout lines "A:", "B:" (in a CH1+CH2 view "A1:", "B1:" or "A2:", "B2:"), `DELTA_F`:
+/// "<frequency> <level>" on `scale` (None = dBFS), the difference in dB.
 #[inline(never)] // only with the lines on the spectrum
-pub(super) fn readouts([a, b]: &[Reading; 2], scale: Option<&LevelScale>) -> [Text24; 4] {
+pub(super) fn readouts(r: &Readings, scale: Option<&LevelScale>) -> [Text24; 4] {
+    let [a, b] = &r.lines;
+    let [name_a, name_b] = match r.channel {
+        None => LINE_LABELS,
+        Some(ChannelId::Ch1) => ["A1:", "B1:"],
+        Some(ChannelId::Ch2) => ["A2:", "B2:"],
+    };
     let delta = Reading {
         milli_hz: b.milli_hz - a.milli_hz,
         tenth_db: a.tenth_db.zip(b.tenth_db).map(|(a, b)| b - a),
     };
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
-    let lines = [(LINE_LABELS[0], a, scale), (LINE_LABELS[1], b, scale), (DELTA_F, &delta, None)];
+    let lines = [(name_a, a, scale), (name_b, b, scale), (DELTA_F, &delta, None)];
     for (t, (name, r, scale)) in out.iter_mut().zip(lines) {
         let _ = t
             .write_str(name)
@@ -134,32 +149,43 @@ mod tests {
                     milli_hz: (start + (2 * 290 + 1) * (stop - start) / 600) as i64,
                     tenth_db: traces[lane].dbfs_code(290).map(|c| fft::code_db_tenths(c as i16)),
                 };
-                assert_eq!(lines, Some([at, beside]), "{source:?} row {n}");
+                let both = Readings {
+                    lines: [at, beside],
+                    channel: source.is_both().then_some(ChannelId::Ch2),
+                };
+                assert_eq!(lines, Some(both), "{source:?} row {n}");
                 let (table, lines) = read(cols, false);
-                assert!(table.is_none() && lines == Some([at, beside]), "{source:?} row {n}");
+                assert!(table.is_none() && lines == Some(both), "{source:?} row {n}");
             }
         }
     }
 
-    /// A wrong sign, unit or a number where no level is known.
+    /// A wrong sign, unit or a number where no level is known; the other channel's name.
     #[test]
     fn readout_shows_both_lines_in_the_unit_and_the_distance_in_db() {
         let at = |milli_hz, tenth_db| Reading { milli_hz, tenth_db };
-        let show = |r, scale: Option<LevelScale>| {
-            let t = readouts(&r, scale.as_ref());
+        let show = |lines, channel, scale: Option<LevelScale>| {
+            let t = readouts(&Readings { lines, channel }, scale.as_ref());
             t.map(|t| std::string::String::from(t.as_str()))
         };
         let pair = [at(30_000_000, Some(-155)), at(10_000_000, Some(-60))];
         assert_eq!(
-            show(pair, None),
+            show(pair, None, None),
             ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB", ""]
         );
+        for (channel, a, b) in [
+            (ChannelId::Ch1, "A1:30.00kHz -15.5dB", "B1:10.00kHz -6.0dB"),
+            (ChannelId::Ch2, "A2:30.00kHz -15.5dB", "B2:10.00kHz -6.0dB"),
+        ] {
+            let want = [a, b, "\u{394}F:-20.00kHz 9.5dB", ""];
+            assert_eq!(show(pair, Some(channel), None), want);
+        }
         // 1 V/div, probe 1X: 0 dBFS = 11.2 dBV
         let range = scope_core::fe::VDIV_UV.iter().position(|&v| v == 1_000_000).unwrap() as u8;
         let dbv = LevelScale::of(range, scope_core::user::Probe::X1);
         let half = [at(30_000_000, None), pair[1]];
         assert_eq!(
-            show(half, Some(dbv)),
+            show(half, None, Some(dbv)),
             ["A:30.00kHz -", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz -", ""]
         );
     }

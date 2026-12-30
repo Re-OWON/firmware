@@ -62,10 +62,11 @@ pub mod look {
     pub const SELECT_FILL: Code = Code::WHITE;
     /// Ink on `SELECT_FILL`.
     pub const SELECT_INK: Code = Code::BLACK;
-    /// Time cursor lines, their end labels and readout (crate::cursor::colour): CYAN, palette 11
-    /// (register 0xCB), which no FPGA layer uses (traces CH1 / CH2, span lane 2 = ORANGE, REF =
-    /// MAGENTA, grid = palette 13), so the lines never read as the trigger or a trace.
-    pub const CURSOR_TIME: Code = super::carbon::CYAN;
+    /// Upright cursor lines (Time, FFT), their end labels and readout (crate::cursor::colour): the
+    /// one ink that stands out from both traces (CYAN is almost the colour of CH2 and of a
+    /// spectrum), and no FPGA layer uses it (span lane 2 = ORANGE, REF = MAGENTA, grid = palette
+    /// 13).
+    pub const CURSOR_TIME: Code = Code::WHITE;
 }
 
 /// RGB565 the LCD shows for a frame code (palette registers as written at boot); None = key (FPGA
