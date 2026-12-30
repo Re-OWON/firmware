@@ -176,7 +176,8 @@ pub const NO_FFT_TEXT: &str = "No FFT: press RUN/STOP";
 /// The label's peak of the last finished take-run FFT run (fpgamap::take_run::TakeRunner::fft_peak:
 /// the run's `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view
 /// counts: a run without a view (another window, source or N) has bins of another N, which the
-/// label would scale with the view's N. None = no such run ("Pk -", `FFT?` `peak_hz - peak_db -`).
+/// label would scale with the view's N. None = no such run ("Pk ---",
+/// `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
     run.and_then(|r| r.of_view.then_some(r.peak))
 }
@@ -353,9 +354,10 @@ impl FftLabel {
         }
     }
 
-    /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk -" with no peak;
-    /// "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 -" = no such
-    /// peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the threshold).
+    /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
+    /// peak; "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 ---" =
+    /// no such peak), then "THD 0.35%" ("THD ---" = no harmonic in the span or none above the
+    /// threshold). The table's right column is what follows the last space (`draw_table`).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
         if self.no_fft {
             return w.write_str(NO_FFT_TEXT);
@@ -374,7 +376,7 @@ impl FftLabel {
         pk_line(w, tag, peak, self.scale(channel))
     }
 
-    /// "0-125kHz" / "31.2kHz-62.5kHz": the shown start-stop span.
+    /// "0-125kHz" / "31.3kHz-62.5kHz": the shown start-stop span.
     pub fn range<W: Write>(&self, w: &mut W) -> core::fmt::Result {
         if self.start_milli == 0 {
             w.write_char('0')?;
@@ -475,10 +477,14 @@ fn on_scale(tenth_db: i32, scale: Option<&LevelScale>) -> i32 {
     tenth_db + scale.map_or(0, |s| s.off_tenths)
 }
 
-/// "THD 0.35%" (two decimals below 10 %, one below 1000 %); "THD -" = none.
+/// What the label and the cursor readout show for a peak, a level or a THD that does not exist (the
+/// `FFT?` reply: "-").
+const NO_VALUE: &str = "---";
+
+/// "THD 0.35%" (two decimals below 10 %, one below 1000 %); "THD ---" = none.
 fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
     w.write_str("THD ")?;
-    let Some(c) = centi else { return w.write_char('-') };
+    let Some(c) = centi else { return w.write_str(NO_VALUE) };
     if c < 1000 {
         crate::text::fixed(w, false, u64::from(c), 2)?;
     } else {
@@ -487,7 +493,7 @@ fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
     w.write_char('%')
 }
 
-/// "<tag><f> <level><unit>" ("<tag>-" with no peak).
+/// "<tag><f> <level><unit>" ("<tag>---" with no peak).
 fn pk_line<W: Write>(
     w: &mut W,
     tag: &str,
@@ -495,11 +501,11 @@ fn pk_line<W: Write>(
     scale: Option<&LevelScale>,
 ) -> core::fmt::Result {
     w.write_str(tag)?;
-    let Some(p) = peak else { return w.write_char('-') };
+    let Some(p) = peak else { return w.write_str(NO_VALUE) };
     freq_level(w, mhz(p.milli_hz), Some(p.tenth_db), scale)
 }
 
-/// "<f> <level><unit>" of a level in tenths of a dBFS on `scale` ("<f> -" without one).
+/// "<f> <level><unit>" of a level in tenths of a dBFS on `scale` ("<f> ---" without one).
 pub(crate) fn freq_level<W: Write>(
     w: &mut W,
     milli_hz: i64,
@@ -508,12 +514,12 @@ pub(crate) fn freq_level<W: Write>(
 ) -> core::fmt::Result {
     signed_freq(w, milli_hz, 4)?;
     w.write_char(' ')?;
-    let Some(db) = tenth_db else { return w.write_char('-') };
+    let Some(db) = tenth_db else { return w.write_str(NO_VALUE) };
     tenths(w, on_scale(db, scale))?;
     w.write_str(unit_text(scale))
 }
 
-/// `v` mHz with `digits` significant digits (truncated) and a lower-case SI prefix on Hz:
+/// `v` mHz with `digits` significant digits (rounded) and a lower-case SI prefix on Hz:
 /// "2.50kHz", "1.000kHz", "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     signed_freq(w, mhz(v), digits)
@@ -528,8 +534,7 @@ fn mhz(v: u64) -> i64 {
 fn signed_freq<W: Write>(w: &mut W, v: i64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use scope_core::numfmt::Cut;
-    const CUT: Cut =
-        Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2, raise: false };
+    const CUT: Cut = Cut { digits: 0, round: true, full_int: Some(3), lo: -1, hi: 2, raise: false };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
     si(w, v, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
@@ -738,7 +743,7 @@ mod tests {
     }
 
     /// The Peaks item: the label gets five rows + the THD line (Block::FftPeaks), CH1+CH2 names the
-    /// table's channel, "-" rows without a peak; the drawn block covers rows 33..116 and nothing
+    /// table's channel, "---" rows without a peak; the drawn block covers rows 33..116 and nothing
     /// without the item.
     #[test]
     fn peak_table_rows_thd_line_and_block() {
@@ -776,7 +781,7 @@ mod tests {
         l.body_line(fft_peaks::ROWS, &mut s[3]).unwrap();
         assert!(s[0].starts_with("FFT CH2 "), "{s:?}");
         assert!(s[1].starts_with("1 ") && s[1].ends_with("dB"), "{s:?}");
-        assert_eq!(s[2], "3 -", "two peaks only");
+        assert_eq!(s[2], "3 ---", "two peaks only");
         assert_eq!(
             s[3], "THD 11.5%",
             "column 200 = the 2nd harmonic of column 100, 400 codes (18.8 dB) down"
@@ -807,6 +812,35 @@ mod tests {
         let mut b = String::new();
         thd_text(&mut b, Some(1234)).unwrap();
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
+    }
+
+    /// The rows of the table are read as columns: the numbers stand at the left edge of the block,
+    /// the levels end at its right edge, whatever the width of a level.
+    #[test]
+    fn peak_table_rows_stand_in_columns() {
+        let all = bodies();
+        let (_, l) = all
+            .iter()
+            .find(|(f, l)| f.unit == Unit::DbV && matches!(l.body, Body::Table(Spectrum::Ch1, _)))
+            .unwrap();
+        let img = render(Some(l));
+        let mut title = Line::new();
+        l.line1(&mut title).unwrap();
+        let left = RIGHT - text_width(title.as_str());
+        for i in 0..fft_peaks::ROWS {
+            let row = s(|t| l.body_line(i, t));
+            let (front, level) = row.rsplit_once(' ').unwrap();
+            let level_x = RIGHT - text_width(level);
+            let want = crate::tests::image(|b| {
+                text(b, front, left, base(1 + i as i32), Code::WHITE);
+                text(b, level, level_x, base(1 + i as i32), Code::WHITE);
+            });
+            let top = ROW_TOP + CELL_H * (1 + i as i32);
+            for (x, y) in (top..top + CELL_H).flat_map(|y| (left..RIGHT).map(move |x| (x, y))) {
+                let white = |img: &crate::Image| img.get(x as usize, y as usize) == Code::WHITE;
+                assert_eq!(white(&img), white(&want), "{row} at {x},{y}");
+            }
+        }
     }
 
     /// Counts the body lines a draw formats.
@@ -1134,7 +1168,7 @@ mod tests {
         assert_eq!(level_offset_tenths(13, Probe::X1), 312);
     }
 
-    /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk -"
+    /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk ---"
     /// and `FFT?` `peak_hz - peak_db -`; with the view the peak is the run's dBFS peak.
     #[test]
     fn shown_peak_needs_the_view() {
@@ -1144,7 +1178,7 @@ mod tests {
             let f = Fft { on: true, ..Fft::default() };
             let l = FftLabel::new(&f, 250_000_000_000, shown_peak(run)).unwrap();
             assert_eq!(l.body, Body::Peak(Spectrum::Ch1, None));
-            assert_eq!(s(|t| l.body_line(0, t)), "Pk -");
+            assert_eq!(s(|t| l.body_line(0, t)), "Pk ---");
             let mut q = String::new();
             l.query(&mut q, None).unwrap();
             assert!(q.ends_with(" peak_hz - peak_db -"), "{q}");
@@ -1193,11 +1227,11 @@ mod tests {
         let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
         assert_eq!(s(|t| l.range(t)), "0-125kHz");
         let l = lab(Tb::Ms1, Depth::K4, 2, 0, FLOOR_CODE);
-        assert_eq!(s(|t| l.range(t)), "0-31.2kHz");
+        assert_eq!(s(|t| l.range(t)), "0-31.3kHz");
         let rate = 250_000_000;
         let f = Fft { on: true, zoom: 2, start_bin: 1024, size: fft::Size::K8, ..Fft::default() };
         let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
-        assert_eq!(s(|t| l.range(t)), "31.2kHz-62.5kHz");
+        assert_eq!(s(|t| l.range(t)), "31.3kHz-62.5kHz");
     }
 
     #[test]
@@ -1208,7 +1242,7 @@ mod tests {
         let l = lab(Tb::Ms1, Depth::K4, 0, 33, 0);
         assert_eq!(s(|t| l.body_line(0, t)), "Pk 1.007kHz 0.0dB");
         let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
-        assert_eq!(s(|t| l.body_line(0, t)), "Pk -");
+        assert_eq!(s(|t| l.body_line(0, t)), "Pk ---");
     }
 
     #[test]
@@ -1458,7 +1492,9 @@ mod tests {
         assert_eq!(f(125_000_000, 3), "125kHz");
         assert_eq!(f(1_000_000_000, 4), "1.000MHz");
         assert_eq!(f(62_500_000_000, 3), "62.5MHz");
-        assert_eq!(f(1_234_567_890_123, 4), "1234.5MHz");
+        assert_eq!(f(109_375_000, 4), "109.4kHz");
+        assert_eq!(f(999_960_000, 4), "1.000MHz");
+        assert_eq!(f(1_234_567_890_123, 4), "1234.6MHz");
         let m = |v: u64| {
             let mut t = Text24::new();
             milli(&mut t, v).unwrap();
