@@ -325,7 +325,8 @@ the trace those of the table's rows (`Trace::keep_lines`), with Average and Max 
 "Pk", the marker and row 0 are one peak, the strongest tone of the run. A tone half way between two
 bins has two columns of about one level: within TWIN_CODES (0.5 dB) that of the run's peak is the
 peak. A peak is a local maximum
-outside the DC lobe (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
+outside the DC lobe (`Trace::dc_bins`), however near to a stronger one (two peaks have a lower
+column between them: tones in one column or in touching ones may have one row), within
 WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (18.3 dB) above the noise
 of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the
 whole spectrum are below, 5.4 dB below the mean power of white noise: the same at every zoom. The

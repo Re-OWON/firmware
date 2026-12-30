@@ -75,13 +75,13 @@ fn five_peaks_strongest_first_with_the_frequency_of_their_line() {
 }
 
 #[test]
-fn threshold_min_separation_and_dc_lobe() {
+fn threshold_touching_column_and_dc_lobe() {
     let f = fft();
-    // neighbour of the strongest 2 columns away (within MIN_SEP): not a second row; 70 dB down:
+    // neighbour of the strongest in the next column: not a second row; 70 dB down:
     // below the window (the floor is at code 2: the column is above the noise threshold 215 and
     // under the window's 466);
     // column 0 holds the DC lobe: excluded even though it is the largest
-    let t = trace(&[(0, -20), (100, -50), (102, -150), (150, -50 - code(70.0))], -1790);
+    let t = trace(&[(0, -20), (100, -50), (101, -150), (150, -50 - code(70.0))], -1790);
     let p = build(&t, &f, RATE);
     assert_eq!(p.row(0).unwrap().tenth_db, fft::code_db_tenths(-50));
     assert!(p.row(1).is_none(), "{p:?}");
@@ -90,12 +90,12 @@ fn threshold_min_separation_and_dc_lobe() {
 }
 
 #[test]
-fn second_peak_needs_min_sep_columns_and_the_60_db_window() {
+fn second_peak_needs_a_column_between_and_the_60_db_window() {
     let f = fft();
-    // MIN_SEP - 1 columns from the strongest: no row; MIN_SEP columns: a row
-    let near = build(&trace(&[(100, -600), (100 + MIN_SEP - 1, -700)], -4000), &f, RATE);
+    // in the column beside the strongest: no row; with a lower one between them: a row
+    let near = build(&trace(&[(100, -600), (101, -700)], -4000), &f, RATE);
     assert!(near.row(1).is_none(), "{near:?}");
-    let far = build(&trace(&[(100, -600), (100 + MIN_SEP, -700)], -4000), &f, RATE);
+    let far = build(&trace(&[(100, -600), (102, -700)], -4000), &f, RATE);
     assert!(far.row(1).is_some(), "{far:?}");
     // 59 dB below the strongest: inside the window; 61 dB: outside. The strongest is near 0 dBFS
     // (code 1742) and the floor at code 2: the noise threshold is 215, the window's 466, so the
@@ -166,7 +166,7 @@ fn a_shoulder_on_a_slope_is_no_peak() {
     assert_eq!(columns([5, 7, 7, 9]), [at(200), at(103)], "rising");
     assert_eq!(columns([9, 7, 7, 5]), [at(200), at(100)], "falling");
     assert_eq!(columns([5, 7, 7, 5]), [at(200), at(101)], "top");
-    // a shoulder MIN_SEP columns away from the peak the slope leads to
+    // a shoulder four columns away from the peak the slope leads to
     let slope = [(100, -905), (101, -903), (102, -903), (103, -901), (104, -840), (105, -820)];
     let table = build(&trace(&slope, -3000), &f, RATE);
     assert_eq!((table.len(), table.row(0).unwrap().milli_hz), (1, at(105)));
@@ -590,7 +590,7 @@ fn a_second_tone_clear_of_the_skirt_has_its_row() {
                 let first = view.first_bin(from) as f64 + f64::from(n) + 0.5;
                 let second = first + side * (lines + f64::from(n) / 8.0);
                 let Some(column) = view.column(second as u16) else { continue };
-                if column.abs_diff(from) <= MIN_SEP + 1 {
+                if column.abs_diff(from) <= 5 {
                     continue; // may be too close for a row at any level
                 }
                 let level = codes * 10f64.powf(-below / 20.0);
@@ -704,9 +704,7 @@ fn every_row_is_at_its_tone() {
 fn every_row_of_a_short_fft_is_at_its_tone() {
     use crate::fft::Size;
     let mut wrong = Vec::new();
-    for (size, window) in
-        [Size::K4, Size::K2, Size::K1].map(|s| WINDOWS.map(|w| (s, w))).concat()
-    {
+    for (size, window) in [Size::K4, Size::K2, Size::K1].map(|s| WINDOWS.map(|w| (s, w))).concat() {
         let lines = f64::from(16384 / size.points()); // in cycles of the 16K record
         let mut largest = [0.0f64; 2];
         for (zoom, start_bin) in [(0, 0), (1, 0), (1, 200)] {
@@ -823,61 +821,32 @@ fn the_marker_and_the_first_row_are_one_peak() {
     }
 }
 
-pub(super) static RULE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-fn square_codes(khz: f64, rate_khz: f64) -> Vec<(f64, f64)> {
-    let first = khz / rate_khz * 16384.0;
-    (0..40).map(|n| f64::from(2 * n + 1)).filter(|h| first * h < 8192.0)
-        .map(|h| (first * h, 63.7 / h)).collect()
-}
-
-/// Harmonics that a listed weaker one stands for: (missing, extra rows).
-fn lost(f: &Fft, square: &[(f64, f64)], table: &PeakTable) -> (Vec<usize>, usize) {
-    let lines = f64::from(16384 / f.points());
-    let view = fft::columns(f);
-    let rows: Vec<f64> = (0..ROWS).filter_map(|n| table.row(n))
-        .map(|r| r.milli_hz as f64 / 1e5 / lines).collect();
-    let at = |h: &(f64, f64)| rows.iter().any(|r| (r - h.0 / lines).abs() < 1.0);
-    let last = square.iter().rposition(at).unwrap_or(0);
-    let missing = square[..last].iter().enumerate()
-        .filter(|(_, h)| !at(h) && view.column((h.0 / lines) as u16).is_some())
-        .filter(|(_, h)| h.0 / lines > 1.0 + dc_bins(f.window, f.size.shift()) as f64)
-        .map(|(n, _)| 2 * n + 1).collect();
-    let extra = rows.iter().filter(|r| !square.iter().any(|h| (*r - h.0 / lines).abs() < 1.0)).count();
-    (missing, extra)
-}
-
+/// A square lists its harmonics without a gap where they are two columns or more apart, at every
+/// size, zoom and window. Fault: a rule that asks for more columns between two peaks leaves out
+/// 30, 70 and 110 kHz of a 10 kHz square at 8K, and the user reads 50 kHz as the next harmonic.
 #[test]
-fn measure_squares() {
+fn a_square_misses_no_harmonic_between_listed_ones() {
     use crate::fft::Size;
-    use std::sync::atomic::Ordering::Relaxed;
-    let mut sums = std::collections::BTreeMap::new();
-    let step = 0.13;
-    for n in 0..300u32 {
-        let khz = 1.0 + f64::from(n) * step;
-        let square = square_codes(khz, 2500.0);
-        let pops = record_with_noise(u64::from(n), &square);
-        for (s, size) in [Size::K16, Size::K8, Size::K4, Size::K2, Size::K1].into_iter().enumerate() {
-            for (w, window) in WINDOWS.into_iter().enumerate() {
-                for zoom in 0..4 {
-                    let f = Fft { window, size, zoom, ..fft() };
-                    let view = fft::columns(&f);
-                    let gap = 2.0 * square[0].0 / f64::from(16384 / f.points()) / (view.first_bin(200) as f64 / 200.0);
-                    let gap_lines = 2.0 * square[0].0 / f64::from(16384 / f.points());
-                    for rule in 0..4 {
-                        RULE.store(rule, Relaxed);
-                        let t = trace_of(&f, &pops, Trace::new());
-                        let (m, e) = lost(&f, &square, &build(&t, &f, RATE));
-                        let k = sums.entry((s, w, zoom, rule)).or_insert((0, 0, 0, 0, (0, 0.0, vec![])));
-                        k.0 += u32::from(!m.is_empty());
-                        k.1 += u32::from(!m.is_empty() && gap >= 2.0 && gap_lines > 2.0 * dc_bins(window, size.shift()) as f64);
-                        k.2 += u32::from(e > 0);
-                        k.3 += 1;
-                        if m.len() > k.4.0 { k.4 = (m.len(), khz, m); }
-                    }
-                }
+    let mut wrong = Vec::new();
+    // of 2.5 MSa/s
+    for (size, khz) in [Size::K16, Size::K8].map(|s| [6.1, 10.0, 13.3].map(|k| (s, k))).concat() {
+        let first = khz / 2500.0 * 16384.0;
+        let square = [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0].map(|h| (first * h, 63.7 / h));
+        let pops = noisy_record(&square);
+        for (window, zoom) in WINDOWS.map(|w| [0, 1, 2].map(|z| (w, z))).concat() {
+            let f = Fft { window, size, zoom, ..fft() };
+            let lines = f64::from(16384 / f.points());
+            let table = build(&trace_of(&f, &pops, Trace::new()), &f, RATE);
+            let rows = [0, 1, 2, 3, 4]
+                .map(|n| table.row(n).map_or(0.0, |r| r.milli_hz as f64 / 1e5 / lines));
+            let shown = square
+                .iter()
+                .take(ROWS)
+                .filter(|t| fft::columns(&f).column((t.0 / lines) as u16).is_some());
+            if shown.zip(rows).any(|(t, row)| (row - t.0 / lines).abs() > 1.0) {
+                wrong.push((size, window, zoom, khz, rows.map(|r| r * lines / first)));
             }
         }
     }
-    for (k, v) in sums { println!("size {} win {:?} zoom {} rule {}: lost {} (gap>=2col {}) extra {} of {} worst {:.2?}", ["16K","8K","4K","2K","1K"][k.0], WINDOWS[k.1], k.2, k.3, v.0, v.1, v.2, v.3, v.4); }
+    assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(6)]);
 }

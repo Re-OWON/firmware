@@ -26,6 +26,7 @@ one line; further lines are distortion or something that leaks into the signal.
   the strongest signal of the last record. With a record of fewer than
   8192 samples the rows give the nearest line instead: up to half a step off and up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0).
   Two signals closer than 3 lines (Flat top 5) are one row between them; with Window Rect a second tone close by can shift a row: use Hann.
+  Two signals less than two pixels apart on the screen can also be one row: raise the zoom.
   THD counts the harmonics 2 to 6 of the strongest signal, one without a row at the level of its line. The peak rows of an FFT.CSV are signals, not lines of the file.
   The table leaves out what does not stand clearly above the noise of the record. That limit is the same at every zoom.
   The tips of the peaks of the table are orange in the spectrum, except while the Math trace is on.

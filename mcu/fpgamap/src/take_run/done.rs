@@ -248,7 +248,8 @@ pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft
     bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
     if res.math.of_run(s).is_none() {
         bufs.frame.unmark();
-        for n in (0..MAX_ROWS).filter(|_| drawn.peaks) {
+        // the weakest first: the tip of a lower spike does not go on into the cut one beside it
+        for n in (0..MAX_ROWS).rev().filter(|_| drawn.peaks) {
             let Some(col) = bufs.peaks.table.column(n) else { continue };
             // the one spectrum of a view is drawn in the lane of CH2
             let lane = if drawn.source.is_both() { bufs.peaks.lane_of(n) } else { 1 };

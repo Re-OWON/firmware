@@ -25,6 +25,9 @@ const NO_POWER: i32 = 2000;
 /// of the column's line: 18 dB to both sides, and one tone has these two lines at most 14 dB apart.
 const FAR_STEP: i32 = 3;
 const FAR_EVEN: i32 = 128;
+/// With Hann a neighbour more than this many codes (6 dB) below its line gives no offset and no
+/// rise (`Tone::of`).
+const HANN_HALF: i16 = 128;
 /// `Lines::beside` of a column read 0 kept no level for.
 const FAR_NOT_KNOWN: u8 = 0;
 /// The column code of a neighbour that is not known: as one without power (`NO_POWER`).
@@ -138,16 +141,20 @@ impl Run {
     /// After the fold of 16K read 0: how far the stronger one of the even lines beside the
     /// strongest one of each column is below it, in `FAR_STEP`; it is the higher one of the two if
     /// it lies in the next column. A tone whose strongest line is an odd one has that line between
-    /// these two. A column below the noise of the record keeps none: its even lines tell nothing
-    /// of a tone.
+    /// these two. A column keeps none where its even lines tell nothing of a tone: below the noise
+    /// of the record, and with Hann too low beside every line that may be a row of the peak table.
     #[inline(never)] // once per run: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn keep_far(&self, arena: &[[i16; 2]; M], lines: &mut Lines) {
         let (view, base) = (self.shown_columns(), self.level_base(LOAD_SHIFT_8K));
         let (dc, noise) = (usize::from(self.dc_lobe()), i16::from(self.noise) * 16);
+        let least = match self.win {
+            Window::Hann => noise + NOISE_CODES as i16 - HANN_HALF,
+            _ => noise,
+        };
         for (c, beside) in lines.beside.iter_mut().enumerate() {
             // the level of a column is at least that of its lines outside the DC lobe
-            if self.levels[c] < noise {
+            if self.levels[c] < least {
                 *beside = FAR_NOT_KNOWN;
                 continue;
             }

@@ -1,8 +1,8 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`:
 //! what is on the screen, so Average / Max hold show their own table). A peak is the strongest
-//! line of a view column with a bin: a local maximum outside the DC lobe, at least MIN_SEP columns
-//! from a stronger one, WINDOW_CODES and NOISE_CODES bound its level. THD = sqrt(sum of the
+//! line of a view column with a bin: a local maximum of the columns outside the DC lobe, however
+//! near to a stronger one; WINDOW_CODES and NOISE_CODES bound its level. THD = sqrt(sum of the
 //! harmonic powers 2..=HARMONICS / fundamental power). Rules: `mcu/scope-core/README.md`, section
 //! "fft_peaks".
 
@@ -19,9 +19,6 @@ pub const ROWS: usize = 5;
 /// Rows of each spectrum in the table of two (`PeakTable::join`).
 pub const ROWS_OF_TWO: usize = 3;
 pub const MAX_ROWS: usize = 2 * ROWS_OF_TWO;
-/// Fewest columns between two table peaks (a Hann main lobe is four bins wide; a column holds at
-/// least one bin).
-pub const MIN_SEP: usize = 4;
 /// Peaks must be within this many codes of the strongest (60 dB; 1 code = 3.0103 / 64 dB).
 const WINDOW_CODES: i32 = 1276;
 /// ... and at least this many codes above the noise of the whole record, whatever part of it is
@@ -182,7 +179,6 @@ impl Peaks {
     }
 
     /// The code of column `c` of trace `t` without the DC lobe; `c` = one of `columns`.
-    #[inline(never)] // for the size of `find`
     pub(crate) fn code(&self, t: &Trace, c: usize) -> i32 {
         t.code(if c < self.first_clear { BESIDE_DC } else { c })
     }
@@ -212,7 +208,8 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     let clear = if f.window == Window::Rect { top - SKIRT_BELOW } else { 0 };
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
     // left neighbour, and the first different level on its right is lower. Two tops never touch.
-    let mut tops = [0u16; COLUMNS / 2];
+    // Each is kept with the level of its tone.
+    let mut tops = [(0u16, 0i16); COLUMNS / 2];
     let (mut n, mut right, mut falls) = (0, -1, false);
     for c in (first_col..shown).rev() {
         let v = out.code(t, c);
@@ -224,7 +221,7 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
             let (left, right) = (c.saturating_sub(2), (c + 2).min(shown - 1));
             let near = out.code(t, left).min(out.code(t, right));
             if v >= clear || v - near >= SKIRT_CODES {
-                tops[n] = c as u16;
+                tops[n] = (c as u16, (v + rise(c)) as i16);
                 n += 1;
             }
         }
@@ -233,18 +230,9 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     while out.n < ROWS {
         // from the right: of equal levels the leftmost stays
         let (mut best, mut level) = (None, out.floor);
-        for c in tops[..n].iter().map(|&c| usize::from(c)) {
-            let v = out.code(t, c) + rise(c);
-            let apart = |p: usize| {
-                let outer = view.first_bin(p.max(c) + 1) - 1 - view.first_bin(p.min(c));
-                match tests::RULE.load(core::sync::atomic::Ordering::Relaxed) {
-                    0 => p.abs_diff(c) >= MIN_SEP,
-                    1 => outer > 2 * dc,
-                    2 => outer > dc,
-                    _ => true,
-                }
-            };
-            if v >= level && out.columns().iter().all(|&p| apart(p)) {
+        for (c, v) in tops[..n].iter().map(|&(c, v)| (usize::from(c), i32::from(v))) {
+            // tops never touch: this leaves out the listed ones and their twins
+            if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) > 1) {
                 (best, level) = (Some(c), v);
             }
         }

@@ -1,6 +1,5 @@
 //! The bus sequences of `scope_core::spans`; the model and the pure parts are in that module.
 use scope_core::channel::ChannelId;
-use scope_core::fft_peaks::MIN_SEP;
 use scope_core::spans::*;
 
 mod math;
@@ -15,6 +14,8 @@ use crate::{Bus, regs};
 /// The rows of a marked spike in the colour of lane 2: its tip, enough to be seen at the size of
 /// the screen; more hides the colour of the channel on a low spike.
 const TIP_ROWS: i8 = 8;
+/// Most columns to each side of its highest one the tip of a spike has.
+const TIP_REACH: usize = 4;
 
 /// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9],
 /// column 0}, then one span_data word per column; the port wraps column 299 to column 0 of the next
@@ -272,8 +273,16 @@ impl FrameUpload {
         let (own, other) = if of == ChannelId::Ch1 { (ch1, ch2) } else { (ch2, ch1) };
         let top = own[col].top;
         let low = top.saturating_sub(TIP_ROWS - 1);
-        // the columns nearer to it than another spike of the table; the fall is drawn one further
-        for c in (col + 1).saturating_sub(MIN_SEP)..(col + MIN_SEP + 1).min(SPAN_COLS) {
+        // The tip ends where the trace leaves its rows: a column holds the line from the one before
+        // it, so its lower end is the lower one of the two.
+        let (mut first, mut last) = (col, (col + 1).min(SPAN_COLS - 1));
+        while first > (col + 1).saturating_sub(TIP_REACH) && own[first].bottom >= low {
+            first -= 1;
+        }
+        while last < (col + TIP_REACH).min(SPAN_COLS - 1) && own[last].bottom >= low {
+            last += 1;
+        }
+        for c in first..=last {
             let a = &mut own[c];
             if a.is_empty() || !(low..=top).contains(&a.top) {
                 continue;
