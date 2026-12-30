@@ -95,6 +95,7 @@ Test commands, in builds with `debug-cmds` only:
 | `GEN TRIG` | one burst, as `*TRG`; Burst with the manual start only | `GEN TRIG OK` or `ERR GEN TRIG needs BURST MANUAL, output on` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
+| `MEM? <hex addr> <hex len>` | 1 to 90 (hex) bytes of the MCU's RAM (0x20000400 to 0x2000ffff; the 1 KB below is the stack guard, a read there would fault) or program flash (0x08000000 to 0x0807ffff), all of one main-loop pass | `MEM <hex addr> <hex len> <hex bytes>`; `ERR MEM range` for any other range or length |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
 | `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload, 20 = decode read | `%STEPS` `STEPS <21 x us>`, `%NS` `NS <21 x n>` |

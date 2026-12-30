@@ -28,6 +28,11 @@ MEMORY
      debugger. */
   PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE0
 }
+/* The ends of the two memories of the chip: what the console command MEM? may read
+   (fw/src/console_cmd/probe.rs `readable_memory`). */
+_chip_flash_start = 0x08000000;
+_chip_flash_end = _chip_flash_start + 512K;
+_chip_ram_end = ORIGIN(RAM) + 64K;
 
 /* Stack below the statics: RAM = [guard | stack | .data .bss .uninit]. The statics end at the top of
    RAM, less than __stack_align bytes below it. The stack grows down from _stack_start (the start of
