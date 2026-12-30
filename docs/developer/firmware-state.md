@@ -5,7 +5,7 @@ a test command) reads the bytes from the running scope; the debug info in the EL
 its bytes mean. The structs are in `mcu/fw/src/pass/state.rs`.
 
 **Get the ELF.** Send `*IDN?`: the text after the `+` is the build id, the commit of the build. The ELF is the file of the
-[release](https://github.com/Re-OWON/firmware/releases) with this name. Only the ELF of exactly this build fits.
+[release](https://github.com/Re-OWON/firmware/releases) with this name. Only the ELF of exactly this build fits; v0.1.1 and older have none.
 Two builds of a changed tree have the same id; the length and CRC-32 in the app record (`MEM? 807cff0 10`, docs/17) tell them apart.
 
 **Read a scope of a user elsewhere.** Ask gdb for the address and the type of the value, here a `u32` at 200072bc, and give the user the line for a
