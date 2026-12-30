@@ -441,3 +441,27 @@ the same stream the same way. It does not mean that the stream is the one of the
 
 The order of the samples inside a lane word is SIMULATED on the original image and equal to the model of the chip
 maker for the pad register: bit 0 first.
+
+### Proof of a built image
+
+Three commands show that a built image is the design on the right pads. None needs a scope. Run them from the directory
+that holds `fpga/` and `toolchain/`; the netlist (`hds.v`) and `frames.bin` come from the decoded image, not from the source.
+
+```
+NETLIST_V=<hds.v> HDS_BUILD_NL=<build word> bash fpga/scope/verify/chip_lvds/verify.sh
+python3 -m prjeagle.bitfile <fpga.bin> --dump <dir>
+HDS_BOARD=hds2102_ls bash fpga/scope/verify/chip_lvds/image_pads.sh <dir>/frames.bin <frames.bin of the original image>
+```
+
+The second command writes `<dir>/frames.bin`; `. toolchain/prjeagle_env.sh` makes it available. The first and the third
+end with one `VERDICT` line, and a wrong image gives `FAIL` there.
+
+| Check | Shows | A wrong image gives |
+|---|---|---|
+| Netlist mode, lanes | the 16 lanes of the image arrive at their own bits of the record | a `BAD` line of the lane rows. Two lanes exchanged in a copy of the netlist must be caught, or the verdict is `FAIL` |
+| Netlist mode, bits | the 4 samples of a lane word are in their order in time | a `BAD` line of the lane bit rows. Two samples of one lane exchanged in a copy must be caught too |
+| Pad bits (`pad_bits.py`) | every bit of the pad cells and of their clock switches equals the original image, at every pin of the board | one line per bit with `FAULT`, below the ball. `explained` is no fault: another global IO clock line, or the reset mode of a pad without a register |
+| Word clock (`lane_ipclk.py`) | each of the 16 lanes is a 1:4 register on an IO clock line, and no leg uses the second clock switch `IPCLKSWI` | the ball with `FAULT` and the term that is wrong or missing |
+
+What they do not show: the timing of the lanes on the chip, the lock of PLL0, and what a line does on the board. The
+analog margin of a lane is seen only on a unit.

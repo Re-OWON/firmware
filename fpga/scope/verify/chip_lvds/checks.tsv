@@ -1,2 +1,4 @@
 # number of checks a full undamaged run makes (variant TAB number)
-product	59
+product	62
+# on a netlist (NETLIST_V): the same checks, none looks inside the chip
+netlist	62

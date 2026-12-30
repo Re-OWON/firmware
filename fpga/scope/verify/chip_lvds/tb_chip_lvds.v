@@ -16,8 +16,9 @@ module tb;
   // or an oscillator of its own. Each edge of link_clk stands in the middle of a sample.
   //   RAMP     group A = n, group B = n ^ 55h
   //   PATTERN  all lanes of a group turn over together every fifth sample
+  //   NUMBERS  number_level
   // Lane `late` (99 = none) carries its bits one sample late.
-  localparam RAMP = 0, PATTERN = 1;
+  localparam RAMP = 0, PATTERN = 1, NUMBERS = 2;
   wire adc_clk0, adc_clk1;
   reg clk_in = 0, own_clk = 0, own_on = 0, adc_on = 0, link_clk = 0;
   real own_half = 1.0;
@@ -26,8 +27,15 @@ module tb;
   always #50 clk_in = ~clk_in;
   always #(own_half) own_clk = ~own_clk;
   wire sample_clk = own_on ? own_clk : adc_clk0;
+  // Sample q (0 to 3) of four has a bit in each of 8 words in a row: 0, 1, q[1], q[0], n[3], n[2],
+  // n[1], ~n[0], n = the lane. The last two give the trigger of a record its rising edge
+  function number_level(input integer n, input integer at); reg [7:0] number; begin
+    number = {~n[0], n[1], n[2], n[3], at[0], at[1], 2'b10};
+    number_level = number[(at / 4) % 8];
+  end endfunction
   function lane_level(input integer n, input integer at); reg [7:0] value; begin
-    if (mode == PATTERN) value = ((at / 5) % 2 ? 8'hff : 8'h00) ^ (n < 8 ? 8'h3a : 8'h65);
+    if (mode == NUMBERS) value = {8{number_level(n, at)}};
+    else if (mode == PATTERN) value = ((at / 5) % 2 ? 8'hff : 8'h00) ^ (n < 8 ? 8'h3a : 8'h65);
     else value = n < 8 ? at : at ^ 8'h55;
     lane_level = value[n % 8];
   end endfunction
@@ -109,6 +117,7 @@ module tb;
 `include "tb_front_end.vh"
 `include "tb_lanes.vh"
 `include "tb_record.vh"
+`include "tb_lane_bits.vh"
 `include "tb_crossing.vh"
 `include "tb_one_channel.vh"
 
@@ -118,6 +127,7 @@ module tb;
     lane_rows;
     pick_rows;
     ramp_record;
+    lane_bit_rows;
     crossing_rows;
     one_channel_rows;
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;

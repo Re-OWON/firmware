@@ -140,3 +140,12 @@ link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(core.board.adc_mux & 
 
 # the channels change places in it
 link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(core.board.adc_mux[::-1])	product	one channel: CH2 at 64K is not the ramp of group B
+
+# lanes 2 and 5 of group A change places
+link_pads.py	self.lanes.eq(Cat(lanes))	self.lanes.eq(Cat(lanes[:2], lanes[5], lanes[3:5], lanes[2], lanes[6:]))	product	lane bits: the snapshot has a bit of a lane at another place
+
+# samples 1 and 2 of one lane of group A change places
+link_pads.py	lanes.append(q)	lanes.append(Cat(q[0], q[2], q[1], q[3]) if pin == "lane_a6" else q)	product	lane bits: a record of CH1 has a bit of a lane at another place
+
+# samples 0 and 3 of one lane of group B change places
+link_pads.py	lanes.append(q)	lanes.append(Cat(q[3], q[1], q[2], q[0]) if pin == "lane_b3" else q)	product	lane bits: a record of CH2 has a bit of a lane at another place

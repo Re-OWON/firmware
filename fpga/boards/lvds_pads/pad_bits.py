@@ -5,9 +5,10 @@
 Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference) and the pin list of the board; needs
 PRJEAGLE_DB (toolchain/prjeagle_env.sh). A site is every bit whose meaning in the chip database names the IO logic cell of
 the pad or one of its clock switches; an LVDS pair has two sites. Prints one row per site and one line per differing bit.
-A clock switch may name another global IO clock line than the reference (router's choice): its bits count as explained.
+Two differences count as explained: a clock switch names another global IO clock line than the reference (router's choice);
+the reset mode SRMODE of a pad that has no IO register in either image (it changes nothing at the ball).
 Without a fault every compared bit is flipped once in the built image; each flip must be a fault, except one that only
-moves a clock switch to another global IO clock line (counted apart).
+makes such an explained difference (counted apart).
 Exit code 0 = no unexplained bit, 1 = a bit differs or a flip was missed, 2 = usage or a wrong reference."""
 import csv
 import hashlib
@@ -18,6 +19,8 @@ import sys
 REFERENCE_SHA256 = "32a44a74ea2c325a6dc5f4abb73cd79d175025b56229a8230aaade23fb48910e"   # frames.bin of 6B9C037A
 FRAME_BYTES = 488        # one configuration frame, 3904 bits
 CLOCK_SWITCHES = ("ISCLKSWI", "IPCLKSWI", "OSCLKSWI", "OPCLKSWI")
+REGISTER_TERMS = ("DFFMODE,", "DDRMODE,", "CLKSWI")   # a set bit with one of them = the pad uses an IO register,
+IDLE_LATCH = "TO_DFFMODE,LATCH"   # but not this one: 18 pads of the chip have it in every design, used or not
 
 
 def check_reference(data):
@@ -72,12 +75,21 @@ def bit_value(image, bit):
     return image[f * FRAME_BYTES + p // 8] >> (7 - p % 8) & 1
 
 
+def idle_reset_bits(k, bits, images):
+    """the bits of the reset mode of a pad that uses no IO register in any of the images"""
+    register = [b for b in bits if any(t in b[0] for t in REGISTER_TERMS) and IDLE_LATCH not in b[0]]
+    if any(bit_value(image, b) for b in register for image in images):
+        return []
+    return [b for b in bits if b[0] == "PROPERTY(IOL%d.SRMODE,ASYNC)" % k]
+
+
 def compare(all_sites, ours, reference, report):
-    """(differing bits without a reason, differing bits explained by the clock line)"""
+    """(differing bits without a reason, differing bits with one)"""
     faults = explained = 0
     for label, tile, k, bits in all_sites:
         inputs = {s: (switch_input(s, bits, ours), switch_input(s, bits, reference))
                   for s in ["%s%d" % (s, k) for s in CLOCK_SWITCHES]}
+        idle_reset = idle_reset_bits(k, bits, (ours, reference))
         lines = []
         for b in bits:
             a, r = bit_value(ours, b), bit_value(reference, b)
@@ -87,6 +99,9 @@ def compare(all_sites, ours, reference, report):
             if switch and all(re.fullmatch(r"IOGCLK\d", i or "") for i in inputs[switch]):
                 explained += 1
                 reason = "explained: %s takes %s, reference %s (another global IO clock line)" % ((switch,) + inputs[switch])
+            elif b in idle_reset:
+                explained += 1
+                reason = "explained: reset mode of the IO register, and the pad has none in either image"
             else:
                 faults += 1
                 others = sorted(set(re.findall(r"IOL\d", b[0])) - {"IOL%d" % k})
@@ -102,19 +117,26 @@ def compare(all_sites, ours, reference, report):
 
 
 def missed_flips(all_sites, ours, reference):
-    """(flips tried, flips to another clock line, flips missed): each compared bit of the built image inverted alone"""
-    positions = sorted({b[2:] for s in all_sites for b in s[3]})
-    clock_line = missed = 0
+    """(flips tried, flips to another clock line, flips of an idle reset mode, flips missed): each compared bit of the
+    built image inverted alone; only the sites with that bit are compared, the others had no fault before"""
+    sites_of = {}
+    for s in all_sites:
+        for b in s[3]:
+            sites_of.setdefault(b[2:], []).append(s)
+    clock_line = reset_mode = missed = 0
     switch_bits = {b[2:] for s in all_sites for b in s[3] if "CLKSWI" in b[0]}
-    for f, p in positions:
+    reset_bits = {b[2:] for _, _, k, bits in all_sites for b in idle_reset_bits(k, bits, (ours, reference))}
+    for (f, p), its_sites in sorted(sites_of.items()):
         damaged = bytearray(ours)
         damaged[f * FRAME_BYTES + p // 8] ^= 0x80 >> p % 8
-        if not compare(all_sites, damaged, reference, lambda line: None)[0]:
+        if not compare(its_sites, damaged, reference, lambda line: None)[0]:
             if (f, p) in switch_bits:
                 clock_line += 1
+            elif (f, p) in reset_bits:
+                reset_mode += 1
             else:
                 missed += 1
-    return len(positions), clock_line, missed
+    return len(sites_of), clock_line, reset_mode, missed
 
 
 def main():
@@ -145,9 +167,10 @@ def main():
     if faults:
         print("PAD_BITS FAIL %d bits of %d, reference sha256 %s" % (faults, count, sha))
         return 1
-    tried, clock_line, missed = missed_flips(all_sites, ours, reference)
-    print("flipped bits: %d tried, %d refused, %d only name another global IO clock line, %d missed"
-          % (tried, tried - clock_line - missed, clock_line, missed))
+    tried, clock_line, reset_mode, missed = missed_flips(all_sites, ours, reference)
+    print("flipped bits: %d tried, %d refused, %d only name another global IO clock line, "
+          "%d only change an idle reset mode, %d missed"
+          % (tried, tried - clock_line - reset_mode - missed, clock_line, reset_mode, missed))
     print("PAD_BITS %s %d sites, %d bits, %d equal, %d explained, reference sha256 %s"
           % ("FAIL" if missed else "PASS", len(all_sites), count, count - explained, explained, sha))
     return 1 if missed else 0
