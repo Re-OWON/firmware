@@ -69,9 +69,7 @@ fn an_output_that_cannot_be_written_is_an_error_text() {
     let file = scratch("a-file");
     std::fs::write(&file, b"x").expect("file");
     let below = format!("{file}/sub");
-    for flag in
-        ["--screens", "--hor-tag", "--product", "--bar-dumps", "--uic-dumps", "--fresh-check"]
-    {
+    for flag in ["--product", "--bar-dumps", "--fresh-check"] {
         assert_error(&[flag, &below], "a-file");
     }
     assert_error(&["--dmm", &format!("{below}/x"), "31"], "a-file");
@@ -82,14 +80,10 @@ fn an_output_that_cannot_be_written_is_an_error_text() {
 /// overwrote the saved reference pictures.
 #[test]
 fn a_surplus_operand_is_a_usage_error_and_writes_nothing() {
-    let dirs: Vec<String> = (0..6).map(|i| scratch(&format!("surplus-dir-{i}"))).collect();
+    let dirs: Vec<String> = (0..3).map(|i| scratch(&format!("surplus-dir-{i}"))).collect();
     let (missing, png) = (scratch("surplus-missing.txt"), scratch("surplus.png"));
     let mut runs: Vec<Vec<&str>> = vec![vec!["--fresh-ref", "surplus"], vec!["--rects", "surplus"]];
-    for (flag, dir) in
-        ["--screens", "--hor-tag", "--product", "--bar-dumps", "--uic-dumps", "--fresh-check"]
-            .into_iter()
-            .zip(&dirs)
-    {
+    for (flag, dir) in ["--product", "--bar-dumps", "--fresh-check"].into_iter().zip(&dirs) {
         runs.push(vec![flag, dir, "surplus"]);
     }
     runs.push(vec!["--frame", &missing, &png, "surplus"]);

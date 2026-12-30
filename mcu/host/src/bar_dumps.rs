@@ -1,13 +1,12 @@
 //! `--bar-dumps`: the FRAME? dump text of the bar screens.
-use crate::scene::{Group, Scene, scenes};
+use crate::scene::{Group, Scene, menu_after, scenes};
 use crate::screens::{make_dir, put_png};
-use crate::uic_dumps;
 use std::{fs, path::Path};
+use ui::menu::{Key, Menu, Setting, UserSettings};
 use ui::{HEIGHT, Image};
 
 /// The FRAME? dump text of a rendered frame (the format the fw sends: F rows, empty span lines, end
-/// line); the one writer of
-/// `--bar-dumps` and `--uic-dumps`.
+/// line).
 pub(crate) fn frame_dump_text(img: &Image) -> String {
     use fpgamap::glass::frame_dump::{
         END_MAX, End, ROW_MAX, SPAN_LINES, SPAN_MAX, end_line, lane_line, row,
@@ -35,14 +34,22 @@ pub(crate) fn frame_dump_text(img: &Image) -> String {
     out
 }
 
+/// `menu_after` with the save-file kind and number (`file`) set first.
+fn open(keys: &[Key], file: Option<(u8, u8)>) -> (Menu, UserSettings) {
+    menu_after(keys, |u| {
+        if let Some((kind, number)) = file {
+            u.set(Setting::FileKind, kind);
+            u.set(Setting::FileNumber, number);
+        }
+    })
+}
+
 /// The product menu screens of `--bar-dumps` as scenes `bar_<scene>`, each over the product scope
 /// screen through `ui::screen::draw` (the fw draw_screen call), so the status cells above the open
 /// menu show as on the unit.
 pub(crate) fn build() -> Vec<Scene> {
-    use ui::menu::{Key, Setting};
     use ui::screen::{Overlay, Page};
     let fx = ui::fixture::Fixture::default();
-    let open = uic_dumps::menu_open;
     let menus = [
         ("system_p1", open(&[Key::System], None)),
         ("system_p2", open(&[Key::System, Key::F4], None)),
@@ -88,7 +95,7 @@ pub(crate) fn bar_dumps_render(dir: &Path) -> Result<(), String> {
         let (txt, png) =
             (dir.join(format!("{}.txt", sc.name)), dir.join(format!("{}.png", sc.name)));
         fs::write(&txt, frame_dump_text(&sc.img)).map_err(|e| format!("{}: {e}", txt.display()))?;
-        put_png(&sc.img, &png, 1)?;
+        put_png(&sc.img, &png)?;
         println!("{}", txt.display());
     }
     Ok(())

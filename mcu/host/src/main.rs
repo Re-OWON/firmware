@@ -17,13 +17,12 @@ mod scratch;
 mod screens;
 #[cfg(test)]
 mod setup_reply_tests;
-mod uic_dumps;
 use bar_dumps::bar_dumps_render;
 use dmm_render::dmm_render;
 use frame_shot::{frame_render, shot_render};
 use gen_render::gen_render;
 use scope_cmd::scope_run;
-use screens::{fresh_check, fresh_ref, hor_tag_render, product_render, screens_render};
+use screens::{fresh_check, fresh_ref, product_render};
 use std::{env, fs, path::Path, process::exit};
 use ui::{Frame, HEIGHT, Image, WIDTH};
 
@@ -69,26 +68,11 @@ macro_rules! dir_opt {
     };
 }
 
-const OPTIONS: [Opt; 15] = [
+const OPTIONS: [Opt; 12] = [
     dir_opt!(
         "--product",
         "the product screens (scope, stopped, menu, About, measurements, GEN, DMM) as product_<name>.png",
         product_render
-    ),
-    // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused /
-    // focused x Sa / Pk / HR x dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the
-    // 4x picture is the nearest-neighbour enlargement).
-    dir_opt!(
-        "--hor-tag",
-        "the HOR cell's acquisition tag in every combination, <name>_1x.png and <name>_4x.png",
-        hor_tag_render
-    ),
-    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette,
-    // reserved ..), one `<name>.png` each.
-    dir_opt!(
-        "--screens",
-        "the reference screens of ui::screens::ALL, <name>.png each",
-        screens_render
     ),
     Opt {
         flag: "--frame",
@@ -110,11 +94,6 @@ const OPTIONS: [Opt; 15] = [
         "--bar-dumps",
         "the menu bar of the product menus as FRAME? dumps (<name>.txt) and pictures",
         bar_dumps_render
-    ),
-    dir_opt!(
-        "--uic-dumps",
-        "the menu scenes of the unit checks as dumps, pictures and an index",
-        uic_dumps::run
     ),
     Opt {
         flag: "--shot",

@@ -1,5 +1,4 @@
-//! The `--fresh-check` / `--fresh-ref` / `--screens` / `--hor-tag` / `--product` screens and the
-//! PNG writers.
+//! The `--fresh-check` / `--fresh-ref` / `--product` screens and the PNG writers.
 use crate::render;
 use crate::scene::{Group, Scene, scenes, scope_view};
 use scope_core::channel::ChannelId;
@@ -241,8 +240,8 @@ pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// `write_png` with the path in the error text.
-pub(crate) fn put_png(frame: &Image, path: &Path, scale: usize) -> Result<(), String> {
-    write_png(frame, path, scale).map_err(|e| format!("{}: {e}", path.display()))
+pub(crate) fn put_png(frame: &Image, path: &Path) -> Result<(), String> {
+    write_png(frame, path, 1).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for
@@ -276,38 +275,12 @@ pub(crate) fn write_565(
     Ok((keyed, masked_px))
 }
 
-/// Every scene of `group` as `<prefix><name>.png` into `dir`, one file per scale (a `_<n>x` suffix
-/// when there are several); each written path is printed.
-fn put_scenes(dir: &Path, group: Group, prefix: &str, scales: &[usize]) -> Result<(), String> {
-    make_dir(dir)?;
-    for sc in scenes(group) {
-        for &scale in scales {
-            let suffix = if scales.len() > 1 { format!("_{scale}x") } else { String::new() };
-            let p = dir.join(format!("{prefix}{}{suffix}.png", sc.name));
-            put_png(&sc.img, &p, scale)?;
-            println!("{}", p.display());
-        }
-    }
-    Ok(())
-}
-
-/// `--hor-tag`: one 1x and one 4x PNG per scene, the written paths are printed.
-pub(crate) fn hor_tag_render(dir: &Path) -> Result<(), String> {
-    put_scenes(dir, Group::HorTag, "", &[1, 4])
-}
-
-/// The reference screens (`ui::screens::ALL`), one `<name>.png` each into `dir`; the written paths
-/// are printed.
-pub(crate) fn screens_render(dir: &Path) -> Result<(), String> {
-    put_scenes(dir, Group::Reference, "", &[1])
-}
-
 /// `--product`: the product screens, `product_<name>.png`.
 pub(crate) fn product_render(dir: &Path) -> Result<(), String> {
     make_dir(dir)?;
     for sc in scenes(Group::Product) {
         let path = dir.join(format!("{}.png", sc.name));
-        put_png(&sc.img, &path, 1)?;
+        put_png(&sc.img, &path)?;
         println!("PRODUCT png {}", path.display());
     }
     Ok(())

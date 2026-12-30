@@ -199,4 +199,27 @@ mod tests {
         };
         assert_ne!(page(0), page(3));
     }
+
+    /// The note of a limit is the product rule `GenUi::limit_message` for every limit: the offset
+    /// and frequency limits show, not the amplitude limit alone.
+    #[test]
+    fn every_limit_a_key_runs_into_has_its_note() {
+        use ui::menu::Key::{Down, F1, F2, F4, Left, Up};
+        for (keys, text) in [
+            (&[F4, Up, Up][..], "Max 2.500Vpp at 50\u{3a9}"),
+            (&[F4, F4, Left, Up], "Max offset 0.750V at this amplitude"),
+            (&[Down], "Min 0.1Hz"),
+            (&[F2, Down], "Max 30.000MHz for Sine"),
+            (&[F2, F1, Down], "Max 6.000MHz for Square"),
+            (&[F4, Down], "At limit"),
+        ] {
+            let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
+            for k in keys {
+                let _ = g.key(&mut s, *k);
+            }
+            let mut note = ui::note::Note::new();
+            note.show(0, g.limit_message(&s).expect("a limit"));
+            assert_eq!(note.text(), Some(text), "{keys:?}");
+        }
+    }
 }

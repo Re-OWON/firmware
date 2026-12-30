@@ -508,7 +508,7 @@ mod tests {
     /// `menu_rows` with settings put in first (`set`), as the menu finds them when the keys open
     /// it.
     fn menu_rows_set(keys: &[Key], set: impl FnOnce(&mut UserSettings)) -> Rows {
-        let (m, u, _) = crate::uic_dumps::menu_after(keys, set);
+        let (m, u) = crate::scene::menu_after(keys, set);
         let fx = ui::fixture::Fixture::default();
         let s = fx.screen(ui::screen::Page::Scope, &m, &u, ui::screen::Overlay::None);
         let img = crate::render(|b| ui::screen::draw(b, &s, false));
