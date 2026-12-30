@@ -6,15 +6,55 @@
 # is `VERDICT chip PASS ...` (format: fpga/common/verify/README.md; others: FAIL, FAIL-budget, FAIL-synth).
 # Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/scope/verify/chip/verify.sh [undamaged | damages]
+# HDS_BOARD=hds2102_ls: product image only, the pin check, the crossing check and the budget; no
+# testbench yet (board_bench): the verdict says sim=not-run. No netlist mode, no damages.
 # Netlist mode (NETLIST_V=<netlist> HDS_BUILD_NL=<build word>): only the pin and bus rows on the
 # netlist after place and route (flow/pnr.sh); last line `VERDICT chip-netlist PASS|FAIL-...`.
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/scope/verify/$B
 mkdir -p $O/base $O/synth
 . fpga/common/verify/lib.sh; . fpga/common/verify/damage.sh
-python3 -I fpga/common/verify/check_names.py $V/damages.tsv product,test,unit $V/tb_chip.v $V/tb_reset.vh
+BOARD_TOP=$(cd fpga && python3 -c 'from boards import BOARD, NAME; print(NAME, BOARD.top)') || { echo "VERDICT chip FAIL HDS_BOARD"; exit 1; }
+read -r HDS_BOARD TOP <<< "$BOARD_TOP"; export HDS_BOARD
 # known build word (register 0x06); the testbench reads it back (`BUILD, mk_map_vh.py)
 export HDS_BUILD=C0DE
+# pin_checks IMAGE...: PINS=FAIL when a check on the emitted text of these images fails
+pin_checks() {
+  local image
+  # ADC pins against the board wiring
+  for image in "$@"; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
+  # clock crossings: every one is a cdc.py cell or a row of cdc_cross*.tsv; the damaged trees and the
+  # stale row: --selftest
+  for image in "$@"; do python3 -I $V/cdc_cross_check.py $O/good_$image/$B.v || PINS=FAIL; done
+  AMARANTH_PY=$PY python3 -I $V/cdc_cross_check.py --selftest || PINS=FAIL
+}
+# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops
+# (docs/developer/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis
+# tools: synth=not-run, all counts 0)
+budget() {
+  mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/$TOP.v
+  synth $O/synth_$1 $TOP; cp $O/synth.txt $O/synth_$1.txt
+  echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT/19600 FF=$FF/19600"
+  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -le 19600 ] && [ "$FF" -le 19600 ] &&
+    { [ "$LUT" -gt 0 ] || [ "$SYNF" = " synth=not-run" ]; } || R=FAIL-budget
+}
+# board_bench: the one place where the testbench and the damages of the board hds2102_ls are called,
+# on $O/good_product/chip.v; sets BENCH=PASS or FAIL and SIM = the sim= and dmg= fields of the verdict
+board_bench() {
+  echo "INFO no testbench ran: the chip of the board $HDS_BOARD has none"
+  BENCH=PASS; SIM="sim=not-run dmg=not-run"
+}
+if [ "$HDS_BOARD" != hds307s ]; then
+  [ -z "${NETLIST_V:-}" ] && [ $MODE != damages ] || { echo "VERDICT chip FAIL no netlist mode and no damages for the board $HDS_BOARD"; exit 2; }
+  mkdir -p $O/good_product
+  (cd fpga && env -u HDS_IMAGE $PY -m scope.emit $B "$ABS/$O/good_product") || { echo "VERDICT chip FAIL emit board=$HDS_BOARD"; exit 1; }
+  PINS=PASS; pin_checks product
+  board_bench
+  [ $PINS = PASS ] && [ $BENCH = PASS ] && R=PASS || R=FAIL
+  budget product
+  verdict $R "board=$HDS_BOARD $SIM pins=$PINS"
+fi
+python3 -I fpga/common/verify/check_names.py $V/damages.tsv product,test,unit $V/tb_chip.v $V/tb_reset.vh
 if [ -n "${NETLIST_V:-}" ]; then
   # one netlist simulation takes longer than the 3600 s of lib.sh
   export TB_TIMEOUT="${TB_TIMEOUT:-14400}"
@@ -66,29 +106,15 @@ good test; TOK=$OK; TBAD=$BAD
 good unit; UOK=$OK; UBAD=$BAD
 damages
 PINS=PASS
-# ADC pin order against the board wiring, on the emitted text of the two images with a signal path
-for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
-# clock crossings of the emitted chip: every one is a cdc.py cell or a row of cdc_cross*.tsv (product
-# and test; the unit image adds the timing test bank, which crosses the domains on purpose); the
-# damaged trees and the stale row: --selftest
-for image in product test; do python3 -I $V/cdc_cross_check.py $O/good_$image/$B.v || PINS=FAIL; done
-AMARANTH_PY=$PY python3 -I $V/cdc_cross_check.py --selftest || PINS=FAIL
+# the two images with a signal path; the unit image adds the timing test bank, which crosses the
+# domains on purpose
+pin_checks product test
 # the build script on its own: ff_init() of flow_build.sh (its real text, stub checker) under set
 # -e: PASS without a note line goes on, FAIL stops
 bash fpga/common/flow/flow_build_test.sh || PINS=FAIL
 # cross_bound.py: a pair that needs a path (sync+) fails on an analysis text without it
 python3 -I fpga/common/flow/cross_bound_test.py || PINS=FAIL
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
-# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops
-# (docs/developer/31-interfaces.md); no LUT at all = no usable synthesis (unless the tree has no synthesis
-# tools: synth=not-run, all counts 0)
-budget() {
-  mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v
-  synth $O/synth_$1 hds307s_fpga; cp $O/synth.txt $O/synth_$1.txt
-  echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT/19600 FF=$FF/19600"
-  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -le 19600 ] && [ "$FF" -le 19600 ] &&
-    { [ "$LUT" -gt 0 ] || [ "$SYNF" = " synth=not-run" ]; } || R=FAIL-budget
-}
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget unit; TS="$TS unit:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=${TSYNF:-$SYNF}
 budget product; SYNF=${SYNF:-$TSYNF}

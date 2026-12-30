@@ -14,6 +14,10 @@ checks.tsv. Exit 0 only when the last line is `VERDICT chip PASS ...` (format:
 fpga/common/verify/README.md; other results: FAIL, FAIL-budget, FAIL-synth). Run from the directory that
 holds fpga/ and toolchain/:
   AMARANTH_PY=<python with amaranth> bash fpga/scope/verify/chip/verify.sh
+With HDS_BOARD=hds2102_ls the script judges the product image, the only one of that board: pin check, crossing check with its
+self-test, budget. There is no testbench for that chip yet: the script prints that none ran, and the verdict has the fields
+`board=hds2102_ls sim=not-run dmg=not-run pins=PASS|FAIL`. The function `board_bench` is the place of its call. The netlist mode
+and the argument `damages` are refused for that board.
 Netlist mode, only the pin and bus rows on the netlist after place and route (fpga/common/flow/pnr.sh writes
 hds_s7pnr_s<S>.v). A product image also gets the signal path rows and, when they pass, one damage
 run on the same netlist: a dead ADC pad (testbench plusarg +adc_bit_stuck) that must be caught:
@@ -41,6 +45,19 @@ Images, one per define (regmap_v3.IMAGE_KINDS):
 +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends
 after the signal path rows. The last line is RESULT ok=<checks passed> bad=<checks failed>, or
 TIMEOUT for a void run.
+
+### adc_pins_check.py
+
+Which pad feeds which sample bit in the emitted chip, against the wiring of the circuit board that is typed into the script. The
+environment variable HDS_BOARD names the board of the chip.
+ - Parallel converters: every bit of the front end inputs `adc__a` (CH1) and `adc__b` (CH2), followed through the module instances
+   to the output q0 of an input register EG_LOGIC_IDDR and from its input to the pin of the chip.
+ - LVDS link: every bit of `lanes` of the capture part (4n .. 4n+3 = lane n; 0 to 7 = group A, 8 to 15 = group B), followed to the
+   outputs q0 .. q3 of a 1:4 input register EG_LOGIC_IDDRx2, from its input to the pin and by pins.csv of the board to the ball;
+   both clock pins of the register, followed through their clock buffer and PLL to the ball of the reference (K3), the word clock
+   with half the rate of the bit clock. The rate and the phase of the clocks are not judged.
+A run on a good chip also has to find the damaged copies of the same text. What the chip computes with these inputs is shown by a
+testbench.
 
 ### cdc_cross_check.py
 
