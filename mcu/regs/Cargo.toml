@@ -4,7 +4,7 @@ version.workspace = true
 license = "GPL-3.0-or-later"
 edition.workspace = true
 publish.workspace = true
-description = "FPGA register table of the HDS307S app (interface v3, docs/46, generated at build time by build.rs -> gen_regs.py from fpga/hds307s/regmap_v3.py) + the bus access traits `Bus` / `Burst`; no_std, no dependencies"
+description = "FPGA register table of the HDS307S app (interface v3, docs/46, generated at build time by build.rs -> gen_regs.py from fpga/scope/regmap_v3.py) + the bus access traits `Bus` / `Burst`; no_std, no dependencies"
 
 [dependencies]
 

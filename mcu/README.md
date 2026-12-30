@@ -48,7 +48,7 @@ The members of the Cargo workspace `mcu/Cargo.toml`. "Depends on" names our own 
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus, and the CSV text (`csv_text`); knows no screen | `fat`, `dmm`, `scope-core`, `fpgamap`, `settings`; never `ui`; tests: `fpga-model`, `crc32` | yes | host tests on a RAM image of a drive |
 | `drivers` | the chip drivers the app and the own bootloader share, one source: clock and watchdog, ports and pin modes, the power key, the battery ADC, the SPI0 NOR flash with the user drive, the SPI1 configuration flash of the FPGA; it holds no `static`; modules: `drivers/README.md` | `usb-disk` (its trait `BlockDevice`, with the feature `mass-storage` only), `crc32` (`config_flash`) | yes | the user drive and the NOR transfer on the host doubles in `fw`; those of `adc` beside it |
 | `boot` | own bootloader: checks the app record and starts the app; with the System key held, after 3 restarts by the watchdog in a row or without a valid app it opens a USB serial port instead, takes the image of the RAM loader there and starts it. It writes no flash. Image: `cargo build --profile boot -p hds307s-boot` | `settings` (restart count, loader image and its take); on the chip `usbd`, `drivers`, `memloops`; tests: `console`, `usbd` | yes (logic) | host tests |
-| `fpga-cosim` | host-only bus over the co-simulation model of the real FPGA design (`fpga/verify/cosim`), and its time as the test clock; empty on the target | `regs` | no | host tests of `fw` with the feature `cosim`; never part of the firmware |
+| `fpga-cosim` | host-only bus over the co-simulation model of the real FPGA design (`fpga/scope/verify/cosim`), and its time as the test clock; empty on the target | `regs` | no | host tests of `fw` with the feature `cosim`; never part of the firmware |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written); shared with the bootloader: `crash_count` (restarts by the watchdog), `loader_image` (header and check of the RAM loader's image), `loader_take` (the take of that image row by row) | `fat`, `crc32`, `scope-core` | yes | host tests on the drive dump |
 
@@ -178,7 +178,7 @@ the pops and spans of `fpgamap`) carry `#[optimize(speed)]` at their definition.
 
 The register interface is docs/46 (interface v3), the one FPGA map. The crate `regs` (`fpgamap::regs`) is generated at every
 build that changes an input: `mcu/regs/build.rs` runs `python3 -I -B mcu/regs/gen_regs.py <OUT_DIR>/regs.rs`,
-which reads `fpga/hds307s/regmap_v3.py` (no committed copy, so the MCU map is always the FPGA map of the same tree;
+which reads `fpga/scope/regmap_v3.py` (no committed copy, so the MCU map is always the FPGA map of the same tree;
 the build needs python3). The firmware enables scope features only on an FPGA image whose 0xBE reads 0x53C4 and
 whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` scope_image). Write order rules (wide values, APPLY rows): docs/46 §0.
 
@@ -203,7 +203,7 @@ follow the instrument's calibration record run in both trees on a made-up record
 measurement, and one of the second, a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 15 MB file
 with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
 
-    python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
+    python3 -I fpga/scope/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p fpga-model replays_the_reference_vectors -- --ignored)
 
 Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;

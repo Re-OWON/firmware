@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs one tiny simulation the way fpga/verify/lib.sh does, with the iverilog and vvp on PATH, and checks that they are the fast
+# Runs one tiny simulation the way fpga/common/verify/lib.sh does, with the iverilog and vvp on PATH, and checks that they are the fast
 # build of toolchain/icarus/default.nix. The last step of the Containerfile: a container whose simulator cannot run is not stored.
 #   bash toolchain/ci/vvp_check.sh      (no argument, any current directory; writes to a fresh temporary directory only)
 # Last line: VVP CHECK PASS, or VVP CHECK FAIL with the reason. Exit: 0 = PASS, 1 = FAIL, 2 = usage.

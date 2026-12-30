@@ -1,5 +1,5 @@
 # Slope tables of the generator's ramp, written by mcu/scope-core/src/gen_mod/tests/ramp_table.rs;
-# read by fpga/verify/gen/tb_gen.v. Sweep Lin, Log up, Log down, AM, FM; all numbers are hex.
+# read by fpga/scope/verify/gen/tb_gen.v. Sweep Lin, Log up, Log down, AM, FM; all numbers are hex.
 # C segments ticks step gain step_span gain_span, then per segment S word0..word3 step gain (at its end)
 C 80 40 15799 2a60 333331db9a 65b
 S 8edc 9999 1 0 6667bb50 2a60

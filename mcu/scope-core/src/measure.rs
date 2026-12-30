@@ -93,7 +93,7 @@ pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
 
 /// Shortest window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2): 2^22 clocks of 8 ns, used for
 /// 0.4 s after a change of the front end; else 2^25 clocks, so a bound made from the short window
-/// holds for both (`fpga/hds307s` module `trigger`). Every full-rate
+/// holds for both (`fpga/scope` module `trigger`). Every full-rate
 /// sample (the raw stream after offset, clamp, gain, saturation = the record's code domain),
 /// floored to a signed 8-bit code.
 pub const RUN_MEAN_PS: u64 = 33_554_432_000;

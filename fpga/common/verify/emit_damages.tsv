@@ -1,0 +1,24 @@
+# file	old	new	variant	expected text of the emit or table check (format: fpga/common/verify/damage.py; used by emit_check.sh)
+
+# trigger.timebase left unwired
+top.py	m.d.comb += b.trigger.timebase.eq(self.timebase[:len(b.trigger.timebase)])	pass	top	undriven inputs
+
+# setting gen_output not read by its block
+gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(~st.gen_on[0])	regmap	settings field no block source reads: gen.gen_output
+
+# register position without a name
+reader.py	position = Signal(WORD_BITS)	position, _ = Signal(WORD_BITS), 0	prefetch	emit prefetch FAILED: 1 unnamed signals ($signal)
+
+# write port of the FIFO memory without a name
+prefetch.py	wr, rd = write_port(mem, "fifo_write"),	wr, rd = mem.write_port(),	prefetch	emit prefetch FAILED: 3 unnamed signals ($signature__addr
+# a clock domain that two parts use and chip.py does not define
+scope/chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:2]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
+
+# the board inputs of the pads left out of the connections of chip.py; one of them is read only by a submodule of the pads
+scope/chip.py	connect(m, core.board, pads.board)	pass	chip	hds307s_fpga.u_pads.adc_clk0_inv_sync.board__adc_clk0_inv
+
+# a misspelt clock net
+clocks.py	i_fbclk=net["pll0_fb"]	i_fbclk=net["pll0_fbk"]	chip	KeyError: 'pll0_fbk'
+
+# an output pin that nothing drives (the pixel clock pad of the LCD)
+pads.py	m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)	pass	chip	emit chip FAILED: output pins that nothing drives (pads.py): lcd_pclk

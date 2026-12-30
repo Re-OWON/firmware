@@ -157,7 +157,7 @@ fn the_slope_tables_of_the_testbench_are_current() {
     const TICKS: u32 = 64;
     let mut out = String::from(
         "# Slope tables of the generator's ramp, written by mcu/scope-core/src/gen_mod/tests/ramp_table.rs;\n\
-         # read by fpga/verify/gen/tb_gen.v. Sweep Lin, Log up, Log down, AM, FM; all numbers are hex.\n\
+         # read by fpga/scope/verify/gen/tb_gen.v. Sweep Lin, Log up, Log down, AM, FM; all numbers are hex.\n\
          # C segments ticks step gain step_span gain_span, then per segment S word0..word3 step gain (at its end)\n",
     );
     for (g, m, segments) in cases() {

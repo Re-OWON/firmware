@@ -1,14 +1,14 @@
 # 47 - Record and read-out contract
 
 The port contract for the recorder, the sample store's readers (host read-out and XY) and the hand-over of records
-between them. The port signatures are in `fpga/hds307s/iface.py`. Sections 1 to 8 cover the recorder (slot manager, record
+between them. The port signatures are in `fpga/scope/iface.py`. Sections 1 to 8 cover the recorder (slot manager, record
 writer, segment table; `record_capture.py`), the store read ports and the host read-out (`readout.py`, `prefetch.py`),
 section 11 the XY reader (`xy.py`) and section 12 the state after power-up. Register rows are named, not numbered: the
 addresses are in the generated docs/46.
 
-- **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
-  `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`). Its rows, its port vectors and the benches
-  that play them are in `fpga/verify/model/README.md` (section 10).
+- **Executable form:** `fpga/scope/verify/model/record_model.py`, plain Python, one call per clock. Check it with
+  `python3 fpga/scope/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`). Its rows, its port vectors and the benches
+  that play them are in `fpga/scope/verify/model/README.md` (section 10).
 - The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`,
   and the bench of front end and trigger checks the distance of `trig.idx`.
 
@@ -21,11 +21,11 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | Signal | Rule |
 |---|---|
 | `rec.valid`, `rec.elem` | at most one element per clock |
-| `rec.elem.idx` (17 bits) | **rises by exactly 1 (modulo 2^17) at each valid element**, also across a change of the settings. Everything below rests on this rule. The front-end bench checks it at every valid element (`fpga/verify/frontend/tb_frontend.v:109`) |
+| `rec.elem.idx` (17 bits) | **rises by exactly 1 (modulo 2^17) at each valid element**, also across a change of the settings. Everything below rests on this rule. The front-end bench checks it at every valid element (`fpga/scope/verify/frontend/tb_frontend.v:109`) |
 | `rec.elem.fmt` | DUAL, SINGLE or PEAK. A change inside a record ends that record without a result and starts a new one |
 | `trig.arm` | level, high while the recorder accepts a trigger |
 | `trig.event` | one clock, at most one per rise of `arm` |
-| `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead**. The writer relies on both bounds. The bench `fpga/verify/trig_align/` checks them at every event |
+| `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead**. The writer relies on both bounds. The bench `fpga/scope/verify/trig_align/` checks them at every event |
 | `trig.lane` | SINGLE only: which of the element's two samples holds the crossing (250 MSa/s: group a or b; packed: interval n or n + 1 of group a); 0 for a forced event |
 
 Both bounds are constants of the trigger block: `TRIG_LATENCY` is `Trigger.LATENCY` (6 clocks), `TRIG_AHEAD` is
@@ -37,7 +37,7 @@ The trigger is **ahead** when an element takes longer than the trigger block (de
 at raw samples and names the element that is still being formed. The bound of 1 holds because the element before that one
 has already been delivered: the front end delivers an element `REC_D + 1` (2) clocks after its last raw beat, and the
 event comes `Trigger.LATENCY` clocks after its raw beat, which is a later one. The trigger block asserts
-`LATENCY >= REC_D + 1` when it is elaborated. The bench `fpga/verify/trig_align/` connects the front end and the trigger and
+`LATENCY >= REC_D + 1` when it is elaborated. The bench `fpga/scope/verify/trig_align/` connects the front end and the trigger and
 checks at every event that the distance is inside both bounds, and that each of -2, -1, 0 and +1 occurs.
 
 The trigger block also makes the event of the AUTO sweep, after its own timeout. The recorder has no timer and sees no
@@ -152,7 +152,7 @@ Writer states (`record_writer.py`, `State`):
   large part of a second. The sum is an upper bound: in simulation the low-pass alone settles in 33 clocks (42 counted).
   `tb_frontend.v` (rows S, `set_lp_settle`) checks every raw beat and every element from the one after `SETTLE_CLOCKS` on
   against the new setting, for a k change and for a mode change, and takes the number from the package
-  (`verify/frontend/emit_n.py`); `tb_lowpass.v` does the same for the low-pass alone.
+  (`fpga/scope/verify/frontend/emit_n.py`); `tb_lowpass.v` does the same for the low-pass alone.
 - Between two records of equal settings nothing is dropped. The next record may start in the clock after the slot manager
   has handled the end of the last one. There is no waiting time for readers.
 - The last element is the trigger element + `post`. The first is at least `pre` elements before the trigger, if
@@ -704,7 +704,7 @@ Each rule is stated once, in the section named here.
 ## 10. The model and its checks
 
 The rows of the self-test, the port vectors of the record model and the benches that play them are described in
-`fpga/verify/model/README.md`. They are not part of the contract.
+`fpga/scope/verify/model/README.md`. They are not part of the contract.
 
 ## 11. XY reader
 

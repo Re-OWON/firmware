@@ -6,7 +6,7 @@ The FPGA register table of the HDS307S app (interface v3, `docs/46`) and the bus
 ## Contents
 
 - The table, generated at build time by `gen_regs.py` (run by `build.rs`) from the FPGA register
-  map module `regmap_v3` in `fpga/hds307s`: one typed constant per row, the `addr` module of row
+  map module `regmap_v3` (`fpga/scope/regmap_v3.py`; the base rows: `fpga/common/rows_base.py`): one typed constant per row, the `addr` module of row
   addresses, write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status and
   event bits, image kinds and the SPI1 map. No generated copy is committed.
 - The `Bus` trait: one 16-bit register access plus one typed method per row kind.

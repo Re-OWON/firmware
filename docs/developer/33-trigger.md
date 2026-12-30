@@ -3,8 +3,8 @@
 Specifies the trigger: edge / level compare with hysteresis on the `raw` stream, auto and force, the running mean, and
 the trigger hand-over to the recorder (docs/31 §2).
 
-- **Code:** `fpga/hds307s/trigger.py`, `fpga/hds307s/trigser.py` (serial pattern engine), clock domain `core`.
-- **Verification:** `fpga/verify/trigger/verify.sh`.
+- **Code:** `fpga/scope/trigger.py`, `fpga/scope/trigser.py` (serial pattern engine), clock domain `core`.
+- **Verification:** `fpga/scope/verify/trigger/verify.sh`.
 - **Origin:** own design. Taken over from the original instrument, because they suit the user: the fixed auto wait (0.54 s,
   longer than every screen that waits for a trigger in Auto), Force in Normal and Single only, the level relative to the
   running mean (trigger coupling AC) and two thresholds per channel. The types, the holdoff, the level qualifier and the
@@ -149,7 +149,7 @@ The app writes the same trigger level to the pairs of both channels (relative: e
 edge hysteresis H of its channel, so high and low mean above and below the trigger level line, not above and below the mean of the other channel.
 
 ### 2.2 Serial pattern trigger (type 6)
-`fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
+`fpga/scope/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
 One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N = 2 .. 64
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit
@@ -262,10 +262,10 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 - The original trigger latency of 5 clocks: the recorder places the window from `idx`, not from clock time.
 - Frequency-counter comparator band: streaming stats (docs/37).
 
-## 4. Verification: `fpga/verify/trigger/verify.sh`
+## 4. Verification: `fpga/scope/verify/trigger/verify.sh`
 Directed + random testbench on the emitted Verilog (constructor args `tick_bits`, `timeout_bits`, `mean_bits` shrink
 the auto / mean counters for the testbench build; the mean over a 50 Hz sine in the scale of its block, a step of the input and a Single after a front-end step are rows of it): ramps and random signals in DUAL and SINGLE, rising / falling,
-absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, `cmd_force`, trig_seen, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
+absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, `cmd_force`, trig_seen, means. `fpga/scope/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
 of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,

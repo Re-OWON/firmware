@@ -6,16 +6,16 @@ map generations existed during development; they are not described here.
 
 Every change of the map is a new `map_rev` (section Revision history): the firmware supports the current value and the older ones named in the image check (section Base ABI).
 
-- **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
+- **Data source:** `fpga/scope/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
   event bits, wide values, APPLY rows). The tables of the sections Base ABI to Block windows are generated from it (row notes = its `DOC_*` data,
-  image kinds = `IMAGE_KINDS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
+  image kinds = `IMAGE_KINDS`; the base rows every image answers are in `fpga/common/rows_base.py`): `python3 -I fpga/scope/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
-- **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
-  `fpga/hds307s/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
+- **Implemented by:** `fpga/scope/facade.py` (bus decode, commands, write streams, read mux),
+  `fpga/scope/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/scope/testbank.py` (unit test bank, test and unit
   images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
-- **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `damages.tsv` injected faults),
-  `fpga/verify/v3stim/` (register-stimulus replay on the whole design), `fpga/verify/chip/` (chip testbench writes by v3
+- **Verified by:** `fpga/scope/verify/facade/` (`tb_v3.py` per-row testbench + `damages.tsv` injected faults),
+  `fpga/scope/verify/v3stim/` (register-stimulus replay on the whole design), `fpga/scope/verify/chip/` (chip testbench writes by v3
   name, `mk_map_vh.py`).
 - MCU register table: generated at every build by `mcu/regs/build.rs` (runs `gen_regs.py` on `regmap_v3.py` into OUT_DIR);
   no committed copy.
@@ -57,7 +57,7 @@ Every image with this image ID and `map_rev` has every row of the tables below a
 test rows (`regmap_v3.TEST_ROWS`) depend on the image: each names the image kinds that have it (`images=`, section image_kind). In an image
 of another kind it reads 0 and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
 are in the debug and unit images only, never in the product image.
-<!-- regmap_v3 table base (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
+<!-- regmap_v3 table base (generated from fpga/scope/regmap_v3.py: python3 -I fpga/scope/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | note |
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
@@ -75,12 +75,12 @@ are in the debug and unit images only, never in the product image.
 0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x64 is the screenshot function (section Windows), in every image, not base ABI. 0x49, 0x4A and
 0xBE answer in every image of this map, also without the unit test bank (checked by the chip testbench).
 
-**Restore image** (FPGA slot B, `fpga/hds307s/restore.py`, docs/43 section Restore image). It has the image ID of this map but none of its
+**Restore image** (FPGA slot B, `fpga/restore/chip.py`, docs/43 section Restore image). It has the image ID of this map but none of its
 other functions. It answers four addresses and reads 0 at every other one, 0x05 and 0x4A included:
 
 | addr | name | read |
 |---|---|---|
-| 0x04 | map_rev | 0x0001 = `RESTORE_MAP_REV` (`fpga/hds307s/regtypes.py`): major 0 = no rows of the facade |
+| 0x04 | map_rev | 0x0001 = `RESTORE_MAP_REV` (`fpga/common/regtypes.py`): major 0 = no rows of the facade |
 | 0x06 | build | build word of the restore image |
 | 0x49 | fpga_ready | bit 0 = 1 while PLL3 is locked, else 0 |
 | 0xBE | image_id | 0x53C4 |
@@ -92,7 +92,7 @@ With this image ID, major 0 belongs to no revision of the map: the image check r
 ## 2. Windows
 
 One owner block per window, contiguous (`regmap_v3.WINDOWS`).
-<!-- regmap_v3 table windows (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
+<!-- regmap_v3 table windows (generated from fpga/scope/regmap_v3.py: python3 -I fpga/scope/regmap_v3.py --write-docs; do not edit) -->
 | window | owner | content |
 |---|---|---|
 | 0x00-0x0F | facade | base ABI rows above + 0x0E status, 0x0F events |
@@ -119,7 +119,7 @@ Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0x
 
 **image_kind:** one value per kind of image (`regmap_v3.IMAGE_KINDS`). It tells which unit test rows are there, nothing
 else: what a product function needs is told by `map_rev` alone. 0 is no kind (an absent row reads 0).
-<!-- regmap_v3 table images (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
+<!-- regmap_v3 table images (generated from fpga/scope/regmap_v3.py: python3 -I fpga/scope/regmap_v3.py --write-docs; do not edit) -->
 | image kind | value | build | rows beyond the always-present ones |
 |---|---|---|---|
 | product | 1 | default | none |
@@ -148,7 +148,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 
 ## 4. Block windows
 
-<!-- regmap_v3 table blocks (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
+<!-- regmap_v3 table blocks (generated from fpga/scope/regmap_v3.py: python3 -I fpga/scope/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | meaning |
 |---|---|---|---|
 | 0x10 | cmd_arm | S | restart (a record-start event: the settings that wait with apply row take effect in its clock): a record in flight is dropped, also a roll record; with run 0 no new one starts. Ends the read-out: take_ready 0, a waiting take is withdrawn |
@@ -166,7 +166,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0x23 | peak | W | [0] PEAK (min/max) acquisition; [4:1] hires_log2 = k: outside PEAK each stored sample = (sum of the last 2^k corrected samples of its interval + 2^(k-1)) >> k (the window ends at the element's sample instant; interval < 2^k: the whole interval, same shift); packed SINGLE: lanes = group-a means of intervals n, n + 1; k is ignored in PEAK; trigger and stats see the plain samples for every k; the MCU writes k = min(floor(log2(interval in clocks)), 15) in HiRes and 0 otherwise: 2^k > interval is never written; write-only, reads 0; [7:5] acq_lp = k 0..4 (5..7 act as 4): k != 0 passes the corrected samples through two cascaded 2^k-sample boxcars, rounded, before the trigger tap and the element former (SINGLE: over the 250 MSa/s a/b sequence, DUAL: per channel), so trigger, stats and record see the filtered samples and shift by the same 8 clocks + 2^k - 1 samples; k = 0 = off (the unfiltered path) |
 | 0x24/0x25 | adc_ofs_a, adc_ofs_b | W | ADC offset per lane |
 | 0x26-0x29 | over_thr_a, over_thr_b, under_thr_a, under_thr_b | W | signed 10-bit clamp thresholds in the pad domain, precomputed by the MCU: over_thr = min(hi, 127) - ofs, under_thr = max(lo, -128) - ofs |
-| 0x2A/0x2B | clamp_vals_a, clamp_vals_b | W | {clip8(hi) [15:8], clip8(lo) [7:0]}: the FPGA outputs over_val when pad > over_thr, under_val when pad < under_thr, else pad + ofs (two compares per sample; `fpga/hds307s/frontend.py`) |
+| 0x2A/0x2B | clamp_vals_a, clamp_vals_b | W | {clip8(hi) [15:8], clip8(lo) [7:0]}: the FPGA outputs over_val when pad > over_thr, under_val when pad < under_thr, else pad + ofs (two compares per sample; `fpga/scope/frontend.py`) |
 | 0x2C/0x2D | gain_a, gain_b | W | gain per lane |
 | 0x2E/0x2F | gnd_pos_a, gnd_pos_b | W | GND value per lane |
 | 0x30 | cmd_force | S | force a trigger; ignored in auto sweep |
@@ -199,8 +199,8 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0x6A | cmd_span_swap | S | back buffer of the live lanes 0..2 shown from the next frame start, one swap for all three (status span_pending until then); sets the event span_swap; ignored while span_pending = 1 |
 | 0x73, 0x7D | ref_show, progress | W | REF slots shown (bit n = slot n), progress bar |
 | 0x80-0x83 | gen_on, gen_output, gen_band_word, gen_band_ref | W | generator on, output relay (1 = connected, power-up 0 = off), band PWMs (docs/42) |
-| 0x84-0x86 | gen_phase_lo, gen_phase_mid, gen_phase_hi | W | 40-bit phase step per DAC clock, hi = [7:0]; the apply command takes the three words together; the MCU writes f x 2^40 / 125 MHz (step 114 uHz); table index = top 13 bits (`fpga/hds307s/gen_core.py` PHASE_BITS) |
-| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes: the 4 bytes of each new 32-bit word of one 65-bit LFSR summed, centred and shifted right by 7 - k (a bell, sigma 148 x 2^(k-7) codes, no saturation of its own; the DAC code clamps at 0 / 16383)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/hds307s/gen_core.py` Timebase). [5] ramp: 1 = phase step and gain follow the slope table (gen_slope), 0 = they stay at gen_phase and gen_gain |
+| 0x84-0x86 | gen_phase_lo, gen_phase_mid, gen_phase_hi | W | 40-bit phase step per DAC clock, hi = [7:0]; the apply command takes the three words together; the MCU writes f x 2^40 / 125 MHz (step 114 uHz); table index = top 13 bits (`fpga/scope/gen_core.py` PHASE_BITS) |
+| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes: the 4 bytes of each new 32-bit word of one 65-bit LFSR summed, centred and shifted right by 7 - k (a bell, sigma 148 x 2^(k-7) codes, no saturation of its own; the DAC code clamps at 0 / 16383)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/scope/gen_core.py` Timebase). [5] ramp: 1 = phase step and gain follow the slope table (gen_slope), 0 = they stay at gen_phase and gen_gain |
 | 0x88, 0x8F | gen_gain, gen_offset | W | gain: unsigned 16 bit, 65536 = 1.0 (gen_gain); gen_offset: signed 14 bit, in DAC codes. Output code = clamp(((wave - 8192) x gen_gain) >> 16 + 8192 + gen_offset, 0, 16383), wave = the table sample (0..16383); the noise of gen_mode is added before the clamp |
 | 0x89 | gen_jump | W | [3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data write only, then 0 |
 | 0x8A | gen_burst_count | W | burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle) |
@@ -249,7 +249,7 @@ plumbing are gone.
 
 `map_rev` (row 0x04) = [15:8] major (an address or a meaning changed), [7:0] minor (rows added). The revisions 2 to 12 below are
 from before this split, on image ID 0x53C3, a plain count with the addresses of their time; the image check (section Base ABI) says which values the firmware supports. Revision 1 is the first
-v3 table (no history kept). The current value is `MAP_REV` in `fpga/hds307s/regtypes.py`; the last revision below must equal
+v3 table (no history kept). The current value is `MAP_REV` in `fpga/common/regtypes.py`; the last revision below must equal
 it.
 
 | map_rev | change |

@@ -25,4 +25,4 @@ fields of the model (`eye.records`, `eye.zone_a = false`).
 - `burst`: `regs::Burst` on the take model (a FIFO burst is pops of its FIFO row).
 - `shared`: `Shared`, a register file shared by reference (`&Shared<B>` is a bus).
 - `take`: the take model (`Take`, `Record`, `Request`, `Window`, `Fmt`, `HostState`).
-- `trigger`: the clock model of the trigger (`fpga/hds307s`, trigger module).
+- `trigger`: the clock model of the trigger (`fpga/scope/trigger.py`).

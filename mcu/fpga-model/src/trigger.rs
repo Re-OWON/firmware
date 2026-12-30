@@ -1,8 +1,8 @@
-//! Clock model of the trigger (`fpga/hds307s`, trigger module), register for register:
+//! Clock model of the trigger (`fpga/scope`, trigger module), register for register:
 //! the six stages (samples, zones, qualifier, wait, merge, event), the settle time of a settings
 //! write, the restart of the qualifier, the consumed timeout and the holdoff. A port of the RTL,
 //! not independent evidence for it; the test replays the vectors of the reference model in
-//! `fpga/verify/trigger` (generated, 15 MB, not published) and must give exactly its events.
+//! `fpga/scope/verify/trigger` (generated, 15 MB, not published) and must give exactly its events.
 //! Scope: level mode absolute, sweep normal, force input = the registered 0x30 strobe. Not
 //! modelled: running means, auto tick, wait status, serial type (no event), pattern engine.
 //! Every `clock` is one posedge: next values come from the register values and inputs before it.

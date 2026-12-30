@@ -4,9 +4,9 @@ Specifies the host facade: EXMC bus capture, the register decode of interface v3
 records, commands and write streams, the read mux (no 32-bit snapshot: cmd_stats_snap latches in stats), FIFO reads,
 status and events.
 
-- **Code:** `fpga/hds307s/facade.py` (decode table: `fpga/hds307s/regmap_v3.py`; bit packing: `regrecords.pack_words`).
-- **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + the faults of `damages.tsv`
-  that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
+- **Code:** `fpga/scope/facade.py` (decode table: `fpga/scope/regmap_v3.py`; bit packing: `regrecords.pack_words`).
+- **Verification:** `fpga/scope/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + the faults of `damages.tsv`
+  that must fail + quick synthesis); system level `fpga/scope/verify/v3stim/`.
 - **Behaviour it is modelled on:** the bus accessors of the original firmware, its boot wait and its EXMC timing (address
   setup 5, data phase 10 HCLK at 120 MHz). Pad order of the data lines D13 / D14, the converter clock pads, the reload trigger
   and the rows `fpga_ready`, `pll_lock_lost` (pad-layer rows) belong to the top (docs/43).
@@ -76,7 +76,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 | data at the MCU | 48 ns + pad paths | 100 ns |
 | distance of two `wr` events | `iface.WRITE_GAP_MIN` = 10 clocks | 16 HCLK = 133 ns: measured in the bench >= 15 clocks |
 
-- The clock analysis has no pad path. `verify/chip/flow_seed.sh` therefore runs the analysis a second time with
+- The clock analysis has no pad path. `fpga/common/flow/flow_seed.sh` therefore runs the analysis a second time with
   `--io '^exmc_'`, and `bus_io.awk` judges the slowest pad paths: address path + setup <= 25 ns, read data at the pad <= 75 ns
   after the NOE fall. An image with `BUS_IO FAIL` fails its seed (`pnr.sh`). Two images built before the filter measured
   8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
@@ -108,7 +108,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 ## 3. Not implemented
 - The data-line swap of the original board (D13 / D14) is pad order only (top); the facade is in MCU bit order.
 
-## 4. Verification: `fpga/verify/facade/verify.sh`
+## 4. Verification: `fpga/scope/verify/facade/verify.sh`
 `tb_v3.py` drives `Facade()` under `amaranth.sim`: every row of the table (settings fields, commands, streams,
 the behaviour of the rows that wait, status / events, unmapped = 0), then the same testbench against copies of the source with
 injected faults (`damages.tsv`), each of which must fail; quick synthesis of the emitted facade. Every S row

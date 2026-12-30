@@ -589,15 +589,15 @@ mod tests {
     }
 
     /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against
-    /// fpga/verify/v3stim/v3/boot_full.lst before its first 0xC0 write (the palette = the first
-    /// redraw, main_pass), in order: the list's reads and writes up to the last image read stand
-    /// first; the boot's phase scan (setup block, capture phase, take, per candidate: the host FPGA
-    /// gives it no record, the RTL replay would decide it by its own records) stands between; the
-    /// list's final start block closes the log. A differing row is fixed in the generator (fpgamap
-    /// tests.rs `ui_lists::boot_full_with_time`), not here.
+    /// fpga/scope/verify/v3stim/v3/boot_full.lst before its first 0xC0 write (the palette = the
+    /// first redraw, main_pass), in order: the list's reads and writes up to the last image read
+    /// stand first; the boot's phase scan (setup block, capture phase, take, per candidate: the
+    /// host FPGA gives it no record, the RTL replay would decide it by its own records) stands
+    /// between; the list's final start block closes the log. A differing row is fixed in the
+    /// generator (fpgamap tests.rs `ui_lists::boot_full_with_time`), not here.
     #[test]
     fn fwhost_boot_log_is_the_boot_full_list_head() {
-        const LIST: &str = include_str!("../../../../fpga/verify/v3stim/v3/boot_full.lst");
+        const LIST: &str = include_str!("../../../../fpga/scope/verify/v3stim/v3/boot_full.lst");
         let mut head: Vec<(char, u8, u16)> = Vec::new();
         for l in LIST.lines().filter(|l| !l.starts_with('#')) {
             let f: Vec<&str> = l.split_whitespace().collect();

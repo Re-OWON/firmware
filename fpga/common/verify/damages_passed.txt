@@ -1,0 +1,19 @@
+# The blocks whose damages (<block>/damages.tsv) were all caught, with the hash of their checks and the run that did it.
+# While checks.sh prints this hash for a block, its fault test job on GitHub does not start. One line per block, written
+# by hand after a PASS with every damage: <block> <hash of its CHECKS line> <the run>
+compose 8defaeb63a3e run dmg_all1, every damage caught
+facade cfc194db9d47 run dmg_all1, every damage caught
+fectl 5a6c2478ffd6 run dmg_all1, every damage caught
+frontend 5da984be749e run dmg_all1, every damage caught
+gen 677862a3d8f6 run dmg_all1, every damage caught
+prefetch 2a416226d937 run dmg_all1, every damage caught
+readout eb5addb0fe06 run dmg_all1, every damage caught
+record_capture 60a255ec010b run dmg_all1, every damage caught
+record_writer c9440377fabb run dmg_all1, every damage caught
+restore ff04b0108bc6 run dmg_all1, every damage caught
+slot_manager ff60d93de16b run dmg_all1, every damage caught
+stats 820f7e848e71 run dmg_stats2, every damage caught
+trig_align 4b55b4878a5b run dmg_all1, every damage caught
+trigger dd3da521ceaf run dmg_all1, every damage caught
+xy 3e8c97caf261 run dmg_all1, every damage caught
+chip 0966228221c1 run dmg_all1, every damage caught

@@ -175,7 +175,7 @@ impl ImageState {
     }
 }
 
-/// The (id, map_rev) this app was built for (generated from fpga/hds307s/regmap_v3): scope features
+/// The (id, map_rev) this app was built for (generated from fpga/scope/regmap_v3): scope features
 /// (acquisition, generator) run only on the image whose register map this fw was built from,
 /// interface v3 image ID (0xBE) AND the map revision (0x04) of the generated table (`regs`), or an
 /// older revision down to `OLDEST_MAP_REV`; a later one is refused, its rows may have moved.

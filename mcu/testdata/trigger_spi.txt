@@ -1,5 +1,5 @@
 # SPI trigger vectors, written by mcu/scope-core/src/serial_rows/spi_pause.rs; read by
-# fpga/verify/trigger/tb_trigger_spi.v. V clock_period time pattern mask cfg, then the hits
+# fpga/scope/verify/trigger/tb_trigger_spi.v. V clock_period time pattern mask cfg, then the hits
 # H beat (beat of the last sample in the vector), then the line R data clock clocks; E = end
 V 16 0 a7 ff 87
 H 552 0 0

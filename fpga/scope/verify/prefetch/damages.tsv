@@ -1,0 +1,46 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# a word that was asked for before `run` fell gets into the new window
+reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word row flush_dual_1_low1
+
+# no stop at a full FIFO
+prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH + FIFO_MARGIN	main	level row full_dual_1
+
+# a window that starts in the middle of a store word starts at the word
+prefetch.py	skip_left.eq(self.skip)	skip_left.eq(0)	main	word row single_start3
+
+# PEAK: maximum of CH1 and minimum of CH2 change places
+prefetch.py	Cat(b[0], b[2], b[1], b[3])	Cat(b[0], b[1], b[2], b[3])	main	word row peak_start0
+
+# zip: each group one sample shorter
+prefetch.py	group_end.eq(group_left == 1)	group_end.eq(group_left == 2)	main	word row zip_dual_3
+
+# zip: a group keeps the maximum of the group before
+prefetch.py	Mux(first | (top[c] < lane[c]), lane[c], top[c])	Mux(top[c] < lane[c], lane[c], top[c])	main	word row zip_dual_2
+
+# zip: the minimum is taken from the next group, which may have begun
+prefetch.py	self.o_data.eq(bottom_kept)	self.o_data.eq(Cat(*bottom))	main	word row zip_dual_3
+
+# the last word is popped in the clock of a write: the RAM still shows the old word
+prefetch.py	shown & nonempty & ~fresh	shown & nonempty	main	word row empty_single_1_greedy
+
+# SINGLE: half a word stays when `run` falls
+prefetch.py	m.d.sync += half.eq(0)	m.d.sync += half.eq(half)	main	word row flush_single_1_low1
+
+# ring base of the next ring
+reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self.ring + 1, WORD_BITS)	main	word row dual_start0
+
+# the largest ring but one is as long as the largest
+reader.py	mask.eq(ring_mask)	mask.eq(Mux(self.n == 1, (1 << WORD_BITS) - 1, ring_mask))	main	word row ring_n1_dual
+
+# the number of words stays when `run` falls
+prefetch.py	head_plus1.eq(1), level.eq(0), 	head_plus1.eq(1), 	main	empty row flush_dual_1_low1
+
+# the FIFO is filled to one half only
+prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH // 2	main	full row full_dual_1
+
+# the FIFO is filled to one half only: a burst runs dry
+prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH // 2	main	burst row full_dual_1
+
+# the fetch waits for ever after its first store word
+reader.py	pending.eq(0), stale.eq(0)	stale.eq(0)	main	no word row dual_start0

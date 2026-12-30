@@ -1,0 +1,31 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# the trigger loses one pipeline stage (the event comes a clock early) and keeps its LATENCY
+# constant
+trigger.py	merged.eq((waited & ~consumed) | serial_hit)	merged.eq((event & ~consumed) | serial_hit)	main	latency
+# the trigger names a beat one element after the crossing beat
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	main	first
+# the raw stream names the element before the one that holds the beat
+frontend.py	self.raw.beat.idx.eq(idx),	self.raw.beat.idx.eq(idx - 1),	main	rawidx
+# SINGLE: the trigger reports the other lane of the pair
+trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & ~(lane | second))	main	lane
+# packed SINGLE: the trigger sees group b, which is not recorded
+trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	main	latency
+# packed SINGLE: the raw stream names the other interval of the pair
+frontend.py	self.raw.beat.second.eq(packed & pair_second)	self.raw.beat.second.eq(packed & ~pair_second)	main	lane
+# the LATENCY constant grows by one without a stage
+trigger.py	LATENCY = 6 	LATENCY = 7 	main	latency
+# every event is marked as forced
+trigger.py	self.debug.forced.eq(~real)	self.debug.forced.eq(1)	main	ev
+# a forced event is not marked as forced
+trigger.py	self.debug.forced.eq(~real)	self.debug.forced.eq(0)	main	forced
+# the index of the event is taken one clock after the crossing beat
+trigger.py	self.LATENCY - 1, "idx")	self.LATENCY - 2, "idx")	main	d
+# the top bit of the event's index inverted
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx ^ 0x10000)	main	range
+# the event's index is one too small in the upper half of its 17 bits
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx - idx[16])	main	burstidx
+# the event's index has 16 bits: right until the record passes 2^16 elements
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx[:16])	main	wrap
+# the holdoff is never shorter than 17 clocks: a signal of 12 clocks loses events
+trigger.py	self.settings.trig_holdoff)	self.settings.trig_holdoff | 15)	main	burst

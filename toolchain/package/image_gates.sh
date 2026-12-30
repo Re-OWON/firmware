@@ -1,4 +1,4 @@
-# The checks of a routed FPGA image that need no file of the chip vendor and are not in fpga/verify/chip/pnr.sh.
+# The checks of a routed FPGA image that need no file of the chip vendor and are not in fpga/common/flow/pnr.sh.
 # Sourced by toolchain/ci/fpga_image.sh and the packaging script, after toolchain/prjeagle_env.sh (sh or bash; cwd: the
 # directory that holds fpga/):
 #   image_gates RUN_DIR OUT_DIR META KIND [CLOCKS]
@@ -90,7 +90,7 @@ import json, sys
 sys.path.insert(0, "fpga")
 from prjeagle import bitfile as A
 from prjeagle.chipfacts import SITE_K
-from hds307s.regmap_v3 import SLOT_A_END
+from scope.regmap_v3 import SLOT_A_END
 top = [m for m in json.load(open(sys.argv[2]))["modules"].values() if m.get("attributes", {}).get("top")][0]
 routed = sorted(SITE_K[c["attributes"]["NEXTPNR_BEL"]] for c in top["cells"].values() if c["type"] == "EG_PHY_PLL")
 d = open(sys.argv[1], "rb").read()

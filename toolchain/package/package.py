@@ -46,10 +46,11 @@ def check_bitstream(image, room, slot):
 
 
 def regmap_ids(kind, root=ROOT, source=None):
-    """(IMAGE_ID_V3, MAP_REV, kind value) of fpga/hds307s/regmap_v3.py of `root`; the kind value is IMAGE_KINDS[kind]
+    """(IMAGE_ID_V3, MAP_REV, kind value) of regmap_v3.py of `root` (package scope, in older commits hds307s); the kind value is IMAGE_KINDS[kind]
     (kind = a name, see image_kind_name). Read in ONE clean interpreter (as mcu/regs/gen_regs.py does). A regmap without
     IMAGE_KINDS or without that name is refused; `source` names the commit of the image for the message."""
-    code = ('import sys; sys.path.insert(0, "fpga"); from hds307s import regmap_v3 as V\n'
+    code = ('import importlib, os, sys; sys.path.insert(0, "fpga")\n'
+            'V = importlib.import_module(("scope" if os.path.isdir("fpga/scope") else "hds307s") + ".regmap_v3")\n'
             'K = getattr(V, "IMAGE_KINDS", None)\n'
             'if K is None: sys.exit(3)\n'
             'if %r not in K: sys.exit(4)\n'
@@ -57,7 +58,7 @@ def regmap_ids(kind, root=ROOT, source=None):
     r = subprocess.run([sys.executable, '-I', '-B', '-c', code], cwd=root, capture_output=True, text=True)
     src = source or 'the regmap of %s' % root
     if r.returncode == 3:
-        raise BuildError('image source %s has no IMAGE_KINDS table in fpga/hds307s/regmap_v3.py (built before the image kind row): '
+        raise BuildError('image source %s has no IMAGE_KINDS table in fpga/scope/regmap_v3.py (built before the image kind row): '
                          'refused, no kind is guessed' % src)
     if r.returncode == 4:
         raise BuildError('image kind %r is not in IMAGE_KINDS of %s' % (kind, src))

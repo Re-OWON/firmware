@@ -3,8 +3,8 @@
 Specifies the front-end control and board outputs: relay / gain pins, ADC input switch, offset DAC PWMs, backlight,
 buzzer, auxiliary outputs and the display setup bus, the serial bus on which the display controller gets its settings.
 
-- **Code:** `fpga/hds307s/fectl.py`, clock domain `core` (every output is registered in it).
-- **Verification:** `fpga/verify/fectl/verify.sh`.
+- **Code:** `fpga/scope/fectl.py`, clock domain `core` (every output is registered in it).
+- **Verification:** `fpga/scope/verify/fectl/verify.sh`.
 - **Behaviour it is modelled on:** the original firmware's channel / vertical / front-end settings and the pin behaviour of the
   original design's control blocks (pin table of docs/09; `outN` below are the pin names of that table).
 - **Rows** (docs/46 §4 names, addresses there): `ch_enable`, `fe_ch1`, `fe_ch2`, `offset_ch1`, `offset_ch2`, `dmm_aux`,
@@ -88,10 +88,10 @@ The original firmware there: 7, 10, 15, 22, 31, 42, 55, 70, 87, 100 % (READ).
 ## 4. Not here
 out28 / out29 / out30 are the generator's (docs/42). Pad order and pad power-up values are the top's (docs/43).
 
-## 5. Verification: `fpga/verify/fectl/verify.sh`
+## 5. Verification: `fpga/scope/verify/fectl/verify.sh`
 Testbench on the emitted block: static pins (two setting sets), offset PWM duty over one period (1000, 29999, 0), backlight
 duty (300, 1200 -> always on, 0), buzzer duty (off, on = 2604 of 5208 ticks), aux gate (1204 of 2315 core clocks). The display
-setup bus is judged at the pads by the chip testbench (`fpga/verify/chip/tb_chip.v`): a receiver after the data sheet decodes the
+setup bus is judged at the pads by the chip testbench (`fpga/scope/verify/chip/tb_chip.v`): a receiver after the data sheet decodes the
 frames; refused words and a write inside a frame are tried. Damage: PWM period end 29999 -> 29998 must FAIL.
 
 ## 6. Known risks

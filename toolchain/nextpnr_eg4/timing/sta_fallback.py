@@ -2,7 +2,7 @@
 """Cell instances the STA timed by a fallback, per cell type, against a list of allowed types.
   python3 -I toolchain/nextpnr_eg4/timing/sta_fallback.py DEC_SDF.LOG [ALLOWED.tsv]       (default fallback_allowed.tsv)
   python3 -I toolchain/nextpnr_eg4/timing/sta_fallback.py --selftest
-DEC_SDF.LOG = stdout of `prjeagle.sta.sdf write` (fpga/verify/chip/flow_seed.sh dec_sdf.log; the "FALLBACK instances" lines: one per level and cell type =
+DEC_SDF.LOG = stdout of `prjeagle.sta.sdf write` (fpga/common/flow/flow_seed.sh dec_sdf.log; the "FALLBACK instances" lines: one per level and cell type =
 number of INSTANCES that took the level, an instance with several arcs counts once). Levels: generic, subset, refused,
 check (see the table header). A level and type with more instances than the list allows (not listed = 0) fails.
 Exit: 0 = nothing above the list; 1 = a listed cap exceeded or an unlisted type on a fallback; 2 = VOID: the log has no

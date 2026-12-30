@@ -6,9 +6,9 @@ measurements (a time-to-digital converter for path delays). Purpose: measure sil
 the simulation cannot show, with as few flashes as possible. No product firmware function reads or writes these
 registers (OWN).
 
-- **Code:** `fpga/hds307s/testbank.py` (`UnitTestBank`; its header lists every entry), instantiated in `fpga/hds307s/chip.py`.
-- **Verification:** `fpga/verify/chip/verify.sh` (chip testbench reads), cell checks
-  `fpga/verify/chip/tdc_cells.py`; the results themselves are unit measurements.
+- **Code:** `fpga/scope/testbank.py` (`UnitTestBank`; its header lists every entry), instantiated in `fpga/scope/chip.py`.
+- **Verification:** `fpga/scope/verify/chip/verify.sh` (chip testbench reads), cell checks
+  `fpga/common/flow/tdc_cells.py`; the results themselves are unit measurements.
 - MCU access: the firmware console command `REG? <addr>` reads any FPGA register (`mcu/console`); the bank is in the
   window `unit_page1` of docs/46 §2; register 0x05 `image_kind` tells the image (§1). Page 1 is in the debug and unit images, the
   unit test bank (TDC rows) in the unit image only. A row the image does not have reads 0 (docs/46 §1).
@@ -21,7 +21,7 @@ registers (OWN).
 | debug image (kind 2) | `HDS_IMAGE=debug` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
 | unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF; the oscilloscope blocks are those of the product image |
 
-The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, 15); a host decoder refuses another revision.
+The layout is `fpga/scope/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, 15); a host decoder refuses another revision.
 
 ## 2. Page 1 bank 0x91-0x9F (debug and unit images; read-only, strobe path, no clock needed)
 
@@ -77,7 +77,7 @@ the band.
 
 ### 3.2 Flow gates of the unit image
 - Before place and route (synthesized netlist): 16 LUT4 `ut_tdc_(lut|fan|dsplut)N`, 64 `ut_tdc_fanI_loadJ` DFF, 7 distinct `ut_tdc_cap_*`
-  DFF (6 distinct D nets), 64 `ut_ocv_cap_<k>` DFF, the `ut_tdc_carry` chain, 1 BRAM `ut_tdc_mem`, the MULT18 `ut_tdc_dsp` (`fpga/verify/chip/tdc_cells.py`); a
+  DFF (6 distinct D nets), 64 `ut_ocv_cap_<k>` DFF, the `ut_tdc_carry` chain, 1 BRAM `ut_tdc_mem`, the MULT18 `ut_tdc_dsp` (`fpga/common/flow/tdc_cells.py`); a
   missing or merged cell = no place and route.
 - After routing: every device's predicted max < 7 ns (else fewer stages, re-run); the timing gate excludes the
   intentional ps -> ut_core TDC paths (only those nets).

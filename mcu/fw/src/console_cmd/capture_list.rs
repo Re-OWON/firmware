@@ -1,7 +1,7 @@
 //! The bus accesses of the fw with a running capture, as a register list for the replay on the
-//! co-simulation model (list ops: `fpga/verify/README.md`, "List ops"): `write_capture_list` runs
-//! boot, the set-up and the passes on the harness, whose take rows answer from `Capture`. A read
-//! decides nothing in the replay: a status poll stays one read, and before the first word of a
+//! co-simulation model (list ops: `fpga/common/verify/README.md`, "List ops"): `write_capture_list`
+//! runs boot, the set-up and the passes on the harness, whose take rows answer from `Capture`. A
+//! read decides nothing in the replay: a status poll stays one read, and before the first word of a
 //! window the list waits for take_ready of the replayed FPGA (`Q`), because its record ends at
 //! another moment than the one here.
 use super::host_harness::{Harness, drive_with};

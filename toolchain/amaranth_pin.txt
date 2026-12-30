@@ -2,7 +2,7 @@
 # one commit each: missing clock domains are created in sorted order (the port order of a converted block no longer depends
 # on PYTHONHASHSEED), and the name tracer reads STORE_FAST_STORE_FAST (Python 3.13+: `a, b = x(), y()` keeps the name b).
 # toolchain/amaranth-fork.patch = git diff base_commit..commit.
-# fpga/hds307s/emit.py reads the data lines (all lines that do not start with #) and refuses any other Amaranth: its
+# fpga/common/netlist.py reads the data lines (all lines that do not start with #) and refuses any other Amaranth: its
 # version only counts commits, so emit compares `version` and the commit that pip recorded for the install.
 # Install:
 #   pip install "amaranth @ git+<url>@<commit>"

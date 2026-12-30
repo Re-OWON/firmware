@@ -154,7 +154,7 @@ pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
 /// RUN/STOP key, stopped -> running, without rewriting the setup (unchanged while stopped); in
 /// Single this arms one more record (one record, then hold). The order of STOP_REQ 0 and
 /// CMD_RUN_HOLD against `start` has no effect in the FPGA: CMD_RUN_HOLD ends only the read-out
-/// (`fpga/hds307s` module `readout`, `end`), the recorder does not see it; STOP_REQ 1 -> 0 restarts
+/// (`fpga/scope` module `readout`, `end`), the recorder does not see it; STOP_REQ 1 -> 0 restarts
 /// the recorder, and CMD_ARM, last in both, restarts it again and ends the read-out too (module
 /// `slot_manager`, `restart`).
 pub fn resume<B: Bus>(bus: &mut B) {
@@ -206,7 +206,7 @@ pub fn segment_count<B: Bus>(bus: &mut B) -> u8 {
 
 /// Time of the trigger of `segment` (the shown one of a held sequence) after segment 0's in core
 /// clocks of 8 ns (0x54-0x56 SEG_TIME, 40 bits; segment 0 = 0). No take. The rows keep the moment
-/// of the last SEG_SEL write (`fpga/hds307s` module `facade`, `_segment_time`), and the one of
+/// of the last SEG_SEL write (`fpga/scope` module `facade`, `_segment_time`), and the one of
 /// `start` came before the segment finished: so SEG_SEL is written again first.
 pub fn segment_time_clocks<B: Bus>(bus: &mut B, segment: u8) -> u64 {
     bus.set(regs::SEG_SEL, u16::from(segment));

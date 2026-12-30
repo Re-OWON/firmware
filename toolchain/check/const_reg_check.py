@@ -2,7 +2,7 @@
 """CONST-REG-CHECK: every clocked register named in the emitted top has a flip-flop
 in the synth netlist. Catches a register that synthesis removed because its D collapsed to a constant (`destuff & Cat(a, b)`
 zero-extends destuff). Host only, reads two files, writes nothing.
-Inputs: EMITTED.v = the Verilog of `python -m hds307s.emit chip DIR` (module names are the hierarchy path, one module per
+Inputs: EMITTED.v = the Verilog of `python -m scope.emit chip DIR` (module names are the hierarchy path, one module per
 Amaranth fragment); SYNTH0.json = a yosys JSON of the flow (fpga/build/pnr/runs/*/synth0.json, flat top module hds307s_fpga).
 A clocked register = a `reg` of a module (not a memory array) that is the target of a non-blocking `<=` (the emit writes
 every sequential assignment as `name <= ...;` and every combinational one as assign / `=`). Its synth name = the module
@@ -27,7 +27,7 @@ Usage: python3 -I toolchain/check/const_reg_check.py EMITTED.v SYNTH0.json [--bi
        python3 -I toolchain/check/const_reg_check.py --selftest
 --init = FF-INIT-CHECK: the power-up value of every flip-flop (REGSET SET = 1, RESET = 0; also REG<k>_REGSET of the slices
 eg4_legalize folds flip-flops into) equals the start value of its register in EMITTED.v. SYNTH.json = the legalized synth.json
-(synth0.json works too). fpga/verify/chip/flow_build.sh runs it once per synthesis. A register bit driven by logic, a block RAM
+(synth0.json works too). fpga/common/flow/flow_build.sh runs it once per synthesis. A register bit driven by logic, a block RAM
 or a DSP instead of a flip-flop fails as NOT COMPARABLE (the EG4 maps of yosys invert no flip-flop and move no register with a
 start value into a RAM or DSP); bits not compared are listed with the reason. The registers inside pad cells (IDDR / ODDR), PLL,
 BRAM and MULT18 cells the source instantiates are settings of those cells, no flip-flops: not covered.
@@ -48,7 +48,7 @@ FIX = os.path.join(HERE, 'fixtures')
 # (CONST-REG-TRIAGE) on the emit of the trees of ni11 (3e5f9cb00) and takeok8 (d48f87466) against both synth0.json
 # (gf s7_pnr_ni11 s8, s7_pnr_takeok8 s1). "dup" = the same D / enable / clock as the named register, yosys opt_merge keeps one FF
 # (the net bit shared by two names in the netlist, or the surviving name below with its FF); the surviving name differs per run.
-# Source lines = hds307s/fpga/hds307s/.
+# Source lines = hds307s/fpga/<package>/.
 ALLOW = {
     'u_core.compose.colour_rgb':
         'dup of compose.span_data_q (compose.py: both `.eq(ws.data)`, no enable, no reset)',
@@ -72,7 +72,7 @@ ALLOW = {
 # 0x00-0x0F): map_rev 0x0405 (the map_rev row of rows_base.py), image_kind 1..3 (its image_kind row), the
 # status bits 0 1 2 4 6 and events 0..4 (its events row) set the bits 0..4, 6 and 10; the build word
 # `Const(build, 16)` (own_reads in facade.py) = HDS_BUILD (pnr.sh:22-24, the first 4 hex digits of the
-# image commit; image_spec() in emit.py reads it as hex, 0 when unset) sets what it has. The other
+# image commit; build_word() in netlist.py reads it as hex, 0 when unset) sets what it has. The other
 # bits are constant 0 exactly when the build word has them 0 (the ni16 emit: terms 0x0401, 0x0001,
 # 16'hf4fb, status ORs, v3_events).
 RD0_BUILD_ONLY = (5, 7, 8, 9, 11, 12, 13, 14, 15)
@@ -87,7 +87,7 @@ def rd0_constant(build):
 # D loses part of a register), and an
 # entry for which the netlist has no such register fails too (STALE ENTRY, const_bit_failures: the list cannot get old). List
 # of the netlist ni16 (gf s7_pnr296 s7pnr_s4, 12-25), each entry with the line of the source that keeps the bits at 0 (CONST-BITS).
-# Source paths: hds307s/fpga/hds307s/.
+# Source paths: hds307s/fpga/<package>/.
 CONST_BITS = {
     'u_core.compose.hw_hold': (range(12, 16), 'cdc.py:64,72 `hold_w` 16 bits loaded with `word`; compose.py:77,149 the word '
         'is Cat(ref_show 4, progress 8) = 12 bits'),
@@ -551,7 +551,7 @@ def const_bit_failures(consts, known, build=0):
 
 
 def build_word(text, env):
-    """(build word, failure lines): HDS_BUILD of the environment as the emit reads it (emit.py:98: hex, 0 when unset), when the emitted
+    """(build word, failure lines): HDS_BUILD of the environment as the emit reads it (build_word() in netlist.py: hex, 0 when unset), when the emitted
     Verilog has the facade (rd_group_0): the word as the 16'h literal of the read term (facade.py:209) must be in the text, so a word
     that is not the one of this emit fails and is not taken for the build. Unset with a facade of a non-zero word cannot be told apart."""
     try:

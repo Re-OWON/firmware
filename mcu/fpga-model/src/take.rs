@@ -927,10 +927,10 @@ mod contract {
     }
 }
 
-/// `Take` against the executable model of the record contract (fpga/verify/model, `record_model`).
-/// The vector file mcu/testdata/take_vectors.txt is written by the take-vector generator beside
-/// that model (run in the tree root with an Amaranth Python); the generator's head explains the
-/// lines.
+/// `Take` against the executable model of the record contract (fpga/scope/verify/model,
+/// `record_model`). The vector file mcu/testdata/take_vectors.txt is written by the take-vector
+/// generator beside that model (run in the tree root with an Amaranth Python); the generator's head
+/// explains the lines.
 #[cfg(test)]
 mod replay {
     use super::*;

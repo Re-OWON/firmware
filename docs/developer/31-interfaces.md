@@ -4,13 +4,13 @@ The interfaces every FPGA block uses: sample streams, the trigger hand-over, the
 sample store ports, the zip stage, settings / commands / write streams from the facade, the read path, the resource budget and
 register ownership. Mechanisms A-D are introduced in docs/developer/30-amaranth-fpga §1.
 
-- **Code:** `fpga/hds307s/iface.py` (each interface is a `lib.wiring.Signature`, records are `lib.data.StructLayout`;
+- **Code:** `fpga/scope/iface.py` (each interface is a `lib.wiring.Signature`, records are `lib.data.StructLayout`;
   constants such as `IDX_BITS`, `STORE_READ_LAT`, `SEG_LOG2_MAX`, `WRITE_GAP_MIN`, `READERS`), wired in
-  `fpga/hds307s/top.py`.
-- **Verification:** through the block testbenches that use the interfaces (`fpga/verify/<blk>/`) and the chip testbench
-  (`fpga/verify/chip/verify.sh`, which also checks the §8 budget).
+  `fpga/scope/top.py`.
+- **Verification:** through the block testbenches that use the interfaces (`fpga/*/verify/<blk>/`) and the chip testbench
+  (`fpga/scope/verify/chip/verify.sh`, which also checks the §8 budget).
 - **Register addresses** are not repeated in the block documents. The registers the MCU writes and reads are the rows of
-  docs/46 (generated from `fpga/hds307s/regmap_v3.py`, the one register table): one facade register per settings row at its
+  docs/46 (generated from `fpga/scope/regmap_v3.py`, the one register table): one facade register per settings row at its
   own address. This document and the block documents name a row by its name only.
 
 Clock domains: `core` (125 MHz: capture, processing, generator and DAC), `lcd` (6.49 MHz); `iface.DOMAINS` lists these two.
@@ -91,7 +91,7 @@ starts at byte `k * (65536 >> n)`. The recorder is three blocks, wired by `recor
 
 ## 5. Zip stage - used by the host read-out
 Stage between a store read port and its consumer: zip (max then min over `zip_ratio` elements). In: element stream +
-`fmt`; out: `valid` + value(s) per output point. It is a part of `fpga/hds307s/prefetch.py` (docs/47 section 7.3), PASS and ZIP
+`fmt`; out: `valid` + value(s) per output point. It is a part of `fpga/scope/prefetch.py` (docs/47 section 7.3), PASS and ZIP
 only: the MCU interpolates.
 
 ## 6. Settings, commands, write streams (mechanism C) - facade -> blocks
@@ -143,7 +143,7 @@ only: the MCU interpolates.
   `core`, so no stream crosses a domain. Compose has a second clock (`lcd`) and runs the hand-over inside:
   `cdc.handover_words` is a toggle hand-over of one 16-bit word: the sender puts the word on a held bus and flips `req`; the
   receiver writes its copy and flips `ack`. The bus has no synchroniser; it must arrive within 2 periods of the receiving
-  clock after the request (308 ns for `lcd`), checked on the routed design by `fpga/verify/chip/cross_bound.py`. A single
+  clock after the request (308 ns for `lcd`), checked on the routed design by `fpga/common/flow/cross_bound.py`. A single
   event crosses with `cdc.pulse_to` (`ps`: the phase stepper, docs/43).
 - **Generator table upload:** the table (1024 points, each with its jump word) is written through the write stream, point 0
   first after `cmd_gen_restart`. The upload has no busy state and no second buffer: each point replaces its table entry at
@@ -174,7 +174,7 @@ only: the MCU interpolates.
   `pop`, the screenshot source three clocks after it (docs/41 §2).
 - Read side effects (pop / clear) are listed in the owning block's contract table.
 
-## 8. Resource budget - checked by `fpga/verify/chip/verify.sh` on the whole core (VERDICT FAIL-budget)
+## 8. Resource budget - checked by `fpga/scope/verify/chip/verify.sh` on the whole core (VERDICT FAIL-budget)
 | Use | Owner | BRAM9K | BRAM32K | MULT18 |
 |---|---|---|---|---|
 | sample store 64K x 8 | recorder / store | | 16 | |
@@ -220,7 +220,7 @@ Per block, from a synthesis run that keeps the block hierarchy:
   carry = adder cells; dist-RAM = 16 x 4 bit LUT RAM.
 - The kept hierarchy stops optimisation across blocks. Use the rows for the shares and the packed totals above for the chip.
 
-## 9. Register ownership (data table `fpga/hds307s/regmap_v3.py`, docs/46)
+## 9. Register ownership (data table `fpga/scope/regmap_v3.py`, docs/46)
 One owner block per address window (`regmap_v3.WINDOWS`, docs/46 §2). Every written row has exactly one path and every
 read row one source, checked by `regmap_v3.check()` at every facade elaboration: a W row = one facade register at its
 own address, read by block settings fields (`NATIVE`); an S row = a one-clock command (`COMMANDS`, `iface.Commands`); a
@@ -234,9 +234,9 @@ Numbers the MCU relies on and the benches check. Window and record rules are spe
 
 | invariant | value | owner | checked by |
 |---|---|---|---|
-| record end | last element = trigger element + `post` (exact lengths, no hidden constant) | record writer | `fpga/verify/record_writer` |
-| pre-trigger | the writer arms only with `pre` + `TRIG_LATENCY` elements in the ring, or a full ring | record writer | `fpga/verify/record_writer`, `fpga/verify/trig_align` |
-| window | first sample = trigger sample + `win_offset` (docs/47 section 7.3) | host read-out | `fpga/verify/readout` |
-| FIFO read | read k returns element k; no dummy read | host read-out | `fpga/verify/readout`, `fpga/verify/prefetch` |
-| ready | 1 when the FIFO holds min(`win_words`, 1000) words; 0 after a command | host read-out | `fpga/verify/readout` |
-| next record | starts in the clock after the manager has handled the end of the last one; no waiting time for readers | slot manager | `fpga/verify/slot_manager`, `fpga/verify/record_capture` |
+| record end | last element = trigger element + `post` (exact lengths, no hidden constant) | record writer | `fpga/scope/verify/record_writer` |
+| pre-trigger | the writer arms only with `pre` + `TRIG_LATENCY` elements in the ring, or a full ring | record writer | `fpga/scope/verify/record_writer`, `fpga/scope/verify/trig_align` |
+| window | first sample = trigger sample + `win_offset` (docs/47 section 7.3) | host read-out | `fpga/scope/verify/readout` |
+| FIFO read | read k returns element k; no dummy read | host read-out | `fpga/scope/verify/readout`, `fpga/scope/verify/prefetch` |
+| ready | 1 when the FIFO holds min(`win_words`, 1000) words; 0 after a command | host read-out | `fpga/scope/verify/readout` |
+| next record | starts in the clock after the manager has handled the end of the last one; no waiting time for readers | slot manager | `fpga/scope/verify/slot_manager`, `fpga/scope/verify/record_capture` |

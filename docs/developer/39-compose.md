@@ -4,8 +4,8 @@ Specifies the compositor: the MCU overlay (4 bit per pixel) through the palette,
 colour key, the FPGA layers below it (XY dots, live trace spans, REF traces, graticule); the progress bar on top; the LCD
 scan and timing; the screenshot read port.
 
-- **Code:** `fpga/hds307s/compose.py`.
-- **Verification:** `fpga/verify/compose/verify.sh`.
+- **Code:** `fpga/scope/compose.py`.
+- **Verification:** `fpga/scope/verify/compose/verify.sh`.
 - **Rows** (docs/46 names, addresses there): `overlay_data`, `overlay_ptr`, `palette_0` .. `palette_13`, `span_ptr`, `span_data`,
   `cmd_span_swap`, `ref_show`, `progress`, `shot_strobe`, `shot_addr_lo`, `shot_addr_hi`, `shot_fifo`, `shot_ready`.
 
@@ -59,7 +59,7 @@ One 5-bit colour index per pixel; the colour table turns it into RGB565 at the p
 - The progress bar is drawn on the LCD only; a screenshot does not contain it.
 - Each REF slot and each live lane holds exactly 300 columns; a pointer beyond them sets `stream_overrun`.
 
-## 4. Verification: `fpga/verify/compose/verify.sh`
+## 4. Verification: `fpga/scope/verify/compose/verify.sh`
 Testbench on the emitted compose: palette + overlay upload (all 16 codes, key areas), REF 0..1 with empty words at their edges, progress
 bar, one screenshot at a pixel address, XY plane; spans only through the write stream (`span_ptr`, `span_data` and `cmd_span_swap` as the MCU
 writes them); model in the testbench from §1 at every DE pixel of a whole frame and the 1920 shot words. Span rows: (a)
@@ -70,7 +70,7 @@ picture stays until its swap); (e) a pointer write in the middle (lane 1 column 
 lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock for overlay_ptr 19200 (and any value with bit 15), span_ptr bits [15:12], REF lane column 300,
 span_ptr column 300 (lane 0 and 1) and lane 7, not for 19199 / 299 and lane 2 column 299 nor for a full 19200-word overlay upload or the REF
 wraps. Position and settings rows: hsync edge to picture column 0 = 49 clocks, vsync edge to pixel 0 = 16 lines + 50 clocks (rising edges only: the width
-and the level of the syncs are judged at the pads, by the chip testbench `fpga/verify/chip/tb_chip.v`); a
+and the level of the syncs are judged at the pads, by the chip testbench `fpga/scope/verify/chip/tb_chip.v`); a
 progress bar switched off in the middle of a frame stays in that frame (setting change inside the frame); a second `shot_strobe`
 with another start address while the first capture is open changes nothing (ready stays 0, the 1920 words are those of
 the first start); a `shot_strobe` with start 76800 (before a screenshot) and 131071 (in the middle of a read-back) is ignored:

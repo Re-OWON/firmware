@@ -8,11 +8,12 @@ register address, 16-bit data). Every command below runs from the directory that
 
 | path | what |
 |---|---|
-| `fpga/hds307s/` | the Amaranth package: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
-| `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
+| `fpga/scope/` | the Amaranth package of the scope: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
+| `fpga/common/` | what the scope and the restore chip share: pins, clocks, chip primitives, flash map; `flow/`: place and route |
+| `fpga/restore/` | the restore image (flash slot B): code, bench, pin and built file, see `fpga/restore/README.md` |
+| `fpga/*/verify/` | the benches of a package; the shared scripts and the formats: see `fpga/common/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
 | `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, written by the commands below |
-| `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`); `gen_restore_text.py`: writes `restore_text.py`, the text bitmap of the restore chip, from the device font |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`; facts taken from the
 original device: [docs/reverse-engineering/PROVENANCE.md](../docs/reverse-engineering/PROVENANCE.md)). The design rules and block list are
@@ -39,7 +40,7 @@ GitHub runs its checks in a container that holds all of this ready built, withou
 |---|---|---|---|---|
 | 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `https://github.com/Re-OWON/amaranth.git` (`toolchain/amaranth_pin.txt`) | 2 |
 | 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `https://github.com/Re-OWON/yosys-eg4.git` (`toolchain/yosys_pin.txt`) | 3 (quick synthesis), 4 |
-| 3 | nextpnr fork | place and route for the EG4 | `https://github.com/Re-OWON/nextpnr-eg4.git` (default row of `fpga/verify/chip/forks.tsv`) | 4 |
+| 3 | nextpnr fork | place and route for the EG4 | `https://github.com/Re-OWON/nextpnr-eg4.git` (default row of `fpga/common/flow/forks.tsv`) | 4 |
 | 4 | prjeagle fork | bitstream writer and reader, chip database importer | `https://github.com/Re-OWON/prjeagle.git` (`toolchain/prjeagle_pin.txt`) | 4, 5 |
 
 The revision to install is the one the fork's release names; for Amaranth it is also in
@@ -57,7 +58,7 @@ the install line on any other.
 ### 2. Make the Verilog
 
     # Verilog of the whole chip: fpga/build/emit/chip.v (top module hds307s_fpga) and clocks.sdc
-    (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
+    (cd fpga && "$AMARANTH_PY" -m scope.emit chip build/emit)
 
 `HDS_IMAGE=debug` or `HDS_IMAGE=unit` in front of the command emits the test images (see "Image
 variants").
@@ -66,21 +67,21 @@ variants").
 
     # one testbench: emit the statistics block, compile it with its testbench, simulate
     O=fpga/build/stats; mkdir -p $O
-    (cd fpga && "$AMARANTH_PY" -m hds307s.emit stats build/stats && "$AMARANTH_PY" verify/native/mk_fields_vh.py stats > build/stats/fields.vh)
-    iverilog -g2005 -I $O -o $O/tb.vvp fpga/verify/stats/tb_stats.v $O/stats.v toolchain/sim/eg4_prims.v
+    (cd fpga && "$AMARANTH_PY" -m scope.emit stats build/stats && "$AMARANTH_PY" scope/verify/native/mk_fields_vh.py stats > build/stats/fields.vh)
+    iverilog -g2005 -I $O -o $O/tb.vvp fpga/scope/verify/stats/tb_stats.v $O/stats.v toolchain/sim/eg4_prims.v
     vvp -n $O/tb.vvp            # last line: RESULT ok=<checks> bad=0
 
     # emit a block and the chip, compile both, check the register table and four deliberate faults
-    bash fpga/verify/emit_check.sh chip          # last line: EMIT_CHECK chip PASS
+    bash fpga/common/verify/emit_check.sh chip          # last line: EMIT_CHECK chip PASS
 
-`bash fpga/verify/stats/verify.sh` runs the testbench of the statistics block, repeats it with
+`bash fpga/scope/verify/stats/verify.sh` runs the testbench of the statistics block, repeats it with
 injected faults and adds a quick synthesis. That last step needs the quick-synthesis script of the
 build tools, which is not in this tree: the step is skipped and the last line then reads
-`VERDICT stats PASS ... synth=not-run`. `bash fpga/verify/all.sh` does this for every block.
+`VERDICT stats PASS ... synth=not-run`. `bash fpga/common/verify/all.sh` does this for every block.
 
 ### 4. Place and route (needs the chip data)
 
-`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing
+`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing
 report and the checks on all three. It needs the forks of step 1 and the chip data of step 5.
 `bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds the forks at their pins (needs nix),
 `PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh` makes the chip database of
@@ -103,36 +104,45 @@ counts.
 
 | module | function | spec | verification |
 |---|---|---|---|
+| **`fpga/scope/`** | **the scope image** | | |
 | `iface.py` | shared signatures (streams, ports, commands, two packed rows); no register table | docs/31 | (all blocks) |
 | `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31, Settings, commands, write streams | facade, emit |
-| `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
+| `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/scope/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
-| `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/verify/trigger/` |
+| `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/scope/verify/trigger/` |
 | `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33, Serial pattern trigger | (trigger) |
-| `record_capture.py`, `slot_manager.py`, `record_writer.py`, `segment_table.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
+| `record_capture.py`, `slot_manager.py`, `record_writer.py`, `segment_table.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/scope/verify/record_capture/`, `record_writer/`, `slot_manager/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader | docs/47, Store read port | (recorder, readout) |
-| `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47, Host read-out | `fpga/verify/readout/` |
-| `reader.py`, `prefetch.py` | the stages of the read-out: `reader.py` fetches the store words of one record in order, `prefetch.py` turns a window position into the 1024-word FIFO (zip stage, head FIFO) | docs/47, Window and FIFO | `fpga/verify/prefetch/`, `readout/`, `xy/` |
-| `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/verify/stats/` |
-| `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
-| `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |
-| `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/developer/29-generator-design | `fpga/verify/gen/` |
-| `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
-| `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
-| `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
-| `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
-| `restore.py`, `restore_text.py` | restore chip `hds307s_fpga` for flash slot B (`HDS_IMAGE=restore`): PLL3, LCD scan with two text lines (bitmap generated by `gen_restore_text.py`), four bus rows, reload trigger, fixed levels on every other output pin | docs/43, Restore image | `fpga/verify/restore/` |
-| `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
-| `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
+| `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47, Host read-out | `fpga/scope/verify/readout/` |
+| `reader.py`, `prefetch.py` | the stages of the read-out: `reader.py` fetches the store words of one record in order, `prefetch.py` turns a window position into the 1024-word FIFO (zip stage, head FIFO) | docs/47, Window and FIFO | `fpga/scope/verify/prefetch/`, `readout/`, `xy/` |
+| `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/scope/verify/stats/` |
+| `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/scope/verify/xy/` |
+| `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/scope/verify/compose/` |
+| `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/developer/29-generator-design | `fpga/scope/verify/gen/` |
+| `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/scope/verify/fectl/` |
+| `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/scope/verify/facade/` |
+| `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/scope/verify/chip/`, `fpga/scope/verify/cosim/` |
+| `scope/chip.py`, `pads.py` | chip top `hds307s_fpga` of the scope: pad registers, image ID, ready and lock-lost rows | docs/43, docs/09 | `fpga/scope/verify/chip/` |
+| `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/scope/verify/chip/` |
+| `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/scope/regmap_v3.py`), facade |
+| `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |
+| `rows_frontend.py`, `rows_trigger.py`, `rows_trigser.py`, `rows_recorder.py`, `rows_readout.py`, `rows_xy.py`, `rows_stats.py`, `rows_compose.py`, `rows_gen.py`, `rows_fectl.py`, `rows_pads.py`, `rows_unit_test.py` | one file of rows of the register table per owner window (one per block, the pad layer and the unit-test image); the base window is in `fpga/common/` | docs/46 | `regmap_v3.py` `check()` |
+| `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/scope/verify/chip/mk_held_vh.py` |
+| `emit_store.py` | the Verilog of the undamaged design made once (`make`), taken by `emit.py` with `HDS_VERILOG=<store>`; other sources or a changed byte are refused | - | every `fpga/*/verify/<block>/verify.sh` run with `HDS_VERILOG` |
+| `scope/emit.py` | Verilog emit of the blocks, the core top and the chip top (below) | - | `fpga/common/verify/emit_check.sh` |
+| `scope/__init__.py` | marks the package (empty) | - | - |
+| **`fpga/common/`** | **what both images use, see `fpga/common/README.md`** | | |
+| `pins.py`, `clocks.py`, `clock_table.py`, `multiboot.py` | the pins of the chip with their pad settings; PLLs, clock buffers, PLL0 start and phase stepper; the clock lists of both images; reload trigger | docs/43, docs/09 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
+| `board_pins.py`, `lcd_timing.py` | constants that the chip top and the restore chip share: LCD, board and bus pin tables with the rows answered at the pads; timing of the LCD scan with `within` | docs/09, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
 | `eg4.py` | EG4 helpers: `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `lut_rom`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `kept_inverter` (an inverter the synthesis keeps), `keep_reg` | - | - |
 | `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), a level to another domain (`cross_flag`), register chain (`delayed`); every synchroniser is made here | docs/31, Settings, commands, write streams | (blocks that cross domains) |
-| `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/verify/chip/mk_held_vh.py` |
-| `flash_map.py` | the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it; the MCU constants and `multiboot.py` take them from there) | docs/18 | `mcu/regs` tests, `regmap_v3.py` `check()` |
-| `regtypes.py`, `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the `Row` type and image constants (`regtypes.py`); the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |
-| `rows_base.py`, `rows_frontend.py`, `rows_trigger.py`, `rows_trigser.py`, `rows_recorder.py`, `rows_readout.py`, `rows_xy.py`, `rows_stats.py`, `rows_compose.py`, `rows_gen.py`, `rows_fectl.py`, `rows_pads.py`, `rows_unit_test.py` | one file of rows of the register table per owner window (the base window, then one per block, the pad layer and the unit-test image) | docs/46 | `regmap_v3.py` `check()` |
-| `__init__.py` | marks `hds307s` as a package (empty) | - | - |
-| `emit_store.py` | the Verilog of the undamaged design made once (`make`), taken by `emit.py` with `HDS_VERILOG=<store>`; other sources or a changed byte are refused | - | every `fpga/verify/<block>/verify.sh` run with `HDS_VERILOG` |
-| `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
+| `rows_base.py`, `regtypes.py`, `flash_map.py` | base rows every image answers; the `Row` type and image constants; the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it, the MCU constants take it from there) | docs/46, docs/18 | `regmap_v3.py` `check()`, `mcu/regs` tests |
+| `netlist.py`, `port_check.py` | what the two `emit.py` share: the check of the Amaranth install, the conversion and the writing of the files; check of the emitted text for block inputs that nothing drives | - | `fpga/common/verify/emit_check.sh` |
+| `name_tuple_signals.py` | helper that adds `name=` to Amaranth Signals created in tuple assignments (the emit refuses a net without a functional name: `$signal`, `$signature__...`) | - | - |
+| `common/__init__.py` | marks the package (empty) | - | - |
+| **`fpga/restore/`** | **the restore image, see `fpga/restore/README.md`** | | |
+| `restore/chip.py`, `text.py`, `gen_restore_text.py`, `restore/emit.py` | restore chip `hds307s_fpga` for flash slot B with its own Verilog emit (below): PLL3, LCD scan with two text lines (`text.py`, the bitmap that `gen_restore_text.py` makes from the device font), four bus rows, reload trigger, fixed levels on every other output pin | docs/43, Restore image | `fpga/restore/verify/restore/` |
+| `restore/__init__.py` | marks the package (empty) | - | - |
 
 ## Register table
 
@@ -144,7 +154,7 @@ counts.
   records and `iface.Commands` are built from it; the MCU constants (`regs`) are generated from it
   at every build (`mcu/regs/build.rs` runs `gen_regs.py`); the docs/46 register tables ("Base ABI"
   to "Block windows") are generated from it (`DOC_*` notes, `IMAGE_KINDS`):
-  `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run fails when
+  `python3 -I fpga/scope/regmap_v3.py --write-docs` rewrites them, the plain run fails when
   docs/46 is stale.
 
 ## Build
@@ -158,29 +168,33 @@ counts.
    with optional constructor parameters, or the chip (`HDS_IMAGE=unit` in front of the command gives
    the on-device test image):
 
-       (cd fpga && "$AMARANTH_PY" -m hds307s.emit record_capture build/emit)
-       (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
+       (cd fpga && "$AMARANTH_PY" -m scope.emit record_capture build/emit)
+       (cd fpga && "$AMARANTH_PY" -m scope.emit chip build/emit)
+
+   The restore chip has an entry of its own:
+
+       (cd fpga && "$AMARANTH_PY" -m restore.emit build/restore)
 
 2. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last line
    `VERDICT <block> PASS|FAIL ...`), or all blocks (last line `ALL PASS <n>/<n>`, from this tree
    with ` synth=not-run` behind it):
 
-       bash fpga/verify/<block>/verify.sh
-       bash fpga/verify/all.sh
+       bash fpga/*/verify/<block>/verify.sh
+       bash fpga/common/verify/all.sh
 
 The simulations with all faults take long. Run them on a machine that can stay busy: copy the tree
-there, set `AMARANTH_PY` and run the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
+there, set `AMARANTH_PY` and run the same scripts, for example `bash fpga/*/verify/<block>/verify.sh`.
 
 ## Bitstream
 
-`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream (quick start, step 4). What it needs and the
-tree does not contain: the chip data (step 5). The co-simulation harness that `fpga/verify/cosim/` builds and
-`fpga/verify/v3stim/` replays (the directory `cosim` of `toolchain/`) is not published either.
+`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a bitstream (quick start, step 4). What it needs and the
+tree does not contain: the chip data (step 5). The co-simulation harness that `fpga/scope/verify/cosim/` builds and
+`fpga/scope/verify/v3stim/` replays (the directory `cosim` of `toolchain/`) is not published either.
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but
 Python Signal, port and module names do - testbenches probe them and the fault injection of
-`fpga/verify/` edits them, so renaming one is an interface change. The fault injections match exact
-source lines (`fpga/verify/*/damages.tsv`; check with `python3 -I fpga/verify/dmg_check.py`).
+`fpga/*/verify/` edits them, so renaming one is an interface change. The fault injections match exact
+source lines (`fpga/*/verify/*/damages.tsv`; check with `python3 -I fpga/common/verify/dmg_check.py`).
 
 ## Image variants
 
@@ -192,5 +206,5 @@ row reads 0, ignores writes and its logic is not built. Register 0x05 `image_kin
 - debug image (`HDS_IMAGE=debug`): the product + unit test bank page 1 (0x91-0x9F).
 - unit image (`HDS_IMAGE=unit`, the on-device unit test image): the product + unit test bank page 1,
   the unit test TDC rows 0x90 and 0xD8-0xDF.
-- `HDS_BUILD=<hex>` = the build word (register 0x06); `fpga/verify/chip/pnr.sh` refuses an unset
+- `HDS_BUILD=<hex>` = the build word (register 0x06); `fpga/common/flow/pnr.sh` refuses an unset
   one.

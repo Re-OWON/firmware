@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the tests of the scripts, side by side: every *_test.py and *_test.sh that git knows below this tree, but not
-#   fpga/hds307s/rows_unit_test.py               a table of registers, no test
+#   fpga/scope/rows_unit_test.py               a table of registers, no test
 #   toolchain/nextpnr_eg4/bitgen_emb32k_test.py  reads the chip database, whose data is not published
 #
 #   PRJEAGLE=<clone of prjeagle at toolchain/prjeagle_pin.txt> bash toolchain/ci/script_tests.sh
@@ -17,7 +17,7 @@ run_test() {
   echo "$r ${SECONDS}s $1"; [ $r = PASS ] || tail -40 "$log"
 }
 export -f run_test
-git ls-files '*_test.py' '*_test.sh' ':!fpga/hds307s/rows_unit_test.py' ':!toolchain/nextpnr_eg4/bitgen_emb32k_test.py' > "$D/tests"
+git ls-files '*_test.py' '*_test.sh' ':!fpga/scope/rows_unit_test.py' ':!toolchain/nextpnr_eg4/bitgen_emb32k_test.py' > "$D/tests"
 xargs -P "$(nproc)" -I{} bash -c 'run_test {}' < "$D/tests" | tee "$D/results"
 n=$(wc -l < "$D/tests"); ok=$(grep -c '^PASS [0-9]*s ' "$D/results"); r=FAIL
 [ "$n" = 0 ] || [ "$ok" != "$n" ] || r=PASS

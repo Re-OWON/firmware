@@ -86,7 +86,7 @@ firmware is our own (`mcu/ui/src/face.rs`, the tables of `face_tables.rs` are ge
 
 ## FPGA part and the Python flow
 
-- Amaranth HDL, BSD-2-Clause, https://github.com/amaranth-lang/amaranth: the FPGA design (`fpga/hds307s/`) is written in it.
+- Amaranth HDL, BSD-2-Clause, https://github.com/amaranth-lang/amaranth: the FPGA design (`fpga/`) is written in it.
   The tree pins a fork with two small fixes, https://github.com/Re-OWON/amaranth (`toolchain/amaranth_pin.txt`; the difference
   to upstream is `toolchain/amaranth-fork.patch`). Amaranth is a tool of the build: nothing of it is in the FPGA image except
   what the converted Verilog expresses.

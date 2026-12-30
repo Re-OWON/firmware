@@ -1,0 +1,88 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# offset DAC PWM period one clock short
+fectl.py	OFS_PWM_PERIOD = 30000	OFS_PWM_PERIOD = 29999	main	ofs2 duty
+
+# the coupling relays of the channels swapped
+fectl.py	Cat(fe1.coupling[0], fe2.coupling[0])	Cat(fe2.coupling[0], fe1.coupling[0])	main	coupling got
+
+# attenuator pin of CH2 stuck at 1
+fectl.py	self.board.atten.eq(Cat(fe1.atten, fe2.atten))	self.board.atten.eq(Cat(fe1.atten, fe2.atten) | 2)	main	atten 2
+
+# bandwidth limit pin of CH1 stuck at 1
+fectl.py	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit))	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit) | 1)	main	bw 2
+
+# gain bits reversed
+fectl.py	Cat(fe1.gain, fe2.gain)	Cat(fe1.gain[::-1], fe2.gain[::-1])	main	gain got
+
+# aux pattern pin stuck at 1
+fectl.py	self.board.aux_sw[1].eq(aux.pattern)	self.board.aux_sw[1].eq(aux.pattern | 1)	main	aux pattern off
+
+# aux gate high one clock longer
+fectl.py	AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204	AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1205	main	aux gate got
+
+# aux gate runs with the power bit off
+fectl.py	aux.power & aux_high	(aux.power | 1) & aux_high	main	aux gate off
+
+# ADC input switch pins swapped
+fectl.py	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on))	self.board.adc_mux.eq(Cat(~ch1_on, ~ch2_on))	main	CH1 mux
+
+# ADC clock inverted only with both channels off
+fectl.py	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on))	self.board.adc_clk0_inv.eq(~(ch1_on | ch2_on))	main	CH1 inv
+
+# backlight inverted
+fectl.py	self.board.backlight.eq(bl_high)	self.board.backlight.eq(~bl_high)	main	backlight 300
+
+# buzzer high one tick longer
+fectl.py	tone_cnt < TONE_HIGH	tone_cnt < TONE_HIGH + 1	main	buzzer on
+
+# tone period one tick short
+fectl.py	TONE_PERIOD, TONE_HIGH = 5208, 2604	TONE_PERIOD, TONE_HIGH = 5207, 2604	main	toggle period
+
+# the coupling pin of CH2 takes both bits of the field, not bit 0 alone
+fectl.py	fe2.coupling[0]	fe2.coupling.any()	main	coupling 2 (pin = bit 0 only)
+
+# attenuator pin of CH2 stuck at 0
+fectl.py	self.board.atten.eq(Cat(fe1.atten, fe2.atten))	self.board.atten.eq(Cat(fe1.atten, fe2.atten) & 1)	main	atten got
+
+# bandwidth limit pin of CH1 stuck at 0
+fectl.py	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit))	self.board.bw_limit.eq(Cat(fe1.bw_limit, fe2.bw_limit) & 2)	main	bw got
+
+# lowest gain bit of CH1 stuck at 1
+fectl.py	self.board.gain.eq(Cat(fe1.gain, fe2.gain))	self.board.gain.eq(Cat(fe1.gain, fe2.gain) | 1)	main	gain 2
+
+# aux pattern pin low while the power bit is on
+fectl.py	self.board.aux_sw[1].eq(aux.pattern)	self.board.aux_sw[1].eq(aux.pattern & ~aux.power)	main	aux got
+
+# out38 high as soon as CH1 is on
+fectl.py	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on))	self.board.adc_mux.eq(Cat(~ch2_on | ch1_on, ~ch1_on))	main	both mux
+
+# out39 low as soon as one channel is on
+fectl.py	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on))	self.board.adc_mux.eq(Cat(~ch2_on, ~(ch1_on | ch2_on)))	main	CH2 mux
+
+# out39 low with both channels off
+fectl.py	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on))	self.board.adc_mux.eq(Cat(~ch2_on, ~ch1_on & ch2_on))	main	none mux
+
+# ADC clock always inverted
+fectl.py	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on))	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on) | 1)	main	both inv
+
+# ADC clock inverted by CH2 off alone
+fectl.py	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on))	self.board.adc_clk0_inv.eq(~ch2_on)	main	CH2 inv
+
+# ADC clock not inverted with both channels off
+fectl.py	self.board.adc_clk0_inv.eq(~(ch1_on & ch2_on))	self.board.adc_clk0_inv.eq(ch1_on ^ ch2_on)	main	none inv
+
+# offset DAC duties of the channels swapped
+fectl.py	(st.offset_ch1, st.offset_ch2)	(st.offset_ch2, st.offset_ch1)	main	ofs1 duty got
+
+# offset DAC of CH1 never below one clock
+fectl.py	(st.offset_ch1, st.offset_ch2)	(Mux(st.offset_ch1 == 0, 1, st.offset_ch1), st.offset_ch2)	main	ofs1 duty 0
+
+# backlight compare reads the lower 10 bits of the field: a value above the period wraps
+fectl.py	[st.backlight]	[st.backlight[:10]]	main	backlight full
+
+# backlight high for one tick more than its value
+fectl.py	[st.backlight]	[st.backlight + 1]	main	backlight off
+
+# tone runs with the buzzer bit off
+fectl.py	st.buzzer[0] & (	(st.buzzer[0] | 1) & (	main	buzzer off

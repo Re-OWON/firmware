@@ -1323,7 +1323,7 @@ mod tests {
     }
 
     /// What the FPGA does with a bus log: the phase restarts at an apply command with bit 0 of its
-    /// word set (fpga/hds307s/gen `phase_clear`), a burst stops at every apply (`gate_stop`).
+    /// word set (fpga/scope/gen `phase_clear`), a burst stops at every apply (`gate_stop`).
     /// Returns (restarts, applies).
     fn restarts(writes: &[(u8, u16)]) -> (usize, usize) {
         let applies = writes.iter().filter(|w| w.0 == regs::addr::CMD_GEN_APPLY);

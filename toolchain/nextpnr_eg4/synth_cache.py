@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Content-addressed cache of the seed-independent synthesis step (fpga/verify/chip/flow_build.sh SYNTH_CACHE=DIR).
+"""Content-addressed cache of the seed-independent synthesis step (fpga/common/flow/flow_build.sh SYNTH_CACHE=DIR).
 
 The yosys + eg4_legalize result of a netlist is the same for every seed (checked on one design: 24 seeds, synth0.json /
 synth.json identical once the run directory name is masked). The cache stores it once per KEY with the run directory

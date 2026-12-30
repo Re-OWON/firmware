@@ -131,8 +131,8 @@ jobs:
       - name: Tests of the screen renderer
         run: cd mcu/host && cargo test --locked
   # The Verilog of the FPGA design, made once from the Amaranth sources: every simulation and the image take this one.
-  # It also makes the job lists of `sim` and `faults` from the folders of fpga/verify, so this file names no block:
-  # fpga/verify/quick.sh says which blocks share a job and which have several.
+  # It also makes the job lists of `sim` and `faults` from the folders of fpga/*/verify, so this file names no block:
+  # fpga/common/verify/quick.sh says which blocks share a job and which have several.
   verilog:
     name: Verilog - from Amaranth
     needs: tools
@@ -147,15 +147,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Make the Verilog
-        run: cd fpga && "$AMARANTH_PY" -m hds307s.emit_store make /tmp/verilog
+        run: cd fpga && "$AMARANTH_PY" -m scope.emit_store make /tmp/verilog
       - name: Check the Verilog
-        run: bash fpga/verify/emit_check.sh chip
+        run: bash fpga/common/verify/emit_check.sh chip
       - name: List the simulation and fault test jobs
         id: jobs
         run: |
-          checks=$(bash fpga/verify/checks.sh)
+          checks=$(bash fpga/common/verify/checks.sh)
           echo "$checks"
-          bash fpga/verify/quick.sh jobs <<< "$checks" | tee -a "$GITHUB_OUTPUT"
+          bash fpga/common/verify/quick.sh jobs <<< "$checks" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: verilog
@@ -184,9 +184,9 @@ jobs:
         env:
           BLOCK: ${{ matrix.block }}
           HDS_VERILOG: /tmp/verilog
-        run: bash fpga/verify/quick.sh undamaged "$BLOCK"
+        run: bash fpga/common/verify/quick.sh undamaged "$BLOCK"
   # The same testbenches with faults planted in the design, each of which has to be found. That tests the testbench, not the
-  # design, so there is a job only for a testbench that changed since all its faults were found (fpga/verify/damages_passed.txt).
+  # design, so there is a job only for a testbench that changed since all its faults were found (fpga/common/verify/damages_passed.txt).
   # If none changed, the list is empty and this job is skipped: `pack` and `all-checks` accept that skip and no other.
   faults:
     name: Fault tests - ${{ matrix.name }}
@@ -212,7 +212,7 @@ jobs:
           BLOCK: ${{ matrix.block }}
           DMG_PART: ${{ matrix.part }}
           HDS_VERILOG: /tmp/verilog
-        run: bash fpga/verify/quick.sh damages "$BLOCK"
+        run: bash fpga/common/verify/quick.sh damages "$BLOCK"
   scripts:
     name: Source - guidelines and script tests
     needs: tools

@@ -1,11 +1,11 @@
-//! UI frame lists (fpga/verify/v3stim/v3/ui_*.lst and the expected frames `<list>_<n>.rgb565`).
-//! The display functions (`glass::display::write_palette`, `upload_all`, `upload_band`,
-//! `spans::FrameUpload::pass`, `glass::shot_stream::capture`) run on a recording bus that writes
-//! the replay list text. The expected frame of every `L` capture is `glass::compose::Layers::row`
-//! over the overlay words the bus holds (register map row 0x03; the stream wraps 19199 -> 0). The
-//! frame is a screen-like test pattern (the `ui` crate depends on fpgamap, so the product main
-//! screen is out of reach here): all 13 palette codes in a status strip, a menu strip, a boxed
-//! block, two cursor lines, the rest key.
+//! UI frame lists (fpga/scope/verify/v3stim/v3/ui_*.lst and the expected frames
+//! `<list>_<n>.rgb565`). The display functions (`glass::display::write_palette`, `upload_all`,
+//! `upload_band`, `spans::FrameUpload::pass`, `glass::shot_stream::capture`) run on a recording bus
+//! that writes the replay list text. The expected frame of every `L` capture is
+//! `glass::compose::Layers::row` over the overlay words the bus holds (register map row 0x03; the
+//! stream wraps 19199 -> 0). The frame is a screen-like test pattern (the `ui` crate depends on
+//! fpgamap, so the product main screen is out of reach here): all 13 palette codes in a status
+//! strip, a menu strip, a boxed block, two cursor lines, the rest key.
 use crate::Bus;
 use crate::glass::readback::Waiter;
 use crate::glass::{
@@ -400,7 +400,7 @@ fn boot_full() -> UiList {
 /// rewrites.
 #[test]
 fn v3stim_ui_lists() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim/v3");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
     for (name, ops, frames) in lists() {
         let text = format!(

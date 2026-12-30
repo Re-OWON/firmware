@@ -7,7 +7,7 @@ Each field: value + evidence. "TD device constant N/M" = equal in N of the M TD 
 (*/t.bin), counted by --test. prjeagle.bitgen then sets cfg2 bits 23..26 (PLL
 enable per used PLL) and bit 0 (mult_boot_en) from the design, so the cfg2 base here has them clear. cfg1 carries the persist
 bit (bit 12) already: the image that ships is this header.
-Usage: hds307s_header.py OUT.json          write the params (flow: chip/flow_build.sh -> $W/params_own.json)
+Usage: hds307s_header.py OUT.json          write the params (flow: flow/flow_build.sh -> $W/params_own.json)
        hds307s_header.py --test [SIMTEST]  N/M over every SIMTEST/*/t.bin (default toolchain/ext/simtest) + the
                                            generated params equal the table below; last line HEADER_TEST PASS|FAIL"""
 import glob
