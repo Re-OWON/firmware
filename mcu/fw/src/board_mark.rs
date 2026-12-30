@@ -8,6 +8,7 @@ use fpgamap::regs::image_kind::BOARD_CODE;
 const PREFIX: &str = "BRD=";
 
 #[used]
+// static: release mark: read out of the image by the release tools
 static MARK: [u8; PREFIX.len() + 1] = {
     assert!(BOARD_CODE <= 0xFF, "the board code has one byte in the mark");
     let mut out = [BOARD_CODE as u8; PREFIX.len() + 1];
