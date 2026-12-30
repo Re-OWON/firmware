@@ -368,8 +368,9 @@ fn the_adc_has_the_trim_of_the_range_each_channel_shows() {
 #[test]
 #[ignore = "needs HDS_BOARD=hds2102_ls"]
 fn one_channel_on_runs_at_the_highest_rate_of_the_board_and_two_at_125_msa() {
-    use fpgamap::regs::{addr, board::HAS_INTERLEAVE};
-    let one = if HAS_INTERLEAVE { (1, "250MSa/s") } else { (0, "125MSa/s") };
+    use fpgamap::regs::{addr, board::HDS2202_LS};
+    let interleave = BOARD_CODE != HDS2202_LS;
+    let one = if interleave { (1, "250MSa/s") } else { (0, "125MSa/s") };
     let mut h = running();
     h.line(":HOR:SCAL 1us");
     for (on, (interleave, rate)) in
@@ -395,5 +396,5 @@ fn one_channel_on_runs_at_the_highest_rate_of_the_board_and_two_at_125_msa() {
     }
     h.line(":CH2:DISP OFF");
     h.line(":ACQ:DEPM 64K");
-    assert_eq!(h.line(":ACQ:DEPM?").contains("64K"), HAS_INTERLEAVE);
+    assert_eq!(h.line(":ACQ:DEPM?").contains("64K"), interleave);
 }
