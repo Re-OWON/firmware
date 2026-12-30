@@ -2,7 +2,7 @@
 //! key path does it (cold: mcu/README.md, flash placement).
 use crate::command::{App, Command, Ports};
 use crate::scpi_tree::{Instrument, Mode, Op};
-use ui::menu::UserSettings;
+use ui::menu::{Menu, UserSettings};
 use ui::note::Message;
 use ui::refs::RefMenuWrite;
 
@@ -26,13 +26,14 @@ pub struct Applied {
 /// user's setup unless the message carries a SetUser; a stop holds the record of its pass); Mode
 /// like the Mode key; a pending Trigger Center chord ends silently on a remote stop or the first
 /// setup / menu change; menu values (`menu_synced` = the fw's follow-ups of a menu change); a
-/// SetUser restarts a running acquisition; the generator through `Command::Gen` (same table =
-/// retune); Run/Stop to the asked state; Autoset (scope mode at that point of the message) like
-/// AUTO. The fw handles a running self-cal before and the self-cal start and the DMM state after
-/// (`Applied`).
+/// SetUser restarts a running acquisition; the FFT view as the console sets it; the generator
+/// through `Command::Gen` (same table = retune); Run/Stop to the asked state; Autoset (scope mode
+/// at that point of the message) like AUTO. The fw handles a running self-cal before and the
+/// self-cal start and the DMM state after (`Applied`).
 pub fn apply_ops<P: Ports>(
     app: &mut App,
     ports: &mut P,
+    menu: &mut Menu,
     i: &mut Instrument,
     mut menu_synced: impl FnMut(&UserSettings) -> RefMenuWrite,
     ms: u32,
@@ -50,6 +51,7 @@ pub fn apply_ops<P: Ports>(
         let _ = app.apply(Command::ResetChoices, ports);
     }
     let mut setup_change_sent = false;
+    let mut fft_restarted = false;
     for (k, &op) in p.ops().iter().enumerate() {
         // every op ends a running autoset, also one started earlier in this message
         let setup = p.ops()[k..].contains(&Op::User);
@@ -82,6 +84,9 @@ pub fn apply_ops<P: Ports>(
             Op::Mode(m) => {
                 let _ = app.apply(Command::Mode(m), ports);
             }
+            Op::Fft => fft_restarted = app.apply_fft_view(ports, menu, p.fft()),
+            // the FFT view took this Setup already: one restart, as its key
+            Op::User if fft_restarted && *app.user() == *p.user() => {}
             Op::User => {
                 let _ = app.apply(Command::SetUser(*p.user()), ports);
             }

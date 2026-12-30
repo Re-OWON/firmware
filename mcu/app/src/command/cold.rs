@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use scope_core::fft::Fft;
 
 impl App {
     /// The held record the horizontal position moves (`HeldRecord`); None = running, or nothing
@@ -39,5 +40,23 @@ impl App {
         controls::clamp_h_pos(&mut self.user, held.as_ref());
         self.restart_with(ports);
         true
+    }
+
+    /// A whole FFT view from the console or SCPI (`fft_view_store`), applied as a menu change: the
+    /// choices carry the view, so Peak gives Sample while it is on. true = the user Setup changed
+    /// and the acquisition restarted (`App::restart_with`; a running self-cal ends before the
+    /// call).
+    #[inline(never)]
+    pub fn apply_fft_view<P: Ports>(&mut self, ports: &mut P, menu: &mut Menu, view: &Fft) -> bool {
+        controls::fft_view_store(menu, &mut self.settings, view, ports);
+        let means = ports.trig_means();
+        let held = self.held_record(ports);
+        let changed = self.menu_apply(ports, means, held.as_ref());
+        if changed && self.acq_setup.is_some() {
+            self.centre.clear(); // a setup change
+            self.restart_with(ports);
+            return true;
+        }
+        false
     }
 }

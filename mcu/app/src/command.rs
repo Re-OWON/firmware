@@ -431,14 +431,20 @@ impl App {
         controls::apply_menu(&mut self.user, &choices, means, held)
     }
 
-    /// `menu_choices` of the view. Every switch of the FFT view and every loaded state pass here:
-    /// with the view off Cursor Type FFT, whose lines stand on the spectrum, ends at None.
+    /// `menu_choices` of the view. Every switch of the FFT view and every loaded state pass here.
     fn view_choices<V: FftView + ?Sized>(&mut self, view: &V) -> scope_core::focus::AcqChoices {
         let choices = menu_choices(&self.settings, view);
-        if choices.runtime.fft.is_none() && Kind::from_menu(&self.settings) == Kind::Freq {
-            self.settings.set(Setting::CursorType, CURSOR_NONE);
+        if choices.runtime.fft.is_none() {
+            end_fft_cursor(&mut self.settings);
         }
         choices
+    }
+}
+
+/// The FFT view is off: Cursor Type FFT, whose lines stand on the spectrum, ends at None.
+pub(crate) fn end_fft_cursor(settings: &mut UserSettings) {
+    if Kind::from_menu(settings) == Kind::Freq {
+        settings.set(Setting::CursorType, CURSOR_NONE);
     }
 }
 

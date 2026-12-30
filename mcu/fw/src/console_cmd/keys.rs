@@ -54,11 +54,6 @@ pub(super) fn console_keys(out: &mut Line, cmd: KeyCmd, hw: &mut Hw, w: &mut Wor
         KeyCmd::Acquire(tb) => acquire_reply(out, hw, acq, ui, files, tb),
         KeyCmd::Measure(ch) => measure_reply(out, acq, ch),
         KeyCmd::FftQuery => fft_query_reply(out, acq, &ui.cursors),
-        KeyCmd::Fft(on) => {
-            let view = scope_core::fft::Fft { on, ..Default::default() };
-            fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &view);
-            out.say(reply::fft(on));
-        }
         KeyCmd::FftView(cfg) => {
             fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());

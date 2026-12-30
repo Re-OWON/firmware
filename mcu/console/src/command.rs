@@ -144,8 +144,6 @@ pub enum KeyCmd {
     Acquire(Option<Tb>),
     /// `MEAS? <1|2>`: the channel's last measurement.
     Measure(ChannelId),
-    /// `FFT <0|1>`: FFT view off / on with the default settings.
-    Fft(bool),
     /// `FFT?`: scale, range and peak of the FFT view.
     FftQuery,
     /// `FFT 1 <window> <source> ..`: FFT view on with these settings.

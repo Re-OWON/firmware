@@ -32,4 +32,26 @@ impl MenuItem {
         }
         f
     }
+
+    /// `v` after a press of this item (`back`: the peek Up step): the item's next (previous)
+    /// option, as `choose` sets it.
+    #[inline(never)]
+    pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
+        let o = self.option_of(&v);
+        let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
+        self.choose(v, next, math_on).unwrap_or(v) // both skip what `choose` refuses
+    }
+
+    /// `v` with this item at `option` (the menu, SCPI), every other field kept; the Unit also takes
+    /// its own reference + gain (`Fft::with_unit`: linear with the dB reference = a flat top line).
+    /// None = no choice now: the Source Math while Math is off.
+    #[inline(never)]
+    pub fn choose(self, v: Fft, option: u8, math_on: bool) -> Option<Fft> {
+        if self.is_hidden(option, math_on) {
+            return None;
+        }
+        let f = self.with_option(v, option);
+        let rescaled = self == MenuItem::Unit && f.unit.is_linear() != v.unit.is_linear();
+        Some(if rescaled { f.with_unit(f.unit) } else { f })
+    }
 }

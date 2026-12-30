@@ -254,7 +254,7 @@ pub struct Fft {
 }
 
 impl Fft {
-    /// Power-up / console `FFT 0|1` view: off, CH1, Hann, N = 16384 (the 8K take stays a
+    /// Power-up view: off, CH1, Hann, N = 16384 (the 8K take stays a
     /// console-only size), zoom x1, dB, Normal.
     pub const DEFAULT: Fft = Fft {
         on: false,
@@ -403,21 +403,6 @@ impl MenuItem {
             MenuItem::Zoom => f.zoom,
             MenuItem::Unit => f.unit as u8, // as `Mode`
             MenuItem::Peaks => f.peaks as u8,
-        }
-    }
-
-    /// `v` after a press of this item (`back`: the peek Up step): the item's next (previous)
-    /// option, every other field kept; the Unit also takes its own reference + gain
-    /// (`Fft::with_unit`: linear with the dB reference = a flat top line). No Math source while
-    /// Math is off (`next_option`).
-    pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
-        let o = self.option_of(&v);
-        let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
-        let f = self.with_option(v, next);
-        if self == MenuItem::Unit && f.unit.is_linear() != v.unit.is_linear() {
-            f.with_unit(f.unit)
-        } else {
-            f
         }
     }
 }

@@ -477,7 +477,7 @@ impl Harness {
                 | SelfcalCmd::PhaseScan
                 | SelfcalCmd::HalfGain { .. },
             )
-            | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
+            | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::FftView(_))
             | Action::TakeRun(
                 console::TakeRunCmd::Depth(_)
                 | console::TakeRunCmd::Loop(_)
@@ -1670,7 +1670,7 @@ mod tests {
     #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_console_fft_shows_the_page_before_a_scan() {
-        console_start_shows_the_page("FFT 1");
+        console_start_shows_the_page("FFT 1 HANN 1 4 0 0 N 0 0 0 0 3853");
     }
 
     #[cfg(feature = "debug-cmds")]

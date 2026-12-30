@@ -276,7 +276,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     let mut facts = u.sync();
     facts.screen_available = rng.chance(4) || facts.screen_available;
     facts.stopped = rng.chance(3);
-    facts.fft_on = rng.chance(5);
+    facts.fft.on = rng.chance(5);
     facts.screen_len = rng.below(facts.screen_len as u32 + 1) as usize;
     facts.seg = SegFacts {
         count: rng.below(256) as u8,
@@ -337,6 +337,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
         let _ = crate::scpi_link::apply_ops(
             &mut u.app,
             &mut u.engine,
+            &mut u.menu,
             &mut u.i,
             |_| ui::refs::RefMenuWrite { display: 0 },
             rng.u32(),

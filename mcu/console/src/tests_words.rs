@@ -100,8 +100,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"ACQ 34" => Keys(KeyCmd::Acquire(Some(Tb::SLOWEST))),
     b"MEAS? 2" => Keys(KeyCmd::Measure(ChannelId::Ch2)),
     b"FFT?" => Keys(KeyCmd::FftQuery),
-    b"FFT 0" => Keys(KeyCmd::Fft(false)),
-    b"FFT 1" => Keys(KeyCmd::Fft(true)),
     b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071" => Keys(KeyCmd::FftView(Fft {
         on: true, window: Window::FlatTop, source: Source::Ch2, zoom: 3, start_bin: 4095,
         mode: Mode::Average, avg_k: 7, unit: Unit::Db, marker: true, ref_code: 3000, gain: 131_071,

@@ -125,13 +125,6 @@ pub fn meas_no_acq() -> impl ReplyText {
     reply_lit(lit!(b"MEAS ERR no clean-image acquisition"))
 }
 
-/// `FFT on|off`.
-pub fn fft(on: bool) -> impl ReplyText {
-    line(move |out| {
-        let _ = write!(out, "FFT {}", if on { "on" } else { "off" });
-    })
-}
-
 /// `FFT on view`.
 pub fn fft_view() -> impl ReplyText {
     reply_lit(lit!(b"FFT on view"))
@@ -544,8 +537,6 @@ mod tests {
         assert_eq!(text(meas_report(|o| write!(o, "MEAS 1"))), "MEAS 1\r\n");
         assert_eq!(text(meas_channel_off()), "MEAS ERR channel off or no step yet\r\n");
         assert_eq!(text(meas_no_acq()), "MEAS ERR no clean-image acquisition\r\n");
-        assert_eq!(text(fft(true)), "FFT on\r\n");
-        assert_eq!(text(fft(false)), "FFT off\r\n");
         assert_eq!(text(fft_view()), "FFT on view\r\n");
     }
 

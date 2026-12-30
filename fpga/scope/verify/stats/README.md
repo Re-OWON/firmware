@@ -43,3 +43,7 @@ Rows, in the order of the bench (each failed check prints one `BAD` line):
   codes high in all (extremes 31 and -30), on both channels. Not scaled: the period (125000 clocks)
   and the noise; the timebase steps by 16, so a window is 2^19 clocks = 4.19 periods. After 20 ticks
   8 snapshots, one per window: 3 or 4 events each and the frequency within 1 %.
+- (l) the edge levels follow the extremes: both channels change between two codes every clock, first the
+  maximum rises from -109 to 127 over a minimum of -128, then the minimum to 108, one code per level block
+  (64 clocks: the timebase steps by 2^19). Read inside the block (`thr_hi`, `thr_lo`): no level moves by more
+  than one code per block, and in all by 3/4 of the way (level beside that extreme) or 1/4 (the other one).

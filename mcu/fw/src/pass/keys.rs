@@ -122,8 +122,8 @@ fn recall_setup(
 
 pub(crate) use app::controls::focus;
 
-/// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a
-/// running self-cal ends first, as SHADOW DEPTH); a restart ends a running autoset.
+/// The console's FFT view, applied as a menu change (`App::apply_fft_view`; a running self-cal ends
+/// first, as before the ops of a SCPI message); a restart ends a running autoset.
 pub(crate) fn fft_view_apply(
     hw: &mut Hw,
     ui: &mut UiState,
@@ -131,21 +131,15 @@ pub(crate) fn fft_view_apply(
     acq: &mut AcqState,
     view: &scope_core::fft::Fft,
 ) {
+    let cause = CancelCause::Key { dma: &mut hw.dma, clock: hw.clock };
+    selfcal_cancel(&mut hw.fpga, acq, ui, stored, cause);
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
     let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    let changed = app.console_fft_view(&mut ports, &mut ui.menu, view);
-    let mut shown = page.shown;
-    if changed {
-        selfcal_cancel(&mut hw.fpga, acq, ui, stored, CancelCause::Restart);
-        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        app.restart_with(&mut ports);
-        // the console FFT path ends a running autoset (no second restart: the change already
-        // restarted)
+    if app.apply_fft_view(&mut ports, &mut ui.menu, view) {
+        // no second restart: the change already restarted
         app.autoset_end_remote(&mut ports, true);
-        shown |= page.shown;
     }
-    if shown {
+    if page.shown {
         ui.redraw.request();
     }
 }

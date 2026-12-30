@@ -1477,7 +1477,7 @@ fn depmem_32k_set_query_head() {
 
 /// With Acquisition Peak, 64K is refused (-224) and a stored 64K becomes 32K: one channel at 64K,
 /// then `:ACQ:MOD PEAK;DEPM 64K` -> DEPM? 32K (Peak coerced the stored 64K, the 64K set is
-/// refused); the Setup is PEAK at K32. With the fw's FFT view on (`fft_on`) the SCPI menu apply
+/// refused); the Setup is PEAK at K32. With the fw's FFT view on (`Facts::fft`) the SCPI menu apply
 /// keeps Sample.
 #[test]
 fn depmem_64k_not_with_peak() {
@@ -1497,10 +1497,10 @@ fn depmem_64k_not_with_peak() {
     );
     assert!(b.head().contains(r#""TYPE":"PEAK","DEPMEM":"32K""#));
     // FFT view on: a menu apply keeps Sample; off again: Peak back
-    b.facts.fft_on = true;
+    b.facts.fft.on = true;
     b.run(":ACQ:MOD PEAK");
     assert!(!b.app.user.mode.is_peak());
-    b.facts.fft_on = false;
+    b.facts.fft.on = false;
     b.run(":ACQ:MOD PEAK");
     assert!(b.app.user.mode.is_peak());
 }
@@ -1704,13 +1704,14 @@ fn too_many_ops_is_too_much_data() {
 /// The op queue is small tags (the state payloads staged once in Pending), so the fw frames that
 /// hold an Instrument or walk the queue stay small. 24 B of the limit are the generator record's
 /// noise scale per band (`gen::FlatLimit::band_uv`), 8 B the trigger qualifier and its image flag
-/// (two bytes in `UserSettings`; the generator record rounds the size up to a multiple of 8).
+/// (two bytes in `UserSettings`; the generator record rounds the size up to a multiple of 8), 16 B
+/// the staged FFT view.
 #[test]
 fn op_queue_is_small() {
     use core::mem::size_of;
     let (op, pending) = (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>());
     assert!(op <= 2, "Op {op}");
-    assert!(pending <= 288, "Pending {pending}");
+    assert!(pending <= 304, "Pending {pending}");
 }
 
 #[test]
@@ -2370,25 +2371,9 @@ mod menu_write_probe {
     fn fft_view_on() {
         let mut b = Bench::new();
         let fft = Fft { on: true, ..Default::default() };
-        b.facts.fft_on = true;
-        b.facts.fft_size = scope_core::take::fft_take_size(fft.points());
+        b.facts.fft = fft;
         let (key, scpi) = both(&mut b, &View(Some(fft), None));
         assert_eq!(scpi, key);
-    }
-
-    /// `*RST` leaves the FFT view on: its Setup is the one the next menu key builds (no restart by
-    /// a key that changes nothing).
-    #[test]
-    fn rst_with_the_fft_view_on() {
-        let mut b = Bench::new();
-        let fft = Fft { on: true, ..Default::default() };
-        b.facts.fft_on = true;
-        b.facts.fft_size = scope_core::take::fft_take_size(fft.points());
-        b.run(":CH1:SCAL 1;*RST");
-        b.no_error();
-        let reset = *b.app.user;
-        let (key, _) = both(&mut b, &View(Some(fft), None));
-        assert_eq!(reset, key);
     }
 
     #[test]
@@ -3031,4 +3016,69 @@ fn trigger_level_unit_follows_the_source_probe() {
     b.run(":TRIG:EDG:SOUR CH1");
     let level = b.run(":TRIG:EDG:LEV?");
     assert!(level.ends_with('V'), "{level}");
+}
+
+/// Every word of every `:FFT` option reads back; the Source MATH only while Math is on.
+#[test]
+fn fft_words_read_back() {
+    let mut b = Bench::new();
+    assert_eq!(b.run(":FFT:SOUR MATH;:FFT:SOUR?"), "CH1");
+    assert!(b.err().starts_with("-221,"));
+    let fft = crate::scpi_tree::TREE.iter().find(|n| n.keyword == "FFT").expect("the FFT node");
+    let mut seen = 0;
+    for n in fft.item.children() {
+        let crate::scpi_tree::TreeItem::Fft(item, vocab) = n.item else { continue };
+        seen += 1;
+        assert_eq!(vocab.len(), usize::from(item.options()), "{}", n.keyword);
+        for word in vocab {
+            b.app.settings.set_math(1);
+            b.run(&format!(":FFT:{} {word}", n.keyword));
+            assert_eq!(b.run(&format!(":FFT:{}?", n.keyword)), *word, "{}", n.keyword);
+            b.no_error();
+        }
+    }
+    assert_eq!(seen, 6);
+}
+
+/// `:FFT:PEAK?` gives the rows of the peak table on the screen, and no number of an old or a
+/// missing spectrum.
+#[test]
+fn fft_peak_query_gives_the_peak_table() {
+    use scope_core::fft::{self, Fft, Mode, Peak, Source, Unit};
+    use scope_core::fft_view::Trace;
+    const NO_PEAK: &str = "9.91e37,9.91e37";
+    let mut b = Bench::new();
+    assert_eq!(b.run(":FFT:PEAK?"), "");
+    assert!(b.err().starts_with("-221,"));
+    b.facts.fft = Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT };
+    assert_eq!(b.run(":FFT:PEAK?"), NO_PEAK, "no finished run");
+
+    let mut cols = [100i16; scope_core::fft_mcu::COLUMNS];
+    (cols[100], cols[200]) = (1700, 1500);
+    let mut trace = Trace::new();
+    trace.update(&cols, Mode::Normal, 0, Peak { bin: 2731, code: -92 });
+    b.facts.fft_traces = std::boxed::Box::leak(std::boxed::Box::new([trace, Trace::new()]));
+    let shown = b.app.acq_setup.expect("an acquisition");
+    let offset = ui::fft_label::level_offset_tenths(
+        shown.ch[1].range,
+        b.app.settings.probe(scope_core::channel::ChannelId::Ch2),
+    );
+    for (unit, offset) in [(Unit::Db, 0), (Unit::DbV, offset)] {
+        b.facts.fft.unit = unit;
+        let (view, rate) = (b.facts.fft, shown.acq().derive().rate_milli_sps());
+        let table = scope_core::fft_peaks::build(&b.facts.fft_traces[0], &view, rate);
+        let (start, stop) = fft::range_milli_hz(&view, rate);
+        let reply = b.run(":FFT:PEAK?");
+        std::println!("{unit:?} {reply}");
+        let got: Vec<f64> = reply.split(',').map(|v| v.parse().expect("a number")).collect();
+        assert_eq!(got.len(), 4, "two peaks: {reply}");
+        for (n, pair) in got.chunks(2).enumerate() {
+            let row = table.row(n, start, stop).expect("a row");
+            let hz = row.milli_hz as f64 / 1e3;
+            assert!((pair[0] - hz).abs() <= hz * 1e-6, "row {n}: {reply}");
+            assert_eq!(pair[1], f64::from(row.tenth_db + offset) / 10.0, "row {n}: {reply}");
+        }
+    }
+    assert_eq!(b.run(":FFT:WIND FLAT;:FFT:PEAK?"), NO_PEAK, "the spectrum of the old window");
+    b.no_error();
 }

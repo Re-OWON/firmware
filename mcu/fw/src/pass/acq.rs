@@ -15,9 +15,10 @@ use cold::{
 };
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else the take of an on FFT view
-/// (`FFT 1`, scope_core::fft::view_take; None while the view's source channel is off or the shown
-/// record is shorter than the take); loop off = None. A run's start reads it anew: the run that
-/// ended in the same pass flipped the channel of a CH1+CH2 view (`scope_core::fft::Source::Both`).
+/// (`:FFT:DISPlay`, scope_core::fft::view_take; None while the view's source channel is off or the
+/// shown record is shorter than the take); loop off = None. A run's start reads it anew: the run
+/// that ended in the same pass flipped the channel of a CH1+CH2 view
+/// (`scope_core::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftRequest> {
     match acq.take_loop.mode() {

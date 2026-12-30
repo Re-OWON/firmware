@@ -42,6 +42,8 @@ pub(super) mod change {
     pub const DECODE: u16 = 1 << 10;
     /// The measurement types change (`:MEASurement:ITEMs`; fw: `Command::ChooseMeasures`).
     pub const MEASURES: u16 = 1 << 11;
+    /// The FFT view changes (`*RST`; fw: `App::apply_fft_view`).
+    pub const FFT: u16 = 1 << 12;
 }
 
 /// The `change` bit of an op.
@@ -58,6 +60,7 @@ fn change_bit(op: &Op) -> u16 {
         Op::Segment(_) => change::SEGMENT,
         Op::Decode => change::DECODE,
         Op::Measures => change::MEASURES,
+        Op::Fft => change::FFT,
     }
 }
 
@@ -130,6 +133,7 @@ impl Bench {
                         self.app.acq_setup = Some(*p.user());
                     }
                 }
+                Op::Fft => self.facts.fft = *p.fft(),
                 Op::Gen => *self.app.gen = *p.gen(),
                 Op::Mode(m) => self.app.mode = m,
                 Op::RunStop(stop) => self.facts.stopped = stop,

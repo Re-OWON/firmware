@@ -2,7 +2,7 @@
 // periods; after every cmd_stats_snap it reads the 10 status words (events, ticks and extremes
 // of both channels) and compares them with the exact value (ticks = events x P, events = floor(2^23 / P)
 // or one less). The extremes are compared with the levels of the driven signal. One "BAD" line per failed check, then `RESULT ok=<n> bad=<n>`.
-// Rows (a) to (j), the scaled time and the window rule: fpga/scope/verify/stats/README.md. The commands
+// Rows (a) to (l), the scaled time and the window rule: fpga/scope/verify/stats/README.md. The commands
 // come from fields.vh (fpga/scope/verify/native/mk_fields_vh.py stats).
 `timescale 1ns/1ps
 `include "fields.vh"
@@ -36,6 +36,8 @@ module tb_stats;
       sine = $floor(22.5 * $sin(6.283185307179586 * ph / 125000) + 0.7);
       noise = {$random(noise_seed)} % 17; noisy_sine = sine + noise - 8; end
   endfunction
+  // (l) both channels change between `bottom` and `top` every clock
+  reg walk = 0; integer top = -109, bottom = -128;
   // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi ->
   // its word n of the packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per
   // channel events lo, hi, ticks lo, hi)
@@ -63,7 +65,8 @@ module tb_stats;
       if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end
       tb_odd = ~tb_odd;
     end
-    if (noisy) begin l0 = noisy_sine(cyc % 125000); l1 = noisy_sine((cyc + 41667) % 125000); end
+    if (walk) begin l0 = cyc[0] ? top : bottom; l1 = l0; end
+    else if (noisy) begin l0 = noisy_sine(cyc % 125000); l1 = noisy_sine((cyc + 41667) % 125000); end
     else if (slow) begin
       ph0 = cyc % slow_p; ph1 = (cyc + slow_p / 3) % slow_p;
       if (slow_sine) begin
@@ -200,6 +203,36 @@ module tb_stats;
       noisy = 0;
     end
   endtask
+  // (l) the edge levels while one extreme rises by 236 codes, one per level block (64 clocks: the
+  // timebase steps by 2^19): no level moves by more than one code per block, and in all the level
+  // beside that extreme by 3/4 of the way, the other one by 1/4
+  integer n, move, level_from [0:3], level_was [0:3], level_step [0:3];
+  function integer level(input integer n);
+    case (n)
+      0: level = $signed(dut.dut.ch1.thr_lo);  1: level = $signed(dut.dut.ch1.thr_hi);
+      2: level = $signed(dut.dut.ch2.thr_lo);  default: level = $signed(dut.dut.ch2.thr_hi);
+    endcase
+  endfunction
+  task level_walk(input upper);
+    begin
+      repeat (3 * 64) @(posedge clk); #2;
+      for (n = 0; n < 4; n = n + 1) begin level_from[n] = level(n); level_was[n] = level(n); level_step[n] = 0; end
+      for (j = 0; j < 236 + 2; j = j + 1) begin
+        if (j < 236) begin if (upper) top = top + 1; else bottom = bottom + 1; end
+        repeat (64) @(posedge clk); #2;
+        for (n = 0; n < 4; n = n + 1) begin
+          move = level(n) - level_was[n]; level_was[n] = level(n);
+          if (move < 0) move = -move;
+          if (move > level_step[n]) level_step[n] = move;
+        end
+      end
+      for (n = 0; n < 4; n = n + 1) begin
+        move = level(n) - level_from[n];
+        $display("INFO (l) ch%0d %0s level: %0d codes in all, at most %0d per block", n / 2 + 1, n % 2 ? "upper" : "lower", move, level_step[n]);
+        check(level_step[n] == 1 && move == (n % 2 == upper ? 177 : 59), "(l) level", 0, n / 2, level_step[n]);
+      end
+    end
+  endtask
   integer i, n_a = 0, n_b = 0; reg [`STATUS_W-1:0] held;
   initial begin
     // boot: 10 ticks (the first edge levels after a reset may take 8 ticks, then one whole counter
@@ -269,6 +302,9 @@ module tb_stats;
       step_row(i ? 50 : 1000, 50, 30, 0, 0);
     end
     noise_row;
+    while (tb_time[18:0] !== 0) @(posedge clk) #2;
+    tb_step = 524288; walk = 1;
+    level_walk(1); level_walk(0);
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

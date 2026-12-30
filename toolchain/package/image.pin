@@ -3,6 +3,6 @@
 # toolchain/ci/tools.pin and fpga/common/flow/forks.tsv.
 # New chip data: write the output of `sha256sum < DATA_DIR/SHA256SUMS` as chipdata, in the commit of the image built with it.
 image_kind=product
-build=7964
-seed=2
+build=3cc8
+seed=6
 chipdata=b5f68b858659d98ff3fc07c10340469292350b4852f147c4ca9572dc36b9602b

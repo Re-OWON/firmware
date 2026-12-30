@@ -32,8 +32,10 @@ stats.py	started.eq(0)	started.eq(silent_span)	main	(g) back
 stats.py	ch.window_end.eq(window_end)	ch.window_end.eq(tick & (tick_in_span[0] ^ (ch is ch2)))	main	(e) strobe
 # a snapshot is taken in every second window only
 stats.py	with m.If(snap_q):	with m.If(snap_q & (tick_in_span + 1)[1]):	main	(e) sets seen A
-# hysteresis of an eighth of the swing (noise on a small signal gives more than one event per edge)
-stats.py	hyst = p2p[2:8]	hyst = p2p[3:8]	main	(j) noise ch1
+# hysteresis of a sixteenth of the swing (noise on a small signal gives more than one event per edge)
+stats.py	thr_hi.eq(((sum_q << 1) + p2p) >> 2),\n                     thr_lo.eq(((sum_q << 1) - p2p) >> 2)	thr_hi.eq(((sum_q << 1) + (p2p >> 2)) >> 2),\n                     thr_lo.eq(((sum_q << 1) - (p2p >> 2)) >> 2)	main	(j) noise ch1
+# middle and quarter of the swing rounded one by one (a level moves by two codes when an extreme moves by one)
+stats.py	thr_hi.eq(((sum_q << 1) + p2p) >> 2),\n                     thr_lo.eq(((sum_q << 1) - p2p) >> 2)	thr_hi.eq((sum_q >> 1) + (p2p >> 2)),\n                     thr_lo.eq((sum_q >> 1) - (p2p >> 2))	main	(l) level
 # maximum and minimum of the extremes rows swapped
 stats.py	self.extremes.eq(Cat(block_min, block_max))	self.extremes.eq(Cat(block_max, block_min))	main	(i) extremes ch1
 # the count of latched pairs stands still (a new pair of the same value looks held)

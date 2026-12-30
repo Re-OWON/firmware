@@ -2140,11 +2140,11 @@ fn overlap_16k_deferred_last_read_equals_inline() {
 }
 
 /// Unit diagnosis (16K FFT rate run: passes of the tags 10..17 = 2 per run, tag 18 = 0):
-/// the b7 fftrate row sends `FFT 1`, `FFT 0` (console fft_view_store -> `set_fft_view`, `on` is a
+/// the b7 fftrate row sends `:FFT:DISPlay` ON, OFF (fft_view_store -> `set_fft_view`, `on` is a
 /// restarts key) and then `SHADOW LOOP FFT 16 1 HANN` with the view off. The view restart of
-/// `FFT 0` must not stay set (no result with a view consumes it): loop runs after it keep / defer
-/// as without the view change. Run 0 computes inline (the restart drops nothing to keep), run 1
-/// defers read 1, run 2 starts over that pending compute; 8K alike.
+/// `:FFT:DISPlay OFF` must not stay set (no result with a view consumes it): loop runs after it
+/// keep / defer as without the view change. Run 0 computes inline (the restart drops nothing to
+/// keep), run 1 defers read 1, run 2 starts over that pending compute; 8K alike.
 #[test]
 fn view_off_restart_does_not_block_the_deferred_take() {
     for (size, depth) in [(FftSize::K16, Depth::S16K), (FftSize::K8, Depth::S8K)] {

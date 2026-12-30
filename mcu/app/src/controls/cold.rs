@@ -180,22 +180,21 @@ pub fn arrow(
 /// overrides the menu's; the FFT view transforms Sample records (apply_menu: peak off while it is
 /// on); its record depth = the FFT size (apply_menu), so the record is never deep.
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
-    let fft = view.fft_view().filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
-    choices_under(settings, view.depth(), fft)
+    choices_under(settings, view.depth(), view.fft_view())
 }
 
-/// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
-/// the key path reads both from the take-run (`menu_choices`), a SCPI message from its facts.
+/// The choices under a record depth override and an FFT view (its take size while it is on): the
+/// key path reads both from the take-run (`menu_choices`), a SCPI message has its own.
 pub fn choices_under(
     settings: &UserSettings,
     depth: Option<scope_core::acq::Depth>,
-    fft: Option<scope_core::take::FftSize>,
+    fft: Option<Fft>,
 ) -> AcqChoices {
     let mut c = settings.acq_choices();
     if let Some(d) = depth {
         c.menu.depth = d;
     }
-    c.runtime.fft = fft;
+    c.runtime.fft = fft.filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
     c
 }
 

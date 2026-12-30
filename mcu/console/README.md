@@ -111,7 +111,6 @@ that is only stored: `MEM?` reads it (`docs/developer/firmware-state.md`).
 | `ACQ`, `ACQ <tb>` | starts the acquisition with the user setup, with another timebase index when given | `ACQ started tb <n>` or `ACQ ERR <why>` |
 | `MEAS? <ch>` | last measurement of the channel and the counter | the report of `fpgamap::measure::report`, or `MEAS ERR <why>` |
 | `FFT?` | what the FFT label shows | `FFT off` or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz\|-> peak_db <dB\|->` |
-| `FFT 0`, `FFT 1` | FFT view off / on with the default settings | `FFT off`, `FFT on` |
 | `FFT 1 <RECT\|HANN\|FLAT> <src> <size> <zoom> <start> <N\|A\|M> <k> <lin> <marker> <ref> <gain>` | FFT view with these settings; src 1, 2, 3 = Math, 4 = CH1+CH2; size 0 to 3 = 8192 >> size points, 4 = 16384 | `FFT on view` |
 | `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` | the state one page is drawn from; only `ALL` gives the three lines of one pass | `%SETUP`, `%SETUP2`, `%SETUP3`: `keys.rs` `setup`, `Setup2`, `Setup3` |
 | `AUTO?` | the last look of the AUTO key: its number in the press, the ms since the key and since its start, what followed, and what it was taken with and showed (extremes in codes, frequency in mHz) | `AUTO <pass> ms <since key> wait <ms> <next\|Signal\|NoFrequency\|Nothing\|refused> r <r1>/<r2> ch1 <min>/<max> <mHz\|-> ch2 ..`, `ch<n> -` = off or no reading, `AUTO -` = none yet |

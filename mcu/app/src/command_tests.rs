@@ -292,15 +292,13 @@ impl Unit {
     fn sync(&mut self) -> Facts<'static> {
         let i = &mut self.i;
         i.dmm = ::dmm::Session::new();
-        let mc = menu_choices(&self.app.settings, &self.engine);
         Facts {
             screen_available: true,
             stopped: self.app.acq_setup.is_some() && self.engine.stopped,
             record_split: self.engine.split,
             record_view: self.engine.picture,
             means: NO_MEANS,
-            fft_on: mc.runtime.fft.is_some(),
-            fft_size: mc.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
+            fft: self.engine.view.unwrap_or_default(),
             depth_override: self.engine.depth(),
             seg: SegFacts {
                 count: self.engine.seg_count,
@@ -341,6 +339,7 @@ impl Unit {
             let done = crate::scpi_link::apply_ops(
                 &mut u.app,
                 &mut u.engine,
+                &mut u.menu,
                 &mut u.i,
                 |_| ui::refs::RefMenuWrite { display: 0 },
                 1000,
@@ -363,9 +362,7 @@ impl Unit {
     /// The console `FFT view` command with a whole view config.
     pub(crate) fn console_fft_view(&mut self, view: &Fft) {
         let u = self;
-        if u.app.console_fft_view(&mut u.engine, &mut u.menu, view) {
-            u.app.restart_with(&mut u.engine);
-        }
+        u.app.apply_fft_view(&mut u.engine, &mut u.menu, view);
     }
 }
 
@@ -762,6 +759,34 @@ fn fft_on_keys() -> Vec<Key> {
     panic!("no Measure > FFT On key sequence");
 }
 
+/// `:FFT:DISPlay ON` writes what the key does, with one restart; with a timebase in the message
+/// both orders end as the FFT key and then the timebase key: the staged Setup keeps the FFT record.
+#[test]
+fn fft_on_key_and_scpi_write_the_same() {
+    let mut k = Unit::boot();
+    for key in fft_on_keys() {
+        k.key(key);
+    }
+    let mut s = Unit::boot();
+    s.scpi(":FFT:DISP ON");
+    assert!(s.engine.view.is_some_and(|v| v.on));
+    assert_same(&k, &s, "FFT On");
+
+    for key in [Key::Hor, Key::Return, Key::Up] {
+        k.key(key);
+    }
+    let scale = k.scpi(":HOR:SCAL?");
+    for message in [
+        std::format!(":FFT:DISP ON;:HOR:SCAL {scale}"),
+        std::format!(":HOR:SCAL {scale};:FFT:DISP ON"),
+    ] {
+        let mut s = Unit::boot();
+        s.scpi(&message);
+        assert_eq!(s.engine.view, k.engine.view, "{message}");
+        assert_same(&k, &s, &message);
+    }
+}
+
 #[test]
 fn fft_on_key_and_console_write_the_same() {
     let keys = fft_on_keys();
@@ -772,6 +797,16 @@ fn fft_on_key_and_console_write_the_same() {
     s.console_fft(true);
     assert!(k.engine.view.is_some_and(|v| v.on) && s.engine.view.is_some_and(|v| v.on), "{keys:?}");
     assert_same(&k, &s, "FFT on");
+}
+
+/// A script that starts with `*RST` finds the FFT off, whatever the user left on.
+#[test]
+fn rst_switches_the_fft_view_off() {
+    let mut u = Unit::boot();
+    u.console_fft(true);
+    u.scpi("*RST");
+    assert_eq!(u.engine.view, Some(Fft::DEFAULT));
+    assert_eq!(*u.app.user, *Unit::boot().app.user, "the record depth of the menu again");
 }
 
 /// A remote stop or setup change ends the wait without a note (a tick long after the deadline shows
@@ -1335,7 +1370,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
         t.rows(view)
     };
     let mut menu = Engine::default_for_fft_test();
-    // the console command: FFT 1
+    // the console command
     let mut console = Engine::default_for_fft_test();
     fft_view_store(
         &mut Menu::new(),
@@ -1344,7 +1379,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
         &mut console,
     );
     let console_rows = rows_of(&console.view.unwrap());
-    assert!(console_rows.iter().any(|&r| r != console_rows[0]), "console FFT 1 draws a peak");
+    assert!(console_rows.iter().any(|&r| r != console_rows[0]), "the console's view draws a peak");
     // the menu: item presses (each item press steps to its next option; Zoom x1 = one step (zoom
     // 1), Window Hann -> Rect = one)
     for item in [MenuItem::OnOff, MenuItem::Zoom, MenuItem::Mode, MenuItem::Unit, MenuItem::Window]
@@ -1755,6 +1790,7 @@ fn gen_file_revert_keeps_a_frequency_set_at_the_file_limit() {
         let done = crate::scpi_link::apply_ops(
             &mut u.app,
             &mut u.engine,
+            &mut u.menu,
             &mut u.i,
             |_| ui::refs::RefMenuWrite { display: 1 },
             1000,
@@ -2282,6 +2318,7 @@ fn scpi_menu_op_syncs_after_the_load() {
     let done = crate::scpi_link::apply_ops(
         &mut u.app,
         &mut u.engine,
+        &mut u.menu,
         &mut u.i,
         |s| {
             seen = Some(s.get(Setting::Ch1Probe));
@@ -2963,6 +3000,7 @@ fn scpi_applied_on(u: &mut Unit, meter: dmm::Session, msg: &[u8]) -> crate::scpi
     crate::scpi_link::apply_ops(
         &mut u.app,
         &mut u.engine,
+        &mut u.menu,
         &mut u.i,
         |_| ui::refs::RefMenuWrite { display: 1 },
         1000,

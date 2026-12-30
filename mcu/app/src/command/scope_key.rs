@@ -1,5 +1,5 @@
-//! The key front-end of the scope screen: `App::key_after_menu` (a key after the menu took it), the
-//! Trigger Center wait and the console's FFT view, which acts as a menu change.
+//! The key front-end of the scope screen: `App::key_after_menu` (a key after the menu took it) and
+//! the Trigger Center wait.
 use super::{App, Command, Ports};
 use crate::controls::{
     self, CentreTick, Chord, Means, arrow_of, chord_of_key, fft_item_store, fft_key,
@@ -7,7 +7,6 @@ use crate::controls::{
 };
 use core::fmt;
 use scope_core::acq::OtherLevel;
-use scope_core::fft::Fft;
 use scope_core::focus::Focus;
 use scope_core::user::Setting;
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
@@ -271,27 +270,5 @@ impl App {
             return (if toggled { KeyDid::RunStop } else { KeyDid::Nothing }, false);
         }
         (KeyDid::Nothing, self.autoset_end_key(ports, changed))
-    }
-
-    /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu
-    /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup
-    /// changed on a started acquisition (the caller ends a running self-cal, then
-    /// `App::restart_with`).
-    pub fn console_fft_view<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        menu: &mut Menu,
-        view: &Fft,
-    ) -> bool {
-        controls::fft_view_store(menu, &mut self.settings, view, ports);
-        let means = ports.trig_means();
-        let held = self.held_record(ports);
-        let changed = self.menu_apply(ports, means, held.as_ref());
-        if changed && self.acq_setup.is_some() {
-            // console FFT view: a setup change
-            self.centre.clear();
-            return true;
-        }
-        false
     }
 }

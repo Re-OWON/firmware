@@ -4,7 +4,7 @@
 mod pending;
 
 use super::{Need, Suspended, gen_trigger, vocab_word};
-use crate::command::App;
+use crate::command::{App, end_fft_cursor};
 use crate::controls::{self, Means};
 use ::dmm::Session;
 use core::cell::LazyCell;
@@ -12,9 +12,12 @@ use core::fmt::{self, Write};
 use scope_core::channel::ChannelId;
 use scope_core::decode::menu::{DecodeItem, DecodeOptions};
 use scope_core::fe::vdiv_uv;
+use scope_core::fft::Fft;
+use scope_core::fft_view::Trace;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
 use scope_core::setup::Setup;
+use scope_core::spans::LaneOwner;
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Common, Device, Error, Response, Stop};
@@ -74,12 +77,11 @@ pub struct Facts<'a> {
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
-    /// The fw's FFT view is on: menu applies keep Sample acquisition then and the record depth =
-    /// `fft_size` (controls::apply_menu).
-    pub fft_on: bool,
-    /// The FFT view's take size (`RuntimeChoices::fft` of the choices, see
-    /// `controls::choices_under`), read with `fft_on`.
-    pub fft_size: scope_core::take::FftSize,
+    /// The take-run's FFT view (no view set yet = the power-up view). While it is on, menu applies
+    /// keep Sample acquisition and its take size as the record depth (`controls::choices_under`).
+    pub fft: Fft,
+    /// The spectra of the take-run, read by `:FFT:PEAK?`.
+    pub fft_traces: &'a [Trace; 2],
     /// The console `SHADOW DEPTH` record depth override (`FftView::depth`): a menu apply uses it
     /// instead of the menu's depth, as the key path's menu_choices does (else an SCPI menu write
     /// and the next key Set compute two Setups from one menu, and the second restart ends a STOP).
@@ -145,6 +147,7 @@ impl Facts<'static> {
         /// No key: nothing listed.
         static NO_DECODE: scope_core::decode::job::DecodeJob =
             scope_core::decode::job::DecodeJob::new();
+        static NO_SPECTRUM: [Trace; 2] = [Trace::new(), Trace::new()];
         Facts {
             gen_cal: None,
             screen_available: false,
@@ -155,8 +158,8 @@ impl Facts<'static> {
             status: Status::Auto,
             screen_len: SCREEN_POINTS,
             means: controls::NO_MEANS,
-            fft_on: false,
-            fft_size: scope_core::take::FftSize::K8,
+            fft: Fft::DEFAULT,
+            fft_traces: &NO_SPECTRUM,
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
             record_gen: 0,
@@ -367,6 +370,24 @@ impl<'v> Remote<'v> {
         self.stage_choices(next)
     }
 
+    /// The FFT view: this message's staged one, else the take-run's.
+    pub(super) fn fft(&self) -> Fft {
+        if self.pending.has(Op::Fft) { *self.pending.fft() } else { self.facts().fft }
+    }
+
+    /// Stage the FFT view with what follows from it, as its apply (`App::apply_fft_view`): the
+    /// choices that exclude it go off, and the user Setup takes its record.
+    pub(super) fn set_fft(&mut self, view: Fft) -> Result<(), Error> {
+        let mut next = *self.settings();
+        if view.on {
+            next.take_lane1(LaneOwner::Fft, view.menu_options());
+        } else {
+            end_fft_cursor(&mut next);
+        }
+        let u = self.setup_of(&next, &view, *self.user());
+        self.stage(&next, &view, &u, false)
+    }
+
     /// Generator settings: this message's staged ones, else the App's with the calibrated limit
     /// (`gen_cal`, also before the first GEN entry, so a remote set in OSC mode or after ':MODe AG'
     /// clamps at the unit's limit).
@@ -460,37 +481,45 @@ impl<'v> Remote<'v> {
     /// apply. A choice or a Setup that does not change stages nothing (a polling script's repeated
     /// setter must not restart the acquisition or arm the settings saver).
     fn stage_choices(&mut self, next: UserSettings) -> Result<(), Error> {
-        let u = self.setup_of(&next, *self.user());
-        self.stage(&next, &u, false)
+        let view = self.fft();
+        let u = self.setup_of(&next, &view, *self.user());
+        self.stage(&next, &view, &u, false)
     }
 
     /// `u` with the menu fields of the choices `next`, under the console's depth override and the
-    /// FFT view.
-    fn setup_of(&self, next: &UserSettings, mut u: Setup) -> Setup {
+    /// FFT view `view`.
+    fn setup_of(&self, next: &UserSettings, view: &Fft, mut u: Setup) -> Setup {
         let f = self.facts();
         controls::apply_menu(
             &mut u,
-            &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)),
+            &controls::choices_under(next, f.depth_override, Some(*view)),
             f.means,
             self.held_record().as_ref(),
         );
         u
     }
 
-    /// Queue what of `next` and `u` differs from the state so far (`all`: the values and the Setup
-    /// in any case).
-    fn stage(&mut self, next: &UserSettings, u: &Setup, all: bool) -> Result<(), Error> {
+    /// Queue what of `next`, `view` and `u` differs from the state so far (`all`: the values and
+    /// the Setup in any case).
+    fn stage(
+        &mut self,
+        next: &UserSettings,
+        view: &Fft,
+        u: &Setup,
+        all: bool,
+    ) -> Result<(), Error> {
         let was = self.settings();
         let tags = [
+            (*view != self.fft()).then_some(Op::Fft),
             (next.stored_decode() != was.stored_decode()).then_some(Op::Decode),
             (!next.same_measures(was)).then_some(Op::Measures),
             (all || !next.same_menu(was)).then_some(Op::Menu),
             (all || u != self.user()).then_some(Op::User),
         ];
-        if tags == [None; 4] {
+        if tags == [None; 5] {
             return Ok(());
         }
-        self.pending.stage(tags, next, u)
+        self.pending.stage(tags, next, view, u)
     }
 
     /// Edit a copy of the user's Setup and stage it (`set_user`).
@@ -512,7 +541,7 @@ impl<'v> Remote<'v> {
         controls::clamp_ranges(&mut u, self.facts().means, self.held_record().as_ref());
         let mut next = *self.settings();
         next.follow_setup(&u);
-        self.stage(&next, &u, false)
+        self.stage(&next, &self.fft(), &u, false)
     }
 
     pub(super) fn probe(&self, c: ChannelId) -> user::Probe {
@@ -584,13 +613,11 @@ impl Common for Remote<'_> {
     }
 
     /// Default scope + generator settings, scope mode, running; `UserSettings::reset` names what
-    /// stays. The FFT view stays as it is: its config belongs to the take loop, SCPI has no command
-    /// that could switch it on again, and the key focus that goes with it is the menu's, which a
-    /// message does not reach.
+    /// stays. The FFT view goes off, all its fields at their power-up values.
     fn reset(&mut self) {
         // The reset replaces the message's changes so far: an empty queue holds all of it, so no
         // push below can fail. What they set of the kept choices is in `next`.
-        const _: () = assert!(PENDING > 7);
+        const _: () = assert!(PENDING > 8);
         let mut next = *self.settings();
         next.reset();
         let mut gen = GenSettings::default();
@@ -606,10 +633,9 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
-        // the FFT view and the depth override stay on: the Setup the next key would build from the
-        // same choices
-        let u = self.setup_of(&next, Setup::default());
-        let _ = self.stage(&next, &u, true);
+        // the depth override stays: the Setup the next key would build from the same choices
+        let u = self.setup_of(&next, &Fft::DEFAULT, Setup::default());
+        let _ = self.stage(&next, &Fft::DEFAULT, &u, true);
         let _ = self.pending.stage_gen(&gen);
         if stopped {
             let _ = self.push(Op::RunStop(false));

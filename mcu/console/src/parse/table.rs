@@ -211,8 +211,6 @@ grammar! {
             Action::Keys(KeyCmd::Acquire(Some(Tb::from_index(n as usize)?))),
         MEAS: rest(b"MEAS? ", b"ERR channel 1..2") => Action::Keys(KeyCmd::Measure(channel(arg)?)),
         FFT_Q: exact(b"FFT?") => Action::Keys(KeyCmd::FftQuery),
-        FFT_0: exact(b"FFT 0") => Action::Keys(KeyCmd::Fft(false)),
-        FFT_1: exact(b"FFT 1") => Action::Keys(KeyCmd::Fft(true)),
         FFT_VIEW: rest(
             b"FFT 1 ",
             b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3|4> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \

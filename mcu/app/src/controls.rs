@@ -250,7 +250,7 @@ pub fn fft_item_store<V: FftView + ?Sized>(
     view.set_fft_view(&f);
 }
 
-/// The console's FFT view (FFT 0|1, FFT view) into the take-run config, the choices and the menu:
+/// A whole FFT view (console, SCPI) into the take-run config, the choices and the menu:
 /// the Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus
 /// follows its On/Off. A Source Math with Math off ends at CH1, like the menu's
 /// (`Fft::guard_math`).

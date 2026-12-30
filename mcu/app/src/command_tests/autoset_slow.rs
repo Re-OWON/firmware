@@ -65,8 +65,8 @@ impl Block {
             self.event_in_span &= !end.is_multiple_of(SPAN);
         }
         if end.is_multiple_of(LEVEL_BLOCK) {
-            let (tall, mid) = (self.max - self.min, (self.max + self.min) >> 1);
-            self.levels = (tall >= 16).then_some((mid + (tall >> 2), mid - (tall >> 2)));
+            let levels = ((3 * self.max + self.min) >> 2, (self.max + 3 * self.min) >> 2);
+            self.levels = (self.max - self.min >= 16).then_some(levels);
             let [min, max] = [self.min, self.max].map(|c| c as i8);
             self.read.extremes = Some(Extremes { min, max });
             (self.max, self.min) = (-128, 127);

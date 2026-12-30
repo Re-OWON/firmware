@@ -32,8 +32,6 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     // a RUN in the wait of a stop has a stop to take back
     let stopping = acq.stop_waits();
     let stopped = held || stopping;
-    // SCPI menu applies as the key path's
-    let choices = app::controls::menu_choices(app.settings(), &acq.take_run);
     Facts {
         // the calibrated level limit also before the first GEN entry (set_mode sets it only on
         // entering GEN), so a remote generator set in OSC mode or after ':MODe AG' in the same
@@ -75,8 +73,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
                 0
             },
         means: engine.trig_means(),
-        fft_on: choices.runtime.fft.is_some(),
-        fft_size: choices.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
+        fft: acq.take_run.fft_view_cfg().unwrap_or_default(),
+        fft_traces: acq.take_run.fft_traces(),
         depth_override: acq.take_run.depth(),
         seg: {
             let v = setup.map_or_else(Default::default, |s| engine.segment_view(fpga, &s));
@@ -130,7 +128,8 @@ pub(crate) fn apply_ops(
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
         let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
         // Reference Display = what is shown
-        app::scpi_link::apply_ops(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
+        let synced = |u: &_| files.ref_io.sync_menu(u);
+        app::scpi_link::apply_ops(app, &mut ports, &mut ui.menu, i, synced, ms)
     };
     let mut failed = done.failed;
     ui.timers.remote_choices(ms, limits_before, Limits::chosen(acq.app.settings()));

@@ -8,6 +8,7 @@
 use ::dmm::Group;
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
+use scope_core::fft::MenuItem;
 use scope_core::gen_settings::Field;
 use scope_core::measure::{Kind, Source};
 use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
@@ -121,6 +122,7 @@ macro_rules! branch {
 #[cfg(test)]
 mod dec_tests;
 mod dmm;
+mod fft;
 mod gen;
 mod measure;
 mod model;
@@ -130,6 +132,7 @@ mod screen;
 mod suspended;
 
 use self::dmm::*;
+use self::fft::*;
 use self::gen::*;
 use self::measure::*;
 pub(crate) use self::numfmt::*;
@@ -150,6 +153,8 @@ pub enum TreeItem {
     Own(Handlers<Instrument>),
     /// A menu setting by its vocabulary; an option index = a boolean, the option that is ON.
     Menu(Setting, Option<u8>, &'static [&'static str]),
+    /// A Measure > FFT item by its vocabulary.
+    Fft(MenuItem, &'static [&'static str]),
     /// A value of the generator screen.
     Gen(Field),
     /// A modulation value.
@@ -219,6 +224,7 @@ impl Item<Instrument> for TreeItem {
         match *self.own() {
             TreeItem::Own(ref own) => own.set(i, call),
             TreeItem::Menu(s, on_option, vocab) => i.menu_set(s, vocab, on_option, call),
+            TreeItem::Fft(item, vocab) => fft_set(item, vocab, i, call),
             TreeItem::Gen(field) => gen_set(field, i, call),
             TreeItem::Modulation(ref value) => modulation_value_set(value, i, call),
             TreeItem::ModulationF2(ref value) => modulation_f2_set(value, i, call),
@@ -246,6 +252,7 @@ impl Item<Instrument> for TreeItem {
             TreeItem::DecodeData => return decode_data_query(i, call, out),
             TreeItem::DecodeCount => return decode_count_query(i, call, out),
             TreeItem::Menu(s, _, vocab) => i.menu_query(s, vocab, call, out),
+            TreeItem::Fft(item, vocab) => fft_query(item, vocab, i, call, out),
             TreeItem::Gen(field) => gen_query(field, i, call, out),
             TreeItem::Modulation(ref value) | TreeItem::ModulationF2(ref value) => {
                 modulation_value_query(value, i, call, out)
@@ -273,6 +280,9 @@ impl Item<Instrument> for TreeItem {
 ///   pair items are CH2 vs CH1 under either CHn); no value = 9.91e37 (SCPI NaN).
 /// - MEASurement:ITEMs = the chosen types as `measure::TYPE_WORDS` writes them, comma-separated in
 ///   that order whatever the order of the set, NONE for an empty list.
+/// - FFT:PEAK = one to five pairs of '%.6e' Hz and '%.1f' level, comma-separated, strongest first;
+///   the level in the unit the FFT label names (dB of full scale; FFT:UNIT DBV: dBV or dBA). No
+///   peak or no spectrum yet = 9.91e37,9.91e37; FFT off = -221.
 /// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
 ///   ohm. FUNCtion* = the instrument's generator setting (GEN menu).
 /// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it
@@ -287,13 +297,14 @@ impl Item<Instrument> for TreeItem {
 ///
 /// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
 /// FUNCtion:BUZZer (the app has no buzzer setting).
-pub static TREE: [Node<Instrument>; 19] = [
+pub static TREE: [Node<Instrument>; 20] = [
     branch!("CH1", &CH1),
     branch!("CH2", &CH2),
     branch!("HORizontal", &HORIZONTAL),
     branch!("ACQuire", &ACQUIRE),
     branch!("DATa", &DATA),
     branch!("DECode", &DECODE),
+    branch!("FFT", &FFT),
     branch!("TRIGger", &TRIGGER),
     branch!("MEASurement", &MEASUREMENT),
     node!("FUNCtion", Some(function_s), Some(function_q), &FUNCTION),

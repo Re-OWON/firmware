@@ -161,7 +161,7 @@ fn lane1_owners(u: &Unit) -> usize {
     usize::from(s.trend()) + usize::from(math) + usize::from(fft.is_some())
 }
 
-/// Math on, then the console `FFT 1`: the FFT view takes lane 1, as its key does.
+/// Math on, then the console's FFT view: the FFT view takes lane 1, as its key does.
 #[test]
 fn console_fft_takes_lane_1_from_math_and_trend() {
     for trend in [false, true] {
@@ -373,19 +373,6 @@ fn rst_makes_64k_available_after_math() {
     u.scpi("*RST;:CH2:DISPlay OFF;:ACQuire:DEPMem 64K");
     assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
     assert_eq!((u.scpi(":ACQuire:DEPMem?").as_str(), u.app.user.depth), ("64K", Depth::K64));
-}
-
-/// `*RST` leaves the FFT view on; its Source Math goes to CH1, as Math is off then.
-#[test]
-fn rst_keeps_the_fft_view_without_its_math_source() {
-    let mut u = Unit::boot();
-    u.app.settings.set_math(1);
-    u.console_fft_view(&Fft { on: true, source: Source::Math, zoom: 2, ..Default::default() });
-    assert_eq!(u.app.settings.math(), 1, "one owner with Math");
-    u.scpi("*RST");
-    let view = u.engine.fft_view().unwrap();
-    assert_eq!((view.on, view.source, view.zoom), (true, Source::Ch1, 2));
-    assert_eq!((u.app.settings.math(), lane1_owners(&u)), (0, 1));
 }
 
 /// A message with more changes than the queue holds takes none of the refused command: choices and

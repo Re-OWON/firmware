@@ -132,7 +132,7 @@ class ChannelStats(wiring.Component):
         m.d.sync += [level_max.eq(Mux(two_blocks & (block_max < before_max), before_max, block_max)),
                      level_min.eq(Mux(two_blocks & (before_min < block_min), before_min, block_min))]
         # p2p and max + min are registered one clock after the level pair, the levels one clock
-        # later (p2p -> mid -> level as LUT ripple in one clock is too slow at 125 MHz). The pair
+        # later (the two sums as one LUT ripple are too slow at 125 MHz). The pair
         # holds, so they hold too. The level pair always has max >= min (an unseen block holds
         # 0 / 0, a seen one folds every sample into both), so max - min is 0..255 and
         # p2p >= MIN_P2P alone says that the block has a real swing.
@@ -142,12 +142,12 @@ class ChannelStats(wiring.Component):
                      sum_q.eq(level_max + level_min)]
         thr_hi, thr_lo = Signal(signed(9), name="thr_hi"), Signal(signed(9), name="thr_lo")
         edges_ok = Signal()
-        mid = sum_q >> 1
-        # a quarter of the swing: both thresholds are crossed only by a swing of more than half of
-        # p2p, so noise up to that height gives no second event on one edge
-        hyst = p2p[2:8]
-        m.d.sync += [thr_hi.eq(mid + hyst),
-                     thr_lo.eq(mid - hyst),
+        # a quarter of the swing inside the extremes: thr_hi = (3 max + min) >> 2 and
+        # thr_lo = (max + 3 min) >> 2, made from 2 (max + min) +- p2p. Both thresholds are crossed
+        # only by a swing of more than half of p2p, so noise up to that height gives no second event
+        # on one edge. Each is rounded once: an extreme that moves by one code moves it by one at most
+        m.d.sync += [thr_hi.eq(((sum_q << 1) + p2p) >> 2),
+                     thr_lo.eq(((sum_q << 1) - p2p) >> 2),
                      edges_ok.eq(p2p >= MIN_P2P)]
 
         # ---- Schmitt edges through the clock's samples -------------------------------------------

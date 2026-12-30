@@ -2,6 +2,7 @@
 
 use crate::command::generator::SetByMessage;
 use scope_core::decode::menu::DecodeOptions;
+use scope_core::fft::Fft;
 use scope_core::gen_settings::GenSettings;
 use scope_core::instrument::Mode;
 use scope_core::setup::Setup;
@@ -36,12 +37,14 @@ pub enum Op {
     Decode,
     /// The staged measurement types (Command::ChooseMeasures).
     Measures,
+    /// The staged FFT view (`App::apply_fft_view`).
+    Fft,
 }
 
 impl Op {
     /// A state op: its end state does not depend on its order against the other state ops.
     fn is_state(&self) -> bool {
-        matches!(self, Op::Menu | Op::User | Op::Gen | Op::Decode | Op::Measures)
+        matches!(self, Op::Menu | Op::User | Op::Gen | Op::Decode | Op::Measures | Op::Fft)
     }
 
     fn same_kind(&self, other: &Op) -> bool {
@@ -49,7 +52,7 @@ impl Op {
     }
 }
 
-/// Ops one message may queue after the state-op merge (a whole *RST = 7, and a self-calibration
+/// Ops one message may queue after the state-op merge (a whole *RST = 8, and a self-calibration
 /// asked before it).
 pub const PENDING: usize = 12;
 
@@ -69,10 +72,11 @@ pub struct Pending {
     pub(in crate::scpi_tree) reset: bool,
     /// The user's choices with this message's changes, a copy of the App's record: the menu values,
     /// the Decode options, the measurement types and the runtime options the rules between them
-    /// read. Valid while a Menu, Decode, Measures or User op is queued. The apply takes the values,
-    /// the Decode options and the types only: the App keeps its own runtime options.
+    /// read. Valid while a Menu, Decode, Measures, User or Fft op is queued. The apply takes the
+    /// values, the Decode options and the types only: the App keeps its own runtime options.
     settings: UserSettings,
     pub(super) user: Setup,
+    fft: Fft,
     pub(super) gen: GenSettings,
     /// What this message set itself (`TypeCut`: not a cut of the file limit).
     pub(in crate::scpi_tree) set_by: SetByMessage,
@@ -91,6 +95,7 @@ impl Pending {
             reset: false,
             settings: UserSettings::default(),
             user: Setup::default(),
+            fft: Fft::DEFAULT,
             gen: GenSettings::default(),
             set_by: SetByMessage::default(),
         }
@@ -109,13 +114,18 @@ impl Pending {
     pub(super) fn settings(&self) -> Option<&UserSettings> {
         self.ops()
             .iter()
-            .any(|o| matches!(o, Op::Menu | Op::User | Op::Decode | Op::Measures))
+            .any(|o| matches!(o, Op::Menu | Op::User | Op::Decode | Op::Measures | Op::Fft))
             .then_some(&self.settings)
     }
 
     /// The staged user Setup (valid while an `Op::User` is queued).
     pub fn user(&self) -> &Setup {
         &self.user
+    }
+
+    /// The staged FFT view (valid while an `Op::Fft` is queued).
+    pub fn fft(&self) -> &Fft {
+        &self.fft
     }
 
     /// The staged generator settings (valid while an `Op::Gen` is queued).
@@ -174,12 +184,13 @@ impl Pending {
         Ok(())
     }
 
-    /// Queue `tags` with the choices and the user Setup they carry; a queue without room for all of
-    /// them takes none.
+    /// Queue `tags` with the choices, the FFT view and the user Setup they carry; a queue without
+    /// room for all of them takes none.
     pub(super) fn stage(
         &mut self,
-        tags: [Option<Op>; 4],
+        tags: [Option<Op>; 5],
         settings: &UserSettings,
+        fft: &Fft,
         user: &Setup,
     ) -> Result<(), Error> {
         let before = self.len;
@@ -189,7 +200,7 @@ impl Pending {
                 return Err(e);
             }
         }
-        (self.settings, self.user) = (*settings, *user);
+        (self.settings, self.fft, self.user) = (*settings, *fft, *user);
         // Decode ahead of a Menu op of the same run: the App checks Mode Serial of the values
         // against its Decode options
         let ops = &mut self.ops[..self.len as usize];
@@ -198,6 +209,12 @@ impl Pending {
             if m < d && ops[m..d].iter().all(Op::is_state) {
                 ops[m..=d].rotate_right(1);
             }
+        }
+        // the FFT view ahead of the other state ops of its run: its apply builds the user Setup
+        // from the App's choices, the message's own Setup comes after it
+        if let Some(f) = at(ops, Op::Fft) {
+            let run = ops[..f].iter().rposition(|o| !o.is_state()).map_or(0, |k| k + 1);
+            ops[run..=f].rotate_right(1);
         }
         Ok(())
     }

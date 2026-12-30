@@ -1,7 +1,7 @@
 //! Host test (FWHOST harness + the fpga-model FIFO): the FFT view switched on over a held 4K / 8K
-//! record. The state (menu, RUN/STOP key, `FFT 1`, loop passes) is the fw's; the harness bus holds
-//! no record, so the runs are started on a model bus of the held record with the options the loop's
-//! own start builds (`decode_want`, `loop_reads`).
+//! record. The state (menu, RUN/STOP key, `:FFT:DISPlay`, loop passes) is the fw's; the harness bus
+//! holds no record, so the runs are started on a model bus of the held record with the options
+//! the loop's own start builds (`decode_want`, `loop_reads`).
 use super::*;
 use crate::console_cmd::host_harness::Harness;
 use crate::pass::take_run::{decode_want, loop_reads};
@@ -61,7 +61,7 @@ fn held_then_fft(length: u8, single: bool) -> Harness {
     for _ in 0..if single { 2 } else { 1 } {
         assert!(h.line("KEY RUNSTOP").starts_with("KEY RUNSTOP"));
     }
-    assert!(h.line("FFT 1").starts_with("FFT on"));
+    assert_eq!(h.line(":FFT:DISP ON;:FFT:DISP?"), "ON\n");
     h.passes(300);
     h
 }
