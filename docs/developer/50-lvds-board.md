@@ -175,9 +175,9 @@ If this is wrong, the scope part stays off with a message after nine starts, or 
 the rest of the instrument works. The section `ADC link` of the installer's `report.txt` then holds the last delay tried
 (second line of `FPGA?`) and the lane check rows; [section 8](#which-reading-tells-which-fault) says how to read them.
 Then the first change is the constant fine phase of outputs C2 and C3 in `clock_params.py`, both by the same count
-(1 = 125 ps, 4 = a quarter of a lane bit): a new image without new logic. The stepper comes only when no constant gives a window of at least 2 values. It needs rows 0xB0 /
-0xB1 on this board, a select that takes C2 and C3 in turn, a step clock from `core`, and a firmware walk after every
-lock.
+(1 = 125 ps, 4 = a quarter of a lane bit): a new image without new logic. The stepper comes only when no
+constant gives a window of at least 2 values. It needs rows 0xB0 / 0xB1 on this board, a select that takes C2 and C3 in
+turn, a step clock from `core`, and a firmware walk after every lock.
 
 | Fact | Grade |
 |---|---|
