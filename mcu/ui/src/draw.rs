@@ -63,7 +63,9 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
 /// Text with its baseline on `row` in FACE_S (`face::FACE_S`); its glyph rows base - 8 ..= base + 2
 /// lie inside the text cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
-    crate::face::text(f, crate::face::FACE_S, s, x, row, c);
+    if f.rows_hit(row - CELL_BASE, row - CELL_BASE + CELL_H - 1) {
+        crate::face::text(f, crate::face::FACE_S, s, x, row, c);
+    }
 }
 
 /// Pen advance of `s` in the text face: the sum of the FACE_S advances.
@@ -97,6 +99,9 @@ pub(crate) fn slot_text(
     row: i32,
     c: Code,
 ) {
+    if !f.rows_hit(row - CELL_BASE, row - CELL_BASE + CELL_H - 1) {
+        return;
+    }
     let (lw, vw) = (text_width(label), text_width(value));
     text(f, label, x, row, c);
     text(f, value, x_end.max(x + lw + vw) - vw, row, c);

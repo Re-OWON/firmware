@@ -6,7 +6,8 @@
 //! 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`),
 //! never 6 * len. `draw::text` / `draw::slot_text` draw FACE_S. The colours of the Carbon set are
 //! ours too (docs/reverse-engineering/PROVENANCE.md, "the default colours and their names").
-use crate::{BAND_ROWS, Code, Frame};
+use crate::frame::nib_set;
+use crate::{BAND_ROWS, Code, Frame, WIDTH};
 
 /// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact
 /// device types): `dx` / `dy` = the bitmap's top-left from the pen at the baseline (dy < 0 above
@@ -114,6 +115,7 @@ impl PFont {
     }
 
     /// Bit `i` (row-major inside the glyph's w x h box) of glyph `g` set.
+    #[inline(always)] // the pixel loop of `text`
     fn ink(&self, g: &Glyph, i: usize) -> bool {
         let byte = self.bits[g.off as usize + i / 8];
         (byte >> (7 - i % 8)) & 1 != 0
@@ -136,13 +138,14 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
         let Some(g) = face.glyph(ch) else { continue };
         let (gx, gy, w, h) =
             (pen + i32::from(g.dx), base + i32::from(g.dy), i32::from(g.w), i32::from(g.h));
-        // columns left of the screen are skipped once; each glyph row starts at its bit offset
-        let first_col = (-gx).max(0);
+        // the columns of the glyph on the screen; each glyph row starts at its bit offset
+        let (col0, col1) = ((-gx).max(0), w.min(WIDTH as i32 - gx));
         for r in gy.max(band0)..(gy + h).min(band1) {
+            let row = f.row_mut(r as usize);
             let row_bit = ((r - gy) * w) as usize;
-            for col in first_col..w {
+            for col in col0..col1 {
                 if face.ink(g, row_bit + col as usize) {
-                    f.set((gx + col) as usize, r as usize, c);
+                    nib_set(row, (gx + col) as usize, c.0);
                 }
             }
         }

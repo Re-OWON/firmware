@@ -64,6 +64,12 @@ impl Frame {
         self.bytes.fill(c << 4 | c);
     }
 
+    /// The pixels of screen row `y`, a row this band holds (`nib_set` by column).
+    pub(crate) fn row_mut(&mut self, y: usize) -> &mut [u8] {
+        let first = (y - self.y0) * WIDTH / 2;
+        &mut self.bytes[first..first + WIDTH / 2]
+    }
+
     /// Out-of-range coordinates and rows outside the band are ignored (clipping).
     pub fn set(&mut self, x: usize, y: usize, code: Code) {
         if x >= WIDTH || y < self.y0 || y >= self.y0 + BAND_ROWS {
