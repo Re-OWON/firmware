@@ -1,0 +1,81 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# dots wrap: the shifted product is cut to 20 bits
+xy.py	p.as_signed()[10:34]	p.as_signed()[10:30].as_signed()	main	plane row far_ch1_-16384
+
+# upper clip limit one too high
+xy.py	y_sum_q > Y_TOP	y_sum_q > Y_TOP + 1	main	plane row clip_right
+
+# lower clip limit one too low
+xy.py	y_sum_q < -Y_LIMIT	y_sum_q < -Y_LIMIT - 1	main	plane row clip_left
+
+# a dot is drawn if only CH2 is inside
+xy.py	y_valid & y_ch & ~y_clip & ~clip1	y_valid & y_ch & ~y_clip	main	plane row clip_left
+
+# odd start: the element before the record is drawn
+xy.py	first_q & start[0]	Const(0, 1)	main	plane row one_odd
+
+# the zero flag of the element counter comes one element early: the last dot is missing
+xy.py	cnt_zero.eq(cnt == 0)	cnt_zero.eq(cnt <= 1)	main	plane row length_513
+
+# the last bit of the plane is not cleared
+xy.py	XY_PLANE - 2	XY_PLANE - 3	main	plane row wrap
+
+# the ring goes back while dots are still under way
+xy.py	DRAIN = 15 	DRAIN = 5 	main	plane write row wrap
+
+# roll: the newest finished record is asked for
+xy.py	Mux(settings.roll, TakeKind.LIVE, TakeKind.NEWEST)	TakeKind.NEWEST	main	kind row roll
+
+# `want` stays high between two requests
+xy.py	[state.eq(ASK), want.eq(0), *new_frame]	[state.eq(ASK), *new_frame]	main	want row ask_again
+
+# a frame toggle while the record is drawn copies the settings
+xy.py	        with m.Switch(state):	        with m.If(frame_toggle):\n            m.d.sync += settings.eq(self.settings)\n        with m.Switch(state):	main	plane row toggle_in_draw_1
+
+# `xy_on` reaches the display without a frame toggle
+xy.py	self.plane.xy.eq(visible)	self.plane.xy.eq(visible & st.xy_on)	main	xy row odd
+
+# a SINGLE record is drawn
+xy.py	(record.extent.fmt == FMT_DUAL)	(record.extent.fmt != FMT_PEAK)	main	plane row single
+
+# dots with CH2 off
+xy.py	(settings.ch_enable == 0b11)	settings.ch_enable[0]	main	plane row only_ch1
+
+# the ring after the granted one is read
+reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self.ring + 1, WORD_BITS)	main	plane row wrap
+
+# the store is asked for a word while the grant is awaited
+xy.py	self.rd.valid.eq(fetch.rd.valid),	self.rd.valid.eq(fetch.rd.valid | (state == WAIT)),	main	store read row wrap
+
+# the clearing of the plane runs one bit too far
+xy.py	plane_addr == XY_PLANE - 2	plane_addr == XY_PLANE - 1	main	xy_addr row wrap
+
+# `want` does not fall after the last dot
+xy.py	want.eq(0), running.eq(0), complete.eq(1)]	running.eq(0), complete.eq(1)]	main	no end row wrap
+
+# a frame toggle while the record is drawn shows the half picture
+xy.py	        with m.Switch(state):	        with m.If(frame_toggle):\n            m.d.sync += front.eq(~front)\n        with m.Switch(state):	main	front row toggle_in_draw_1
+
+# the drawn picture never comes on the screen
+xy.py	want.eq(0), running.eq(0), complete.eq(1)]	want.eq(0), running.eq(0)]	main	xy row odd
+
+# the planes change at every frame toggle, also without a new picture
+xy.py	front.eq(front ^ complete)	front.eq(~front)	main	front row wrap
+
+# one picture is taken for a new one at each later frame toggle
+xy.py	complete.eq(0),	complete.eq(complete),	main	front row ask_again
+
+# the empty plane of a record without dots does not come on the screen
+xy.py	want.eq(0), complete.eq(1)]	want.eq(0)]	main	front row peak
+
+# after `xy_on` rises the plane is shown before the first new picture
+xy.py	visible.eq(self.settings.xy_on & (visible | complete))	visible.eq(self.settings.xy_on)	main	xy row on_again
+
+# the shown front plane is inverted for the one clock in which `want` has just fallen (a one-clock
+# glitch the draw loop never looked at)
+xy.py	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]\n        fell = Signal(name="fell")\n        m.d.sync += fell.eq(want)\n        m.d.comb += self.plane.front.eq(front ^ (fell & ~want))	main	front at finish
+
+# the same for `xy` (the plane is shown)
+xy.py	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]	m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]\n        fell = Signal(name="fell")\n        m.d.sync += fell.eq(want)\n        m.d.comb += self.plane.xy.eq(visible ^ (fell & ~want))	main	xy at finish
+

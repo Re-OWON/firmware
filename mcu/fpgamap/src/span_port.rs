@@ -1,4 +1,4 @@
-//! Test model of the compositor's trace port, built from fpga/hds307s/compose (not from
+//! Test model of the compositor's trace port, built from fpga/scope/compose (not from
 //! `spans::push_lanes`), so the upload tests judge the writer against the port's rules. A
 //! `fpga_model::Behaviour`: the test drives it through `fpga_model::RegFile` (`SpanPort::bus()`),
 //! which checks every access against the row kinds and logs it. Any live lane write or swap request

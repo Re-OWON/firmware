@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fetches and builds the tools of toolchain/ci/fpga_image.sh that hold no chip data, on a machine that has none of them.
 #   [JOBS=<n>] bash toolchain/ci/image_tools.sh TOOLS_DIR      (cwd = the directory that holds toolchain/, fresh clone)
-# Reads  the pins: toolchain/*_pin.txt, nixpkgs of toolchain/ci/tools.pin, the default row of fpga/verify/chip/forks.tsv.
+# Reads  the pins: toolchain/*_pin.txt, nixpkgs of toolchain/ci/tools.pin, the default row of fpga/common/flow/forks.tsv.
 # Writes TOOLS_DIR (new): the clones and venv/ (Amaranth); toolchain/ext: yosys, nextpnr and the generator of its chip
 #        database (toolchain/nextpnr_eg4/fork_chipdb.sh makes that from the chip data); toolchain/local.env.
 # Needs  git, python3 with venv, and nix (single user or a daemon that this user may use, or sudo).
@@ -19,7 +19,7 @@ clone() {   # $1 = repository, $2 = directory, $3 = commit or tag; the history i
 clone prjeagle prjeagle "$(head -1 toolchain/prjeagle_pin.txt)"
 clone yosys-eg4 yosys-main "$(pin toolchain/yosys_pin.txt tag)"
 git -C "$TOOLS/yosys-main" submodule --quiet update --init --depth 1
-. fpga/verify/chip/fork.sh
+. fpga/common/flow/fork.sh
 FORK=$(fork_default); BIN=$(fork_get "$FORK" bin); VERSION=$(fork_get "$FORK" tar)   # fork-version=<tag>-<n>-g<commit>
 clone nextpnr-eg4 nextpnr "${VERSION##*-g}"
 echo "TOOL_FORKS=$TOOLS" > toolchain/local.env

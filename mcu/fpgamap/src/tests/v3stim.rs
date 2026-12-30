@@ -108,12 +108,12 @@ fn k4(s: Setup) -> Setup {
 /// replayed by the chip testbench / cosim. One line per op: `W rr vvvv` (hex register write), `T n`
 /// (CMD_TAKE, poll READY, read TAKE_LEN, TAKE_START and TAKE_REF, pop n words of RECORD_FIFO,
 /// release), `P n` (`T n` of a take that is already written), `R rr` (one register read), `D us`
-/// (simulated wait); the replay list format of fpga/verify/v3stim. The window rows of a take stand
-/// before it, n = its WIN_WORDS. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3,
-/// the `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The lists directly
-/// in fpga/verify/v3stim/ are of the older register layout and frozen (no generator left: start()
-/// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
-/// follow the record of the authors' instrument.
+/// (simulated wait); the replay list format of fpga/scope/verify/v3stim. The window rows of a take
+/// stand before it, n = its WIN_WORDS. Checked in under fpga/scope/verify/v3stim/v3/<name>.lst
+/// (interface v3, the `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The
+/// lists directly in fpga/scope/verify/v3stim/ are of the older register layout and frozen (no
+/// generator left: start() writes interface v3 only). The lists follow the calibration record
+/// `table`; the checked-in ones follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
     let inst = Instrument::new(table);
     [
@@ -156,7 +156,7 @@ fn v3stim_peak_lists() {
 /// whose scenario is gone is not left behind for the replay to run.
 #[test]
 fn v3stim_dir_holds_the_generated_lists_only() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim/v3");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim/v3");
     let mut want: Vec<String> = v3stim_scenarios(crate::test_record::TABLE)
         .iter()
         .map(|(name, _)| format!("{name}.lst"))
@@ -200,7 +200,7 @@ fn v3stim_takes_bring_their_window() {
 #[recorded::recorded("testdata/TABLE.BIN")]
 #[test]
 fn v3stim_lists() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/scope/verify/v3stim");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
     for (name, ops) in v3stim_scenarios(&crate::test_record::device_table()) {
         // replay stimulus directive: the cosim ramp shift (default sh 11 = ~4.2 ms period; sh 3 =

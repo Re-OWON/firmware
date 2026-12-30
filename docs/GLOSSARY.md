@@ -33,8 +33,8 @@ frame buffer; a band whose content changed is dirty and only dirty bands are upl
 no watchdog while a debugger is attached. Its reset stub is reused by the own bootloader (docs/17).
 Its build tool is deleted (cfc700181b); dumps from before 12-23 hold it, and `boot_own_install.py --restore` takes them.
 
-**block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
-one verification directory `fpga/verify/<blk>/` (docs/developer/30-amaranth-fpga §2).
+**block** - one functional unit of the FPGA design: one Amaranth module in `fpga/scope/`, one document in `docs/`,
+one verification directory `fpga/*/verify/<blk>/` (docs/developer/30-amaranth-fpga §2).
 
 **BRAM9K / MULT18** - EG4 primitives: a 9 Kbit block RAM and an 18 x 18 multiplier; with the FIFOs the block RAMs
 fill the 64 EMB (embedded memory block) sites.
@@ -53,14 +53,14 @@ yosys flow switches it off (`-nocmp2lut`).
 **COMMIT group** - registers that together hold one value wider than 16 bits; written low word first, the high word
 commits all words at once (docs/46 §0, `regmap_v3.COMMIT`).
 
-**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`fpga/verify/cosim/`, `fpga/verify/v3stim/`). The default model is the activity-gated one built with clang++ (about 15 times as fast as the plain model, `toolchain/verilator/results/round3.md`); `COSIM_PLAIN=1` builds the plain model (`fpga/verify/cosim/libkey.sh`).
+**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`fpga/scope/verify/cosim/`, `fpga/scope/verify/v3stim/`). The default model is the activity-gated one built with clang++ (about 15 times as fast as the plain model, `toolchain/verilator/results/round3.md`); `COSIM_PLAIN=1` builds the plain model (`fpga/scope/verify/cosim/libkey.sh`).
 
 **CRPR** - clock reconvergence pessimism removal: the clock path shared by launch and capture is not counted as skew
 in a timing check.
 
 **damage** - a deliberate fault injected into the emitted Verilog or the source (by `sed`) that a block testbench must
-detect; every block verification runs at least one and fails if a damage is not caught (`fpga/verify/damage.sh`,
-`fpga/verify/facade/damages.tsv`).
+detect; every block verification runs at least one and fails if a damage is not caught (`fpga/common/verify/damage.sh`,
+`fpga/scope/verify/facade/damages.tsv`).
 
 **debug window** - rows 0x90-0x9F and 0xD8-0xE9 (unit test bank); present only in the images of the kinds the rows name
 (docs/46 §2).
@@ -83,7 +83,7 @@ samples per element); min/max per channel per decimation interval (docs/31 §1).
 **element / idx** - one entry of the recorder's sample stream (2 or 4 bytes) and its 17-bit running number; positions
 are element indices, not clock cycles (docs/31 §1).
 
-**emit** - writing an Amaranth block or the top as Verilog (`fpga/hds307s/emit.py`); runs on any machine with the Amaranth fork (`fpga/README.md`).
+**emit** - writing an Amaranth block or the top as Verilog (`fpga/scope/emit.py`); runs on any machine with the Amaranth fork (`fpga/README.md`).
 
 **EXMC** - the GD32 external memory controller; the MCU <-> FPGA register bus (8-bit address, 16-bit data) (docs/46 §0,
 docs/41).
@@ -97,12 +97,12 @@ vendor tool, snapshots of the nextpnr fork (`nextpnr-eg4/snap/`: binary and chip
 documents of the flow; none of it is in this tree.
 
 **facade** - the FPGA block that decodes the register bus into block settings, commands and write streams and serves
-register reads (docs/41, `fpga/hds307s/facade.py`).
+register reads (docs/41, `fpga/scope/facade.py`).
 
 **fast flash** - the first 256 KB of the GD32F303 flash (below 0x08040000), which runs without wait states; the hot code
 must end there (an ASSERT of `mcu/fw/memory.x`).
 
-**FD34x (fd34f, fd34h, fd34m, fd34n, fd34o)** - names of nextpnr forks in `fpga/verify/chip/forks.tsv`: each is its
+**FD34x (fd34f, fd34h, fd34m, fd34n, fd34o)** - names of nextpnr forks in `fpga/common/flow/forks.tsv`: each is its
 predecessor plus the change in the note column. `chip/fork.sh` and the flow scripts select a fork by these names and by the
 upper-case token in column 7, so they stay as written.
 
@@ -115,7 +115,7 @@ now rows of the open-work list.
 
 **G6** - the stock simulation compare: a design's post-synthesis netlist simulated against the stock design on named
 scenarios, equal wherever stock is defined; at interface v3 it is the replay of firmware scenario lists
-(`fpga/verify/cosim/`, `fpga/verify/v3stim/`).
+(`fpga/scope/verify/cosim/`, `fpga/scope/verify/v3stim/`).
 
 **gate candidate** - the FPGA image meant for a gate; it needs full timing closure.
 
@@ -124,7 +124,7 @@ scenarios, equal wherever stock is defined; at interface v3 it is the replay of 
 **gf** - the authors' build machine for the heavy jobs (simulation with all damages, synthesis, place and route), and
 its runner script of the toolchain (not published).
 
-**GF_PREFLIGHT / GF_IVL** - environment variables read by `fpga/verify/lib.sh` and the verify scripts. GF_PREFLIGHT set:
+**GF_PREFLIGHT / GF_IVL** - environment variables read by `fpga/common/verify/lib.sh` and the verify scripts. GF_PREFLIGHT set:
 the compile-only preflight of the build tools (vvp and yosys are stubs, only emits and compiles count). GF_IVL: the directory
 of the iverilog installation in use, echoed in the INFO line. The names come from the script of the build tools that sets them.
 
@@ -140,11 +140,11 @@ FPGA design or a unit measurement); it stays marked until a test proves or refut
 **image ID** - the value register 0xBE reads (interface v3: 0x53C4); the firmware enables scope features only on the ID
 it was built for (docs/46 §1).
 
-**image kind** - register 0x05: product, debug or unit image (one value each, `fpga/hds307s/regmap_v3.py` `IMAGE_KINDS`);
+**image kind** - register 0x05: product, debug or unit image (one value each, `fpga/scope/regmap_v3.py` `IMAGE_KINDS`);
 it tells which unit test rows an image has and nothing else (docs/46 §3).
 
 **interface v3** - the current MCU <-> FPGA register interface (image ID 0x53C4), defined by
-`fpga/hds307s/regmap_v3.py` and explained in docs/46. Two earlier map generations existed during development; they are
+`fpga/scope/regmap_v3.py` and explained in docs/46. Two earlier map generations existed during development; they are
 history and not part of this tree; no code uses them any more.
 
 **map_rev** - register 0x04: the revision of the register table within interface v3 (docs/46 §1).
@@ -161,7 +161,7 @@ docs/43).
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, the block's `<Block>Settings` struct; docs/31 §6).
 
 **OPEN-1** - this chip reads an unconnected primitive input as 1, so every used input is driven explicitly
-(headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/developer/30-amaranth-fpga §4).
+(headers of `fpga/common/clocks.py` and `pads.py`, docs/developer/30-amaranth-fpga §4).
 
 **overlay** - the MCU-drawn 320 x 240 x 4 bit picture (text, menus, grid, traces computed by the MCU) uploaded to the FPGA
 and shown through the palette (docs/39, `mcu/ui`).
@@ -169,7 +169,7 @@ and shown through the palette (docs/39, `mcu/ui`).
 **OWN** - marks a behaviour or feature of this design that the stock design does not have (no stock counterpart).
 
 **P14M2** - the hold check of the packaging script `s7pkg`: no failing hold arc on any clock of the routed run
-(conservative timing); the `hold=1` column of `fpga/verify/chip/forks.tsv` marks forks whose runs need it.
+(conservative timing); the `hold=1` column of `fpga/common/flow/forks.tsv` marks forks whose runs need it.
 
 **PA1 / power hold** - the MCU pin that keeps the scope powered; low = unit off (docs/17).
 
@@ -208,17 +208,17 @@ to recover a unit (`mcu/console`).
 **s7pkg** - the packaging script of the build tools (`toolchain/package/s7pkg.sh`, not in this tree): routed run to the one
 FPGA image, after the gates stamp, DRC, PLL placement, hold check (P14M2) and pad drive.
 
-**s7pnr_s<SEED>** - the name of the run directory `fpga/build/pnr/runs/s7pnr_s<SEED>/` that `fpga/verify/chip/pnr.sh` makes for
+**s7pnr_s<SEED>** - the name of the run directory `fpga/build/pnr/runs/s7pnr_s<SEED>/` that `fpga/common/flow/pnr.sh` makes for
 placement seed SEED, and of its netlist `hds_s7pnr_s<SEED>.v`; the checks and testbenches find the run by this name.
 
 **s7top** - part of the file names of the co-simulation model (`libcosim_s7top_<sha>.so`, `vl_s7top_<sha>`): the Verilated
-top, built by `fpga/verify/cosim/build.sh` from the emitted chip top.
+top, built by `fpga/scope/verify/cosim/build.sh` from the emitted chip top.
 
 **S4 reserve** - the MCU RAM (up to 8 KB) kept free for the S4 features.
 
 **SCPI** - the text command language of the instrument over USB (`mcu/scpi`, `mcu/app/src/scpi_tree/`).
 
-**SDC** - timing-constraint file of the FPGA flow (`clocks.sdc`, written beside the chip netlist from the clock table `fpga/hds307s/clock_table.py`).
+**SDC** - timing-constraint file of the FPGA flow (`clocks.sdc`, written beside the chip netlist from the clock table `fpga/common/clock_table.py`).
 
 **seed / seed spread** - the placement seed of one place-and-route run; spread = max - min of a metric over the seeds
 of one A/B arm.
@@ -227,7 +227,7 @@ of one A/B arm.
 (docs/developer/34-take-plan).
 
 **simplify items** - the interface simplifications of the architecture review, tagged K/A/D/G/X (e.g. K8, A5) in
-`fpga/hds307s/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).
+`fpga/scope/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).
 
 **slot A / slot B** - the two SPI1 image areas: A at offset 0 = the one bundle image, loaded by power-on (default); B at
 0x100000 = the restore image (RESTORE MODE), loaded through the jump record when slot A is broken, or by console `RELOAD B`
@@ -285,7 +285,7 @@ and the TDC rows 0x90, 0xD8-0xDF (unit image) (docs/44, docs/46 §3).
 **USBTMC** - USB Test & Measurement Class, the USB transport for SCPI (`mcu/usbtmc`).
 
 **v3stim** - replay of register-stimulus lists on the whole FPGA design in cosim, compared against expected results
-(`fpga/verify/v3stim/`).
+(`fpga/scope/verify/v3stim/`).
 
 **VERDICT** - the last line of every verification script, `VERDICT <name> PASS|FAIL ...`; tools parse it
 

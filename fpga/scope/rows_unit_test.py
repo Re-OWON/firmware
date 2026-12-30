@@ -1,0 +1,35 @@
+# Unit test rows (docs/developer/44-unittest.md; testbank.py): read-only rows of the unit test images,
+# outside the v3 rows. Each row names the image kinds that have it. UNIT_REV = layout revision read
+# at row 0x90 (a host decoder refuses another value; an image that is not the unit image reads 0
+# there). Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
+from common.regtypes import Row
+
+UNIT_REV = 15
+
+PAGE1 = [
+    Row(0x90, "ut_rev", "R", images=("unit",)),
+    Row(0x91, "ut_clk_10m", "R", images=("debug", "unit")),
+    Row(0x92, "ut_clk_pll0ref", "R", images=("debug", "unit")),
+    Row(0x94, "ut_clk_lcd_out", "R", images=("debug", "unit")),
+    Row(0x95, "ut_clk_lcd_pix", "R", images=("debug", "unit")),
+    Row(0x96, "ut_clk_pll0_fb", "R", images=("debug", "unit")),
+    Row(0x97, "ut_clk_cap125", "R", images=("debug", "unit")),
+    Row(0x99, "ut_pll_lock", "R", images=("debug", "unit")),
+    Row(0x9A, "ut_psdone", "R", images=("debug", "unit")),
+    Row(0x9B, "ut_psstep", "R", images=("debug", "unit")),
+    Row(0x9C, "ut_bram_status", "R", images=("debug", "unit")),
+    Row(0x9D, "ut_bram_mismatch", "R", images=("debug", "unit")),
+    Row(0x9F, "ut_bram_after", "R", images=("debug", "unit")),
+]
+
+TDC = [
+    Row(0xD8, "ut_tdc_status", "R", images=("unit",)),
+    Row(0xD9, "ut_tdc_hold_half", "R", images=("unit",)),
+    Row(0xDA, "ut_tdc_hold_lut", "R", images=("unit",)),
+    Row(0xDB, "ut_tdc_hold_carry", "R", images=("unit",)),
+    Row(0xDC, "ut_tdc_hold_fan", "R", images=("unit",)),
+    Row(0xDD, "ut_tdc_hold_bram", "R", images=("unit",)),
+    Row(0xDE, "ut_tdc_hold_dsp", "R", images=("unit",)),
+    Row(0xDF, "ut_tdc_hold_ocv", "R", images=("unit",)),
+]

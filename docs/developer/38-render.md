@@ -5,8 +5,8 @@ and the y model (sample -> screen row) that it uses. The FPGA trace renderer is 
 and writes them into the compositor's span buffer (docs/39, docs/46). Cursors and the trigger marker are MCU overlay
 pixels (docs/39).
 
-- **Code:** `fpga/hds307s/xy.py`, clock domain `core`.
-- **Verification:** `fpga/verify/xy/verify.sh`.
+- **Code:** `fpga/scope/xy.py`, clock domain `core`.
+- **Verification:** `fpga/scope/verify/xy/verify.sh`.
 - **Rows** (docs/46 names, addresses there): `xy_on`, `xy_off_ch1`, `xy_scale_ch1`, `xy_pos_ch1`, `xy_off_ch2`,
   `xy_scale_ch2`, `xy_pos_ch2`. The block also reads `roll` and `ch_enable` (rows of the recorder and front-end windows).
 - **Behaviour it is modelled on:** the original display path: dots in a bit plane, one per element, no dot where a channel
@@ -44,8 +44,8 @@ complete new picture (until then the live spans stay) and falls at the first fra
 The renderer of the original design (trace buffer, column step and decimation timer, peak pair staging, line-buffer copies)
 has no counterpart: the trace is the MCU's.
 
-## 4. Verification: `fpga/verify/xy/verify.sh`
+## 4. Verification: `fpga/scope/verify/xy/verify.sh`
 Testbench on the emitted `xy` with a store model: the take port and the settings copy against the XY reader of the record model
-(`fpga/verify/model/readers.py`), each plane against the dot formula, with the clip limits, far dots (no wrap), odd start,
+(`fpga/scope/verify/model/readers.py`), each plane against the dot formula, with the clip limits, far dots (no wrap), odd start,
 record lengths around 512 elements (511 to 1025), a wrapped ring record, SINGLE / PEAK / channel-off records (empty plane). Damaged copies of the source
 (`damages.tsv`) must fail the plane rows; quick synthesis.

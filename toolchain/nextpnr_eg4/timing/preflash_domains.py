@@ -12,9 +12,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../fpga"))
-from hds307s import clock_table  # noqa: E402  (standard library only)
+from common import clock_table  # noqa: E402  (standard library only)
 
-# A domain finds its net through sta_domains.json (written by fpga/verify/chip/pll_post.py for the run: domain -> decoded names),
+# A domain finds its net through sta_domains.json (written by fpga/common/flow/pll_post.py for the run: domain -> decoded names),
 # without that file through the netlist: the PLL with CLKC4 enabled is pll3, the other one pll0, and the name is the one of
 # the optional name table (net_names.json, 'pllK.clkc_N', K = instance number) or pllK_clkc_N. Only names declared as wires
 # in HDS.v are timed. The report names the domains and pin clocks without a net and the clocks without an endpoint.

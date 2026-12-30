@@ -1,4 +1,4 @@
-# Sourced by fpga/verify/chip/pnr.sh (cwd hds307s/): YOSYS = the pinned yosys fork
+# Sourced by fpga/common/flow/pnr.sh (cwd hds307s/): YOSYS = the pinned yosys fork
 # (toolchain/yosys_pin.txt, or the file of env YOSYS_PIN; tag eg4-<base>-N built from src.tar, build_yosys.sh). Refuses a missing build, a build
 # whose pin.stamp differs from the pin file, and a binary whose `yosys -V` does not name "git sha1 <tag>," (the build sets it).
 # YOSYS_FORK_BIN=PATH: use that yosys binary instead (an experimental build), no pin check.

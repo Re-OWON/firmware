@@ -1,5 +1,5 @@
 # serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs serial_trigger_vectors;
-# read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg
+# read by fpga/scope/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg
 # (pattern / mask 64 bit, cfg = row 0x48); R la lb count = count clock entries (DUAL: lane
 # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit
 # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)

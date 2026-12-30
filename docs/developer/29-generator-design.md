@@ -3,9 +3,9 @@
 Specifies the generator core (125 MHz, the `core` clock): one phase accumulator, the 1024-point table with clean-jump
 information, linear interpolation. The outer contract (registers, apply command, band PWMs, output stage) is docs/42.
 
-- **Code:** `fpga/hds307s/gen_core.py` (`Points`, `Timebase`, `Source`), used by `fpga/hds307s/gen.py` (settings, output
+- **Code:** `fpga/scope/gen_core.py` (`Points`, `Timebase`, `Source`), used by `fpga/scope/gen.py` (settings, output
   stage).
-- **Verification:** `fpga/verify/gen/verify.sh` (through the generator block); the MCU side of the table (the jump
+- **Verification:** `fpga/scope/verify/gen/verify.sh` (through the generator block); the MCU side of the table (the jump
   rule and the point computation) has host tests in `mcu/fpgamap/src/gen.rs`.
 - **Stock behaviour it is modelled on:** the stock generator's register meanings and output waveforms;
   designed from scratch, not a port: latency and edge details may differ, waveforms and interface timing are kept.

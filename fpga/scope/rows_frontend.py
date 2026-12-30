@@ -1,0 +1,84 @@
+# Register rows: front-end window 0x20-0x2F: sample interval, interleave, peak / hi-res / low-pass,
+# per-lane ADC arithmetic. Assembled with the other row files by
+# regmap_v3.py (the one table; Row notes: regtypes.py).
+from common.regtypes import Row, Follows, setting
+
+ROWS = [
+    Row(0x20, "sample_reload_lo", "W",
+        apply="row", sinks=(setting("frontend", "sample_div"),),
+        doc=("sample interval - 1 in 125 MHz clocks, 30 bits (the low word and bits 13:0 of the "
+             "high word; the bits above are dropped): the MCU writes 2 x div - 1 for dual-channel "
+             "PEAK, "
+             "else max(div, 1) - 1 (`mcu/fpgamap/src/acq.rs`); the frontend only reloads its "
+             "counter with it")),
+    Row(0x21, "sample_reload_hi", "W",
+        apply="row", sinks=(setting("frontend", "sample_div"),),
+        doc=Follows(0x20)),
+    Row(0x22, "interleave", "W",
+        apply="row", sinks=(setting("frontend", "interleave"),),
+        doc=("[0] single channel: at reload 0 (250 MSa/s) an element = (group a, group b) of one "
+             "clock; at "
+             "reload != 0 (map_rev 3) = group a at two consecutive interval ends (lane 0 = n, lane "
+             "1 = n + "
+             "1), one element per 2 intervals")),
+    Row(0x23, "peak", "W",
+        apply="row", packed="PeakRow", sinks=(setting("frontend", "peak"),),
+        doc=("[0] PEAK (min/max) acquisition; [4:1] hires_log2 = k: outside PEAK each "
+             "stored sample = (sum of the last 2^k corrected samples of its interval + 2^(k-1)) >> "
+             "k (the window "
+             "ends at the element's sample instant; interval < 2^k: the whole interval, same "
+             "shift); packed "
+             "SINGLE: lanes = group-a means of intervals n, n + 1; k is ignored in PEAK; trigger "
+             "and stats see "
+             "the plain samples for every k; the MCU writes k = min(floor(log2(interval in "
+             "clocks)), 15) in HiRes "
+             "and 0 otherwise: 2^k > interval is never written; write-only, reads 0; "
+             "[7:5] acq_lp = k 0..4 ("
+             "5..7 act as 4): k != 0 passes the corrected samples through two cascaded 2^k-sample "
+             "boxcars, rounded, before the trigger tap and the element former (SINGLE: over the "
+             "250 MSa/s a/b "
+             "sequence, DUAL: per channel), so trigger, stats and record see the filtered samples "
+             "and shift by the "
+             "same 8 clocks + 2^k - 1 samples; k = 0 = off (the unfiltered path)")),
+    Row(0x24, "adc_ofs_a", "W",
+        sinks=(setting("frontend", "adc_ofs_a"),),
+        doc=("ADC offset per lane")),
+    Row(0x25, "adc_ofs_b", "W",
+        sinks=(setting("frontend", "adc_ofs_b"),),
+        doc=Follows(0x24)),
+    Row(0x26, "over_thr_a", "W",
+        sinks=(setting("frontend", "over_thr_a"),),
+        doc=("signed 10-bit clamp thresholds in the pad domain, precomputed by the MCU: over_thr = "
+             "min(hi, "
+             "127) - ofs, under_thr = max(lo, -128) - ofs")),
+    Row(0x27, "over_thr_b", "W",
+        sinks=(setting("frontend", "over_thr_b"),),
+        doc=Follows(0x26)),
+    Row(0x28, "under_thr_a", "W",
+        sinks=(setting("frontend", "under_thr_a"),),
+        doc=Follows(0x26)),
+    Row(0x29, "under_thr_b", "W",
+        sinks=(setting("frontend", "under_thr_b"),),
+        doc=Follows(0x26)),
+    Row(0x2A, "clamp_vals_a", "W",
+        sinks=(setting("frontend", "clamp_vals_a"),),
+        doc=("{clip8(hi) [15:8], clip8(lo) [7:0]}: the FPGA outputs over_val when pad > over_thr, "
+             "under_val "
+             "when pad < under_thr, else pad + ofs (two compares per sample; "
+             "`fpga/scope/frontend.py`)")),
+    Row(0x2B, "clamp_vals_b", "W",
+        sinks=(setting("frontend", "clamp_vals_b"),),
+        doc=Follows(0x2A)),
+    Row(0x2C, "gain_a", "W",
+        sinks=(setting("frontend", "gain_a"),),
+        doc=("gain per lane")),
+    Row(0x2D, "gain_b", "W",
+        sinks=(setting("frontend", "gain_b"),),
+        doc=Follows(0x2C)),
+    Row(0x2E, "gnd_pos_a", "W",
+        sinks=(setting("frontend", "gnd_pos_a"),),
+        doc=("GND value per lane")),
+    Row(0x2F, "gnd_pos_b", "W",
+        sinks=(setting("frontend", "gnd_pos_b"),),
+        doc=Follows(0x2E)),
+]

@@ -336,7 +336,7 @@ FPGA's serial trigger (type 6) is programmed with: pattern, mask, cfg, bit perio
 Pure table work on `decode::menu` + the `decode::patterns` const fns; no bus access (the writes
 are the trigger setup's).
 
-Row layout (the rows are declared in `fpga/hds307s` module `rows_trigser`, row `ser_cfg` and its
+Row layout (the rows are declared in `fpga/scope/rows_trigser.py`, row `ser_cfg` and its
 neighbours, and generated into `regs`): `ser_pattern` and
 `ser_mask` (64 bits each, low word first), `ser_cfg` ([5:0] N - 1, [7:6] mode 0
 async / 1 I2C / 2 SPI, [8] SPI clock edge (1 = falling), [12:9] idle count K, [14:13] framing 0

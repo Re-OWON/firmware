@@ -3,8 +3,8 @@
 Specifies the sample front end: per ADC pad group offset, clamp, gain, saturation and GND select, then the element
 former that produces the `rec` and `raw` sample streams (docs/31 §1).
 
-- **Code:** `fpga/hds307s/frontend.py`; acquisition low-pass `fpga/hds307s/lowpass.py`; clock domain `core`.
-- **Verification:** `fpga/verify/frontend/verify.sh`.
+- **Code:** `fpga/scope/frontend.py`; acquisition low-pass `fpga/scope/lowpass.py`; clock domain `core`.
+- **Verification:** `fpga/scope/verify/frontend/verify.sh`.
 - **Behaviour it is modelled on:** the ADC input stage of the original device, found by black-box simulation of the
   original bitstream; the arithmetic of §1 gives the same samples as the original for the same settings.
 - **Rows** (docs/46 §4, names there, addresses there; all write-only, the block has no read row and no status or event
@@ -91,7 +91,7 @@ first element never takes 2^30 clocks. PEAK ignores `interleave` (the MCU never 
 - Pad-to-sample latency: invisible; the recorder derives window positions from element indices, not from pipeline depth
   (the rec element leaves after the element's last beat; the PEAK min / max then come from the accumulator registers).
 
-## 4. Verification: `fpga/verify/frontend/verify.sh`
+## 4. Verification: `fpga/scope/verify/frontend/verify.sh`
 `tb_lowpass.v`: the low-pass alone against an integer model, every k, two channels and one. `tb_frontend.v`: directed +
 random testbench on the emitted Verilog against a behavioural model of §1 (row `clamp`: all 256 codes at gains -2048,
 -2047, 1, 1024, 2047 x offsets -128, 0, 127 x three limit pairs; all 256 codes x settings, intervals

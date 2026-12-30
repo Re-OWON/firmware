@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Host test of the pad settings prjeagle.bitgen writes; no routed design, any cwd.
-Fake cells carry the parameters nextpnr writes for our pads, pads.json rows are as fpga/verify/chip/pins_elec.py.
+Fake cells carry the parameters nextpnr writes for our pads, pads.json rows are as fpga/common/flow/pins_elec.py.
 1 prjeagle.bitgen has no switch that takes pad settings from a reference image. 2 site_terms: the electrical
 keys come only from the cell, MODE / TSMUX from the template; a pad without PULLMODE, IOTYPE or DRIVE (OUT)
 stops the run and is named. 3 apply_pads (--pads): SRMODE ASYNC comes from the row, an UNSET row gives no

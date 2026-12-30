@@ -5,8 +5,8 @@ table upload events, phase restart, the burst gate, output stage (gain, offset, 
 mid code), band PWMs and the output relay pin. Sweep, AM and FM are a slope table that the MCU
 writes and the generator plays (Ramp, §5).
 
-- **Code:** `fpga/hds307s/gen.py` (block) + `fpga/hds307s/gen_core.py` (core).
-- **Verification:** `fpga/verify/gen/verify.sh`.
+- **Code:** `fpga/scope/gen.py` (block) + `fpga/scope/gen_core.py` (core).
+- **Verification:** `fpga/scope/verify/gen/verify.sh`.
 - **Behaviour it is modelled on:** the original generator's register meanings; pin-visible values (band PWM, output relay)
   from the pin table of docs/09 (out28 / out29 / out30).
 - **Rows** (docs/46 §4 names, addresses there): `gen_on`, `gen_output`, `gen_band_word`, `gen_band_ref`, `gen_phase_lo` /
@@ -79,7 +79,7 @@ writes and the generator plays (Ramp, §5).
 
 ## Ramp (gen_mode bit 5)
 
-`Ramp` in `fpga/hds307s/gen_core.py` moves the phase step and the gain by a slope table, without the MCU. Rows: `docs/developer/46-register-map.md`,
+`Ramp` in `fpga/scope/gen_core.py` moves the phase step and the gain by a slope table, without the MCU. Rows: `docs/developer/46-register-map.md`,
 0x87 bit 5, 0xAA to 0xAC, 0xAE.
 
 - Table: up to 128 segments of 4 words (`gen_slope`), address 0 after `cmd_gen_restart`. The words are step slope [15:0], [31:16],
@@ -95,8 +95,8 @@ writes and the generator plays (Ramp, §5).
 Rows of `tb_gen.v`: "ramp off", "ramp", "ramp wrap", "ramp + burst" (gen_mode 0x21: the ramp runs through bursts and idle time), "ramp table" (tables of `mod_step`, `mcu/testdata/gen_ramp.txt`), every DAC code against
 a model of the ramp.
 
-## 4. Verification: `fpga/verify/gen/verify.sh`
-Block testbench `fpga/verify/gen/tb_gen.v` on the emitted `gen` (settings as the native record): power-up mid code, table
+## 4. Verification: `fpga/scope/verify/gen/verify.sh`
+Block testbench `fpga/scope/verify/gen/tb_gen.v` on the emitted `gen` (settings as the native record): power-up mid code, table
 upload through the write stream (constant table -> constant code), the 1024-point upload with gen_jump, gain / gen_on
 through the apply command, band PWM duty, output relay pin, the output gate (mid code until point 1023 is written, still
 open after a cmd_gen_restart), the first code after the mid code made with every setting of the same apply, the DAC clock
@@ -108,8 +108,8 @@ written the shortest write distance after it. Burst rows on a ramp table: N = 1 
 each burst command = one burst, a command during a running burst ignored, count 0 = no burst, a burst command starts
 nothing in an automatic burst mode or in plain playback, an apply stops a burst, an apply in the clock in which the period
 count runs out leaves no burst of the old period. An apply with and without the restart bit: a frequency change mid-cycle
-and across a phase hi-word boundary plays every clock with the old or the new step only. `fpga/verify/gen/damages.tsv`
-lists the damages; each must FAIL. `fpga/verify/gen/arith_check.py` proves the interpolation arithmetic, the period of the
+and across a phase hi-word boundary plays every clock with the old or the new step only. `fpga/scope/verify/gen/damages.tsv`
+lists the damages; each must FAIL. `fpga/scope/verify/gen/arith_check.py` proves the interpolation arithmetic, the period of the
 noise sequence and the rms per noise level.
 
 ## 5. Modulation: what the MCU computes (sweep, AM, FM, burst)

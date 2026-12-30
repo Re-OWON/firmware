@@ -1,7 +1,7 @@
 #!/bin/sh
 # Make the chip database of a nextpnr binary of fork_build.sh from the chip data.
 #   PRJEAGLE_DB=<eagle_20> sh toolchain/nextpnr_eg4/fork_chipdb.sh [TAG]    (cwd: the directory that holds toolchain/)
-# TAG    = as for fork_build.sh; default: that of the default row of fpga/verify/chip/forks.tsv
+# TAG    = as for fork_build.sh; default: that of the default row of fpga/common/flow/forks.tsv
 # Reads  toolchain/ext/nextpnr-eg4/snap/gen-fkTAG (generator and bbasm), snap/fkTAG.src, the chip data (toolchain/prjeagle_env.sh)
 # Writes snap/db-fkTAG/ (new): chipdb-eg4x20.bin, eg4x20_meta.json and chipdb.src, the line that chk_chipdb.py reads; the same
 #        facts as a second line of snap/fkTAG.src. The .bba between them has the sha1 that the fork's CMakeLists.txt pins, else FAIL.
@@ -10,7 +10,7 @@
 [ $# -le 1 ] || { sed -n '3p' "$0" >&2; exit 2; }
 case ${1:-} in *[!a-z0-9]*) sed -n '3p' "$0" >&2; exit 2;; esac
 fail() { echo "FORK_CHIPDB FAIL ($1)"; exit 1; }
-if [ $# = 1 ]; then BIN=fk$1; else . fpga/verify/chip/fork.sh; BIN=$(fork_get "$(fork_default)" bin) || fail "forks.tsv"; fi
+if [ $# = 1 ]; then BIN=fk$1; else . fpga/common/flow/fork.sh; BIN=$(fork_get "$(fork_default)" bin) || fail "forks.tsv"; fi
 SNAP=toolchain/ext/nextpnr-eg4/snap; GEN=$SNAP/gen-$BIN; DB=$SNAP/db-$BIN
 [ -x "$GEN/bbasm" ] && [ -f "$SNAP/$BIN.src" ] || fail "no $GEN or $BIN.src: fork_build.sh makes them"
 . toolchain/prjeagle_env.sh || fail "prjeagle"

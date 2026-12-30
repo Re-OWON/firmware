@@ -1,0 +1,46 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# the map_rev row has another value than RESTORE_MAP_REV
+chip.py	REG_MAP_REV: RESTORE_MAP_REV	REG_MAP_REV: RESTORE_MAP_REV + 1	main	identity rows
+
+# 0x49 always reads 1
+chip.py	REG_READY: self.lock	REG_READY: 1	main	ready row is not the lock of PLL3
+
+# the pads are driven at every NOE, also for another chip on the bus
+chip.py	read.eq(~p["exmc_ne0"] & ~p["exmc_noe"])	read.eq(~p["exmc_noe"])	main	data pads driven without NE0 and NOE low
+
+# the trigger takes a write of 0xBF as one of 0xBE
+chip.py	(addr == REG_ID)	(addr[1:] == REG_ID >> 1)	main	a write that is not to 0xBE starts a reload
+
+# an address without a row reads the build word
+chip.py	name="bus_d_out")	name="bus_d_out", init=self.build)	main	an address without a row does not read 0
+
+# the generator output is on
+chip.py	("gen_pins", "gen_off"): 1	("gen_pins", "gen_off"): 0	main	pin level differs from the table LEVELS
+
+# the trigger sees the data pads without the bit swap of the board
+chip.py	i=d_in_bit[bit]	i=d_in_bit[pad]	main	reload of slot A
+
+# slot B reloads from the address of slot A
+multiboot.py	slot.replicate(8) & address_b	slot.replicate(8) & address_a	main	reload of slot B
+
+# hsync one clock late
+chip.py	within(hpos, H_SYNC)	within(hpos - 1, H_SYNC)	main	LCD hsync pin
+
+# vsync one line too long
+chip.py	within(line, V_SYNC)	within(line, (V_SYNC[0], V_SYNC[1] + 1))	main	LCD vsync pin
+
+# the picture has one column too few
+chip.py	H_START + WIDTH - 1	H_START + WIDTH - 2	main	LCD data enable pin
+
+# white outside the picture
+chip.py	(de & text_pixel)	(~de)	main	LCD colour is not the two text lines, white on black
+
+# the text one pixel to the right
+chip.py	next_column.eq(hpos + 1 - H_START)	next_column.eq(hpos - H_START)	main	LCD colour is not the two text lines, white on black
+
+# the LCD-on pin rises one clock early
+chip.py	init=LCD_ON_DELAY)	init=LCD_ON_DELAY - 1)	main	lcd_18 does not rise LCD_ON_DELAY pixel clocks after the start of the scan
+
+# the lamp goes on at a line start, in the middle of a frame
+chip.py	out.lcd_on & (hpos == 0) & (line == 0)	out.lcd_on & (hpos == 0)	main	backlight pin does not rise at the first frame start after lcd_18

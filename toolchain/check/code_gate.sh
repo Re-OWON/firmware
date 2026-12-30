@@ -25,9 +25,10 @@
 #              original device, past, item id, commit hash; both: no module header over 8 lines. The
 #              other classes and files, and all in the published tree: no file above its count at
 #              the branch point (GATE_BASE, default master)
-#   structure  fpga/verify/structure_check: no `*` between signals, no long `elaborate`,
+#   structure  fpga/common/verify/structure_check: no `*` between signals, no long `elaborate`,
 #              a README row per module, ClockDomain / Instance / synchroniser /
-#              register address only where allowed
+#              register address only where allowed, imports and text reads between the
+#              packages only in the allowed direction
 #   arch       mcu_arch with --no-elf (check 6 reads the release ELF and runs after the fw build)
 #   manual     manual_cover: every label of mcu/ui/src is in work/manual/v3-additions.md
 #              (or an INTERNAL entry of the tool)

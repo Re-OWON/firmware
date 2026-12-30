@@ -1,4 +1,4 @@
-# The synthesis step of the EG4 flow (sourced by fpga/verify/chip/flow_build.sh): the pass
+# The synthesis step of the EG4 flow (sourced by fpga/common/flow/flow_build.sh): the pass
 # `synth_anlogic -eg4` of the pinned yosys fork (yosys_fork.sh). The mapping files belong to that yosys and are installed
 # in its share/anlogic/eg4_* (sources: techlibs/anlogic of the fork); there is no copy in this tree.
 #   eg4_synth_check YOSYS            error unless YOSYS has the pass (-eg4, -nocmp2lut) and its mapping files; sets EG4_SHARE (their directory)

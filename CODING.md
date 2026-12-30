@@ -19,7 +19,7 @@ two of them changes that table in the same commit.
 
 S2 One owner for every fact, stored state and piece of logic. Search before you write a
 helper, a table or a stored block, and extend what exists. The register map is defined in
-`fpga/hds307s/regmap_v3.py`, the flash layout in `mcu/fw/memory.x`; nobody types such a value
+`fpga/scope/regmap_v3.py`, the flash layout in `mcu/fw/memory.x`; nobody types such a value
 a second time.
 
 S3 A rule between settings lives in `UserSettings::normalize` (`mcu/scope-core/src/user.rs`);
@@ -83,8 +83,8 @@ to another own crate needs none.
 
 ## Amaranth (`fpga/`)
 
-A1 `[gate]` One module per block in `fpga/hds307s/`, with its row in the README table, its
-contract in one `docs/NN-*.md` page and its tests in `fpga/verify/<block>/`. Only the facade
+A1 `[gate]` One module per block in `fpga/scope/`, with its row in the README table, its
+contract in one `docs/NN-*.md` page and its tests in `fpga/*/verify/<block>/`. Only the facade
 decodes register addresses; registers are declared in the `rows_*.py` tables and nowhere else.
 
 A2 Every signal has a name that says its function (`emit.py` refuses unnamed nets); `init=`
@@ -106,7 +106,7 @@ A stage adds registers to a stream only where sample numbers carry the alignment
 A5 `[gate]` Product blocks run in the core clock. Another clock domain exists only in the files
 the gate lists; a signal crosses only through a primitive of `cdc.py`.
 
-A6 A block has `fpga/verify/<block>/verify.sh` with a testbench and at least one injected fault
+A6 A block has `fpga/*/verify/<block>/verify.sh` with a testbench and at least one injected fault
 that must fail. A change of behaviour adds its scenario row in the same commit; a change of a
 shared interface or of the register map reruns every block on it. Every change of the register
 map changes `map_rev`, except a new row that no firmware code reads (`docs/developer/46-register-map.md`).

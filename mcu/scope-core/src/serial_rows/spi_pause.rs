@@ -1,6 +1,7 @@
 //! The SPI trigger starts at the words the decoder lists as the first after a pause: one set of
 //! clock edges goes through `decode::spi` here and, as testdata/trigger_spi.txt, through the
-//! trigger in `fpga/verify/trigger/tb_trigger_spi.v`, which requires the hits written by this test.
+//! trigger in `fpga/scope/verify/trigger/tb_trigger_spi.v`, which requires the hits written by this
+//! test.
 use super::{SerialValue, trigger_rows};
 use crate::decode::level::Threshold;
 use crate::decode::list::{EntryList, Fault};
@@ -120,7 +121,7 @@ fn decoder_hits(o: menu::DecodeOptions, l: &Line, per: u32, scale: u32) -> Vec<u
 fn spi_trigger_fires_on_the_decoders_first_word_after_a_pause() {
     let mut out = String::from(
         "# SPI trigger vectors, written by mcu/scope-core/src/serial_rows/spi_pause.rs; read by\n\
-         # fpga/verify/trigger/tb_trigger_spi.v. V clock_period time pattern mask cfg, then the hits\n\
+         # fpga/scope/verify/trigger/tb_trigger_spi.v. V clock_period time pattern mask cfg, then the hits\n\
          # H beat (beat of the last sample in the vector), then the line R data clock clocks; E = end\n",
     );
     let mut vector = |edge: SpiEdge, period: u32, per: u32, l: Line, want: usize| {

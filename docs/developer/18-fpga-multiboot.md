@@ -5,13 +5,13 @@ How the EG4 multiboot works and how the scope's SPI1 configuration flash holds t
 - slot A (offset 0): the product image. Power-on configures it directly; the firmware reloads it at its start only when an update
   changed it (`mcu/fpgamap/src/start_image.rs`);
 - slot B (0x100000..0x200000): the restore image, a small image that shows RESTORE MODE and FPGA IMAGE BROKEN without the MCU
-  (docs/43 "Restore image", `fpga/hds307s/restore.py`);
+  (docs/43 "Restore image", `fpga/restore/chip.py`);
 - 0x0D0000: the jump record, which leads the FPGA to slot B when slot A does not load at power-on.
 
 The RAM loader writes all three: slot B, the record, then slot A (docs/17, installer/INSTALL.md). The firmware writes none of them and
 never falls back to slot B by itself; console `RELOAD B` (key 0xD00B) loads slot B on request. The firmware side is
 `mcu/fpgamap/src/image.rs` (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is
-`fpga/hds307s/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot').
+`fpga/common/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot').
 
 **On a scope:** our loader has written the restore image and the record, and the app has loaded the restore image (`RELOAD B`).
 **Not run on a scope yet:** the FPGA going to slot B by itself through that record, and the Save key behind our bootloader. The unit
@@ -83,7 +83,7 @@ the new image is not written (flash write cycles); the app's `S1CRC? <addr> <len
 
 ## Reload
 
-Trigger logic inside our image (`fpga/hds307s/multiboot.py` `MultibootTrigger`): two flip-flops clocked by the rising
+Trigger logic inside our image (`fpga/common/multiboot.py` `MultibootTrigger`): two flip-flops clocked by the rising
 edge of the write strobe NWE, enabled by (address 0xBE) & !NE0. `slot` drives the DYNAMIC address of `EG_LOGIC_MBOOT`,
 `rebootn` its pulse input (power-up: slot A, rebootn high). Keys and addresses: `regmap_v3.RELOAD_SLOTS`, shared with the
 firmware as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B: 0xD007 -> address 0x00 (slot A), 0xD00B -> 0x10 (slot B,

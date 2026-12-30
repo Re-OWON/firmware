@@ -1,4 +1,4 @@
-# written by fpga/verify/model/take_vectors.py, which explains the format; do not edit
+# written by fpga/scope/verify/model/take_vectors.py, which explains the format; do not edit
 case fresh dual
 w ring_log2 1
 w pre 20

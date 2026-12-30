@@ -4,10 +4,10 @@ The FPGA design of this firmware: an Amaranth (Python HDL) design for the Anlogi
 from scratch. The stock bitstream and its reverse-engineered description are evidence of
 what the board and the firmware need, never a template: no recovered RTL is instantiated or ported.
 
-- **Code:** `fpga/hds307s/` (one Python module per block, `top.py` wires them, `chip.py` = chip top, `emit.py` writes
-  Verilog). Start with `fpga/README.md`.
-- **Verification:** `fpga/verify/<blk>/verify.sh` per block, `fpga/verify/chip/` for the whole chip (testbench, place
-  and route, bitstream, timing); how to run them: the recipes of the toolchain (not published).
+- **Code:** `fpga/scope/` (one Python module per block, `top.py` wires them, `chip.py` = chip top, `emit.py` writes
+  Verilog); `fpga/common/` = what it shares with the restore image (`fpga/restore/`). Start with `fpga/README.md`.
+- **Verification:** `fpga/*/verify/<blk>/verify.sh` per block, `fpga/scope/verify/chip/` for the whole chip,
+  `fpga/common/flow/` for place and route, bitstream and timing; how to run them: the recipes of the toolchain (not published).
 - **Specs:** this document (overview), docs/31 (shared interfaces), docs/46 (register map), one document per block
   (table in §2).
 
@@ -35,7 +35,7 @@ ring over the whole store (32K samples per channel, 64K on one channel).
 
 ## 2. Components
 
-Each block = one module in `fpga/hds307s/`, one design document, one verification directory `fpga/verify/<dir>/`.
+Each block = one module in `fpga/scope/`, one design document, one verification directory `fpga/scope/verify/<dir>/`.
 | Block | Module(s) | Clock (MHz) | Spec | Verification |
 |---|---|---|---|---|
 | shared interfaces | `iface.py` | - | docs/31 | (used by all) |
@@ -75,8 +75,8 @@ observe is not a contract row.
 
 ## 4. Layout and tools
 
-`fpga/hds307s/`: `iface.py` (shared interfaces), one module per block, `top.py`; the emitted Verilog is generated
+`fpga/scope/`: `iface.py` (shared interfaces), one module per block, `top.py`; the emitted Verilog is generated
 (`fpga/build/`), never hand-edited. Amaranth = the fork of `toolchain/amaranth_pin.txt`, 0.6 style
 (`lib.memory`, `lib.wiring`, explicit domains); every state element is a `Signal(init=...)` with the power-up value of
-the contract. The chip reads an open primitive input as 1 (the OPEN-1 rule: docs/GLOSSARY.md, headers of `fpga/hds307s/clocks.py` and `pads.py`): every
+the contract. The chip reads an open primitive input as 1 (the OPEN-1 rule: docs/GLOSSARY.md, headers of `fpga/common/clocks.py` and `pads.py`): every
 used primitive input is driven explicitly, unused ports stay open. Emit and simulation run from this tree (`fpga/README.md`); synthesis and place and route also need the chip data, which is not published.

@@ -4,12 +4,12 @@ Specifies the chip top: the pad layer (bus bit swap, ADC / DAC / LCD pins, board
 PLLs and global clocks, the reset generator, the capture phase stepper, the image ID, the ready and lock-lost rows and the
 reload trigger.
 
-- **Code:** `fpga/hds307s/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
+- **Code:** `fpga/scope/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
   by side: `clocks.py` (`u_clocks`: PLLs, clock buffers, phase stepper; parameters and frequencies in `clock_table.py`),
   `pads.py` (`u_pads`; reload trigger and sleep bits in `multiboot.py`), `top.py` (`u_core`), `testbank.py`
   (`u_testbank`, test and unit images, docs/44).
-- **Verification:** `fpga/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
-  route + bitstream + timing `fpga/verify/chip/pnr.sh`.
+- **Verification:** `fpga/scope/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
+  route + bitstream + timing `fpga/common/flow/pnr.sh`.
 - **Sources of the pin facts:** docs/09 (pinout, pin roles and orders), docs/18 (multiboot key). Pad / PLL / GCLK instance
   names follow the vendor flow's names (place and route places by name).
 - MCU rows (docs/46 names, addresses there): `image_id` (image ID and reload), `fpga_ready`, `pll_lock_lost` (§1),
@@ -31,7 +31,7 @@ reload trigger.
 | board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, display setup bus out0 clock / out2 data / out26 select (row 0xFC `display_word`, 1 at rest, docs/40), band PWM out28/29, gen_off out30 | out* |
 | generator pin | gen_off (out30) = 1 disconnects the generator output and powers up 1: the core clock, and with it the first settings, comes only after the PLL lock | out30 |
 | other pins | out35 = `board.toggle_1k`, a 1 kHz square wave from the front-end control counter (docs/40, role open: HYPOTHESIS); out38/out39 = `board.adc_mux` (docs/40; follows the channel enables; 1/1 at power-up until the firmware writes them) | out35, out38, out39 |
-| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
+| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/common/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
 
 **Which clean window to use.** One turn of the phase has 64 steps and two stretches where a lane of the ADC bus is sampled on its
 edge, one per channel, about half a turn apart. The two clean windows between them are not equal: in the window after CH1's bad
@@ -57,7 +57,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   stepper's `ps` are held in reset until both PLLs are stable. A fourth clock is not from a PLL: the write strobe pad
   `exmc_nwe` (domain `nwe`, shortest period 91.7 ns = 11 clocks of 120 MHz, `BUS_CLOCKS` in `clock_table.py`) clocks the two flip-flops of the
   reload trigger, so the reload works while every PLL is down. Its hold is checked on the routed design by
-  `fpga/verify/chip/nwe_hold.py` (called by `pnr.sh`): the bus keeps data, address and NE0 at least that long after the rise
+  `fpga/common/flow/nwe_hold.py` (called by `pnr.sh`): the bus keeps data, address and NE0 at least that long after the rise
   of NWE: the bus figure is 8.3 ns (one 120 MHz bus clock) and the check needs the clock path plus hold time minus the
   data path to stay below 4.0 ns by default, about half of it, as a stricter gate for the pad and delay model of the analysis
   (chosen, HYPOTHESIS).
@@ -128,13 +128,14 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers
   (image ID, ready, lock lost, the facade, the test bank).
 - Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: ps, `cdc.handover_words`: lcd) must
-  arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
+  arrive within 2 periods of the receiving clock after the event or request; `fpga/common/flow/cross_bound.py` checks that on the routed design.
 - Every used primitive input is driven: the chip reads an open input as 1 (the OPEN-1 rule: docs/GLOSSARY.md, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_IMAGE=unit`) is the product image plus the test bank (docs/44).
 
-## Restore image: `fpga/hds307s/restore.py`
+## Restore image: `fpga/restore/chip.py`
 
-`HDS_IMAGE=restore` emits a second, small chip with the same module name and pins. It has no
+`fpga/restore/emit.py` emits a second, small chip with the same module name and pins
+(`fpga/common/flow/pnr.sh` builds it with `HDS_IMAGE=restore`). It has no
 oscilloscope core, no PLL0 and no register facade, and shows its picture without any bus access.
 Its place is FPGA flash slot B: the FPGA loads it when slot A is broken (docs/18). On a scope it has
 run by the console command `RELOAD B`; the FPGA going to it by itself has not been tried yet.
@@ -147,16 +148,16 @@ run by the console command `RELOAD B`; the FPGA going to it by itself has not be
   0x49 = 1 while PLL3 is locked, every other address 0. The data pads are driven only while NE0 and
   NOE are low. No clock takes part in a read.
 - Writes: only the reload trigger 0xBE (`multiboot.py`, as in the product image).
-- LCD: the scan of `compose.py`; lcd_18 rises after `LCD_ON_DELAY` pixel clocks, the backlight pin
+- LCD: the scan timing of `lcd_timing.py`, shared with `compose.py`; lcd_18 rises after `LCD_ON_DELAY` pixel clocks, the backlight pin
   goes high for good at the first frame start after that.
 - Picture: RESTORE MODE and FPGA IMAGE BROKEN, centred, white on black, capitals 20 pixels high.
-  `fpga/tools/gen_restore_text.py` draws both lines with the device font `mcu/ui/faces/H1_M.txt`
-  into the bitmap `restore_text.py`; LUTs hold it, one bit = 2 x 2 pixels. After a change
+  `fpga/restore/gen_restore_text.py` draws both lines with the device font `mcu/ui/faces/H1_M.txt`
+  into the bitmap `fpga/restore/text.py`; LUTs hold it, one bit = 2 x 2 pixels. After a change
   of the font or the text run the script again; the bench compares the pins with the font.
-- Every other output pin has a fixed level from the table `LEVELS`. `emit.py` refuses an emitted
+- Every other output pin has a fixed level from the table `LEVELS`. `fpga/restore/emit.py` refuses an emitted
   chip whose constant output pins are not exactly the pins of that table.
 
-## 3. Verification: `fpga/verify/chip/verify.sh`
+## 3. Verification: `fpga/scope/verify/chip/verify.sh`
 `tb_chip.v` on the emitted chip (PLL model clocks, GD32 bus timing at the pads, writes by v3 name via `mk_map_vh.py`):
 `fpga_ready` reads 1, `image_id` reads the image ID (bits 13/14 differ at the pads: the swap is visible), `RELOAD_KEY` twice + release -> one
 MBOOT request, offset PWM on out46, lcd_pclk / adc_clk toggle, capture phase sequences -> psstep pulses = |target -

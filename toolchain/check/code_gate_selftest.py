@@ -57,7 +57,7 @@ PROBES = [
 
 # a file of each place the style check reads, for a text of the cases below
 IN_RS, IN_TESTS, IN_HOST = 'mcu/dmm/src/gate_case.rs', 'mcu/dmm/tests/gate_case.rs', 'mcu/host/src/gate_case.rs'
-IN_LOADER, IN_ASM, IN_PY = 'installer/ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/hds307s/gate_case.py'
+IN_LOADER, IN_ASM, IN_PY = 'installer/ramloader/src/gate_case.rs', 'mcu/boot/src/gate_case.S', 'fpga/scope/gate_case.py'
 # (class the text is a finding of, None = none; file; the text of the whole file)
 STYLE_CASES = [
     ('history word', IN_RS, '// this was slower\n'),
@@ -135,7 +135,7 @@ def style_tree(top):
     """A git tree with one small source per folder that check_style reads, none with a hit; in the authors' tree with the export
     list and the kept lines too. Two commits, as copy_tree."""
     tree = tempfile.mkdtemp(prefix='code_gate_style_', dir=top)
-    files = {SMALL_RS: 'fn gate_small() {}\n', 'installer/ramloader/src/main.rs': 'fn main() {}\n', 'fpga/hds307s/gate_block.py': 'A = 1\n',
+    files = {SMALL_RS: 'fn gate_small() {}\n', 'installer/ramloader/src/main.rs': 'fn main() {}\n', 'fpga/scope/gate_block.py': 'A = 1\n',
              'toolchain/gate_tool.py': 'A = 1\n', 'toolchain/gate_private.py': 'A = 1\n'}
     if not published():
         files |= {'toolchain/publish/paths.txt': 'toolchain/gate_tool.py  # exported\n', KEPT_LINES: '# class | path | text | reason\n'}
@@ -257,7 +257,7 @@ def style_case(tree, name, rel, text):
 
 def regdoc_trees(tree):
     """regdoc: the register tables as they are pass; a changed row, and a generator that fails, do not."""
-    doc, generator = open(os.path.join(tree, REGISTER_DOC)).read(), 'fpga/hds307s/regmap_v3.py'
+    doc, generator = open(os.path.join(tree, REGISTER_DOC)).read(), 'fpga/scope/regmap_v3.py'
     row = next(l for l in doc.split('\n') if re.match(r'\| `?0x', l))
     damaged = {REGISTER_DOC: doc.replace(row, row[:-1] + 'gate probe |', 1)}
     broken = {generator: 'raise SystemExit(1)\n' + open(os.path.join(tree, generator)).read()}
@@ -432,7 +432,7 @@ def absolute_style_trees(tree):
         return []   # no style_reasons.txt there: the files are compared with the base
     small, reasons = open(os.path.join(tree, SMALL_RS)).read(), open(os.path.join(tree, KEPT_LINES)).read()
     old = []
-    for rel, hit in ((SMALL_RS, '// ' + 'x' * 120 + '\n'), ('fpga/hds307s/gate_block.py', '# this was slower\n')):
+    for rel, hit in ((SMALL_RS, '// ' + 'x' * 120 + '\n'), ('fpga/scope/gate_block.py', '# this was slower\n')):
         before = open(os.path.join(tree, rel)).read()
         open(os.path.join(tree, rel), 'w').write(before + hit)
         git_commit(tree, 'an old hit')
@@ -562,10 +562,10 @@ def edge_trees(tree):
 
 
 def structure_trees(tree):
-    """structure: a product of two signals in a subfolder of fpga/hds307s (its README row is there: that is the only fault)."""
+    """structure: a product of two signals in a subfolder of fpga/scope (its README row is there: that is the only fault)."""
     readme = open(os.path.join(tree, 'fpga/README.md')).read().replace('|---|---|---|---|\n', '|---|---|---|---|\n| `x.py` | x | - | - |\n', 1)
-    edits = {'fpga/hds307s/sub/x.py': 'from amaranth import *\nz = a * b\n', 'fpga/README.md': readme}
-    return [('structure: a * b in fpga/hds307s/sub/x.py', wrong_tree(tree, 'structure', edits) == 1)]
+    edits = {'fpga/scope/sub/x.py': 'from amaranth import *\nz = a * b\n', 'fpga/README.md': readme}
+    return [('structure: a * b in fpga/scope/sub/x.py', wrong_tree(tree, 'structure', edits) == 1)]
 
 
 def harness_rows(cg, tree):
@@ -589,7 +589,7 @@ def selftest(cg):
 def selftest_in(cg, top):
     tree = tempfile.mkdtemp(dir=top)
     copy_tree(tree, cg)
-    amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
+    amaranth = next(f for f in cg.rel_files(['fpga/scope'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     clean = run(tree)
     checks = [line for line in clean.stdout.splitlines() if line.startswith('CHECK ')]
     results = [('clean copy: every check runs and passes', clean.returncode == 0 and len(checks) == len(cg.CHECKS)),

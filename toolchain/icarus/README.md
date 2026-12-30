@@ -21,7 +21,7 @@ Containerfile has the settings of nix for that case. `iverilog`, `ivl` and `vvp`
 
 ## Profile
 
-It was recorded by the variant `profgen`, a `vvp` that counts its own branches, in two simulations of this tree: `fpga/verify/compose` and `fpga/verify/trigger`.
+It was recorded by the variant `profgen`, a `vvp` that counts its own branches, in two simulations of this tree: `fpga/scope/verify/compose` and `fpga/scope/verify/trigger`.
 It fits only this source, patch and compiler: with another one the build stops.
 
 ## Licence

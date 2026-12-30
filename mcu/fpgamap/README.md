@@ -45,7 +45,7 @@ re-exported here; `regs`, `Bus` and `Burst` are.
 Slot A (SPI1 offset 0) is the one image the power-on configuration loads; the app
 reloads it at its start when an update changed it (`start_image`), at most once. Slot B (SLOT_B..SLOT_B_END) holds the restore image, reached through the jump record (docs/18) or on request
 (console `RELOAD B`). Only the RAM loader writes the jump record at 0x0D0000. The reload (source
-fpga/hds307s/multiboot, `MultibootTrigger`): register 0xBE = key, 1 ms, 0xBE = 0 (the reboot line
+fpga/common/multiboot.py, `MultibootTrigger`): register 0xBE = key, 1 ms, 0xBE = 0 (the reboot line
 is a low pulse: the release gives the edge); reg 0x49 leaves 1 within `LEAVE_MS` and is 1 again for
 `STABLE` reads; the whole wait ends within `RETURN_MS`. The key picks the slot
 (regmap_v3.RELOAD_SLOTS: `RELOAD_KEY` = offset 0, `RELOAD_KEY_B` = SLOT_B); an image without the
@@ -63,7 +63,7 @@ shot_ready (= idle and not accept) is 0 from the clock after the write was decod
 later), until the capture is complete. The first read of 0x64 cannot sample the status earlier than
 24 ns after NOE fell, and NOE falls only after the write has ended (NWE low 75 ns in this firmware,
 41.7 ns in the fastest write the console can select): at least 99 ns (65.7 ns) after NWE fell, 6
-(2) clocks later than the ready 0. So the reader needs no wait for a 0 first (fpga/hds307s/compose
+(2) clocks later than the ready 0. So the reader needs no wait for a 0 first (fpga/scope/compose.py
 and the FPGA facade `_read_mux`).
 
 `FRAME?` lines (`frame_dump`; each ends CR LF, hex digits lower case):
@@ -94,7 +94,7 @@ Other lines in the stream (replies queued before the dump) are not part of it; t
 - `SHOT abort <row> host|ready`: row = the P row being sent; host = the host took no bytes (500 ms,
   3 s summed, as `FRAME?`), ready = 0x64 stayed 0 (`READY_TIMEOUT_US`).
 
-Composite model (`compose`; rules from fpga/hds307s/compose, graticule stage and layers stage):
+Composite model (`compose`; rules from fpga/scope/compose.py, graticule stage and layers stage):
 overlay code not the key shows its palette colour; the key shows, in order, XY dot, CH1 span
 (palette 2, 0xC2), CH2 span (palette 3, 0xC3; the FFT view is drawn in CH2), REF, graticule,
 black. Graticule: frame cols 10 / 311 x rows 19..220 and rows 19 / 220 x cols 10..311 (0x4A69),
@@ -114,7 +114,7 @@ column (the interpolated tolerance), else `far`. Optional `seen` (`with_seen`): 
 per plot column and trace colour (top = highest, bottom = lowest row shown in that colour; EMPTY =
 none). A CH2 row under the CH1 span shows CH1 there, so the CH2 extent is the visible part only.
 
-Span port model (`span_port`, rules from fpga/hds307s/compose `_layer_writers`, the power-up
+Span port model (`span_port`, rules from fpga/scope/compose.py `_layer_writers`, the power-up
 content in `elaborate`, the frame-start swap in `_scan`):
 
 - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 3..6 = REF slots;

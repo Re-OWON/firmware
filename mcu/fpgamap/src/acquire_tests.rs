@@ -400,7 +400,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
 }
 
 /// The FPGA's segment time: 40 bits, the rows keep the moment of the last SEG_SEL write
-/// (`fpga/hds307s` module `facade`, `_segment_time`); 0 for a segment that is not finished.
+/// (`fpga/scope` module `facade`, `_segment_time`); 0 for a segment that is not finished.
 #[derive(Default)]
 struct SegTimes {
     finished: u16,

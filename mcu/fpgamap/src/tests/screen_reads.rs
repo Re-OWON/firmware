@@ -295,7 +295,7 @@ fn screen_wait_ready_deadline_same_record() {
     assert!(!ro.is_held(scope_core::readout::Holder::Screen));
 }
 
-/// The screenshot part of the compositor (`fpga/hds307s` module `compose`, `_screenshot`): a strobe
+/// The screenshot part of the compositor (`fpga/scope` module `compose`, `_screenshot`): a strobe
 /// while a request is open is ignored; the open request gets ready after `busy` more reads of the
 /// ready row, and the words are those of the accepted start pixel.
 struct SlowGlass {

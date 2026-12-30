@@ -6,7 +6,12 @@ mod build_id;
 
 /// What the image is built from, relative to fw/: the mcu tree, the register map that `regs` is
 /// generated from, and the linker wrapper.
-const SOURCES: [&str; 3] = ["..", "../../fpga/hds307s", "../../toolchain/flash/link_cold.py"];
+const SOURCES: [&str; 4] = [
+    "..",
+    "../../fpga/scope",
+    "../../fpga/common",
+    "../../toolchain/flash/link_cold.py",
+];
 
 fn git(args: &[&str]) -> Option<String> {
     let o = Command::new("git").args(args).output().ok()?;

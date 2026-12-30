@@ -165,7 +165,7 @@ def is_test_file(rel):
 
 # ---- Python text ----
 def python_functions(rel):
-    """[(name, lines, parameters)]; `elaborate` of the design is held by fpga/verify/structure_check.py, its lines are not listed."""
+    """[(name, lines, parameters)]; `elaborate` of the design is held by fpga/common/verify/structure_check.py, its lines are not listed."""
     try:
         tree = ast.parse(text_of(rel), rel)
     except SyntaxError as e:
@@ -624,7 +624,7 @@ def compare_style(absolute_judged):
 
 
 def check_structure():
-    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', '..', 'fpga', 'verify', 'structure_check.py'), ROOT], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', '..', 'fpga', 'common', 'verify', 'structure_check.py'), ROOT], capture_output=True, text=True)
     return [l for l in r.stdout.splitlines() if l.startswith('FAIL')] or ([] if r.returncode == 0 else [r.stdout + r.stderr])
 
 
@@ -738,7 +738,7 @@ def check_rescue_set():
 
 def check_regdoc():
     """The generated tables of docs/developer/46-register-map.md are the ones regmap_v3.py writes."""
-    r = subprocess.run([sys.executable, '-I', '-B', 'fpga/hds307s/regmap_v3.py'], capture_output=True, text=True, cwd=ROOT)
+    r = subprocess.run([sys.executable, '-I', '-B', 'fpga/scope/regmap_v3.py'], capture_output=True, text=True, cwd=ROOT)
     current = r.returncode == 0 and 'DOCS docs/46 tables current' in r.stdout
     return [] if current else [f'regmap_v3.py, exit {r.returncode} (--write-docs rewrites the tables): {(r.stdout + r.stderr)[-600:]}']
 

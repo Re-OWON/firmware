@@ -22,8 +22,8 @@ FILES=(
   toolchain/prjeagle_pin.txt
   toolchain/yosys_pin.txt
   fpga/requirements.txt
-  fpga/verify/chip/fork.sh
-  fpga/verify/chip/forks.tsv
+  fpga/common/flow/fork.sh
+  fpga/common/flow/forks.tsv
   mcu/rust-toolchain.toml
   toolchain/local_env.sh
   toolchain/nextpnr_eg4/build_npnr.sh

@@ -1,6 +1,6 @@
 # The recipe of the FPGA image: toolchain/ci/fpga_image.sh builds it. Edited by hand. A change of the FPGA design brings a new
 # build word (register 0x06, 4 hex digits). The versions of the tools are in toolchain/*_pin.txt,
-# toolchain/ci/tools.pin and fpga/verify/chip/forks.tsv.
+# toolchain/ci/tools.pin and fpga/common/flow/forks.tsv.
 # New chip data: write the output of `sha256sum < DATA_DIR/SHA256SUMS` as chipdata, in the commit of the image built with it.
 image_kind=product
 build=7964

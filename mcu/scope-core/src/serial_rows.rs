@@ -10,7 +10,7 @@ use crate::decode::menu::{self as menu, DecodeOptions, TriggerProtocol};
 use crate::decode::uart::{Bits, Parity};
 use crate::measure::CLOCK_HZ;
 
-// The rows are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG` (`fpga/hds307s` module
+// The rows are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG` (`fpga/scope` module
 // `rows_trigser`).
 /// `trig_type` value of the serial trigger (row `regs::TRIG_TYPE`).
 pub const TRIG_TYPE_SERIAL: u8 = 6;
@@ -926,7 +926,7 @@ mod tests {
 
     /// The file's header: its writer, reader and the line formats.
     const VECTOR_HEADER: &str = "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs serial_trigger_vectors;\n\
-         # read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg\n\
+         # read by fpga/scope/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg\n\
          # (pattern / mask 64 bit, cfg = row 0x48); R la lb count = count clock entries (DUAL: lane\n\
          # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit\n\
          # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n";

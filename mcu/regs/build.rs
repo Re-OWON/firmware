@@ -1,5 +1,5 @@
 //! Generates the register table `regs` (lib.rs) from the FPGA map at build time: runs
-//! `python3 -I -B gen_regs.py <OUT_DIR>/regs.rs`, which reads the FPGA register map (fpga/hds307s,
+//! `python3 -I -B gen_regs.py <OUT_DIR>/regs.rs`, which reads the FPGA register map (fpga/scope,
 //! module regmap_v3 with its rows_* modules) and the settings structs of the block modules
 //! (interface v3).
 //! There is no committed copy, so the MCU map is always the FPGA map of the same tree. Runs for

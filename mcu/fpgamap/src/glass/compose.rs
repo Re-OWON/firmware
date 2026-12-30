@@ -3,7 +3,7 @@
 //! from the FPGA read-back (registers 0x60-0x64). Layers, top first: overlay code (not the key), XY
 //! dot, CH1 span, CH2 span, REF, graticule, black; the graticule geometry and the REF rule are in
 //! README.md. Not drawn here: the XY plane, which the FPGA composes under the overlay
-//! (fpga/hds307s/compose), so a host re-render lacks it (TODO: a host XY plane, when a test needs
+//! (fpga/scope/compose), so a host re-render lacks it (TODO: a host XY plane, when a test needs
 //! the full picture).
 
 use scope_core::refwave::SLOTS;
@@ -12,7 +12,7 @@ use scope_core::spans::{SPAN_COLS, Span};
 use crate::glass::{UI_PALETTE, WIDTH, code_rgb565};
 
 /// The FPGA draws the frame in a fixed colour of its own, not from a palette register
-/// (`fpga/hds307s` module `compose`, `COLOURS`).
+/// (`fpga/scope` module `compose`, `COLOURS`).
 const FRAME_COLOUR: u16 = 0x4A69;
 const BLACK: u16 = 0x0000;
 

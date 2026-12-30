@@ -4,8 +4,8 @@ Specifies the streaming stats: per channel a reciprocal frequency counter on own
 stream (the frequency does not depend on the time base). The signal extremes of a level block place the Schmitt
 thresholds and are read rows.
 
-- **Code:** `fpga/hds307s/stats.py` (components `Stats` and `ChannelStats`), clock domain `core`.
-- **Verification:** `fpga/verify/stats/verify.sh`.
+- **Code:** `fpga/scope/stats.py` (components `Stats` and `ChannelStats`), clock domain `core`.
+- **Verification:** `fpga/scope/verify/stats/verify.sh`.
 - **Rows** (docs/46 §4, names there, addresses there): `cmd_stats_snap`, `events_lo_ch1`, `events_hi_ch1`, `ticks_lo_ch1`,
   `ticks_hi_ch1`, `events_lo_ch2`, `events_hi_ch2`, `ticks_lo_ch2`, `ticks_hi_ch2` (low word first), `extremes_ch1`, `extremes_ch2`. The fields of the
   struct `StatsStatus` are `events_ch1`, `ticks_ch1`, `latches_ch1` (`ticks_hi_ch1` [14:11]), `events_ch2`, `ticks_ch2`, `latches_ch2`, `extremes_ch1`, `extremes_ch2`; the row table takes width from it.
@@ -119,7 +119,7 @@ the firmware. The price of the window is the flip-flops and the longer settling 
 ## 3. Not in the block
 Frequency from trigger-window crossings or from a channel's trigger mode bit, and an alternating CH1 / CH2 cycle.
 
-## 4. Verification: `fpga/verify/stats/verify.sh`
+## 4. Verification: `fpga/scope/verify/stats/verify.sh`
 Testbench on the emitted `stats` (full-size tick and window, ~140M clocks): DUAL squares CH1 P=1000 / CH2 P=1250 clocks,
 then SINGLE (CH1 period 1600 samples, CH2 none: it holds its last pair); expected ticks = events x P, events = floor(2^23 / P) or one
 less, each read after a cmd_stats_snap (10 rows: events, ticks and extremes of both channels). Snapshot rows: (a) every row reads 0 before the first
