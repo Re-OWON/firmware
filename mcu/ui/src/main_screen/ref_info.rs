@@ -2,16 +2,13 @@
 
 use crate::band_work::BandWork;
 use crate::cursor::{self, Cursors};
-use crate::draw::KEY_AREA;
 use crate::fft_label::{Block, ROW_TOP};
-use crate::measure_view::Place;
+use crate::measure_view;
 use crate::quantity::{chrome3, timebase_text};
 use crate::refs::RefShown;
 use crate::{Frame, carbon, menu};
 use embedded_graphics::prelude::*;
 
-/// Left column of the REF info lines (cursor readout column, cursor.rs COL_MIN + 2).
-pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
 /// Free rows between two groups of texts, so that they do not read as one box.
@@ -49,10 +46,9 @@ pub fn left_texts(
         let ref_last = if ref_rows > 0 { ref_top + ref_rows - 1 } else { 0 };
         (ref_top, readout.map_or(0, |(_, last)| last).max(ref_last))
     };
-    let place = Place::of(block.is_some_and(Block::is_fft));
-    let lines = place.lines(user.show(), user.measures_shown().count_ones());
+    let lines = measure_view::text_lines(user.show(), user.measures_shown().count_ones());
     // one row stays free above the measurements
-    let measures_top = meas_bottom - lines.min(place.column_lines()) * REF_INFO_PITCH;
+    let measures_top = meas_bottom - lines.min(measure_view::COLUMN_LINES) * REF_INFO_PITCH;
     let above_measures = |readout| stack(Some(readout)).1 < measures_top;
     let kind = cursor::Kind::from_menu(user);
     let readout = cursor::readout_rows(cursors, kind, &above_measures);
@@ -117,7 +113,7 @@ pub(crate) fn ref_info_through(
     let mut line = 0;
     // A line's text is formatted only when the band holds one of its rows
     let mut put = |format: &mut dyn FnMut(&mut crate::text::Text24)| {
-        let at = Point::new(REF_INFO_COL, first_row + REF_INFO_PITCH * line);
+        let at = Point::new(cursor::LEFT_TEXT_X, first_row + REF_INFO_PITCH * line);
         line += 1;
         if !f.rows_hit(at.y, at.y + REF_INFO_PITCH - 1) {
             return;

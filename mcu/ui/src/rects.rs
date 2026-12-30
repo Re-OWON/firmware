@@ -30,13 +30,13 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
         &[
             crate::fft_label::ROW_TOP,
             crate::main_screen::REF_INFO_PITCH,
-            crate::main_screen::REF_INFO_COL,
+            crate::cursor::LEFT_TEXT_X,
         ],
     );
     // the readout box of the time cursors: first row, line height, cell baseline
     emit("cursor.readout", &[crate::fft_label::ROW_TOP, CELL_H, CELL_BASE]);
     // measure readout: pen column of every line (measure_view)
-    emit("measure_view.READOUT_X", &[crate::measure_view::READOUT_X]);
+    emit("measure_view.READOUT_X", &[crate::cursor::LEFT_TEXT_X]);
     // the menu bar: first row, whole bar, the four soft-key boxes' columns
     emit("softkeys.MENU_Y0", &[MENU_Y0]);
     emit("softkeys.BAR", &rect(BAR));

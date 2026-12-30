@@ -166,7 +166,7 @@ fn fresh_chrome_slots() -> [Slot; 5] {
     [
         // the channel V/div scale ends before the coupling icon (x0+64)
         Slot::new(
-            "scale x0+12..x0+63",
+            "scale x0+14..x0+63",
             FACE_M,
             scale_lo,
             scale_lo + crate::main_chrome::SCALE_ROOM - 1,

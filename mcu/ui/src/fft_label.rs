@@ -74,7 +74,7 @@ impl Block {
     }
 
     /// A block of the FFT view, which shows the range text too.
-    pub const fn is_fft(self) -> bool {
+    const fn is_fft(self) -> bool {
         !matches!(self, Block::Math)
     }
 

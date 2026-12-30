@@ -100,7 +100,6 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         ch: src,
         values: v.meas_values.of(src),
         unit: user.level_unit(),
-        place: measure_view::Place::of(label.is_some()),
         lines: places.measure_lines,
     };
     measure_view::draw(frame, &mv, bottom, Direct);

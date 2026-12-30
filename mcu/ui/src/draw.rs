@@ -98,33 +98,8 @@ pub(crate) fn slot_text(
     c: Code,
 ) {
     let (lw, vw) = (text_width(label), text_width(value));
-    put_slot(f, (label, value), x, x_end.max(x + lw + vw) - vw, row, c);
-}
-
-/// The slot's two texts: the label at `x`, the value from `value_x` (the caller has the widths).
-fn put_slot(f: &mut Frame, (label, value): (&str, &str), x: i32, value_x: i32, row: i32, c: Code) {
     text(f, label, x, row, c);
-    text(f, value, value_x, row, c);
-}
-
-/// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled
-/// with `fill`, then the text.
-pub(crate) fn slot_cell(
-    f: &mut Frame,
-    s: (&str, &str),
-    x: i32,
-    x_end: i32,
-    top: i32,
-    ink: Code,
-    fill: Code,
-) {
-    if !f.rows_hit(top, top + CELL_H - 1) {
-        return;
-    }
-    let (lw, vw) = (text_width(s.0), text_width(s.1));
-    let x_end = x_end.max(x + lw + vw);
-    rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
-    put_slot(f, s, x, x_end - vw, top + CELL_BASE, ink);
+    text(f, value, x_end.max(x + lw + vw) - vw, row, c);
 }
 
 /// A panel block ending at column `right`: the widest of the `lines` (values) and their `labels`
@@ -164,7 +139,7 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x_end: i32, row: i32, c: Code) 
     crate::face::text_r(f, crate::face::FACE_S, s, x_end, row, c);
 }
 
-/// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays inside each
+/// Per-view checks (FACE_S through `text` / `slot_text`): the ink stays inside each
 /// view's box and the numbers end at their slot end (the value's last ink column within the right
 /// bearing of the slot end). The note line, the decode row, the About and mismatch panels keep
 /// their own box tests (note_tests `check`, decode_view_tests, about / fpga_image tests).
@@ -206,22 +181,6 @@ mod fresh_view_tests {
     }
 
     #[test]
-    fn slot_cell_fills_the_slot_and_ends_the_value_there() {
-        let img = crate::tests::image(|f| {
-            slot_cell(f, ("F:", "1.000kHz"), 20, 110, 100, carbon::CH1, carbon::SURFACE);
-        });
-        only_inside(&img, carbon::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
-        only_inside(&img, carbon::SURFACE, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
-        assert!(
-            (100..=111).all(|y| img.get(20, y) != Code::KEY && img.get(109, y) != Code::KEY),
-            "slot filled end to end"
-        );
-        ends_at_slot_end(&img, carbon::CH1, 20, 110, 100, 111, "value");
-        let (first, _) = ink_span(&img, carbon::CH1, 20, 109, 100, 111).unwrap();
-        assert!(first <= 21, "label at the slot start: {first}");
-    }
-
-    #[test]
     fn measure_on_stats_all_numbers_end_at_their_slot() {
         use crate::measure_view::{self as mv, MeasureView};
         use scope_core::measure::Value;
@@ -235,10 +194,9 @@ mod fresh_view_tests {
             ch: scope_core::measure::Source::CH2,
             values: Some(&vals),
             unit: scope_core::measure::LevelUnit::Probe(scope_core::user::Probe::X1),
-            place: mv::Place::LowerLeft,
             lines: 3,
         };
-        let x0 = KEY_AREA.x0 + 3;
+        let x0 = crate::cursor::LEFT_TEXT_X;
         // On: three lines ending at row 200
         let img = crate::tests::image(|f| mv::draw(f, &v, 200, Direct));
         let top = 201 - 3 * CELL_H;
@@ -280,12 +238,13 @@ mod fresh_view_tests {
                 );
             }
         }
-        // All: two columns of six
-        let all = MeasureView { mask: 0xFFF, lines: 6, ..v };
+        // All: three columns of four
+        let all = MeasureView { mask: 0xFFF, lines: mv::COLUMN_LINES, ..v };
         let img = crate::tests::image(|f| mv::draw(f, &all, 200, Direct));
-        let top = 201 - 6 * CELL_H;
+        let top = 201 - mv::COLUMN_LINES * CELL_H;
         for k in 0..12 {
-            let (x, y) = (x0 + 100 * (k / 6), top + CELL_H * (k % 6));
+            let (column, row) = (k / mv::COLUMN_LINES, k % mv::COLUMN_LINES);
+            let (x, y) = (x0 + mv::COLUMN_PITCH * column, top + CELL_H * row);
             ends_at_slot_end(
                 &img,
                 carbon::CH2,

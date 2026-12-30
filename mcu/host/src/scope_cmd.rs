@@ -265,8 +265,7 @@ fn draw_scope(
 fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     let user = &state.user;
     let key = ui::draw::KEY_AREA;
-    let place = ui::measure_view::Place::of(state.fft.is_some_and(|f| f.on));
-    let (left, right) = (ui::measure_view::panel_cols(user.show(), place), (150, key.x1));
+    let (left, right) = (ui::measure_view::panel_cols(user.show()), (150, key.x1));
     let mut boxes: Vec<Rect> = Vec::new();
     if user.decode().on {
         boxes.push((

@@ -7,7 +7,9 @@
 //! around the centre; the active line is solid, the other dashed (2 on, 2 off).
 //! Lines are named "A" / "B" (`colour`: their colour); readouts: ΔT, ΔV, ΔF, 1/ΔT.
 use crate::band_work::BandWork;
-use crate::draw::{Area, KEY_AREA, hline, rect, text, text_width, vline};
+use crate::draw::{
+    Area, CELL_BASE, CELL_H, KEY_AREA, hline, rect, slot_text, text, text_width, vline,
+};
 use crate::fft_label::{self, LevelScale};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
@@ -31,6 +33,18 @@ pub const ROW_MAX: i32 = KEY_AREA.y1 - 1;
 /// column c = screen column COL_MIN + c). The trigger marker (main_screen `trig_col`) and the time
 /// cursors' zero both start here.
 pub const TRIG_COL: i32 = COL_MIN + 150;
+/// Pen column of the letter at the left end of a voltage line.
+const VOLT_LETTER_X: i32 = COL_MIN + 1;
+/// Left edge of the texts at the left of the plot: the readout box, the REF info lines and the
+/// measurements.
+pub const LEFT_TEXT_X: i32 = COL_MIN + 12;
+// the letters of the voltage lines stay readable beside every text
+const _: () = {
+    let face = crate::face::FACE_S;
+    let a = (b'A' - face.first) as usize;
+    assert!(VOLT_LETTER_X + face.glyphs[a].adv as i32 <= LEFT_TEXT_X);
+    assert!(VOLT_LETTER_X + face.glyphs[a + 1].adv as i32 <= LEFT_TEXT_X);
+};
 /// The upright grid line in the middle: the columns left and right of it are not equally many.
 const COL_CENTRE: i32 = TRIG_COL;
 const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
@@ -240,8 +254,7 @@ pub fn readout_rows(
 /// left, as wide as the widest line.
 fn readout_box(lines: &[Text24; 4], (y0, y1): (i32, i32)) -> Area {
     let w = lines.iter().map(|l| text_width(l.as_str())).max().unwrap_or(0);
-    let x0 = COL_MIN + 2;
-    Area { x0, x1: x0 + w - 1, y0, y1 }
+    Area { x0: LEFT_TEXT_X, x1: LEFT_TEXT_X + w - 1, y0, y1 }
 }
 
 /// The readout box in its `rows` as `draw_stacked` draws it.
@@ -300,7 +313,7 @@ pub fn draw_stacked(
             let w = text_width(name);
             (if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }, ROW_MIN)
         } else {
-            (COL_MIN + 1, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
+            (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
         };
         end_label(f, name, x, top, code);
     }
@@ -312,23 +325,13 @@ pub fn draw_stacked(
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (carbon::SURFACE, code) };
     let lines = work.format(|| readouts(c, kind, s));
     let area = readout_box(&lines, rows);
-    if focused {
-        rect(f, area, fill);
-    }
+    rect(f, area, fill);
     for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.as_str().is_empty()) {
-        // fresh look: each line fills the box width, its value ends at the box's right edge
-        // (draw::slot_cell)
+        // the label at the box's left edge, the value ends at its right edge
         let line = line.as_str();
         let label_len = line.bytes().position(|b| b == b':').map_or(0, |colon| colon + 1);
-        crate::draw::slot_cell(
-            f,
-            line.split_at(label_len),
-            area.x0,
-            area.x1 + 1,
-            area.y0 + 12 * i as i32,
-            ink,
-            fill,
-        );
+        let base = area.y0 + CELL_H * i as i32 + CELL_BASE;
+        slot_text(f, line.split_at(label_len), area.x0, area.x1 + 1, base, ink);
     }
 }
 
@@ -959,9 +962,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// The box is as wide as its widest text, 2 px inside the frame line at the left.
+    /// The box is as wide as its widest text.
     #[test]
-    fn readout_box_stands_at_the_left_and_is_as_wide_as_its_text() {
+    fn readout_box_is_as_wide_as_its_text() {
         let c = Cursors::default();
         let line = Reading { milli_hz: 1_000_000, tenth_db: Some(-155) };
         let sc = Scale {
@@ -973,7 +976,6 @@ pub(crate) mod tests {
             let texts = readouts(&c, kind, &sc);
             let widest = texts.iter().map(|t| text_width(t.as_str())).max().unwrap();
             assert_eq!(a.x1 - a.x0 + 1, widest, "{kind:?}");
-            assert_eq!(a.x0, 13, "{kind:?}");
         }
     }
 

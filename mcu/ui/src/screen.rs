@@ -438,7 +438,6 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
                 values: v.meas_values.of(src),
                 unit: user.level_unit(),
-                place: measure_view::Place::of(label.is_some()),
                 lines: places.measure_lines,
             };
             match user.show() {

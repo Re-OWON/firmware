@@ -333,8 +333,7 @@ fn level_marker(f: &mut Frame, row: i32) {
     face::text(f, FACE_S, "T", tab_tag_pen(FACE_S, "T", LEVEL_TAB), row + 4, BLACK_INK);
 }
 
-/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns, the
-/// same pen column as the CH scale text): the number in the M face and the SI prefix + unit in the
+/// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns): the number in the M face and the SI prefix + unit in the
 /// S face on the M baseline at every level text the format can produce, so the face never flips
 /// while the level knob turns. The widest split text "-20.0mV" is 50 pen columns (M "-20.0" + S
 /// "mV") and fills the slot exactly; its last column is the blank right bearing of the S face's "V"
@@ -348,10 +347,11 @@ pub(crate) const LEVEL_SLOT: (i32, i32) = (12, 61);
 /// width 78).
 pub(crate) const TRIG_ICON_X: i32 = 64;
 
-/// Pen column of a CH cell's scale text relative to the cell.
-pub(crate) const SCALE_X: i32 = 12;
-/// Columns of a CH cell's scale slot (x0+12..=x0+63, before the coupling icon at x0+64).
-pub(crate) const SCALE_ROOM: i32 = 52;
+/// Pen column of a CH cell's scale text relative to the cell: at least 3 columns of the cell colour
+/// separate the tag box (`CH_TAG_BOX`) from the value.
+pub(crate) const SCALE_X: i32 = 14;
+/// Columns of a CH cell's scale slot (x0+14..=x0+63, before the coupling icon at x0+64).
+pub(crate) const SCALE_ROOM: i32 = 50;
 
 /// Whether the number in M and the prefix + unit in S fit a slot of `room` columns.
 #[inline(always)]

@@ -4,7 +4,7 @@
 //! record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the
 //! code point is the index in the face's dense range or the key of an extras entry) and the packed
 //! 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`),
-//! never 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S. The colours of the Carbon set are
+//! never 6 * len. `draw::text` / `draw::slot_text` draw FACE_S. The colours of the Carbon set are
 //! ours too (docs/reverse-engineering/PROVENANCE.md, "the default colours and their names").
 use crate::{BAND_ROWS, Code, Frame};
 
