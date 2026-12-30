@@ -303,7 +303,8 @@ fn composed_picture_with_ref() {
 fn ref_info_lines() {
     use scope_core::refwave::Info;
     use ui::draw::KEY_AREA;
-    use ui::main_screen::{REF_INFO_PITCH, REF_INFO_ROW, ref_info, ref_info_line};
+    use ui::fft_label::ROW_TOP;
+    use ui::main_screen::{REF_INFO_PITCH, ref_info, ref_info_line};
     use ui::refs::{Missing, RefShown};
     let info = Info { source: 0, range: 7, tb: Tb::Us500, probe: 1 }; // 100 mV/div at the BNC x 10X
     let mut t = ui::text::Text24::new();
@@ -319,7 +320,7 @@ fn ref_info_lines() {
         let mut img = Box::new(Image::new());
         img.render(&mut Frame::new(), |f| {
             ui::main_screen::reference(f);
-            ref_info(f, r, ui::main_screen::REF_INFO_ROW);
+            ref_info(f, r, ROW_TOP);
         });
         img
     };
@@ -333,7 +334,7 @@ fn ref_info_lines() {
                 if img.get(x, y) != plain.get(x, y) {
                     rows.insert(y as i32);
                     assert!(
-                        KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW,
+                        KEY_AREA.contains(x as i32, y as i32) && y as i32 >= ROW_TOP,
                         "pixel {x},{y} outside the plot"
                     );
                     magenta += u32::from(img.get(x, y) == ui::carbon::MAGENTA);
@@ -349,22 +350,21 @@ fn ref_info_lines() {
     let (rows, magenta) = changed(&render(&one));
     assert!(magenta > 50);
     assert!(
-        *rows.first().unwrap() >= REF_INFO_ROW
-            && *rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH,
+        *rows.first().unwrap() >= ROW_TOP && *rows.last().unwrap() < ROW_TOP + REF_INFO_PITCH,
         "one line: {rows:?}"
     );
     let four = RefShown::reported([Some(info); 4], None);
     let (rows, _) = changed(&render(&four));
     assert!(
-        *rows.last().unwrap() >= REF_INFO_ROW + 3 * REF_INFO_PITCH
-            && *rows.last().unwrap() < REF_INFO_ROW + 4 * REF_INFO_PITCH,
+        *rows.last().unwrap() >= ROW_TOP + 3 * REF_INFO_PITCH
+            && *rows.last().unwrap() < ROW_TOP + 4 * REF_INFO_PITCH,
         "four lines"
     );
     let mut empty = RefShown::new();
     empty.not_shown(1, Missing::Empty);
     let img = render(&empty);
     let (rows, _) = changed(&img);
-    assert!(*rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH, "one line");
+    assert!(*rows.last().unwrap() < ROW_TOP + REF_INFO_PITCH, "one line");
     // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21
     // glyphs
     let ink: std::vec::Vec<usize> =

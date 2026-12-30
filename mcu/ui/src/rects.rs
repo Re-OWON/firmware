@@ -28,13 +28,13 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit(
         "main_screen.REF_INFO",
         &[
-            crate::main_screen::REF_INFO_ROW,
+            crate::fft_label::ROW_TOP,
             crate::main_screen::REF_INFO_PITCH,
             crate::main_screen::REF_INFO_COL,
         ],
     );
-    // the cursor readout box: first row of the stack, line height, cell baseline
-    emit("cursor.readout", &[crate::cursor::READOUT_TOP, CELL_H, CELL_BASE]);
+    // the readout box of the time cursors: first row, line height, cell baseline
+    emit("cursor.readout", &[crate::fft_label::ROW_TOP, CELL_H, CELL_BASE]);
     // measure readout: pen column of every line (measure_view)
     emit("measure_view.READOUT_X", &[crate::measure_view::READOUT_X]);
     // the menu bar: first row, whole bar, the four soft-key boxes' columns

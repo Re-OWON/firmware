@@ -30,7 +30,8 @@ Vpp and the other measurements use the whole record.
 2. Choose A with F2 and move it with Left and Right. Then choose B with F3 and move it.
 
 A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
-same values as its row in the table of Peaks. With CH1+CH2 the cursors read channel 1, or channel 2 when channel 1 is off.
+same values as its row in the table of Peaks. FFT cursors of a CH1+CH2 view
+read the spectrum named in the label, A1 or A2.
 
 ## Find a weak line
 

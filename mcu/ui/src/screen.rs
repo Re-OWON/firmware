@@ -213,7 +213,7 @@ pub struct FftShown {
     /// `fft_read`; None = the Peaks item is off.
     pub table: Option<LaneTable>,
     /// `fft_read`; None = no cursor lines on the spectrum.
-    pub cursors: Option<[cursor::Reading; 2]>,
+    pub cursors: Option<cursor::Readings>,
     /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`, computed once per
     /// picture by the fw): the label says why.
     pub no_fft: bool,
@@ -247,7 +247,7 @@ pub fn fft_read(
     shown: &Setup,
     cfg: Option<scope_core::fft::Fft>,
     traces: &[scope_core::fft_view::Trace; 2],
-) -> (Option<LaneTable>, Option<[cursor::Reading; 2]>) {
+) -> (Option<LaneTable>, Option<cursor::Readings>) {
     let Some(f) = cfg.filter(|f| f.on) else { return (None, None) };
     let on_lines = cursor::Kind::from_menu(user) == cursor::Kind::Freq;
     if !(f.peaks || on_lines) {
@@ -256,7 +256,10 @@ pub fn fft_read(
     let lane = fft_label::FftLabel::table_lane(&f, [shown.ch[0].on, shown.ch[1].on], traces);
     let (trace, rate) = (&traces[lane], shown.acq().derive().rate_milli_sps());
     let table = LaneTable { lane, table: scope_core::fft_peaks::build(trace, &f, rate) };
-    let read = on_lines.then(|| cursor::Reading::of_lines(cursors, &table.table, trace, &f, rate));
+    let read = on_lines.then(|| cursor::Readings {
+        lines: cursor::Reading::of_lines(cursors, &table.table, trace, &f, rate),
+        channel: f.source.is_both().then_some(ChannelId::of(lane == 1)),
+    });
     (f.peaks.then_some(table), read)
 }
 
@@ -396,14 +399,12 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame), work);
             main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
             let cursor_kind = cursor::Kind::from_menu(user);
-            // the range text and the REF info lines stack below the readout box
-            let (range_top, ref_top) = left_tops(cursor_kind, cursors, v.fft.is_on(), &v.refs);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
             let math_label = math_label(user, shown, v.fft.is_on());
+            let block = fft_label::Block::shown(label.as_ref(), math_label.is_some());
             let mut scale = cursor_scale(user, shown, v.tb);
             scale.spectrum = v.fft.cursors.zip(label.as_ref().map(|l| l.marker_scale()));
-            // A readout box dodged to the top right starts below the label block's last row the
-            // active cursor line solid + labelled, the inactive one dashed
+            // the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,
                 cursors,
@@ -411,10 +412,11 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 (&scale, work),
                 cursor::Active::from_menu(user),
                 v.cursor_focus,
-                fft_label::last_row(label.as_ref(), math_label.is_some()),
+                block,
             );
-            // The label block (top right) and the range text under M: lie over the cursor lines: a
-            // line through a digit makes it another one
+            let (range_top, ref_top) = left_tops(cursor_kind, cursors, block, &v.refs);
+            // The label block (top right) and the range text (top left) lie over the cursor lines:
+            // a line through a digit makes it another one
             fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
             fft_label::draw_math(
                 frame,
@@ -534,16 +536,17 @@ pub fn meas_bottom(menu: &menu::Menu) -> i32 {
 }
 
 /// (first row of the FFT range box, first row of the first REF info line) of a screen
-/// (main_screen::left_stack of the cursor readout rows, FFT on, the REF lines shown).
+/// that shows the label block `label` (None = no block): main_screen::left_stack of the cursor
+/// readout rows. The readout box of the FFT cursors is at the right, not in this stack.
 pub fn left_tops(
     kind: cursor::Kind,
     cursors: &cursor::Cursors,
-    fft_on: bool,
+    label: Option<fft_label::Block>,
     refs: &crate::refs::RefShown,
 ) -> (i32, i32) {
     main_screen::left_stack(
-        cursor::readout_rows(cursors, kind),
-        fft_on,
+        cursor::readout_rows(cursors, kind, label).filter(|_| kind != cursor::Kind::Freq),
+        label.is_some_and(fft_label::Block::is_fft),
         main_screen::ref_info_lines(refs),
     )
 }

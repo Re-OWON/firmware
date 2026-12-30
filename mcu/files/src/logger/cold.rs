@@ -37,7 +37,9 @@ impl Logger {
     /// queued, are told by a row `Lost`; a full list, which may have left frames of its record out,
     /// by a row `List full`. The time of a row counts from the start of the log: the finish of the
     /// decode less the rest of the record after the entry. A row `Lost` has the time of the entry
-    /// that follows it, without one the finish of the decode: the frames it tells are older.
+    /// that follows it: the frames it tells are older. With no entry left, it and `List full` have
+    /// the time of the list's last entry (an empty list: the finish of the decode), so the column
+    /// never steps back.
     #[inline(never)]
     pub fn push_decoded(&mut self, list: &LiveList<'_>, format: Format, samples: u32, ms: u32) {
         let entries = list.entries;
@@ -55,12 +57,9 @@ impl Logger {
             }
             let entry = entries.get(next);
             let mut r = Row::new();
-            if lost > 0 || entry.is_some() {
-                let from_end_ps = entry.map_or(0, |e| list.from_end_ps(e, samples));
-                let _ = rounded(&mut r, end_ps + from_end_ps, 12, 6);
-            } else {
-                elapsed(&mut r, self.elapsed_ms(ms));
-            }
+            let timed = entry.or(entries.last());
+            let from_end_ps = timed.map_or(0, |e| list.from_end_ps(e, samples));
+            let _ = rounded(&mut r, end_ps + from_end_ps, 12, 6);
             let row = if lost > 0 {
                 told(r, "Lost", lost)
             } else if let Some(e) = entry {

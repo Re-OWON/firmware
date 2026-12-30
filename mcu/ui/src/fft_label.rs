@@ -2,8 +2,8 @@
 //!
 //! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time
 //! marker): line 1 "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span
-//! "<start>-<stop>" under the `M:` box (the `M:` box itself keeps the time/div: the top bar has no
-//! free column, the trigger-position bar starts at col 105). Every number comes from the pure fns
+//! "<start>-<stop>" at the top left of the trace area (the top bar has no free column, the
+//! trigger-position bar starts at col 105). Every number comes from the pure fns
 //! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
 //! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
 use crate::draw::{
@@ -34,20 +34,23 @@ pub const ROW_BOTTOM: i32 = 56;
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const PK_ROWS: (i32, i32) = (ROW_TOP + CELL_H, Block::FftBoth.last_row());
 const RIGHT: i32 = KEY_AREA.x1 - 3;
+/// Last column of the label block (`label_block`), of the cursor readout box below it too.
+pub const LAST_COL: i32 = RIGHT + 1;
 /// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
 /// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).
 const fn base(line: i32) -> i32 {
     ROW_TOP + CELL_H * line + CELL_BASE
 }
-/// The range text under the `M:` box (cols 52..102; first plot rows below the top bar).
-const RANGE_X: i32 = 53;
+/// First column of the range text's box, as of the readout box and the REF info lines it is stacked
+/// with.
+const RANGE_X: i32 = crate::cursor::COL_MIN + 2;
 /// Baseline of the range text below the first row of its box (glyph rows base - 9..=base + 2 lie
 /// inside the RANGE_H rows).
 const RANGE_BASE_OFF: i32 = 10;
 
 /// The label block at the top right of the trace area (from ROW_TOP down): its kind sets its last
-/// row, the one source for the label's background, the cursor readout box dodged below it
-/// (cursor::readout_area) and the screen's text rows.
+/// row, the one source for the label's background, the FFT cursors' readout box below it
+/// (cursor::readout_rows) and the screen's text rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Block {
     /// The span3 Math label, one line (rows 33..44).
@@ -79,6 +82,11 @@ impl Block {
         fft.map(Block::of_fft).or(math.then_some(Block::Math))
     }
 
+    /// A block of the FFT view, which shows the range text at the left too.
+    pub const fn is_fft(self) -> bool {
+        !matches!(self, Block::Math)
+    }
+
     /// The block's last row (inclusive): one `CELL_H`-row text line per label line below ROW_TOP.
     pub const fn last_row(self) -> i32 {
         match self {
@@ -88,11 +96,6 @@ impl Block {
             Block::FftPeaks => ROW_TOP + CELL_H * (1 + fft_peaks::ROWS as i32 + 1) - 1,
         }
     }
-}
-
-/// The last row of the shown label block (`Block::shown`); None = no label block.
-pub fn last_row(fft: Option<&FftLabel>, math: bool) -> Option<i32> {
-    Block::shown(fft, math).map(Block::last_row)
 }
 
 /// The spectrum a label with one spectrum names in its title.
@@ -572,10 +575,9 @@ pub fn range_rows(range_top: i32) -> (i32, i32) {
     (range_top, range_top + RANGE_H - 1)
 }
 
-/// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with
-/// the FFT off. `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP,
-/// or below the cursor readout box). `table_width` keeps the width of the peak table over the bands
-/// of one frame (`draw_table`).
+/// Draw the label (top right of the trace area) and the range (top left); nothing with the FFT
+/// off. `range_top` = the first row of the range box (main_screen::left_stack). `table_width` keeps
+/// the width of the peak table over the bands of one frame (`draw_table`).
 pub fn draw(
     f: &mut Frame,
     l: Option<&FftLabel>,
@@ -585,7 +587,7 @@ pub fn draw(
 ) {
     let Some(l) = l else { return };
     // Each block formats its texts only when the band holds one of its rows (the lines under
-    // ROW_TOP..=ROW_BOTTOM, the range box under the `M:` box)
+    // ROW_TOP..=ROW_BOTTOM, the range box at the top left)
     let bottom = Block::of_fft(l).last_row();
     if f.rows_hit(ROW_TOP, bottom) {
         if let (Body::Table(..), false) = (l.body, l.no_fft) {
@@ -615,7 +617,7 @@ pub fn draw(
         let rw = text_width(r.as_str());
         rect(
             f,
-            Area { x0: RANGE_X - 1, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 },
+            Area { x0: RANGE_X, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 },
             carbon::SURFACE,
         );
         text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
@@ -1232,7 +1234,7 @@ mod tests {
         crate::tests::image(|b| {
             b.clear(carbon::GROUND);
             rect(b, KEY_AREA, Code::KEY);
-            draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None), crate::band_work::Direct);
+            draw(b, l, ROW_TOP, &Cell::new(None), crate::band_work::Direct);
         })
     }
 
@@ -1244,7 +1246,7 @@ mod tests {
     }
 
     const LABEL_AREA: Area = Area { x0: 150, x1: KEY_AREA.x1 - 1, y0: ROW_TOP, y1: ROW_BOTTOM };
-    const RANGE_AREA: Area = Area { x0: 50, x1: 150, y0: KEY_AREA.y0 + 1, y1: KEY_AREA.y0 + 13 };
+    const RANGE_AREA: Area = Area { x0: RANGE_X, x1: 110, y0: ROW_TOP, y1: ROW_TOP + RANGE_H - 1 };
 
     #[test]
     fn render_shows_label_and_range_with_fft_on_and_nothing_with_it_off() {
@@ -1429,13 +1431,7 @@ mod tests {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
-                draw(
-                    b,
-                    l.as_ref(),
-                    crate::main_screen::RANGE_TOP,
-                    &Cell::new(None),
-                    crate::band_work::Direct,
-                );
+                draw(b, l.as_ref(), ROW_TOP, &Cell::new(None), crate::band_work::Direct);
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }
