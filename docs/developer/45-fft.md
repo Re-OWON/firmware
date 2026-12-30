@@ -95,7 +95,8 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column. A cursor line
-  (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
+  (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. At column code 0 it reads
+  "<-84.3dB" (in the dBV unit the same floor on the scale of the channel), without a spectrum "---"; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /

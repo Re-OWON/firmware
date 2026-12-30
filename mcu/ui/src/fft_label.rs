@@ -4,6 +4,7 @@
 //! from the pure fns of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the
 //! sample rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the
 //! same values.
+use crate::cursor::Level;
 use crate::draw::{CELL_BASE, CELL_H, label_block, label_panel, text_width};
 use crate::text::{Text24, Text32};
 
@@ -385,7 +386,7 @@ impl FftLabel {
             scope_core::text::rounded(w, r.milli_hz, 3, 3)?;
             w.write_str(names)?;
             w.write_str("db ")?;
-            db_or_dash(w, r.tenth_db, scale.as_ref())?;
+            db_or_dash(w, r.level.tenth_db(), scale.as_ref())?;
         }
         Ok(())
     }
@@ -482,19 +483,27 @@ fn pk_line<W: Write>(
 ) -> core::fmt::Result {
     w.write_str(tag)?;
     let Some(p) = peak else { return w.write_str(NO_VALUE) };
-    freq_level(w, mhz(p.milli_hz), Some(p.tenth_db), scale)
+    freq_level(w, mhz(p.milli_hz), Level::Db(p.tenth_db), scale)
 }
 
-/// "<f> <level><unit>" of a level in tenths of a dBFS on `scale` ("<f> ---" without one).
+/// "30.00kHz -15.5dB": a frequency and a level on `scale`; "30.00kHz <-84.3dB" = below the floor,
+/// "30.00kHz ---" = no level.
 pub(crate) fn freq_level<W: Write>(
     w: &mut W,
     milli_hz: i64,
-    tenth_db: Option<i32>,
+    level: Level,
     scale: Option<&LevelScale>,
 ) -> core::fmt::Result {
     signed_freq(w, milli_hz, 4)?;
     w.write_char(' ')?;
-    let Some(db) = tenth_db else { return w.write_str(NO_VALUE) };
+    let db = match level {
+        Level::Unknown => return w.write_str(NO_VALUE),
+        Level::BelowFloor => {
+            w.write_char('<')?;
+            fft::code_db_tenths(fft::TRACE_FLOOR_CODE)
+        }
+        Level::Db(db) => db,
+    };
     tenths(w, on_scale(db, scale))?;
     w.write_str(unit_text(scale))
 }

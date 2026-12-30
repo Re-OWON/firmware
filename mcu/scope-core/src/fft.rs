@@ -87,6 +87,10 @@ const GAIN_LINEAR_FULL: u32 = 199 * 16;
 /// code; `Run::peak_dbfs` and `fft_view::Trace::dbfs_code` remove it again.
 pub const ZERO_DBFS_CODE: u16 = 1792;
 
+/// The dBFS power code of column code 0, the least a trace column holds: a level there is this or
+/// lower.
+pub const TRACE_FLOOR_CODE: i16 = -(ZERO_DBFS_CODE as i16);
+
 /// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99
 /// at `GAIN_20DB_DIV`.
 const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_20DB_DIV) as u16;

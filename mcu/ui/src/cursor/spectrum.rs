@@ -5,12 +5,27 @@ use scope_core::fft::{self, Fft};
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::fft_view::Trace;
 
+/// A level on the spectrum in tenths of a dBFS.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    /// No spectrum yet; of the distance of two lines: one of them has no number.
+    Unknown,
+    /// At or below the code floor (`fft::TRACE_FLOOR_CODE`).
+    BelowFloor,
+    Db(i32),
+}
+
+impl Level {
+    pub(crate) fn tenth_db(self) -> Option<i32> {
+        if let Level::Db(db) = self { Some(db) } else { None }
+    }
+}
+
 /// What one line reads: the frequency and level of its column.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Reading {
     pub milli_hz: i64,
-    /// In tenths of a dBFS; None = no spectrum yet or below the code floor.
-    pub tenth_db: Option<i32>,
+    pub level: Level,
 }
 
 /// What both lines read, and of which spectrum.
@@ -39,13 +54,14 @@ impl Reading {
         cursors.cols.map(|col| {
             let c = (col - COL_MIN) as usize;
             if let Some(row) = peaks.in_column(c, start, stop) {
-                return Reading { milli_hz: row.milli_hz as i64, tenth_db: Some(row.tenth_db) };
+                return Reading { milli_hz: row.milli_hz as i64, level: Level::Db(row.tenth_db) };
             }
-            let code = trace.is_valid().then(|| trace.dbfs_code(c)).flatten();
-            Reading {
-                milli_hz: fft_peaks::centre(c as u16, start, stop) as i64,
-                tenth_db: code.map(|code| fft::code_db_tenths(code as i16)),
-            }
+            let level = match trace.dbfs_code(c) {
+                _ if !trace.is_valid() => Level::Unknown,
+                None => Level::BelowFloor,
+                Some(code) => Level::Db(fft::code_db_tenths(code as i16)),
+            };
+            Reading { milli_hz: fft_peaks::centre(c as u16, start, stop) as i64, level }
         })
     }
 }
@@ -62,14 +78,17 @@ pub(crate) fn readouts(r: &Readings, scale: Option<&LevelScale>) -> [Line; 3] {
     };
     let delta = Reading {
         milli_hz: b.milli_hz - a.milli_hz,
-        tenth_db: a.tenth_db.zip(b.tenth_db).map(|(a, b)| b - a),
+        level: match (a.level, b.level) {
+            (Level::Db(a), Level::Db(b)) => Level::Db(b - a),
+            _ => Level::Unknown,
+        },
     };
     let mut out = [Line::new(), Line::new(), Line::new()];
     let lines = [(name_a, a, scale), (name_b, b, scale), (DELTA_F, &delta, None)];
     for (t, (name, r, scale)) in out.iter_mut().zip(lines) {
         let _ = t
             .write_str(name)
-            .and_then(|()| crate::fft_label::freq_level(t, r.milli_hz, r.tenth_db, scale));
+            .and_then(|()| crate::fft_label::freq_level(t, r.milli_hz, r.level, scale));
     }
     out
 }
@@ -145,10 +164,12 @@ mod tests {
                 let table = table.expect("the Peaks item is on");
                 assert_eq!(table.lane, lane);
                 let row = table.table.row(n, start, stop).expect("a row for each tone");
-                let at = Reading { milli_hz: row.milli_hz as i64, tenth_db: Some(row.tenth_db) };
+                let at = Reading { milli_hz: row.milli_hz as i64, level: Level::Db(row.tenth_db) };
                 let beside = Reading {
                     milli_hz: (start + (2 * 290 + 1) * (stop - start) / 600) as i64,
-                    tenth_db: traces[lane].dbfs_code(290).map(|c| fft::code_db_tenths(c as i16)),
+                    level: traces[lane]
+                        .dbfs_code(290)
+                        .map_or(Level::BelowFloor, |c| Level::Db(fft::code_db_tenths(c as i16))),
                 };
                 let both = Readings {
                     lines: [at, beside],
@@ -161,15 +182,16 @@ mod tests {
         }
     }
 
-    /// A wrong sign, unit or a number where no level is known; the other channel's name.
+    /// A wrong sign, unit or a number where no level is known; the other channel's name; a level
+    /// below the floor shown as missing or with its unit cut off.
     #[test]
     fn readout_shows_both_lines_in_the_unit_and_the_distance_in_db() {
-        let at = |milli_hz, tenth_db| Reading { milli_hz, tenth_db };
+        let at = |milli_hz, level| Reading { milli_hz, level };
         let show = |lines, channel, scale: Option<LevelScale>| {
             let t = readouts(&Readings { lines, channel }, scale.as_ref());
             t.map(|t| std::string::String::from(t.as_str()))
         };
-        let pair = [at(30_000_000, Some(-155)), at(10_000_000, Some(-60))];
+        let pair = [at(30_000_000, Level::Db(-155)), at(10_000_000, Level::Db(-60))];
         assert_eq!(
             show(pair, None, None),
             ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB"]
@@ -184,10 +206,18 @@ mod tests {
         // 1 V/div, probe 1X: 0 dBFS = 11.2 dBV
         let range = scope_core::fe::VDIV_UV.iter().position(|&v| v == 1_000_000).unwrap() as u8;
         let dbv = LevelScale::of(range, scope_core::user::Probe::X1);
-        let half = [at(30_000_000, None), pair[1]];
+        let half = [at(30_000_000, Level::Unknown), pair[1]];
         assert_eq!(
             show(half, None, Some(dbv)),
             ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz ---"]
         );
+        let below = [at(30_000_000, Level::BelowFloor), pair[1]];
+        assert_eq!(
+            show(below, None, None),
+            ["A:30.00kHz <-84.3dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz ---"]
+        );
+        // the lowest V/div: the longest line
+        let lowest = LevelScale::of(scope_core::fe::RANGE_MIN, scope_core::user::Probe::X1);
+        assert_eq!(show(below, Some(ChannelId::Ch1), Some(lowest))[0], "A1:30.00kHz <-113.1dBV");
     }
 }

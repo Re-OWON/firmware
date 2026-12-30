@@ -844,9 +844,10 @@ fn fft_query_reply_prints_the_label_values() {
     assert_eq!(reply_text(fft_query_reply(None, None)), b"FFT off\r\n");
     let none = ui::fft_label::FftLabel::new(&f, 250_000_000, None);
     assert!(reply_text(fft_query_reply(none.as_ref(), None)).ends_with(b"peak_hz - peak_db -\r\n"));
-    // the cursor lines on the spectrum: mHz and 0.1 dB
-    let line = |milli_hz, tenth_db| ui::cursor::Reading { milli_hz, tenth_db };
-    let cursors = [line(10_000_125, Some(-95)), line(30_000_000, None)];
+    // the cursor lines on the spectrum: mHz and 0.1 dB, "-" below the floor
+    use ui::cursor::Level;
+    let line = |milli_hz, level| ui::cursor::Reading { milli_hz, level };
+    let cursors = [line(10_000_125, Level::Db(-95)), line(30_000_000, Level::BelowFloor)];
     assert!(reply_text(fft_query_reply(l.as_ref(), Some(&cursors))).ends_with(
         b" peak_db -3.0 cur_a_hz 10000.125 cur_a_db -9.5 cur_b_hz 30000.000 cur_b_db -\r\n"
     ));
