@@ -824,12 +824,16 @@ fn the_marker_and_the_first_row_are_one_peak() {
 /// A square lists its harmonics without a gap where they are two columns or more apart, at every
 /// size, zoom and window. Fault: a rule that asks for more columns between two peaks leaves out
 /// 30, 70 and 110 kHz of a 10 kHz square at 8K, and the user reads 50 kHz as the next harmonic.
+/// Fault: 5.04 and 15.1 kHz stand at column edges, Flat top fills the columns 0 to 3 with them, and
+/// 15.1 kHz has no row.
 #[test]
 fn a_square_misses_no_harmonic_between_listed_ones() {
     use crate::fft::Size;
     let mut wrong = Vec::new();
     // of 2.5 MSa/s
-    for (size, khz) in [Size::K16, Size::K8].map(|s| [6.1, 10.0, 13.3].map(|k| (s, k))).concat() {
+    let mut squares = [Size::K16, Size::K8].map(|s| [6.1, 10.0, 13.3].map(|k| (s, k))).concat();
+    squares.push((Size::K8, 5.0424));
+    for (size, khz) in squares {
         let first = khz / 2500.0 * 16384.0;
         let square = [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0].map(|h| (first * h, 63.7 / h));
         let pops = noisy_record(&square);

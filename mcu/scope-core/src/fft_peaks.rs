@@ -31,6 +31,12 @@ const HELD_CODES: i32 = 213;
 /// A tone half way between two lines may have them in two columns of about one level: within this
 /// many codes (0.5 dB; an average wavers) the one with the line of the run's peak is the peak.
 const TWIN_CODES: i32 = 11;
+/// A Flat top tone at the edge of two columns fills both: a line beside it reads at most this many
+/// codes (0.3 dB) less. With a stronger tone two columns away no column between them is lower ...
+const BESIDE_CODES: i32 = 6;
+/// ... and the lower one of the two is a peak if the levels fall by at least this many codes (4 dB)
+/// from the stronger tone to them and after them: the slope of a lone tone has no such step.
+const STEP_CODES: i32 = 85;
 /// The skirt of a tone in the rectangular window falls by 6 dB per doubling of the distance and
 /// carries the noise above `NOISE_CODES`: a top more than this many codes (30 dB) under the
 /// strongest one is a peak only ...
@@ -241,8 +247,8 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     // from this level on the skirt of a tone is not asked for
     let clear = if f.window == Window::Rect { weak } else { 0 };
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
-    // left neighbour, and the first different level on its right is lower. Two tops never touch.
-    // Each is kept with the level of its tone.
+    // left neighbour, and the first different level on its right is lower; or the lower one of a
+    // step (STEP_CODES). Two tops never touch. Each is kept with the level of its tone.
     let mut tops = [(0u16, 0i16); COLUMNS / 2];
     let (mut n, mut right, mut falls) = (0, -1, false);
     for c in (first_col..shown).rev() {
@@ -251,9 +257,19 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
             falls = v > right;
             right = v;
         }
-        if falls && v >= out.floor && (c == first_col || out.code(t, c - 1) < v) {
-            let (left, right) = (c.saturating_sub(2), (c + 2).min(shown - 1));
-            let near = out.code(t, left).min(out.code(t, right));
+        if v < out.floor {
+            continue;
+        }
+        let [left2, left, right, right2] = [c.saturating_sub(2), c.saturating_sub(1), c + 1, c + 2]
+            .map(|c| out.code(t, c.min(shown - 1)));
+        let (low, twin, high) =
+            if left < right { (left, right, right2) } else { (right, left, left2) };
+        let step = f.window == Window::FlatTop
+            && low + STEP_CODES <= v
+            && (v..=v + BESIDE_CODES).contains(&twin)
+            && twin + STEP_CODES <= high;
+        if step || falls && (c == first_col || left < v) {
+            let near = left2.min(right2);
             if v >= clear || v - near >= SKIRT_CODES {
                 tops[n] = (c as u16, (v + rise(c)) as i16);
                 n += 1;
