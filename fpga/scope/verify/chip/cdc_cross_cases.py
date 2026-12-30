@@ -31,7 +31,13 @@ DAMAGES = {"hds307s": [
      "without a cdc.py cell and without a row: /u_link/capture/link_up (core) <- async"),
 ]}
 # the first case damages the clock pads of the ADC, which this board has not
-DAMAGES["hds2202_ls"] = DAMAGES["hds2102_ls"][1:]
+# and its lane registers are in the domain `lane_pad`
+DAMAGES["hds2202_ls"] = [row[:4] + (row[4].replace("snap (core) <- lane_word", "snap (core) <- lane_pad"),)
+                         for row in DAMAGES["hds2102_ls"][1:]] + [
+    ("the word store takes the pad word of the lane registers twice and not the one before it", "lvds_capture.py",
+     "arriving = Cat(pad_before, self.lanes)", "arriving = Cat(self.lanes, self.lanes)",
+     "sources changed: /u_link/capture/store_write__data reads /u_pads/$23,"),
+]
 
 # Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
 # `assign \$n  = a <= 2'h2;` as in the compose lcd statements, a synchroniser module as
