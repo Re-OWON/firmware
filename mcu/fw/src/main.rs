@@ -20,6 +20,7 @@
     )
 )]
 mod acquire;
+mod board_mark;
 #[cfg(test)]
 #[path = "../build_id.rs"]
 mod build_id;

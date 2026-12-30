@@ -87,6 +87,8 @@ SECTIONS
   {
     /* literals and outlined code that only cold code uses, listed per link */
     INCLUDE cold_auto.x
+    /* the mark of the board for the release tools: no code refers to it */
+    KEEP(*(.rodata.*_10hds307s_fw10board_mark*));
     /* every module named `cold`; the class in front keeps out a hot generic function that has such a
        module only in a type argument (a back reference, `B5_`, stands there) */
     *(.text.*[0-9a-z]4cold[0-9A-Z]* .rodata.*[0-9a-z]4cold[0-9A-Z]*);
