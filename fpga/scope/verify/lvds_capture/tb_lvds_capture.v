@@ -96,9 +96,9 @@ module tb_lvds_capture;
   task clear; begin lane_clear = 1; clocks(1); lane_clear = 0; clocks(40); end endtask
   // the snapshot is complete 11 clocks after the strobe
   task shoot; begin take_snap = 1; clocks(1); take_snap = 0; clocks(12); end endtask
-  task read_snap(output [511:0] words);
+  task read_snap(output [511:0] words); integer w;           // n belongs to the pad registers
     begin
-      for (n = 0; n < 8; n = n + 1) begin snap_word = n; clocks(2); words[64 * n +: 64] = snap; end
+      for (w = 0; w < 8; w = w + 1) begin snap_word = w; clocks(2); words[64 * w +: 64] = snap; end
       snap_word = 0; clocks(2);
     end
   endtask
