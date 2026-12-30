@@ -100,3 +100,17 @@ facade.py	changes.append(written & differs)	changes.append(written)	rows	product
 
 # [C] a change of the gain row is not seen
 facade.py	"gain_a", "gain_b", "adc_ofs_a"	"gain_b", "adc_ofs_a"	rows	product write gain_a: front_end_changed clock
+
+# The board with a serial link to the ADC (variant link)
+# [J] link_ctl not on the write stream: the reset of the link is never released
+facade.py	Cat(*(write[a] for a in rm.WSTREAM)).any()	Cat(*(write[a] for a in rm.WSTREAM if rm.V3[a][0] != "link_ctl")).any()	link	product write link_ctl: write stream
+# [Y] the word of setup24_hi without its select bits: no half of the ADC takes it
+facade.py	self.wstream.data.eq(wdata)]	self.wstream.data.eq(Mux(waddr == rm.ADDR["setup24_hi"], wdata & 0xFF, wdata))]	link	product write setup24_hi: write stream
+# [Z] lane_align_b reads lane_align_a
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords[rm.ADDR["lane_align_b"]] = rwords[rm.ADDR["lane_align_a"]]; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	link	product read lane_align_b: word
+# [V] a read of 0xB0 answers
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords[0xB0] = rwords[rm.ADDR["link_status"]]; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	link	product read unmapped_0xb0: word
+# [M] a setting of the phase stepper on a board without one
+iface.py	    sleep: 2	    cap_phase: 9; sleep: 2	link	table check no row carries
+# [D] the image does not name its board
+regmap_v3.py	BOARD_CODE = BOARD.code	BOARD_CODE = 0	link	product read image_kind: word

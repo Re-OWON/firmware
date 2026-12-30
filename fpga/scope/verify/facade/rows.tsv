@@ -4,6 +4,7 @@
 # `tb_rows.py DIR --print-map` is committed here only for a deliberate change (the line of that row changes with it); a
 # difference that no one intended is a defect of the design. The lsb of a sink of `events` (its bit), the fields cell of
 # `image_kind` (name:value) and the one of `map_rev` (rev:<MAP_REV>) pin the numbers the MCU reads.
+# This file has the rows of every board, rows_<board>.tsv those that only one board has.
 name	kind	width	signed	apply	sinks	fields	addr
 overlay_data	T	16	0	-	compose.:0:0:0	-	0x01
 overlay_ptr	P	15	0	-	compose.:0:0:0	-	0x03
@@ -143,8 +144,6 @@ shot_addr_lo	W	16	0	-	compose.shot_start:0:0:17	-	0x61
 shot_addr_hi	W	1	0	-	compose.shot_start:1:0:17	-	0x62
 shot_fifo	Q	16	0	-	-	-	0x63
 shot_ready	R	16	0	-	compose.shot_ready:0:0:1	-	0x64
-cap_phase	W	9	0	-	top.cap_phase:0:0:9	-	0xb0
-cmd_cap_phase	S	16	0	-	top.:0:0:0	-	0xb1
 cmd_stats_snap	S	16	0	-	stats.:0:0:0	-	0xf0
 events_lo_ch1	R	16	0	-	stats.events_ch1:0:0:26	-	0xf2
 events_hi_ch1	R	16	0	-	stats.events_ch1:1:0:26	-	0xf3

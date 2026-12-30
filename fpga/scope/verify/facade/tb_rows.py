@@ -1,8 +1,8 @@
 # Facade bench over every row of the register table, Amaranth simulation in clock steps: the table
-# (fpga/scope/regmap_v3.py) against its recorded copy rows.tsv, then every read and write against
-# a register model built from that copy. Only ports of the facade are used. The checks and their BAD
-# labels: README.md beside this file.
-# Usage: cd fpga && python scope/verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the scope
+# (fpga/scope/regmap_v3.py) against its recorded copy (rows.tsv and the file of the board), then every
+# read and write against a register model built from that copy. Only ports of the facade are used.
+# The checks and their BAD labels: README.md beside this file.
+# Usage: cd fpga && [HDS_BOARD=<board>] python scope/verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the scope
 # package: fpga/ or a damaged copy; --print-map prints the table in the form of rows.tsv). Exit 1
 # when a check failed.
 import os
@@ -17,6 +17,7 @@ from amaranth.lib import data
 from amaranth.sim import Simulator
 
 import sim_dff
+from boards import NAME as BOARD_NAME
 from common import eg4
 from scope import regmap_v3 as V
 from scope import facade as facade_mod
@@ -24,7 +25,10 @@ from scope import facade as facade_mod
 assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_reg: check the cell model"
 sim_dff.install(eg4)
 
-MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
+# the rows of every board, and those that only the board of this run has
+MAP_FILES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), f) for f in ("rows.tsv", "rows_%s.tsv" % BOARD_NAME)]
+# what the firmware expects in image_kind [15:8] of an image for the board
+BOARD_CODE = {"hds307s": 0, "hds2102_ls": 1}[BOARD_NAME]
 COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields", "addr")
 BUILD = 0xBEEF
 # status field the facade holds from 3 clocks after a write of seg_sel
@@ -96,10 +100,16 @@ def table_rows():
 
 
 def expected_rows():
-    with open(MAP_FILE) as f:
-        lines = [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
-    assert tuple(lines[0]) == COLUMNS, "rows.tsv: column names"
-    return {ln[0]: dict(zip(COLUMNS, ln, strict=True)) for ln in lines[1:]}
+    """the recorded rows of this board, in the order of the table (the random values go by it)"""
+    out = {}
+    for path in MAP_FILES:
+        with open(path) as f:
+            lines = [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+        assert tuple(lines[0]) == COLUMNS, path + ": column names"
+        assert not {ln[0] for ln in lines[1:]} & set(out), path + ": a row of rows.tsv"
+        out.update({ln[0]: dict(zip(COLUMNS, ln, strict=True)) for ln in lines[1:]})
+    place = {r.name: k for k, r in enumerate(V.ROWS)}
+    return {n: out[n] for n in sorted(out, key=lambda n: place.get(n, len(place)))}
 
 
 def map_checks(expected):
@@ -143,7 +153,7 @@ class Model:
     one step per access"""
 
     def __init__(self, rows, kind):
-        self.kind = V.IMAGE_KINDS[kind]
+        self.kind = BOARD_CODE << 8 | V.IMAGE_KINDS[kind]
         self.rows = rows
         self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row
         self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
