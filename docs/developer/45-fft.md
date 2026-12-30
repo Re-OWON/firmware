@@ -87,8 +87,8 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   an upright cursor line, both are cut for the 12 rows. With Peaks off no tips are known: a number can hide one.
 - Frequencies in the top row: of the left edge ("0Hz" at 0 Hz) and of every second grid line. Where the number of the left edge leaves no room, the one beside it is left out (`LabelText::set`).
 - Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
-  peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
-  stand on the one before it goes right beside that. Peaks of both channels with the same number in one column share it: one white number above the higher tip. It may stand on a trace or on another peak. A number that would come below its tip (of
+  peak and 3 columns right of it, clear of the spike and of a cursor line on it. Where the axis numbers or the label stand there, it stands under them. From left to right, a number that would
+  stand on the one before it goes right beside that. Peaks of both channels with the same number in one column share it: one white number above the higher tip. It may stand on a trace or on a peak without a row; one that would cut the spike of a table row is not drawn. A number that would come below its tip (of
   one cut off at the top: below the axis numbers), as under the label that hides the tip, or more than a text row beside it is not drawn.
 - **dB rows:** y = clamp(((code - ref) x gain) >> 16, -101, 99), 200 rows from -100 (8 divisions of 25 rows); -101 (`fft_view::BELOW`) = below the range. The
   reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 935: 0 dBFS (code 1792) on the top grid line (row 100, one above the last drawn row), 10 dB

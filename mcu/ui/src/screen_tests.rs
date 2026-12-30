@@ -2078,7 +2078,10 @@ fn the_number_of_a_peak_moves_with_its_tip() {
         }
         n
     };
-    assert_eq!(ink(55, 90), number("12"), "both numbers in full");
+    // the first number starts 3 columns right of its tip
+    let first = cursor::COL_MIN as usize + 60 + 3;
+    assert_eq!(ink(55, first), 0, "nothing on the spike");
+    assert_eq!(ink(first, 90), number("12"), "both numbers in full");
 }
 
 /// A level at the left edge gives way to a peak beside it: a part of it that stays on the screen is
@@ -2135,8 +2138,10 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
     let cases = [
         // cut off at the top; the box leaves the second free, but not the third too
         (ch1, [(200, 2000), (220, 1700), (260, 1000)], 2),
-        // a few columns apart, on CH2 one further: one has no room beside its tip
-        (both, [(60, 1000), (65, 990), (70, 980)], 5),
+        // a few columns apart, on CH2 one further: two have no room beside their tips
+        (both, [(60, 1000), (65, 990), (70, 980)], 4),
+        // the number of the lowest would cut the spike right of it
+        (ch1, [(65, 1000), (60, 800), (120, 900)], 2),
     ];
     for (source, peaks, numbers) in cases {
         let cfg = Fft { on: true, peaks: true, source, ..Default::default() };
@@ -2157,14 +2162,23 @@ fn a_number_stands_at_its_tip_or_not_at_all() {
         let label = texts.label();
         let [panel, _] = label.places(label.block().unwrap(), 0);
         let mut shown = 0;
-        for (rank, (column, tip)) in label.ranks.iter().zip(table.table.tips()) {
-            let (x, y) =
-                (cursor::COL_MIN + column as i32, cursor::ROW_MIN + i32::from(tip.unwrap()));
+        let place = |(column, tip): (_, Option<_>)| {
+            (cursor::COL_MIN + column as i32, cursor::ROW_MIN + i32::from(tip.unwrap()))
+        };
+        for (rank, (x, y)) in label.ranks.iter().zip(table.table.tips().map(place)) {
             let Some((x0, top)) = *rank else { continue };
             shown += 1;
             let cell = crate::draw::CELL_H;
-            assert!((top - y).abs() <= cell + 1 && (x0 - x).abs() <= cell, "{x}, {y}: {x0}, {top}");
+            assert!((top - y).abs() <= cell + 1, "{x}, {y}: {x0}, {top}");
+            assert!((3..=cell).contains(&(x0 - x)), "{x}, {y}: {x0}, {top}: right of the tip");
             assert!(!panel.contains(x, y), "{x}, {y}: a hidden tip");
+            let digit = x0..x0 + crate::face::FACE_S.width_bound("1");
+            for (x, y) in table.table.tips().map(place) {
+                assert!(
+                    !digit.contains(&x) || y >= top + cell,
+                    "{x}, {y}: {x0}, {top}: a cut spike"
+                );
+            }
         }
         assert_eq!(shown, numbers, "{peaks:?}: {panel:?} {:?}", label.ranks);
     }
@@ -2209,7 +2223,8 @@ fn two_spectra_share_the_number_of_a_common_peak() {
                     .any(|(x, y)| img.get(x, y) == ink)
             })
         };
-        for (first, second) in [(0, 2), (1, 3)] {
+        for (first, second, column) in [(0, 2, 40), (1, 3, 80)] {
+            assert_eq!(ranks[first].unwrap().0, cursor::COL_MIN + column + 3, "right of the tip");
             if apart == 0 {
                 assert_eq!(ranks[first], ranks[second], "one number");
                 let higher = tips[first].min(tips[second]);

@@ -172,12 +172,13 @@ impl SpectrumTexts {
         }
     }
 
-    /// Place the numbers of the table's lines at their peaks, from left to right: above the tip; a
-    /// number that has the axis numbers or the box there stands under them, right of the spike;
-    /// one that would stand on the number before it goes right beside that. A number that would
-    /// then stand below its tip or more than a text row beside it has no place: it would be read
-    /// as the number of another line. Two spectra with a peak of one number in one column share it,
-    /// above the higher tip (`fft_label::draw`: white).
+    /// Place the numbers of the table's lines at their peaks, from left to right: above the tip and
+    /// right of it, so that neither the spike nor a cursor line on it runs through the number; a
+    /// number that has the axis numbers or the box there stands under them; one that would stand
+    /// on the number before it goes right beside that. A number that would then stand below its
+    /// tip or more than a text row beside it has no place: it would be read as the number of
+    /// another line. Nor has one that would cut the spike of a listed peak. Two spectra with a
+    /// peak of one number in one column share it, above the higher tip (`fft_label::draw`: white).
     #[inline(always)] // one caller
     fn place_ranks(&mut self, places: [Area; 2], tips: &Tips) {
         let Some(LabelInputs { table: Some(shown), .. }) = &self.inputs else { return };
@@ -198,11 +199,10 @@ impl SpectrumTexts {
                 if let Some((_, second)) = shared {
                     tip = tip.min(second);
                 }
-                let above = tip - CELL_H;
-                let mut top = above.max(fft_label::ROW_TOP);
+                let mut top = (tip - CELL_H).max(fft_label::ROW_TOP);
                 let mut x0;
                 loop {
-                    x0 = if top == above { x + 2 - DIGIT_W / 2 } else { x + 3 };
+                    x0 = x + 3;
                     if x0 < before.0 + DIGIT_W && (top - before.1).abs() < CELL_H {
                         x0 = before.0 + DIGIT_W;
                     }
@@ -210,7 +210,10 @@ impl SpectrumTexts {
                     let Some(place) = places.iter().find(hit) else { break };
                     top = place.y1 + 1;
                 }
-                if top > tip || x0 > x + CELL_H {
+                let mut spikes = tips.iter().flatten();
+                let cuts =
+                    spikes.any(|&(x, y)| (x0..x0 + DIGIT_W).contains(&x) && y < top + CELL_H);
+                if top > tip || x0 > x + CELL_H || cuts {
                     continue;
                 }
                 before = (x0, top);
