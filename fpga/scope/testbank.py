@@ -74,7 +74,9 @@ class UnitTestBank(wiring.Component):
                   counters decide; read twice)
       0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded).
                   One psdone per psstep, measured on the unit: equal deltas over a phase sweep
-                  (268 / 268); the totals differed by one psdone since power-up
+                  (268 / 268); the totals differed by one psdone since power-up.
+                  HYPOTHESIS: that one is the rise from the power-up value 0 of the registers to
+                  psdone high at rest; 0x9A = 1 before the first step would prove it
       0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern
                   read back at every address, then a write to one address and a read of it in the
                   next clock: 0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch
@@ -317,7 +319,11 @@ class UnitTestBank(wiring.Component):
     def phase_step_counts(self, m):
         """rows 0x9A / 0x9B: PLL0 dynamic phase shift, psdone / psstep pulse counts (rising edges
         in `ps`)"""
-        for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):
+        # The PLL gives no timing of psdone against psclk (the `ps` clock), hence the synchronizer.
+        # psstep is a register of `ps`
+        psdone = Signal(name="ut_psdone_ps")
+        cross_flag(m, self.psdone, psdone, "ps", name="ut_psdone_sync")
+        for name, sig in (("psdone", psdone), ("psstep", self.psstep)):
             prev = Signal(name="ut_%s_q" % name)
             cnt = Signal(16, name="ut_n_%s" % name)
             m.d.ps += prev.eq(sig)

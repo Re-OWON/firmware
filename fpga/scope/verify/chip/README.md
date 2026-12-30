@@ -63,8 +63,8 @@ testbench.
 
 Clock crossings of the emitted chip: every flip-flop whose data input depends on a flip-flop of another clock domain
 must be a flip-flop of a synchroniser cell (fpga/common/cdc.py) or be listed with its reason: in cdc_cross.tsv (crossings
-that every board has), in cdc_cross_link.tsv (the boards with a serial link to the ADC), in cdc_cross_<board>.tsv or, for the test image alone, in cdc_cross_test.tsv. The environment variable HDS_BOARD names the board of the chip; its
-package gives the top module and the clock net of each domain.
+that every board has), in cdc_cross_link.tsv (the boards with a serial link to the ADC), or in cdc_cross_<board>.tsv.
+The environment variable HDS_BOARD names the board of the chip; its package gives the top module and the clock net of each domain.
 
     python3 -I cdc_cross_check.py CHIP.v [TABLE ...]       the check (exit 0 = PASS, 1 = FAIL)
     AMARANTH_PY=<python with amaranth> python3 -I cdc_cross_check.py --selftest     the check on damaged trees of that board (cdc_cross_cases.py)

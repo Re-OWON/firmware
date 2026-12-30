@@ -20,15 +20,12 @@ read -r HDS_BOARD TOP <<< "$BOARD_TOP"; export HDS_BOARD
 export HDS_BUILD=C0DE
 # pin_checks IMAGE...: PINS=FAIL when a check on the emitted text of these images fails
 pin_checks() {
-  local image tables
+  local image
   # ADC pins against the board wiring
   for image in "$@"; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
   # clock crossings: every one is a cdc.py cell or a row of cdc_cross*.tsv; the damaged trees and the
   # stale row: --selftest
-  for image in "$@"; do
-    tables=; [ $image != test ] || tables="$V/cdc_cross.tsv $V/cdc_cross_$HDS_BOARD.tsv $V/cdc_cross_test.tsv"
-    python3 -I $V/cdc_cross_check.py $O/good_$image/$B.v $tables || PINS=FAIL
-  done
+  for image in "$@"; do python3 -I $V/cdc_cross_check.py $O/good_$image/$B.v || PINS=FAIL; done
   AMARANTH_PY=$PY python3 -I $V/cdc_cross_check.py --selftest || PINS=FAIL
 }
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops
