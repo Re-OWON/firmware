@@ -7,7 +7,7 @@ Format:
   - 0x04  version string, e.g. "V8.8.2"
   - 0x14  "UpgradePack"
   - 0x20  section table, 0x40 bytes per entry: u32 type, u32 offset, u32 size, u32 crc32
-  - 0xa0  model tag, e.g. "HDS272S_1" or "HDS272SE_1" (HDS307S)
+  - 0xa0  model tag, e.g. "HDS272S_1" or "HDS272SE_1" (HDS307S); BOARDS has all
   - 0xc8  section data (FPGA bitstream, then MCU app)
 
 Usage:
@@ -22,6 +22,9 @@ import struct
 import sys
 import zlib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "flash"))
+import board_tags  # noqa: E402
+
 KEY = bytes.fromhex("949490a191899192")
 TABLE = 0x20
 ENTRY = 0x40
@@ -29,6 +32,9 @@ MODEL = 0xA0
 MODEL_LEN = 0x28  # up to the first section at 0xc8
 NAMES = ["fpga.bin", "mcu_app.bin"]
 STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the app region of its layout whatever the size
+# Board of BOARDS -> the version text of its Scope.upp. The original bootloader takes a file whose first number is that of the scope and whose other
+# two are not lower than those of the scope: the last version the vendor gave out for the board.
+UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1"}
 
 
 def decode(buf):
@@ -64,21 +70,44 @@ def parse(plain):
     return hdr
 
 
-def stock_package(app):
-    """Plain Scope.upp (before encode()) for the stock bootloader: no FPGA section, `app` as the app section.
+def update_version(tag, table=None):
+    """The version text of the Scope.upp for the scopes with the model tag `tag`. `table`: BOARDS (board_tags.py). ValueError: a tag that no board
+    has, or a version whose first number is not the one of the tag (each scope with it would refuse the file)."""
+    table = board_tags.boards() if table is None else table
+    board = next((name for name, tags in table.items() if tag in tags), None)
+    if board not in UPDATE_VERSIONS:
+        raise ValueError(f"model tag {tag!r}: no board with a Scope.upp has it")
+    version = UPDATE_VERSIONS[board]
+    if not version.startswith(f"V{table[board][tag]}."):
+        raise ValueError(f"version {version} for the model tag {tag}: its scopes take V{table[board][tag]} only")
+    return version
+
+
+def board_packages(app, board):
+    """Model tag -> plain Scope.upp with `app`, one for each tag of a board of BOARDS: the original bootloader takes the file with its own tag only."""
+    table = board_tags.boards()
+    if board not in table:
+        raise ValueError(f"board {board!r}: not in BOARDS")
+    return {tag: stock_package(app, tag) for tag in table[board]}
+
+
+def stock_package(app, tag="HDS272SE_1", table=None):
+    """Plain Scope.upp (before encode()) for the stock bootloader of the scopes with the model tag `tag` (default: the HDS307S): no FPGA section,
+    `app` as the app section. `table`, and the refusals of a tag: update_version.
     Refused: an empty app (the stock flasher erases the whole app region and writes nothing) and one larger than
     STOCK_APP_MAX (the flasher has no size check: it would write past the app region into the status page)."""
     if not app:
         raise ValueError("empty app section: the stock flasher would erase the whole app region and write nothing")
     if len(app) > STOCK_APP_MAX:
         raise ValueError(f"app section of {len(app)} B > {STOCK_APP_MAX} B: the stock flasher has no size check")
+    version = update_version(tag, table).encode("ascii")
     data = MODEL + MODEL_LEN
     head = bytearray(data)
-    struct.pack_into("6s", head, 0x04, b"V8.8.2")
+    struct.pack_into(f"{len(version)}s", head, 0x04, version)
     struct.pack_into("11s", head, 0x14, b"UpgradePack")
     struct.pack_into("<IIII", head, TABLE, 0, data, 0, 0)
     struct.pack_into("<IIII", head, TABLE + ENTRY, 1, data, len(app), zlib.crc32(app))
-    struct.pack_into("10s", head, MODEL, b"HDS272SE_1")
+    struct.pack_into(f"{len(tag)}s", head, MODEL, tag.encode("ascii"))
     plain = bytes(head) + app
     return struct.pack("<I", zlib.crc32(plain[4:])) + plain[4:]
 
