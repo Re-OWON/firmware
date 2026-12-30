@@ -1338,8 +1338,7 @@ fn every_table_peak_is_its_own_line() {
 }
 
 /// The default dB view shows a full-scale tone whole: a 0 dBFS sine peaks in rows 0..=99 without
-/// the clamp (one step down moves it) in every window, and the bottom of the code range is still on
-/// the plot.
+/// the clamp (one step down moves it) in every window, and the 8 divisions show 79 dB below it.
 #[test]
 fn full_scale_tone_is_inside_the_default_view() {
     use crate::fft::Fft;
@@ -1370,7 +1369,8 @@ fn full_scale_tone_is_inside_the_default_view() {
             unclamped,
             "{win:?}: row() is the formula, unclamped here"
         );
-        assert!(row(0, &f) > -100, "{win:?}: the code floor is on the plot");
+        let low = i32::from(crate::fft::ZERO_DBFS_CODE) - (79.0 / DB_PER_CODE) as i32;
+        assert_eq!(row(low, &f), -99, "{win:?}: 79 dB below full scale is still on the plot");
     }
 }
 

@@ -99,8 +99,8 @@ pub struct PeakLevel {
     pub tenth_db: i32,
 }
 
-/// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB).
-pub const GAIN_20DB_DIV: u32 = 3853;
+/// Row gain for 10 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB).
+pub const GAIN_10DB_DIV: u32 = 7706;
 /// Linear unit: gain for the full screen (199 rows x 16 = 3184).
 const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
@@ -115,8 +115,8 @@ pub const ZERO_DBFS_CODE: u16 = 1792;
 pub const TRACE_FLOOR_CODE: i16 = -(ZERO_DBFS_CODE as i16);
 
 /// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99
-/// at `GAIN_20DB_DIV`.
-const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_20DB_DIV) as u16;
+/// at `GAIN_10DB_DIV`.
+const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_10DB_DIV) as u16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Window {
@@ -291,7 +291,7 @@ impl Fft {
         unit: Unit::Db,
         start_bin: 0,
         ref_code: DB_REF,
-        gain: GAIN_20DB_DIV,
+        gain: GAIN_10DB_DIV,
         peaks: false,
     };
 }
@@ -959,7 +959,7 @@ mod tests {
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             assert_eq!(
                 Fft { window: win, ..db }.default_ref(),
-                108,
+                950,
                 "{win:?} dB: 0 dBFS (1792) at row 99"
             );
         }
