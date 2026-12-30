@@ -1,7 +1,7 @@
 //! The f64 reference spectrum of a record and its fold to the plot columns. Host only: a module of
 //! the example `fft_ref` and of the tests of scope-core (`mcu/scope-core/src/lib.rs`).
 use scope_core::fft::Window;
-use scope_core::fft_mcu::COLUMNS;
+use scope_core::fft_mcu::{COLUMNS, Fold};
 use std::f64::consts::PI;
 
 /// dB per power code.
@@ -65,23 +65,9 @@ pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
     (0..n / 2).map(|k| (20.0 * (re[k].hypot(im[k]) / scale).log10()).max(-200.0)).collect()
 }
 
-/// The view's fold: span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 /
-/// span = the max of its bins (unrounded; dB or codes).
+/// The view's fold: column c = the maximum of its bins (`Fold::columns`, the firmware's rule; a
+/// column without a bin f64::MIN; unrounded; dB or codes).
 pub fn fold(bins: &[f64], start: usize, zoom: u32) -> Vec<f64> {
-    let b = bins.len();
-    let mut span = b;
-    for _ in 0..zoom {
-        if span > 512 {
-            span /= 2;
-        }
-    }
-    let start = start.min(b - span);
-    let mut cols = vec![f64::MIN; COLUMNS];
-    for (k, &v) in bins.iter().enumerate().skip(start) {
-        let c = (k - start) * COLUMNS / span;
-        if c < COLUMNS {
-            cols[c] = cols[c].max(v);
-        }
-    }
-    cols
+    let view = Fold { start: start as u16, zoom: zoom as u8 }.columns_of(2 * bins.len() as u32);
+    (0..COLUMNS).map(|c| bins[view.bins(c)].iter().copied().fold(f64::MIN, f64::max)).collect()
 }

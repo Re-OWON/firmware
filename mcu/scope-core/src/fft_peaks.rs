@@ -8,7 +8,7 @@
 //! "fft_peaks".
 
 use crate::fft::{self, Fft, PeakLevel};
-use crate::fft_mcu::{COLUMNS, Fold};
+use crate::fft_mcu::{COLUMNS, Columns};
 use crate::fft_view::Trace;
 use crate::num::isqrt;
 
@@ -29,7 +29,7 @@ pub const HARMONICS: u64 = 6;
 /// frames).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
-    /// Bins from the first of the shown span (`Trace::peak_line`).
+    /// Bin numbers (`Trace::peak_line`).
     line: [u16; ROWS],
     tenth_db: [i16; ROWS],
     /// THD in 0.01 % plus one; 0 = no strongest peak, no resolvable harmonic inside the span or
@@ -40,8 +40,8 @@ pub struct PeakTable {
     /// `Peak::fine` of the last run's peak and the row on its line; 0 = no row has an offset.
     fine: i8,
     fine_row: u8,
-    /// The shown span is 2^log2_span bins.
-    log2_span: u8,
+    /// The columns of the view.
+    view: Columns,
 }
 
 /// Centre of column `c` in the span `start_milli_hz..stop_milli_hz`.
@@ -60,7 +60,7 @@ impl PeakTable {
         n: 0,
         fine: 0,
         fine_row: 0,
-        log2_span: 0,
+        view: Columns::NONE,
     };
 
     /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`; None = no such peak.
@@ -69,9 +69,7 @@ impl PeakTable {
             return None;
         }
         let fine = if n == usize::from(self.fine_row) { self.fine } else { 0 };
-        let span = stop_milli_hz - start_milli_hz;
-        let milli_hz =
-            start_milli_hz + fft::fine_milli_hz(self.line[n], fine, span, 1 << self.log2_span);
+        let milli_hz = self.view.milli_hz(self.line[n], fine, stop_milli_hz - start_milli_hz);
         Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
     }
 
@@ -83,8 +81,7 @@ impl PeakTable {
         stop_milli_hz: u64,
     ) -> Option<PeakLevel> {
         // a line of 0 behind the last row is no row: `row` says so
-        let column = |line| Fold::column(line, u32::from(self.log2_span));
-        let n = self.line.iter().position(|&line| column(line) == c)?;
+        let n = self.line.iter().position(|&line| self.view.column(line) == Some(c))?;
         self.row(n, start_milli_hz, stop_milli_hz)
     }
 
@@ -92,7 +89,7 @@ impl PeakTable {
     #[inline(always)] // into the caller's slow flash
     pub fn column(&self, n: usize) -> Option<usize> {
         let line = *self.line.get(n).filter(|_| n < usize::from(self.n))?;
-        Some(Fold::column(line, u32::from(self.log2_span)))
+        self.view.column(line)
     }
 
     /// Rows in use.
@@ -133,15 +130,6 @@ fn ratio_q32(e: i32) -> u64 {
     (u64::from(POW64[(e % 64) as usize]) << 2).checked_shr(e / 64).unwrap_or(0)
 }
 
-/// The first column whose first bin (fft_mcu::fold_bins: `start + ceil(c * span / COLUMNS)`) is at
-/// or above bin `dc`, the end of the DC lobe; one u32 division, no scan.
-fn first_peak_column(start: u32, span: u32, dc: u32) -> usize {
-    match dc.saturating_sub(start) {
-        0 => 0,
-        k => ((k - 1) * COLUMNS as u32 / span.max(1) + 1) as usize,
-    }
-}
-
 /// The peaks of a trace: their columns, strongest first, and the threshold.
 pub(crate) struct Peaks {
     cols: [usize; ROWS],
@@ -160,8 +148,8 @@ impl Peaks {
 #[inline(never)] // one copy: the trace update and the table
 pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
-    let first_col =
-        first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), t.dc_bins(f) as u32);
+    let (view, dc) = (fft::columns(f), t.dc_bins(f));
+    let first_col = (0..COLUMNS).find(|&c| view.first_bin(c) >= dc).unwrap_or(COLUMNS);
     let (mut min_code, mut top) = (i32::MAX, 0);
     for c in 0..COLUMNS {
         let v = t.code(c);
@@ -215,14 +203,13 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     if !t.is_valid() {
         return PeakTable::EMPTY;
     }
-    let log2_span = fft::span_bins(f).trailing_zeros();
+    let view = fft::columns(f);
     let peaks = find(t, f);
-    let mut out = PeakTable { n: peaks.n as u8, log2_span: log2_span as u8, ..PeakTable::EMPTY };
+    let mut out = PeakTable { n: peaks.n as u8, view, ..PeakTable::EMPTY };
     let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
-    let start_bin = fft::shown_start_bin(f);
     for (n, &c) in peaks.columns().iter().enumerate() {
-        out.line[n] = t.peak_line(c, log2_span);
-        if start_bin + u32::from(out.line[n]) == u32::from(run_peak.bin) {
+        out.line[n] = t.peak_line(c, view);
+        if out.line[n] == run_peak.bin {
             (out.fine, out.fine_row) = (run_peak.fine, n as u8);
         }
         out.tenth_db[n] =
@@ -230,9 +217,9 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     }
     let span = fft::range_milli_hz(f, rate_milli_sps);
     if let Some(p) = out.row(0, span.0, span.1) {
-        // a column holds at least span / COLUMNS bins: the main lobe (dc bins to each side of the
+        // a column holds at least `least_bins` bins: the main lobe (dc bins to each side of the
         // fundamental's peak bin) reaches at most this many columns to each side
-        let lobe_cols = t.dc_bins(f).div_ceil((fft::span_bins(f) as usize / COLUMNS).max(1));
+        let lobe_cols = t.dc_bins(f).div_ceil(view.least_bins());
         out.thd1 = thd(t, peaks.cols[0], p.milli_hz, lobe_cols, span, peaks.floor)
             .map_or(0, |v| v.saturating_add(1));
     }

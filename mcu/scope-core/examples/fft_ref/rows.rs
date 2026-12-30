@@ -1,6 +1,6 @@
 //! The rows of the example `fft_ref`: their text forms, the firmware's own spectrum of a record and
 //! the spans of a trace. Also a module of `mcu/fpgamap/tests/unit_vectors.rs`.
-use scope_core::fft::{Fft, Mode, Peak, Unit, Window, shown_start_bin, span_bins};
+use scope_core::fft::{Fft, Mode, Peak, Unit, Window, columns};
 use scope_core::fft_mcu::{COLUMNS, Fold, Run, Spectrum};
 use scope_core::fft_view::{Trace, view_spans};
 use scope_core::spans::Span;
@@ -86,8 +86,7 @@ pub fn spans_of(cols: &[i16; COLUMNS], f: &Fft) -> (String, String) {
     };
     let y = update(0);
     let largest = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
-    let last_bin = ((largest as u32 + 1) * span_bins(f)).div_ceil(COLUMNS as u32) - 1;
-    update((shown_start_bin(f) + last_bin) as u16);
+    update(columns(f).bins(largest).end as u16 - 1);
     let mut out = [Span { top: -128, bottom: 127 }; COLUMNS];
     let m = view_spans(&trace, f, &mut out);
     let s: Vec<String> = out.iter().map(|s| format!("{}/{}", s.top, s.bottom)).collect();

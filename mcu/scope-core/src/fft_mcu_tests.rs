@@ -374,7 +374,7 @@ fn post_per_bin_bins(
     zero_q16: i32,
 ) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
-    let (start, log2_span) = run.fold.span(log2_b);
+    let view = run.fold.columns(log2_b);
     let dc = dc_bins(run.win, 0);
     let log2_sum_w = log2_q16(run.sum_w.max(1) as u64);
     let base = ((2 * i32::from(run.exp) + off) << 16) - 2 * log2_sum_w + zero_q16;
@@ -386,13 +386,7 @@ fn post_per_bin_bins(
         // pass 2 left the bin power (8K: |2X|^2, 16K: |Z|^2) as a pseudo-float in the output's own
         // slot.
         let p = slot_get(&arena[rev(k)]);
-        if bin < start {
-            continue;
-        }
-        let c = ((bin - start) * COLUMNS) >> log2_span;
-        if c >= COLUMNS {
-            continue;
-        }
+        let Some(c) = view.column(bin as u16) else { continue };
         if c != col {
             flush_full(run, col, pf_dec(col_max), &level);
             (col, col_max) = (c, 0);
@@ -738,6 +732,9 @@ fn full_scale() {
 
 /// GND (codes -1..1 noise) floor at most 3 dB above the f64 floor (mean column level), and no lower
 /// than 1 dB below it; an all-zero record = FLOOR_CODE everywhere.
+/// The columns with a bin at zoom x1: half the sample rate is at the tenth division.
+const WHOLE: usize = 250;
+
 #[test]
 fn gnd_floor() {
     for size in SIZES {
@@ -746,9 +743,9 @@ fn gnd_floor() {
             let codes = noise(n, 7, 1);
             let got = run(size, win, &codes);
             let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
-            let g =
-                got.cols.iter().map(|&c| f64::from(c) * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
-            let w = want.iter().sum::<f64>() / COLUMNS as f64;
+            let g = got.cols[..WHOLE].iter().map(|&c| f64::from(c) * DB_PER_CODE).sum::<f64>()
+                / WHOLE as f64;
+            let w = want[..WHOLE].iter().sum::<f64>() / WHOLE as f64;
             assert!(g - w <= 3.0 && g - w >= -1.0, "{size:?} {win:?}: floor {g:.2} vs f64 {w:.2}");
         }
         let zero = run(size, Window::Hann, &vec![0i8; n_of(size)]);
@@ -779,7 +776,7 @@ fn ramp_floor_exact() {
         let got = run(FftSize::K8, win, &codes);
         let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
         let d: Vec<f64> =
-            (0..COLUMNS).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
+            (0..WHOLE).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
         let mean = d.iter().sum::<f64>() / d.len() as f64;
         let max = d.iter().fold(0f64, |m, v| m.max(v.abs()));
         assert!(mean.abs() <= 0.03 && max <= lim, "{win:?}: mean {mean:.3} max {max:.3}");
@@ -866,7 +863,7 @@ fn small_tone_floor() {
             let got = run(size, win, &codes);
             let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
             let d: Vec<f64> =
-                (20..COLUMNS).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
+                (20..WHOLE).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
             let mean = d.iter().sum::<f64>() / d.len() as f64;
             let max = d.iter().cloned().fold(f64::MIN, f64::max);
             assert!(
@@ -920,21 +917,47 @@ fn pops_of(codes: &[i8]) -> Vec<u16> {
     codes.iter().map(|&c| u16::from(c as u8)).collect()
 }
 
-/// SHADOWF? fstart: start clamped to B - span (span = B >> zoom, >= 512 bins).
+/// A bin drawn in a column whose frequency is not its own, or in none: over every FFT size, zoom
+/// and start. The rule is computed here on its own: bin k is at k / N of the sample rate, a column
+/// is 1 / (500 z) of it; so the rate itself is in neither.
 #[test]
-fn fold_clamped_start() {
-    assert_eq!(Fold { start: 1000, zoom: 2 }.clamped_start(8192), 1000);
-    assert_eq!(Fold { start: 4095, zoom: 0 }.clamped_start(8192), 0, "full span: start 0");
-    assert_eq!(Fold { start: 4095, zoom: 3 }.clamped_start(8192), 4096 - 512);
-    assert_eq!(
-        Fold { start: 9000, zoom: 9 }.clamped_start(16384),
-        8192 - 512,
-        "zoom clamped to span 512"
-    );
+fn every_shown_bin_is_in_the_one_column_of_its_frequency() {
+    for (n, zooms) in [(1024u32, 2), (2048, 2), (4096, 3), (8192, 4), (16384, 4)] {
+        for (zoom, z) in [1u32, 2, 5, 10].into_iter().take(zooms).enumerate() {
+            for m in (0..=(10 * z).saturating_sub(12)).step_by(2) {
+                let fold = Fold { start: (m * n).div_ceil(20 * z) as u16, zoom: zoom as u8 };
+                let v = fold.columns_of(n);
+                assert_eq!((v.first_div(), fold.clamped_start(n)), (m, fold.start), "N {n} x{z}");
+                let mut next = v.first_bin(0);
+                for c in 0..COLUMNS {
+                    let bins = v.bins(c);
+                    assert_eq!(bins.start, next.min(n as usize / 2), "N {n} x{z} m {m} c {c}");
+                    assert_eq!(bins.is_empty(), c as u32 + 25 * m >= 250 * z, "m {m} c {c}");
+                    for k in bins.clone() {
+                        assert_eq!(v.column(k as u16), Some(c), "N {n} x{z} m {m} bin {k}");
+                        let at = k as u32 * 500 * z / n;
+                        assert_eq!(at, 25 * m + c as u32, "N {n} x{z} m {m} bin {k}");
+                    }
+                    next = bins.end;
+                }
+            }
+        }
+    }
 }
 
-/// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past B - span)
-/// and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak =
+/// The left edge: the even division nearest to the start bin, at most where half the sample rate
+/// reaches the right edge; the zoom limited to one bin per column.
+#[test]
+fn the_left_edge_is_an_even_division_inside_the_spectrum() {
+    let first = |start, zoom, n| Fold { start, zoom }.columns_of(n).first_div();
+    // 16K, x5: one division is 163.84 bins
+    assert_eq!([0, 163, 164, 491, 492].map(|k| first(k, 2, 16384)), [0, 0, 2, 2, 4]);
+    assert_eq!([0, 1, 2, 3].map(|zoom| first(u16::MAX, zoom, 16384)), [0, 8, 38, 88]);
+    let (k1, k4) = (Fold { start: 0, zoom: 9 }.columns_of(1024), Fold { start: 0, zoom: 9 });
+    assert_eq!((k1.half_rate_div(), k4.columns_of(4096).half_rate_div()), (20, 50));
+}
+
+/// Fold: zoomed / shifted views incl. the start limit and the zoom limit: columns vs fft_ref::fold within floor_tol above -60 dB, peak =
 /// the f64 strongest bin of the span outside the DC lobe (within floor_tol).
 #[test]
 fn fold_columns_and_peak() {
@@ -970,20 +993,15 @@ fn fold_columns_and_peak() {
                         );
                     }
                 }
-                let mut span = b;
-                for _ in 0..zoom {
-                    if span > 512 {
-                        span /= 2;
-                    }
-                }
-                let s0 = (start as usize).min(b - span);
+                let view = fold.columns_of(n as u32);
+                let (s0, end) = (view.first_bin(0), view.first_bin(COLUMNS).min(b));
                 let lo = s0.max(dc_bins(win, 0));
-                let pk = (lo..s0 + span).fold(lo, |p, k| if db[k] > db[p] { k } else { p });
+                let pk = (lo..end).fold(lo, |p, k| if db[k] > db[p] { k } else { p });
                 // near-ties (300.5 between bins 300 / 301) resolve by the computation: the chosen
                 // bin is in the search range and within floor_tol of the f64 maximum
                 let g = got.peak_bin as usize;
                 assert!(
-                    g >= lo && g < s0 + span && db[pk] - db[g] <= floor_tol(db[pk]),
+                    g >= lo && g < end && db[pk] - db[g] <= floor_tol(db[pk]),
                     "{size:?} {win:?} {fold:?} peak {g} vs {pk}"
                 );
             }
@@ -1068,13 +1086,12 @@ fn small_n_view_peak_bin() {
                     assert_eq!(s.peak_bin as usize, v, "{shift} {win:?} v {v} off {off}");
                     assert_eq!(s.peak_bin as usize, full.peak_bin as usize >> shift);
                     assert_eq!(s.peak_code, full.peak_code, "level is the 8K one");
-                    let col = v * COLUMNS / b;
+                    let col = v * 250 / b;
                     let top =
                         (0..COLUMNS).fold(0, |m, c| if s.cols[c] > s.cols[m] { c } else { m });
                     assert!(top.abs_diff(col) <= 1, "{shift} {win:?} v {v}: column {top} vs {col}");
-                    // zoomed: a span of 512 view bins around the tone puts it in column (v - start)
-                    // 300 / 512
-                    let start = v.saturating_sub(100).min(b - 512);
+                    // zoomed around the tone
+                    let start = v.saturating_sub(100);
                     let fold = Fold { start: start as u16, zoom: 3 };
                     let mut r = Run::view_shifted(FftSize::K8, win, fold, shown, 8192);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
@@ -1084,7 +1101,7 @@ fn small_n_view_peak_bin() {
                         r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
                     }
                     let z = r.spectrum();
-                    let zcol = ((v - start) * COLUMNS) >> 9;
+                    let zcol = fold.columns_of(2 * b as u32).column(v as u16).unwrap();
                     let ztop =
                         (0..COLUMNS).fold(0, |m, c| if z.cols[c] > z.cols[m] { c } else { m });
                     assert_eq!(z.peak_bin as usize, v);

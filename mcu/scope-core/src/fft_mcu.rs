@@ -18,47 +18,6 @@ pub const COLUMNS: usize = 300;
 /// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2) x
 /// 64.
 pub const FLOOR_CODE: i16 = -4252;
-/// Displayed span of the view (the FPGA fold's rule): span = B >> zoom bins (B = N / 2), zoom
-/// clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of bin k =
-/// ((k - start) x 300) >> log2 span, bins below start or at column >= 300 ignored.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Fold {
-    pub start: u16,
-    pub zoom: u8,
-}
-
-impl Fold {
-    /// log2 of the span (bins across the 300 columns) of a spectrum of 2^log2_b bins: B >> zoom,
-    /// zoom clamped so a column covers >= 1 bin.
-    #[inline(always)]
-    pub fn log2_span(self, log2_b: u32) -> u32 {
-        log2_b - u32::from(self.zoom).min(log2_b - 9)
-    }
-
-    /// (start, log2 span) for a spectrum of 2^log2_b bins.
-    pub(crate) fn span(self, log2_b: u32) -> (usize, u32) {
-        let l = self.log2_span(log2_b);
-        (self.start.min(((1u32 << log2_b) - (1 << l)) as u16) as usize, l)
-    }
-
-    /// The first bin of column `c`, counted from the start bin of a span of 2^log2_span bins.
-    #[inline(always)]
-    pub(crate) fn first_bin(c: usize, log2_span: u32) -> usize {
-        (c << log2_span).div_ceil(COLUMNS)
-    }
-
-    /// The column of bin `bin`, counted as in `first_bin`.
-    pub(crate) fn column(bin: u16, log2_span: u32) -> usize {
-        (usize::from(bin) * COLUMNS) >> log2_span
-    }
-
-    /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B -
-    /// span.
-    pub fn clamped_start(self, n: u32) -> u16 {
-        debug_assert!(n >= 1024 && n.is_power_of_two(), "no FFT size: {n}");
-        self.span(n.trailing_zeros() - 1).0 as u16
-    }
-}
 
 /// Bins of the DC main lobe left out of the peak search: rect 0, Hann 0-1, flat-top 0-4. In a view
 /// of the 8K take at N = 8192 >> `shift` the lobe keeps its width in 8K bins: the view bins it
@@ -167,6 +126,7 @@ fn smusdx(a: u32, b: u32) -> i32 {
 }
 
 mod bins;
+mod columns;
 mod fine;
 mod mean;
 mod stages;
@@ -176,6 +136,7 @@ use bins::{
     code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
     pf_log2_parts, rev6, slot_get, slot_put,
 };
+pub use columns::{Columns, DIVS_ACROSS, Fold, ZOOMS};
 use fine::EvenLines;
 use mean::MEAN_SHARE_FLATTOP;
 use stages::{
@@ -223,7 +184,7 @@ const fn level_offset(load_shift: i32) -> i32 {
 const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 
 /// The FFT line of each view column: the bin the column's level is of, counted from the column's
-/// first (`Fold::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
+/// first (`Columns::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
 pub type Lines = [u8; COLUMNS];
 
 /// The strongest bin of a run: its number, the offset of its tone (`Peak::fine`) and its Q16 level.
@@ -653,7 +614,7 @@ impl Run {
 
     /// Fold the bins stride k + phase (8K stride 1, in a 16K view 2; 16K read 0 (phase 0) stride 2,
     /// read 1 stride 4; k < bins) into the view columns and the peak. Column c covers the bins
-    /// first_bin(c) .. first_bin(c + 1) - 1 (first_bin(c) = start + ceil(c 2^log2_span / COLUMNS)),
+    /// first_bin(c) .. first_bin(c + 1) - 1 (`Columns::first_bin`),
     /// so it is the k range [k_of(first_bin(c)), k_of(first_bin(c + 1))) and its inner loop is a
     /// plain maximum over the bins' slots; the peak search (bins outside the DC lobe) only runs on
     /// the k from k_dc on. Bin k's power sits in the slot of output k ^ slot_flip (flip = M - 1:
@@ -674,14 +635,14 @@ impl Run {
             (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
         };
         let shift = u32::from(self.fold_shift);
-        let (start, log2_span) = self.fold.span(log2_b - shift);
+        let view = self.fold.columns(log2_b - shift);
         let dc = usize::from(self.dc_lobe());
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
         let base = ((2 * i32::from(self.exp) + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
-        let first_bin = |c: usize| start + Fold::first_bin(c, log2_span);
+        let first_bin = |c: usize| view.first_bin(c);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins` (a
         // view bin is 2^shift 8K bins; shift 0 for 16K)
         let k_of = |bin: usize| {

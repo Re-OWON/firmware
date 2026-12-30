@@ -93,8 +93,7 @@ pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64, held: Option<&HeldRecord>
 
 /// One arrow press in the FFT focus: Up / Down = the reference level up / down (one `FFT_REF_STEP`
 /// x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency up / down by
-/// `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the whole spectrum
-/// (zoom > x1) and kept in 0..=B - span. true = `f` changed.
+/// `FFT_PAN_DIVS` x `step_mult(repeat)`, only with zoom > x1 (`Columns::panned`). true = `f` changed.
 #[inline(never)]
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     let was = *f;
@@ -107,15 +106,8 @@ pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
             f.ref_code = to.clamp(0, i32::from(FFT_REF_MAX)) as u16;
         }
         Arrow::Left | Arrow::Right => {
-            let full = f.points() / 2; // B bins
-            let span = fft::span_bins(f);
-            if span >= full {
-                return false; // zoom x1: nothing to pan
-            }
-            let shown = fft::shown_start_bin(f) as i32;
-            let step = (fft_pan_step(f) * mult as u32) as i32;
-            let to = if key == Arrow::Right { shown + step } else { shown - step };
-            f.start_bin = to.clamp(0, (full - span) as i32) as u16;
+            let step = if key == Arrow::Right { FFT_PAN_DIVS } else { -FFT_PAN_DIVS };
+            f.start_bin = fft::columns(f).panned(step * mult).unwrap_or(f.start_bin);
         }
     }
     *f != was

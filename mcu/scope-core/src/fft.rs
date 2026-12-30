@@ -2,6 +2,8 @@
 //! has no FFT block). The fields and their units (power codes, start bin, zoom, trace mode) are the
 //! ones fft_view models; the view draws into the CH2 columns.
 
+use crate::fft_mcu::{Columns, DIVS_ACROSS, Fold};
+
 mod cold;
 mod level;
 
@@ -259,7 +261,7 @@ pub struct Fft {
     pub source: Source,
     /// N = `Size::points` (K16 default; K8..K1 console only).
     pub size: Size,
-    /// Span = bins >> zoom (clamped so a column covers >= 1 bin, fft_mcu::Fold), 0..=3.
+    /// Index of the zoom factor (`fft_mcu::ZOOMS`), 0..=3.
     pub zoom: u8,
     pub marker: bool,
     pub mode: Mode,
@@ -267,7 +269,8 @@ pub struct Fft {
     pub avg_k: u8,
     /// A change between dB and dBV is no trace restart.
     pub unit: Unit,
-    /// First bin of the 300-column span (13 bit, below N / 2; shown clamped to N / 2 - span).
+    /// The bin near the left edge (13 bit, below N / 2; shown is the division `fft_mcu::Fold::columns`
+    /// gives).
     pub start_bin: u16,
     /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the
     /// top row (fft_view::row).
@@ -318,7 +321,7 @@ pub enum MenuItem {
     Window,
     /// Normal, Average, Max hold.
     Mode,
-    /// x1, x2, x4, x8 (zoom 0..=3).
+    /// x1, x2, x5, x10 (zoom 0..=3).
     Zoom,
     /// dB (dBFS), Linear, dBV.
     Unit,
@@ -507,38 +510,23 @@ pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
     fine_milli_hz(bin, 0, rate_milli_sps, points)
 }
 
-/// Screen divisions across the 300 plot columns (25 columns per division, ui cursor PX_PER_DIV).
-const DIVS_ACROSS: u64 = 12;
-
-/// Bins the 300 columns span: B >> zoom with B = N / 2, zoom clamped so a column covers >= 1 bin
-/// (fft_mcu::Fold).
-pub fn span_bins(f: &Fft) -> u32 {
-    1 << crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }
-        .log2_span(f.points().trailing_zeros() - 1)
+/// The columns of the view `f` (fft_mcu::Fold).
+pub fn columns(f: &Fft) -> Columns {
+    Fold { start: f.start_bin, zoom: f.zoom }.columns_of(f.points())
 }
 
-/// First bin of the shown span: `start_bin` clamped to B - span (fft_mcu::Fold::clamped_start).
-pub fn shown_start_bin(f: &Fft) -> u32 {
-    u32::from(crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }.clamped_start(f.points()))
-}
-
-/// Frequency per screen division in mHz: the span's Hz over 12 divisions, rounded (axis follows
-/// `rate_milli_sps`, acq::AcqDerived::rate_milli_sps).
+/// Frequency per screen division in mHz: sample rate / (20 x zoom factor), rounded.
 pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
-    let n = u64::from(f.points());
-    let div = DIVS_ACROSS * n;
-    (u64::from(span_bins(f)) * rate_milli_sps + div / 2) / div
+    let half = u64::from(columns(f).half_rate_div());
+    (rate_milli_sps + half) / (2 * half)
 }
 
-/// (start, stop) frequency of the shown span in mHz: left edge of its first bin to the edge after
-/// its last bin.
+/// (start, stop) frequency of the plot's left and right edge in mHz. Both stand on an even
+/// division: whole mHz at every rate of `acq::RATE_DIV`.
 pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
-    let start = shown_start_bin(f);
-    let stop = start + span_bins(f);
-    (
-        bin_milli_hz(start as u16, rate_milli_sps, f.points()),
-        bin_milli_hz(stop as u16, rate_milli_sps, f.points()),
-    )
+    let view = columns(f);
+    let at = |div| u64::from(div) * rate_milli_sps / (2 * u64::from(view.half_rate_div()));
+    (at(view.first_div()), at(view.first_div() + DIVS_ACROSS))
 }
 
 /// The FFT a take run is asked for (console `SHADOW FFT`, the FFT view: `view_take`).
@@ -836,7 +824,7 @@ mod tests {
         }
         let f = MenuItem::Window.with_option(base, 2);
         assert_eq!((f.window, f.on, f.zoom, f.unit), (Window::FlatTop, false, 0, Unit::Db));
-        assert_eq!(MenuItem::Zoom.with_option(base, 9).zoom, 3, "clamped to x8");
+        assert_eq!(MenuItem::Zoom.with_option(base, 9).zoom, 3, "clamped to x10");
         assert_eq!(MenuItem::Mode.with_option(base, 2).mode, Mode::MaxHold);
         assert_eq!(MenuItem::OnOff.option_of(&base), 0, "default: Off, Hann");
         assert_eq!(MenuItem::Window.option_of(&base), 0);
@@ -912,8 +900,8 @@ mod tests {
         // a start the console took above N / 2 (0..8191 for every size) must not wrap at x16
         let k1 = Fft { size: Size::K1, zoom: 2, start_bin: 4096, ..Fft::default() };
         let k16 = k1.with_points(Size::K16);
-        assert_eq!(shown_start_bin(&k16), shown_start_bin(&Fft { start_bin: u16::MAX, ..k16 }));
-        assert!(shown_start_bin(&k16) > 0);
+        assert_eq!(columns(&k16), columns(&Fft { start_bin: u16::MAX, ..k16 }));
+        assert!(columns(&k16).first_div() > 0);
         assert_eq!(k16.start_bin, 8191, "held at the last bin of the new size, not at u16::MAX");
         let k4 = Fft { size: Size::K4, start_bin: 100, ..Fft::default() };
         assert_eq!(
@@ -1042,39 +1030,29 @@ mod tests {
         for (tb, depth, rate) in cases {
             let (f0, r0) = at(tb, depth, 0);
             assert_eq!(r0, rate, "tb {tb:?} {depth:?}");
-            // zoom 0: whole 0..fs/2 over 12 div; zoom 2: a quarter of it
-            assert_eq!(hz_per_div_milli(&f0, r0), (r0 / 2 + 6) / 12, "zoom 0 tb {tb:?}");
-            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 2), "zoom 0 range tb {tb:?}");
+            // zoom 0: 20 divisions of the sample rate; zoom 2 (x5): 100
+            assert_eq!(hz_per_div_milli(&f0, r0), r0 / 20, "zoom 0 tb {tb:?}");
+            assert_eq!(range_milli_hz(&f0, r0), (0, r0 / 20 * 12), "zoom 0 range tb {tb:?}");
             let (f2, r2) = at(tb, depth, 2);
-            assert_eq!(hz_per_div_milli(&f2, r2), (r2 / 8 + 6) / 12, "zoom 2 tb {tb:?}");
-            assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 8), "zoom 2 range tb {tb:?}");
+            assert_eq!(hz_per_div_milli(&f2, r2), r2 / 100, "zoom 2 tb {tb:?}");
+            assert_eq!(range_milli_hz(&f2, r2), (0, r2 / 100 * 12), "zoom 2 range tb {tb:?}");
         }
-        // literals: 250 kSa/s zoom 0 = 125 kHz / 12 = 10.4167 kHz/div; zoom 2 = 2.6042 kHz/div,
-        // range 0..31.25 kHz
+        // literals: 250 kSa/s zoom 0 = 12.5 kHz/div; zoom 2 = 2.5 kHz/div, range 0..30 kHz
         let (f, r) = at(Tb::Ms1, Depth::K4, 0);
-        assert_eq!(hz_per_div_milli(&f, r), 10_416_667);
+        assert_eq!(hz_per_div_milli(&f, r), 12_500_000);
         let (f, r) = at(Tb::Ms1, Depth::K4, 2);
-        assert_eq!(hz_per_div_milli(&f, r), 2_604_167);
-        assert_eq!(range_milli_hz(&f, r), (0, 31_250_000));
+        assert_eq!(hz_per_div_milli(&f, r), 2_500_000);
+        assert_eq!(range_milli_hz(&f, r), (0, 30_000_000));
     }
 
     #[test]
     fn range_moves_with_start_and_clamps() {
-        let r = 250_000_000; // 250 kSa/s, N 8192: bin = 30.5176 Hz
-        // span 1024 bins
+        let r = 250_000_000; // 250 kSa/s, N 8192: bin = 30.5176 Hz, division 2.5 kHz
         let f = Fft { zoom: 2, start_bin: 1024, size: Size::K8, ..Fft::default() };
-        assert_eq!(
-            range_milli_hz(&f, r),
-            (bin_milli_hz(1024, r, 8192), bin_milli_hz(2048, r, 8192))
-        );
-        assert_eq!(range_milli_hz(&f, r), (31_250_000, 62_500_000));
-        // start past B - span is clamped like the FPGA fold
+        assert_eq!(range_milli_hz(&f, r), (30_000_000, 60_000_000));
+        // past the end: half the sample rate at the right edge
         let f = Fft { zoom: 2, start_bin: 4000, size: Size::K8, ..Fft::default() };
-        assert_eq!(shown_start_bin(&f), 3072);
-        assert_eq!(range_milli_hz(&f, r).1, 125_000_000);
-        // N = 1024 (size shift 3): B = 512, zoom cannot narrow the span below 512 bins
-        let f = Fft { size: Size::K1, zoom: 3, ..Fft::default() };
-        assert_eq!(span_bins(&f), 512);
+        assert_eq!(range_milli_hz(&f, r), (95_000_000, 125_000_000));
     }
 
     #[test]

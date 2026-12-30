@@ -23,17 +23,18 @@ fn trace_with_peak(lines: &[(usize, i32)], floor: i32, (bin, code): (u16, i16)) 
     }
     // the peak's line in the whole 16K span; every other level is of its column's first line
     let mut line = [0; COLUMNS];
-    let col = usize::from(bin) * COLUMNS / 8192;
-    line[col] = (usize::from(bin) - (col * 8192).div_ceil(COLUMNS)) as u8;
+    let view = fft::columns(&fft());
+    let col = view.column(bin).unwrap();
+    line[col] = (usize::from(bin) - view.first_bin(col)) as u8;
     let mut t = Trace::new();
     t.update(&cols, Mode::Normal, 0, Peak { bin, code, fine: 0 });
     t.keep_lines(&line, &fft());
     t
 }
 
-/// Frequency of the first line of column `c` in the whole 16K span `a..b` mHz.
-fn first_line(c: usize, a: u64, b: u64) -> u64 {
-    a + (c as u64 * 8192).div_ceil(COLUMNS as u64) * (b - a) / 8192
+/// Frequency of the first line of column `c` in the whole 16K spectrum: 32.768 lines per column.
+fn first_line(c: usize) -> u64 {
+    fft::bin_milli_hz((c * 8192).div_ceil(250) as u16, RATE, 16384)
 }
 
 /// Codes of a level `db` below 0 dBFS (1 code = 3.0103 / 64 dB).
@@ -44,20 +45,20 @@ fn code(db: f64) -> i32 {
 #[test]
 fn five_peaks_strongest_first_with_the_frequency_of_their_line() {
     let f = fft();
-    // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250;
+    // columns of 8192 / 250 bins = 3276.8 Hz; strongest at column 100, then 60, 200, 20, 250;
     // a sixth (column 150) clears the noise floor (code 213) and the 60 dB window, but the table
     // has five rows
     let t = trace(
-        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1550), (150, -1570)],
+        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (240, -1550), (150, -1570)],
         -3000,
     );
     let p = build(&t, &f, RATE);
     assert_eq!(usize::from(p.len()), ROWS);
-    let cols = [100u64, 60, 200, 20, 250];
+    let cols = [100u64, 60, 200, 20, 240];
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     for (n, c) in cols.iter().enumerate() {
         let mhz = p.row(n, start, stop).expect("row").milli_hz;
-        assert_eq!(mhz, first_line(*c as usize, start, stop), "row {n}");
+        assert_eq!(mhz, first_line(*c as usize), "row {n}");
     }
     assert_eq!(p.row(0, start, stop).unwrap().tenth_db, fft::code_db_tenths(-600));
     assert_eq!(p.row(4, start, stop).unwrap().tenth_db, fft::code_db_tenths(-1550));
@@ -105,20 +106,19 @@ fn second_peak_needs_min_sep_columns_and_the_60_db_window() {
 
 #[test]
 fn zoomed_view_places_rows_in_the_shown_span() {
-    // zoom x4 from bin 1024: the span is 2048 bins, column 100 starts at its bin 683
+    // zoom x5 from bin 1024: the left edge is division 6 = bin 983.04, column 100 = division 10
     let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let mut t = trace(&[(100, -600)], -3000);
     t.keep_lines(&[0; COLUMNS], &f);
     let p = build(&t, &f, RATE);
-    assert_eq!(p.row(0, a, b).unwrap().milli_hz, fft::bin_milli_hz(1024 + 683, RATE, f.points()));
+    assert_eq!(p.row(0, a, b).unwrap().milli_hz, fft::bin_milli_hz(1639, RATE, f.points()));
     let whole = fft::range_milli_hz(&fft(), RATE);
     assert!(a > whole.0 && b < whole.1, "the zoomed span lies inside the whole one");
 }
 
 /// The trace of the last run under a view the user has just turned (its next run waits for a
-/// trigger): a peak keeps its own line where the span has the same width, and with another width
-/// its row stays in its column.
+/// trigger): the row of a peak stays in its column.
 #[test]
 fn a_turned_view_gives_no_peak_the_line_of_another() {
     let view = |zoom, start_bin| Fft { zoom, start_bin, ..fft() };
@@ -127,17 +127,11 @@ fn a_turned_view_gives_no_peak_the_line_of_another() {
     let mut lines = [0; COLUMNS];
     (lines[100], lines[200]) = (3, 5);
     t.keep_lines(&lines, &view(2, 0));
-    let row = |f: &Fft, n| {
-        let (a, b) = fft::range_milli_hz(f, RATE);
-        build(&t, f, RATE).row(n, a, b).expect("a peak").milli_hz
-    };
-    let moved = view(2, 1024);
-    let bin = |b| fft::bin_milli_hz(b, RATE, moved.points());
-    assert_eq!([row(&moved, 1), row(&moved, 2)], [bin(1024 + 683 + 3), bin(1024 + 1366 + 5)]);
-    let narrow = view(3, 1024);
-    let (a, b) = fft::range_milli_hz(&narrow, RATE);
-    let table = build(&t, &narrow, RATE);
-    assert!([0, 100, 200].iter().all(|&c| table.in_column(c, a, b).is_some()), "{table:?}");
+    for turned in [view(2, 1024), view(3, 1024)] {
+        let (a, b) = fft::range_milli_hz(&turned, RATE);
+        let table = build(&t, &turned, RATE);
+        assert!([0, 100, 200].iter().all(|&c| table.in_column(c, a, b).is_some()), "{table:?}");
+    }
 }
 
 #[test]
@@ -146,10 +140,10 @@ fn thd_of_second_and_third_harmonic() {
     // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD = sqrt(1e-4
     // + 1e-6) = 1.005 %
     let (c1, h2, h3) = (-500, -500 - code(40.0), -500 - code(60.0));
-    // exact bin so the harmonics land at the multiples of f0 (bin 563 = column 20.6 -> column 20)
-    let t = trace_with_peak(&[(20, c1), (40, h2), (60, h3)], -5000, (560, c1 as i16));
+    // bin 660 = column 20.1: the harmonics land at the multiples of f0
+    let t = trace_with_peak(&[(20, c1), (40, h2), (60, h3)], -5000, (660, c1 as i16));
     let (start, stop) = fft::range_milli_hz(&f, RATE);
-    let f0 = fft::bin_milli_hz(560, RATE, f.points());
+    let f0 = fft::bin_milli_hz(660, RATE, f.points());
     let col = |m: u64| ((m - start) * 300 / (stop - start)) as usize;
     assert!(col(2 * f0).abs_diff(40) <= 1);
     assert!(col(3 * f0).abs_diff(60) <= 1);
@@ -169,7 +163,7 @@ fn a_shoulder_on_a_slope_is_no_peak() {
         let table = build(&trace(&[&shape[..], &[(200, -500)]].concat(), -3000), &f, RATE);
         (0..ROWS).filter_map(|n| table.row(n, a, b)).map(|r| r.milli_hz).collect::<Vec<_>>()
     };
-    let at = |c| first_line(c, a, b);
+    let at = |c| first_line(c);
     assert_eq!(columns([5, 7, 7, 9]), [at(200), at(103)], "rising");
     assert_eq!(columns([9, 7, 7, 5]), [at(200), at(100)], "falling");
     assert_eq!(columns([5, 7, 7, 5]), [at(200), at(101)], "top");
@@ -188,8 +182,8 @@ fn thd_finds_every_harmonic_from_any_line_of_a_column() {
         let m = fft::bin_milli_hz(bin as u16, RATE, f.points());
         ((m - start) * 300 / (stop - start)) as usize
     };
-    // column 40 = bins 1093..=1119
-    for bin in [1093, 1106, 1119] {
+    // column 40 = bins 1311..=1343
+    for bin in [1311, 1327, 1343] {
         assert_eq!(col(bin), 40);
         let mut lines = vec![(40, -500)];
         lines.extend((2..=6).map(|h| (col(h * bin), -500 - code(40.0))));
@@ -238,25 +232,6 @@ fn key_follows_the_table() {
     assert_ne!(a, PeakTable::default());
 }
 
-#[test]
-fn first_peak_column_is_the_first_column_clear_of_the_dc_lobe() {
-    for (start, span) in [(0u32, 8192u32), (0, 300), (0, 17), (5, 1000), (4000, 4192), (1, 1)] {
-        for dc in 0..40u32 {
-            let by_scan = (0..COLUMNS)
-                .find(|&c| {
-                    u64::from(start) + (c as u64 * u64::from(span)).div_ceil(COLUMNS as u64)
-                        >= u64::from(dc)
-                })
-                .unwrap_or(COLUMNS);
-            assert_eq!(
-                first_peak_column(start, span, dc).min(COLUMNS),
-                by_scan,
-                "{start} {span} {dc}"
-            );
-        }
-    }
-}
-
 /// A clean sine near the upper edge of its column: the next column holds its window skirt (Hann -6
 /// dB); the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
 #[test]
@@ -276,19 +251,20 @@ fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
         for size in [Size::K16, Size::K8, Size::K4, Size::K2, Size::K1] {
             for zoom in [0, 3] {
                 let f = Fft { window, size, zoom, ..fft() };
-                let (start, span) = (fft::shown_start_bin(&f), fft::span_bins(&f));
+                let view = fft::columns(&f);
+                let end = view.first_bin(COLUMNS).min(f.points() as usize / 2) as u32;
                 let rate = RATE * u64::from(f.points()) / 16384;
-                let col = |bin: u32| ((bin - start) * COLUMNS as u32 / span) as usize;
+                let col = |bin: u32| view.column(bin as u16).unwrap();
                 let radius = dc_bins(window, size.shift()) as u32;
-                let first = first_peak_column(start, span, radius);
-                for bin in radius..(start + span).min(220) {
+                let first = col(radius - 1) + 1;
+                for bin in radius..end.min(220) {
                     let c0 = col(bin);
                     if c0 < first {
                         continue;
                     }
                     let skirt = -500 - code(6.0);
                     let mut lines = Vec::new();
-                    for lobe in bin.saturating_sub(radius)..(bin + radius + 1).min(start + span) {
+                    for lobe in bin.saturating_sub(radius)..(bin + radius + 1).min(end) {
                         lines.push((col(lobe), skirt));
                     }
                     lines.push((c0, -500));
@@ -305,13 +281,13 @@ fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
     }
 }
 
-/// A real 2nd harmonic outside the main lobe columns is still measured (bin 80 = column 2, harmonic
-/// at bin 160 = column 5, the skirt in column 3).
+/// A real 2nd harmonic outside the main lobe columns is still measured (bin 90 = column 2, harmonic
+/// at bin 180 = column 5, the skirt in column 3).
 #[test]
 fn thd_measures_a_harmonic_beyond_the_main_lobe_columns() {
     let f = fft();
     let h2 = -500 - code(40.0);
-    let t = trace_with_peak(&[(2, -500), (3, -500 - code(6.0)), (5, h2)], -5000, (80, -500));
+    let t = trace_with_peak(&[(2, -500), (3, -500 - code(6.0)), (5, h2)], -5000, (90, -500));
     let thd = build(&t, &f, RATE).thd_centi().expect("thd");
     assert!((thd as i32 - 100).abs() <= 1, "THD {thd} (0.01 %)");
 }
@@ -323,11 +299,11 @@ fn tone_in_the_first_column_after_the_dc_lobe_is_row_zero() {
     let f = fft();
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(0, -100), (1, -600)], -4000), &f, RATE);
-    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1, a, b)), "{p:?}");
-    // with the run's peak bin (column 1 = bins 28..=54) the row is that bin: table and marker agree
-    let t = trace_with_peak(&[(0, -100), (1, -600)], -4000, (30, -600));
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1)), "{p:?}");
+    // with the run's peak bin (column 1 = bins 33..=65) the row is that bin: table and marker agree
+    let t = trace_with_peak(&[(0, -100), (1, -600)], -4000, (40, -600));
     let p = build(&t, &f, RATE);
-    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(fft::bin_milli_hz(30, RATE, f.points())));
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(fft::bin_milli_hz(40, RATE, f.points())));
 }
 
 /// Without a tone the skirt of DC in the first column after the DC lobe is the strongest bin
@@ -338,5 +314,5 @@ fn dc_skirt_in_the_first_column_is_row_zero_like_the_marker() {
     let f = fft();
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(0, -100), (1, -300), (2, -400)], -4000), &f, RATE);
-    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1, a, b)), "{p:?}");
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(first_line(1)), "{p:?}");
 }

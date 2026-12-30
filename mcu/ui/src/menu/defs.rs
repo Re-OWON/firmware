@@ -820,7 +820,7 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
             Item::Field {
                 title: "Zoom",
                 item: Field::Fft(scope_core::fft::MenuItem::Zoom),
-                options: &["x1", "x2", "x4", "x8"],
+                options: &["x1", "x2", "x5", "x10"],
             },
             Item::Field {
                 title: "Unit",

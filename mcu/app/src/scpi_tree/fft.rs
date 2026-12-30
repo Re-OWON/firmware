@@ -94,7 +94,7 @@ pub(super) static FFT: [Node<Instrument>; 7] = [
     fft_node!("SOURce", Source, &["CH1", "CH2", "MATH", "BOTH"]),
     fft_node!("WINDow", Window, &["HANN", "RECTangle", "FLATtop"]),
     fft_node!("MODE", Mode, &["NORMal", "AVERage", "MAXHold"]),
-    fft_node!("ZOOM", Zoom, &["1", "2", "4", "8"]),
+    fft_node!("ZOOM", Zoom, &["1", "2", "5", "10"]),
     fft_node!("UNIT", Unit, &["DB", "LINear", "DBV"]),
     node!("PEAK", None, Some(peak_q)),
 ];

@@ -161,9 +161,10 @@ fn fft_unit_vector_16k_rows() {
 /// How many spans of the view `f` draw the lines 0 to 4: the recorded ones hold the mean of the
 /// record there, the core takes it off.
 fn mean_spans(f: &Fft) -> usize {
-    let last_line = 4u32.checked_sub(u32::from(f.start_bin));
+    let view = scope_core::fft::columns(f);
+    let columns = (0..COLUMNS).filter(|&c| view.bins(c).start <= 4).count();
     // a span goes from the column before to its own: one more
-    last_line.map_or(0, |l| (l * COLUMNS as u32 / scope_core::fft::span_bins(f)) as usize + 2)
+    if columns == 0 { 0 } else { columns + 1 }
 }
 
 /// `spans` ("top/bottom,..") with 0/0 for the `mean_spans`, which have no judge.

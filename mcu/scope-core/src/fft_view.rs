@@ -5,7 +5,7 @@
 
 use crate::channel::ChannelId;
 use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
-use crate::fft_mcu::{COLUMNS, Fold, Lines, Run, dc_bins};
+use crate::fft_mcu::{COLUMNS, Columns, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS};
 use crate::setup::Setup;
 use crate::spans::{EMPTY, Span};
@@ -51,8 +51,7 @@ pub struct Trace {
     peak_fine: i8,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
-    /// The lines of the peak table's rows in the last run: bins from the first of its span
-    /// (`Trace::peak_line`), in `peak_rows` rows.
+    /// The lines of the peak table's rows in the last run: bin numbers, in `peak_rows` rows.
     peak_lines: [u16; ROWS],
     peak_rows: u8,
 }
@@ -95,10 +94,7 @@ impl Trace {
     /// (bin 0 is DC), and for a bin outside the shown span.
     pub fn peak_column(&self, f: &Fft) -> Option<(u16, usize)> {
         let bin = self.peak().filter(|p| p.bin != 0)?.bin;
-        let log2_bins = f.points().trailing_zeros() - 1;
-        let (start, log2_span) = Fold { start: f.start_bin, zoom: f.zoom }.span(log2_bins);
-        let col = (usize::from(bin).checked_sub(start)? * COLUMNS) >> log2_span;
-        (col < COLUMNS).then_some((bin, col))
+        Some((bin, crate::fft::columns(f).column(bin)?))
     }
 
     /// The peak of the last run of this trace; None before the first run after a restart.
@@ -146,10 +142,10 @@ impl Trace {
     /// strongest in the column of the peak.
     pub(crate) fn keep_lines(&mut self, lines: &Lines, f: &Fft) {
         let peaks = fft_peaks::find(self, f);
-        let log2_span = crate::fft::span_bins(f).trailing_zeros();
+        let view = crate::fft::columns(f);
         self.peak_rows = peaks.columns().len() as u8;
         for (line, &c) in self.peak_lines.iter_mut().zip(peaks.columns()) {
-            *line = Fold::first_bin(c, log2_span) as u16 + u16::from(lines[c]);
+            *line = view.first_bin(c) as u16 + u16::from(lines[c]);
         }
     }
 
@@ -158,15 +154,12 @@ impl Trace {
         &self.peak_lines[..usize::from(self.peak_rows)]
     }
 
-    /// The line of a peak in column `c`: bins from the first of the 2^log2_span shown bins. The
-    /// view may have turned since the last run and have other peaks: one without a kept line in its
+    /// The bin of a peak in column `c` of `view`. The view may have turned since the last run and have other peaks: one without a kept line in its
     /// column has the middle bin of the column.
-    pub(crate) fn peak_line(&self, c: usize, log2_span: u32) -> u16 {
+    pub(crate) fn peak_line(&self, c: usize, view: Columns) -> u16 {
         let mut kept = self.kept_lines().iter().copied();
-        kept.find(|&line| Fold::column(line, log2_span) == c).unwrap_or_else(|| {
-            let (first, next) = (Fold::first_bin(c, log2_span), Fold::first_bin(c + 1, log2_span));
-            ((first + next) / 2) as u16
-        })
+        kept.find(|&line| view.column(line) == Some(c))
+            .unwrap_or_else(|| ((view.first_bin(c) + view.first_bin(c + 1)) / 2) as u16)
     }
 
     /// The DC main lobe in the bins of the view `f`: the wider one of a short record.
@@ -372,21 +365,22 @@ pub fn peak_columns<'a>(
     };
     let two = f.source.is_both() && (0..2).all(|i| ch_on[i] && traces[i].is_valid());
     let lines = if f.peaks && !two { trace.kept_lines() } else { &[] };
-    let log2_span = crate::fft::span_bins(f).trailing_zeros();
-    (lane, lines.iter().map(move |&line| Fold::column(line, log2_span)))
+    let view = crate::fft::columns(f);
+    (lane, lines.iter().filter_map(move |&line| view.column(line)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fft::{Source, Window};
+    use crate::fft_mcu::Fold;
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
     const NO_BIN: Peak = Peak::NONE;
 
     /// A run peak in column `c` of the whole 16K span (8192 bins).
     fn peak_in(c: usize) -> Peak {
-        Peak { bin: (c * 8192).div_ceil(COLUMNS) as u16 + 1, code: 0, fine: 0 }
+        Peak { bin: crate::fft::columns(&Fft::default()).first_bin(c) as u16 + 1, code: 0, fine: 0 }
     }
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {

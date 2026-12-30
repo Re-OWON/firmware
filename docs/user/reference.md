@@ -121,7 +121,7 @@ Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, G
 | 1 | Source | CH1, CH2, Math, CH1+CH2 |
 | 1 | Window | Hann, Rect, Flat top |
 | 2 | Mode | Normal, Average, Max hold |
-| 2 | Zoom | x1, x2, x4, x8 |
+| 2 | Zoom | x1, x2, x5, x10 |
 | 2 | Unit | dB, Linear, dBV |
 | 3 | Peaks | Off, On |
 | 3 | Export | CSV |
@@ -227,7 +227,7 @@ print(os.read(scope, 4096).decode())
 | `:TRIGger:STATus?` | the text at the top left |
 | `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy` |
 | `:MEASurement:ITEMs FREQuency,PKPK` | the values on the screen, at most six, or `NONE`; `:MEASurement:DISPlay ON` shows them, `:MEASurement:SOURce` takes `CH1`, `CH2`, `MATH`. The words: `FREQuency`, `PERiod`, `VAMP`, `MIN`, `MAX`, `PKPK`, `AVERage`, `RMS`, `RTime`, `FTime`, `PWIDth`, `NWIDth`, `GAIN`, `PHASe`, `DELay`, `PDUTy`, `APParent`, `PFACtor` |
-| `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `4`, `8`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
+| `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `5`, `10`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
 | `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
 | `:CHANnel ON` | generator output on |

@@ -7,7 +7,7 @@ For the FFT connect GEN Out to channel 1.
 1. On the generator screen choose Square, 10 kHz, Load High Z, and switch the output on. Press Mode for the oscilloscope, and Auto.
 2. Press HOR and set 200 μs per division.
 3. Press Measure, F3 (FFT), then F1 (FFT) for On.
-4. Press F4 for page 2, then F2 (Zoom) until it reads x8. Press Return until no menu is open.
+4. Press F4 for page 2, then F2 (Zoom) until it reads x10. Press Return until no menu is open.
 
 ![The spectrum (blue) from 0 to 156 kHz, 13 kHz per division. Pk is the highest line: 10 kHz, -13.3 dB](img/fft-square.png)
 

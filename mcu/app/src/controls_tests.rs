@@ -961,8 +961,6 @@ fn arrow_in_cursor_and_fft_focus_changes_nothing() {
 }
 
 fn fft_zoomed() -> Fft {
-    // N = 8192: B = 4096 bins, zoom 2 = span 1024, pan range start 0..=3072, step span / 48 = 21
-    // bins
     Fft {
         zoom: 2,
         size: scope_core::fft::Size::K8,
@@ -994,44 +992,33 @@ fn fft_down_lowers_the_reference_level() {
     assert!(!fft_arrow(&mut bottom, Arrow::Down, 0), "clamped at 0");
 }
 
+/// Left / Right move the left edge by two divisions, to 0 Hz and to half the sample rate at the
+/// right edge; at x1 the whole spectrum is shown and nothing moves.
 #[test]
-fn fft_right_pans_the_start_frequency_up_while_zoomed() {
+fn fft_left_and_right_pan_by_two_divisions_inside_the_spectrum() {
+    // 8K, x5: from bin 1000 the left edge is division 12; the last one is 50 - 12 = 38
     let mut f = fft_zoomed();
-    assert!(fft_arrow(&mut f, Arrow::Right, 0));
-    assert_eq!(f.start_bin, 1000 + 21);
-    assert_eq!(f.ref_code, 2500, "only the start moved");
-    let mut end = Fft { start_bin: 3072, ..f };
-    assert!(!fft_arrow(&mut end, Arrow::Right, 0), "clamped at B - span");
-    let mut whole = Fft { zoom: 0, ..f };
-    assert!(!fft_arrow(&mut whole, Arrow::Right, 0), "zoom x1: no pan");
-    assert_eq!(whole.start_bin, f.start_bin);
-}
-
-#[test]
-fn fft_left_pans_the_start_frequency_down_while_zoomed() {
-    let mut f = fft_zoomed();
-    assert!(fft_arrow(&mut f, Arrow::Left, 0));
-    assert_eq!(f.start_bin, 1000 - 21);
-    let mut first = Fft { start_bin: 5, ..f };
-    assert!(fft_arrow(&mut first, Arrow::Left, 0));
-    assert_eq!(first.start_bin, 0, "clamped at bin 0");
-    assert!(!fft_arrow(&mut first, Arrow::Left, 0));
-    let mut whole = Fft { zoom: 0, start_bin: 0, ..f };
-    assert!(!fft_arrow(&mut whole, Arrow::Left, 0), "zoom x1: no pan");
-    // N = 1024: the zoom cannot narrow the span below B, so no pan at any zoom
-    let mut small = Fft { size: scope_core::fft::Size::K1, zoom: 3, start_bin: 0, ..f };
-    assert!(!fft_arrow(&mut small, Arrow::Right, 0));
-}
-
-/// At 16K the bins are B = 8192, so zoom x8 pans to start 7168 (no 12-bit start mask).
-#[test]
-fn fft_pan_at_16k_zoom_x8_reaches_start_7168() {
-    let mut f = Fft { size: scope_core::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
-    assert_eq!(fft::span_bins(&f), 1024);
-    for _ in 0..2000 {
-        fft_arrow(&mut f, Arrow::Right, 10);
+    let first = |f: &Fft| fft::columns(f).first_div();
+    assert_eq!(first(&f), 12);
+    for (key, repeat, want) in [
+        (Arrow::Right, 0, 14),
+        (Arrow::Left, 0, 12),
+        (Arrow::Left, 6, 2),
+        (Arrow::Left, 0, 0),
+        (Arrow::Right, 0, 2),
+    ] {
+        assert!(fft_arrow(&mut f, key, repeat));
+        assert_eq!((first(&f), f.ref_code), (want, 2500), "{key:?}");
     }
-    assert_eq!((f.start_bin, fft::shown_start_bin(&f)), (7168, 7168));
+    let mut end = Fft { start_bin: u16::MAX, ..f };
+    fft_arrow(&mut end, Arrow::Right, 0);
+    assert_eq!(first(&end), 38);
+    assert!(!fft_arrow(&mut end, Arrow::Right, 0), "half the sample rate is at the right edge");
+    let mut zero = Fft { start_bin: 0, ..f };
+    assert!(!fft_arrow(&mut zero, Arrow::Left, 0), "0 Hz is at the left edge");
+    for key in [Arrow::Left, Arrow::Right] {
+        assert!(!fft_arrow(&mut Fft { zoom: 0, ..f }, key, 0), "x1: no pan");
+    }
 }
 
 /// The 16K view gives the S16K record depth and Sample acquisition (menu_choices then put_choices).

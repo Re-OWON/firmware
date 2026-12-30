@@ -66,10 +66,13 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   row in Rect, Hann and flat top; the former per-window offsets 1920 / 1792 / 1637 left Rect 128 codes = 6 dB above the others),
   clamped to 0..4095. Column code 0 is therefore the level 84.3 dB below full scale; the FFT label and `FFT?` remove the
   offset again and read dBFS (`Run::peak_dbfs`).
-- **Columns:** 300 view columns; the span is B >> zoom bins (B = N / 2, zoom 0..=3 = x1, x2, x4, x8, clamped so a column
-  covers at least one bin, i.e. span >= 512 bins), starting at the start bin (12 bit, clamped to B - span). Bin k falls in
-  column ((k - start) x 300) >> log2(span); a column holds the maximum power of its bins (the maximum of dB is the dB of the
-  maximum); bins before the start or beyond column 299 are ignored.
+- **Columns:** 300 view columns, 25 per division. One division is sample rate / (20 z) with the zoom factor z = 1, 2, 5 or
+  10 (zoom 0..=3), so the grid lines stand on short, exact frequencies. The zoom is limited so that a column holds at least
+  one bin (N = 1K and 2K: x2, 4K: x5). The left edge is m divisions from 0 Hz: the even m nearest to the start bin, at most
+  10 z - 12 (half the sample rate at the right edge); m = 0 at x1. With B = N / 2, bin k falls in column
+  ((k x 125 z) >> (log2(B) - 1)) - 25 m (`Columns` in `mcu/scope-core/src/fft_mcu/columns.rs`, the one owner of this rule); a column
+  holds the maximum power of its bins (the maximum of dB is the dB of the maximum). At x1 half the sample rate is at column
+  250, the tenth division; the columns beyond it have no bin.
 
 ## 5. Trace state and plot rows (`mcu/scope-core/src/fft_view.rs`)
 - **State:** one value per column, code x 16 (12 + 4 fraction bits). Normal: replaced each run. Average: s += (code x 16 - s) >>
@@ -112,7 +115,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /
-  Flat top. Page 2: Mode Normal / Average / Max hold, Zoom x1 / x2 / x4 / x8, Unit dB / Linear / dBV. Page 3: Peaks Off / On,
+  Flat top. Page 2: Mode Normal / Average / Max hold, Zoom x1 / x2 / x5 / x10, Unit dB / Linear / dBV. Page 3: Peaks Off / On,
   Export CSV (the held view's columns and peak table to a CSV file). The Math source is skipped while the Math trace
   is off. Switching On moves a console-set size back to 16384. Each item writes the `Fft` field that the console `FFT`
   command writes; no take command is needed.

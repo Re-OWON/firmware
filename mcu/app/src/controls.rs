@@ -168,11 +168,8 @@ pub fn fft_ref_default(f: &Fft) -> u16 {
     f.default_ref()
 }
 
-/// Pan step in bins: a quarter division of the shown span (12 divisions = `span_bins`), at least
-/// one bin.
-pub fn fft_pan_step(f: &Fft) -> u32 {
-    (fft::span_bins(f) / 48).max(1)
-}
+/// Divisions of one pan step in the FFT focus: even, so the numbers of the grid lines stay exact.
+pub const FFT_PAN_DIVS: i32 = 2;
 
 /// Up+Down in the FFT focus: the reference level to `fft_ref_default`. true = `f` changed.
 pub fn fft_ref_to_default(f: &mut Fft) -> bool {
