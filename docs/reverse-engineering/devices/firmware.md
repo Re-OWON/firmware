@@ -155,8 +155,21 @@ Neither the model text nor a board number is read. So "not older" is too weak: a
 | HDS307S V8.8.2 | OWON's `HDS2102S_LS` V4.7.1 | error 3 |
 | HDS307S V8.8.2 | made for the test: V9.0.0, V7.9.9, V8.8.1 | error 4 |
 
-- An accepted run does the same in both: the whole FPGA flash is erased, the FPGA image written from 0, the app
-  from 0x0800C800, no reset. Afterwards the bootloader is unchanged; in the identity area only the version text and
+The `Scope.upp` of Re:OWON, one file for each tag (`toolchain/package/upp.py`), all SIMULATED. "With the tag" = the test wrote this tag
+and version into the identity record. A bootloader of these other models was not read.
+
+| bootloader and record | file | answer |
+|---|---|---|
+| that of the HDS307S, with the tags `HDS272SE_1`, `HDS272S_1`, `HDS272_1`, `HDS242S_1`, `HDS242_1`, V8.8.2 | the V8.8.2 of the same tag | accepted, written, loader started |
+| that of the HDS2102S, with the tags `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS`, V4.7.1 | the V4.7.1 of the same tag | accepted, written, loader started |
+| both, each with the tag of another model | each of the eight files | error 3, nothing written |
+| HDS307S with V8.0.1, HDS2102S with V4.0.0 | the one of the same tag | accepted; the record then holds the version of the file |
+| HDS2102S as read out, V3.0.1 | V4.7.1 for `HDS2102S_LS` | error 4, nothing written |
+| HDS2102S as read out, V3.0.1 | V4.7.1 for `HDS2102_LS`, `HDS2102SE_LS` | error 3, nothing written |
+
+- An accepted run does the same in both: the app is written from 0x0800C800, no reset. With an FPGA image in the file
+  the whole FPGA flash is erased and the image written from 0. A file without one (that of Re:OWON) leaves the FPGA
+  flash as it is: no erase, no write. Afterwards the bootloader is unchanged; in the identity area only the version text and
   one more word change.
 - The accepted runs show the way through the bootloader only. They do not show that a V4.7.1 fits a board that came
   with V3.0.1. The first number is the board line (SAID), so a forced file is no proposal.
