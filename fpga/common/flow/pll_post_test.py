@@ -26,13 +26,14 @@ sys.path.insert(0, HERE)
 import pll_post  # noqa: E402
 import pll_ref_cmp  # noqa: E402
 from boards.hds2102_ls.clock_params import LANE_SEARCH  # noqa: E402
-from boards.pll_reference_rows import Setting  # noqa: E402  (path: pll_ref_cmp)
+from boards.pll_reference_rows import ImageFile, Setting  # noqa: E402  (path: pll_ref_cmp)
 
 # the scripts that a run starts look for the clone from another working directory
 os.environ["PRJEAGLE"] = os.path.abspath(pll_post.prjeagle_env.clone())
 T7 = {"type": "PAD", "x": 20, "y": 71, "site": 1, "clock_pad": "gclkiot_4"}
 T7_NET, NWE_NET = "pad_iol4_t_x20y71_1_di", "pad_iol4_l_x0y11_3_di"
 STOCK_FILE = b"stand-in for the factory image"
+OWN_FILE = b"stand-in for the image of one PLL"
 # place of PLL3 -> (site, decoded cell, reference input, raw bits of that input in the vendor tool's
 # design)
 PLACES = {"y0": ("x40y0", "pll3", "REFCLK_11", []), "y71": ("x0y71", "pll1", "PIO2PLL_4", [235]),
@@ -168,6 +169,12 @@ def references(place):
     refs = {"stock_factory": ("stock307/fpga.bin", decode({
         "x40y0": ("pll3", pll_terms("REFCLK_11") + off3[0], off3[1], pad, "gnd"),
         "x0y0": ("pll0", pll0()[1] + off0[0], off0[1], "pll3", "fabric")}))}
+    own = pll_ref_cmp.REFERENCE.plls["u_clocks.pll0"].image
+    if own:                                  # PLL0 is in this file alone
+        source_file, files = refs["stock_factory"]
+        refs = {"stock_factory": (source_file, decode({
+            "x40y0": ("pll3", pll_terms("REFCLK_11") + off3[0], off3[1], pad, "gnd")})),
+                "stock_" + own.sha256[:8]: (own.path.removeprefix("toolchain/ext/"), files)}
     refs["g4p_T7_x40y0"] = ("simtest/g4p_T7_x40y0/t.bin",
                             decode({"x40y0": ("pll3", pll_terms("REFCLK_11"), [], pad, "gnd")}))
     if place == "arm":
@@ -178,6 +185,13 @@ def references(place):
         refs["g4p_T7_" + site] = ("simtest/g4p_T7_%s/t.bin" % site,
                                   decode({site: (name, pll_terms(source), raw, pad, "gnd")}))
     return refs
+
+
+def content(name):
+    """what stands in the file of a reference design"""
+    if name == "stock_factory":
+        return STOCK_FILE
+    return OWN_FILE if name.startswith("stock_") else name.encode()
 
 
 def analyzer(command, **options):
@@ -208,8 +222,7 @@ def workdir(base, refs, absent):
     os.symlink(ROOT + "/fpga", base + "/fpga")
     for name, (src, _) in refs.items():
         if name not in absent:
-            write(os.path.join(base, "toolchain/ext", src), STOCK_FILE if name == "stock_factory"
-                  else name.encode())
+            write(os.path.join(base, "toolchain/ext", src), content(name))
 
 
 def execute(place="y0", damage=None, absent=(), call=analyzer):
@@ -222,8 +235,7 @@ def execute(place="y0", damage=None, absent=(), call=analyzer):
         for name, (_, files) in refs.items():
             for f, data in files.items():
                 write("%s/oracles/%s/%s" % (run, name, f), data)
-            source = STOCK_FILE if name == "stock_factory" else name.encode()
-            write("%s/oracles/%s/src.md5" % (run, name), hashlib.md5(source).hexdigest())
+            write("%s/oracles/%s/src.md5" % (run, name), hashlib.md5(content(name)).hexdigest())
         if damage:
             damage(run)
         pll_ref_cmp.REFERENCE = pll_ref_cmp.REFERENCE._replace(
@@ -550,6 +562,22 @@ def declared_term():
     case("declared setting", ("+OURS (made up)",), rc=0, forbid=(" FAIL", "VOID"),
          damage=tile_terms("pll_m_x0y0", "OURS"))
     case("declared setting not present", (STOCK_PLL0 + "declared +OURS not present\n",))
+    pll_ref_cmp.REFERENCE = known
+
+
+def image_of_one_pll():
+    """a PLL with a reference image of its own is compared with that one. A wrong input divider in the
+    built image puts the clocks of the converter link at a wrong rate: no lock, no trace"""
+    known, image = pll_ref_cmp.REFERENCE, "toolchain/ext/stock307/pll0.bin"
+    pll0_table(image=ImageFile(image, hashlib.sha256(OWN_FILE).hexdigest()))
+    own = "stock_" + pll_ref_cmp.REFERENCE.plls["u_clocks.pll0"].image.sha256[:8]
+    divider = "SELECTOR(PLL,REFCLK_DIV,0)"
+    case("image of one PLL", ("STOCK ok u_clocks.pll0", "STOCK ok u_clocks.pll3"), rc=0,
+         forbid=(" FAIL", "VOID", "not run"))
+    case("image of one PLL: another divider", (STOCK_PLL0 + "-" + divider, "STOCK ok u_clocks.pll3"),
+         damage=tile_terms("pll_m_x0y0", divider, name="oracles/%s/tiles/decoded.json" % own))
+    case("image of one PLL: absent", ("comparison not run: " + image, "STOCK ok u_clocks.pll3"),
+         (own,), forbid=(" FAIL", "VOID", "STOCK ok u_clocks.pll0"), rc=0)
     pll_ref_cmp.REFERENCE = known
 
 

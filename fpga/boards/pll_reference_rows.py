@@ -40,6 +40,12 @@ class PadInput(NamedTuple):
     buffered_terms: dict = {}            # term -> reason, instead of the two above
 
 
+class ImageFile(NamedTuple):
+    """a reference image, not published"""
+    path: str                            # from hds307s/
+    sha256: str
+
+
 class ReferencePll(NamedTuple):
     site: str                            # of this PLL in the reference image
     pad_input: PadInput | None = None    # None: the reference input is the same on both sides
@@ -47,6 +53,7 @@ class ReferencePll(NamedTuple):
     off: tuple = ()                      # OffOutput rows
     settings: tuple = ()                 # Setting rows
     pins: dict = {}                      # pin -> PinForm
+    image: ImageFile | None = None       # None: the image of the PllReference
 
 
 class PllReference(NamedTuple):

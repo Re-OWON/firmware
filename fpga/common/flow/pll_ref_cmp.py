@@ -74,14 +74,15 @@ class Refs:
         return self.load("%s_%s" % (name, site), "toolchain/ext/simtest/%s_%s/t.bin" % (name, site),
                          "TD", site)
 
-    def stock(self, site):
-        image = REFERENCE.image
+    def stock(self, table):
+        """the reference image of one ReferencePll row"""
+        image, sha256 = table.image or (REFERENCE.image, REFERENCE.sha256)
         if os.path.exists(image):
             sha = hashlib.sha256(open(image, "rb").read()).hexdigest()
-            if sha != REFERENCE.sha256:
-                raise Void("factory stock %s sha256 %s != %s" % (image, sha[:16],
-                    REFERENCE.sha256[:16]))
-        return self.load("stock_factory", image, "stock", site)
+            if sha != sha256:
+                raise Void("factory stock %s sha256 %s != %s" % (image, sha[:16], sha256[:16]))
+        name = "stock_" + sha256[:8] if table.image else "stock_factory"
+        return self.load(name, image, "stock", table.site)
 
     def load(self, name, src, label, site):
         """the decoded reference, None if its file is absent"""
@@ -314,7 +315,7 @@ def compare_stock(run, report, refs, pll):
     """a PLL against the same one of the factory image: every term, raw bit, GND tie and pin form,
     but for the declared ones"""
     table = REFERENCE.plls[pll.name]
-    stock = refs.stock(table.site)
+    stock = refs.stock(table)
     known = pad_input_declared(run, report, refs, pll, stock) if stock else None
     if known is None:
         return
