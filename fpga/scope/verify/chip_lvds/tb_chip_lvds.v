@@ -106,12 +106,14 @@ module tb;
   end endtask
 
 `include "tb_start.vh"
+`include "tb_front_end.vh"
 `include "tb_lanes.vh"
 `include "tb_record.vh"
 `include "tb_crossing.vh"
 
   initial begin
     start_rows;
+    front_end_rows;
     lane_rows;
     pick_rows;
     ramp_record;

@@ -104,23 +104,37 @@ The same in every image; the order was confirmed on 62732C27, 6B9C037A and 1A827
 
 ## Control outputs that follow one register bit
 
-The functions are those on the HDS307S. PWM: the ball is high while a counter is below the 16-bit value of the register.
+The functions are those on the HDS307S. PWM: the ball is high while a counter is below the 16-bit value of the register. The cells of 6B9C037A and the balls with a bit number are SEEN: followed in the decoded image from the ball back to the register bit, none inverted unless the cell says so. What a ball moves on an LVDS board is a GUESS; no such board was measured.
 
 | Register | 62732C27 | 6B9C037A | 1A8279E0 |
 |---|---|---|---|
-| 0x29, coupling | balls B3, N1 | balls T6 (bit 0), C6 (bit 2) | balls C6, T6 |
-| 0x2A, relays | balls C3, K3 | balls C5 (bit 0), M5 (bit 1) | balls C5, M5 |
-| 0x2E, bandwidth | balls D3, M3 | balls M3 (bit 0), F7 (bit 1) | balls F7, M3 |
-| 0x58, gain code | balls E3 F3 F4 L3 L4 M4 | not read | balls D5 E4 E6 L4 M4 N4 |
+| 0x29, coupling | balls B3, N1 | balls T6 (bit 0), C6 (bit 2) | balls T6 (bit 0), C6 (bit 2) |
+| 0x2A, relays | balls C3, K3 | balls C5 (bit 0), M5 (bit 1) | balls C5 (bit 0), M5 (bit 1) |
+| 0x2E, bandwidth | balls D3, M3 | balls M3 (bit 0), F7 (bit 1) | balls M3 (bit 0), F7 (bit 1) |
+| 0x58, gain code | bits 0 to 5: balls L4 L3 M4 F4 F3 E3 | bits 0 to 5: balls E6 E4 D5 L4 N4 M4 | bits 0 to 5: balls E6 E4 D5 L4 N4 M4 |
 | 0xB8, generator | ball E6 | ball F10 | ball F10 |
-| 0xAA, meter | balls T13, T14 | not read | balls T13, T14 |
-| 0x27, channels on (converter input switch) | ball G3 | not read | no ball found |
-| 0xF9, function not known; bit 0 resets the link in the LS images | none found | balls R7 (bit 1), P7 (bit 2) | balls P7, R7, R5 (R5 also follows 0x6F) |
-| 0x54, generator band select, PWM | ball C5 | not read | ball T9 |
-| 0x56, generator band select, PWM | ball D5 | not read | ball R9 |
-| 0x50, 0x51, vertical offset, PWM | balls N5, P4 | not read | balls N5, P4 |
+| 0xAA, meter | balls T13 (bit 0, held low by a counter at times), T14 (bit 1) | as 62732C27 | as 62732C27 |
+| 0x27, channels on (converter input switch) | ball G3 | no ball: the two bits stay inside the FPGA (G3 is a lane) | no ball found |
+| 0xF9, function not known; bit 0 resets the link in the LS images | none found | balls R7 (bit 1), P7 (bit 2), R5 (bit 0, inverted) | balls R7 (bit 1), P7 (bit 2), R5 (bit 0, inverted) |
+| 0x54, generator band select, PWM | ball C5 | ball T9 | ball T9 |
+| 0x56, generator band select, PWM | ball D5 | ball R9 | ball R9 |
+| 0x50, 0x51, vertical offset, PWM | balls N5 (0x50), P4 (0x51) | as 62732C27 | as 62732C27 |
 
 Thirteen of these outputs sit on other balls in 1A8279E0 than in 62732C27. In the original firmware for the `_LS` boards the two channels change places in the relay and gain registers and the bandwidth bit is inverted (SEEN in the firmware).
+
+The other front end and generator registers are written there as for a `_1` tag, without an exchange, an inversion or another code:
+
+| Register | What the original firmware does with an `_LS` tag | Grade |
+|---|---|---|
+| 0x29, coupling | no tag test in the one writer: bits 0 and 1 are CH1, bits 2 and 3 CH2; with one channel off both halves carry the code of the other | SEEN |
+| 0x50, 0x51, vertical offset | 0x50 is CH1 and 0x51 CH2 by one table for every tag; the calibration has the sign and limits of a `_1` tag | SEEN |
+| 0x58, gain code | the three range tables use the same 3-bit codes in the same bit order; only the range that a code belongs to differs, and the channel | SEEN |
+| 0x2A, relay | the bit is 0 in the lower and 1 in the upper ranges in all three tables; only the channel is exchanged | SEEN |
+| 0xB8, 0x90, generator on and off | no tag test on the value | SEEN |
+| 0x54, generator band select | the writer has no tag test; at generator on and off only the two stored rest values are not set again | SEEN |
+| 0x29, 0x50, 0x51, 0x54, 0x56, 0x90, 0xB8, 0xAA during the start | the same values as for `HDS272SE_1`, for `HDS2102S_LS` and `HDS2202S_LS` | SIMULATED |
+
+Register 0x2E is 0 after power-up, so both balls are low (SEEN from the reset value); the start of the original app writes 0xFFFF for an `_LS` tag, both balls high, limit off (SIMULATED).
 
 ## Size of the designs
 

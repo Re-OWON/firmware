@@ -131,6 +131,8 @@ class Pads(wiring.Component):
         # ---- board pins
         for (port, field), pins in board_pins.BOARD_PINS.items():
             value = getattr(getattr(self, port), field)
+            if (port, field) in board_pins.INVERTED:
+                value = ~value
             for k, pin in enumerate(pins):
                 m.d.comb += p[pin].eq(value[k])
 

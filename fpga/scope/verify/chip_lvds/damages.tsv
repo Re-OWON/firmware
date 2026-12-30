@@ -119,3 +119,18 @@ lvds_capture.py	slip.eq(slip | (link_up & lead_bad))	slip.eq(slip)	product	cross
 
 # link_reset does not clear slip
 lvds_capture.py	m.d.sync += [lock_lost.eq(0), slip.eq(0)]	m.d.sync += lock_lost.eq(0)	product	crossing: slip stays after a restart of the link
+
+# the relays of the channels change places
+boards/hds2102_ls/board_pins.py	("atten_1", "atten_0")	("atten_0", "atten_1")	product	front end: a row does not move the relay of its channel alone
+
+# the gain lines of the channels change places
+boards/hds2102_ls/board_pins.py	(3, 4, 5, 0, 1, 2)	range(6)	product	front end: a row does not move the gain lines of its channel alone, bit 0 first
+
+# the bandwidth balls are not inverted
+boards/hds2102_ls/board_pins.py	INVERTED = (("board", "bw_limit"),)	INVERTED = ()	product	front end: a bandwidth ball is not low for limit on and high for limit off
+
+# the coupling lines of the channels change places
+boards/hds2102_ls/board_pins.py	("coupling_0", "coupling_1")	("coupling_1", "coupling_0")	product	front end: a row does not move the coupling of its channel alone
+
+# the relay balls are inverted too
+boards/hds2102_ls/board_pins.py	INVERTED = (("board", "bw_limit"),)	INVERTED = (("board", "bw_limit"), ("board", "atten"))	product	front end: levels before the first write

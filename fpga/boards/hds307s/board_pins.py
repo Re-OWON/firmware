@@ -21,6 +21,7 @@ BOARD_PINS = {
     ("board", "adc_mux"): ("out38", "out39"), ("board", "toggle_1k"): ("out35",),
     ("board", "display_bus"): ("out0", "out2", "out26"),  # display setup bus, row 0xFC
 }
+INVERTED = ()                            # fields of BOARD_PINS whose balls carry the inverse of the field
 
 PAD_OF_BIT = list(range(16))
 # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/reverse-engineering/09-fpga-pinout.md)

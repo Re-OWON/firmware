@@ -22,8 +22,7 @@ installer will save; that run writes nothing to the scope. This part of the inst
   meaning is not known is called that here and gets no register name of our own; a suspected meaning has the grade GUESS.
 - **Not in this page:** the list of the set-up words (the page says where they go, not their values; it speaks of one
   word only, the delay word of section 2),
-  the relay and gain lines of the front end (a pin table of the board package, their roles
-  are OPEN), the boards with 9 lane pairs (models `HDS2102_1`).
+  the relay and gain lines of the front end beyond their order and channel (section 4), the boards with 9 lane pairs (models `HDS2102_1`).
 - **Kept from the HDS307S:** MCU bus, 10 MHz clock input T7, display, generator DAC data, the whole core (`top.py`)
   and every row of the [register map](46-register-map.md) that this page does not name.
 
@@ -105,14 +104,70 @@ over minutes. On the second board the clock chip (8V97051) needs a reference bet
 original set-up words (its data sheet), so it does not run on the 10 MHz: this plan does not hold there, and the core has
 to move to the capture clock. Which frequency the reference has is OPEN (board photo).
 
-**Decision 4: the capture phase is searched in the ADC, not in the FPGA.** PLL0 has no phase stepper here: rows
-0xB0 / 0xB1 of our register map (0xD0 / 0xD1 in OWON's images) are absent (read 0, writes ignored), and the phases of
-`lane_fast` and `lane_word` against K3 are constants of the board package. What moves is the ADC: its register 0x29
-(a word on S24, not a row of the FPGA) holds two delays of 8 steps each.
+**Settings of PLL0 against the original FPGA images.** Both columns "original" are read from the decoded image of that
+board; an output is written divider / coarse phase / fine phase. The HDS307S comes first as a check of the decode: its
+scope runs with our values, and every loop setting and every output that both images use reads the same as ours. `link_pll_test.py`
+(`fpga/common/flow/`) holds the last column against `clock_params.py` of the board.
+
+| Setting | HDS307S original | HDS307S ours | LVDS original | LVDS ours |
+|---|---|---|---|---|
+| `FIN` MHz (not in an image; from the clock plan) | 125 | 125 | 250 (GUESS) | 250 |
+| `REFCLK_DIV` `FBCLK_DIV` | 1 1 | 1 1 | 1 1 | 1 1 |
+| `FEEDBK_PATH` | output 0 over a global clock | same | output 0 over a global clock | CLKC0_EXT |
+| `CLKC0` feedback | 8 / 7 / 0 | 8 / 7 / 0 | 4 / 3 / 0 | 4 / 3 / 0 |
+| `CLKC1` | 8 / 7 / 0 | 8 / 7 / 0 | 8 / 7 / 0, no load | off |
+| `CLKC2` `lane_fast` | 8 / 7 / 0 | off | 4 / 3 / 0 | 4 / 3 / 0 |
+| `CLKC3` `lane_word` | 8 / 7 / 0, no load | off | 8 / 7 / 0 | 8 / 7 / 0 |
+| `CLKC4` | off | off | 16 / 15 / 0 | off |
+| `ICP_CURRENT` (charge pump) | 13 | 13 | 13 | 13 |
+| `KVCO` | 4 | 4 | 4 | 4 |
+| `LPF_CAPACITOR` `LPF_RESISTOR` (loop filter) | 1 2 | 1 2 | 1 2 | 1 2 |
+| `GMC_GAIN` `GMC_TEST` | 6 15 | 6 15 | 6 15 | 6 15 |
+| `FREQ_LOCK_ACCURACY` | 2 | 2 | 2 | 2 |
+| `DPHASE_SOURCE` `PLLRST_ENA` | ENABLE ENABLE | ENABLE ENABLE | ENABLE ENABLE | ENABLE ENABLE |
+| `STDBY_ENABLE` `SYNC_ENABLE` | DISABLE DISABLE | DISABLE DISABLE | DISABLE DISABLE | DISABLE DISABLE |
+
+- The oscillator of PLL0 runs at 1000 MHz on both boards (125 x 8, 250 x 4), and the original images use the same loop
+  settings on both. So the values taken over from the HDS307S are the original ones of this board too (SEEN). What each
+  loop setting does is in no vendor document that this project has; the user guide of the vendor tool only says that the
+  tool derives them from a bandwidth choice.
+- Outputs 1 and 4 stay off: output 1 has no load in the original, output 4 clocks a second re-timing stage that our
+  crossing (section 3) does not have.
+- Reset: a register that the MCU writes, on both sides (the original: 0xF9 bit 0; ours: `link_reset`).
+- Phase step inputs: open in the original of this board, tied to 0 here. The original connects no step clock, so it never
+  steps a phase of PLL0. The original ties `load_reg` to 0; ours leaves it open, as the running HDS307S does.
+
+**Decision 4: the capture phase is searched in the ADC, not in the FPGA.** PLL0 has no phase stepper here, also not
+as a second axis of the search: rows 0xB0 / 0xB1 of our register map (0xD0 / 0xD1 in OWON's images) are absent (read
+0, writes ignored), and the phases of `lane_fast` and `lane_word` against K3 are constants of the board package. What
+moves is the ADC: its register 0x29 (a word on S24, not a row of the FPGA) holds two delays of 8 steps each.
+
+Why no stepper beside it:
+
+- A stepper would move what the delay of the ADC moves: the capture clock against all 16 lanes at once. Neither moves
+  one lane against another. Our place and route gives other lane delays than the original image has; the part that
+  all lanes share shifts the window and the search finds it, the spread between the lanes narrows it and only place
+  and route can change that.
+- The original app finds its window with the 8 values alone, with every setting of PLL0 equal to ours (table above).
+- The stepper of the HDS307S (`fpga/common/clocks.py`) steps one output. Here two outputs would have to move, one
+  step of 125 ps at a time, so between two steps `lane_fast` and `lane_word` stand 125 ps apart. Whether the 1:4 pad
+  register keeps its word through that is not known. Each `link_reset` also puts PLL0 back to its start phase, so
+  every restart of the search would have to walk the steps again.
+
+If this is wrong, a tester sees it in the log of the search: no good value out of 8 (the scope part stays off with
+the message, the rest of the instrument works), or one good value only and a lane check that fails on some starts.
+Then the first change is the constant fine phase of outputs C2 and C3 in `clock_params.py`, both by the same count
+(1 = 125 ps, 4 = a quarter of a lane bit): a new image without new logic, and the search runs again because the build
+number differs. The stepper comes only when no constant gives a window of at least 2 values. It needs rows 0xB0 /
+0xB1 on this board, a select that takes C2 and C3 in turn, a step clock from `core`, and a firmware walk after every
+lock.
 
 | Fact | Grade |
 |---|---|
 | The original app tries the 8 values of a delay and takes the middle of the good ones | SEEN (app) |
+| The original image leaves the step clock and the step inputs of PLL0 open: it never steps | SEEN |
+| One step of PLL0 is 1/8 of its oscillator period, 125 ps; a lane bit (2 ns) is 16 steps | SEEN (simulation model of the chip maker) |
+| The 8 values of a delay cover one whole lane bit | GUESS (from the line "repeats after 8 steps" below) |
 | The good values belong to one FPGA image and its paths; another image has other ones | SAID |
 | Only the difference of the two delays counts, and it repeats after 8 steps | SAID |
 | A delay changed while the ADC runs leaves some lanes one sample off in about one of five tries; only a whole new start of the ADC cures it | SAID |
@@ -145,6 +200,44 @@ bit would read 1 on a good link; with lane 0 the toggle bit would stay 0. The ch
 all lanes of a group (no harm: the stream has no frame, section 7 item 2) and not a shift between the two groups,
 which is a time offset between the channels: OPEN until a unit with one signal on both sockets. With a normal signal
 the masks are not 0; the rows mean something only while the pattern is on.
+
+**Outputs of PLL3 against the original FPGA images.** Read and written as in the table of PLL0; `link_pll_test.py`
+holds the last column here too. The loop settings of PLL3 are equal in all four columns.
+
+| Output | HDS307S original | HDS307S ours | LVDS original | LVDS ours |
+|---|---|---|---|---|
+| `CLKC0` feedback, 10 MHz | 50 / 49 / 0 | 50 / 49 / 0 | 50 / 49 / 0 | 50 / 49 / 0 |
+| `CLKC1` | 4 / 3 / 0 | off | 1 / 1 / 2, clock for J6 / K5 | 1 / 1 / 0 |
+| `CLKC2` pad of the pixel clock | 77 / 18 / 2 | 77 / 18 / 2 | 77 / 37 / 4 | 77 / 18 / 2 |
+| `CLKC3` `core` | 4 / 3 / 0 | 4 / 3 / 0 | 4 / 3 / 0 | 4 / 3 / 0 |
+| `CLKC4` `lcd` | 77 / 76 / 0 | 77 / 76 / 0 | 77 / 76 / 0 | 77 / 76 / 0 |
+
+The oscillator of PLL3 runs at 500 MHz, so a coarse step is 2 ns and a fine step 0.25 ns.
+
+**Decision 5: the clock for J6 / K5 keeps fine phase 0; the 0.5 ns of the original are not taken over.** The phase
+of output C1 is a phase against the other outputs of PLL3, so against `core`. The ADC has no second clock to compare
+with: its samples, the lanes and K3 all move with J6 / K5. In our image two things stand between `core` and that clock.
+The sleep bit crosses through a synchronizer, and the samples come back through the 8-entry store
+(section 3), which starts half a store apart: 4 words, 32 ns, on each side. Neither reads 0.5 ns. With phase 0 the
+synchronizer has a whole period of 2 ns after a `core` edge; with phase 2 it could have 0.5 ns, a harder path for
+place and route with no gain. Why the original has the value is not known; it belongs to the paths of that image as
+its delay values do.
+
+If this is wrong, a tester sees `link_status` bit 2 (slip) set again after a good start, and the scope part restarts
+its link in a loop. Then output C1 gets fine phase 2 in `PLL3_PARAMS` of this board: one value, a new image.
+
+**Decision 6: the pad of the pixel clock keeps the shift of the HDS307S, 38.5 ns.** The display pins are clocked by
+output C4 and the pad of the pixel clock by C2; the phase of C2 against C4 says how long before the clock edge the
+pins change. Ours: 19.25 oscillator periods = 38.5 ns, a quarter of the pixel period of 154 ns. The original of this
+board: 38.5 periods = 77 ns, half a pixel period (GUESS that it uses the two outputs as the HDS307S image does; not
+traced). With a quarter the panel has at least 38.5 ns before and after either edge, whichever edge it takes the
+pins on. With a half it has 77 ns on one edge and nothing on the other, so that value is right only for a panel and a
+set-up word that are known. Which panel this board has, and which edge it uses, is OPEN (a photo of the display
+cable or the first picture of a tester). The data sheet of the panel of the HDS307S asks for 12 ns.
+
+If this is wrong, a tester sees it at once and before any scope function, in the bootloader too: single pixels of a
+wrong colour that flicker, mostly at sharp edges of a colour, or a picture that stands one pixel to the side. Then
+output C2 gets 37 / 4 in `PLL3_PARAMS` of this board, the value of the original: a new image.
 
 ## 3. Capture part
 
@@ -210,9 +303,26 @@ Three more lines belong to a restart of the ADC. R7 and P7 are bits 1 and 2 of r
 (SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it
 switches the ADC off (SEEN, app). Here they are two level bits of `link_ctl`, and the firmware goes through the same
 levels. What they do at the ADC is a GUESS: power-down of the two halves. A reset line of the ADC on ball R5 is SAID
-for the HDS2202S; on this board its role is OPEN. So R5 is a level bit of its own in `link_ctl`, which `link_reset` does not
-move: the firmware chooses its level and the moment. It is 1 from power-up. GUESS: 1 does not hold the ADC in reset; the level
-that the original image gives R5 after its start settles it.
+for the HDS2202S. In the original image of this board R5 is the inverse of bit 0 of register 0xF9, the bit that holds PLL0
+and the lane registers in reset, and of nothing else (SEEN); that register is 0 after power-up, so R5 is high (SEEN, not
+simulated), and the start of the original app (6, 1, 0) makes it high, low, high before the first set-up word (SIMULATED).
+Here R5 is a level bit of its own in `link_ctl`, which `link_reset` does not move: the firmware gives it the same levels, and
+a later reset of the link alone does not reach the ADC. It is 1 from power-up, as there.
+
+**Front end lines: the order of the balls is that of the original image** (SEEN,
+[control outputs](../reverse-engineering/devices/board-pins.md#control-outputs-that-follow-one-register-bit)). Two things the
+original app does for tags ending in `_LS` (SEEN) are done in the board package (`fpga/boards/hds2102_ls/board_pins.py`), so
+that a row means the same on every board and the firmware knows nothing of it:
+
+- *Channels exchanged in the relay and gain registers.* CH1 has relay ball M5 and gain balls L4 N4 M4, CH2 relay ball C5 and
+  gain balls E6 E4 D5, bit 0 of the gain code first. The pin order of the fields `atten` and `gain` says so: `fe_ch1` moves the
+  lines of CH1, `fe_ch2` those of CH2.
+- *Bandwidth bit inverted.* A high ball means limit off. The field is named in `INVERTED`; the pads (`fpga/scope/pads.py`) drive
+  its inverse. Both balls are high (limit off) from power-up, the state that the original app sets in its start (SIMULATED).
+  The restore image holds the same levels (`fpga/restore/chip.py`).
+
+Coupling, offset and the generator lines need nothing of the kind: the original app writes them for an `_LS` tag as for the
+HDS307S (SEEN, [the same page](../reverse-engineering/devices/board-pins.md#control-outputs-that-follow-one-register-bit)).
 
 The words are sent as the MCU wrote them, and the original image does the same (SIMULATED on 6B9C037A and 1A8279E0). So a
 word list recorded from the original firmware's register writes is given to our rows unchanged. MCU data bit 13 is on ball

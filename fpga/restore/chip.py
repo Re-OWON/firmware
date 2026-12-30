@@ -23,7 +23,8 @@ lcd_timing = BOARD.lcd_timing
 pins = BOARD.pins
 
 # level of the board pins by field of BOARD_PINS, bit 0 first: the levels of the product image
-# after its release from reset, before the first write of the firmware. adc_mux: both channels off
+# after its release from reset, before the first write of the firmware. adc_mux: both channels off.
+# A board need not have a pin for every field; a pin without a level fails the assert below
 BOARD_LEVELS = {
     ("board", "coupling"): 0, ("board", "atten"): 0, ("board", "bw_limit"): 0, ("board", "gain"): 0,
     ("board", "aux_sw"): 0, ("board", "ofs_pwm"): 0, ("board", "buzzer"): 0, ("board", "adc_mux"): 0b11,
@@ -32,13 +33,30 @@ BOARD_LEVELS = {
     ("board", "display_bus"): 0b111,                     # at rest
     ("gen_pins", "band_pwm"): 0, ("gen_pins", "gen_off"): 1,
 }
+# the same by port of LINK_PINS, for a board with an LVDS converter link: both set-up buses at rest,
+# line_r5, line_r7 and line_p7 high as before a start of the converter
+LINK_LEVELS = {
+    "s24_data": 0, "s24_clock": 0, "s24_select_n": 0b11, "s32_data": 0, "s32_clock": 0, "s32_select_n": 1,
+    "line_r5": 1, "line_r7": 1, "line_p7": 1,
+}
+
+
+def field_levels():
+    """(pins, level of the balls) of every field with a fixed level that this board has"""
+    for field, level in BOARD_LEVELS.items():
+        if field in board_pins.BOARD_PINS:
+            yield board_pins.BOARD_PINS[field], ~level if field in board_pins.INVERTED else level
+    for field, field_pins in getattr(board_pins, "LINK_PINS", {}).items():
+        yield field_pins, LINK_LEVELS[field]
+
+
 BACKLIGHT_PIN, = board_pins.BOARD_PINS["board", "backlight"]
 # output pins that logic drives
 MOVING = {"lcd_pclk", BACKLIGHT_PIN} | {"lcd_%d" % k for k in (*board_pins.LCD_RGB, board_pins.LCD_HSYNC, board_pins.LCD_VSYNC, board_pins.LCD_DE, board_pins.LCD_F8)}
 # every other output pin -> its level for good. Converter clocks low, DAC data 0
 LEVELS = {
     **{pin: 0 for pin in ("adc_clk0", "adc_clk1", "dac_clk", *("dac_d%d" % bit for bit in range(14)))},
-    **{pin: level >> k & 1 for field, level in BOARD_LEVELS.items() for k, pin in enumerate(board_pins.BOARD_PINS[field])},
+    **{pin: level >> k & 1 for field_pins, level in field_levels() for k, pin in enumerate(field_pins)},
 }
 assert not MOVING & set(LEVELS) and MOVING | set(LEVELS) == {pin for pin, direction in pins.PINS if direction == "o"}
 
