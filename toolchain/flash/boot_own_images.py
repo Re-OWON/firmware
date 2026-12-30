@@ -62,8 +62,10 @@ def pin_text(variant, bootloader):
 
 
 def cargo_bin(name):
-    """Path of a rustup proxy (cargo, rustc): run in mcu/ it is the pinned toolchain, a bare name may be another one."""
-    return os.path.join(os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo"), "bin", name)
+    """Path of a rustup proxy (cargo, rustc): run in mcu/ it is the pinned toolchain, a bare name may be another one. A rustup of the
+    distribution, as in the tools container, has its proxies in the PATH only."""
+    proxy = os.path.join(os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo"), "bin", name)
+    return proxy if os.path.exists(proxy) else name
 
 
 def cargo(*args):

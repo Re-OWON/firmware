@@ -169,6 +169,8 @@ def main(args):
     try:
         manifest = release(*args)
     except ReleaseError as e:
+        if os.environ.get("GITHUB_ACTIONS"):   # an annotation: readable without a login, the log is not
+            print("::error title=REOWON.UPP::" + str(e).replace("\n", " "))
         print("VERDICT release FAIL: " + str(e))
         return 1
     if len(args) == 3:
