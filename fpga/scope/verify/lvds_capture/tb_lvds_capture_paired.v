@@ -13,16 +13,16 @@ module tb_lvds_capture_paired;
   localparam STEP_WAIT = 256;                             // core clocks between two steps, at least
   localparam REST = 8 * STEP_WAIT;                        // after these the read position is at rest
   reg clk = 0, pad_ideal = 0, pad_clk = 0, word_clk = 0, lane_on = 0, second = 0;
-  real pad_half = 2.0, phase = 0.0, edge_late;
+  real pad_half = 2.0, phase = 0.0, edge_late, word_late = 0.5;
   always #4 clk = ~clk;                                   // core 125 MHz
   always begin : ideal #(pad_half) pad_ideal = ~pad_ideal; end
   // 0.256 ns of jitter, centred on the phase; the 8 ns in front keep the delay positive. Every second
-  // rising edge of lane_pad is one of lane_word. lane_word comes 0.05 ns first: the order that the
-  // hold check of the flow guarantees for the registers between the two
+  // rising edge of lane_pad is one of lane_word, which comes word_late after it: 0.5 ns late or early,
+  // the phase between the two outputs of PLL0 in either direction
   always @(pad_ideal) begin
     edge_late = 7.872 + phase + ($random & 255) * 0.001;
-    pad_clk <= #(edge_late + 0.05) pad_ideal & lane_on;
-    if (pad_ideal) begin second = ~second; word_clk <= #(edge_late) second & lane_on; end
+    pad_clk <= #(edge_late + 0.5) pad_ideal & lane_on;
+    if (pad_ideal) begin second = ~second; word_clk <= #(edge_late + 0.5 + word_late) second & lane_on; end
   end
 
   // ---- the pad registers, on lane_pad
@@ -62,6 +62,18 @@ module tb_lvds_capture_paired;
     .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b), .link_rate(rate),
     .adc__a(a), .adc__b(b));
 
+  // ---- what crosses between lane_word and lane_pad is at rest ROOM ns before and after the edge that
+  // takes it: the pair of pad words at the rising edge of lane_word, the turn of the word clock at the
+  // falling edge of lane_pad. ROOM = half a clock of lane_pad (2 ns) less the phase (0.5 ns) and the
+  // jitter of this bench. tight: edges with less
+  localparam real ROOM = 1.2;
+  real pair_at = 0.0, turn_at = 0.0, word_at = 0.0, fall_at = 0.0;
+  integer tight = 0;
+  always @(dut.pair) begin pair_at = $realtime; if ($realtime - word_at < ROOM) tight = tight + 1; end
+  always @(posedge word_clk) begin word_at = $realtime; if ($realtime - pair_at < ROOM) tight = tight + 1; end
+  always @(dut.word_turn) begin turn_at = $realtime; if ($realtime - fall_at < ROOM) tight = tight + 1; end
+  always @(negedge pad_clk) begin fall_at = $realtime; if ($realtime - turn_at < ROOM) tight = tight + 1; end
+
   integer ok = 0, bad = 0;
   task check(input [255:0] what, input integer got, input integer exp);
     if (got == exp) ok = ok + 1;
@@ -86,7 +98,7 @@ module tb_lvds_capture_paired;
     watched <= watch; ramp_before <= ramp;
     if (watch && !watched) begin
       steps_up = 0; steps_down = 0; jumps = 0; near = 0; pair_bad = 0; since = STEP_WAIT;
-      run_clocks = 0; ahead_min = 0.0; ahead_max = 0.0;
+      run_clocks = 0; ahead_min = 0.0; ahead_max = 0.0; tight = 0;
     end
     if (watch && other !== ramp) pair_bad = pair_bad + 1;
     if (watch && watched) begin
@@ -157,11 +169,13 @@ module tb_lvds_capture_paired;
 
   initial begin
     // ---- equal rates at eight phases, the first with the edges of both clocks at the same time: the
-    // ramp without a step, each channel its group
+    // ramp without a step, each channel its group. lane_word late and early in turn
     for (k = 0; k < 8; k = k + 1) begin
+      word_late = k % 2 ? -0.5 : 0.5;
       restart(k * 1.0, 2.0); run(6000);
       check("rest", steps_up + steps_down, 0); check("drift steps", jumps, 0);
       check("groups", pair_bad, 0); check("drift status", status, 1);
+      check("crossing room", tight, 0);
     end
 
     // ---- the snapshot: 8 words in a row, read by their two pad words = 64 samples of every lane
@@ -192,12 +206,14 @@ module tb_lvds_capture_paired;
     // ---- the ADC 40 ppm fast, then slow: a word of drift in 25000 core clocks = 32 samples in this
     // run, taken in steps of one sample in the one direction, and no slip
     for (k = 0; k < 2; k = k + 1) begin
+      word_late = k ? 0.5 : -0.5;
       restart(3.0, k ? 2.00008 : 1.99992); run(100000);
       check("drift steps", jumps, 0); check("drift steps", near, 0);
       check("drift direction", k ? steps_up : steps_down, 0);
       errors = k ? steps_down : steps_up;
       check("drift direction", errors >= 16 && errors <= 48, 1);
       check("groups", pair_bad, 0); check("drift status", status, 1);
+      check("crossing room", tight, 0);
       $display("INFO %0s: %0d steps, time base off by a span of %0.2f samples", k ? "40 ppm slow" : "40 ppm fast",
                errors, ahead_max - ahead_min);
     end

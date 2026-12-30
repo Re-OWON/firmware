@@ -177,7 +177,13 @@ lvds_capture.py	word.eq(arriving)	word.eq(Cat(arriving.word_select(n, SAMPLES)[:
 # ---- 8 samples a word (variant paired, tb_lvds_capture_paired.v)
 
 # the two pad words of a word in the wrong order of time
-lvds_capture.py	arriving = Cat(pad_before, self.lanes)	arriving = Cat(self.lanes, pad_before)	paired	pair order
+lvds_capture.py	pair.eq(Cat(pad_before, self.lanes))	pair.eq(Cat(self.lanes, pad_before))	paired	pair order
+
+# the pair changes at the rising edge that lane_pad and lane_word have in common
+lvds_capture.py	load_pair.eq(near_common)	load_pair.eq(~near_common)	paired	crossing room
+
+# the turn of the word clock is taken at the rising edge of lane_pad, where it changes
+lvds_capture.py	ClockDomain("lane_pad_fall", clk_edge="neg"	ClockDomain("lane_pad_fall", clk_edge="pos"	paired	crossing room
 
 # a step in the wrong direction: the read position runs away from the drift
 lvds_capture.py	ahead.eq(step_now & (fine > FINE_HIGH)), behind.eq(step_now & (fine < FINE_LOW))	ahead.eq(step_now & (fine < FINE_LOW)), behind.eq(step_now & (fine > FINE_HIGH))	paired	drift direction

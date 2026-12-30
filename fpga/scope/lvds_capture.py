@@ -4,7 +4,7 @@
 # Pads, PLL0 and the clock buffers are outside. `lane_word` comes from the ADC and may stop at any
 # time or never run; what the core side does then stands at LvdsCapture. 8 samples a word
 # (docs/developer/51-lvds-board-2202.md, Capture part): two pad words of `lane_pad` make one word.
-from amaranth.hdl import Cat, Const, Module, Mux, Signal, signed
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Module, Mux, Signal, signed
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -163,10 +163,10 @@ class LvdsCapture(wiring.Component):
 
     samples = SAMPLES_PAIRED: the pad registers are on `lane_pad`, a clock of PLL0 at twice the rate
     of `lane_word` whose every second rising edge is one of `lane_word`. Two pad words go to one
-    register of `lane_word`, the earlier one in the low half, with no store between: the flow has
-    to hold setup within one clock of `lane_pad` and hold at the common edge. The clock of the ADC
-    is not that of the core, so the read position drifts (drifting_read) and `slip` tells only a drift
-    that the steps do not follow. `solo` chooses the group alone: `a` and `b` are the same sample."""
+    register of `lane_word`, the earlier one in the low half, with no store between (pair_words).
+    The clock of the ADC is not that of the core, so the read position drifts (drifting_read) and
+    `slip` tells only a drift that the steps do not follow. `solo` chooses the group alone: `a` and
+    `b` are the same sample."""
     def __init__(self, samples=SAMPLES):
         if samples not in (SAMPLES, SAMPLES_PAIRED):
             raise ValueError("samples per word: %d or %d" % (SAMPLES, SAMPLES_PAIRED))
@@ -200,11 +200,7 @@ class LvdsCapture(wiring.Component):
         link_up = Signal()
 
         # ---- lane_word: the word register, the write side of the store
-        arriving = self.lanes
-        if self.paired:
-            pad_before = Signal(WORD)
-            m.d.lane_pad += pad_before.eq(self.lanes)
-            arriving = Cat(pad_before, self.lanes)
+        arriving = self.pair_words(m) if self.paired else self.lanes
         word = Signal(len(arriving))
         write_count = Signal(COUNT_BITS)
         write_next = Signal(COUNT_BITS)
@@ -289,6 +285,38 @@ class LvdsCapture(wiring.Component):
                        name=f"check_{name}_sync")
             m.d.sync += row.eq(Mux(link_up & ~clearing & ~clearing_before, found_core, 0))
         return m
+
+    def pair_words(self, m):
+        """Two pad words of `lane_pad` as one value for a register of `lane_word`, the earlier one
+        in the low half. The rising edges of the two clocks that belong together are apart by a
+        phase of PLL0 (fpga/common/clock_table.py, edge_window) and which one is late is not known,
+        so nothing crosses at such an edge:
+
+        - `word_turn` changes at every edge of `lane_word` and is taken at the falling edges of
+          `lane_pad`, a quarter of a word before and after: half a clock of `lane_pad` less that phase on each side.
+        - The falling edge that finds it changed is the first one of a word. From it `load_pair`
+          is 1 in the clock of `lane_pad` that ends at the rising edge between two edges of
+          `lane_word`, and `pair` changes only there: a clock of `lane_pad` less that phase on each side.
+
+        The edge is found again in every word, with no state that could keep a wrong one: a clock
+        that starts, stops or comes back in the other order is followed after two clocks of
+        `lane_pad`. Without `lane_word` nothing is loaded. The one path of half a clock inside
+        `lane_pad` goes from `near_common` to `load_pair`, register to register."""
+        m.domains += ClockDomain("lane_pad_fall", clk_edge="neg", reset_less=True)
+        m.d.comb += ClockSignal("lane_pad_fall").eq(ClockSignal("lane_pad"))
+        word_turn = Signal()
+        turn_seen, turn_before = Signal(), Signal()
+        near_common = Signal()           # 1 from the falling edge before a common rising edge
+        load_pair = Signal()
+        pad_before = Signal(WORD)
+        pair = Signal(2 * WORD)
+        m.d.lane_word += word_turn.eq(~word_turn)
+        m.d.lane_pad_fall += [turn_seen.eq(word_turn), turn_before.eq(turn_seen),
+                              near_common.eq(turn_seen ^ turn_before)]
+        m.d.lane_pad += [load_pair.eq(near_common), pad_before.eq(self.lanes)]
+        with m.If(load_pair):
+            m.d.lane_pad += pair.eq(Cat(pad_before, self.lanes))
+        return pair
 
     def lane_samples(self, word, lane):
         """the samples of one lane in a word, in the order of time"""
