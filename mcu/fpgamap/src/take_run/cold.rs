@@ -35,11 +35,10 @@ impl TakeRunner<'_> {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn shown_spectrum(&self, ch: ChannelId) -> Option<scope_core::refwave::SpectrumView> {
-        // a view switched off ends here, not with the next finished run
-        self.fft_view_cfg().filter(|live| live.on)?;
-        let view = self.res.view.drawn(&self.bufs.latest_fft?.view?.0);
+        // the view is off with the set one: at once, not with the next finished run
+        let (view, setup) = self.drawn_view(self.shown_setup()?);
         let spectrum = view.on && (ch == ChannelId::Ch2 || view.source.is_both());
-        let setup = self.shown_setup().filter(|_| spectrum)?;
-        Some(scope_core::refwave::SpectrumView::of(&view, setup, self.res.math.probe))
+        (spectrum && self.res.view.in_frame)
+            .then(|| scope_core::refwave::SpectrumView::of(&view, setup, self.res.math.probe))
     }
 }

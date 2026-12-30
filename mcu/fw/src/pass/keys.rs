@@ -225,14 +225,8 @@ fn fft_export(
             unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
         }
     });
-    if let Some(o) = files.exports.fft_csv.request(
-        Some(view),
-        rate,
-        ch_on,
-        scale,
-        acq.take_run.fft_traces(),
-        ms,
-    ) {
+    let traces = acq.take_run.fft_traces();
+    if let Some(o) = files.exports.fft_csv.request(Some(view), rate, ch_on, scale, traces, ms) {
         super::files::export_end(&o, ui, usb.cdc_tx, ms);
     }
     ui.redraw.request();
