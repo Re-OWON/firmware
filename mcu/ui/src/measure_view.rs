@@ -98,9 +98,9 @@ const _: () = {
 };
 
 /// Fills the panel, `width` columns wide and ending at `bottom` (clipped to the key area), and
-/// returns its top row. Draws the tags at the right of the panel: "Math" on the first line when that
-/// is the source, "+N" on the last line when N of the chosen types have no place among the `room`
-/// types the panel holds.
+/// returns its top row. Draws the tags at the right of the panel: "Math" on the first line when
+/// that is the source, "+N" on the last line when N of the chosen types have no place among the
+/// `room` types the panel holds.
 fn panel(f: &mut Frame, v: &MeasureView, bottom: i32, width: i32, room: usize) -> i32 {
     let top = (bottom + 1 - v.lines * LINE_H).max(KEY_AREA.y0 + 1);
     let area = Area { x0: LEFT_TEXT_X, x1: LEFT_TEXT_X + width - 1, y0: top, y1: bottom };
