@@ -1,16 +1,16 @@
 # file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
 
 # link_reset 0 from power-up
-link.py	dict(link_reset=1, 	dict(link_reset=0, 	main	power-up reset R5 D6 R7 P7
+link.py	dict(link_reset=1, 	dict(link_reset=0, 	main	power-up reset R5 R7 P7
 
 # R5 follows link_reset instead of its inverse
-link.py	self.link_run.eq(~ctl.link_reset)	self.link_run.eq(ctl.link_reset)	main	power-up reset R5 D6 R7 P7
+link.py	self.link_run.eq(~ctl.link_reset)	self.link_run.eq(ctl.link_reset)	main	power-up reset R5 R7 P7
 
 # the capture part does not see link_reset
 link.py	capture.link_reset.eq(ctl.link_reset)	capture.link_reset.eq(0)	main	held in reset
 
-# balls D6 and R7 swapped
-link.py	setup.level_d6.eq(ctl.level_d6), setup.level_r7.eq(ctl.level_r7)	setup.level_d6.eq(ctl.level_r7), setup.level_r7.eq(ctl.level_d6)	main	link_ctl D6
+# ball R7 takes the unused bit
+link.py	setup.level_r7.eq(ctl.level_r7)	setup.level_r7.eq(ctl.unused)	main	link_ctl unused bit
 
 # P7 follows R7
 link.py	setup.level_p7.eq(ctl.level_p7)	setup.level_p7.eq(ctl.level_r7)	main	link_ctl P7

@@ -47,15 +47,15 @@ module tb_setup_bus;
   reg clk = 0;
   reg [23:0] s24_word = 0; reg [1:0] s24_select = 0; reg s24_start = 0;
   reg [31:0] s32_word = 0; reg s32_start = 0;
-  reg d6_level = 0, r7_level = 0, p7_level = 0;       // 0: the 1 of the lines at power-up is their own
-  wire t4, p5, t5, p6, e8, d8, e7, d6, r7, p7, s24_busy, s32_busy;
+  reg r7_level = 0, p7_level = 0;       // 0: the 1 of the lines at power-up is their own
+  wire t4, p5, t5, p6, e8, d8, e7, r7, p7, s24_busy, s32_busy;
   setup_bus dut(.clk(clk), .rst(1'b0),
     .s24_word(s24_word), .s24_select(s24_select), .s24_start(s24_start),
     .s24_data(t4), .s24_clock(p5), .s24_select_n({p6, t5}), .s24_busy(s24_busy),
     .s32_word(s32_word), .s32_start(s32_start),
     .s32_data(e8), .s32_clock(d8), .s32_select_n(e7), .s32_busy(s32_busy),
-    .level_d6(d6_level), .level_r7(r7_level), .level_p7(p7_level),
-    .line_d6(d6), .line_r7(r7), .line_p7(p7));
+    .level_r7(r7_level), .level_p7(p7_level),
+    .line_r7(r7), .line_p7(p7));
   bus_receiver #(.LINES(2)) s24(.data(t4), .clock(p5), .select_n({p6, t5}));
   bus_receiver #(.LINES(1)) s32(.data(e8), .clock(d8), .select_n(e7));
 
@@ -86,7 +86,7 @@ module tb_setup_bus;
     #1;
     check("power-up S24 lines T4 P5 T5 P6", {t4, p5, t5, p6}, 4'b0011);
     check("power-up S32 lines E8 D8 E7", {e8, d8, e7}, 3'b001);
-    check("power-up D6 R7 P7", {d6, r7, p7}, 3'b111);
+    check("power-up R7 P7", {r7, p7}, 2'b11);
     check("power-up busy", {s24_busy, s32_busy}, 2'b00);
     #2 clk = 1; forever #4 clk = ~clk;            // core 125 MHz
   end
@@ -94,11 +94,9 @@ module tb_setup_bus;
 
   initial begin
     // ---- level lines: each follows its own bit
-    repeat (4) @(negedge clk); check("levels all 0", {d6, r7, p7}, 3'b000);
-    d6_level = 1; repeat (3) @(negedge clk); check("ball D6 alone", {d6, r7, p7}, 3'b100);
-    d6_level = 0; r7_level = 1; repeat (3) @(negedge clk); check("level R7 alone", {d6, r7, p7}, 3'b010);
-    r7_level = 0; p7_level = 1; repeat (3) @(negedge clk); check("level P7 alone", {d6, r7, p7}, 3'b001);
-    p7_level = 0; d6_level = 1; repeat (3) @(negedge clk);
+    repeat (4) @(negedge clk); check("levels all 0", {r7, p7}, 2'b00);
+    r7_level = 1; repeat (3) @(negedge clk); check("level R7 alone", {r7, p7}, 2'b10);
+    r7_level = 0; p7_level = 1; repeat (3) @(negedge clk); check("level P7 alone", {r7, p7}, 2'b01);
     check("no frame without a write", s24.frames + s32.frames + s24_busy + s32_busy, 0);
 
     // ---- S24: a word to each half and one to both; the first two differ in every bit
@@ -145,7 +143,7 @@ module tb_setup_bus;
     check("S32 second word", s32.word, 32'h5A3CEDCB);
     check("S32 shortest bit", s32.period_min, 3200);
     check("S32 clock and data rest at 0", s32.rests_bad, 0);
-    check("levels stand during the frames", {d6, r7, p7}, 3'b100);
+    check("levels stand during the frames", {r7, p7}, 2'b01);
 
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;

@@ -30,9 +30,9 @@ class LinkStatus(data.Struct):
 
 
 class LinkCtlRow(data.Struct):
-    """row 0xE0; 0b1111 from power-up"""
+    """row 0xE0; the used bits are 1 from power-up"""
     link_reset: 1
-    level_d6: 1
+    unused: 1
     level_r7: 1
     level_p7: 1
 
@@ -69,9 +69,8 @@ class Link(wiring.Component):
             "s24_clock": Out(1),                 # P5
             "s24_select_n": Out(2, init=0b11),   # bit 0 = T5, bit 1 = P6
             "s32_data": Out(1),                  # E8
-            "s32_clock": Out(1),                 # D8
+            "s32_clock": Out(1),                 # ball D8
             "s32_select_n": Out(1, init=1),      # E7
-            "line_d6": Out(1, init=1),
             "line_r7": Out(1, init=1),
             "line_p7": Out(1, init=1),
             # ---- domain adc_out, the inverse of a register: d1 of the output registers of J6 and K5 (d0 = 0)
@@ -96,7 +95,7 @@ class Link(wiring.Component):
                 m.d.sync += Cat(register).eq(self.wstream.data)
             return register, written
 
-        ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_d6=1, level_r7=1, level_p7=1))
+        ctl, _ = row_register("link_ctl", LinkCtlRow, dict(link_reset=1, level_r7=1, level_p7=1))
         pick, _ = row_register("lane_pick", LanePickRow, {})
         s24_lo, _ = row_register("setup24_lo", 16, 0)
         s24_hi, s24_written = row_register("setup24_hi", Setup24HiRow, {})
@@ -122,10 +121,10 @@ class Link(wiring.Component):
             setup.s24_word.eq(Cat(s24_lo, s24_hi.word_hi)), setup.s24_select.eq(s24_hi.select),
             setup.s24_start.eq(s24_start),
             setup.s32_word.eq(Cat(s32_lo, s32_hi)), setup.s32_start.eq(s32_start),
-            setup.level_d6.eq(ctl.level_d6), setup.level_r7.eq(ctl.level_r7), setup.level_p7.eq(ctl.level_p7),
+            setup.level_r7.eq(ctl.level_r7), setup.level_p7.eq(ctl.level_p7),
             *(getattr(self, line).eq(getattr(setup, line)) for line in (
                 "s24_data", "s24_clock", "s24_select_n", "s32_data", "s32_clock", "s32_select_n",
-                "line_d6", "line_r7", "line_p7")),
+                "line_r7", "line_p7")),
             # ---- status record
             Cat(self.status.pll0_locked, self.status.lock_lost, self.status.slip).eq(capture.link_status),
             self.status.s24_busy.eq(setup.s24_busy), self.status.s32_busy.eq(setup.s32_busy),

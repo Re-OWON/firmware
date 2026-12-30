@@ -182,7 +182,8 @@ T5 frames a word for the half of the ADC that serves CH2, P6 for the half of CH1
 on one HDS2202S; not shown for this board). It names select lines, not lane groups: which group a half sends on stays
 the GUESS of section 1. So the frame lines of S24 are two bits of the word row. Ball D6 is no line of S32: in the original
 image it carries a free-running 1 kHz square wave (SIMULATED), as ball E4 does on the HDS307S; what it feeds is OPEN.
-Here it is still a level bit of `link_ctl` (power-up 1); to act as the original it has to carry `toggle_1k`.
+Here it carries `toggle_1k` of the front end block (`fpga/scope/fectl.py`), the same free-running wave; no register
+moves it.
 Both senders (`fpga/scope/setup_bus.py`) run on `core` and send one word per write of the high row; a write while a
 frame runs is ignored (`link_status` bits 3 and 4 show a running frame; they stay 1 for the pause of 1.6 us after it, so
 two frames never touch). At rest clock and data are 0 and the frame lines 1; the frame line goes low with the first bit
@@ -208,7 +209,7 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 
 | addr | name | kind | note |
 |---|---|---|---|
-| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] level of ball D6, power-up 1. [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
+| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] unused. [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
 | 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty since then (stays). [3] a frame runs on S24. [4] a frame runs on S32 |
 | 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b` |
 | 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b` |
@@ -227,7 +228,8 @@ the block over the write stream of the facade. Ball R5 is the inverse of `link_r
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
 
 Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5),
-0xB0 / 0xB1 absent. `map_rev` stays the one of the core; the board is told by bits 15:8 of row 0x05 (0 = HDS307S, 1 = `hds2102_ls`); the firmware of a board refuses an image with another code.
+0xB0 / 0xB1 absent: a board without a phase stepper (`PHASE_STEP_PLL` of its package) has neither the rows nor their
+fields in the settings and command records. `map_rev` stays the one of the core; the board is told by bits 15:8 of row 0x05 (0 = HDS307S, 1 = `hds2102_ls`); the firmware of a board refuses an image with another code.
 
 ## 6. Second step: the wide record
 

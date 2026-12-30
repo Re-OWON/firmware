@@ -13,7 +13,7 @@ LVDS_INPUTS = LANE_NETS + ("link_clk",)
 LVDS_OUTPUTS = ("adc_clk0", "adc_clk1")
 # set-up buses, coupling, attenuator and bandwidth lines: 2.5 V
 OUTPUTS_25 = ("s24_data", "s24_clock", "s24_select_0", "s24_select_1", "s32_data", "s32_clock", "s32_select",
-              "line_d6", "line_r7", "line_p7", "coupling_0", "coupling_1", "atten_0", "atten_1",
+              "toggle_1k", "line_r7", "line_p7", "coupling_0", "coupling_1", "atten_0", "atten_1",
               "bw_limit_0", "bw_limit_1")
 # link_run = the inverse of link_reset
 OUTPUTS_18 = tuple("gain_%d" % k for k in range(6)) + ("gen_off", "band_pwm_0", "band_pwm_1", "link_run")

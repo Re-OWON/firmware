@@ -130,13 +130,14 @@ def _assembled(*lists):
 
 # the interface v3 rows. The order of the list is the order of V3 and of the facade's decode terms
 # in the netlist: the base rows and the sleep row first, then one window after the other, the
-# screenshot rows and the capture phase rows after the generator rows, the stats rows, and last the
-# link rows of a board that has them
+# screenshot rows and the capture phase rows (only of a board with a phase stepper) after the
+# generator rows, the stats rows, and last the link rows of a board that has them
 ROWS = _assembled(("facade", rows_base.ROWS), ("pads", rows_pads.SLEEP), ("recorder", rows_recorder.ROWS),
                   ("frontend", rows_frontend.ROWS), ("trigger", rows_trigger.ROWS), ("trigger", rows_trigser.ROWS),
                   ("fectl", rows_fectl.ROWS), ("readout", rows_readout.ROWS), ("xy", rows_xy.ROWS),
                   ("compose", rows_compose.LAYERS), ("gen", rows_gen.ROWS), ("compose", rows_compose.SCREENSHOT),
-                  ("pads", rows_pads.CAPTURE), ("stats", rows_stats.ROWS),
+                  *([("pads", rows_pads.CAPTURE)] if BOARD.clock_params.PHASE_STEP_PLL else []),
+                  ("stats", rows_stats.ROWS),
                   *([("link", rows_link.ROWS)] if BOARD.has_link else []))
 TEST = _assembled(("unit_page1", rows_unit_test.PAGE1), ("unit_tdc", rows_unit_test.TDC))
 

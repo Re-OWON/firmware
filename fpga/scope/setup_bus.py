@@ -1,6 +1,6 @@
 # Set-up buses of the LVDS board (docs/developer/50-lvds-board.md, "Set-up buses"): one sender of
 # 24-bit words (S24, the ADC), one of 32-bit words (S32, the clock chip of the second board), and the
-# three board lines that a register holds at a level. Clock domain: core; no part of it needs the
+# two board lines that a register holds at a level. Clock domain: core; no part of it needs the
 # capture clock.
 # Verification: fpga/scope/verify/setup_bus/.
 from amaranth.hdl import *
@@ -75,8 +75,8 @@ class SetupBus(wiring.Component):
             "s32_word": In(32), "s32_start": In(1),
             "s32_data": Out(1), "s32_clock": Out(1), "s32_select_n": Out(1, init=1), "s32_busy": Out(1),
             # register bits and their balls, one clock later; 1 from power-up
-            "level_d6": In(1), "level_r7": In(1), "level_p7": In(1),
-            "line_d6": Out(1, init=1), "line_r7": Out(1, init=1), "line_p7": Out(1, init=1),
+            "level_r7": In(1), "level_p7": In(1),
+            "line_r7": Out(1, init=1), "line_p7": Out(1, init=1),
         })
 
     def elaborate(self, platform):
@@ -91,5 +91,5 @@ class SetupBus(wiring.Component):
             self.s32_data.eq(s32.data), self.s32_clock.eq(s32.clock),
             self.s32_select_n.eq(s32.select_n), self.s32_busy.eq(s32.busy),
         ]
-        m.d.sync += [self.line_d6.eq(self.level_d6), self.line_r7.eq(self.level_r7), self.line_p7.eq(self.level_p7)]
+        m.d.sync += [self.line_r7.eq(self.level_r7), self.line_p7.eq(self.level_p7)]
         return m

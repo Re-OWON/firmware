@@ -7,16 +7,13 @@ setup_bus.py	"select_n": Out(select_lines, init=-1)	"select_n": Out(select_lines
 setup_bus.py	"select_n": Out(select_lines, init=-1)	"select_n": Out(select_lines, init=0)	main	power-up S32 lines E8 D8 E7
 
 # R7 low from power-up
-setup_bus.py	"line_r7": Out(1, init=1)	"line_r7": Out(1, init=0)	main	power-up D6 R7 P7
+setup_bus.py	"line_r7": Out(1, init=1)	"line_r7": Out(1, init=0)	main	power-up R7 P7
 
 # a frame runs from power-up
 setup_bus.py	halves_left = Signal(range(frame_halves + 1), init=0)	halves_left = Signal(range(frame_halves + 1), init=2)	main	power-up busy
 
-# ball D6 stuck at 1
-setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_d6 | 1)	main	levels all 0
-
-# ball D6 takes the bit of R7
-setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_r7)	main	ball D6 alone
+# ball R7 stuck at 1
+setup_bus.py	self.line_r7.eq(self.level_r7)	self.line_r7.eq(self.level_r7 | 1)	main	levels all 0
 
 # R7 takes the bit of P7
 setup_bus.py	self.line_r7.eq(self.level_r7)	self.line_r7.eq(self.level_p7)	main	level R7 alone
@@ -117,5 +114,5 @@ setup_bus.py	m.d.sync += self.select_n.eq(-1)	m.d.sync += [self.select_n.eq(-1),
 # a write inside an S32 frame is sent after it
 setup_bus.py	        with m.Elif(self.start):\n	            waiting = Signal()\n            with m.If(self.start):\n                m.d.sync += waiting.eq(1)\n        with m.Elif(self.start | waiting):\n            m.d.sync += waiting.eq(0)\n	main	S32 ignored writes are not sent later
 
-# ball D6 falls when no S32 frame runs
-setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_d6 & ~self.s32_select_n)	main	levels stand during the frames
+# P7 falls when no S32 frame runs
+setup_bus.py	self.line_p7.eq(self.level_p7)	self.line_p7.eq(self.level_p7 & ~self.s32_select_n)	main	levels stand during the frames

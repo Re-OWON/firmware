@@ -10,6 +10,7 @@ from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
 
+from boards import BOARD
 from common.cdc import PULSE_CLOCKS
 
 
@@ -287,9 +288,11 @@ assert WRITE_GAP_MIN > PULSE_CLOCKS
 
 # settings of the "top" block (clocks and pad layer), handed over by the facade. Each setting is
 # declared here and nowhere else: the register table (rows_*.py) names the field and takes its
-# width, sign and place from this struct
+# width, sign and place from this struct. The capture phase and its command exist only on a board
+# with a phase stepper (an `if` in a struct: regmap_scan.read_structs)
 class TopSettings(data.Struct):
-    cap_phase: 9
+    if BOARD.clock_params.PHASE_STEP_PLL:
+        cap_phase: 9
     sleep: 2
 
 
@@ -310,7 +313,8 @@ class Commands(data.Struct):
     cmd_gen_apply: 1
     cmd_gen_burst: 1
     shot_strobe: 1
-    cmd_cap_phase: 1
+    if BOARD.clock_params.PHASE_STEP_PLL:
+        cmd_cap_phase: 1
     cmd_stats_snap: 1
     record_start: 1
 

@@ -5,8 +5,11 @@
 #   unread_settings: a settings field must be read by its block
 #     (`regmap_v3.py --block-sources`, fpga/common/verify/emit_check.sh).
 import ast
+import operator
 import os
 import re
+
+from boards import BOARD
 
 
 # the modules whose structs the table names: the blocks, the pad layer (packed rows), iface.py
@@ -20,7 +23,8 @@ def read_structs(here):
     """{struct name: {field: (width, signed)}} of every `class Name(data.Struct)` in STRUCT_MODULES
     of directory `here`, the fields in the order of the struct. A field is annotated with a width:
     a number, signed(number), or a constant of the same module; any other shape is refused, not
-    guessed"""
+    guessed. Fields under `if BOARD.<name>:` belong to the struct when that constant of the board
+    is true"""
     structs = {}
     for file in (module + ".py" for module in STRUCT_MODULES):
         with open(os.path.join(here, file)) as f:
@@ -38,8 +42,20 @@ def read_structs(here):
             elif isinstance(node, ast.ClassDef) and [ast.unparse(b) for b in node.bases] == ["data.Struct"]:
                 assert node.name not in structs, "%s: a second struct %s" % (file, node.name)
                 structs[node.name] = {n.target.id: _shape(n.annotation, constants, "%s: %s.%s" % (file, node.name, n.target.id))
-                                      for n in node.body if isinstance(n, ast.AnnAssign)}
+                                      for n in _fields(node.body, "%s: %s" % (file, node.name))}
     return structs
+
+
+def _fields(body, where):
+    """the field annotations of a struct body, those of a false board condition left out"""
+    for node in body:
+        if isinstance(node, ast.If):
+            of_board, _, constant = ast.unparse(node.test).partition(".")
+            assert of_board == "BOARD" and constant and not node.orelse, "%s: only `if BOARD.<name>:` is read here" % where
+            if operator.attrgetter(constant)(BOARD):
+                yield from _fields(node.body, where)
+        elif isinstance(node, ast.AnnAssign):
+            yield node
 
 
 def _shape(node, constants, where):
