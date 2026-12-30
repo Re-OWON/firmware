@@ -822,3 +822,62 @@ fn the_marker_and_the_first_row_are_one_peak() {
         }
     }
 }
+
+pub(super) static RULE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn square_codes(khz: f64, rate_khz: f64) -> Vec<(f64, f64)> {
+    let first = khz / rate_khz * 16384.0;
+    (0..40).map(|n| f64::from(2 * n + 1)).filter(|h| first * h < 8192.0)
+        .map(|h| (first * h, 63.7 / h)).collect()
+}
+
+/// Harmonics that a listed weaker one stands for: (missing, extra rows).
+fn lost(f: &Fft, square: &[(f64, f64)], table: &PeakTable) -> (Vec<usize>, usize) {
+    let lines = f64::from(16384 / f.points());
+    let view = fft::columns(f);
+    let rows: Vec<f64> = (0..ROWS).filter_map(|n| table.row(n))
+        .map(|r| r.milli_hz as f64 / 1e5 / lines).collect();
+    let at = |h: &(f64, f64)| rows.iter().any(|r| (r - h.0 / lines).abs() < 1.0);
+    let last = square.iter().rposition(at).unwrap_or(0);
+    let missing = square[..last].iter().enumerate()
+        .filter(|(_, h)| !at(h) && view.column((h.0 / lines) as u16).is_some())
+        .filter(|(_, h)| h.0 / lines > 1.0 + dc_bins(f.window, f.size.shift()) as f64)
+        .map(|(n, _)| 2 * n + 1).collect();
+    let extra = rows.iter().filter(|r| !square.iter().any(|h| (*r - h.0 / lines).abs() < 1.0)).count();
+    (missing, extra)
+}
+
+#[test]
+fn measure_squares() {
+    use crate::fft::Size;
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut sums = std::collections::BTreeMap::new();
+    let step = 0.13;
+    for n in 0..300u32 {
+        let khz = 1.0 + f64::from(n) * step;
+        let square = square_codes(khz, 2500.0);
+        let pops = record_with_noise(u64::from(n), &square);
+        for (s, size) in [Size::K16, Size::K8, Size::K4, Size::K2, Size::K1].into_iter().enumerate() {
+            for (w, window) in WINDOWS.into_iter().enumerate() {
+                for zoom in 0..4 {
+                    let f = Fft { window, size, zoom, ..fft() };
+                    let view = fft::columns(&f);
+                    let gap = 2.0 * square[0].0 / f64::from(16384 / f.points()) / (view.first_bin(200) as f64 / 200.0);
+                    let gap_lines = 2.0 * square[0].0 / f64::from(16384 / f.points());
+                    for rule in 0..4 {
+                        RULE.store(rule, Relaxed);
+                        let t = trace_of(&f, &pops, Trace::new());
+                        let (m, e) = lost(&f, &square, &build(&t, &f, RATE));
+                        let k = sums.entry((s, w, zoom, rule)).or_insert((0, 0, 0, 0, (0, 0.0, vec![])));
+                        k.0 += u32::from(!m.is_empty());
+                        k.1 += u32::from(!m.is_empty() && gap >= 2.0 && gap_lines > 2.0 * dc_bins(window, size.shift()) as f64);
+                        k.2 += u32::from(e > 0);
+                        k.3 += 1;
+                        if m.len() > k.4.0 { k.4 = (m.len(), khz, m); }
+                    }
+                }
+            }
+        }
+    }
+    for (k, v) in sums { println!("size {} win {:?} zoom {} rule {}: lost {} (gap>=2col {}) extra {} of {} worst {:.2?}", ["16K","8K","4K","2K","1K"][k.0], WINDOWS[k.1], k.2, k.3, v.0, v.1, v.2, v.3, v.4); }
+}

@@ -235,7 +235,16 @@ pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
         let (mut best, mut level) = (None, out.floor);
         for c in tops[..n].iter().map(|&c| usize::from(c)) {
             let v = out.code(t, c) + rise(c);
-            if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP) {
+            let apart = |p: usize| {
+                let outer = view.first_bin(p.max(c) + 1) - 1 - view.first_bin(p.min(c));
+                match tests::RULE.load(core::sync::atomic::Ordering::Relaxed) {
+                    0 => p.abs_diff(c) >= MIN_SEP,
+                    1 => outer > 2 * dc,
+                    2 => outer > dc,
+                    _ => true,
+                }
+            };
+            if v >= level && out.columns().iter().all(|&p| apart(p)) {
                 (best, level) = (Some(c), v);
             }
         }
