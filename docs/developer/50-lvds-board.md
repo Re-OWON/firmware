@@ -130,11 +130,12 @@ So our image needs a search of its own, and each step of it is a full restart:
   changed from one sample to the next, and stays set until the clear. Bit 0 always reads 0.
 - Per group one bit "lane 0 toggled": lane 0 changed from one sample to the next. Without it a group of dead lanes
   would read as good.
-- `cmd_lane_clear` clears both masks and both bits; `link_reset` = 1 does the same.
+- `cmd_lane_clear` clears both masks and both bits; `link_reset` = 1 does the same. Only words after the clear count.
 - Good = both masks 0 and both toggle bits 1, read 1 ms after the clear with the test pattern on.
 
-The check needs no constant of the pattern: lanes that turn over together keep their XOR, whatever the two pattern
-bytes are. It names the lane that is off and sees a lane that is one sample late. It does not see the same shift on
+The check needs pattern bytes that are complements in all 8 bits (0x3A and 0xC5, for example): then all lanes turn
+over together and keep their XOR. A lane whose bit is equal in both bytes never turns while lane 0 does, so its mask
+bit would read 1 on a good link; with lane 0 the toggle bit would stay 0. The check itself holds no constant of the pattern. It names the lane that is off and sees a lane that is one sample late. It does not see the same shift on
 all lanes of a group (no harm: the stream has no frame, section 7 item 2) and not a shift between the two groups,
 which is a time offset between the channels: OPEN until a unit with one signal on both sockets. With a normal signal
 the masks are not 0; the rows mean something only while the pattern is on.
@@ -155,6 +156,12 @@ touched, and its emitted text for the HDS307S stays byte-equal.
 
 - The crossing carries the whole 64-bit word, so the second step (section 6) needs no new crossing. Read and write
   pointer start half a store apart after the lock; the store running full or empty sets `slip` and starts it again.
+- A lock output toggles while the loop settles. The link is therefore up only after the lock of PLL0 has stood for
+  2,048 core clocks (16.4 us) without a break since `link_reset` fell; every break starts the count again. Until then
+  the samples and the lane rows are 0, and neither a break of the lock nor a slip is counted.
+- The 16 lane registers leave their reset with `link_reset`, before PLL0 has locked. The simulation model of the chip maker
+  for the 1:4 register is a chain of flip-flops without a counter or any other state between its two clocks. A
+  release at a different moment for each lane is therefore gone after a few clocks, and no wait for the lock is needed.
 - The pick is a row and not a constant because one fact is OPEN (which input socket is on which group). The order
   inside a word is known (bit 0 first, SIMULATED). Which 4 samples in a row share a word does not matter: the lanes
   carry a stream without a frame, so for one sample in four any of the 4 serves. The swap bit spares a new image.
@@ -195,7 +202,9 @@ Three more lines belong to a restart of the ADC. R7 and P7 are bits 1 and 2 of r
 (SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it
 switches the ADC off (SEEN, app). Here they are two level bits of `link_ctl`, and the firmware goes through the same
 levels. What they do at the ADC is a GUESS: power-down of the two halves. A reset line of the ADC on ball R5 is SAID
-for the HDS2202S; on this board R5 is a line of the pin table and its role is OPEN.
+for the HDS2202S; on this board its role is OPEN. So R5 is a level bit of its own in `link_ctl`, which `link_reset` does not
+move: the firmware chooses its level and the moment. It is 1 from power-up. GUESS: 1 does not hold the ADC in reset; the level
+that the original image gives R5 after its start settles it.
 
 The words are sent as the MCU wrote them, and the original image does the same (SIMULATED on 6B9C037A and 1A8279E0). So a
 word list recorded from the original firmware's register writes is given to our rows unchanged. MCU data bit 13 is on ball
@@ -209,10 +218,10 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 
 | addr | name | kind | note |
 |---|---|---|---|
-| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] unused. [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
-| 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty since then (stays). [3] a frame runs on S24. [4] a frame runs on S32 |
+| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] level of ball R5, power-up 1 (section 4). [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
+| 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost after it had stood for 2,048 core clocks since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty while the link was up (stays). `link_reset` = 1 and `cmd_lane_clear` clear both. [3] a frame runs on S24. [4] a frame runs on S32 |
 | 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b` |
-| 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b` |
+| 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b`, and lock lost and slip of `link_status` |
 | 0xE4 | setup24_lo | W | bits 15:0 of the S24 word |
 | 0xE5 | setup24_hi | W | [7:0] bits 23:16 of the word; [8] T5 low during the frame (half of CH2, SAID); [9] P6 low during the frame (half of CH1, SAID). The write sends the word |
 | 0xE6 | setup32_lo | W | bits 15:0 of the S32 word |
@@ -224,7 +233,7 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 
 Free in the window: 0xEF. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
 [register map](46-register-map.md) names only the window. The strobes 0xE3 and 0xE8 take any word. A write reaches
-the block over the write stream of the facade. Ball R5 is the inverse of `link_reset`. The masks are built on `lane_word` and read on
+the block over the write stream of the facade. The masks are built on `lane_word` and read on
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
 
 Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5),
@@ -238,7 +247,7 @@ fields in the settings and command records. `map_rev` stays the one of the core;
 | Memory | Chip has | Used today | Step one | Wide record |
 |---|---|---|---|---|
 | 32K RAM | 16 | 16, the sample store of 65,536 bytes | + 0 | + 0 |
-| 9K RAM | 64 | 57 | + 0 | + 0 |
+| 9K RAM | 64 | 60 | + 0 | + 0 |
 | Small RAM in logic cells | (slices are free) | - | crossing, 8 x 64 bits | the same |
 
 Memory is the limit, so the wide record uses the same 65,536 bytes: 32,768 samples per channel = 65.5 us at

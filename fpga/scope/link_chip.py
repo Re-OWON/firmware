@@ -18,7 +18,8 @@ class LinkChip(Chip):
     CLOCKS, PADS, KINDS = LinkClocks, LinkPads, ("product",)
 
     def phase_stepper(self, clocks, core):
-        # the capture phase is set in the ADC (rows 0xE4 and 0xE5)
+        # the capture phase is set in the ADC: its register 0x29, a word sent through the rows
+        # 0xE4 and 0xE5
         return ()
 
     def add_converter(self, m, clocks, core, pads):
