@@ -325,8 +325,12 @@ fn the_noise_floor_ends_at_half_the_sample_rate() {
 
 /// 0.4 codes rms of noise under sines of (cycles in the record, codes), as a 16K record.
 fn noisy_record(sines: &[(f64, f64)]) -> Vec<u16> {
+    record_with_noise(1, sines)
+}
+
+/// The same with the noise number `state`.
+fn record_with_noise(mut state: u64, sines: &[(f64, f64)]) -> Vec<u16> {
     use std::f64::consts::TAU;
-    let mut state = 1u64;
     let mut uniform = || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -531,6 +535,36 @@ fn a_weak_tone_beside_dc_has_its_row() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// One tone alone is one row. The skirt of the rectangular window falls slowly, 50 dB in 100 lines
+/// and 60 dB in 318, and carries the noise up to the levels of the table: the user reads tones that
+/// the signal does not have. A tone every quarter of a line, each under a noise of its own, which
+/// alone passes `NOISE_CODES` in up to 5 % of the records with the other two windows.
+#[test]
+fn one_tone_is_one_row() {
+    use crate::fft::Size;
+    const TONES: u32 = 240;
+    let mut wrong = Vec::new();
+    for (size, zoom) in [Size::K16, Size::K4].map(|s| [0, 2].map(|z| (s, z))).concat() {
+        for (window, codes) in WINDOWS.map(|w| [25.0, 100.0].map(|a| (w, a))).concat() {
+            let f = Fft { window, size, zoom, ..fft() };
+            let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+            let first = fft::columns(&f).first_bin(100) as f64;
+            let second_row = |n: &u32| {
+                let tone = first + f64::from(*n) / 4.0;
+                let pops = record_with_noise(u64::from(*n), &[(tone * line, codes)]);
+                build(&trace_of(&f, &pops, Trace::new()), &f, RATE).row(1).is_some()
+            };
+            let seen = (0..TONES).filter(second_row).count();
+            println!("{size:?} zoom {zoom} {window:?} {codes} codes: {seen} of {TONES}");
+            let percent = if window == fft::Window::Rect { 1 } else { 5 };
+            if 100 * seen > percent * TONES as usize {
+                wrong.push((size, zoom, window, codes, seen));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "tones of {TONES} with a second row: {wrong:?}");
 }
 
 /// DC is no peak and leaves none beside it, at any level and in any view.
