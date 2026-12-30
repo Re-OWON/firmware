@@ -162,7 +162,7 @@ and version into the identity record. A bootloader of these other models was not
 |---|---|---|
 | that of the HDS307S, with the tags `HDS272SE_1`, `HDS272S_1`, `HDS272_1`, `HDS242S_1`, `HDS242_1`, V8.8.2 | the V8.8.2 of the same tag | accepted, written, loader started |
 | that of the HDS2102S, with the tags `HDS2102S_LS`, `HDS2102_LS`, `HDS2102SE_LS`, V4.7.1 | the V4.7.1 of the same tag | accepted, written, loader started |
-| both, each with the tag of another model | each of the eight files | error 3, nothing written |
+| that of the board of the file, with the tag of another model (two for each file) | each of the eight files | error 3, nothing written |
 | HDS307S with V8.0.1, HDS2102S with V4.0.0 | the one of the same tag | accepted; the record then holds the version of the file |
 | HDS2102S as read out, V3.0.1 | V4.7.1 for `HDS2102S_LS` | error 4, nothing written |
 | HDS2102S as read out, V3.0.1 | V4.7.1 for `HDS2102_LS`, `HDS2102SE_LS` | error 3, nothing written |
