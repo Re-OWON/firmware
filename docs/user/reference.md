@@ -1,6 +1,6 @@
 # Keys and menus
 
-To learn the scope, start with [a first signal](first-signal.md). This page is for looking things up.
+To learn the scope, start with [a first signal](first-signal.md).
 
 ## Limits
 
@@ -54,7 +54,7 @@ The texts of the trigger state are explained in [a steady picture](trigger.md#wh
 
 ## Menus
 
-A field that does not apply is hidden, and the fields after it move up. The numbers are the pages of the menu.
+A field that does not apply is hidden, and the fields after it move up.
 
 ### CH1/CH2
 
@@ -207,8 +207,8 @@ F1 chooses the shape, F3 and F4 the row, the arrow keys change it. F2 swaps the 
 
 ## Remote control
 
-The scope takes SCPI commands over USB, as an instrument and on a serial port: [PC interface](pc-interface.md). On Linux the
-instrument is `/dev/usbtmc0`; your user needs the right to write to it.
+The scope takes SCPI commands over USB, as an instrument and on a serial port: [PC interface](pc-interface.md). On Linux your
+user needs the right to write to `/dev/usbtmc0`.
 Send one line and read the answer to each line with a `?`:
 
 ```python

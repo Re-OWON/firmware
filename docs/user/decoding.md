@@ -8,7 +8,7 @@ generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 1. Press Mode twice for the generator screen, then F1 (Wave) until it reads Arb.
 2. Go to the row Type with F4 and press Down until it reads UART.
 3. Leave the row Frequency as it is: Type has set it for 9600 baud.
-4. Leave Amplitude at 1 V and Load at High Z. The output is on. Press Mode for the oscilloscope.
+4. Press Mode for the oscilloscope.
 5. Press Auto, then HOR, and set 1 ms per division with Up and Down.
 6. Press Measure, F4 for page 2, F1 (Decode). Press F1 (Decode) until it reads UART.
 7. Press F3 (Setup), then F1 (Baud) for 9600, F2 (Bits) for 8 and F3 (Parity) for None.
@@ -37,11 +37,11 @@ connect the bus while only one chip is in use.
 
 Wrong bytes or errors on a UART mostly mean a wrong Baud. If you do not know the baud rate, press Find (F4) in
 the UART setup. Find needs a signal that triggers: it reads two records, and gives up after 5 s without them. While a
-decode log runs, Find is refused: stop the log first. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
+decode log runs, Find is refused. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
 
 ## Find one frame in a long record
 
-1. Press Run/Stop: the record stands still.
+1. Press Run/Stop.
 2. Set Measure > Decode > List (F2 on page 2) to On, and close the menu with Return.
 3. Up and Down choose a row, Left and Right a page. An entry with an error is red.
 4. Press Left and Right together: the chosen frame moves to the centre of the screen, behind the list. Set List to Off
@@ -59,8 +59,7 @@ The trigger can wait for a byte or an address. Example: the byte A7 of the test 
 1. Choose UART in the Decode menu as above, and press Return until no menu is open.
 2. Press Trigger, F3 (Type) until it reads Normal. Press F4 twice for page 3, then F1 (Mode) until it reads Serial.
 3. Press F4 twice for page 5, then F1 (Serial). Press F4 for the next page, F1 (Digit 1) for A and F2 (Digit 0) for 7.
-4. The box at the top left reads Trig, and the trigger point is at the end of A7. With a byte that never comes, such as
-   A8, it stays at Ready.
+4. The box at the top left reads Trig, and the trigger point is at the end of A7.
 
 An address has more digits, and CAN and I2C have the fields ID or R/W on the first page.
 

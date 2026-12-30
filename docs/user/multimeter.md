@@ -1,7 +1,5 @@
 # Multimeter
 
-You measure voltage, current, resistance and capacitance with the two test leads.
-
 The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket A. The mA range ends at 200 mA.
 
 ## Measure a voltage
@@ -22,7 +20,7 @@ The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket 
 1. Switch the circuit off and open it at one place.
 2. Press F2 for DC, again for AC.
 3. Put the red lead into A or mA and choose the same socket with F3. If you do not know the current, start with A.
-4. Connect the leads to the two open ends, so that the current flows through the scope. Switch the circuit on.
+4. Connect the leads to the two open ends. Switch the circuit on.
 5. Afterwards put the red lead back into the voltage socket. In A or mA it would short the next voltage you measure.
 
 ## Test a part
@@ -31,14 +29,14 @@ The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket 
 2. Press F4 until the screen shows resistance, continuity, diode or capacitance.
 3. Touch both ends of the part. In a circuit other parts change the value: lift one end of the part if you can.
 
-The leads have a resistance too. To subtract it from a small resistance, hold the two tips together and press Trigger:
+To subtract the resistance of the leads from a small resistance, hold the two tips together and press Trigger:
 later readings are the difference to this one.
 
 ## Watch a reading
 
 | key | use it to |
 |---|---|
-| Run/Stop | hold the reading, when you cannot look at the screen while you measure |
+| Run/Stop | hold the reading |
 | Return | show minimum, maximum and average, and hide them; Down starts them again |
 | Measure | choose the next range yourself, when Auto goes to and fro between two |
 | Save | write the readings to a log on the drive; press it again to stop |

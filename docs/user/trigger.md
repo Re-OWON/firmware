@@ -11,8 +11,6 @@ Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 
 ![Auto, level 1.00 V: T is above the sine, and the trace starts anywhere](img/trigger-off.png)
 
-No edge crosses the level any more, and each picture starts at another place.
-
 3. Press Up and Down together. The level goes to the middle of the signal and the sine stands still.
 
 ![Trig, level 0.00 V: a rising edge stands at the trigger point, the mark at the top](img/trigger-on.png)
@@ -27,12 +25,12 @@ Trigger > Type says what happens while no trigger comes.
 
 - **Auto** draws anyway. Use it to look for a signal.
 - **Normal** keeps the last picture until the next trigger. Use it for events that are seconds apart.
-- **Single** takes one picture and stops. Use it for an event that comes once, such as a supply that switches on.
+- **Single** takes one picture and stops.
 
 Try Single:
 
 1. Move the trigger level above the sine again.
-2. Press Trigger, then F3 (Type) until it reads Single. The box at the top left reads Ready: the scope waits.
+2. Press Trigger, then F3 (Type) until it reads Single. The box at the top left reads Ready.
 3. Press Return to close the menu, then hold Down. As soon as the level is in the sine, the scope takes one picture.
 
 ![Stop: Single took one picture when T came down to the top of the sine](img/trigger-single.png)
@@ -61,8 +59,6 @@ for a time.
    the [UART test signal](decoding.md#read-the-test-signal).
 
 ## Trigger on something other than an edge
-
-Trigger > Mode (page 3) chooses what the trigger looks for.
 
 Example: pulses of 100 μs are good, and one that is too long is the fault.
 

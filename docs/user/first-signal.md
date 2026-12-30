@@ -49,12 +49,11 @@ with far less, so the voltage is twice as high.
 
 Press Mode twice for the generator screen, go to the row Load with F3 or F4 and press F2: High Z. Press Mode once
 to go back. The scope now reads 1 V.
-Use High Z whenever the output goes to a scope input or to a circuit that draws little current.
 
 ![The same sine with Load at High Z: Pk-pk reads 1 V](img/first-highz.png)
 
 **The other pages start from here:** cable from GEN Out to channel 1, Probe 1X, channel 2 off, a sine of 1 kHz and
-1 V with Load at High Z, output on, then Auto on the oscilloscope. They name only what differs.
+1 V with Load at High Z, output on, then Auto on the oscilloscope.
 
 ## 6. Move the picture
 
@@ -66,9 +65,6 @@ With no menu open, F1 to F4 choose one of the boxes at the bottom. The arrow key
 | F3 | H | time per division | trigger position |
 | F4 | trigger | trigger level | trigger position |
 
-Move the trigger level above the top of the sine: the picture no longer stands still. Up and Down
-together put the level back to the middle of the signal.
-
-Run/Stop freezes the picture; the box at the top left reads Stop. Press it again to run.
+Run/Stop freezes the picture; the box at the top left reads Stop.
 
 Next: [a steady picture](trigger.md).

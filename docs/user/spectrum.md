@@ -1,7 +1,6 @@
 # Spectrum and frequency response
 
-The FFT shows which frequencies a signal contains. Bode shows how a circuit passes each frequency. For the FFT
-connect GEN Out to channel 1.
+For the FFT connect GEN Out to channel 1.
 
 ## See the frequencies in a signal
 
@@ -22,7 +21,7 @@ one line; further lines are distortion or something that leaks into the signal.
   The peaks of the table are orange in the spectrum, except while the Math trace is on.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
-Of a longer stopped record it uses the 16K samples around the middle of the screen. Move the record and the spectrum follows.
+Of a longer stopped record it uses the 16K samples around the middle of the screen.
 Vpp and the other measurements use the whole record.
 
 ## Measure between two lines
@@ -39,7 +38,7 @@ read the spectrum named in the label, A1 or A2.
 
 ## Find a weak line
 
-- If the noise jumps, set Measure > FFT > Mode (page 2) to Average. A weak line then stands out.
+- If the noise jumps, set Measure > FFT > Mode (page 2) to Average.
 - If the line comes only now and then, choose Max hold: it keeps the highest level at each frequency.
 - For the height of a line set Window (page 1) to Flat top. To tell two close lines apart use Hann.
 
@@ -58,7 +57,7 @@ First check without a circuit. You need a BNC T-piece and a second cable.
 
 ![The orange line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
 
-The plot grows from left to right. The left edge is Start, the right edge Stop, also after an early stop.
+The left edge is Start, the right edge Stop, also after an early stop.
 Here, 4 divisions to the right the frequency is ten times higher.
 One division up or down is 10 dB. The plot ends at +16 dB and at -56 dB, a little inside the grid.
 
@@ -67,7 +66,7 @@ GEN Out, and two probes; set Probe to match.
 
 1. Connect GEN Out and channel 1 to the free end of the resistor, and channel 2 to the point between resistor and
    capacitor. All grounds go to the other end of the capacitor.
-2. Press Go again. The line starts at 0 dB, as in the picture. Where it is 3 dB (a third of a division) down, read the
+2. Press Go again. The line starts at 0 dB. Where it is 3 dB (a third of a division) down, read the
    frequency: 1.6 kHz, almost 5 divisions from the left. Then it falls by 20 dB, 2 divisions, in 4 divisions.
 
 A filled block means that channel 2 was too small to measure: the gain is somewhere below the top edge of the block.

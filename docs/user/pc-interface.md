@@ -4,7 +4,7 @@ With the USB cable connected the scope is three things to the PC: a serial port,
 
 ## Commands
 
-The scope takes SCPI commands. The serial port and the USB instrument take the same messages and give the same answers.
+The serial port and the USB instrument take the same SCPI commands and give the same answers.
 
 | | Serial port | USB instrument |
 |---|---|---|

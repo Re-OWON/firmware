@@ -32,19 +32,18 @@ The scope switches itself off after some time. For a long log set System > Syste
 3. Choose a free number with F2 (File no.): 1 is `LOG1.CSV`.
 4. Press F3 (Start). The same key, now Stop, ends the log.
 
-A decode log does not hold everything that was on the bus. The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. Frames between two records are missing in the file. The first record after a changed setting is not decoded.
+The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. Frames between two records are missing in the file. The first record after a changed setting is not decoded.
 
-It fits a slow bus, for example a sensor that reports once a second. It does not fit a bus with steady traffic. Times between two records are right to about 0.1 s.
+A decode log fits a slow bus, for example a sensor that reports once a second. Times between two records are right to about 0.1 s.
 
-The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`, and the rows written so far are kept.
+The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`.
 
 A decode log needs a running scope with Decode on. Otherwise Start shows a note: `Decode off`; `No decode` when Acquisition is Peak, an input of the bus is off or the timebase is too slow for the bus; `Scope stopped`; or `Roll mode`. A change to a rolling timebase ends a running decode log.
 
 ## Copy the files to the PC
 
-1. Connect the USB cable. The scope appears as a drive with the saved files.
-2. Copy the files.
-3. Eject the drive on the PC, then pull the cable.
+1. Connect the USB cable. The scope appears as a drive.
+2. Copy the files, eject the drive on the PC, then pull the cable.
 
 The drive has been tested with Linux only, not with Windows or macOS.
 
@@ -58,7 +57,7 @@ These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segm
 ## Compare with an earlier trace
 
 1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target).
-2. Press F4 (Save), then F3 (Display) for On. The stored trace stays on the screen beside the live one.
+2. Press F4 (Save), then F3 (Display) for On.
 
 ## When the PC must repair the drive
 

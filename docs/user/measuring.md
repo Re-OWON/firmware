@@ -5,8 +5,8 @@ until it reads Square. Then press Mode for the oscilloscope, and Auto.
 
 ## Choose the values
 
-1. Press Measure, F1 (Auto), F3 (Type). The list of all values opens.
-2. Freq and Pk-pk are still marked from the first signal. Go to Rise with Up or Down and press F3: it is marked. Then
+1. Press Measure, F1 (Auto), F3 (Type).
+2. Freq and Pk-pk are still marked from the first signal. Go to Rise with Up or Down and press F3. Then
    Duty.
 
 ![After F3 on Duty: a filled box marks a chosen value, and the list stands on the next entry](img/measure-list.png)
@@ -23,19 +23,16 @@ per division. They can also read `-` for a burst of up to 8 periods that never r
 period with the cursors, see below.
 
 A `<` before Rise or Fall, for example `<1.6μs`, means that the edge is shorter than the record can tell: choose a
-shorter time per division to see its real time.
+shorter time per division.
 
 ## See how much a value varies
 
 1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
-2. Let the scope run. Each value now has one line: the current value, then average (avg), minimum (min), maximum (max) and count (n).
+2. Each value now has one line: the current value, then average (avg), minimum (min), maximum (max) and count (n).
 
-This shows a pulse that is too long only once in a while.
 The count starts again when you change the volts or the time per division.
 
 ## Measure between two points
-
-Cursors measure what the list does not have, for example the time from one edge to a later one.
 
 1. Press Measure, F2 (Cursor), then F1 (Type) until it reads Time. Two upright lines appear, A and B.
 2. Press F2 (A) and move line A to a rising edge with Left and Right.

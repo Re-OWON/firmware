@@ -7,7 +7,7 @@ Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 At a slow time base the scope keeps only some samples, and a short pulse can fall between them.
 
 1. Press Mode twice for the generator screen, then F1 until the shape is Pulse. Set the frequency to 1.1 kHz with the arrow keys.
-   Go to the row Pulse width with F4, press F2 (Duty) and set 1 %. The output is on.
+   Go to the row Pulse width with F4, press F2 (Duty) and set 1 %.
 2. Press Mode for the oscilloscope and Auto, then F3 for the H box, then Up or Down until it reads 5 ms.
 
 ![Sa in the H box: about half of the pulses are missing](img/peak-off.png)
@@ -49,9 +49,8 @@ A record holds more than the screen shows.
 
 1. Set the generator to Sine, 50 kHz. Press HOR, F1 (Acquisition) for Sample and F2 (Length) for 32K, and set 2 ms per
    division: the sine is a solid band. 64K needs one channel off, and neither Peak nor Math.
-2. Press Run/Stop. The box at the top left reads Stop once the record is complete, after half a
-   second at the latest. With no finished record within half a second, for example without a trigger or at a slow time
-   base, the scope holds the part taken so far.
+2. Press Run/Stop. The box at the top left reads Stop once the record is complete, or after half a
+   second with the part taken so far, for example without a trigger or at a slow time base.
 3. Press Up or Down to change the time per division of the picture, Left or Right to move through the record. At
    10 μs per division you see single periods.
 
@@ -67,10 +66,10 @@ Segments divide the memory into 2 to 16 captures, each with its own trigger. The
 
 ## A fault that shows only now and then
 
-HOR > Hold (page 2) keeps something of the earlier traces.
+In HOR > Hold (page 2):
 
-- **Persist** lets old traces stay for a few seconds, so you can still see a rare odd one.
-- **Envelope** keeps every place the trace has been. Leave it on to see how far a signal wanders.
+- **Persist** lets old traces stay for a few seconds.
+- **Envelope** keeps every place the trace has been.
 - **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test.
 
 To test against a mask:

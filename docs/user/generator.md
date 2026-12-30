@@ -18,8 +18,6 @@ Example: a square wave of 1 kHz from 0 V to 2 V, as a clock for a circuit.
 
 The output stays on when you go to another screen with Mode. Run/Stop switches it off on the generator screen only.
 
-The highest frequency depends on the shape:
-
 | shape | highest frequency |
 |---|---|
 | Sine | 30 MHz |
@@ -27,7 +25,7 @@ The highest frequency depends on the shape:
 | Pulse, Arb | 5 MHz |
 | Ramp | 1 MHz |
 
-DC is a steady level, set with Offset.
+DC is set with Offset.
 
 ## Why the voltage is not the one you set
 
