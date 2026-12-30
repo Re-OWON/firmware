@@ -1225,12 +1225,12 @@ mod tests {
     #[test]
     fn line1_hz_per_div_three_timebases_two_zooms() {
         let cases = [
-            (Tb::Ns5, Depth::K4, 0u8, "FFT CH1 Hann 10.4MHz/div"),
-            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.60MHz/div"),
-            (Tb::Ms1, Depth::K4, 0, "FFT CH1 Hann 10.4kHz/div"),
-            (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.60kHz/div"),
-            (Tb::Ms1, Depth::K32, 0, "FFT CH1 Hann 104kHz/div"),
-            (Tb::Ms1, Depth::K32, 2, "FFT CH1 Hann 26.0kHz/div"),
+            (Tb::Ns5, Depth::K4, 0u8, "FFT CH1 Hann 12.5MHz/div"),
+            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.50MHz/div"),
+            (Tb::Ms1, Depth::K4, 0, "FFT CH1 Hann 12.5kHz/div"),
+            (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.50kHz/div"),
+            (Tb::Ms1, Depth::K32, 0, "FFT CH1 Hann 125kHz/div"),
+            (Tb::Ms1, Depth::K32, 2, "FFT CH1 Hann 25.0kHz/div"),
         ];
         for (tb, depth, zoom, want) in cases {
             let l = lab(tb, depth, zoom, 0, FLOOR_CODE);
@@ -1244,11 +1244,11 @@ mod tests {
         let f =
             Fft { on: true, source: fft::Source::Ch2, window: Window::FlatTop, ..Fft::default() };
         let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
-        assert_eq!(s(|t| l.line1(t)), "FFT CH2 Flat 10.4kHz/div");
+        assert_eq!(s(|t| l.line1(t)), "FFT CH2 Flat 12.5kHz/div");
         let f = Fft { window: Window::Rect, ..f };
         assert_eq!(
             s(|t| FftLabel::new(&Fft { on: true, ..f }, rate, pk(0, FLOOR_CODE)).unwrap().line1(t)),
-            "FFT CH2 Rect 10.4kHz/div"
+            "FFT CH2 Rect 12.5kHz/div"
         );
     }
 
@@ -1257,11 +1257,11 @@ mod tests {
         let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
         assert_eq!(s(|t| l.range(t)), "0-125kHz");
         let l = lab(Tb::Ms1, Depth::K4, 2, 0, FLOOR_CODE);
-        assert_eq!(s(|t| l.range(t)), "0-31.3kHz");
+        assert_eq!(s(|t| l.range(t)), "0-30.0kHz");
         let rate = 250_000_000;
         let f = Fft { on: true, zoom: 2, start_bin: 1024, size: fft::Size::K8, ..Fft::default() };
         let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
-        assert_eq!(s(|t| l.range(t)), "31.3kHz-62.5kHz");
+        assert_eq!(s(|t| l.range(t)), "30.0kHz-60.0kHz");
     }
 
     /// The axis text of line 2: without it a user cannot tell 10 dB/div from 20, nor where 0 dB
@@ -1318,7 +1318,7 @@ mod tests {
                 q
             },
             // peak: bin 100 x 250 kSa/s / 8192 = 3051.758 Hz
-            "FFT hz_per_div 2604.167 start_hz 0.000 stop_hz 31250.000 peak_hz 3051.758 peak_db -3.0"
+            "FFT hz_per_div 2500.000 start_hz 0.000 stop_hz 30000.000 peak_hz 3051.758 peak_db -3.0"
         );
     }
 
