@@ -23,6 +23,8 @@ one line; further lines are distortion or something that leaks into the signal.
   of the sample rate divided by the FFT points; row 1 is finer. A signal between two lines
   reads its own level in row 1; in rows 2 to 5 it can read up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0). With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
   The peaks of the table are orange in the spectrum, except while the Math trace is on.
+  The number of its row stands at the tip of each peak, in the colour of the channel, beside the peak where the numbers of
+  the axis are above it. A peak behind the table has its number below the table.
 - With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Where peaks of
   both channels stand at one frequency, everything there is orange. A level below the picture is not drawn. The exported
   CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
@@ -38,12 +40,14 @@ Pk-pk and the other measurements use the whole record.
 3. Or press Down: the cursor goes to the strongest peak, with each further press to the next weaker one. Up goes back to
    the next stronger.
 
-A and B show the frequency and the level under each cursor, ΔF the distance in Hz and dB. On a peak a cursor shows the
-same values as its row in the table of Peaks, also one pixel beside its tip. A level below the lowest the picture can show reads `<` and that lowest
-level, for example `<-84.3dB`; ΔF then has no dB. The box with the values stands below the label, or at the top left
+A and B show the frequency and the level under each cursor, Δ the distance in Hz and dB. On a peak a cursor shows the
+same values as its row in the table of Peaks, also one pixel beside its tip. Where no
+spectrum is drawn, for example because its level is below the picture, a cursor reads `---`. With Unit Linear, or with
+the level moved down, the picture ends at the lowest level of the FFT: there a cursor reads `<` and that level, for
+example `<-84.3dB`. In both cases Δ has no dB. The box with the values stands below the label, or at the top left
 if measurements need the room. With CH1+CH2 a
-cursor reads a peak of either channel, the higher one where two meet, and CH1 elsewhere. Its label names the channel:
-A1 or A2.
+cursor reads a peak of either channel, the higher one where two meet. Elsewhere it reads CH1, or CH2 where only CH2 is
+drawn. The line of A or B has the colour of the channel that it reads.
 
 ## Find a weak line
 

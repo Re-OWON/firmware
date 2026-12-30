@@ -183,12 +183,14 @@ fn bufs_init_matches_new() {
         slot.as_mut_ptr().cast::<u8>().write_bytes(0xAA, core::mem::size_of::<TakeRunBufs>());
     }
     let b = Box::new(TakeRunBufs::new());
-    let TakeRunBufs { frame, meas, view_trace, fft_lines, latest_fft, hold: _ } =
+    let TakeRunBufs { frame, meas, view_trace, fft_lines, peaks, latest_fft, view_key, hold: _ } =
         TakeRunBufs::init(&mut slot);
     assert!(latest_fft.is_none() && b.latest_fft.is_none());
+    assert_eq!((*view_key, b.view_key), (ViewKey(0), ViewKey(0)));
     assert!(meas.iter().all(|m| matches!(m, MeasState::Idle)));
     assert!(view_trace.iter().all(|t| !t.is_valid() && t.peak().is_none()));
     assert_eq!(*fft_lines, [0; fft_mcu::COLUMNS]);
+    assert!(*peaks == ShownPeaks::EMPTY);
     assert!(frame.cur() == b.frame.cur() && frame.shown() == b.frame.shown());
 }
 

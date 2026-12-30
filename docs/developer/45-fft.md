@@ -81,6 +81,9 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
+- Numbers at the peaks: `SpectrumTexts::place_ranks` (`mcu/ui/src/screen/spectrum.rs`) puts the number of each table row above the tip of its
+  peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
+  stand on the one before it goes right beside that. It may stand on a trace or on another peak.
 - **dB rows:** y = clamp(((code - ref) x gain) >> 16, -101, 99), 200 rows from -100 (8 divisions of 25 rows); -101 (`fft_view::BELOW`) = below the range. The
   reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 950: 0 dBFS (code 1792) at the top row 99, -79.6 dBFS at the bottom row.
 - **Linear rows:** e = ref - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
@@ -111,19 +114,22 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
 - **Box of the FFT cursors:** right below the label, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
-  with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`; a missing peak leaves its row empty). A peak is a
+  with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
   (Cursor Type FFT) within one column of a row, of either channel, reads the row's frequency and level, of several rows the highest level shown
-  (`Reading::of_lines`, `mcu/ui/src/cursor/spectrum.rs`); elsewhere the centre of its column and the first shown spectrum. Each line has the scale of its channel, ΔF the difference of the levels shown. At column code 0 it reads
-  "<-84.3dB" (in the dBV unit the same floor on the scale of the channel), without a spectrum "---"; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
+  (`Reading::of_lines`, `mcu/ui/src/cursor/spectrum.rs`); elsewhere the centre of its column and the spectrum that is drawn there, of two the first. Each line has the scale and the ink of its channel (`Reading::ink`;
+  with the focus on the box only the name A or B has it), the line Δ the difference of the frequencies and of the levels shown. Where no spectrum is drawn at the column (`fft_view::row` gives `BELOW`) it reads "---". At column code 0 it reads
+  "<-84.3dB" (in the dBV unit the same floor on the scale of the channel); that is drawn in the linear unit, in dB and dBV only with the reference moved down so far that the range holds the floor; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
+- **Peaks of the drawn spectrum** (`ShownPeaks`, `mcu/scope-core/src/fft_peaks.rs`): the table and the plot row of each tip are made when a spectrum is drawn, with Peaks Off as well, and kept in
+  `TakeRunBufs` (`colour_peaks`, `mcu/fpgamap/src/take_run/done.rs`). The table, the numbers at the tips, the cursor lines and the keys Down and Up read them there.
 - **Hold over the spectrum:** the Average of the Hold menu takes a column below the range as a level just under the bottom row, so a column that comes and goes stays while its average is in the range (`feed_lane`, `mcu/scope-core/src/hold/words.rs`).
 - **Peak colour:** with Peaks On the peaks that have a row are orange: the columns the main lobe of the window is drawn in, so no noise beside it (`Trace::peaks`),
   go from the span lane of the spectrum to lane 2 (`palette_10`) and are not drawn by their own lane, as lane 2 is drawn under CH1 and CH2: there the span is kept with top below bottom (`Span::hidden`).
   This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). Lane 2 holds one span per column: where peaks of both spectra meet, it reaches over both, so
   everything in the column is orange. While the Math trace is on it owns lane 2 and the peaks have no colour. A REF saved from the spectrum has the kept spans, so each channel its own.
-- **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export and a cursor line off the peaks take CH1's (`fft_view::first_shown`). The keys Down and Up walk a cursor line over the peaks of that spectrum that have a row,
-  3 with two spectra, else 5 (`ui::screen::key_peaks`); `:FFT:PEAK?` and the CSV export give up to 5.
+- **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export take CH1's, a cursor line off the peaks too where CH1's is drawn (`fft_view::first_shown`). The keys Down and Up walk a cursor line over the peaks of that spectrum that have a row,
+  3 with two spectra, else 5 (`ShownPeaks::of_first`); `:FFT:PEAK?` and the CSV export give up to 5.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /

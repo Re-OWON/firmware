@@ -15,6 +15,7 @@ use scope_core::acq::Depth;
 use scope_core::chan_math::{self, OpChoice};
 use scope_core::fft;
 use scope_core::fft_mcu;
+use scope_core::fft_peaks::ShownPeaks;
 use scope_core::fft_view::{self, Trace};
 use scope_core::hold::{self, Hold, HoldMode};
 use scope_core::meas_stream::{LevelHistogram, SignalLevels, Timing, TimingResult};
@@ -210,7 +211,6 @@ struct Results {
     math: MathChoice,
     /// Measure Source Math as the fw set it (`set_math`); used with an op only (`measures_math`).
     math_measured: bool,
-    view_key: ViewKey,
 }
 
 /// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu probe
@@ -273,7 +273,6 @@ impl Results {
             times: StepTimes::new(),
             math: MathChoice { op: None, probe: [1, 1] },
             math_measured: false,
-            view_key: ViewKey(0),
         }
     }
 
@@ -467,9 +466,12 @@ pub struct TakeRunBufs {
     /// slots: a run computes in `Results::fft` only without an `fft_next` (`pace_fft` drops it),
     /// and a new `fft_next` waits until the one before is published (`FftWait`).
     fft_lines: fft_mcu::Lines,
+    /// The peaks of the spectrum last drawn into the frame.
+    peaks: ShownPeaks,
     /// The FFT summary of the newest finished FFT run (kept while later runs restart
     /// `Results::fft`); here, not in `Results`: AcqState's size budget (fw pass/state.rs).
     latest_fft: Option<LatestFft>,
+    view_key: ViewKey,
     /// The HOR page 2 Hold state over the finished frames (`hold_frame`; 2400 B of words + tags,
     /// the lane-1 half shared with the Trend ring).
     hold: Hold,
@@ -481,8 +483,8 @@ pub struct TakeRunBufs {
 // B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
 // all buffers together, on the 64-bit host (the thumb target is smaller); 300 B are `fft_lines`,
-// 2 * 10 B the kept lines of the peak table
-const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8304);
+// 2 * 10 B the kept lines of the peak table, 96 B the shown peaks (`peaks`, made once a spectrum)
+const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8400);
 
 impl TakeRunBufs {
     pub const fn new() -> Self {
@@ -491,7 +493,9 @@ impl TakeRunBufs {
             meas: [MeasState::Idle, MeasState::Idle],
             view_trace: [Trace::new(), Trace::new()],
             fft_lines: [0; fft_mcu::COLUMNS],
+            peaks: ShownPeaks::EMPTY,
             latest_fft: None,
+            view_key: ViewKey(0),
             hold: Hold::new(),
         }
     }
@@ -512,7 +516,9 @@ impl TakeRunBufs {
             traces.write(Trace::new());
             traces.add(1).write(Trace::new());
             addr_of_mut!((*p).fft_lines).write([0; fft_mcu::COLUMNS]);
+            addr_of_mut!((*p).peaks).write(ShownPeaks::EMPTY);
             addr_of_mut!((*p).latest_fft).write(None);
+            addr_of_mut!((*p).view_key).write(ViewKey(0));
             // in place: a Hold value write is a 2.4 KB temporary in init_bufs (stack_frames limit
             // 1024 B)
             Hold::init(addr_of_mut!((*p).hold));
@@ -534,7 +540,7 @@ impl<'a> TakeRunner<'a> {
     /// Sets the FFT view config (every console FFT site of the fw).
     pub fn set_fft_view(&mut self, f: &fft::Fft) {
         self.res.view.set(f);
-        self.res.view_key = self.res.view_key.changed();
+        self.bufs.view_key = self.bufs.view_key.changed();
     }
 
     /// The Math option (None = lane 1 shows CH2) and the menu probe factors of CH1 / CH2; the runs
@@ -549,7 +555,7 @@ impl<'a> TakeRunner<'a> {
             return;
         }
         self.res.math = math;
-        self.res.view_key = self.res.view_key.changed();
+        self.bufs.view_key = self.bufs.view_key.changed();
         // A Math value published before is not one of this choice: `latest_math` gives none (the
         // run's setup, generation and FFT stay), and the next run measures again.
         // The channels' values do not depend on the choice.
@@ -763,18 +769,6 @@ impl<'a> TakeRunner<'a> {
         let f = self.res.fft.as_ref()?;
         (f.done && !f.is_raw())
             .then(|| fft::RunPeak { peak: f.run.peak_dbfs(), of_view: f.view.is_some() })
-    }
-
-    /// The two FFT view traces (the peak table builds from the drawn one, scope_core::fft_peaks).
-    pub fn fft_traces(&self) -> &[Trace; 2] {
-        &self.bufs.view_trace
-    }
-
-    /// The peak (bin, dBFS code) of each CH1+CH2 view trace (None = no run of that trace since its
-    /// restart); the per-spectrum peak read-out (ui::fft_label::FftLabel::with_lanes, `FFT?`).
-    #[inline(never)]
-    pub fn fft_lane_peaks(&self) -> [Option<fft::Peak>; 2] {
-        [self.bufs.view_trace[0].peak(), self.bufs.view_trace[1].peak()]
     }
 
     /// The FFT view is on with its source channel on, and the shown record `rec` of `setup` has no

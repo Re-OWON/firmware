@@ -36,7 +36,14 @@ pub(crate) fn fft_shown(
 ) -> ui::screen::FftShown {
     let run = &acq.take_run;
     let (cfg, traces) = (run.fft_view_cfg(), run.fft_traces());
-    let (table, cursors) = ui::screen::fft_read(acq.app.settings(), cursors, shown, cfg, traces);
+    let (table, cursors) = ui::screen::fft_read(
+        acq.app.settings(),
+        cursors,
+        shown,
+        cfg,
+        traces,
+        run.fft_shown_peaks(),
+    );
     ui::screen::FftShown {
         cfg,
         peak: run.fft_peak(),

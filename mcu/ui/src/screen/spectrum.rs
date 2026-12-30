@@ -1,7 +1,10 @@
 //! The texts of the spectrum view (`SpectrumTexts`): the FFT label and the readout of the cursor
 //! lines on the spectrum, made before the bands of a pass, drawn by each of them.
 use super::*;
-use crate::fft_label::{LabelPart, LabelText, Line, renew};
+use crate::Code;
+use crate::draw::CELL_H;
+use crate::fft_label::{LabelPart, LabelText, Line};
+use scope_core::fft_mcu::COLUMNS;
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
 /// repeat pass after pass, and only changed ones build the label (u64 divisions) and its lines.
@@ -20,10 +23,15 @@ pub struct SpectrumTexts {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Changes {
     /// `LabelPart::All`.
-    pub(super) label: u32,
+    pub(super) label: u16,
     /// `LabelPart::Body`.
-    pub(super) body: u32,
-    pub(super) readout: u32,
+    pub(super) body: u16,
+    /// The readout of the cursor lines: made anew.
+    pub(super) readout: u16,
+    /// The numbers at the peaks: placed anew.
+    pub(super) ranks: u16,
+    /// The bands they stand in.
+    pub(super) rank_bands: crate::BandMask,
 }
 
 impl SpectrumTexts {
@@ -55,13 +63,48 @@ impl SpectrumTexts {
         if let Some(count) = count {
             *count = count.wrapping_add(1);
         }
+        self.place_ranks();
         let Some(lines) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) else { return };
-        let lines = cursor::spectrum_readouts(lines);
-        let mut changed = false;
-        for (slot, line) in self.readout.iter_mut().zip(lines) {
-            changed |= renew(slot, line);
+        self.readout = cursor::spectrum_readouts(lines);
+        self.changes.readout = self.changes.readout.wrapping_add(1);
+    }
+
+    /// Place the numbers of the table's lines at their peaks, from left to right: above the tip; a
+    /// number that has the axis numbers or the box there stands under them, right of the spike;
+    /// one that would stand on the number before it goes right beside that.
+    #[inline(never)] // its own frame, only with changed inputs
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn place_ranks(&mut self) {
+        self.label.ranks = Default::default();
+        self.changes.ranks = self.changes.ranks.wrapping_add(1);
+        self.changes.rank_bands = 0;
+        let Some(LabelInputs { table: Some(t), no_fft: false, cursors, .. }) = &self.inputs else {
+            return;
+        };
+        let Some((box_x, below)) = self.label.corner(cursors.is_some()) else { return };
+        const W: i32 = crate::face::FACE_S.width_bound("1"); // of every digit
+        let mut before = (0, 0);
+        for col in 0..COLUMNS {
+            for (rank, (column, tip)) in self.label.ranks.iter_mut().zip(t.table.tips()) {
+                if column != col {
+                    continue;
+                }
+                let Some(tip) = tip else { continue };
+                let x = cursor::COL_MIN + col as i32;
+                let above = cursor::ROW_MIN + i32::from(tip) - CELL_H;
+                let mut top = above.max(fft_label::ROW_TOP);
+                if x + W > box_x {
+                    top = top.max(below);
+                }
+                let mut x0 = if top == above { x + 2 - W / 2 } else { x + 3 };
+                if x0 < before.0 + W && (top - before.1).abs() < CELL_H {
+                    x0 = before.0 + W;
+                }
+                before = (x0, top);
+                *rank = Some(before);
+                self.changes.rank_bands |= crate::band_mask(top, top + CELL_H - 1);
+            }
         }
-        self.changes.readout = self.changes.readout.wrapping_add(u32::from(changed));
     }
 
     /// The view's config; None = the FFT has never been set.
@@ -90,9 +133,10 @@ impl SpectrumTexts {
         &self.label
     }
 
-    /// The readout of the cursor lines; None = no lines on the spectrum.
-    pub(crate) fn readout(&self) -> Option<&[Line; 3]> {
-        self.inputs.as_ref()?.cursors.as_ref().map(|_| &self.readout)
+    /// The readout of the cursor lines and the inks of A and B; None = no lines on the spectrum.
+    pub(crate) fn readout(&self) -> Option<(&[Line; 3], [Code; 2])> {
+        let [a, b] = self.inputs.as_ref()?.cursors.as_ref()?;
+        Some((&self.readout, [a.ink, b.ink]))
     }
 
     pub(super) fn changes(&self) -> Changes {
@@ -120,7 +164,7 @@ pub struct LabelInputs {
     /// The peak of each CH1+CH2 view trace.
     lanes: [Option<Peak>; 2],
     /// `fft_read`; None = the Peaks item is off.
-    table: Option<LaneTable>,
+    table: Option<ShownPeaks>,
     /// `FftShown::no_fft`.
     no_fft: bool,
     /// `fft_read`; None = no cursor lines on the spectrum.

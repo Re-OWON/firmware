@@ -314,6 +314,8 @@ Channel rule: Math on forces both channels on (`ch_on_with_math`), also for LPF1
 FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what
 is on the screen, so Average / Max hold show their own table).
+`ShownPeaks::of` makes the table and the plot row of each peak's tip once per drawn spectrum; the
+screen, the cursor lines and the keys read that one copy.
 
 Resolution: a peak is the strongest bin of one of the 300 view columns, and its frequency is that
 of the bin: a run gives the bin of each column's level (`fft_mcu::Lines`), the trace those of the

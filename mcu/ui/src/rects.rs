@@ -61,7 +61,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("note.band_rows", &[crate::note::BAND.y0, crate::note::BAND.y1]);
     emit("note.base_pad", &[crate::note::BASELINE, crate::note::PAD]);
     // the FFT label's Pk lines (line 2 + the CH2 line 3 of the both-spectra block): first row (line
-    // 2 top, one 12-row line below ROW_TOP) .. last row of Block::FftBoth
+    // 2 top, one 12-row line below ROW_TOP) .. last row of the label with two `Pk` lines
     emit("fft_label.PK_ROWS", &[crate::fft_label::PK_ROWS.0, crate::fft_label::PK_ROWS.1]);
     fresh(emit);
 }

@@ -122,7 +122,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&take_run::LatestFft>) {
             gain: c.gain,
             shown_start: scope_core::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }
                 .clamped_start(c.points()),
-            marker: m,
+            marker: m.map(usize::from),
         }),
     }));
 }

@@ -5,9 +5,7 @@
 
 use crate::band_work::{BandWork, Direct};
 use crate::fixture::{fft_texts, run_peak};
-use crate::screen::{
-    self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen, SpectrumTexts,
-};
+use crate::screen::{self, FftShown, LabelInputs, Overlay, Page, RunMarks, Screen, SpectrumTexts};
 use crate::*;
 use core::cell::Cell;
 use scope_core::channel::ChannelId;
@@ -1433,7 +1431,7 @@ fn the_box_of_the_fft_cursors_stands_below_the_label_or_costs_no_measurement() {
             o.menu.key(menu::Key::Measure, 0);
         }
         let bottom = screen::meas_bottom(&o.menu.menu);
-        for block in [Block::Fft, Block::FftBoth, Block::FftPeaks] {
+        for block in [Block::fft(1), Block::fft(2), Block::fft(6)] {
             for (show, mask) in [0, 1, 2, 3].map(|s| (s, 0x3F)).into_iter().chain([(1, 1)]) {
                 let at = std::format!("{block:?} menu open {open} Show {show} types {mask:#x}");
                 o.menu.user.set_measures(mask);
@@ -1952,44 +1950,40 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
     assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
 }
 
-/// A new level of a cursor line on a running spectrum: a stale readout, or a full redraw at every
-/// FFT run.
+/// A new level of a cursor line on a running spectrum, or the same text read from the other
+/// channel: a stale readout, or a full redraw at every FFT run.
 #[test]
 fn dirty_spectrum_cursor_change_marks_the_readout_box() {
     let mut o = own();
     o.menu.set(menu::Setting::CursorType, 4);
     let cfg = scope_core::fft::Fft { on: true, ..Default::default() };
     let mut texts = SpectrumTexts::default();
-    let mut at = |tenth_db| {
+    let mut at = |tenth_db, ink| {
         let level = cursor::Level::Db(tenth_db);
-        let line = cursor::Reading { milli_hz: 1_000_000, level, channel: None, scale: None };
+        let line = cursor::Reading { milli_hz: 1_000_000, level, channel: None, ink, scale: None };
         let cursors = Some([line; 2]);
         let fft = FftShown { cfg: Some(cfg), cursors, ..FftShown::default() };
         texts.update(&o.shown, [Probe::X1; 2], &fft);
         let v = Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) };
         screen::Drawn::of(&v, false)
     };
-    let a = at(-60);
-    assert_eq!(screen::dirty(&a, &at(-60)), 0);
+    let a = at(-60, carbon::CH1);
+    assert_eq!(screen::dirty(&a, &at(-60, carbon::CH1)), 0);
     // no measurement on: the box stands below the label
-    let top = fft_label::Block::Fft.last_row() + 1 + main_screen::TEXT_GAP;
-    assert_eq!(screen::dirty(&a, &at(-61)), rows((top, top + 35)));
+    let top = fft_label::Block::fft(1).last_row() + 1 + main_screen::TEXT_GAP;
+    let b = at(-61, carbon::CH1);
+    assert_eq!(screen::dirty(&a, &b), rows((top, top + 35)));
+    assert_eq!(screen::dirty(&b, &at(-61, carbon::CH2)), rows((top, top + 35)));
 }
 
-/// Another peak value or peak table marks the rows of the body, another start bin those of the
-/// label, not the screen; a label of another height moves the cursor readout box and marks every
-/// band.
+/// Another peak value or peak table marks the rows of the body and of the numbers at the peaks,
+/// another start bin those of the label, not the screen; a label of another height moves the cursor
+/// readout box and marks every band.
 #[test]
 fn dirty_fft_label_change_marks_its_rows() {
     use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
     let o = own();
     let cfg = Fft { on: true, peaks: true, ..Default::default() };
-    let rate =
-        o.fx.screen(Page::Scope, &o.menu.menu, &o.menu.user, Overlay::None)
-            .shown
-            .acq()
-            .derive()
-            .rate_milli_sps();
     let table = |line: usize| {
         let mut cols = [0i16; scope_core::fft_mcu::COLUMNS];
         cols[line] = 3000;
@@ -2000,7 +1994,7 @@ fn dirty_fft_label_change_marks_its_rows() {
             0,
             scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE, fine: 0 },
         );
-        Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
+        Some(fft_peaks::ShownPeaks::of(&[t, Trace::new()], &cfg, &o.shown, [0; 2]))
     };
     let mut texts = SpectrumTexts::default();
     let mut at = |table| {
@@ -2012,9 +2006,13 @@ fn dirty_fft_label_change_marks_its_rows() {
     let a = at(table(100));
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
     let label = |top: i32, block: fft_label::Block| rows((top, block.last_row()));
-    let table_rows = label(fft_label::BODY_TOP, fft_label::Block::FftPeaks);
-    assert_eq!(screen::dirty(&a, &at(table(200))), table_rows);
-    assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
+    let table_rows = label(fft_label::BODY_TOP, fft_label::Block::fft(1));
+    // the number of the peak: under the axis numbers, of the one behind the label under the label
+    let number = |top| rows((top, top + crate::draw::CELL_H - 1));
+    let high = number(fft_label::ROW_TOP);
+    let low = number(fft_label::Block::fft(1).last_row() + 1);
+    assert_eq!(screen::dirty(&a, &at(table(200))), table_rows | high | low);
+    assert_eq!(screen::dirty(&a, &at(None)), table_rows | high, "the peak line in its place");
 
     let one = |start_bin, code| Screen {
         fft: fft_texts(
@@ -2032,9 +2030,57 @@ fn dirty_fft_label_change_marks_its_rows() {
         ("start bin", one(500, 3000), fft_label::AXIS_TOP),
     ] {
         let (dirty, differ) = assert_dirty_covers(what, &one(0, 3000), false, &new, false);
-        assert_eq!(dirty, label(top, fft_label::Block::Fft), "{what}");
+        assert_eq!(dirty, label(top, fft_label::Block::fft(1)), "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
     }
+}
+
+/// The number of a peak that moves to another height leaves its old one on the screen; of two peaks
+/// a few columns apart one number covers the other.
+#[test]
+fn the_number_of_a_peak_moves_with_its_tip() {
+    use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
+    let o = own();
+    let cfg = Fft { on: true, peaks: true, marker: false, ..Default::default() };
+    let mut cols = [0i16; scope_core::fft_mcu::COLUMNS];
+    (cols[60], cols[65]) = (1500, 1450);
+    let mut t = Trace::new();
+    let code = scope_core::fft_mcu::FLOOR_CODE;
+    let peak = scope_core::fft::Peak { bin: 0, code, fine: 0 };
+    t.update(&cols, scope_core::fft::Mode::Normal, 0, peak);
+    let traces = [t, Trace::new()];
+    let peaks = |lower| fft_peaks::ShownPeaks::of(&traces, &cfg, &o.shown, [lower; 2]);
+    let at = |lower| {
+        let table = Some(peaks(lower));
+        let fft = FftShown { cfg: Some(cfg), table, ..FftShown::default() };
+        Screen { fft: fft_texts(&o.shown, &fft), ..view(&o, Page::Scope, Overlay::None) }
+    };
+    let (dirty, differ) = assert_dirty_covers("tip", &at(0), false, &at(500), false);
+    assert_ne!(differ, 0, "the number moved");
+    // from the top row of the first number to the tip of the second peak
+    let number_rows = |lower| {
+        let table = peaks(lower).table;
+        let mut tips = table.tips().map(|(_, y)| cursor::ROW_MIN + i32::from(y.expect("a peak")));
+        let (first, second) = (tips.next().unwrap(), tips.next().unwrap());
+        (first - crate::draw::CELL_H, second)
+    };
+    let (high, low) = (number_rows(0), number_rows(500));
+    assert_eq!(dirty & !(rows(high) | rows(low)), 0, "only the rows of the numbers");
+    let img = render(|f| screen::draw(f, &at(0), false));
+    let ink = |x0: usize, x1: usize| {
+        (high.0 as usize..high.1 as usize)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| img.get(x, y) == crate::carbon::CH1)
+            .count()
+    };
+    let number = |s: &str| {
+        let mut n = 0;
+        for ch in s.chars() {
+            crate::face::FACE_S.glyph_ink(ch, |_, _| n += 1);
+        }
+        n
+    };
+    assert_eq!(ink(55, 90), number("12"), "both numbers in full");
 }
 
 /// The fw's one bool (`FftShown::no_fft`) is an input of the label: a change redraws, the label
@@ -2060,14 +2106,11 @@ fn no_fft_bool_redraws_and_names_the_reason() {
     for unit in [Unit::Db, Unit::DbV] {
         for table in [false, true] {
             let cfg = Fft { unit, peaks: table, ..cfg };
-            let lane = table.then(|| screen::LaneTable {
-                lane: 0,
-                table: scope_core::fft_peaks::PeakTable::default(),
-            });
+            let peaks = table.then_some(scope_core::fft_peaks::ShownPeaks::EMPTY);
             let fft = |no_fft| FftShown {
                 cfg: Some(cfg),
                 peak: run_peak(100, 3000),
-                table: lane,
+                table: peaks,
                 no_fft,
                 ..FftShown::default()
             };
@@ -2084,7 +2127,7 @@ fn no_fft_bool_redraws_and_names_the_reason() {
             assert_eq!(a, b, "{unit:?} peaks {table}");
             l1.body_line(0, &mut t).unwrap();
             assert_eq!(t, "No FFT: press RUN/STOP");
-            assert_eq!(fft_label::Block::of_fft(&l1), fft_label::Block::Fft);
+            assert_eq!(fft_label::Block::fft(l1.body_len()), fft_label::Block::fft(1));
         }
     }
 }
@@ -2176,7 +2219,7 @@ fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
 /// (six types), menu open and closed. Types without a place are counted at the right ("+N").
 #[test]
 fn measurements_in_the_fft_view_cover_no_text() {
-    use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
+    use scope_core::{fft::Fft, fft_peaks};
     for (cursor_type, peaks, both, open) in [1, 4]
         .into_iter()
         .flat_map(|c| [false, true].map(|p| (c, p)))
@@ -2196,16 +2239,12 @@ fn measurements_in_the_fft_view_cover_no_text() {
             scope_core::fft::Source::Ch1
         };
         let cfg = Fft { on: true, peaks, source, ..Default::default() };
-        let rate = o.shown.acq().derive().rate_milli_sps();
         let peak = run_peak(1000, 100);
         let fft = FftShown {
             cfg: Some(cfg),
             peak,
             lanes: [peak.map(|p| p.peak); 2],
-            table: peaks.then(|| screen::LaneTable {
-                lane: 0,
-                table: fft_peaks::build(&Trace::new(), &cfg, rate),
-            }),
+            table: peaks.then_some(fft_peaks::ShownPeaks::EMPTY),
             ..FftShown::default()
         };
         // the picture, and the places of its texts

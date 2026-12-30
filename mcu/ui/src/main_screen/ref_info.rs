@@ -55,7 +55,7 @@ pub fn left_texts(
     let above_measures = |readout| stack(Some(readout)).1 < measures_top;
     let kind = cursor::Kind::from_menu(user);
     // the numbers of the frequency axis stand above the label of a spectrum
-    let volt_top = if block.is_some_and(|b| b != Block::Math) { ROW_TOP } else { cursor::VOLT_TOP };
+    let volt_top = if block.is_some_and(|b| b != Block::MATH) { ROW_TOP } else { cursor::VOLT_TOP };
     let readout = cursor::readout_rows(cursors, kind, volt_top, &above_measures);
     let block_last = block.map_or(0, Block::last_row);
     let measure_lines = |last: i32| {

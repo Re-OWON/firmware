@@ -185,10 +185,9 @@ impl App {
             _ => None,
         };
         if let Some(by) = by.filter(|_| kind == Kind::Freq) {
-            let view = ports.fft_view().filter(|f| f.on);
-            return self.acq_setup.zip(view).is_some_and(|(shown, f)| {
-                cursors.next_peak(active, by, &ports.peak_table(&shown, &f))
-            });
+            return self.acq_setup.is_some()
+                && ports.fft_view().is_some_and(|f| f.on)
+                && cursors.next_peak(active, by, &ports.peak_table());
         }
         cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
             || (matches!(k.chord, Some(Chord::CursorCentre)) && cursors.centre(kind, active))

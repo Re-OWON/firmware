@@ -44,6 +44,8 @@ pub(crate) struct Engine {
     view: Option<Fft>,
     /// The finished runs' traces (fw: take_run::TakeRunner::fft_traces).
     pub(crate) traces: [scope_core::fft_view::Trace; 2],
+    /// The peaks of the drawn spectrum (fw: take_run::TakeRunner::fft_shown_peaks).
+    pub(crate) peaks: scope_core::fft_peaks::ShownPeaks,
     /// The record depth override (console `SHADOW DEPTH`).
     pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not
@@ -78,6 +80,7 @@ impl Engine {
             picked: Vec::new(),
             view: None,
             traces: [const { scope_core::fft_view::Trace::new() }; 2],
+            peaks: scope_core::fft_peaks::ShownPeaks::EMPTY,
             depth: None,
             master: true,
             correction: scope_core::selfcal::ZERO,
@@ -100,8 +103,8 @@ impl FftView for Engine {
 impl Ports for Engine {
     type Outcome = bool;
     /// As fw pass::state::ports::AppPorts::peak_table.
-    fn peak_table(&self, shown: &Setup, view: &Fft) -> scope_core::fft_peaks::PeakTable {
-        ui::screen::key_peaks(shown, view, &self.traces)
+    fn peak_table(&self) -> scope_core::fft_peaks::PeakTable {
+        self.peaks.of_first()
     }
     fn start(&mut self, setup: &Setup) -> bool {
         // fpgamap/src/acquire.rs start_gate: no calibration record = refused, nothing written
@@ -231,6 +234,7 @@ impl Unit {
                 picked: Vec::new(),
                 view: None,
                 traces: [const { scope_core::fft_view::Trace::new() }; 2],
+                peaks: scope_core::fft_peaks::ShownPeaks::EMPTY,
                 depth: None,
                 master: true,
                 correction: scope_core::selfcal::ZERO,
@@ -1080,21 +1084,7 @@ fn saved_record_loads_into_user_settings() {
     let mut loaded = UserSettings::new();
     load_values(&mut loaded, &back.current.menu);
     loaded.load_measures(back.current.measures, &back.current.menu);
-    let engine_view = Engine {
-        cal: plain_cal(),
-        stopped: false,
-        split: 0,
-        picture: None,
-        seg_count: 0,
-        picked: Vec::new(),
-        view: None,
-        traces: [const { scope_core::fft_view::Trace::new() }; 2],
-        depth: None,
-        master: true,
-        correction: scope_core::selfcal::ZERO,
-        arb: ArbModel::default(),
-        bus: RegFile::default(),
-    };
+    let engine_view = Engine::default_for_fft_test();
     let mut app = App::new(back.current.setup, loaded);
     app.menu_apply(&engine_view, NO_MEANS, None);
 

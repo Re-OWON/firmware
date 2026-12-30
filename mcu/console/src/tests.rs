@@ -845,8 +845,9 @@ fn fft_query_reply_prints_the_label_values() {
     assert!(reply_text(fft_query_reply(none.as_ref(), None)).ends_with(b"peak_hz - peak_db -\r\n"));
     // the cursor lines on the spectrum: mHz and 0.1 dB, "-" below the floor
     use ui::cursor::Level;
+    let ink = ui::Code::WHITE;
     let line =
-        |milli_hz, level| ui::cursor::Reading { milli_hz, level, channel: None, scale: None };
+        |milli_hz, level| ui::cursor::Reading { milli_hz, level, channel: None, ink, scale: None };
     let cursors = [line(10_000_125, Level::Db(-95)), line(30_000_000, Level::BelowFloor)];
     assert!(reply_text(fft_query_reply(l.as_ref(), Some(&cursors))).ends_with(
         b" peak_db -3.0 cur_a_hz 10000.125 cur_a_db -9.5 cur_b_hz 30000.000 cur_b_db -\r\n"

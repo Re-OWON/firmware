@@ -231,19 +231,21 @@ pub(super) fn hold_frame(
         stepped,
         ms,
         lane1: owner,
-        fft: view.map(|v| res.view.drawn_key(v, s, res.math.probe)),
+        fft: view.map(|v| res.view.drawn_key(v)),
     };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }
 
-/// The peaks of the FFT view `cfg` in the frame of `s` go to span lane 2, unless the Math trace is
-/// on it. After the hold, so that a held picture keeps every column; right before `finished`.
+/// The peaks of the FFT view `cfg` as drawn over `s`: their table, and with the Peaks item on their
+/// columns in the frame go to span lane 2, unless the Math trace is on it. After the hold, so that
+/// a held picture keeps every column; right before `finished`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
+    let drawn = res.view.drawn(cfg);
+    bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
     if res.math.of_run(s).is_none() {
         let on = [s.ch[0].on, s.ch[1].on];
-        let drawn = res.view.drawn(cfg);
         let rows = fft_view::table_rows(&bufs.view_trace, &drawn, on);
         bufs.frame.unmark();
         for (i, trace) in bufs.view_trace.iter().enumerate().filter(|_| drawn.peaks) {
@@ -269,7 +271,7 @@ impl TakeRunner<'_> {
     /// Another one after every change of `shown_spectrum`.
     #[inline(always)] // a load, asked in every pass
     pub fn shown_view_key(&self) -> ViewKey {
-        self.res.view_key
+        self.bufs.view_key
     }
 }
 
@@ -277,11 +279,11 @@ impl TakeRunner<'_> {
 /// RAW) clears it.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
-pub(super) fn publish_latest_fft(res: &mut Results, bufs: &mut TakeRunBufs) {
+pub(super) fn publish_latest_fft(res: &Results, bufs: &mut TakeRunBufs) {
     bufs.latest_fft = res.fft.as_ref().and_then(FftState::summary);
     let key = bufs.latest_fft.and_then(|l| l.view).zip(res.latest_meas.as_ref());
-    res.view_key = ViewKey(key.map_or(0, |((cfg, _), of)| {
+    bufs.view_key = ViewKey(key.map_or(0, |((cfg, _), of)| {
         let rate = of.setup.acq().derive().rate_milli_sps() as u32;
-        res.view.drawn_key(&cfg, &of.setup, res.math.probe) ^ rate
+        res.view.drawn_key(&cfg) ^ rate
     }));
 }

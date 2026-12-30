@@ -1,6 +1,7 @@
 use super::*;
 use crate::fft::{Fft, Mode, Peak};
 use crate::fft_mcu::{FLOOR_CODE, dc_bins};
+use crate::num::isqrt;
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
 const OFF: i16 = fft::ZERO_DBFS_CODE as i16;
@@ -202,10 +203,10 @@ fn thd_none_without_a_resolvable_or_visible_harmonic() {
 
 #[test]
 fn ratio_table_and_isqrt() {
-    assert_eq!(ratio_q32(0), 1 << 32);
-    assert_eq!(ratio_q32(64), 1 << 31);
-    assert!((ratio_q32(32) as i64 - 3_037_000_500).abs() < 4000, "{}", ratio_q32(32));
-    assert_eq!(ratio_q32(64 * 40), 0);
+    assert_eq!(cold::ratio_q32(0), 1 << 32);
+    assert_eq!(cold::ratio_q32(64), 1 << 31);
+    assert!((cold::ratio_q32(32) as i64 - 3_037_000_500).abs() < 4000, "{}", cold::ratio_q32(32));
+    assert_eq!(cold::ratio_q32(64 * 40), 0);
     for n in [0u64, 1, 2, 3, 99, 100, 1 << 40, u64::MAX] {
         let r = isqrt(n);
         assert!(r * r <= n && (u128::from(r) + 1) * (u128::from(r) + 1) > u128::from(n), "{n}");

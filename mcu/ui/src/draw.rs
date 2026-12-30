@@ -366,7 +366,7 @@ mod fresh_view_tests {
                 x0: KEY_AREA.x0,
                 x1: TEXT_END + 1,
                 y0: fft_label::ROW_TOP,
-                y1: fft_label::Block::Fft.last_row(),
+                y1: fft_label::Block::fft(1).last_row(),
             },
             "label panel",
         );

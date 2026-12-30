@@ -43,7 +43,7 @@ pub(super) struct FftState {
     /// FFT view: the view config of the run (on, same source / window / N at the start; the run's
     /// fold = its start + zoom), and the marker column of the finished view.
     pub(super) view: Option<fft::Fft>,
-    pub(super) view_marker: Option<usize>,
+    pub(super) view_marker: Option<u16>,
     pub(super) done: bool,
     /// The acquisition setup of the record the result is from (FFT pacing: a kept result needs the
     /// same setup and `gen`).
@@ -287,7 +287,7 @@ pub struct LatestFft {
     pub peak_code: i16,
     /// The FFT view config as captured by the run + the marker column; `TakeRunner::latest_fft`
     /// applies the drawn config.
-    pub view: Option<(fft::Fft, Option<usize>)>,
+    pub view: Option<(fft::Fft, Option<u16>)>,
 }
 
 impl LatestFft {
@@ -374,7 +374,7 @@ impl<'a> TakeRunner<'a> {
                 f.view_marker = res.view.draw(&bufs.view_trace, frame, &cfg, &setup, probe);
                 // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
                 if !setup.xy && !cfg.source.is_both() {
-                    let fft = res.view.drawn_key(&cfg, &setup, probe);
+                    let fft = res.view.drawn_key(&cfg);
                     bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1], fft);
                 }
                 done::colour_peaks(res, bufs, &cfg, &setup);
@@ -383,6 +383,23 @@ impl<'a> TakeRunner<'a> {
             }
         }
         res.publish_next();
+    }
+
+    /// The peaks of the spectrum on the screen.
+    pub fn fft_shown_peaks(&self) -> &ShownPeaks {
+        &self.bufs.peaks
+    }
+
+    /// The two FFT view traces.
+    pub fn fft_traces(&self) -> &[Trace; 2] {
+        &self.bufs.view_trace
+    }
+
+    /// The peak (bin, dBFS code) of each CH1+CH2 view trace (None = no run of that trace since its
+    /// restart); the per-spectrum peak read-out (ui::fft_label::FftLabel::with_lanes, `FFT?`).
+    #[inline(never)]
+    pub fn fft_lane_peaks(&self) -> [Option<fft::Peak>; 2] {
+        [self.bufs.view_trace[0].peak(), self.bufs.view_trace[1].peak()]
     }
 }
 
@@ -400,11 +417,13 @@ pub(super) struct ViewState {
     first_sample: u16,
     /// The config set by the fw (console FFT / FFT view); None = not set since boot.
     cfg: Option<fft::Fft>,
+    /// `fft_view::lanes_lower` of the last `draw`.
+    pub(super) lower: [u16; 2],
 }
 
 impl ViewState {
     pub(super) const fn new() -> Self {
-        ViewState { last: None, restart: false, first_sample: 0, cfg: None }
+        ViewState { last: None, restart: false, first_sample: 0, cfg: None, lower: [0; 2] }
     }
 
     pub(super) fn cfg(&self) -> Option<fft::Fft> {
@@ -474,20 +493,22 @@ impl ViewState {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     pub(super) fn draw(
-        &self,
+        &mut self,
         traces: &[Trace; 2],
         frame: &mut scope_core::spans::Frame,
         cfg: &fft::Fft,
         s: &Setup,
         probe: [u16; 2],
-    ) -> Option<usize> {
+    ) -> Option<u16> {
         let drawn = self.drawn(cfg);
-        if drawn.source.is_both() {
+        self.lower = fft_view::lanes_lower(&drawn, s, probe);
+        let marker = if drawn.source.is_both() {
             let on = [s.ch[0].on, s.ch[1].on];
-            let lower = fft_view::lanes_lower(&drawn, s, probe);
-            return fft_view::view_spans_both(traces, &drawn, on, lower, frame);
-        }
-        fft_view::view_spans(&traces[0], &drawn, &mut frame[1])
+            fft_view::view_spans_both(traces, &drawn, on, self.lower, frame)
+        } else {
+            fft_view::view_spans(&traces[0], &drawn, &mut frame[1])
+        };
+        marker.map(|column| column as u16) // below SPAN_COLS
     }
 
     /// The config `cfg` of a run as drawn now (fft_view::drawn_cfg).
@@ -495,10 +516,10 @@ impl ViewState {
         fft_view::drawn_cfg(cfg, self.cfg.as_ref())
     }
 
-    /// `fft_view::drawn_key` of view `cfg` as drawn now over the setup `s`, with the place of its
-    /// lanes: a new one (Unit, probe) restarts the hold.
-    pub(super) fn drawn_key(&self, cfg: &fft::Fft, s: &Setup, probe: [u16; 2]) -> u32 {
-        let [lower1, lower2] = fft_view::lanes_lower(&self.drawn(cfg), s, probe).map(u32::from);
+    /// `fft_view::drawn_key` of view `cfg` as `draw` drew it, with the place of its lanes: a new
+    /// one (Unit, probe) restarts the hold.
+    pub(super) fn drawn_key(&self, cfg: &fft::Fft) -> u32 {
+        let [lower1, lower2] = self.lower.map(u32::from);
         fft_view::drawn_key(cfg, self.cfg.as_ref()) ^ (lower1 | lower2 << 16)
     }
 }

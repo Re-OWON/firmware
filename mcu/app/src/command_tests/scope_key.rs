@@ -71,6 +71,7 @@ fn arrows_move_a_spectrum_line() {
 #[test]
 fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     use scope_core::fft::{Mode, Peak, Source};
+    use scope_core::fft_peaks::ShownPeaks;
     use ui::cursor::{COL_MAX, COL_MIN};
     // strongest first; every other column is the floor of the spectrum
     let peaks = [(150, 1700), (40, 1600), (240, 1500), (110, 1400), (220, 1300)];
@@ -86,6 +87,8 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     u.engine.set_fft_view(&view);
     assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "no run");
     u.engine.traces[0].update(&codes, Mode::Normal, 0, Peak { bin: 4096, code: -92, fine: 0 });
+    let shown = *u.app.user;
+    u.engine.peaks = ShownPeaks::of(&u.engine.traces, &view, &shown, [0; 2]);
     u.engine.set_fft_view(&Fft { on: false, ..view });
     assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "the view off");
     // the same with the table shown and not shown
@@ -108,7 +111,11 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     // with a second spectrum three of the peaks have a row on the screen
     let both = Source::Both { next_ch2: false };
     u.engine.traces[1] = u.engine.traces[0].clone();
-    u.engine.set_fft_view(&Fft { source: both, peaks: true, ..view });
+    let view = Fft { source: both, peaks: true, ..view };
+    let mut two = shown;
+    two.ch[1].on = true;
+    u.engine.peaks = ShownPeaks::of(&u.engine.traces, &view, &two, [0; 2]);
+    u.engine.set_fft_view(&view);
     u.cursors.cols = [column(1), free[1]];
     assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), REDRAW);
     assert_eq!(u.cursors.cols, [column(2), free[1]]);

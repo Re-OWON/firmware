@@ -1,18 +1,17 @@
 //! What the cursor lines read on the spectrum of the FFT view (`Kind::Freq`).
 use super::*;
-use crate::fft_label::{LevelScale, Line, on_scale};
+use crate::fft_label::{LevelScale, Line, MATH_INK, on_scale};
 use crate::menu::UserSettings;
-use crate::screen::LaneTable;
 use scope_core::fft::{self, Fft, Source, Unit};
-use scope_core::fft_peaks::{MAX_ROWS, ROWS_OF_TWO};
-use scope_core::fft_view::Trace;
+use scope_core::fft_peaks::{MAX_ROWS, ShownPeaks};
+use scope_core::fft_view::{self, Trace};
 use scope_core::setup::Setup;
 
 /// A level on the spectrum in tenths of a dBFS.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
-    /// No spectrum there: no run yet, or the line is beyond half the sample rate; of the distance
-    /// of two lines: one of them has no number.
+    /// No spectrum is drawn there: no run yet, a level below the shown range, or the line is beyond
+    /// half the sample rate; of the distance of two lines: one of them has no number.
     Unknown,
     /// At or below the code floor (`fft::TRACE_FLOOR_CODE`).
     BelowFloor,
@@ -24,9 +23,11 @@ pub enum Level {
 pub struct Reading {
     pub milli_hz: i64,
     pub level: Level,
-    /// The channel of the spectrum the line reads in a CH1+CH2 view: its label names it. None = the
-    /// view has one spectrum.
+    /// The channel of the spectrum the line reads in a CH1+CH2 view. None = the view has one
+    /// spectrum.
     pub channel: Option<ChannelId>,
+    /// The colour of that spectrum, as its rows of the peak table have it.
+    pub ink: Code,
     /// The scale of that spectrum's levels; None = dBFS.
     pub scale: Option<LevelScale>,
 }
@@ -38,16 +39,15 @@ impl Reading {
         Some(on_scale(db, self.scale.as_ref()))
     }
 
-    /// Of the lines `cursors` in the view `f` of `traces`, whose peak table is `peaks` (`both`: of
-    /// two spectra, `PeakTable::join`): within one column of a table row the row's frequency and
-    /// level, of several rows those of the highest level shown. Else the centre of the line's
-    /// column and the level of the table's first spectrum there.
+    /// Of the lines `cursors` in the view `f` of `traces`, whose peaks are `peaks`: within one
+    /// column of a table row the row's frequency and level, of several rows those of the highest
+    /// level shown. Else the centre of the line's column and the level of the spectrum drawn there,
+    /// of two the first.
     #[inline(never)] // only with the lines on the spectrum
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn of_lines(
         cursors: &Cursors,
-        peaks: &LaneTable,
-        both: bool,
+        peaks: &ShownPeaks,
         traces: &[Trace; 2],
         f: &Fft,
         shown: &Setup,
@@ -61,20 +61,34 @@ impl Reading {
             let c = channel(lane);
             in_dbv.then(|| LevelScale::of(shown.ch[c.index()].range, user.probe(c)))
         });
+        let inks = if f.source.is_math() { [MATH_INK; 2] } else { [carbon::CH1, carbon::CH2] };
+        let lower =
+            fft_view::lanes_lower(f, shown, ChannelId::BOTH.map(|c| user.probe(c).factor()));
         cursors.cols.map(|col| {
             let c = (col - COL_MIN) as usize;
-            let mut lane = peaks.lane;
-            let mut milli_hz = view.centre_milli_hz(c, rate);
-            let mut level = match traces[lane].dbfs_code(c) {
-                _ if !traces[lane].is_valid() || c >= view.shown() => Level::Unknown,
-                None => Level::BelowFloor,
-                Some(code) => Level::Db(fft::code_db_tenths(code as i16)),
+            let level_of = |lane: usize| {
+                let (t, code) = (&traces[lane], traces[lane].code(c));
+                let row = fft_view::row(code - i32::from(lower[lane]), f);
+                match t.dbfs_code(c) {
+                    _ if c >= view.shown() || !t.is_valid() || row == fft_view::BELOW => {
+                        Level::Unknown
+                    }
+                    None => Level::BelowFloor,
+                    Some(code) => Level::Db(fft::code_db_tenths(code as i16)),
+                }
             };
+            let (mut lane, mut level) = (peaks.lane, level_of(peaks.lane));
+            if peaks.both && level == Level::Unknown {
+                // of two spectra CH1's is the first
+                level = level_of(1);
+                lane = usize::from(level != Level::Unknown);
+            }
+            let mut milli_hz = view.centre_milli_hz(c, rate);
             let mut highest = i32::MIN;
             for n in 0..MAX_ROWS {
                 let near = peaks.table.column(n).is_some_and(|top| top.abs_diff(c) <= 1);
                 let Some(row) = peaks.table.row(n).filter(|_| near) else { continue };
-                let of = if both { n / ROWS_OF_TWO } else { peaks.lane };
+                let of = peaks.lane_of(n);
                 let db = on_scale(row.tenth_db, scales[of].as_ref());
                 if db > highest {
                     (highest, lane) = (db, of);
@@ -85,14 +99,15 @@ impl Reading {
                 milli_hz: milli_hz as i64,
                 level,
                 channel: two.then_some(channel(lane)),
+                ink: inks[channel(lane).index()],
                 scale: scales[lane],
             }
         })
     }
 }
 
-/// The readout lines "A:", "B:" (in a CH1+CH2 view with the channel, "A1:", "B2:"), `DELTA_F`:
-/// "<frequency> <level>", and the difference of the levels shown in dB.
+/// The readout lines "A:", "B:", `DELTA`: "<frequency> <level>", and the distance in frequency and
+/// in dB, of the levels shown.
 #[inline(never)] // only with the lines on the spectrum
 pub(crate) fn readouts([a, b]: &[Reading; 2]) -> [Line; 3] {
     let delta = Reading {
@@ -102,14 +117,14 @@ pub(crate) fn readouts([a, b]: &[Reading; 2]) -> [Line; 3] {
             _ => Level::Unknown,
         },
         channel: None,
+        ink: colour(Kind::Freq),
         scale: None,
     };
     let mut out = [Line::new(), Line::new(), Line::new()];
     let [label_a, label_b] = LINE_LABELS;
-    let names = [[label_a, "A1:", "A2:"], [label_b, "B1:", "B2:"], [DELTA_F; 3]];
-    for (t, (names, r)) in out.iter_mut().zip(names.iter().zip([a, b, &delta])) {
+    for (t, (name, r)) in out.iter_mut().zip([(label_a, a), (label_b, b), (DELTA, &delta)]) {
         let _ = t
-            .write_str(names[r.channel.map_or(0, |c| c.index() + 1)])
+            .write_str(name)
             .and_then(|()| crate::fft_label::freq_level(t, r.milli_hz, r.level, r.scale.as_ref()));
     }
     out
@@ -119,10 +134,23 @@ pub(crate) fn readouts([a, b]: &[Reading; 2]) -> [Line; 3] {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::screen::fft_read;
     use scope_core::fft::{Size, Window};
     use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
+    use scope_core::fft_view::lanes_lower;
     use scope_core::take::{ComputeStep, FftSize};
+
+    /// `screen::fft_read` with the peaks of `traces` as they are drawn.
+    fn fft_read(
+        user: &UserSettings,
+        cursors: &Cursors,
+        shown: &Setup,
+        f: Fft,
+        traces: &[Trace; 2],
+    ) -> (Option<ShownPeaks>, Option<[Reading; 2]>) {
+        let probe = ChannelId::BOTH.map(|c| user.probe(c).factor());
+        let peaks = ShownPeaks::of(traces, &f, shown, lanes_lower(&f, shown, probe));
+        crate::screen::fft_read(user, cursors, shown, Some(f), traces, &peaks)
+    }
 
     /// Five tones of different level (line, amplitude); the strongest is between two lines.
     const FIVE: [(f64, f64); 5] =
@@ -183,8 +211,7 @@ mod tests {
             let read = |cols: [usize; 2], peaks| {
                 let cols = cols.map(|c| COL_MIN + c as i32);
                 let c = Cursors { cols, ..Cursors::default() };
-                let cfg = Some(Fft { peaks, ..f });
-                fft_read(&user, &c, &shown, cfg, &traces)
+                fft_read(&user, &c, &shown, Fft { peaks, ..f }, &traces)
             };
             // column 290 has no row; zoom x2 has half the sample rate at column 500
             for (n, bin) in [301, 704, 503, 110, 907].into_iter().enumerate() {
@@ -196,13 +223,14 @@ mod tests {
                 assert!(n > 0 || row.milli_hz == label_milli_hz, "{row:?} {label_milli_hz}");
                 let channel = source.is_both().then_some(ChannelId::Ch2);
                 let level = Level::Db(row.tenth_db);
-                let at = Reading { milli_hz: row.milli_hz as i64, level, channel, scale: None };
+                let ink = [carbon::CH1, carbon::CH2][lane];
+                let milli_hz = row.milli_hz as i64;
+                let at = Reading { milli_hz, level, channel, ink, scale: None };
                 let beside = Reading {
                     milli_hz: ((2 * 290 + 1) * rate / 2000) as i64,
-                    level: traces[lane]
-                        .dbfs_code(290)
-                        .map_or(Level::BelowFloor, |c| Level::Db(fft::code_db_tenths(c as i16))),
+                    level: Level::Unknown, // below the range
                     channel,
+                    ink,
                     scale: None,
                 };
                 let both = [at, beside];
@@ -217,16 +245,23 @@ mod tests {
     /// not there. The last column with a bin has a level.
     #[test]
     fn a_line_beyond_half_the_sample_rate_has_no_level() {
-        let f = Fft { on: true, size: Size::K8, ..Fft::DEFAULT };
+        // the linear unit draws a level however low
+        let f = Fft { on: true, size: Size::K8, unit: Unit::Linear, ..Fft::DEFAULT };
         let traces = [trace_of(&FIVE, &f), Trace::new()];
         let cursors = Cursors { cols: [249, 250].map(|c| COL_MIN + c), ..Cursors::default() };
         let (shown, mut user) = (Setup::default(), crate::menu::UserSettings::new());
         user.set(Setting::CursorType, 4);
         let [last, beyond] =
-            fft_read(&user, &cursors, &shown, Some(f), &traces).1.expect("on the spectrum");
+            fft_read(&user, &cursors, &shown, f, &traces).1.expect("on the spectrum");
         assert_ne!(last.level, Level::Unknown);
         let milli_hz = (501 * shown.acq().derive().rate_milli_sps() / 1000) as i64;
-        let none = Reading { milli_hz, level: Level::Unknown, channel: None, scale: None };
+        let none = Reading {
+            milli_hz,
+            level: Level::Unknown,
+            channel: None,
+            ink: carbon::CH1,
+            scale: None,
+        };
         assert_eq!(beyond, none);
     }
 
@@ -252,24 +287,62 @@ mod tests {
         {
             let cols = [column(301), column(704)].map(|c| COL_MIN + c as i32);
             let cursors = Cursors { cols, ..Cursors::default() };
-            let cfg = Some(Fft { unit, ..f });
+            let cfg = Fft { unit, ..f };
             let lines = fft_read(&user, &cursors, &shown, cfg, &traces).1.expect("on the spectrum");
             let scale = |c| LevelScale::of(shown.ch[c as usize].range, user.probe(c));
             let want = [(near, 0, of), (&ch2, 1, ChannelId::Ch2)].map(|(table, n, channel)| {
                 let row = table.row(n).expect("a peak");
                 let level = Level::Db(row.tenth_db);
                 let scale = (unit == Unit::DbV).then(|| scale(channel));
-                Reading { milli_hz: row.milli_hz as i64, level, channel: Some(channel), scale }
+                let ink = [carbon::CH1, carbon::CH2][channel.index()];
+                let milli_hz = row.milli_hz as i64;
+                Reading { milli_hz, level, channel: Some(channel), ink, scale }
             });
             assert_eq!(lines, want, "{unit:?}");
         }
     }
 
-    /// A wrong sign, unit or a number where no level is known; the other channel's name; a level
-    /// below the floor shown as missing or with its unit cut off.
+    /// With two spectra a line stands on the one channel's spectrum and reads the level of the
+    /// other, that is not drawn there, or a level where neither is.
+    #[test]
+    fn a_line_reads_the_spectrum_that_is_drawn_at_its_column() {
+        let mut shown = Setup::default();
+        (shown.ch[0].on, shown.ch[1].on) = (true, true);
+        let mut user = crate::menu::UserSettings::new();
+        user.set(Setting::CursorType, 4);
+        let source = Source::Both { next_ch2: false };
+        let f = Fft { on: true, zoom: 1, size: Size::K8, source, ..Fft::DEFAULT };
+        let trace = |drawn: &[(usize, i16)]| {
+            let mut cols = [0i16; COLUMNS];
+            for &(c, code) in drawn {
+                cols[c] = code;
+            }
+            let mut t = Trace::new();
+            t.update(&cols, fft::Mode::Normal, 0, fft::Peak::NONE);
+            t
+        };
+        // beside a peak, more than one column from its top: both drawn, CH2 alone, none
+        let traces = [
+            trace(&[(100, 3000), (102, 2900)]),
+            trace(&[(100, 2950), (102, 2900), (200, 3000), (202, 2900)]),
+        ];
+        for (col, ink, drawn) in
+            [(102, carbon::CH1, true), (202, carbon::CH2, true), (280, carbon::CH1, false)]
+        {
+            let cursors = Cursors { cols: [COL_MIN + col; 2], ..Cursors::default() };
+            let [line, _] =
+                fft_read(&user, &cursors, &shown, f, &traces).1.expect("on the spectrum");
+            assert_eq!((line.ink, matches!(line.level, Level::Db(_))), (ink, drawn), "{col}");
+            assert_eq!(line.level == Level::Unknown, !drawn, "{col}: {:?}", line.level);
+        }
+    }
+
+    /// A wrong sign, unit or a number where no level is known; a level below the
+    /// floor shown as missing or with its unit cut off.
     #[test]
     fn readout_shows_both_lines_in_the_unit_and_the_distance_in_db() {
-        let at = |milli_hz, level| Reading { milli_hz, level, channel: None, scale: None };
+        let ink = Code::WHITE;
+        let at = |milli_hz, level| Reading { milli_hz, level, channel: None, ink, scale: None };
         let show = |lines: [Reading; 2], channel, scale: Option<LevelScale>| {
             let t = readouts(&lines.map(|r| Reading { channel, scale, ..r }));
             t.map(|t| std::string::String::from(t.as_str()))
@@ -277,27 +350,20 @@ mod tests {
         let pair = [at(30_000_000, Level::Db(-155)), at(10_000_000, Level::Db(-60))];
         assert_eq!(
             show(pair, None, None),
-            ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz 9.5dB"]
+            ["A:30.00kHz -15.5dB", "B:10.00kHz -6.0dB", "\u{394}:-20.00kHz 9.5dB"]
         );
-        for (channel, a, b) in [
-            (ChannelId::Ch1, "A1:30.00kHz -15.5dB", "B1:10.00kHz -6.0dB"),
-            (ChannelId::Ch2, "A2:30.00kHz -15.5dB", "B2:10.00kHz -6.0dB"),
-        ] {
-            let want = [a, b, "\u{394}F:-20.00kHz 9.5dB"];
-            assert_eq!(show(pair, Some(channel), None), want);
-        }
         // 1 V/div, probe 1X: 0 dBFS = 11.2 dBV
         let range = scope_core::fe::VDIV_UV.iter().position(|&v| v == 1_000_000).unwrap() as u8;
         let dbv = LevelScale::of(range, scope_core::user::Probe::X1);
         let half = [at(30_000_000, Level::Unknown), pair[1]];
         assert_eq!(
             show(half, None, Some(dbv)),
-            ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}F:-20.00kHz ---"]
+            ["A:30.00kHz ---", "B:10.00kHz 5.2dBV", "\u{394}:-20.00kHz ---"]
         );
         let below = [at(30_000_000, Level::BelowFloor), pair[1]];
         assert_eq!(
             show(below, None, None),
-            ["A:30.00kHz <-84.3dB", "B:10.00kHz -6.0dB", "\u{394}F:-20.00kHz ---"]
+            ["A:30.00kHz <-84.3dB", "B:10.00kHz -6.0dB", "\u{394}:-20.00kHz ---"]
         );
         // each line on the scale of its channel, CH2 at 100 mV/div: the distance is that of the
         // levels shown
@@ -307,10 +373,10 @@ mod tests {
         (two[1].channel, two[1].scale) = (Some(ChannelId::Ch2), Some(ch2));
         assert_eq!(
             readouts(&two).map(|t| std::string::String::from(t.as_str())),
-            ["A1:30.00kHz -4.3dBV", "B2:10.00kHz -14.8dBV", "\u{394}F:-20.00kHz -10.5dB"]
+            ["A:30.00kHz -4.3dBV", "B:10.00kHz -14.8dBV", "\u{394}:-20.00kHz -10.5dB"]
         );
         // the lowest V/div: the longest line
         let lowest = LevelScale::of(scope_core::fe::RANGE_MIN, scope_core::user::Probe::X1);
-        assert_eq!(show(below, Some(ChannelId::Ch1), Some(lowest))[0], "A1:30.00kHz <-113.1dBV");
+        assert_eq!(show(below, Some(ChannelId::Ch1), Some(lowest))[0], "A:30.00kHz <-113.1dBV");
     }
 }
