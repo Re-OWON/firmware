@@ -135,32 +135,32 @@ lvds_capture.py	now.eq(Mux(clear, 0, 	now.eq(Mux(Const(0), 0, 	main	clear word
 # the clear strobe leaves lock lost and slip
 lvds_capture.py	with m.If(self.link_reset | self.cmd_lane_clear):	with m.If(self.link_reset):	main	clear status
 
-# link_rate without its limits: a stopped clock reads as an equal rate
-lvds_capture.py	Mux(fits, total, Mux(total[-1], RATE_MIN, RATE_MAX))	total	main	rate stopped
+# link_rate without its limit: a clock above twice the rate reads as a slow one
+lvds_capture.py	Mux(total[RATE_BITS:].any(), RATE_MAX, total)	total	main	rate limit
 
-# link_rate has the lower limit alone
-lvds_capture.py	Mux(total[-1], RATE_MIN, RATE_MAX)	RATE_MIN	main	rate double
+# link_rate counts over half the window
+lvds_capture.py	RATE_WINDOW_BITS = 15	RATE_WINDOW_BITS = 14	main	rate equal
 
 # link_rate adds up all windows
 lvds_capture.py	Mux(window_end, 0, total) + step	total + step	main	rate equal
 
-# link_rate with the wrong sign
-lvds_capture.py	step.eq(new_words - 1)	step.eq(1 - new_words)	main	rate fast
+# two words in one core clock are not counted
+lvds_capture.py	step.eq(new_words)	step.eq(new_words[0])	main	rate fast
 
 # a core clock counts one word at most
-lvds_capture.py	new_words.eq(written - written_before)	new_words.eq(written != written_before)	main	rate double
+lvds_capture.py	new_words.eq(written - written_before)	new_words.eq(written != written_before)	main	rate limit
 
 # link_rate keeps its value when the clock stops
 lvds_capture.py	with m.If(window_end):	with m.If(window_end & new_words.any()):	main	rate stopped
 
 # link_rate reads an equal rate before anything was counted
-lvds_capture.py	init=RATE_MIN)	init=0)	main	rate before a window
+lvds_capture.py	"link_rate": Out(RATE_BITS)	"link_rate": Out(RATE_BITS, init=2**15)	main	rate before a window
 
 # link_rate counts only while the link is up
-lvds_capture.py	rate_meter(m, new_words, self	rate_meter(m, Mux(link_up, new_words, 1), self	main	rate half
+lvds_capture.py	rate_meter(m, new_words, self	rate_meter(m, Mux(link_up, new_words, 0), self	main	rate half
 
-# a clock that is slow reads as an equal rate
-lvds_capture.py	step.eq(new_words - 1)	step.eq(new_words - new_words.any())	main	rate slow
+# a core clock without a word counts as one: a slow clock reads as an equal rate
+lvds_capture.py	step.eq(new_words)	step.eq(Mux(new_words.any(), new_words, 1))	main	rate slow
 
 # a lane that never turns passes the lane check
 lvds_capture.py	(turn ^ turns[0]).any()	((turn ^ turns[0]).any() & turn.any())	main	check pair

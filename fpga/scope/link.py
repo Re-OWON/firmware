@@ -4,7 +4,7 @@
 # status record. Only a board with BOARD.has_link has it. `sync` is the core clock with the reset of
 # the core; `lane_word` has no reset. Pads, PLL0 and clock buffers are outside.
 # Verification: fpga/scope/verify/link/.
-from amaranth.hdl import Cat, Module, Signal, signed
+from amaranth.hdl import Cat, Module, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
@@ -26,7 +26,7 @@ class LinkStatus(data.Struct):
     lane_snap: 64
     lane_align_a: 9
     lane_align_b: 9
-    link_rate: signed(16)
+    link_rate: 16           # unsigned, 0 = no clock on `lane_word`
 
 
 class LinkCtlRow(data.Struct):

@@ -118,7 +118,7 @@ link.py	s32_start.eq(s32_written)	s32_start.eq(stream_word(self.wstream, ADDR["s
 link.py	name=name, init=init)	name=name, init=init, reset_less=True)	main	core reset
 
 # link_rate is not shown
-link.py	self.status.link_rate.eq(capture.link_rate)	self.status.link_rate.eq(0)	main	link_rate before a window
+link.py	self.status.link_rate.eq(capture.link_rate)	self.status.link_rate.eq(0)	main	link_rate after a window
 
 # the capture part does not know that one channel is on alone
 link.py	capture.solo.eq(self.solo)	capture.solo.eq(0)	main	one channel second sample

@@ -54,7 +54,7 @@ Two pad words make the 8 samples of a 125 MHz clock, the earlier word first (SIM
 | `lane_pick` (0xE2) | [1:0] and the swap bit [2] stay, new [3] = second half of the word |
 | `lane_snap` (4 rows, 64 bits) | shows the half that [3] names |
 | `slip` | only for a drift that the pick cannot follow |
-| New: `link_rate` (0xEF, R) | words of `lane_word` in 65,536 core clocks, minus 65,536, signed and limited. One count = 15 ppm |
+| New: `link_rate` (0xEF, R) | words of `lane_word` in 32,768 core clocks, limited to 65,535. 32,768 = the same rate, 0 = no clock. One count = 31 ppm |
 
 **Drift.** Today `lead` leaving its range restarts the crossing: a jump of 2 or 3 words, here 16 or 24 ns. At a
 difference of 40 ppm (GUESS, two usual oscillators) that comes every few hundred microseconds, so `slip` would always be

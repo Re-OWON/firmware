@@ -3,7 +3,7 @@
 # clock and channel (AdcIn). Besides: the lane check, the snapshot of 8 words, the link status.
 # Pads, PLL0 and the clock buffers are outside. `lane_word` comes from the ADC and may stop at any
 # time or never run; what the core side does then stands at LvdsCapture.
-from amaranth.hdl import Cat, Const, Module, Mux, Signal, signed
+from amaranth.hdl import Cat, Const, Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -27,11 +27,12 @@ LEAD_START = 2                    # the writer is then 4 to 5 words ahead, half 
 LEAD_BITS = 2                     # accepted: 0 .. 2**LEAD_BITS - 1
 assert COUNT_CLOCKS == 3 and 0 < LEAD_START < 2**LEAD_BITS - 1
 
-RATE_BITS = 16          # link_rate counts over 2**RATE_BITS core clocks and is as wide, signed
+RATE_WINDOW_BITS = 15   # link_rate counts over 2**RATE_WINDOW_BITS core clocks
+RATE_BITS = 16          # its width: up to twice the rate of the core clock
+RATE_MAX = 2**RATE_BITS - 1
 # A store count of COUNT_BITS shows up to 2**COUNT_BITS - 1 words per core clock; more is no clock
 # that the global nets carry
-SUM_BITS = RATE_BITS + COUNT_BITS + 1
-RATE_MIN, RATE_MAX = -2**(RATE_BITS - 1), 2**(RATE_BITS - 1) - 1
+SUM_BITS = RATE_WINDOW_BITS + COUNT_BITS
 
 SNAP_BITS = 3           # the snapshot has 2**SNAP_BITS words
 
@@ -56,22 +57,20 @@ def lane_check(m, group, lanes, clear):
 
 
 def rate_meter(m, new_words, rate):
-    """rate: the words of `lane_word` in 2**RATE_BITS core clocks minus that number, limited to
-    RATE_MIN .. RATE_MAX; a new value at the end of each window. Half the rate, a slower clock and none
-    read RATE_MIN, as does the time before the first window has ended. new_words: those of one clock"""
-    window = Signal(RATE_BITS, name="rate_window")
+    """rate: the words of `lane_word` in 2**RATE_WINDOW_BITS core clocks, limited to RATE_MAX; a new value
+    at the end of each window. 0 = no word, as before the first window has ended. new_words: those of
+    one clock"""
+    window = Signal(RATE_WINDOW_BITS, name="rate_window")
     window_end = Signal(name="rate_window_end")
-    step = Signal(signed(COUNT_BITS + 1), name="rate_step", init=-1)
-    total = Signal(signed(SUM_BITS), name="rate_total")
-    fits = Signal(name="rate_fits")
-    m.d.comb += fits.eq(total[RATE_BITS - 1:-1] == total[-1].replicate(SUM_BITS - RATE_BITS))
+    step = Signal(COUNT_BITS, name="rate_step")
+    total = Signal(SUM_BITS, name="rate_total")
     m.d.sync += [
-        window.eq(window + 1), window_end.eq(window == 2**RATE_BITS - 1),
-        step.eq(new_words - 1),
+        window.eq(window + 1), window_end.eq(window == 2**RATE_WINDOW_BITS - 1),
+        step.eq(new_words),
         total.eq(Mux(window_end, 0, total) + step),
     ]
     with m.If(window_end):
-        m.d.sync += rate.eq(Mux(fits, total, Mux(total[-1], RATE_MIN, RATE_MAX)))
+        m.d.sync += rate.eq(Mux(total[RATE_BITS:].any(), RATE_MAX, total))
 
 
 def snapshot(m, link_up, take, word, shown, rows):
@@ -133,7 +132,7 @@ class LvdsCapture(wiring.Component):
             "lane_snap": Out(16).array(WORD // 16),            # 0xE9 to 0xEC, word snap_word
             "lane_align_a": Out(9),               # 0xED
             "lane_align_b": Out(9),               # 0xEE
-            "link_rate": Out(signed(RATE_BITS), init=RATE_MIN),    # 0xEF, whatever lock and link_reset are
+            "link_rate": Out(RATE_BITS),          # 0xEF, whatever lock and link_reset are
             "adc": Out(AdcIn),
         })
 

@@ -66,11 +66,11 @@ link.py	self.line_r5.eq(ctl.level_r5)	self.line_r5.eq(ctl.level_r5 & ctl.link_re
 # link_status shows the lock of PLL3
 link_chip.py	link.pll0_lock.eq(clocks.lock[1])	link.pll0_lock.eq(clocks.lock[0])	product	link: link_status without link_clk is not 0
 
-# link_rate reads an equal rate before anything was counted
-lvds_capture.py	init=RATE_MIN)	init=0)	product	link: link_rate without link_clk is not the lower limit
+# link_rate counts core clocks and not words
+lvds_capture.py	step.eq(new_words)	step.eq(1)	product	link: link_rate without link_clk is not 0
 
-# link_rate stays at its lower limit
-lvds_capture.py	with m.If(window_end):	with m.If(0):	product	crossing: link_clk made from adc_clk0 and link_rate is not 0
+# link_rate stays 0
+lvds_capture.py	with m.If(window_end):	with m.If(0):	product	crossing: link_clk made from adc_clk0 and link_rate is not 32768
 
 # the snapshot rows read 1 in every bit
 link.py	self.status.lane_snap.eq(Cat(capture.lane_snap))	self.status.lane_snap.eq(-1)	product	link: a lane row without link_clk is not 0

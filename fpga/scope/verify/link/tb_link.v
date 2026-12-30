@@ -114,7 +114,6 @@ module tb_link;
     #1; check("power-up reset R5 R7 P7", pins, 4'b1111);
     check("power-up bus lines", {t4, p5, p6, t5, e8, d8, e7}, 7'b0011001);
     check("ADC clock in link_reset", clock_off, 0);
-    check("link_rate before a window", rate, 16'h8000);
     fixed = 64'hFEDC_BA98_7654_3210; lock = 1; clocks(SETTLE);
     check("held in reset", status, 1); check("held in reset", {a, b}, 0); check("held in reset", snap, 0);
 
@@ -180,6 +179,10 @@ module tb_link;
     write(8'hE7, 16'hA5C3); check("S32 busy", status[4:3], 2'b10);
     write(8'hE5, 16'h0329); wait (!status[3] && !status[4]);
     check("S32 word", s32.word, 32'hA5C31234); check("S24 lines", s24.lines, 2'b11);
+
+    // ---- 0xEF: the first window ended inside the frames above. Its 32768 core clocks hold the 400
+    // with a lane clock 2.5 % fast, so up to 10 words more
+    check("link_rate after a window", rate[15:4], 12'h800);
 
     // ---- J6 / K5: 0xB9 bit 0 alone
     write(8'hE0, 16'hF); check("ADC clock in link_reset", clock_off, 0);

@@ -41,7 +41,7 @@
     chk(line_r5 === 1'b1, "start: the release of link_reset moves line_r5");
     chk(q === 16'h0000, "link: link_status without link_clk is not 0");
     rd(`R_LANE_SNAP_0, q); chk(q === 16'h0000, "link: a lane row without link_clk is not 0");
-    rd(`R_LINK_RATE, q); chk(q === 16'h8000, "link: link_rate without link_clk is not the lower limit");
+    rd(`R_LINK_RATE, q); chk(q === 16'h0000, "link: link_rate without link_clk is not 0");
     adc_on = 1; link_start;
     chk(q === 16'h0001, "link: no clean lock on link_clk (link_status)");
     rd(`R_FPGA_READY, q); chk(q[0] === 1'b1, "link: the lock of PLL0 moved fpga_ready");

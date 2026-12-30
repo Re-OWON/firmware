@@ -78,7 +78,7 @@ and after it clears the bit it does steps 2 to 5 of the start below.
 |---|---|
 | 0xBE `image_id`, 0x49 `fpga_ready`, 0x4A `pll_lock_lost` | strobe path of `pads.py`, no clock at all |
 | 0x04 `map_rev`, 0x05 `image_kind` with the board code, 0x06 `build` | facade, `core` |
-| 0xE0 to 0xEF, link and set-up rows (section 5) | board package, `core`; the lane rows 0xE9 to 0xEE read 0, `link_rate` (0xEF) its lower limit |
+| 0xE0 to 0xEF, link and set-up rows (section 5) | board package, `core`; the lane rows 0xE9 to 0xEE and `link_rate` (0xEF) read 0 |
 | every other row of the [register map](46-register-map.md) | `core` |
 
 **Decision 2: `fpga_ready` (0x49) does not wait for the link.** On this board bit 0 = the core has left its reset
@@ -355,10 +355,10 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 | 0xE9, 0xEA, 0xEB, 0xEC | lane_snap_0 to lane_snap_3 | R | word `lane_pick` [6:4] of the snapshot: lane n (order of section 1, group A first) in bits 4n+3:4n, bit 4n first in time. The words stay until the next `cmd_lane_snap`. 0 before the first one and after a loss of the link, also when the link is back |
 | 0xED | lane_align_a | R | lane check of group A (section 2). [7:0] mask, stays: bit k = lane k XOR lane 0 changed between two samples since the last clear; bit 0 reads 0. [8] lane 0 toggled since the last clear (stays). Reads 0 while `link_reset` = 1 or K3 has no clock |
 | 0xEE | lane_align_b | R | the same for group B |
-| 0xEF | link_rate | R | signed: words of `lane_word` in 65,536 core clocks (524 us) minus 65,536, whatever `link_reset` and the lock are. 0 = the same rate (a window may read 1 more or less), 100 ppm = 6 or 7. Limited to -32,768 and 32,767. Half the rate and no clock both read -32,768; so does the time before the first window has ended |
+| 0xEF | link_rate | R | words of `lane_word` in 32,768 core clocks (262 us), whatever `link_reset` and the lock are. 0 = K3 has no clock, 16,384 = half the rate, 32,768 = the same rate. A window may read 1 more or less, and 100 ppm are 3 or 4 words. Limited to 65,535. Reads 0 until the first window has ended |
 
-A value of `link_rate` belongs to one window from its first to its last clock only 1.1 ms after a change of the clock or
-of `link_reset`. `sleep` bit 0 = 1 stops the clock that K3 is made from, so the row reads -32,768 then. The window has no free address. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
+A value of `link_rate` belongs to one window from its first to its last clock only 0.6 ms after a change of the clock or
+of `link_reset`. `sleep` bit 0 = 1 stops the clock that K3 is made from, so the row reads 0 then. The window has no free address. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
 [register map](46-register-map.md) names only the window. The strobes 0xE3 and 0xE8 take any word. A write reaches
 the block over the write stream of the facade. The masks are built on `lane_word` and read on
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
@@ -434,7 +434,7 @@ the same stream the same way. It does not mean that the stream is the one of the
 | Crossing | K3 made from J6: `slip` stays 0. K3 from an oscillator 100 ppm off: `slip` reads 1 within the run | `slip` = 0 over minutes; the K3 frequency (250 MHz is a GUESS) |
 | Set-up and restart | our firmware sends the same words in the same order, on the same frame line, after the same levels of R5, R7 and P7 as the original app, with no shorter pause | what the words do in the chip; the roles of R7, P7, R5 and D6 |
 | Sleep of the ADC clock | `sleep` bit 0 = 1 holds J6 and K5 low, 0 brings 500 MHz back, both with `link_reset` = 1; bit 1 (generator DAC) moves neither | that the ADC comes back after steps 2 to 5 of the start |
-| Rate of K3 | K3 made from J6: `link_rate` 0, one word more or less; no K3: -32,768 | the rate of the real K3 against `core` |
+| Rate of K3 | K3 made from J6: `link_rate` 32,768, one word more or less; K3 at half that rate: 16,384; no K3: 0 | the rate of the real K3 against `core` |
 | Front end lines | `fe_ch1` and `fe_ch2` move the balls of their own channel and no other, the bandwidth balls inverted (section 4); this row needs no ADC model | that each ball does on the board what the page of the balls says |
 | Restart of the lane registers | - | 20 times `link_reset` = 1 then 0 with the test pattern on: the lane check is good every time |
 | Delay search | with a good window given to the model: one restart per step, the search ends on the middle of the window, no delay word into a running ADC | where the window of our image lies, how wide it is, the lane margin |
