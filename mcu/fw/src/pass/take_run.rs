@@ -312,9 +312,9 @@ mod tests {
     /// A running 32K record behind a stop: no record is finished yet.
     fn stopping() -> Harness {
         let mut h = Harness::boot(drive_with(&[]));
-        h.line("SCPI :HORizontal:SCALe 2.0ms");
-        h.line("SCPI :ACQuire:DEPMEM 32K");
-        h.line("SCPI :RUNN STOP");
+        h.line(":HORizontal:SCALe 2.0ms");
+        h.line(":ACQuire:DEPMEM 32K");
+        h.line(":RUNN STOP");
         assert!(h.s.acq.stop_waits());
         h
     }
@@ -339,12 +339,12 @@ mod tests {
     #[test]
     fn run_stop_of_a_long_record_is_written_at_ready_or_at_the_limit() {
         let mut h = stopping();
-        assert!(!h.line("SCPI :TRIGger:STATus?").contains("STOP"));
+        assert!(!h.line(":TRIGger:STATus?").contains("STOP"));
         record_ready(&mut h);
         assert!(passes_until_stopped(&mut h) < 100);
         // the recorder's answer to STOP_REQ (docs/developer/47-record-contract.md)
         h.s.hw.fpga.ungated().0.rows.answer(regs::STATUS.addr(), regs::status::STOPPED);
-        assert!(h.line("SCPI :TRIGger:STATus?").contains("STOP"));
+        assert!(h.line(":TRIGger:STATus?").contains("STOP"));
         let ms = passes_until_stopped(&mut stopping());
         assert!((100..=510).contains(&ms), "{ms} ms");
     }
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn a_remote_run_takes_the_waiting_stop_back() {
         let mut h = stopping();
-        h.line("SCPI :RUNN RUN");
+        h.line(":RUNN RUN");
         record_ready(&mut h);
         h.passes(20);
         let engine = &h.s.acq.acquire.engine;

@@ -28,7 +28,7 @@ pub const FILE_FIRST: u8 = 16;
 /// The Type value of the first serial test frame (UART).
 pub const BITS_FIRST: u8 = 24;
 /// The `decode::patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then
-/// past the list's end (`TYPE_COUNT`; only the console's `GEN BITS<p>` sets them, a step leaves
+/// past the list's end (`TYPE_COUNT`; only a message of the PC sets them, `set_arb`, a step leaves
 /// them) LIN with a bad checksum and CAN with a bad CRC.
 pub const BITS_PATTERN: [u8; 5] = [0, 1, 3, 2, 4];
 const _: () = assert!(BITS_PATTERN.len() == decode::patterns::PATTERNS.len());
@@ -321,6 +321,12 @@ impl GenSettings {
     pub fn set_kind(&mut self, k: Kind) {
         self.put_kind(k);
         self.sync_serial_rate();
+    }
+
+    /// Arb with the Type value `v`, the frames past the list's end included (SCPI :FUNCtion).
+    pub fn set_arb(&mut self, v: u8) {
+        self.arb = v;
+        self.set_kind(Kind::Arb);
     }
 
     /// The shape without the serial bit rate (`take` / `set_type_pair` put a state back): the

@@ -293,8 +293,8 @@ Entry: `Kind::Data`, start = the first selected edge's sample, end = the last (8
 Bit patterns of the decode test stimulus: one constant table (`PATTERNS`) used by both the
 generator and the host decoder tests, so a decoder is checked against exactly what the generator
 plays. The generator's shape is `gen::Shape::Bits(p)`. The generator Types UART, LIN and CAN
-play the patterns 0, 1 and 3; the console command `GEN BITS<p> ...` (feature `debug-cmds`) plays
-all five.
+play the patterns 0, 1 and 3, the SCPI words `:FUNCtion BITS2` and `:FUNCtion BITS4` the other
+two; the console command `GEN BITS<p> ...` (feature `debug-cmds`) plays all five.
 
 | p | Name | Content | Bits | Bit rate | `table_hz` |
 |---|---|---|---|---|---|

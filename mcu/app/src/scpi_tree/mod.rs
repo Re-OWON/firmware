@@ -57,6 +57,9 @@ const FUNCTIONS: &[&str] = &[
     // The serial test frames (Type UART, LIN, CAN = 24..26: decode::patterns uart_4b, LIN good, CAN
     // good)
     "UART", "LIN", "CAN",
+    // The frames past the Type list's end, named by their pattern (`BITS_PATTERN`): LIN with a bad
+    // checksum, CAN with a bad CRC
+    "BITS2", "BITS4",
     // Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
     "DC",
 ];

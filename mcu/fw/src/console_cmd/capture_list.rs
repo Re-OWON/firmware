@@ -16,7 +16,7 @@ const CORE_NS: u64 = 8;
 /// The generator signal of the records (`SIGNAL_LINE`).
 pub(crate) const SIGNAL_HZ: f64 = 1000.0;
 pub(crate) const SIGNAL_LINE: &str = "GEN SIN 1000 2000 0";
-pub(crate) const TIME_BASE_LINE: &str = "SCPI :HORizontal:SCALe 1ms";
+pub(crate) const TIME_BASE_LINE: &str = ":HORizontal:SCALe 1ms";
 /// Peak of the records in codes.
 const PEAK_CODES: f64 = 40.0;
 /// Main passes with the capture running.
@@ -160,7 +160,7 @@ fn write_capture_list() {
         hw.fpga.ungated().2 = Some(Capture::new());
     });
     h.attach();
-    let replies = [SIGNAL_LINE, TIME_BASE_LINE, "SCPI :HORizontal:SCALe?"].map(|l| h.line(l));
+    let replies = [SIGNAL_LINE, TIME_BASE_LINE, ":HORizontal:SCALe?"].map(|l| h.line(l));
     let live = h.s.hw.fpga.ungated().0.log().len();
     for step in STEPS_MS.into_iter().cycle().take(PASSES) {
         h.pass_after(step);

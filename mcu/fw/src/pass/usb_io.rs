@@ -181,7 +181,7 @@ mod tests {
     fn a_screen_read_of_a_held_record_waits_for_its_picture() {
         use fpgamap::regs::{STATUS, status};
         let mut h = Harness::boot(drive_with(&[]));
-        h.line("SCPI :TRIG:SWE SING;:HOR:SCAL 5e-9");
+        h.line(":TRIG:SWE SING;:HOR:SCAL 5e-9");
         let setup = (*h.s.acq.app.acq_setup()).expect("started");
         assert!(setup.sweep == scope_core::acq::Sweep::Single, "the message is applied");
         let held = status::STOPPED | status::DONE_ANY | status::TAKE_READY;
@@ -196,7 +196,7 @@ mod tests {
         screen_start(&mut s.hw.fpga, s.acq, s.usb, ms, scope_core::channel::ChannelId::Ch1);
         assert!(s.acq.take_run.active(), "the run that draws the picture goes on");
         assert!(!s.acq.acquire.readout().is_held(Holder::Screen));
-        let reply = h.line("SCPI :DATa:WAVe:SCReen:CH1?");
+        let reply = h.line(":DATa:WAVe:SCReen:CH1?");
         assert!(placed(&h), "answered after the picture");
         assert!(reply.len() > scope_core::window::SCREEN_POINTS, "{} bytes", reply.len());
     }

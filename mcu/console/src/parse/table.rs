@@ -232,8 +232,6 @@ grammar! {
             Action::Screen(ScreenCmd::Pixels(n)),
         SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
             Action::Screen(ScreenCmd::Shot(n)),
-        // Scpi
-        SCPI: rest(b"SCPI ", b"") => Action::Scpi(arg),
         // Keys
         KEY: rest(b"KEY ", b"ERR KEY <name> [HOLD <1..10000 ms>]") => Action::Keys(key_press(arg)?),
         ACQ: exact(b"ACQ") => Action::Keys(KeyCmd::Acquire(None)),

@@ -11,9 +11,13 @@ mod table;
 pub(crate) use table::grammar_rows;
 use table::*;
 
-/// One complete console line (not empty) -> its action: the first table row that takes the line,
-/// else `ERR unknown command`.
+/// One complete console line (not empty) -> its action. A first byte `*` or `:` (no table row
+/// starts so) marks a SCPI program message, the whole line; else the first table row that takes the
+/// line, else `ERR unknown command`.
 pub(crate) fn parse_line(line: &[u8]) -> Action<'_> {
+    if let [b'*' | b':', ..] = line {
+        return Action::Scpi(line);
+    }
     for (name, row) in rows() {
         let Some(rest) = behind(line, row.key) else { continue };
         let arg = match (row.kind, rest) {

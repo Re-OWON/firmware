@@ -3,9 +3,9 @@
 //! so a new command without its lines here fails.
 extern crate std;
 use super::*;
-use Action::{Device, Flash, Probe, RamLoad};
+use Action::{Device, Flash, Probe, RamLoad, Scpi};
 #[cfg(feature = "debug-cmds")]
-use Action::{Held, Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, TakeRun};
+use Action::{Held, Keys, Loop, Pages, Record, Screen, Selfcal, TakeRun};
 #[cfg(feature = "debug-cmds")]
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
@@ -51,6 +51,8 @@ const RESCUE: &[Taken] = taken! {
     b"RAMLOADX" => RamLoad(RamLoadCmd::Cancel),
     b"RAMLOADW 100 00ffA5" => RamLoad(RamLoadCmd::Write { off: 0x100, .. }),
     b"RAMLOAD 300" => RamLoad(RamLoadCmd::Begin { len: 300 }),
+    b"*IDN?" => Scpi(b"*IDN?"),
+    b":CH1:SCALe?" => Scpi(b":CH1:SCALe?"),
 };
 
 #[cfg(feature = "debug-cmds")]
@@ -122,7 +124,6 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"SCREENSHOT FLASH" => Screen(ScreenCmd::Screenshot(ShotTarget::Flash)),
     b"PIX? 76784" => Screen(ScreenCmd::Pixels(76784)),
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
-    b"SCPI *IDN?" => Scpi(b"*IDN?"),
 };
 
 #[cfg(feature = "debug-cmds")]

@@ -1,0 +1,21 @@
+# PC interface
+
+With the USB cable connected the scope is three things to the PC: a serial port, a USB instrument (USBTMC) and a drive.
+
+## Commands
+
+The scope takes SCPI commands. The serial port and the USB instrument take the same messages and give the same answers.
+
+| | Serial port | USB instrument |
+|---|---|---|
+| On Linux | `/dev/ttyACM0` or the next free number | `/dev/usbtmc0` |
+| A message | one line; it starts with `*` or `:` | one line |
+| Longest message | 288 characters | 512 characters with the line end |
+
+A message with a `?` gets an answer. A command that the scope does not know gets none: `:SYSTem:ERRor?` reads the error.
+
+The commands are in [Remote control](reference.md#remote-control).
+
+## Drive
+
+The drive holds the saved pictures, records and logs: [Copy the files to the PC](saving.md#copy-the-files-to-the-pc).

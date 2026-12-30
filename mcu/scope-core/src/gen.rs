@@ -432,8 +432,9 @@ pub enum Shape {
     Arb(Arb),
     /// Decode test stimulus: bit pattern p of `scope_core::decode::patterns::PATTERNS` (table word
     /// i = level of bit floor(i x nbits / 8192): FULL high, 0 low). Patterns 0, 1, 3 (UART, LIN
-    /// good, CAN good) are the GEN Types UART / LIN / CAN (and `:FUNCtion` UART / LIN / CAN); all
-    /// five play through the console `GEN BITS<p>`. Not in the saved setup.
+    /// good, CAN good) are the GEN Types UART / LIN / CAN (and `:FUNCtion` UART / LIN / CAN); 2 and
+    /// 4 are `:FUNCtion` BITS2 / BITS4; all five play through the console `GEN BITS<p>`. Not in the
+    /// saved setup.
     Bits(u8),
     /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file
     /// (files::arb), never from `sample` / `apply` (`sample` gives 0, `apply` is never called with

@@ -1,4 +1,4 @@
-//! One engine, several transports (fw: USBTMC and the CDC console's `SCPI <msg>` lines): the
+//! One engine, several transports (fw: USBTMC and the CDC console's SCPI lines): the
 //! refusal while a message is suspended and the output overflow rule live here once. Host tests:
 //! tests/session.rs (session_*).
 

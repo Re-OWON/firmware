@@ -48,6 +48,14 @@ argument). A line that no row takes gets `ERR unknown command`. The reply is wri
 stand for a long reply: the doc of that function in `src/reply/` lists its fields. `ERR` replies that only name a wrong
 argument are left out. `<ch>` is 1 or 2.
 
+The command language of the scope is SCPI, on the serial port as on USBTMC. Two kinds of lines on the serial port are not
+SCPI: the update lines (the rescue set), whose `RAMLOAD` lines are shared with the rescue program, which has no SCPI; and
+the test commands (`debug-cmds`), which act on the hardware directly.
+
+A line whose first byte is `*` or `:` is no command of the table: in every build it goes whole, as one program message, to the
+SCPI engine that USBTMC uses too. The reply is the response message: nothing without a query or for an unknown header, an
+empty line for a known query that failed; errors are read by `:SYSTem:ERRor?`. While USBTMC reads a screen record the answer is `ERR SCPI busy (USBTMC read in progress)`.
+
 Every build (rescue set):
 
 | Command | What it does | Reply |
@@ -69,7 +77,7 @@ Every build (rescue set):
 
 From the first `RAMLOAD` on the staging buffer, which is the acquisition memory, belongs to the take, and the scope never returns to the acquisition: the take ends in the loader or, on `RAMLOADX`, the 5 s time-out or a refused `RAMLOADGO`, in a restart as `REBOOT` (files and settings flushed; a running drive transfer is waited for; `RAMLOAD` meanwhile: `ERR RAMLOAD restarting`). During the take the glass keeps its last frame, keys (but the power key), USBTMC and file saves rest, and every console command but the `RAMLOAD*` ones is refused with `ERR taking image`.
 
-Builds with `debug-cmds` only:
+Test commands, in builds with `debug-cmds` only:
 
 | Command | What it does | Reply |
 |---|---|---|
@@ -108,7 +116,6 @@ Builds with `debug-cmds` only:
 | `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `SCREENSHOT FLASH` | Save > File > Image | `SCREENSHOT flash IMAGE<n>.BMP`, later the `SAVE` line; `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `PIX? <p>` | 16 pixels of the read-back from pixel p, row by row | `%PIX` `PIX <p> <16 x hex RGB565>[ timeout]`, or `ERR PIX? busy` |
-| `SCPI <message>` | one program message for the SCPI engine | the response message, nothing without a query; errors by `SCPI :SYST:ERR?`; `ERR SCPI busy (USBTMC read in progress)` |
 | `KEY <name>` | one press of a panel key | `KEY <name> <event>`; an event `Ignored` may still have moved the focus target |
 | `KEY <name> HOLD <ms>` | a held panel key, 1 to 10000 ms, with its repeats | `KEY <name> HOLD <ms> <started\|refused>` |
 | `ACQ`, `ACQ <tb>` | starts the acquisition with the user setup, with another timebase index when given | `ACQ started tb <n>` or `ACQ ERR <why>` |
@@ -172,10 +179,10 @@ only. A bus reset clears DTR, so the next open is again a start. A host that nev
 
 | Build | Feature set | Grammar |
 |---|---|---|
-| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? BAT? UP? CRASH? REBOOT FPGA? S1ID? S1CRC? RELOAD [A\|B] RAMLOAD RAMLOADW RAMLOADX RAMLOADGO |
+| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? BAT? UP? CRASH? REBOOT FPGA? S1ID? S1CRC? RELOAD [A\|B] RAMLOAD RAMLOADW RAMLOADX RAMLOADGO, and SCPI lines |
 | default image | `debug-cmds` (fw default) | every command |
 
-Every debug command stays in the default image. The build without them is for a flash that is short; a debug command then
+Every test command stays in the default image. The build without them is for a flash that is short; a test command then
 answers an `ERR` line.
 
 Host tests: `cargo test -p console --target x86_64-unknown-linux-gnu` (default), `--no-default-features`

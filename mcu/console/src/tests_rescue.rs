@@ -105,7 +105,6 @@ fn debug_set_is_unknown() {
         b"SHADOW",
         b"RTAKE?",
         b"SHADOWF?",
-        b"SCPI *IDN?",
         b"FFT?",
         b"SETUP?",
         b"AUTO?",

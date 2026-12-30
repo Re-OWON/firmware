@@ -541,12 +541,20 @@ fn function_file_slots() {
     assert_eq!(b.app.gen.get(Field::Type), 15);
 }
 
-/// `:FUNCtion UART / LIN / CAN` select the serial test frames (Type 24..26, frequency = the
-/// pattern's table_hz) and `:FUNCtion?` returns the name.
+/// `:FUNCtion UART / LIN / CAN / BITS2 / BITS4` select the serial test frames (Type 24..28,
+/// frequency = the pattern's table_hz) and `:FUNCtion?` returns the name; the settings are those of
+/// the console's `GEN BITS<p>` with the same values.
 #[test]
 fn function_serial_frames() {
     let mut b = Bench::new();
-    for (name, ty, hz, p) in [("UART", 24, 100, 0), ("LIN", 25, 100, 1), ("CAN", 26, 1000, 3)] {
+    for (name, ty, hz, p) in [
+        ("UART", 24, 100, 0),
+        ("LIN", 25, 100, 1),
+        ("CAN", 26, 1000, 3),
+        ("BITS2", 27, 100, 2),
+        ("BITS4", 28, 1000, 4),
+    ] {
+        let mut line = *b.app.gen;
         b.run(&std::format!(":FUNCtion {name}"));
         assert_eq!(
             (b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()),
@@ -557,6 +565,8 @@ fn function_serial_frames() {
             (scope_core::gen::Shape::Bits(p), hz * 1_000_000)
         );
         assert_eq!(b.run(":FUNCtion?"), name);
+        line.take(&b.app.gen.gen());
+        assert_eq!(line, *b.app.gen, "{name}");
     }
     b.run(":FUNCtion LN");
     assert_eq!((b.app.gen.get(Field::Type), b.run(":FUNCtion?").as_str()), (14, "LN"));
@@ -575,17 +585,17 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC?"), "STairUD");
     b.run(":FUNC LORENTZ");
     assert_eq!(b.run(":FUNC?"), "LORentz");
-    // all 32 words: each reads back itself from a start word 13 places away, DC (the last) included
-    const WORDS: [&str; 32] = [
+    // all 34 words: each reads back itself from a start word 13 places away, DC (the last) included
+    const WORDS: [&str; 34] = [
         "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp",
         "BESSelJ", "BESSelY", "SINC", "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz",
         "LN", "X2", "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8", "UART",
-        "LIN", "CAN", "DC",
+        "LIN", "CAN", "BITS2", "BITS4", "DC",
     ];
     for (n, word) in WORDS.into_iter().enumerate() {
-        b.run(&format!(":FUNC {}", WORDS[(n + 13) % 32]));
+        b.run(&format!(":FUNC {}", WORDS[(n + 13) % 34]));
         b.run(&format!(":FUNC {word}"));
-        assert_eq!(b.run(":FUNC?"), word, "start {}", WORDS[(n + 13) % 32]);
+        assert_eq!(b.run(":FUNC?"), word, "start {}", WORDS[(n + 13) % 34]);
         assert_eq!(b.app.gen.kind == Kind::Dc, word == "DC", "{word}");
     }
     b.no_error();

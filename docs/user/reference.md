@@ -207,7 +207,8 @@ F1 chooses the shape, F3 and F4 the row, the arrow keys change it. F2 swaps the 
 
 ## Remote control
 
-The scope takes SCPI commands over USB (USBTMC). On Linux it is `/dev/usbtmc0`; your user needs the right to write to it.
+The scope takes SCPI commands over USB, as an instrument and on a serial port: [PC interface](pc-interface.md). On Linux the
+instrument is `/dev/usbtmc0`; your user needs the right to write to it.
 Send one line and read the answer to each line with a `?`:
 
 ```python
@@ -227,3 +228,13 @@ print(os.read(scope, 4096).decode())
 | `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
 | `:CHANnel ON` | generator output on |
+
+The words for `:FUNCtion`; it also takes the capitals alone, as in `SQU`:
+
+| words | shape |
+|---|---|
+| `SINe`, `SQUare`, `RAMP`, `PULSe`, `DC` | as F1 on the generator screen |
+| `AMPalt`, `ATTalt`, `STairD`, `STairUD`, `STairUp`, `BESSelJ`, `BESSelY`, `SINC`, `EXPFall`, `EXPRise`, `GAUSs`, `HSINe`, `LOG`, `LORentz`, `LN`, `X2` | Arb with a built-in Type |
+| `FILE1` to `FILE8` | Arb from the file `ARB1.CSV` to `ARB8.CSV` on the drive |
+| `UART`, `LIN`, `CAN` | Arb with a test frame at its bit rate |
+| `BITS2`, `BITS4` | a LIN frame with a wrong checksum, a CAN frame with a wrong CRC; only over the PC |
