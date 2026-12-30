@@ -137,7 +137,7 @@ impl Frame {
     }
 }
 
-/// How a frame is programmed: the `ser_cfg` fields, the bit period and the trigger source.
+/// How a frame is programmed: the `ser_cfg` fields, the bit period and the start edge.
 struct Setup {
     mode: u16,
     spi_falling: bool,
@@ -145,11 +145,10 @@ struct Setup {
     framing: u16,
     period: u32,
     rising: bool,
-    ch2: bool,
 }
 
 impl Setup {
-    /// A plain async frame on channel 1 without idle count: the call sites name what differs.
+    /// A plain async frame without idle count: the call sites name what differs.
     const BASE: Setup = Setup {
         mode: MODE_ASYNC,
         spi_falling: false,
@@ -157,15 +156,15 @@ impl Setup {
         framing: FRAMING_PLAIN,
         period: 0,
         rising: false,
-        ch2: false,
     };
 }
 
-/// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
+/// The rows of frame `f`, read from CH2 (`source_ch2`) or CH1: sample j at pattern / mask bit
+/// n - 1 - j; masked samples pattern 0.
 // Inlined into the cold `build`: a symbol of its own would sit in the hot zone.
 #[inline(always)]
-const fn rows(f: Frame, setup: Setup) -> SerialRows {
-    let Setup { mode, spi_falling, k, framing, period, rising, ch2 } = setup;
+const fn rows(f: Frame, setup: Setup, source_ch2: bool) -> SerialRows {
+    let Setup { mode, spi_falling, k, framing, period, rising } = setup;
     let nm1 = (f.n - 1) as u16;
     let back = 64 - f.n;
     SerialRows {
@@ -174,7 +173,7 @@ const fn rows(f: Frame, setup: Setup) -> SerialRows {
         cfg: regs::ser_cfg::pack(nm1, mode, spi_falling as u16, k, framing),
         period,
         rising,
-        source_ch2: ch2,
+        source_ch2,
     }
 }
 
@@ -258,31 +257,25 @@ pub const fn source_ch2(o: DecodeOptions) -> bool {
 // per measure period (`Acquire::follow_trig_mean`), not in every pass
 #[cfg_attr(target_os = "none", optimize(size))]
 fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
-    let one_lane_ch2 = source_ch2(o);
     let byte = |b: u8, bits: u32, parity: Parity, baud: u32| {
         let (s, n) = byte_samples(b, bits, parity);
-        rows(
-            Frame::NEW.samples(s, n),
-            Setup { k: BYTE_IDLE_K, period: bit_period(baud), ch2: one_lane_ch2, ..Setup::BASE },
-        )
+        let setup = Setup { k: BYTE_IDLE_K, period: bit_period(baud), ..Setup::BASE };
+        (Frame::NEW.samples(s, n), setup)
     };
-    match o.protocol.trigger() {
+    let (frame, setup) = match o.protocol.trigger() {
         TriggerProtocol::Uart => {
             let c = menu::config(o, 0);
             let bits = if c.bits == Bits::Eight { 8 } else { 7 };
-            let Some(data) = v.data else { return byte(v.id as u8, bits, c.parity, c.baud) };
             let (s1, n) = byte_samples(v.id as u8, bits, c.parity);
-            let (s2, _) = byte_samples(data, bits, c.parity);
-            rows(
-                Frame::NEW.samples(s1, n).samples(s2, n),
-                Setup {
-                    k: BYTE_IDLE_K,
-                    framing: FRAMING_UART_PAIR,
-                    period: bit_period(c.baud),
-                    ch2: one_lane_ch2,
-                    ..Setup::BASE
-                },
-            )
+            let first = Frame::NEW.samples(s1, n);
+            let setup = Setup { k: BYTE_IDLE_K, period: bit_period(c.baud), ..Setup::BASE };
+            match v.data {
+                None => (first, setup),
+                Some(data) => {
+                    let (s2, _) = byte_samples(data, bits, c.parity);
+                    (first.samples(s2, n), Setup { framing: FRAMING_UART_PAIR, ..setup })
+                }
+            }
         }
         // HYPOTHESIS: a DMX512 slot = a UART byte at 250 kbit/s, 8N1; a missed slot shows it wrong
         // (the 2nd stop bit is idle high)
@@ -292,16 +285,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         }
         TriggerProtocol::Can => {
             let period = bit_period(menu::can_bit_rate(o));
-            rows(
-                can_frame(v),
-                Setup {
-                    framing: FRAMING_CAN,
-                    period,
-                    rising: true,
-                    ch2: one_lane_ch2,
-                    ..Setup::BASE
-                },
-            )
+            (can_frame(v), Setup { framing: FRAMING_CAN, period, rising: true, ..Setup::BASE })
         }
         TriggerProtocol::I2c => {
             let mut f = Frame::NEW
@@ -310,7 +294,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             if let Some(b) = v.data {
                 f = f.bit(false, false).msb(u32::from(b), 8, true); // ACK, data MSB first
             }
-            rows(f, Setup { mode: MODE_I2C, ch2: one_lane_ch2, ..Setup::BASE })
+            (f, Setup { mode: MODE_I2C, ..Setup::BASE })
         }
         TriggerProtocol::Spi => {
             let word = v.id as u8;
@@ -319,12 +303,13 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
                 menu::SpiOrder::LsbFirst => word,
             });
             let falling = o.spi_edge == menu::SpiEdge::Falling;
-            rows(
+            (
                 Frame::NEW.samples(samples, 8),
-                Setup { mode: MODE_SPI, spi_falling: falling, ch2: one_lane_ch2, ..Setup::BASE },
+                Setup { mode: MODE_SPI, spi_falling: falling, ..Setup::BASE },
             )
         }
-    }
+    };
+    rows(frame, setup, source_ch2(o))
 }
 
 #[cfg(test)]
