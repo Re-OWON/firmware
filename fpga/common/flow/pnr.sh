@@ -61,16 +61,23 @@ pll_rules() {
     { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
 }
 # The pads of one seed's image against the original image, for a board that names one (pad_reference
-# of the board package; none = no check): $1 = run dir. Same bits at every pin, no lane on another
-# word clock (image_pads.sh; its output stays in image_pads.txt, its frames in a directory of the run
-# dir, its record fpga.pads beside fpga.bin).
-# Return code 1 = the seed fails, also without the frames of the original image: nothing is proven
-# then.
+# of the board package; none = no check): $1 = run dir. With the frames of the original image: same bits
+# at every pin, no lane on another word clock (image_pads.sh; its output stays in image_pads.txt, its
+# frames in a directory of the run dir, its record fpga.pads beside fpga.bin). A tree without the frames
+# compares nothing and writes no fpga.pads: the image passes only by the record of an earlier comparison
+# of the same bytes, board and kind (package.py check_pad_record). Return code 1 = the seed fails.
+# Test: flow/pnr_seed_test.sh
 PADS_REF=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.pad_reference.path if BOARD.pad_reference else "")') \
   || { echo "PNR refused: pad_reference of the board"; exit 1; }
+PADS_RECORD='import sys; sys.path.insert(0, "toolchain/package"); import package
+try: print("pads compared before: record in", package.check_pad_record(sys.argv[1], open(sys.argv[1], "rb").read(), *sys.argv[2:]))
+except package.BuildError as e: sys.exit(str(e))'
 pads_rules() {
   local mode=; [ "$HDS_IMAGE" != restore ] || mode=restore
-  [ -f $PADS_REF ] || { echo "PNR FAILED (image_pads.sh needs $PADS_REF, the frames of the original image: docs/developer/50-lvds-board.md)"; return 1; }
+  if [ ! -f $PADS_REF ]; then
+    python3 -I -c "$PADS_RECORD" "$1/fpga.bin" "$HDS_IMAGE" "$HDS_BOARD" 2>&1 && return
+    echo "PNR FAILED (the pads of $1/fpga.bin are not proven: it needs $PADS_REF, the frames of the original image, for image_pads.sh, or a record of this image in toolchain/flash/fpga-images.pads: docs/developer/50-lvds-board.md)"; return 1
+  fi
   TMPDIR=$(realpath "$1") bash fpga/scope/verify/chip_lvds/image_pads.sh $mode "$1/fpga.bin" $PADS_REF > "$1/image_pads.txt" 2>&1
   local pads_rc=$?
   grep FAULT "$1/image_pads.txt" | cut -c1-160 | head -6; tail -1 "$1/image_pads.txt"

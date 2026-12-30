@@ -177,7 +177,7 @@ def pad_records(path):
 def check_pad_record(path, image, kind, board=None):
     """Refuses the FPGA image `image` (the bytes of the file `path`; kind = product or restore) without a record that its pads were compared with
     the original image of `board` (default: the one of this tree). fpga/scope/verify/chip_lvds/image_pads.sh writes it on PASS: <path without .bin>.pads. That file counts
-    where it exists, also emptied by a run that failed; without it the record in PAD_RECORDS for the sha256 of the image. The HDS307S needs none."""
+    where it exists, also emptied by a run that failed; without it the record in PAD_RECORDS for the sha256 of the image. The HDS307S needs none. Returns the file of the record."""
     board = board or board_tags.FPGA_BOARD
     if board == 'hds307s':
         return
@@ -197,6 +197,7 @@ def check_pad_record(path, image, kind, board=None):
         raise BuildError('%s is a record for the board %s, and this image is for the board %s; %s' % (source, said.get('board'), board, again))
     if said.get('image') != kind:
         raise BuildError('%s is the record of a %s image, and this is the %s image; %s' % (source, said.get('image'), kind, again))
+    return source
 
 
 def elf_table(elf):

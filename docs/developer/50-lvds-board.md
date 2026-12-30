@@ -506,8 +506,9 @@ HDS_BOARD=hds2102_ls bash fpga/scope/verify/chip_lvds/image_pads.sh <fpga.bin> <
 ```
 
 `pnr.sh` runs the second command for each seed of this board, and a `FAIL` fails the seed. It takes the frames of the
-original image from the path `pad_reference` in the board package; without that file every seed fails. On the
-[second LVDS board](51-lvds-board-2202.md) it does the same with the original image of that board.
+original image from the path `pad_reference` in the board package; on the [second LVDS board](51-lvds-board-2202.md)
+that is the original image of that board. Without that file (on GitHub it is not there) only an image passes that has
+its record in `toolchain/flash/fpga-images.pads`; every other seed fails.
 
 Each ends with one `VERDICT` line, and a wrong image gives `FAIL` there. `python3 -m prjeagle.bitfile <file> --dump <dir>`
 makes the `frames.bin` of the original image; `. toolchain/prjeagle_env.sh` makes that tool available.
