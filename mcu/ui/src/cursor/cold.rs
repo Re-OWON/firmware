@@ -36,8 +36,8 @@ impl Cursors {
 
     /// The peak search of the lines on the spectrum: the active line to the peak `by` rows further
     /// down the table `peaks` (1 = the next weaker, -1 = the next stronger), from a line on no peak
-    /// to the strongest. AB: both lines move by the step of A, each stopped at the range end. true =
-    /// a line moved.
+    /// to the strongest. AB: both lines move by the step of A, each stopped at the range end.
+    /// true = a line moved.
     pub fn next_peak(
         &mut self,
         active: Active,
