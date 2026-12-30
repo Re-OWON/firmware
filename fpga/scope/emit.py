@@ -101,7 +101,10 @@ if __name__ == "__main__":
             sys.exit()
     # the register table and the record structs of the blocks agree
     regmap_v3.check()
-    part = classes()[blk](**params)
+    try:
+        part = classes()[blk](**params)
+    except ValueError as e:              # a parameter, or an image kind this board does not have
+        sys.exit("emit %s FAILED: %s" % (blk, e))
     if blk == "chip":
         text, constant = chip_text(part, "chip.py")
         refuse(blk, "output pins that nothing drives (pads.py)", constant)

@@ -36,8 +36,9 @@ def source_sum():
 
 
 def key(blk, spec=None):
-    """the folder of a target in the store; spec = the image (top.ImageSpec) of top and chip"""
-    return blk if spec is None else "%s-%s-%04x" % (blk, spec.kind, spec.build)
+    """the folder of a target of this board in the store; spec = the image (top.ImageSpec) of top and
+    chip"""
+    return "-".join([BOARD_NAME, blk] + ([] if spec is None else [spec.kind, "%04x" % spec.build]))
 
 
 def listed(store):
@@ -84,13 +85,13 @@ def take(store, target, out):
 
 def targets():
     """(target, environment) of everything the checks and the image take from emit.py: each block, the
-    chip of every image kind with the build word of the checks, the chip of the FPGA image, and the top
+    chip of every image kind of this board with the build word of the checks, the chip of the FPGA image, and the top
     and chip without a build word that fpga/common/verify/emit_sums_tree.sh lists. The restore chip has its own
     emit, which takes nothing from a store"""
     from .emit import classes
     with open(os.path.join(PINS, "package", "image.pin")) as f:
         pin = dict(re.findall(r"(?m)^(\w+)=(.*)$", f.read()))
-    images = [(kind, CHECK_BUILD) for kind in ("product", "debug", "unit")]
+    images = [(kind, CHECK_BUILD) for kind in classes()["chip"].KINDS]
     images += [(pin["image_kind"], pin["build"]), (pin["image_kind"], "0")]
     return [(b, {}) for b in classes() if b not in ("top", "chip")] + \
         [("chip", {"HDS_IMAGE": kind, "HDS_BUILD": build}) for kind, build in images] + \
