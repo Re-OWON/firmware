@@ -24,8 +24,8 @@
 # Last line: `FORK_BUILD DONE <bin> version=<VER>` or `FORK_BUILD FAIL (<step>)`.
 cd "$(dirname "$0")/../.." || { echo "FORK_BUILD FAIL (cd)"; exit 1; }
 HDS=$PWD
-grep "^- \[w\] FORK-RIDERS " docs/planning/TODO_later.md 2>/dev/null   # what waits for a new build of the fork
 . toolchain/local_env.sh
+: "${FORK_NOTES:=$(_le_get FORK_NOTES)}"; [ -z "$FORK_NOTES" ] || grep "^- \[w\] FORK-RIDERS " "$FORK_NOTES"   # what waits for a new build of the fork
 REF=; TAG=; DRY=; NODB=; CLONE=${NPNR_FORK_CLONE:-${TOOL_FORKS:-TOOL_FORKS-not-set}/nextpnr}
 while [ $# -gt 0 ]; do
   case $1 in
