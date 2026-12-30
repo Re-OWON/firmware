@@ -9,8 +9,10 @@ const PREFIX: &str = "BRD=";
 #[used]
 // static: release mark: read out of the image by the release tools
 static MARK: [u8; PREFIX.len() + 1] = {
-    assert!(BOARD_CODE <= 0xFF, "the board code has one byte in the mark");
-    let mut out = [BOARD_CODE as u8; PREFIX.len() + 1];
+    let [code, 0] = BOARD_CODE.to_le_bytes() else {
+        panic!("the board code has one byte in the mark")
+    };
+    let mut out = [code; PREFIX.len() + 1];
     let mut i = 0;
     while i < PREFIX.len() {
         out[i] = PREFIX.as_bytes()[i];
