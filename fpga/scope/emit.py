@@ -20,6 +20,10 @@ from common.netlist import build_word, chip_text, refuse, refuse_undriven, requi
 from .regrecords import pack_words, event_fields
 
 
+# clock domains of a converter link: a block emitted alone has them without a reset, as chip.py
+LINK_DOMAINS = ("lane_word", "adc_out")
+
+
 class Packed(wiring.Component):
     """a block with its status record replaced by the packed read words (pack_words, 16 bits per
     readable address in address order = the facade's view), so block tbs check the register
@@ -113,7 +117,7 @@ if __name__ == "__main__":
     else:
         if blk != "top" and "status" in part.signature.members:
             part = Packed(blk, part)     # register owner name = block name
-        text = verilog_text(blk, part, blk)
+        text = verilog_text(blk, part, blk, reset_less=LINK_DOMAINS)
         if blk == "top":
             refuse_undriven(blk, text, blk, part)
     write_netlist(out, blk, "scope/emit.py", "scope/%s.py" % blk, text, PLL_CLOCKS if blk == "chip" else None)

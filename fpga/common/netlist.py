@@ -5,6 +5,7 @@ import json, os, re, sys
 from importlib import metadata
 
 from amaranth.back import verilog
+from amaranth.hdl import ClockDomain
 
 from boards import BOARD
 from .ball_check import driven_inputs
@@ -54,11 +55,14 @@ def refuse(target, fault, names):
         sys.exit("emit %s FAILED: %s: %s" % (target, fault, " ".join(names)))
 
 
-def verilog_text(target, part, module, ports=None):
+def verilog_text(target, part, module, ports=None, reset_less=()):
     """the Verilog of `part` with functional names: an unnamed Signal (e.g. `a, b = Signal(), Signal()`)
     is emitted as $signal, $signal$N, an unnamed memory port or other interface as
-    $signature__<member>, with $N from the second one on"""
-    text = verilog.convert(part, name=module, ports=ports, emit_src=False)
+    $signature__<member>, with $N from the second one on. A clock domain
+    that `part` uses and does not define becomes the ports <domain>_clk and <domain>_rst, a domain
+    named in `reset_less` only the first"""
+    text = verilog.convert(part, name=module, ports=ports, emit_src=False,
+                           missing_domain=lambda domain: ClockDomain(domain, reset_less=domain in reset_less))
     unnamed = sorted(set(re.findall(r"\$sig(?:nal|nature)\S*", text)))
     if unnamed:
         sys.exit("emit %s FAILED: %d unnamed signals (%s); give a Signal name= (fpga/common/name_tuple_signals.py), "

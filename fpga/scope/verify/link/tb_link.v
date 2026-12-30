@@ -52,7 +52,7 @@ module tb_link;
   wire [127:0] rows;
   wire [7:0] a, b;
   wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, clock_off;
-  link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk), .lane_word_rst(1'b0),
+  link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk),
     .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
     .adc__a(a), .adc__b(b), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
     .link_reset(link_reset), .line_r5(r5),

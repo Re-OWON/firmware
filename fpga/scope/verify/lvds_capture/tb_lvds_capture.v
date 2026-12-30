@@ -71,7 +71,7 @@ module tb_lvds_capture;
   wire [8:0] align_a, align_b;
   wire signed [15:0] rate;
   wire [7:0] a, b;
-  lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lane_word_rst(1'b0), .lanes(on_pads ? pad_lanes : lanes),
+  lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lanes(on_pads ? pad_lanes : lanes),
     .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .snap_word(snap_word), .cmd_lane_clear(lane_clear),
     .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
     .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b), .link_rate(rate),
