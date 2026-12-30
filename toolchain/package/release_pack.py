@@ -83,7 +83,7 @@ def tools(bundle):
         with open(os.path.join(TOOLCHAIN, name + "_pin.txt")) as f:
             lines = [line.strip() for line in f if line.strip() and not line.startswith("#")]
         pins[name] = next((line[len("commit="):] for line in lines if line.startswith("commit=")), lines[-1])
-    pins["nextpnr"] = package.stamp_word(os.path.join(bundle, "fpga.bin"), "fork", "[0-9a-f]+")
+    pins["nextpnr"] = package.stamp_word(os.path.join(bundle, "fpga.bin"), "fork", r"\w+")
     rustc = [boot_own_images.cargo_bin("rustc"), "-V"]
     pins["rustc"] = subprocess.run(rustc, cwd=boot_own_images.MCU, capture_output=True, text=True, check=True).stdout.strip()
     return pins

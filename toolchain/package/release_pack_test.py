@@ -87,7 +87,7 @@ class Fixture:
         with open(os.path.join(self.tmp, "fpga.bin"), "wb") as f:
             f.write(self.fpga)
         with open(os.path.join(self.tmp, "stamp.txt"), "w") as f:
-            f.write(f"DEVIATIONS: fork=0123abcd image={kind}\n")
+            f.write(f"DEVIATIONS: fork=8520994n3 image={kind}\n")
 
     def git(self, *args):
         if args[0] == "status":
@@ -124,7 +124,7 @@ def writes_the_release(f):
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
     same = [sorted(os.listdir(out)) == ["REOWON.UPP", "manifest.json"], written == manifest, update_file.parse(blob) == pack_of(parts),
             written["version"] == version, written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]),
-            written["fpga"] == {"id": "1234", "map_rev": 7}, written["tools"]["nextpnr"] == "0123abcd",
+            written["fpga"] == {"id": "1234", "map_rev": 7}, written["tools"]["nextpnr"] == "8520994n3",
             written["file"] == {"name": "REOWON.UPP", **measure(blob)}, written["parts"] == {name: measure(data) for name, data in parts.items()}]
     print("  %s    the release holds the five parts and the manifest measures them %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
     return all(same) and fails(["exists already"], f.release, "good")
