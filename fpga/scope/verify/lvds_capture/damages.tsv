@@ -31,16 +31,16 @@ lvds_capture.py	m.d.sync += [lock_lost.eq(0), slip.eq(0)]	m.d.sync += lock_lost.
 lvds_capture.py	m.d.sync += [lock_lost.eq(0), slip.eq(0)]	m.d.sync += slip.eq(0)	main	reset lost
 
 # a stopped lane clock goes unnoticed
-lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & locked)	main	stop rows
+lvds_capture.py	link_up.eq(settled & ~quiet[-1])	link_up.eq(settled)	main	stop rows
 
 # the link comes up without a lock
-lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & ~quiet[-1])	main	no lock rows
+lvds_capture.py	Mux(self.link_reset | ~locked, 0, lock_count	Mux(self.link_reset, 0, lock_count	main	no lock rows
 
 # after a slip the clock counts as stopped for good
 lvds_capture.py	Mux(written != written_before, 0,	Mux((written != written_before) & ~slip, 0,	main	drift goes on
 
 # a lost lock is not reported
-lvds_capture.py	lock_lost.eq(lock_lost | (locked_before & ~locked))	lock_lost.eq(lock_lost)	main	stop lock
+lvds_capture.py	lock_lost.eq(lock_lost | (settled & ~locked))	lock_lost.eq(lock_lost)	main	stop lock
 
 # the snapshot runs on
 lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(1):	main	snap kept
@@ -61,7 +61,7 @@ lvds_capture.py	(turn ^ turns[0]).any()	turn.any()	main	check clear
 lvds_capture.py	Cat(last[k], lane[:-1]) ^ lane	Cat(lane[0], lane[:-1]) ^ lane	main	check words
 
 # dead lanes read as toggled
-lvds_capture.py	turns[0].any())),	1)),	main	check dead
+lvds_capture.py	turns[0].any()))),	1))),	main	check dead
 
 # the clear strobe does nothing
 lvds_capture.py	(self.cmd_lane_clear | ~link_up) & ~clearing	~link_up & ~clearing	main	check clear
@@ -73,16 +73,31 @@ lvds_capture.py	(self.cmd_lane_clear | ~link_up) & ~clearing	self.cmd_lane_clear
 lvds_capture.py	found | now	now	main	check stays
 
 # the link counts as up from power-up
-lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(1)	main	dead rows
+lvds_capture.py	link_up.eq(settled & ~quiet[-1])	link_up.eq(1)	main	dead rows
 
 # a clock that was dead once stays dead
 lvds_capture.py	Mux(written != written_before, 0,	Mux((written != written_before) & ~quiet[-1], 0,	main	late clock
 
 # link_reset leaves the samples and the lane rows on
-lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(locked & ~quiet[-1])	main	reset rows
+lvds_capture.py	Mux(self.link_reset | ~locked, 0, lock_count	Mux(~locked, 0, lock_count	main	reset rows
 
 # after a lost lock the link stays down
-lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & locked & ~quiet[-1] & ~lock_lost)	main	again ramp
+lvds_capture.py	link_up.eq(settled & ~quiet[-1])	link_up.eq(settled & ~quiet[-1] & ~lock_lost)	main	again ramp
 
 # only the first snapshot is taken
 lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(self.cmd_lane_snap & ~Cat(self.lane_snap).any()):	main	snap next
+
+# a lock that toggles while PLL0 settles counts as lost
+lvds_capture.py	lock_lost.eq(lock_lost | (settled & ~locked))	lock_lost.eq(lock_lost | (lock_count.any() & ~locked))	main	settle status
+
+# the link comes up with the first clock of lock and slips while PLL0 settles
+lvds_capture.py	link_up.eq(settled & ~quiet[-1])	link_up.eq(locked & ~quiet[-1])	main	settle status
+
+# a break of the lock does not start its count again
+lvds_capture.py	Mux(self.link_reset | ~locked, 0, lock_count + ~settled)	Mux(self.link_reset, 0, lock_count + (locked & ~settled))	main	settle rows
+
+# an error in the word before the clear is counted after it
+lvds_capture.py	now.eq(Mux(clear, 0, 	now.eq(Mux(Const(0), 0, 	main	clear word
+
+# the clear strobe leaves lock lost and slip
+lvds_capture.py	with m.If(self.link_reset | self.cmd_lane_clear):	with m.If(self.link_reset):	main	clear status

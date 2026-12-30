@@ -8,6 +8,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from common.cdc import COUNT_CLOCKS, cross_count, cross_flag
+from common.clocks import LOCK_STABLE
 from common.eg4 import lut_ram, read_port, write_port
 from .iface import AdcIn
 
@@ -39,7 +40,8 @@ def lane_check(m, group, lanes, clear):
     turns = [Cat(last[k], lane[:-1]) ^ lane for k, lane in enumerate(lanes)]
     now, found = Signal(len(lanes), name=f"check_{group}_now"), Signal(len(lanes), name=f"check_{group}_found")
     m.d.lane_word += [
-        now.eq(Cat(*((turn ^ turns[0]).any() for turn in turns[1:]), turns[0].any())),
+        # 0 in the clear clock too: the word in front of the clear is not counted after it
+        now.eq(Mux(clear, 0, Cat(*((turn ^ turns[0]).any() for turn in turns[1:]), turns[0].any()))),
         found.eq(Mux(clear, 0, found | now)),
     ]
     return Cat(Const(0, 1), found)
@@ -55,14 +57,17 @@ class LvdsCapture(wiring.Component):
       clears each only goes from 0 to 1, so bits of different age are no wrong value.
     - A clear is a request and an answer, both levels that toggle. The core waits for the answer
       and shows 0 until then, so a clear asked for without a clock is done when the clock comes.
-    - The lock of PLL0 has no clock: two flip-flops.
+    - The lock of PLL0 has no clock: two flip-flops. It toggles while the loop settles, so it counts
+      only after LOCK_STABLE core clocks in a row (`settled`).
 
     No flip-flop on `lane_word` has or needs a reset. The write count may start anywhere, because
     the core sets its read count from it, and the clear empties the lane check. It is therefore
     the same whether the clock starts before or after the release of link_reset.
 
-    link_up = link_reset is 0, PLL0 is locked and words arrive. While it is 0, AdcIn and all lane
-    rows are 0; only link_status still speaks. It comes back by itself when the clock does."""
+    link_up = the lock is settled since link_reset fell, and words arrive. While it is 0, AdcIn and all
+    lane rows are 0; only link_status still speaks. It comes back by itself when lock and clock do.
+    lock_lost and slip report only what happens after the lock has settled: a start leaves them 0. They
+    stay until link_reset or cmd_lane_clear."""
     def __init__(self):
         super().__init__({
             # domain lane_word: the pad registers, lane n in bits 4n+3:4n, bit 4n first in time
@@ -100,16 +105,18 @@ class LvdsCapture(wiring.Component):
         written_before = Signal(COUNT_BITS)
         quiet = Signal(QUIET_BITS + 1, init=2**QUIET_BITS)     # top bit = stopped
         locked = Signal()
-        locked_before = Signal()
+        lock_count = Signal(range(LOCK_STABLE + 1))            # core clocks in a row with lock
+        settled = Signal()
         lock_lost = Signal()
         slip = Signal()
         cross_flag(m, self.pll0_lock, locked, "sync", name="lock_sync")
         m.d.sync += [
             written_before.eq(written),
             quiet.eq(Mux(written != written_before, 0, quiet + ~quiet[-1])),
-            locked_before.eq(locked),
-            link_up.eq(~self.link_reset & locked & ~quiet[-1]),
+            lock_count.eq(Mux(self.link_reset | ~locked, 0, lock_count + ~settled)),
+            link_up.eq(settled & ~quiet[-1]),
         ]
+        m.d.comb += settled.eq(lock_count[-1])                 # LOCK_STABLE is a power of two
 
         # ---- core: the read side. While the link is down the read count follows the write count
         read_count = Signal(COUNT_BITS)
@@ -122,11 +129,11 @@ class LvdsCapture(wiring.Component):
         word_core = Signal(WORD)
         m.d.sync += word_core.eq(read.data)
 
-        with m.If(self.link_reset):
+        with m.If(self.link_reset | self.cmd_lane_clear):
             m.d.sync += [lock_lost.eq(0), slip.eq(0)]
         with m.Else():
             m.d.sync += [
-                lock_lost.eq(lock_lost | (locked_before & ~locked)),
+                lock_lost.eq(lock_lost | (settled & ~locked)),
                 slip.eq(slip | (link_up & lead_bad)),
             ]
         m.d.comb += self.link_status.eq(Cat(locked, lock_lost, slip))

@@ -6,10 +6,12 @@
 //   PATTERN  all lanes of a group turn over together every fifth sample
 //   WORDS    lane 3 of each group changes from one word to the next and never inside a word
 //   DEAD     all lanes 0
-// Lane `late` (99 = none) carries its bits one sample late.
+// Lane `late` (99 = none) carries its bits one sample late. In word `error_word` alone lane 3 of
+// group A has one wrong sample.
 `timescale 1ns/1fs
 module tb_lvds_capture;
   localparam RAMP = 0, PATTERN = 1, WORDS = 2, DEAD = 3;
+  localparam LOCK_STABLE = 2048, SETTLE = LOCK_STABLE + 60;   // core clocks from the lock to the link
   reg clk = 0, lane_ideal = 0, lane_clk = 0, lane_on = 0;
   real lane_half = 4.0, phase = 0.0;
   always #4 clk = ~clk;                                   // core 125 MHz
@@ -18,7 +20,7 @@ module tb_lvds_capture;
   always @(lane_ideal) lane_clk <= #(7.872 + phase + ($random & 255) * 0.001) lane_ideal & lane_on;
 
   // ---- the pad registers
-  integer i = 0, mode = RAMP, late = 99, n, s;
+  integer i = 0, mode = RAMP, late = 99, error_word = -1, n, s;
   reg [63:0] lanes = 0, next;
   function lane_bit(input integer lane, input integer at);
     reg [7:0] value;
@@ -35,6 +37,7 @@ module tb_lvds_capture;
   always @(posedge lane_clk) begin
     for (n = 0; n < 16; n = n + 1) for (s = 0; s < 4; s = s + 1)
       next[4 * n + s] = lane_bit(n, 1000 + i + s - (late == n));
+    if (i / 4 == error_word) next[4 * 3 + 1] = ~next[4 * 3 + 1];
     lanes <= next;
     i <= i + 4;
   end
@@ -51,6 +54,13 @@ module tb_lvds_capture;
     .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
     .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b),
     .adc__a(a), .adc__b(b));
+
+  // number of the word that the lane check has before it in the clear clock
+  integer in_lanes = 0, in_word = 0, cleared_word = 0;
+  always @(posedge lane_clk) begin
+    if (dut.clear_request_far != dut.clear_answer) cleared_word <= in_word;
+    in_word <= in_lanes; in_lanes <= i / 4;
+  end
 
   integer ok = 0, bad = 0;
   task check(input [255:0] what, input integer got, input integer exp);
@@ -90,14 +100,14 @@ module tb_lvds_capture;
     begin
       link_reset = 1; clocks(4); lock = 0; lane_clock(0);
       phase = new_phase; lane_half = new_half; clocks(8);
-      lane_clock(1); clocks(20); link_reset = 0; clocks(10); lock = 1; clocks(60);
+      lane_clock(1); clocks(20); link_reset = 0; clocks(10); lock = 1; clocks(SETTLE);
     end
   endtask
   task all_quiet(input [255:0] what);                     // AdcIn and the lane rows
     begin check(what, {a, b} != 0, 0); check(what, snap != 0, 0); check(what, {align_a, align_b} != 0, 0); end
   endtask
 
-  integer k, errors;
+  integer k, errors, seen;
   reg [63:0] kept;
   reg [7:0] first, sample_a, sample_b;
 
@@ -109,9 +119,20 @@ module tb_lvds_capture;
     link_reset = 0; clocks(20); clear; clear; shoot;
     check("dead rows", status, 0); all_quiet("dead rows");
     // ---- the clock starts after the release
-    lane_clock(1); clocks(10); check("no lock rows", status, 0); all_quiet("no lock rows");
-    lock = 1; clocks(60); run(1000);
+    lane_clock(1); clocks(SETTLE); check("no lock rows", status, 0); all_quiet("no lock rows");
+    lock = 1; clocks(SETTLE); run(1000);
     check("late clock", jumps + pair_bad, 0); check("late clock", status, 1);
+
+    // ---- PLL0 settles: the lock toggles and the lane clock is off its rate. No stretch of lock is
+    // long enough, the last one short of it by 48 clocks
+    link_reset = 1; clocks(4); lock = 0; clocks(4); link_reset = 0;
+    for (k = 0; k < 40; k = k + 1) begin
+      lane_half = k % 2 ? 3.2 : 4.9; lock = 1; clocks(3 + (7 * k) % 50); lock = 0; clocks(2 + k % 5);
+    end
+    lock = 1; clocks(LOCK_STABLE - 48); check("settle status", status, 1); all_quiet("settle rows");
+    lock = 0; clocks(1); lane_half = 4.0; lock = 1;
+    clocks(LOCK_STABLE - 48); check("settle status", status, 1); all_quiet("settle rows");
+    clocks(108); run(1000); check("again ramp", jumps + pair_bad + pick_bad, 0); check("settle status", status, 1);
 
     // ---- sample k of each word, the groups on their channels
     for (k = 0; k < 8; k = k + 1) begin
@@ -171,22 +192,33 @@ module tb_lvds_capture;
       check("check late", align_a, k == 0 ? 9'h1fe : k < 8 ? 9'h100 | 1 << k : 9'h100);
       check("check late", align_b, k == 8 ? 9'h1fe : k > 8 ? 9'h100 | 1 << (k - 8) : 9'h100);
     end
-    late = 99; mode = DEAD; clocks(20); clear; clocks(200);
+    // one wrong sample around the clear: it counts from the word after the clear clock on
+    late = 99; seen = 0;
+    for (k = 0; k < 12; k = k + 1) begin
+      error_word = i / 4 - 2 + k; clear;
+      check("clear word", align_a, error_word > cleared_word ? 9'h108 : 9'h100);
+      if (error_word == cleared_word) seen = seen + 1;
+    end
+    check("clear word", seen, 1);
+    mode = DEAD; clocks(20); clear; clocks(200);
     check("check dead", {align_a, align_b}, 0);
     mode = WORDS; clocks(200); check("check words", {align_a, align_b}, {9'h008, 9'h008});
     // link_reset empties it without a strobe
     mode = RAMP; clocks(20); link_reset = 1; clocks(4); all_quiet("reset rows");
-    mode = PATTERN; clocks(20); link_reset = 0; clocks(200);
+    mode = PATTERN; clocks(20); link_reset = 0; clocks(SETTLE + 140);
     check("check reset", {align_a, align_b}, {9'h100, 9'h100});
 
     // ---- the clock stops, first with a lock that does not notice, and comes back
     mode = RAMP; clocks(20); shoot; check("snap next", snap != 0 && align_a != 0 && status == 1, 1);
     lane_clock(0); clocks(30); check("stop lock", status, 5); all_quiet("stop rows");
-    lock = 0; clocks(10); check("stop lock", status, 6); clear; clear; shoot; all_quiet("stop rows");
-    lane_clock(1); clocks(40); all_quiet("stop rows"); lock = 1; clocks(60);
+    lock = 0; clocks(10); check("stop lock", status, 6); shoot; all_quiet("stop rows");
+    lane_clock(1); clocks(40); all_quiet("stop rows"); lock = 1; clocks(SETTLE);
     check("stop rows", snap != 0, 0); run(10000);
     check("again ramp", jumps + pair_bad + pick_bad, 0); check("again ramp", status, 7);
     shoot; check("snap next", snap != 0, 1);
+    // the strobe clears both bits with the link up; a lock lost after it counts again
+    clear; check("clear status", status, 1); run(300); check("clear status", {status, jumps != 0}, 4'b0010);
+    lock = 0; clocks(10); lock = 1; clocks(SETTLE); check("clear status", status, 3);
     link_reset = 1; clocks(10); check("reset lost", status, 1);
 
     $display("RESULT ok=%0d bad=%0d", ok, bad);
