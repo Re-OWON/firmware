@@ -1,8 +1,8 @@
 //! Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root. The text is made
 //! from what the screen shows and nothing else (no FFT run): the view columns of the shown trace(s)
-//! up to half the sample rate and the peak table of the label. Every line is exactly `SHORT_ROW` bytes
-//! (the two header lines without padding, CRLF ended), so the length is known at the open. The layout sample
-//! and the level units are in README.md, section "fft_csv".
+//! up to half the sample rate and the peak table of the label. Every line is exactly `SHORT_ROW`
+//! bytes (the two header lines without padding, CRLF ended), so the length is known at the open.
+//! The layout sample and the level units are in README.md, section "fft_csv".
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
