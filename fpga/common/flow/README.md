@@ -70,6 +70,10 @@ arc is the read output `f`, or lies in front of the read multiplexer; the read a
 | two clocks with a row in the crossings of the board that has `ram_ns` | that value; the row also asks that such a RAM exists |
 | any other pair | none, and the pair fails |
 
+A path ends at the carry in of a slice that starts a new carry chain above the end of another one. The wire between the two
+is fixed in the chip, but the first LUT of the new chain does not pass a carry in on (its bits 12 to 15 are 0) and its sum is
+not read, so prjeagle.sta.sdf writes no arc. Any other carry in without a delay fails.
+
 A read bit without a capture register, a write side without a read side, a register on the falling edge, a missing delay and
 a chip without a LUT RAM fail too. The restore image takes no rows from the board and may have no LUT RAM: the report is
 then the one line RAM_PATHS PASS. The colour table goes from the core clock to the pixel clock and has one pixel clock

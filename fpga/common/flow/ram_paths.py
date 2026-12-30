@@ -25,6 +25,11 @@ from nwe_hold import CELL, INSTANCE, TRIPLE, read_netlist, read_sdf, with_bit  #
 WRITE_ARC = "slicedisram:tarc_dwt2q:slice_disram:clk:q"
 OUTPUTS = ("f", "fx", "fco", "q", "p", "di", "diq", "doa", "dob", "clko")
 CARRY_IN = "fci[0]"                      # fixed wire from the slice below: dec.sdf may have no route for it
+# The wire is there too where a new carry chain starts above the end of another one. LUT 0 of that slice makes
+# the first carry and has 0 in bits 12 to 15: a carry in is not passed on. prjeagle.sta.sdf writes no arc then
+# HYPOTHESIS: carry out = carry in only where the LUT has a 1 in these bits; a netlist with delays from the
+# vendor tool with a chain on top of another one would prove it
+CHAIN_START = re.compile(r"\.INIT_LUTF?0\(16'h0[0-9a-fA-F]{3}\)")
 
 
 class Path(NamedTuple):
@@ -39,6 +44,7 @@ class Design:
         self.setup = {name: {with_bit(pin): (with_bit(clock), int(slow)) for pin, clock, _, _, slow in re.findall(
             r"\(SETUP (\S+) \(\w+ (\S+)\) %s" % TRIPLE, body)} for name, body in CELL.findall(sdf)}
         self.falling = {m.group(2) for m in INSTANCE.finditer(netlist) if 'CLKMUX("INV")' in m.group(0)}
+        self.chain_starts = {m.group(2) for m in INSTANCE.finditer(netlist) if self.starts_chain(m.group(2), m.group(0))}
         self.loads, self.write_slice, self.read_slices = {}, {}, {}
         for name, (_, pins) in self.cells.items():
             for pin, net in pins.items():
@@ -51,6 +57,12 @@ class Design:
                 else:
                     self.read_slices.setdefault(wire, []).append(name)
         self.memo = {}
+
+    def starts_chain(self, name, text):
+        """the carry in of the slice reaches nothing: LUT 0 does not pass it on, and nobody reads the sum of bit 0"""
+        pins = self.cells[name][1]
+        return ('.MODE("RIPPLE")' in text and CHAIN_START.search(text) is not None and "f[0]" not in pins
+                and not ("q[0]" in pins and '.REG0_SD("F")' in text))
 
     def route(self, name, pin):
         delay = self.timing.get(name, ({}, {}, {}))[0].get(pin)
@@ -80,7 +92,7 @@ class Design:
                     after = self.paths(self.cells[name][1][output]) if output in self.cells[name][1] else {}
                     for key, path in after.items():
                         self.keep(found, key, Path(route + arcs[pin][1] + path.delay, path.end))
-            if not timed:
+            if not timed and not (pin == CARRY_IN and name in self.chain_starts):
                 raise Missing("%s.%s has neither a setup time nor a delay to an output" % (name, pin))
         self.memo[net] = found
         return found
