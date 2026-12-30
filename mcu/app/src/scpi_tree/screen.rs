@@ -49,9 +49,9 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// value); FULLSCREEN 600 always, DATALEN = 600 too except a roll record that is not full and a cut
 /// deep one (`Instrument::screen_len`: the written points); DEPMEM = the record length as the top
 /// bar writes it; SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type 'Edge' or the
-/// :TRIGger:TYPE? word of another type. IDN / MODEL = the strings of the original firmware
-/// ('owon_v1.2', the update tag 'HDS272SE_1') because tools key on them; `:MODel?` / the `*IDN?`
-/// version field name the own firmware.
+/// :TRIGger:TYPE? word of another type. IDN = the string of the original firmware
+/// ('owon_v1.2') and MODEL = the tag as `:MODel?`, because tools key on them; the `*IDN?` version
+/// field names the own firmware.
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
     let shown = &i.meas_setup();
@@ -115,8 +115,9 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     }
     write!(
         w,
-        "],\"DATATYPE\":\"SCREEN\",\"RUNSTATUS\":\"{}\",\"IDN\":\"owon_v1.2\",\"MODEL\":\"HDS272SE_1\",",
-        status_word(i.facts().status)
+        "],\"DATATYPE\":\"SCREEN\",\"RUNSTATUS\":\"{}\",\"IDN\":\"owon_v1.2\",\"MODEL\":\"{}\",",
+        status_word(i.facts().status),
+        i.inst.model.tag
     )?;
     let kind = match setup.trig_qual.kind {
         TrigKind::Edge => "Edge",           // the word of the original firmware

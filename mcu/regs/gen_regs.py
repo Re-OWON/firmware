@@ -264,7 +264,15 @@ def image_kinds():
           "    pub const ALL: &[(u16, &str)] = &[%s];" % ", ".join('(%s, "%s")' % (n.upper(), n) for n in V.IMAGE_KINDS),
           "    /// `kind` is one of `ALL`.",
           "    pub const fn is_known(kind: u16) -> bool {",
-          "        matches!(kind, %s)" % " | ".join(n.upper() for n in V.IMAGE_KINDS), "    }"]
+          "        matches!(kind, %s)" % " | ".join(n.upper() for n in V.IMAGE_KINDS), "    }",
+          "    /// The board code this firmware is built for (BOARD.code of fpga/boards/<board>/, 0 = HDS307S).",
+          "    pub const BOARD_CODE: u16 = %d;" % V.BOARD_CODE,
+          "    /// (board code, kind) of the word the row reads: [15:8] and [7:0].",
+          "    pub const fn unpack(word: u16) -> (u16, u16) {",
+          "        (word >> %d, word & 0x%X)" % (V.KIND_BITS, (1 << V.KIND_BITS) - 1), "    }",
+          "    /// The word an image of `board` and `kind` reads.",
+          "    pub const fn pack(board: u16, kind: u16) -> u16 {",
+          "        board << %d | kind" % V.KIND_BITS, "    }"]
     return lines + ["}", ""]
 
 

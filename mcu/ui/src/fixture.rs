@@ -22,6 +22,7 @@ pub struct Fixture {
     pub shown: Setup,
     pub gen: gen_screen::GenSettings,
     pub gen_ui: gen_screen::GenUi,
+    pub generator: Option<scope_core::model::Generator>,
     pub arb_table: scope_core::gen::TablePreview,
     /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the
     /// curve.
@@ -41,6 +42,7 @@ impl Default for Fixture {
             shown: Setup::default(),
             gen: gen_screen::GenSettings::default(),
             gen_ui: gen_screen::GenUi::default(),
+            generator: scope_core::model::TOP_GENERATOR,
             arb_table: scope_core::gen::TablePreview::new(),
             gen_preview: gen_screen::PreviewCache::EMPTY,
             fft: crate::screen::SpectrumTexts::default(),
@@ -95,6 +97,7 @@ impl Fixture {
             cursor_focus: false,
             gen: &self.gen,
             gen_ui: &self.gen_ui,
+            generator: self.generator,
             arb_table: &self.arb_table,
             gen_preview: &self.gen_preview,
             dmm_ui: &self.dmm_ui,

@@ -1676,6 +1676,7 @@ mod tests {
         let scope = fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None);
         let about = Overlay::About(crate::about::About {
             model: "",
+            tag: "",
             serial: "",
             firmware: "",
             image_id: 0,

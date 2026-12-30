@@ -26,6 +26,8 @@ pub struct GenView {
     pub(super) title: Text24,
     /// Output state (top bar): on, off, or off with the note why it went off.
     pub(super) out: Output,
+    /// The setting is above the top frequency of the model (`GenSettings::out_of_spec`).
+    pub out_of_spec: bool,
     /// Preview shape and frequency.
     pub(super) shape: scope_core::gen::Shape,
     pub(super) f_uhz: u64,
@@ -138,6 +140,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     GenView {
         title,
         out,
+        out_of_spec: false,
         shape: s.shape(),
         f_uhz: s.f_uhz(),
         rows: rows_v,

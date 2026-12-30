@@ -129,7 +129,7 @@ pub(crate) fn init_usb(
                     .composite_with_iads()
                     .strings(&[StringDescriptors::default()
                         .manufacturer("Re:OWON")
-                        .product("HDS307S")
+                        .product(instrument::model().profile.name)
                         .serial_number(serial)])
                     .unwrap()
                     .build(),
@@ -196,6 +196,8 @@ pub(crate) fn init_ui(
                 sweep: Sweep::new(frame_back, SWEEP_CYCLES_PER_US),
                 dmm_ui: dmm::Session::new(),
                 about: About {
+                    model: "",
+                    tag: "",
                     open: false,
                     image: fpgamap::image::Loaded::NONE,
                     serial: "",
@@ -216,6 +218,7 @@ pub(crate) fn init_ui(
                 autoset_pass: None,
             }
         );
+        ui.dmm_ui.set_cap_top(instrument::model().profile.cap_top);
         ui
     }
 }
@@ -297,6 +300,7 @@ pub(crate) fn init_acq(
         acq.acquire.load_gen_trim(saver.saved.gen_zero.unwrap_or(0)); // before the first gen write
         // the first start() checks the stored phase of its image instead of scanning
         acq.acquire.set_stored_phase(saver.saved.phase);
+        acq.app.set_generator(crate::instrument::model().profile.generator);
         // the generator opens with the saved shape, frequency, levels and load (output off,
         // modulation Off)
         if let Some(g) = &saver.saved.gen {

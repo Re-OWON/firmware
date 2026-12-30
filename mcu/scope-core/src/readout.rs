@@ -286,6 +286,7 @@ impl<'a> Claim<'a> {
 }
 
 impl Drop for Claim<'_> {
+    #[inline(never)] // one copy for the many ends of a claim
     fn drop(&mut self) {
         self.owner.held.set(self.owner.held.get() & !bit(self.holder));
     }

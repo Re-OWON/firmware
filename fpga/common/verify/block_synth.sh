@@ -8,7 +8,7 @@
 # + 4 x LUT6).
 B=block_synth; O=$PWD/fpga/build/block_synth; mkdir -p "$O"
 . fpga/common/verify/lib.sh
-[ $# -gt 0 ] || set -- frontend trigger recorder store readout stats xy compose gen fectl facade top
+[ $# -gt 0 ] || set -- frontend trigger recorder store readout stats xy compose gen fectl lvds_capture setup_bus facade top
 failed=0
 for b in "$@"; do
   (cd fpga && ${AMARANTH_PY:-python3} -m scope.emit "$b" "$O") > "$O/$b.emit" 2>&1 || { echo "BLOCK $b emit FAILED, see $O/$b.emit"; failed=1; continue; }

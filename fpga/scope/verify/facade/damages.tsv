@@ -74,7 +74,7 @@ eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
 rows_base.py	event("compose", "span_swap", lsb=2)	event("compose", "span_swap", lsb=1)	rows	map events
 rows_base.py	status("trigger", "trig_seen", lsb=2)	status("trigger", "trig_seen", lsb=3)	rows	map status
 regmap_v3.py	"product": 1, "debug": 2	"product": 2, "debug": 1	rows	map image_kind
-facade.py	rm.IMAGE_KINDS[kind], build	rm.IMAGE_KINDS["product"], build	rows	debug read image_kind
+facade.py	rm.image_kind_word(kind), build	rm.image_kind_word("product"), build	rows	debug read image_kind
 rows_unit_test.py	"ut_rev", "R", images=("unit",)	"ut_rev", "R", images=("units",)	rows	table check unknown image kind
 
 # The data lines, the strobe filters and the read word on the bus (variant rows: bus idle, read while its source changes)

@@ -2,8 +2,8 @@
 
 use super::{
     ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, Instrument, MENU_TIME,
-    MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status,
-    Suspended, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
+    MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status, Suspended,
+    TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
@@ -438,9 +438,10 @@ pub(super) fn mode_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn model_q(_: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+/// The tag of the identity area; the name on the case is in `*IDN?`.
+pub(super) fn model_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(MODEL)?;
+    out.write_str(i.inst.model.tag)?;
     Ok(())
 }
 

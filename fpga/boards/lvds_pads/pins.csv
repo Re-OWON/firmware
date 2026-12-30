@@ -1,0 +1,5 @@
+ball,pad,net,mode,iotype,drive
+K3,PR41A,lvds_clk_in,IN,LVDS25,
+J6,PR41C,lvds_clk_out0,OUT,LVDS25,
+K5,PR50C,lvds_clk_out1,OUT,LVDS25,
+D6,PB25C,half_clk,OUT,LVCMOS25,4

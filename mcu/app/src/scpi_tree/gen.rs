@@ -29,6 +29,13 @@ pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) ->
     Ok(())
 }
 
+/// OUT: the setting is above the top frequency of the model, as the GEN page warns.
+fn specification_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    out.write_str(if i.gen().out_of_spec(i.app().generator()) { "OUT" } else { "IN" })?;
+    Ok(())
+}
+
 pub(super) fn function_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.choice(FUNCTIONS)?;
     call.params.done()?;
@@ -301,6 +308,9 @@ fn burst_period_get(g: &GenSettings, out: &mut Response) -> fmt::Result {
 /// One manual burst trigger: Burst mode in manual start only (else -221), after the message's
 /// generator op.
 pub(super) fn gen_trigger(i: &mut Remote) -> Result<(), Error> {
+    if i.app().generator.is_none() {
+        return Err(Error::HARDWARE_MISSING);
+    }
     let g = i.gen();
     let m = g.modulation();
     if m.mode() != ModMode::Burst || !m.manual() {
@@ -400,9 +410,10 @@ static GEN_BURST: [Node<Instrument>; 3] = [
     node!("TRIGger", Some(burst_trigger_s), None),
 ];
 
-pub(super) static FUNCTION: [Node<Instrument>; 18] = [
+pub(super) static FUNCTION: [Node<Instrument>; 19] = [
     item!("FREQuency", TreeItem::Gen(Field::Freq)),
     item!("PERiod", TreeItem::Gen(Field::Period)),
+    node!("SPECification", None, Some(specification_q)),
     item!("AMPLitude", TreeItem::Gen(Field::Ampl)),
     item!("OFFSet", TreeItem::Gen(Field::Offset)),
     item!("HIGHt", TreeItem::Gen(Field::High)),

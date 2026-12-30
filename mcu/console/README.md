@@ -60,7 +60,7 @@ Every build (rescue set):
 
 | Command | What it does | Reply |
 |---|---|---|
-| `ID?` | names the firmware | `ID Re:OWON HDS307S <version>` |
+| `ID?` | names the firmware | `ID Re:OWON <version>` |
 | `STAT?` | mass storage counts since the start, SPI flash, settings store, display kind and the frames of its setup sent after the last FPGA image load | `device.rs` `stat` |
 | `BAT?` | battery ADC reading; `ext 1` = external power | `%BAT` `BAT mV <n> raw <n> vref <n> (<min>..<max>) vdda <n> ext <0\|1>` or `BAT err <why>` |
 | `UP?` | time since the start, all reset causes joined by `+` (`-` = none), `dbg 1` = a debugger is or was attached since power-on | `UP ms <n> reset <causes> dbg <0\|1>` |

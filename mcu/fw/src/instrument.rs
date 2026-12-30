@@ -12,7 +12,7 @@ use scpi::Scpi;
 pub use app::scpi_tree::{Facts, Instrument, Remote, SegFacts};
 
 mod cold;
-pub use cold::{display, serial};
+pub use cold::{display, model, serial};
 
 /// The serial number in the identity area at `scope_core::fe::MASTER_ADDR`: ASCII digits, then
 /// zeros up to the next field. The original firmware prints it as a C string.
@@ -47,7 +47,7 @@ const JOINED: [u8; console::VERSION.len() + 1 + BUILD.len()] = {
 };
 
 pub fn new(serial: &'static str) -> Instrument {
-    Instrument::new(APP_VERSION, serial)
+    Instrument::new(APP_VERSION, model(), serial)
 }
 
 pub fn engine() -> Scpi<Instrument> {

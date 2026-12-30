@@ -251,7 +251,7 @@ const REFUSED: &[&[Refused]] = &[
 
 /// The words whose action is the reply itself.
 const REPLIES: &[Refused] =
-    &[(b"ID?", concat!("ID Re:OWON HDS307S ", env!("CARGO_PKG_VERSION")).as_bytes())];
+    &[(b"ID?", concat!("ID Re:OWON ", env!("CARGO_PKG_VERSION")).as_bytes())];
 
 fn text(line: impl AsRef<[u8]>) -> std::string::String {
     std::string::String::from_utf8_lossy(line.as_ref()).into_owned()

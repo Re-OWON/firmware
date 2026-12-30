@@ -26,6 +26,7 @@ use ui::menu::{SETTINGS, Setting, UserSettings};
 /// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument),
 /// re-exported here.
 pub use scope_core::instrument::{Mode, Status};
+use scope_core::model::Model;
 
 pub use pending::{Op, PENDING, Pending};
 
@@ -41,6 +42,8 @@ pub struct Instrument {
     /// The DMM screen state (fw DMM_UI): last frame, hold, range goal.
     pub dmm: Session,
     pub version: &'static str,
+    /// Model of this scope (`*IDN?`, `:MODel?`, the screen JSON).
+    pub(super) model: Model,
     pub serial: &'static str,
     /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` is asked since the last `*RST`: its one owner;
     /// the fw passes it to `App::tone_uhz`, which then bins the generator tone for the pair values.
@@ -221,16 +224,14 @@ pub enum ScreenRead<'c> {
     NoRecord,
 }
 
-/// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant).
-pub const MODEL: &str = "HDS307S";
-
 impl Instrument {
-    pub fn new(version: &'static str, serial: &'static str) -> Self {
+    pub fn new(version: &'static str, model: Model, serial: &'static str) -> Self {
         Instrument {
             pending: Pending::new(),
             dmm_changed: false,
             dmm: Session::new(),
             version,
+            model,
             serial,
             pair_asked: false,
             suspended: Suspended::Idle,
@@ -604,7 +605,11 @@ impl<'v> Remote<'v> {
 impl Common for Remote<'_> {
     fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
         // Shape the host tools match ("OWON"); the last field: project name and firmware version.
-        write!(out, "OWON,{},{},Re:OWON-{}", MODEL, self.serial, self.version)
+        write!(
+            out,
+            "OWON,{},{},Re:OWON-{}",
+            self.inst.model.profile.name, self.serial, self.version
+        )
     }
 
     /// One manual burst trigger (`*TRG`): as `:FUNCtion:BURSt:TRIGger`.
@@ -636,7 +641,9 @@ impl Common for Remote<'_> {
         // the depth override stays: the Setup the next key would build from the same choices
         let u = self.setup_of(&next, &Fft::DEFAULT, Setup::default());
         let _ = self.stage(&next, &Fft::DEFAULT, &u, true);
-        let _ = self.pending.stage_gen(&gen);
+        if self.app().generator.is_some() {
+            let _ = self.pending.stage_gen(&gen);
+        }
         if stopped {
             let _ = self.push(Op::RunStop(false));
         }

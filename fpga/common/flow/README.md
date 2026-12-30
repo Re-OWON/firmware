@@ -51,7 +51,7 @@ usage: gclk_from_nl.py NL_DIR OUT.json
 
 Pad electrical gate (light; called by pnr.sh per seed):
 the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
-prjeagle.padtable io_settings) equal the own pad table fpga/boards/hds307s/pins.py pad_table() per ball.
+prjeagle.padtable io_settings) equal the pad table of the board (pad_table() in its pins.py) per ball.
 Needs the clone of the prjeagle fork (toolchain/prjeagle_env.py finds it); without it neither the check nor its --selftest
 runs. The pin table is fpga/boards/hds307s/pins.csv (package pins of the chip with the net names of the board).
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
@@ -61,21 +61,24 @@ term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLU
 expression of the database of TD, the vendor tool) and is not this checker's input. The pull-up needs no
 bit (fpga/boards/hds307s/pins.py; the pull of the silicon is not measured, see there). Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
+An LVDS net names the first leg of its pair; the site after it is expected to carry the second leg: MODE IN, IOTYPE
+DIFF_SSTL18 and the termination on an input, TSMUX 0 and INV (driver on) on an output.
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
 --selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
-on 'iol_*' tiles) -> PASS; one table value altered -> FAIL; one extra electrical term -> FAIL.
+on 'iol_*' tiles) -> PASS; one table value altered -> FAIL; one extra electrical term -> FAIL; an LVDS
+input and output pair -> PASS, a term of a second leg missing -> FAIL.
 Last line PAD_TABLE_CHECK PASS|FAIL.
 Usage: pad_table_check.py DECODED.json [--damage NET:KEY=VAL] | --selftest
 
 ### pins_elec.py
 
 Pad electrical keys from our own pad table (light; called by flow_build.sh).
-pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/boards/hds307s/pins.py pad_table() per net (keys
-!= UNSET, in pins.py PIN_FILE_KEYS order): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
+pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE / DIFFRESISTOR of fpga/boards/hds307s/pins.py pad_table() per net (keys
+set, in PIN_FILE_KEYS order of fpga/boards/pad_classes.py): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
 uarch/eg4.cc) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned
 pad keys. SRMODE is not written into the pin file (the fork would copy it onto the PAD cells, and the timing signature
 keeps register keys -> td_pad_nodata risk); the whole row incl. SRMODE goes to PADS.json for eg4_bitgen --pads.
-PADS.json: {ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}} (UNSET = "-" = no term).
+PADS.json: {ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}}, DIFFRESISTOR of an LVDS input ("-" or no key = no term).
 Own sources only: the decoded configuration of the vendor tool's reference image (not published) is read by checkers
 only (the pad drive check of the packaging step, pll_post.py, the comparison with a stored run), never here.
 Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv]   (rewrites PINS.txt, writes PADS.json; one count line;

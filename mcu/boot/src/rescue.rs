@@ -40,7 +40,7 @@ pub fn run(mut chip: Hardware, port_a: &PortA, port_b: &PortB, rcu: &pac::RCU, c
     let builder = UsbDeviceBuilder::new(&bus, UsbVidPid(0x5345, PRODUCT_ID)).composite_with_iads();
     let Ok(builder) = builder.strings(&[StringDescriptors::default()
         .manufacturer("Re:OWON")
-        .product("HDS307S rescue")
+        .product("Re:OWON rescue")
         .serial_number("RESCUE")])
     else {
         cortex_m::peripheral::SCB::sys_reset()

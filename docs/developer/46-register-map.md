@@ -63,7 +63,7 @@ are in the debug and unit images only, never in the product image.
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
 | 0x03 | overlay_ptr | P | word address 0..19199 of the next overlay_data word, so the MCU can upload a changed band of the screen alone; a value > 19199 (bit 15 included) sets the event stream_overrun |
 | 0x04 | map_rev | R | 0x0405 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
-| 0x05 | image_kind | R | which image is loaded, one value per kind (section image_kind (0x05), status (0x0E), events (0x0F)); the firmware refuses an image with any other value |
+| 0x05 | image_kind | R | which image is loaded: [7:0] one value per kind, [15:8] the code of the board it was built for (section image_kind (0x05), status (0x0E), events (0x0F)); the firmware refuses an image with another kind value or another board code |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = 1 when the core has left its reset and both PLLs are locked, else 0 (0 at once when a lock is lost); answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
 | 0x4A | pll_lock_lost | R | bit 0 = a PLL lock was lost after the release of the clock domains from reset (both PLLs had locked, clocks.py); stays 1 until the FPGA is loaded again. PLLs that never lock together do not set it (fpga_ready stays 0). Bits 1 to 4 = the clocks at the moment of the read: bit 1 = PLL3 is locked, bit 2 = PLL0 is locked, bit 3 = the core has left its reset (stays 1), bit 4 = the reference clock has run since the FPGA was loaded (stays 1). They say why fpga_ready reads 0 after its time limit. Bit 3 = 0 (never ready): bit 4 = 0: no reference clock; bit 1 = 0: PLL3 does not lock; bit 2 = 0: PLL0 does not lock; none of these: no core clock, or the locks are not steady; the first one that fits counts. Bit 3 = 1 (was ready) and bit 1 or 2 = 0: that PLL has no lock; with bit 0 = 0 the reference clock has stopped (table: docs/developer/43-top.md, section New inside). Answered on the strobe path; an image without this row reads 0, an image without bits 1 to 4 reads 0 there also while fpga_ready reads 1 |
@@ -117,8 +117,10 @@ Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0x
 
 ## 3. image_kind (0x05), status (0x0E), events (0x0F)
 
-**image_kind:** one value per kind of image (`regmap_v3.IMAGE_KINDS`). It tells which unit test rows are there, nothing
-else: what a product function needs is told by `map_rev` alone. 0 is no kind (an absent row reads 0).
+**image_kind:** two fields. [7:0] is one value per kind of image (`regmap_v3.IMAGE_KINDS`). It tells which unit test rows are there, nothing
+else: what a product function needs is told by `map_rev` alone. 0 is no kind (an absent row reads 0). [15:8] is the code of the
+board the image was built for (`code` of the board package `fpga/boards/<board>/`, chosen by `HDS_BOARD`): 0 = HDS307S, so every
+image built before the field existed reads the code of that board.
 <!-- regmap_v3 table images (generated from fpga/scope/regmap_v3.py: python3 -I fpga/scope/regmap_v3.py --write-docs; do not edit) -->
 | image kind | value | build | rows beyond the always-present ones |
 |---|---|---|---|
@@ -126,8 +128,9 @@ else: what a product function needs is told by `map_rev` alone. 0 is no kind (an
 | debug | 2 | `HDS_IMAGE=debug` | unit test page 1 0x91-0x9F |
 | unit | 3 | `HDS_IMAGE=unit` | unit test rows 0x90-0x9F, TDC (docs/44) |
 <!-- regmap_v3 table images end -->
-The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a value that is not in the
-table is refused like one with another `map_rev` (`fpgamap::image::Loaded::state`).
+The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a kind value that is not in the
+table, or with another board code than the one the firmware was built for, is refused like one with another `map_rev`
+(`fpgamap::image::Loaded::state`): the pins of another board differ.
 
 **Known limits:** (a) the `map_rev` refusal (firmware boots on an image whose ID/`map_rev` differ from the one it supports
 and keeps the FPGA paths off) is proven by host tests only (`fpgamap` image tests), not on a unit. (b) the reference-slot

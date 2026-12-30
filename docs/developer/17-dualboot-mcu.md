@@ -33,7 +33,7 @@ It starts the app or opens a serial port. It has no code that erases or programs
 
 The port (`mcu/boot/src/rescue.rs`, `load.rs`): the bootloader forgets the restart count and clears the watchdog reset flag, so the
 start after it tries the app again. It detaches the D+ pull-up (PB1) for 0.1 s, then shows a USB serial device 5345:1237,
-product "HDS307S rescue", serial number "RESCUE". The screen stays dark. The light of the Run/Stop key (PB9)
+product "Re:OWON rescue" (one bootloader for all models), serial number "RESCUE". The screen stays dark. The light of the Run/Stop key (PB9)
 changes between red and green about once a second and stays red from the start of the RAM loader on; an older
 bootloader leaves it dark. On the way to the app the bootloader does not touch the light. The power key switches the unit off.
 
@@ -170,6 +170,9 @@ Status, all in December 2026 on the one scope of the authors. After every write 
   and `RELOAD A` brought the scope image back. Nobody looked at the screen.
 - The rest is in the list at the end of this page, [Not run on a scope yet](#not-run-on-a-scope-yet).
 - One release file, `REOWON.UPP`, holds the loader, the bootloader, the app, the image of FPGA slot A and the restore image of slot B.
+  Its header names the board that the images are for; the layout is in `toolchain/package/update_file.py`. Before the first write the installer
+  compares the model tag of the scope (20 bytes at 0x0807D83C) with the tags of that board, `BOARDS` in `installer/common/rl_session.js`.
+  The way back writes the scope's own files and has no such check. A file of version 3 or older names no board and is refused.
   `reowon.mjs start FILE` starts its loader, `reowon.mjs install FILE --backup DIR` writes the other four, for the first install and for every update.
 - The way back is sent by `reowon.mjs restore ORIGINAL_DIR --backup DIR` or by the page, out of the first backup of the unit.
 
@@ -219,7 +222,7 @@ bytes at hand, an entry that is even, inside the header or outside the image, a 
 
 The loader has one fixed table of areas (`installer/ramloader/src/areas.rs` over `installer/ramloader/src/layout.rs`); HELLO lists it. A host names an
 area and, for the ranges, an offset and length in whole erase units; the loader refuses any other. The access is that of a
-unit with our layout (the marker of our bootloader or the magic of the app record is in the flash). Over the one known original
+unit with our layout (the marker of our bootloader or the magic of the app record is in the flash). Over a known original
 bootloader only BOOT is writable, which makes the layout ours; on any other layout every area is read only.
 
 | Code | Area | Where | Size | Unit | Access |

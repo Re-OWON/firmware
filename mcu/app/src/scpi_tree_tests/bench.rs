@@ -100,7 +100,7 @@ impl Bench {
         app.acq_setup = Some(Setup::default()); // an acquisition runs (fw: FPGA up)
         Bench {
             engine: Scpi::new(&TREE),
-            i: Instrument::new("v1", "0001"),
+            i: Instrument::new("v1", scope_core::model::Model::of_tag("HDS272SE_1"), "0001"),
             app,
             ports: Engine::default_for_fft_test(),
             facts: Facts::new(),

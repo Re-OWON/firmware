@@ -120,17 +120,15 @@ fn arb_start(
     files.arb.start(&mut drive, slot, table_lost)
 }
 
-/// A fixed-row export (decode / Bode / FFT CSV) request or pass that ended: the SAVE line, the
-/// note, a redraw.
+/// A file save (screenshot, CSV, a fixed-row export) that ended, at its request or in a pass: the
+/// SAVE line, the note, a redraw.
 pub(crate) fn export_end(
-    o: Option<files::Outcome>,
+    o: &files::Outcome,
     ui: &mut UiState,
     tx: &mut crate::cdc_tx::TxQueue,
     ms: u32,
 ) {
-    if let Some(o) = o {
-        crate::console_cmd::push_save_line(tx, &o);
-        file_result_note(ui, ms, o.note, o.name);
-        ui.redraw.request();
-    }
+    crate::console_cmd::push_save_line(tx, o);
+    file_result_note(ui, ms, o.note, o.name);
+    ui.redraw.request();
 }

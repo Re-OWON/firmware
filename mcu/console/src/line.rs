@@ -127,9 +127,7 @@ impl ReplyText for Reply<'_> {
     fn write(self, out: &mut Line) {
         let _ = match self {
             Reply::Text(text) => out.put(text),
-            Reply::Id => {
-                out.put(lit!(b"ID Re:OWON HDS307S ")).and_then(|()| out.write_str(VERSION))
-            }
+            Reply::Id => out.put(lit!(b"ID Re:OWON ")).and_then(|()| out.write_str(VERSION)),
         }
         .and_then(|()| out.put(lit!(b"\r\n")));
     }

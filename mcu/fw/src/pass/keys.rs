@@ -1,7 +1,7 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
 use crate::pass::dmm::pass_dmm;
 use crate::pass::image::{about_close, about_open};
-use crate::pass::notes::{file_result_note, shot_mark};
+use crate::pass::notes::shot_mark;
 use crate::pass::screen::{
     BandHw, FrameState, Glass, ScanPage, ShotRefused, screen_view, screenshot_flash, task_percent,
 };
@@ -224,15 +224,16 @@ fn fft_export(
             unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
         }
     });
-    let o = files.exports.fft_csv.request(
+    if let Some(o) = files.exports.fft_csv.request(
         acq.take_run.fft_view_cfg(),
         rate,
         ch_on,
         scale,
         acq.take_run.fft_traces(),
         ms,
-    );
-    super::files::export_end(o, ui, usb.cdc_tx, ms);
+    ) {
+        super::files::export_end(&o, ui, usb.cdc_tx, ms);
+    }
     ui.redraw.request();
 }
 

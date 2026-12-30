@@ -193,6 +193,7 @@ impl SelfCalState {
         None
     }
     /// A Self-cal or a gain measurement owns the acquisition.
+    #[inline(never)] // asked in many places, one copy
     pub fn active(&self) -> bool {
         self.run().is_some() || self.gain_running()
     }

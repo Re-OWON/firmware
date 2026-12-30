@@ -78,11 +78,13 @@ pub enum GenNote {
     OtherImage,
     /// A file load runs: the edit is refused.
     Busy,
+    /// This model has no generator.
+    NoGenerator,
 }
 
 impl GenNote {
-    pub const ALL: [GenNote; 4] =
-        [GenNote::None, GenNote::NoCal, GenNote::OtherImage, GenNote::Busy];
+    pub const ALL: [GenNote; 5] =
+        [GenNote::None, GenNote::NoCal, GenNote::OtherImage, GenNote::Busy, GenNote::NoGenerator];
 
     /// The shown text; "" = no note.
     pub const fn text(self) -> &'static str {
@@ -91,6 +93,7 @@ impl GenNote {
             GenNote::NoCal => "No gen cal",
             GenNote::OtherImage => "Not clean image",
             GenNote::Busy => "Busy",
+            GenNote::NoGenerator => "No generator",
         }
     }
 }

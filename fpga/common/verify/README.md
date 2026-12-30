@@ -68,12 +68,14 @@ entries name the tool that is missing here.
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `stats/` | streaming stats (frequency counters and signal extremes of both channels) | `verify.sh` | long run |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | long run |
+| `lvds_capture/` | capture part of the LVDS boards: lanes to `AdcIn` at eight phases and 100 ppm apart, lane clock stopped, lane check, snapshot | `verify.sh` | long run |
 | `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | long run |
 | `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | long run |
 | `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | long run |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | long run |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | long run |
 | `fectl/` | front-end control + board outputs (relays, gain, PWMs, tone) | `verify.sh` | long run |
+| `setup_bus/` | set-up buses of the LVDS board; its recorded edges (`s24_edges.txt`) are read by the ADC model (`mcu/lvds-adc/tests/setup_bus.rs`) | `verify.sh` | long run |
 | `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | long run |
 | `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
@@ -91,6 +93,7 @@ entries name the tool that is missing here.
 | `checks.sh`, `damages_passed.txt` | which blocks changed their checks since all their damages were caught (see "Damages") | `bash fpga/common/verify/checks.sh [BLOCK...]` | local |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/common/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/common/verify/ivl_selftest.sh` | local |
+| `eg4_prims_selftest.sh` | the primitive models of `toolchain/sim/eg4_prims.v`: write enable of the distributed RAM driven and open (open = always write); bit order and word clock pin of the 1:4 input register | `bash fpga/common/verify/eg4_prims_selftest.sh` | local |
 | `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `goods` (those of several variants side by side), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |

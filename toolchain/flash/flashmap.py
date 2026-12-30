@@ -28,9 +28,9 @@ CALIBRATION = 0x0807D800
 # where the app of the original firmware and the erase range of its bootloader start: the rigs of
 # the simulation and the golden tests run on it. NOT the base of our app (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
-# the code of the known original bootloader from FLASH_BASE on and its CRC-32; ties:
-# installer/ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC
-ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRC = 0x8004, 0xD859BAE6
+# the code of the known original bootloaders from FLASH_BASE on and its CRC-32 of each; ties:
+# installer/ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS (flashmap_copies_test.py)
+ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS = 0x8004, (0xD859BAE6, 0xDD1252DB)
 
 
 def parse_memory_x(path=MEMORY_X, region='FLASH'):
@@ -71,8 +71,8 @@ def swd_writable(lo, hi, installer=False):
 
 
 def is_original_bootloader(flash):
-    """`flash` (bytes from FLASH_BASE on) starts with the known original bootloader. The bytes behind its code are not judged."""
-    return len(flash) >= ORIGINAL_CODE_BYTES and zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) == ORIGINAL_CODE_CRC
+    """`flash` (bytes from FLASH_BASE on) starts with a known original bootloader. The bytes behind its code are not judged."""
+    return len(flash) >= ORIGINAL_CODE_BYTES and zlib.crc32(flash[:ORIGINAL_CODE_BYTES]) in ORIGINAL_CODE_CRCS
 
 
 def rust_const(path, name):

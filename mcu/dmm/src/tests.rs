@@ -208,7 +208,7 @@ fn range_index_rules() {
     assert_eq!(ri(5, 0, 1), 2);
     assert_eq!(ri(3, 3, 1), 3);
     assert_eq!(ri(9, 1, 1), 1);
-    assert_eq!(ri(0xE, 7, 0), 6);
+    assert_eq!(ri(0xE, 7, 0), 7);
 }
 
 #[test]
@@ -268,9 +268,8 @@ fn overload_limits() {
     // range 6: the 110 MOhm limit
     let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload();
     assert!(t(11001) && !t(11000));
-    // cap range 7
-    assert!(decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0)).unwrap().overload());
-    assert!(!decode(&pl(0xE, 6, 1, 0, 0, 0x80, 0)).unwrap().overload());
+    // the 20 mF range is a range like the others
+    assert!(!decode(&pl(0xE, 7, 1, 0, 0, 0, 0x80)).unwrap().overload());
 }
 
 // ---------------------------------------------------------------- switch lines

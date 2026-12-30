@@ -6,7 +6,8 @@ use super::*;
 #[inline(never)]
 pub fn draw(f: &mut Frame, a: &About) {
     crate::menu::panel_frame(f, PANEL, "About");
-    // Left: Model, Firmware, Turned on; right: Serial, FPGA, Display; below: the interfaces.
+    // Left: Model, Firmware, Turned on; right: Serial, FPGA, Display; below: the interfaces,
+    // the model tag.
     let l = lines(a);
     let (rows, _) = l.as_chunks::<2>();
     for ([left, right], y) in rows.iter().zip(ROW_Y) {
@@ -23,5 +24,7 @@ pub fn draw(f: &mut Frame, a: &About) {
         USB_Y,
         Code::WHITE,
     );
+    text(f, "Tag", RIGHT_X, USB_Y, crate::look::TEXT_DIM);
+    value_text(f, a.tag, RIGHT_END, USB_Y, Code::WHITE);
     text(f, "Any key: close", crate::menu::PANEL_TEXT_X, KEY_Y, crate::look::TEXT_DIM);
 }

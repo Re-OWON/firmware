@@ -125,7 +125,7 @@ fn rows(from: i64, to: i64) -> String {
 fn a_paged_reply_keeps_its_bytes() {
     let mut b = bench();
     let mut needs = Vec::new();
-    let sent = parts(&mut b, ":DEC:COUN?;DATA? 1;DATA? 0;:MODel?", |b, need| {
+    let sent = parts(&mut b, ":DEC:COUN?;DATA? 1;DATA? 0;:MODe?", |b, need| {
         needs.push(need);
         if let Need::Page { page, .. } = need {
             b.facts.decode = job(page);
@@ -135,8 +135,8 @@ fn a_paged_reply_keeps_its_bytes() {
     b.no_error();
     let page = |page| Need::Page { page, table: Some(page) };
     assert_eq!(needs, [page(1), page(0), Need::Room]);
-    assert_eq!(sent.concat(), format!("70;{};{};HDS307S\n", rows(65, 70), rows(1, 64)));
-    assert_eq!(sent.iter().map(String::len).collect::<Vec<_>>(), [1019, 961]);
+    assert_eq!(sent.concat(), format!("70;{};{};OSC\n", rows(65, 70), rows(1, 64)));
+    assert_eq!(sent.iter().map(String::len).collect::<Vec<_>>(), [1019, 957]);
 }
 
 /// With the list off nothing moves the table; the query still waits for its page.
@@ -168,46 +168,40 @@ fn a_page_wait_moves_the_table_only_with_the_list_on() {
 fn a_paged_reply_that_cannot_go_on_answers_its_error() {
     // the rows of page 0 that fit the buffer with the final LF
     let part = (1..=64).rev().map(|n| rows(1, n)).find(|r| r.len() < CAP).unwrap();
-    let unsent = format!("{part};HDS307S\n");
+    let unsent = format!("{part};OSC\n");
     type Fw = fn(&mut Bench, Need) -> bool;
     let cases: [(&str, &str, Fw, &str, &[&str]); 5] = [
         (
             "the page is not decoded in time",
-            ":DEC:DATA? 1;:MODel?",
+            ":DEC:DATA? 1;:MODe?",
             |_, _| false,
             STALE,
-            &[";HDS307S\n"],
+            &[";OSC\n"],
         ),
-        (
-            "the part does not leave in time",
-            ":DEC:DATA? 0;:MODel?",
-            |_, _| false,
-            STALE,
-            &[&unsent],
-        ),
+        ("the part does not leave in time", ":DEC:DATA? 0;:MODe?", |_, _| false, STALE, &[&unsent]),
         (
             "the record goes while the part leaves",
-            ":DEC:DATA? 0;:MODel?",
+            ":DEC:DATA? 0;:MODe?",
             |b, _| {
                 b.facts.decode = leak(DecodeJob::new());
                 true
             },
             STALE,
-            &[&part, ";HDS307S\n"],
+            &[&part, ";OSC\n"],
         ),
         (
             "Run while the page decodes",
-            ":DEC:DATA? 1;:MODel?",
+            ":DEC:DATA? 1;:MODe?",
             |b, _| {
                 b.facts.stopped = false;
                 true
             },
             CONFLICT,
-            &[";HDS307S\n"],
+            &[";OSC\n"],
         ),
         (
             "Run while a part that is late leaves",
-            ":DEC:DATA? 0;:MODel?",
+            ":DEC:DATA? 0;:MODe?",
             |b, _| {
                 b.facts.stopped = false;
                 false

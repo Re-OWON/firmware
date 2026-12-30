@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host test of update_file.py, and damaged files for the tests of the readers (`without_part`).
  1 The header fields stand at the offsets of the layout, and parse gives back what build was given.
- 2 parse refuses every one-bit damage, every cut, one extra byte, every empty part and a file of version 2; build refuses an empty part.
+ 2 parse refuses every one-bit damage, every cut, one extra byte, every empty part and a file of version 3; build refuses an empty part.
 Run: python3 -I toolchain/package/update_file_test.py. Last line: UPDATE_FILE_TEST PASS."""
 import os
 import struct
@@ -31,7 +31,7 @@ def with_header(blob, changes):
     head = bytearray(blob[:update_file.HEADER])
     for offset, value in changes.items():
         struct.pack_into('<I', head, offset, value)
-    struct.pack_into('<I', head, 80, zlib.crc32(head[:80]))
+    struct.pack_into('<I', head, 96, zlib.crc32(head[:96]))
     return bytes(head) + blob[update_file.HEADER:]
 
 
@@ -54,28 +54,30 @@ def check():
     """All of the above; returns the length of the file."""
     app = bytes(i * 7 & 0xFF for i in range(600))
     fpga = update_file.Fpga(bytes(i ^ 0x5A for i in range(100)), 0x53C3, 0x0102)
-    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga, b'restore' * 13)
+    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga, b'restore' * 13, 'parallel')
     parts = (pack.loader, pack.bootloader, app, fpga.image, pack.restore)
     blob = update_file.build(pack)
     assert update_file.parse(blob) == pack
-    assert (blob[:8], blob[12:32].hex(), update_file.HEADER) == (b'REOWONUP', COMMIT, 84)
-    assert struct.unpack_from('<I', blob, 8) == (3,)
+    assert (blob[:8], blob[12:32].hex(), update_file.HEADER) == (b'REOWONUP', COMMIT, 100)
+    assert struct.unpack_from('<I', blob, 8) == (4,)
     assert struct.unpack_from('<10I', blob, 32) == tuple(n for part in parts for n in (len(part), zlib.crc32(part)))
-    assert struct.unpack_from('<IHHI', blob, 72) == (flashmap.APP_BASE, 0x53C3, 0x0102, zlib.crc32(blob[:80]))
-    assert blob[84:] == b''.join(parts)
+    assert struct.unpack_from('<IHH16sI', blob, 72) == (flashmap.APP_BASE, 0x53C3, 0x0102, b'parallel'.ljust(16, b'\0'), zlib.crc32(blob[:96]))
+    assert blob[100:] == b''.join(parts)
 
     for at in range(len(blob)):
         assert reason(blob[:at]), f'cut at {at}'
         for bit in range(8):
             assert reason(blob[:at] + bytes([blob[at] ^ 1 << bit]) + blob[at + 1:]), f'damage at {at} bit {bit}'
     assert reason(blob + b'\0') == 'file length'
-    assert reason(with_header(blob, {8: 2})) == 'no update file of version 3'
+    # a release file of before the board name (version 3) is refused as a whole: it does not say which board its images are for
+    assert reason(with_header(blob, {8: 3})) == 'no update file of version 4'
 
     for index, name in enumerate(PARTS):
         assert reason(without_part(blob, index)) == 'empty part', f'{name}: {reason(without_part(blob, index))}'
         empty = fpga._replace(image=b'') if name == 'fpga' else b''
         assert build_refuses(pack._replace(**{name: empty})), f'build took an empty {name}'
     assert build_refuses(pack._replace(commit=COMMIT[:9])), 'build took a short commit'
+    assert build_refuses(pack._replace(board='')), 'build took a file without a board name'
     return len(blob)
 
 

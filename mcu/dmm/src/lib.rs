@@ -9,6 +9,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use scope_core::model::CapTop;
+
 pub mod session;
 pub mod stats;
 pub mod text;
@@ -476,13 +478,20 @@ impl Reading {
         (self.code == 1 || self.code == 7) && self.range == 0
     }
 
-    /// Range name index: mV / mA input -> 0, A input -> 2 (10A), else the frame range; cap capped
-    /// at 6 (2mF): the HDS307S has no 20 mF range.
+    /// The reading on a model whose highest capacitance range is `top`: where that is 2 mF, a frame
+    /// of the chip's 20 mF range (7) is an overload of the 2 mF range.
+    fn within(self, top: CapTop) -> Reading {
+        if top == CapTop::Mf2 && self.func == Some(Func::Cap) && self.range > 6 {
+            return Reading { range: 6, count: OVERLOAD_COUNT, ..self };
+        }
+        self
+    }
+
+    /// Range name index: mV / mA input -> 0, A input -> 2 (10A), else the frame range.
     pub fn range_index(&self) -> u8 {
         match self.code {
             1 | 7 => 0,
             5 => 2,
-            _ if self.func == Some(Func::Cap) && self.range > 6 => 6,
             _ => self.range,
         }
     }
@@ -502,8 +511,8 @@ impl Reading {
         FS.get(self.range as usize).copied()
     }
     /// Overload (shown "OL"): ACV 750 V, DCV 1000 V, Ohm 110 MOhm, current 11 A are the limits
-    /// above which it is shown; capacitance at range 7 (no 20 mF range); plus an own rule: Ohm
-    /// above the full scale of the frame range (8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
+    /// above which it is shown; plus an own rule: Ohm above the full scale of the frame range
+    /// (8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
     /// With open leads the chip sends count 0xFFFF in all 7 Ohm ranges.
     pub fn overload(&self) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in
@@ -519,7 +528,6 @@ impl Reading {
                 self.ohm_full_scale_milli().is_some_and(|fs| self.above_milli(fs))
             }
             (Some(Func::Aca | Func::Dca), Unit::A) => self.above(11),
-            (Some(Func::Cap), _) => self.range == 7,
             _ => false,
         }
     }

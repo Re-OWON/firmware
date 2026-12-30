@@ -372,6 +372,7 @@ mod fresh_view_tests {
         use crate::about::{self, About};
         let a = About {
             model: "HDS307S",
+            tag: "HDS272SE_1",
             serial: "0001",
             firmware: "0.1",
             image_id: 0x53C4,

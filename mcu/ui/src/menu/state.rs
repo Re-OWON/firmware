@@ -360,6 +360,7 @@ impl Menu {
     }
 
     /// Show `text` in the box of the item with `act` (redraw the bar after this).
+    #[inline(never)] // runs on a key, one copy
     pub fn set_note(&mut self, act: Act, text: &'static str) {
         self.note = Some(ItemNote::Text(act, text));
     }

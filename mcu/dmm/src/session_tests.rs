@@ -3,7 +3,8 @@
 extern crate std;
 use crate::session::*;
 use crate::stats::StatValue;
-use crate::{Func, Reading, Unit};
+use crate::{Func, OVERLOAD_COUNT, Reading, Unit};
+use scope_core::model::CapTop;
 
 /// Payload b1..b7 (tests' layout): code/range nibbles, count big endian, b4..b7.
 fn pl(code: u8, range: u8, count: u16, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8; 7] {
@@ -18,6 +19,29 @@ fn running() -> Session {
     let _ = d.enter();
     d.link = Link::Running; // as after a first frame, with frames still 0
     d
+}
+
+/// A capacitor above 2 mF: the scope with the 20 mF range shows its value, one without it shows OL
+/// in its highest range, also after the meter was left and entered again.
+#[test]
+fn the_20_mf_range_is_shown_only_on_a_model_that_has_it() {
+    for (top, index, count) in [(CapTop::Mf20, 7, 470), (CapTop::Mf2, 6, OVERLOAD_COUNT)] {
+        let mut d = Session::new();
+        d.set_cap_top(top);
+        for _ in 0..2 {
+            let _ = d.enter();
+            let _ = d.frame(&pl(0xE, 7, 470, 0x20, 0, 0, 0x80));
+            let r = d.shown().unwrap();
+            assert_eq!(
+                (r.range_index(), r.count, r.overload()),
+                (index, count, top == CapTop::Mf2)
+            );
+            // the range below it is the same on both
+            let _ = d.frame(&pl(0xE, 6, 1234, 0x10, 0, 0, 0x80));
+            let r = d.shown().unwrap();
+            assert_eq!((r.range_index(), r.count, r.overload()), (6, 1234, false));
+        }
+    }
 }
 
 #[test]

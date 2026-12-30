@@ -174,7 +174,8 @@ record holds the serial number and the calibration of your scope. Say that you h
    set-only command with `?` to the original firmware: it hangs.
 2. A read-out of the unit: a backup of the MCU flash, the check value of the bootloader, the identity record with
    tag, model text, version and the four display bytes (two type bytes, a letter, a voltage), the ID of the FPGA flash and the check value of the FPGA
-   image in it. Today this needs an SWD probe: our loader starts only on an HDS307S with V8.8.2.
+   image in it. On the models and versions of the first row of section 6 the installer reads this over USB and writes these values
+   to `report.txt`, without the serial number; its start was tried on an HDS307S only. Another model or version needs an SWD probe.
    The debug header of the HDS307S is in [Board and chips](../board.md), its flash layout in
    [Flash layouts](../flash.md#mcu-flash-512-kb): read all of 0x08000000 to 0x0807FFFF. Whether the header is the same on
    the other models, and whether their flash is protected against reading, is not known. If the probe reports a
@@ -186,8 +187,9 @@ record holds the serial number and the calibration of your scope. Say that you h
 
 | gate | effect |
 |---|---|
-| the installer reads `*IDN?` | goes on only for `OWON,HDS307S,...,V8.8.2` |
-| the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is the one known original (CRC-32 D859BAE6 over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
+| the installer reads `*IDN?` | goes on only for a model and version of the table `MODELS` in `installer/common/rl_stock.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
+| the installer reads the model tag in the backup | writes our images only to a scope with one of the five `_1` tags of the parallel board |
+| the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
 | the tag in our file for the original bootloader | `HDS272SE_1`; an original bootloader with another tag refuses it (SIMULATED) |
 | the identity record | read-only for the loader |
 

@@ -12,7 +12,7 @@ reader.py	position = Signal(WORD_BITS)	position, _ = Signal(WORD_BITS), 0	prefet
 # write port of the FIFO memory without a name
 prefetch.py	wr, rd = write_port(mem, "fifo_write"),	wr, rd = mem.write_port(),	prefetch	emit prefetch FAILED: 3 unnamed signals ($signature__addr
 # a clock domain that two parts use and chip.py does not define
-scope/chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:2]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
+scope/chip.py	for domain, net in clock_params.DOMAIN_CLOCK.items():	for domain, net in list(clock_params.DOMAIN_CLOCK.items())[:2]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
 
 # the board inputs of the pads left out of the connections of chip.py; one of them is read only by a submodule of the pads
 scope/chip.py	connect(m, core.board, pads.board)	pass	chip	hds307s_fpga.u_pads.adc_clk0_inv_sync.board__adc_clk0_inv

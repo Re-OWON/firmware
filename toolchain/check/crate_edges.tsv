@@ -35,6 +35,7 @@ files	fpgamap	dep
 files	fpgamap	dev
 files	scope-core	dep
 files	settings	dep
+fpga-cosim	model-library	dep
 fpga-cosim	regs	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev
@@ -73,6 +74,7 @@ host	fpgamap	dep
 host	scope-core	dep
 host	testdata/recorded	dev
 host	ui	dep
+lvds-adc	model-library	dep
 scope-core	crc32	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev

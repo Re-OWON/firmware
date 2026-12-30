@@ -100,3 +100,22 @@ def delayed(m, value, n, domain, name=None, first=1):
         m.d[domain] += d.eq(value)
         value = d
     return value
+
+
+def cross_count(m, name, count_next, step_domain, domain):
+    """A counter of `step_domain` that only ever steps by one, to `domain`. count_next is the value
+    the counter takes at the next clock edge. It crosses in Gray code, where one bit changes per
+    step: the two flip-flops of each bit then give the old or the new count, never another one.
+    That holds while the bits of a step arrive less than one `step_domain` period apart, which is
+    the bound of these paths on the routed design. Neither side needs a reset: the copy follows from
+    the first step on. Returns the count in `domain`, COUNT_CLOCKS clocks old"""
+    gray, gray_far = Signal(len(count_next), name=name + "_gray"), Signal(len(count_next), name=name + "_gray_far")
+    count_far = Signal(len(count_next), name=name + "_far")
+    m.d[step_domain] += gray.eq(count_next ^ (count_next >> 1))
+    m.submodules[name + "_sync"] = FFSynchronizer(gray, gray_far, o_domain=domain)
+    m.d[domain] += count_far.eq(Cat(gray_far[k:].xor() for k in range(len(gray_far))))
+    return count_far
+
+
+# cross_count: two flip-flops and the register of the decoded count
+COUNT_CLOCKS = 3

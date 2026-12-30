@@ -141,6 +141,10 @@ impl App {
         before: &GenSettings,
         next: GenSettings,
     ) -> Result<(), scpi::Error> {
+        if self.generator.is_none() {
+            self.gen_ui.set_note(GenNote::NoGenerator);
+            return Err(scpi::Error::HARDWARE_MISSING);
+        }
         if load_gate(ports.arb_loading(), before, &next) == LoadGate::Refuse {
             // a file load runs: settings-only writes wait
             return Err(scpi::Error::SETTINGS_CONFLICT);

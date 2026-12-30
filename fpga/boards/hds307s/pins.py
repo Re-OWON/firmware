@@ -3,6 +3,8 @@
 # is not published). Used by chip.py (one port per entry) and pads.py. (name, direction): 'i' input,
 # 'o' output, 'io' bidirectional (EXMC data bus). cfg_cclk, cfg_csi_b, cfg_cso_b and cfg_din are
 # inputs that no logic reads: the configuration pins stay inputs after boot.
+from ..pad_classes import PAD_KEYS, PAD_MODE, PIN_FILE_KEYS, UNSET  # noqa: F401 (part of BOARD.pins)
+
 PINS = (
     ("adc_clk0", "o"), ("adc_clk1", "o"), ("adc_d0", "i"), ("adc_d1", "i"), ("adc_d10", "i"), ("adc_d11", "i"),
     ("adc_d12", "i"), ("adc_d13", "i"), ("adc_d14", "i"), ("adc_d15", "i"), ("adc_d2", "i"), ("adc_d3", "i"),
@@ -24,6 +26,7 @@ PINS = (
     ("out37", "o"), ("out38", "o"), ("out39", "o"), ("out40", "o"), ("out41", "o"), ("out42", "o"),
     ("out43", "o"), ("out44", "o"), ("out45", "o"), ("out46", "o"), ("out47", "o"),
 )
+NET_COUNT = 113   # entries of PINS
 
 # PAD TABLE: the one source of every pad electrical setting of the 113 nets. pins_elec.py writes
 # IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB /
@@ -32,11 +35,6 @@ PINS = (
 # by fpga/common/flow/pad_table_check.py (fpga/common/flow/pnr.sh).
 # Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the chip build's pin table
 # columns mode / iotype / drive = this table (fpga/common/flow/pad_table_test.py).
-UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
-PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
-# pin-file order; SRMODE never via the pin file (pads.json)
-PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")
-PAD_MODE = {"i": "IN", "o": "OUT", "io": "BI"}
 # CONVERTER: the 125 MHz ADC clock / DAC interface on the 3.3 V bank: LVCMOS33 8 mA FAST (fast edges
 # at 125 MHz), no pull (always driven outputs).
 CONVERTER_NETS = ("adc_clk0", "adc_clk1", "dac_clk") + tuple("dac_d%d" % i for i in range(14))
@@ -60,10 +58,11 @@ IN18 = {"IOTYPE": "LVCMOS18", "DRIVE": UNSET, "SLEWRATE": UNSET, "PULLMODE": "PU
 BI18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 # SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide
 # reset mode, set on the pads with an IO register: the converter pads (ODDR outputs) and the ADC
-# data inputs (IDDR). 33 nets.
+# data inputs (IDDR).
 # The other pads (LCD, control outputs, bus) have no IO register and run on the unit without
 # the mode.
 SRMODE_ASYNC = frozenset(CONVERTER_NETS + tuple("adc_d%d" % i for i in range(16)))
+SRMODE_ASYNC_COUNT = 33   # nets of SRMODE_ASYNC
 
 
 def pad_table():
@@ -74,7 +73,7 @@ def pad_table():
         mode = PAD_MODE[d]
         keys = CONVERTER if net in CONVERTER_NETS else {"OUT": OUT18, "IN": IN18, "BI": BI18}[mode]
         out[net] = dict(keys, MODE=mode, SRMODE="ASYNC" if net in SRMODE_ASYNC else UNSET)
-    assert SRMODE_ASYNC <= set(out) and len(SRMODE_ASYNC) == 33 and len(out) == 113
+    assert SRMODE_ASYNC <= set(out) and len(SRMODE_ASYNC) == SRMODE_ASYNC_COUNT and len(out) == NET_COUNT
     return out
 
 

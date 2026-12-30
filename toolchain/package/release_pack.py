@@ -10,7 +10,7 @@ CHECKED   a directory with release/hds307s-fw and boot/hds307s-boot, the ELF fil
 Last line: VERDICT release BUILT | VERDICT release FAIL: <reason>. Exit 0 = BUILT, 1 = FAIL, 2 = wrong usage.
 
 REOWON.UPP (update_file.py) holds five parts: bootloader and app, built here from the checked-out commit; the FPGA image of BUNDLE; the RAM loader
-and the restore image, which are the files toolchain/flash/{loader,restore}_image.bin, because those bytes passed a check on an instrument.
+and the restore image, which are the files loader_image.bin and hds307s-fpga-restore.bin of toolchain/flash, because those bytes passed a check on an instrument.
 Scope.upp is the same RAM loader as an update of the original bootloader (upp.py), with the start code of loader_start.py in front.
 manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and length and sha256 of each part and of both files.
 Refused, each with its own message: an uncommitted tree, an app compiled for another register map than the FPGA image, a loader or restore image
@@ -26,6 +26,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "flash"))
+import board_tags  # noqa: E402
 import boot_own_images  # noqa: E402
 import loader_start  # noqa: E402
 import package  # noqa: E402
@@ -34,7 +35,8 @@ import upp  # noqa: E402
 from flashmap import APP_BASE  # noqa: E402
 
 TOOLCHAIN = os.path.dirname(HERE)
-FLASH = os.path.join(TOOLCHAIN, "flash")           # {loader,restore}_image.{bin,pin}
+FLASH = os.path.join(TOOLCHAIN, "flash")           # .bin and .pin of each PINNED_FILES
+PINNED_FILES = {"loader": "loader_image", "restore": "hds307s-fpga-restore"}
 FILE = "REOWON.UPP"
 LOADER_PACKAGE = "Scope.upp"                       # the one name the original bootloader looks for
 BUILD_FAULTS = (AssertionError, OSError, ValueError, subprocess.CalledProcessError, package.BuildError, boot_own_images.Refused)
@@ -55,8 +57,8 @@ def check_clean():
 
 
 def pinned_image(name, directory=FLASH):
-    """The bytes of NAME_image.bin; refused unless they are the ones of NAME_image.pin (one sha256, 64 hex digits)."""
-    path = os.path.join(directory, name + "_image")
+    """The bytes of the .bin file of `name`; refused unless they are the ones of its .pin file (one sha256, 64 hex digits)."""
+    path = os.path.join(directory, PINNED_FILES[name])
     try:
         with open(path + ".pin", encoding="ascii") as f:
             pinned = f.read().strip()
@@ -125,7 +127,7 @@ def build_parts(work, bundle, loader, restore, checked=None):
         built, images = boot_own_images.build(os.path.join(work, "own"))
         # the ELF where cargo put it: the register constants of its build lie beside it, not beside its copy in the build directory
         fpga = package.fpga_of(bundle, os.path.join(boot_own_images.TARGET, "release", "hds307s-fw"))
-        facts = {"commit": commit, "app_build": built["app_build"], "fpga": {"id": "%04x" % fpga.image_id, "map_rev": fpga.map_rev},
+        facts = {"commit": commit, "board": board_tags.BOARD, "app_build": built["app_build"], "fpga": {"id": "%04x" % fpga.image_id, "map_rev": fpga.map_rev},
                  "tools": tools(bundle)}
     except BUILD_FAULTS as e:
         raise ReleaseError(f"build: {e}") from e
@@ -135,7 +137,7 @@ def build_parts(work, bundle, loader, restore, checked=None):
     if built["commit"] != commit or boot_own_images.git("rev-parse", "HEAD") != commit:
         raise ReleaseError("HEAD moved during the build")
     # the header has room for 40 digits; manifest.json has the whole id of a SHA-256 repository
-    pack = update_file.Package(commit[:40], APP_BASE, loader, images["bootloader.bin"], images["app.bin"], fpga, restore)
+    pack = update_file.Package(commit[:40], APP_BASE, loader, images["bootloader.bin"], images["app.bin"], fpga, restore, board_tags.BOARD)
     check_no_host_path(parts_of(pack))
     return pack, facts
 

@@ -101,7 +101,7 @@ Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every bloc
 the DAC pads), `lcd` 6.49 MHz pixel clock (compositor scan); the front-end slow outputs (buzzer,
 backlight) count ticks of `core`. No domain has a reset. `pads.py` adds local pad domains,
 `clocks.py` the 125 MHz clock of the PLL0 start and the phase stepper, `testbank.py` the clocks it
-counts.
+counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC.
 
 | module | function | spec | verification |
 |---|---|---|---|
@@ -109,6 +109,7 @@ counts.
 | `iface.py` | shared signatures (streams, ports, commands, two packed rows); no register table | docs/31 | (all blocks) |
 | `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31, Settings, commands, write streams | facade, emit |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/scope/verify/frontend/` |
+| `lvds_capture.py` | capture part of the LVDS boards: 16 lanes on the ADC's clock to samples on `core`, lane check, link status; in no image yet | docs/50 | `fpga/scope/verify/lvds_capture/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/scope/verify/trigger/` |
 | `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33, Serial pattern trigger | (trigger) |
@@ -121,6 +122,7 @@ counts.
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/scope/verify/compose/` |
 | `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/developer/29-generator-design | `fpga/scope/verify/gen/` |
 | `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, serial bus of the display, buzzer, backlight | docs/40 | `fpga/scope/verify/fectl/` |
+| `setup_bus.py` | LVDS board only, in no image yet: the senders of the two set-up buses (24 and 32 bits) and three level lines | docs/50, Set-up buses | `fpga/scope/verify/setup_bus/` |
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/scope/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/scope/verify/chip/`, `fpga/scope/verify/cosim/` |
 | `scope/chip.py`, `pads.py` | chip top `hds307s_fpga` of the scope: pad registers, image ID, ready and lock-lost rows | docs/43, docs/09 | `fpga/scope/verify/chip/` |
@@ -135,7 +137,9 @@ counts.
 | **`fpga/boards/`** | **the constants of the board, read as `from boards import BOARD`; imports no other package** | | |
 | `boards/__init__.py` | the board of the build, chosen by `HDS_BOARD=<board>` (default `hds307s`; another name than a package below `fpga/boards/` is refused); `__init__.py` of the board's package makes the object `BOARD` | - | - |
 | `pins.py`, `board_pins.py` | in `fpga/boards/hds307s/`: the pins of the chip with their pad settings (balls: `pins.csv` beside it); which pin carries which signal of the LCD, the board and the bus | docs/43, docs/09 | `fpga/common/flow/pad_table_test.py`, `fpga/scope/verify/chip/` |
+| `boards/pad_classes.py` | keys of a pad-table row, shared by the boards; classes of LVDS pairs and 2.5 V outputs | docs/50 | `common/flow/pad_table_test.py` |
 | `converter_pads.py`, `clock_params.py`, `lcd_timing.py` | in `fpga/boards/hds307s/`: pad sites of the ADC and DAC interface; oscillator, PLL parameters and clock buffers; the LCD scan | docs/43, docs/09, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
+| `boards/lvds_pads/`, `pad_bits.py` | test design, no product: an LVDS clock input, two LVDS outputs with an output DDR register, a 2.5 V output; `build.sh` builds it with the flow of the product, `pad_bits.py` in it compares the bits of its pads with a reference image | docs/50 | `build.sh` |
 | **`fpga/common/`** | **what both images use, see `fpga/common/README.md`** | | |
 | `clocks.py`, `clock_table.py`, `multiboot.py` | PLLs, clock buffers, PLL0 start and phase stepper; the clock lists of both images, computed from the clock parameters of the board; reload trigger | docs/43 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
 | `strobe_rows.py`, `ranges.py` | the bus rows answered at the pads; `within`, a position between two bounds | docs/46, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |

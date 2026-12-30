@@ -1,23 +1,24 @@
-"""The container of the release file REOWON.UPP, version 3, and the definition of its layout: one file
+"""The container of the release file REOWON.UPP, version 4, and the definition of its layout: one file
 with the loader, the bootloader, the app image, the FPGA image and the restore image. `build` writes it, `parse` reads it
 back. The other reader is parseUpdateFile of installer/common/rl_session.js; the page test compares the
 two. A library: it opens no file. Layout (little endian; an empty part is refused):
    0  magic "REOWONUP"           8  version u32              12  commit, 20 bytes
   32  length u32, CRC-32 u32 of loader, bootloader, app, FPGA image and restore image (five pairs)
   72  load address of the app   76  FPGA image id u16        78  register map revision u16
-  80  CRC-32 of bytes 0 to 79   84  the five parts in the order of their pairs
+  80  board name, 16 bytes ASCII filled with zeros: the board the images are for (installer/common/rl_session.js BOARDS)
+  96  CRC-32 of bytes 0 to 95  100  the five parts in the order of their pairs
 The restore image is what FPGA slot B holds: the FPGA loads it when slot A is not whole."""
 import re
 import struct
 import zlib
 from collections import namedtuple
 
-MAGIC, VERSION = b"REOWONUP", 3
-FIELDS = struct.Struct("<8sI20s10IIHH")      # every header field before the header's own CRC-32
+MAGIC, VERSION = b"REOWONUP", 4
+FIELDS = struct.Struct("<8sI20s10IIHH16s")      # every header field before the header's own CRC-32
 HEADER = FIELDS.size + 4
 Fpga = namedtuple("Fpga", "image image_id map_rev")
-# commit: 40 hex digits; fpga: Fpga; restore: the bytes of the restore image
-Package = namedtuple("Package", "commit load_address loader bootloader app fpga restore")
+# commit: 40 hex digits; fpga: Fpga; restore: the bytes of the restore image; board: its name, 1 to 16 ASCII letters
+Package = namedtuple("Package", "commit load_address loader bootloader app fpga restore board")
 
 
 def build(package):
@@ -25,8 +26,9 @@ def build(package):
     assert re.fullmatch(r"[0-9a-f]{40}", package.commit), f"commit {package.commit!r} is not a full hash"
     parts = (package.loader, package.bootloader, package.app, package.fpga.image, package.restore)
     assert all(parts), "empty part"
+    assert re.fullmatch(r"[a-z0-9_]{1,16}", package.board), f"board {package.board!r} is no board name"
     pairs = [number for part in parts for number in (len(part), zlib.crc32(part))]
-    head = FIELDS.pack(MAGIC, VERSION, bytes.fromhex(package.commit), *pairs, package.load_address, *package.fpga[1:])
+    head = FIELDS.pack(MAGIC, VERSION, bytes.fromhex(package.commit), *pairs, package.load_address, *package.fpga[1:], package.board.encode())
     return head + struct.pack("<I", zlib.crc32(head)) + b"".join(parts)
 
 
@@ -34,7 +36,7 @@ def parse(blob):
     """Package of a file made by `build`; ValueError on anything else."""
     if len(blob) < HEADER:
         raise ValueError("shorter than a header")
-    magic, version, commit, *pairs, load_address, image_id, map_rev = FIELDS.unpack_from(blob)
+    magic, version, commit, *pairs, load_address, image_id, map_rev, board = FIELDS.unpack_from(blob)
     if (magic, version) != (MAGIC, VERSION):
         raise ValueError("no update file of version %d" % VERSION)
     if struct.unpack_from("<I", blob, FIELDS.size)[0] != zlib.crc32(blob[:FIELDS.size]):
@@ -51,4 +53,5 @@ def parse(blob):
     if [zlib.crc32(part) for part in parts] != crcs:
         raise ValueError("image CRC")
     loader, bootloader, app, image, restore = parts
-    return Package(commit.hex(), load_address, loader, bootloader, app, Fpga(image, image_id, map_rev), restore)
+    return Package(commit.hex(), load_address, loader, bootloader, app, Fpga(image, image_id, map_rev), restore,
+                   board.split(b"\0")[0].decode("latin-1"))

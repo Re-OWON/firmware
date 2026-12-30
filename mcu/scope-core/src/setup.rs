@@ -108,6 +108,7 @@ impl Default for Setup {
     /// Both channels on, DC, 1 V/div at the BNC (range 10: `fe::VDIV_UV[10]`; the screen shows it x
     /// the probe factor, 10.0 V at the menu default 10X), centred; 500 us/div, 4K, CH1 rising auto
     /// at the GND level.
+    #[inline(never)] // the build of a whole struct, one copy
     fn default() -> Self {
         let ch = Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
         Setup {

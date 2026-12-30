@@ -13,6 +13,7 @@ use crate::scpi_tree::Mode;
 use scope_core::channel::ChannelId;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
+use scope_core::model::Generator;
 use scope_core::setup::Setup;
 use scope_core::user::CURSOR_NONE;
 use ui::cursor::Kind;
@@ -55,7 +56,8 @@ pub enum Command<'a> {
     /// SCPI measurement types (`Op::Measures`): the readout shows these
     /// (`UserSettings::choose_measures`).
     ChooseMeasures(u32),
-    /// Scope / DMM / GEN screen (Mode key, `:MODe`).
+    /// Scope / DMM / GEN screen (Mode key, `:MODe`). Err(-241) = GEN on a model without a
+    /// generator.
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these
     /// (`ui::menu::load_values`). The fw's follow-ups of a menu change run after it
@@ -147,6 +149,8 @@ pub struct App {
     pub(crate) armed_sweep: scope_core::acq::Sweep,
     /// The generator settings: the GEN screen and SCPI read and change these.
     pub(crate) gen: Tracked<GenSettings>,
+    /// The generator of this scope's model (`set_generator`); None = it has none.
+    pub(crate) generator: Option<Generator>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either
@@ -218,6 +222,7 @@ impl App {
             start_note: None,
             armed_sweep: scope_core::acq::Sweep::Auto,
             gen: Tracked::new(GenSettings::new()),
+            generator: scope_core::model::TOP_GENERATOR,
             gen_ui: GenUi::new(),
             arb_prev,
             arb_cut,
@@ -383,6 +388,15 @@ impl App {
         }
         self.gen.restore(g)
     }
+    /// Boot: the generator of this scope's model. None: no GEN screen, no generator settings and no
+    /// Bode sweep.
+    pub fn set_generator(&mut self, generator: Option<Generator>) {
+        self.generator = generator;
+    }
+    /// The generator of this scope's model.
+    pub fn generator(&self) -> Option<Generator> {
+        self.generator
+    }
     /// The GEN screen's own state.
     pub fn gen_ui(&self) -> &GenUi {
         &self.gen_ui
@@ -469,6 +483,9 @@ impl App {
             Command::ChooseMeasures(types) => {
                 self.settings.choose_measures(types);
                 Ok(true)
+            }
+            Command::Mode(Mode::Gen) if self.generator.is_none() => {
+                Err(scpi::Error::HARDWARE_MISSING)
             }
             Command::Mode(next) => {
                 self.set_mode(ports, next);
@@ -618,12 +635,14 @@ impl App {
         }
     }
 
-    /// The Mode key: SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25).
+    /// The Mode key: SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25); a model without a
+    /// generator has no GEN screen.
+    #[inline(never)] // inlined it costs the key press more code than the call
     pub fn mode_key<P: Ports>(&mut self, ports: &mut P) {
         let next = match self.mode {
             Mode::Osc => Mode::Dmm,
-            Mode::Dmm => Mode::Gen,
-            Mode::Gen => Mode::Osc,
+            Mode::Dmm if self.generator.is_some() => Mode::Gen,
+            Mode::Dmm | Mode::Gen => Mode::Osc,
         };
         let _ = self.apply(Command::Mode(next), ports);
     }

@@ -34,7 +34,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
         (n.neg, n.q / pow10(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
     };
     scope_core::text::rounded(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
-    write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
+    write!(out, "e{}{:02}", if e < 0 { "-" } else { "+" }, e.unsigned_abs())
 }
 
 /// C '%.{d}f' of num / den (den > 0; a result that rounds to 0 prints unsigned).

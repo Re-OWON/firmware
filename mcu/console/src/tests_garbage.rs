@@ -203,7 +203,7 @@ fn garbage_lines() {
         c.feed(b);
     }
     let Action::Reply(l) = c.feed(b'\n') else { panic!("ID? is answered") };
-    assert!(l.as_bytes().starts_with(b"ID Re:OWON HDS307S "), "a clean line after the random run");
+    assert!(l.as_bytes().starts_with(b"ID Re:OWON "), "a clean line after the random run");
 }
 
 /// A terminal closed in mid-line leaves half a line; the next terminal that opens (DTR rises) must
@@ -222,7 +222,7 @@ fn a_terminal_that_opens_drops_the_half_line_of_the_one_before() {
         c.feed(b);
     }
     let Action::Reply(r) = c.feed(b'\n') else { panic!("a reply") };
-    assert!(r.as_bytes().starts_with(b"ID Re:OWON HDS307S "));
+    assert!(r.as_bytes().starts_with(b"ID Re:OWON "));
     let mut whole = Console::new();
     for b in *b"ID?ID?" {
         whole.feed(b);

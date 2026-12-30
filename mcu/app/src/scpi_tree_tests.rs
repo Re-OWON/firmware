@@ -71,22 +71,31 @@ fn sibling_keywords_have_unique_forms() {
     forms_collide(&crate::scpi_tree::TREE, "", &mut found);
     assert!(found.is_empty(), "{found:?}");
     let mut b = Bench::new();
-    assert_eq!(b.run(":MODEL?"), crate::scpi_tree::MODEL);
+    assert_eq!(b.run(":MODEL?"), "HDS272SE_1");
     assert_eq!(b.run(":MODe?"), "OSC");
 }
 
 use bench::{Bench, change};
 
-/// The model name has one source: `*IDN?` and `:MODel?` follow `MODEL` (the HDS307S); the
-/// `:SYSTem:VERSion?` reply.
+/// `*IDN?` gives the name of the model, `:MODel?` its tag; the `:SYSTem:VERSion?` reply. The
+/// installer and the host tools find the HDS307S by its `*IDN?` text.
 #[test]
-fn identify_and_model_one_source() {
-    use crate::scpi_tree::MODEL;
+fn identify_gives_the_name_and_model_the_tag() {
     let mut b = Bench::new();
-    assert_eq!(MODEL, "HDS307S");
-    assert_eq!(b.run(":MODel?"), MODEL);
-    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,Re:OWON-v1"));
+    assert_eq!(b.run(":MODel?"), "HDS272SE_1");
+    assert_eq!(b.run("*IDN?"), "OWON,HDS307S,0001,Re:OWON-v1");
     assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
+    for (tag, name) in [
+        ("HDS242_1", "HDS242"),
+        ("HDS242S_1", "HDS242S"),
+        ("HDS272_1", "HDS272"),
+        ("HDS272S_1", "HDS272S"),
+        ("HDS2102S_LS", "unknown model"),
+    ] {
+        b.i = crate::scpi_tree::Instrument::new("v1", scope_core::model::Model::of_tag(tag), "1");
+        assert_eq!(b.run(":MODel?"), tag);
+        assert_eq!(b.run("*IDN?"), std::format!("OWON,{name},1,Re:OWON-v1"));
+    }
     b.no_error();
 }
 
@@ -2174,6 +2183,18 @@ fn gen_mod_off_and_reset() {
     assert_eq!(b.app.gen.modulation().mode(), ModMode::Off);
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:FM:DEV?"), "OFF;1.000000e+04");
     b.run("*RST");
+    b.no_error();
+}
+
+/// The host learns that the output is out of the model's specification: its frequency is played.
+#[test]
+fn specification_says_out_above_the_top_frequency_of_the_model() {
+    let mut b = Bench::new();
+    b.app.set_generator(scope_core::model::Model::of_tag("HDS272S_1").profile.generator);
+    assert_eq!(b.run(":FUNC:FREQ 25e6;SPEC?"), "IN");
+    assert_eq!(b.run(":FUNC:FREQ 26e6;SPEC?;FREQ?"), "OUT;2.600000e+07");
+    b.app.set_generator(scope_core::model::Model::of_tag("HDS272SE_1").profile.generator);
+    assert_eq!(b.run(":FUNC:FREQ 30e6;SPEC?"), "IN");
     b.no_error();
 }
 

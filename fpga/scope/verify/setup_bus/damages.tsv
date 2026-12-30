@@ -1,0 +1,121 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# select lines low from power-up
+setup_bus.py	"select_n": Out(select_lines, init=-1)	"select_n": Out(select_lines, init=0)	main	power-up S24 lines T4 P5 T5 P6
+
+# select line of S32 low from power-up
+setup_bus.py	"select_n": Out(select_lines, init=-1)	"select_n": Out(select_lines, init=0)	main	power-up S32 lines E8 D8 E7
+
+# R7 low from power-up
+setup_bus.py	"line_r7": Out(1, init=1)	"line_r7": Out(1, init=0)	main	power-up D6 R7 P7
+
+# a frame runs from power-up
+setup_bus.py	halves_left = Signal(range(frame_halves + 1), init=0)	halves_left = Signal(range(frame_halves + 1), init=2)	main	power-up busy
+
+# ball D6 stuck at 1
+setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_d6 | 1)	main	levels all 0
+
+# ball D6 takes the bit of R7
+setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_r7)	main	ball D6 alone
+
+# R7 takes the bit of P7
+setup_bus.py	self.line_r7.eq(self.level_r7)	self.line_r7.eq(self.level_p7)	main	level R7 alone
+
+# P7 takes the bit of R7
+setup_bus.py	self.line_p7.eq(self.level_p7)	self.line_p7.eq(self.level_r7)	main	level P7 alone
+
+# a level bit starts a frame
+setup_bus.py	s24.start.eq(self.s24_start)	s24.start.eq(self.s24_start | self.level_p7)	main	no frame without a write
+
+# busy of S24 stuck at 0
+setup_bus.py	self.s24_busy.eq(s24.busy)	self.s24_busy.eq(0)	main	S24 busy after the start
+
+# low bit first
+setup_bus.py	shift.eq(self.word)	shift.eq(self.word[::-1])	main	S24 word on T5
+
+# one bit short
+setup_bus.py	frame_halves = 2 * self.bits + 1	frame_halves = 2 * self.bits - 1	main	S24 bits
+
+# select bits swapped
+setup_bus.py	s24.select.eq(self.s24_select)	s24.select.eq(self.s24_select[::-1])	main	S24 select T5
+
+# bit 0 of the word stuck at 1
+setup_bus.py	s24.word.eq(self.s24_word)	s24.word.eq(self.s24_word | 1)	main	S24 word on P6
+
+# P6 never selected
+setup_bus.py	s24.select.eq(self.s24_select)	s24.select.eq(self.s24_select[0])	main	S24 select P6
+
+# no data in a word to both halves
+setup_bus.py	s24.word.eq(self.s24_word)	s24.word.eq(Mux(self.s24_select == 3, 0, self.s24_word))	main	S24 word on both
+
+# a word to both halves reaches one
+setup_bus.py	s24.select.eq(self.s24_select)	s24.select.eq(Mux(self.s24_select == 3, 1, self.s24_select))	main	S24 select both
+
+# bit clock too fast
+setup_bus.py	HALF_CLOCKS = 200	HALF_CLOCKS = 199	main	S24 shortest bit
+
+# bit clock too slow
+setup_bus.py	HALF_CLOCKS = 200	HALF_CLOCKS = 201	main	S24 longest bit
+
+# clock low for half its time
+setup_bus.py	half_end.eq(half_cnt == HALF_CLOCKS - 2)	half_end.eq(half_cnt == Mux(halves_left[0], HALF_CLOCKS - 102, HALF_CLOCKS - 2))	main	S24 clock low before the rising edge
+
+# data one clock late
+setup_bus.py	m.d.comb += [self.data.eq(shift[-1]), 	m.d.sync += self.data.eq(shift[-1])\n        m.d.comb += [	main	S24 data before the rising edge
+
+# clock high for half its time
+setup_bus.py	half_end.eq(half_cnt == HALF_CLOCKS - 2)	half_end.eq(half_cnt == Mux(halves_left[0], HALF_CLOCKS - 2, HALF_CLOCKS - 102))	main	S24 data after the rising edge
+
+# clock rests at 1 after a frame
+setup_bus.py	m.d.sync += self.select_n.eq(-1)	m.d.sync += [self.select_n.eq(-1), self.clock.eq(1)]	main	S24 clock and data rest at 0
+
+# an ignored write takes busy to 0
+setup_bus.py	self.s24_busy.eq(s24.busy)	self.s24_busy.eq(s24.busy & (self.s24_word != 0xFF55AA))	main	S24 busy inside a frame
+
+# busy ends with the select line
+setup_bus.py	self.busy.eq(halves_left != 0)	self.busy.eq(halves_left > 1)	main	S24 busy in the pause
+
+# a write inside a frame loads its word
+setup_bus.py	with m.Elif(self.start):	with m.If(self.start):	main	S24 word with writes inside its frame
+
+# a write inside a frame moves the select lines
+setup_bus.py	with m.Elif(self.start):	with m.If(self.start):	main	S24 select with writes inside its frame
+
+# no pause between two frames
+setup_bus.py	self.busy.eq(halves_left != 0)	self.busy.eq(halves_left > 1)	main	S24 pause between two frames
+
+# a write inside a frame is sent after it
+setup_bus.py	        with m.Elif(self.start):\n	            waiting = Signal()\n            with m.If(self.start):\n                m.d.sync += waiting.eq(1)\n        with m.Elif(self.start | waiting):\n            m.d.sync += waiting.eq(0)\n	main	S24 ignored writes are not sent later
+
+# busy of S32 stuck at 0
+setup_bus.py	self.s32_busy.eq(s32.busy)	self.s32_busy.eq(0)	main	S32 busy after the start
+
+# an ignored write takes busy of S32 to 0
+setup_bus.py	self.s32_busy.eq(s32.busy)	self.s32_busy.eq(s32.busy & (self.s32_word != 0xF0F0AA55))	main	S32 busy inside a frame
+
+# S24 takes the word of S32 while that bus runs
+setup_bus.py	s24.word.eq(self.s24_word)	s24.word.eq(Mux(s32.busy, self.s32_word[:24], self.s24_word))	main	S24 word beside S32
+
+# busy of S32 ends with a frame on S24
+setup_bus.py	self.s32_busy.eq(s32.busy)	self.s32_busy.eq(s32.busy & self.s24_busy)	main	S32 still runs
+
+# halves of the S32 word swapped
+setup_bus.py	s32.word.eq(self.s32_word)	s32.word.eq(Cat(self.s32_word[16:], self.s32_word[:16]))	main	S32 word
+
+# S32 sends 31 bits
+setup_bus.py	WordSender(32, 1)	WordSender(31, 1)	main	S32 bits
+
+# bit 0 of the S32 word stuck at 0
+setup_bus.py	s32.word.eq(self.s32_word)	s32.word.eq(self.s32_word & 0xFFFFFFFE)	main	S32 second word
+
+# bit clock of S32 too fast
+setup_bus.py	HALF_CLOCKS = 200	HALF_CLOCKS = 199	main	S32 shortest bit
+
+# clock of S32 rests at 1 after a frame
+setup_bus.py	m.d.sync += self.select_n.eq(-1)	m.d.sync += [self.select_n.eq(-1), self.clock.eq(1)]	main	S32 clock and data rest at 0
+
+# a write inside an S32 frame is sent after it
+setup_bus.py	        with m.Elif(self.start):\n	            waiting = Signal()\n            with m.If(self.start):\n                m.d.sync += waiting.eq(1)\n        with m.Elif(self.start | waiting):\n            m.d.sync += waiting.eq(0)\n	main	S32 ignored writes are not sent later
+
+# ball D6 falls when no S32 frame runs
+setup_bus.py	self.line_d6.eq(self.level_d6)	self.line_d6.eq(self.level_d6 & ~self.s32_select_n)	main	levels stand during the frames

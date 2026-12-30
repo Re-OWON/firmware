@@ -112,9 +112,12 @@ pub(crate) fn about_open(
     about: &mut About,
     redraw: &mut ui::sweep::Redraw,
 ) {
+    let model = instrument::model();
     *about = About {
         open: true,
         image: fpgamap::image::Loaded::read(fpga),
+        model: model.profile.name,
+        tag: model.tag,
         serial: instrument::serial(),
         display: instrument::display().kind,
     };

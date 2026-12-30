@@ -55,17 +55,21 @@ class Packed(wiring.Component):
 
 def classes():
     """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the prefetch stage,
-    the record capture and its three parts, the core top and the chip top"""
+    the record capture and its three parts, the capture part and the set-up buses of the LVDS
+    boards, the core top and the chip top"""
     from .top import BLOCKS, Top
     from .chip import Chip
     from .lowpass import LowPass
+    from .lvds_capture import LvdsCapture
     from .prefetch import Prefetch
     from .record_capture import RecordCapture
     from .record_writer import RecordWriter
     from .segment_table import SegmentTable
+    from .setup_bus import SetupBus
     from .slot_manager import SlotManager
-    return dict(BLOCKS, prefetch=Prefetch, lowpass=LowPass, top=Top, chip=Chip,
-                record_capture=RecordCapture, record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable)
+    return dict(BLOCKS, prefetch=Prefetch, lowpass=LowPass, lvds_capture=LvdsCapture, top=Top, chip=Chip,
+                record_capture=RecordCapture, record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable,
+                setup_bus=SetupBus)
 
 
 def image_spec(env):

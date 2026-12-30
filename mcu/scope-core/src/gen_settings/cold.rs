@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::model::Generator;
 use crate::num::cold::limit;
 
 /// A level field value (mV) in 32 bits; one past them is far outside every level limit.
@@ -33,6 +34,15 @@ pub fn load_gate(loading: bool, before: &GenSettings, after: &GenSettings) -> Lo
 }
 
 impl GenSettings {
+    /// The output (also at the top of a sweep or of the FM) is above the top frequency the maker
+    /// names for `generator`: played, but out of specification. DC has no frequency.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn out_of_spec(&self, generator: Option<Generator>) -> bool {
+        self.kind != Kind::Dc
+            && generator
+                .is_some_and(|g| self.reach().1 > u64::from(g.spec_mhz.get()) * 1_000_000_000_000)
+    }
+
     /// The output setting for gen::apply.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn gen(&self) -> Gen {

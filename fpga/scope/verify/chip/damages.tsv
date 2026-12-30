@@ -246,13 +246,13 @@ facade.py	Const(rm.MAP_REV, 16)	Const(rm.MAP_REV ^ 1, 16)	product	0x04 map_rev =
 facade.py	Const(rm.MAP_REV, 16)	Const(rm.MAP_REV ^ 1, 16)	unit	unit image: map_rev = regmap_v3.MAP_REV
 
 # 0x05 answers another image kind
-facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	product	0x05 image_kind: not the product image
+facade.py	Const(self.kind_word, 16)	Const(self.kind_word ^ 1, 16)	product	0x05 image_kind: not the product image
 
 # the same fault, seen in the next row
-facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	test	0x05 image_kind: not the debug image
+facade.py	Const(self.kind_word, 16)	Const(self.kind_word ^ 1, 16)	test	0x05 image_kind: not the debug image
 
 # the same fault, seen in the next row
-facade.py	Const(self.kind, 16)	Const(self.kind ^ 1, 16)	unit	0x05 image_kind: not the unit image
+facade.py	Const(self.kind_word, 16)	Const(self.kind_word ^ 1, 16)	unit	0x05 image_kind: not the unit image
 
 # 0x06 answers another build word
 facade.py	Const(self.build, 16)	Const(self.build ^ 1, 16)	product	0x06 build = env HDS_BUILD of the emit

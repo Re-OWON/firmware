@@ -321,6 +321,17 @@ mod tests {
         }
     }
 
+    /// Go on a model without a generator: the reason on the note line, no sweep, output off.
+    #[test]
+    fn go_without_a_generator_says_so() {
+        let mut u = go();
+        u.app.set_generator(None);
+        u.app.gen.on = false;
+        tick(&mut u, false);
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running() && !u.app.gen.on);
+        assert_eq!(u.note.text(), Some("No generator"));
+    }
+
     /// A generator frequency the user sets mid-sweep (key, SCPI: `Command::Gen`) ends the sweep: no
     /// gap point, and neither the next point nor the way back writes over it. Stop in the same pass
     /// as the change keeps it too.

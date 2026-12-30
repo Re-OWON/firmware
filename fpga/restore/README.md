@@ -10,8 +10,8 @@ of the FPGA flash (from 0x100000); the FPGA loads it when the scope image in slo
 | Verilog | `(cd fpga && "$AMARANTH_PY" -m restore.emit build/restore)` |
 | bench | `bash fpga/restore/verify/restore/verify.sh`; what it checks: `fpga/restore/verify/restore/README.md` |
 | place and route | `HDS_IMAGE=restore HDS_BUILD=<hex> bash fpga/common/flow/pnr.sh` |
-| built file | `toolchain/flash/restore_image.bin` |
-| pin (sha256 of the built file) | `toolchain/flash/restore_image.pin`; the release takes no other file |
+| built file | `toolchain/flash/hds307s-fpga-restore.bin` |
+| pin (sha256 of the built file) | `toolchain/flash/hds307s-fpga-restore.pin`; the release takes no other file |
 | slot B, the jump record, who writes them | `docs/developer/18-fpga-multiboot.md` |
 
 This package imports `common`, never `scope`.

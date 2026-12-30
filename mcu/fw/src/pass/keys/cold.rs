@@ -188,7 +188,7 @@ pub(crate) fn restore_act(
 ) {
     let mut kick = time.kick();
     match crate::drive::restore_table(
-        store.flash,
+        store.flash(),
         store.port_a,
         &mut kick,
         &mut usb.disk,
@@ -287,9 +287,7 @@ pub(super) fn file_act(
                 ms,
             )
         } {
-            crate::console_cmd::push_save_line(usb.cdc_tx, &o);
-            file_result_note(ui, ms, o.note, o.name);
-            ui.redraw.request();
+            super::super::files::export_end(&o, ui, usb.cdc_tx, ms);
         }
     }
 }
@@ -310,8 +308,9 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
         let options = acq.app.settings().decode();
         let split = acq.acquire.engine.record().split;
         let shown = acq.app.acq_setup().as_ref().map(|s| (s, split));
-        let o = files.exports.decode_csv.request(acq.decode, options, shown, ms);
-        super::super::files::export_end(o, ui, usb.cdc_tx, ms);
+        if let Some(o) = files.exports.decode_csv.request(acq.decode, options, shown, ms) {
+            super::super::files::export_end(&o, ui, usb.cdc_tx, ms);
+        }
         ui.redraw.request();
         return;
     }
@@ -326,8 +325,9 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
         return;
     }
     if a == Act::BodeExport {
-        let o = files.exports.bode_csv.request(acq.app.bode(), acq.take_run.hold(), ms);
-        super::super::files::export_end(o, ui, usb.cdc_tx, ms);
+        if let Some(o) = files.exports.bode_csv.request(acq.app.bode(), acq.take_run.hold(), ms) {
+            super::super::files::export_end(&o, ui, usb.cdc_tx, ms);
+        }
         ui.redraw.request();
         return;
     }

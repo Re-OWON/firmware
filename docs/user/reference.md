@@ -168,7 +168,7 @@ How the files reach the PC: [saving and the PC](saving.md).
 | System > System | options |
 |---|---|
 | Shutdown | 10min, 30min, 60min, Unlimited: the scope switches itself off |
-| About | the versions |
+| About | the versions and the model tag |
 | Unsafe drive | see [saving and the PC](saving.md#when-the-pc-must-repair-the-drive) |
 
 ## The generator screen
@@ -230,6 +230,7 @@ print(os.read(scope, 4096).decode())
 | `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `5`, `10`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
 | `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
+| `:FUNCtion:SPECification?` | `OUT` when the generator screen shows `Out of spec`, else `IN` |
 | `:CHANnel ON` | generator output on |
 
 The words for `:FUNCtion`; it also takes the capitals alone, as in `SQU`:

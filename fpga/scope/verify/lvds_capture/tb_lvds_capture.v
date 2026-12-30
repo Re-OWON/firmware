@@ -1,0 +1,195 @@
+// lvds_capture bench (docs/developer/50-lvds-board.md, sections 2, 3 and 5): the emitted capture
+// part behind a model of the 16 pad registers. The lane clock has a phase, a rate and a jitter of
+// its own against the core clock and can be stopped. Sample i of the ADC (4 per lane clock) is
+//   RAMP     group A = i, group B = i ^ 55h, 8 bits each: the two lowest bits of group A are the
+//            place of the sample in its word, and one core clock is a step of 4
+//   PATTERN  all lanes of a group turn over together every fifth sample
+//   WORDS    lane 3 of each group changes from one word to the next and never inside a word
+//   DEAD     all lanes 0
+// Lane `late` (99 = none) carries its bits one sample late.
+`timescale 1ns/1fs
+module tb_lvds_capture;
+  localparam RAMP = 0, PATTERN = 1, WORDS = 2, DEAD = 3;
+  reg clk = 0, lane_ideal = 0, lane_clk = 0, lane_on = 0;
+  real lane_half = 4.0, phase = 0.0;
+  always #4 clk = ~clk;                                   // core 125 MHz
+  always #(lane_half) lane_ideal = ~lane_ideal;
+  // 0.256 ns of jitter, centred on the phase; the 8 ns in front keep the delay positive
+  always @(lane_ideal) lane_clk <= #(7.872 + phase + ($random & 255) * 0.001) lane_ideal & lane_on;
+
+  // ---- the pad registers
+  integer i = 0, mode = RAMP, late = 99, n, s;
+  reg [63:0] lanes = 0, next;
+  function lane_bit(input integer lane, input integer at);
+    reg [7:0] value;
+    begin
+      case (mode)
+        RAMP: value = lane < 8 ? at : at ^ 8'h55;
+        PATTERN: value = ((at / 5) % 2 ? 8'hff : 8'h00) ^ (lane < 8 ? 8'h3a : 8'h65);
+        WORDS: value = (at / 4) % 2 ? 8'h08 : 8'h00;
+        default: value = 0;
+      endcase
+      lane_bit = value[lane % 8];
+    end
+  endfunction
+  always @(posedge lane_clk) begin
+    for (n = 0; n < 16; n = n + 1) for (s = 0; s < 4; s = s + 1)
+      next[4 * n + s] = lane_bit(n, 1000 + i + s - (late == n));
+    lanes <= next;
+    i <= i + 4;
+  end
+
+  // ---- the block
+  reg lock = 0, link_reset = 1, lane_clear = 0, take_snap = 0;
+  reg [2:0] pick = 0;
+  wire [2:0] status;
+  wire [63:0] snap;
+  wire [8:0] align_a, align_b;
+  wire [7:0] a, b;
+  lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lane_word_rst(1'b0), .lanes(lanes),
+    .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .cmd_lane_clear(lane_clear),
+    .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
+    .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b),
+    .adc__a(a), .adc__b(b));
+
+  integer ok = 0, bad = 0;
+  task check(input [255:0] what, input integer got, input integer exp);
+    if (got == exp) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD %0s got %0d exp %0d", what, got, exp); end
+  endtask
+
+  // ---- the ramp at the output, every core clock while `watch`
+  reg watch = 0, watched = 0;
+  wire [7:0] ramp = pick[2] ? b : a, other = pick[2] ? a : b;
+  reg [7:0] ramp_before;
+  reg signed [5:0] words_off;                             // words lost (> 0) or repeated (< 0)
+  integer jumps, jump_max, pair_bad, pick_bad;
+  always @(posedge clk) begin
+    watched <= watch; ramp_before <= ramp;
+    if (watch && !watched) begin jumps = 0; jump_max = 0; pair_bad = 0; pick_bad = 0; end
+    if (watch) begin
+      if (other !== (ramp ^ 8'h55)) pair_bad = pair_bad + 1;
+      if (ramp[1:0] !== pick[1:0]) pick_bad = pick_bad + 1;
+    end
+    if (watch && watched && ramp !== ramp_before + 8'd4) begin
+      words_off = (ramp - ramp_before - 8'd4) >> 2;
+      jumps = jumps + 1;
+      if (words_off > jump_max) jump_max = words_off;
+      if (-words_off > jump_max) jump_max = -words_off;
+    end
+  end
+  task run(input integer clocks);
+    begin watch = 1; repeat (clocks) @(negedge clk); watch = 0; repeat (2) @(negedge clk); end
+  endtask
+  task clocks(input integer count); repeat (count) @(negedge clk); endtask
+  task clear; begin lane_clear = 1; clocks(1); lane_clear = 0; clocks(40); end endtask
+  task shoot; begin take_snap = 1; clocks(1); take_snap = 0; clocks(4); end endtask
+  task lane_clock(input on); begin @(negedge lane_ideal) lane_on = on; clocks(4); end endtask
+  // the order of the firmware: link_reset 1, new clock, link_reset 0, lock
+  task restart(input real new_phase, input real new_half);
+    begin
+      link_reset = 1; clocks(4); lock = 0; lane_clock(0);
+      phase = new_phase; lane_half = new_half; clocks(8);
+      lane_clock(1); clocks(20); link_reset = 0; clocks(10); lock = 1; clocks(60);
+    end
+  endtask
+  task all_quiet(input [255:0] what);                     // AdcIn and the lane rows
+    begin check(what, {a, b} != 0, 0); check(what, snap != 0, 0); check(what, {align_a, align_b} != 0, 0); end
+  endtask
+
+  integer k, errors;
+  reg [63:0] kept;
+  reg [7:0] first, sample_a, sample_b;
+
+  initial begin #20_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
+
+  initial begin
+    // ---- no lane clock since power-up: in reset, then released
+    clocks(50); check("dead rows", status, 0); all_quiet("dead rows");
+    link_reset = 0; clocks(20); clear; clear; shoot;
+    check("dead rows", status, 0); all_quiet("dead rows");
+    // ---- the clock starts after the release
+    lane_clock(1); clocks(10); check("no lock rows", status, 0); all_quiet("no lock rows");
+    lock = 1; clocks(60); run(1000);
+    check("late clock", jumps + pair_bad, 0); check("late clock", status, 1);
+
+    // ---- sample k of each word, the groups on their channels
+    for (k = 0; k < 8; k = k + 1) begin
+      pick = k; clocks(4); run(300);
+      check("pick sample", pick_bad, 0); check("pick groups", pair_bad, 0); check("pick sample", jumps, 0);
+    end
+    // the groups by their absolute value: group A stands still at 0, 1, .. only on its own channel
+    pick = 0; clocks(4); check("swap", a[1:0], 0); check("swap", b[1:0], 1);
+    pick = 4; clocks(4); check("swap", a[1:0], 1); check("swap", b[1:0], 0);
+    pick = 1;
+
+    // ---- the ramp in order at eight phases, the clock running before the release
+    for (k = 0; k < 8; k = k + 1) begin
+      restart(k * 1.0, 4.0); run(10000);
+      check("phase ramp", jumps, 0); check("phase ramp", pair_bad + pick_bad, 0); check("phase status", status, 1);
+    end
+
+    // edges at the same time: the count is seen one step early or late, also at the start
+    for (k = 0; k < 16; k = k + 1) begin
+      restart(0.0, 4.0); run(200);
+      check("phase ramp", jumps + pair_bad + pick_bad, 0); check("phase status", status, 1);
+    end
+
+    // ---- 100 ppm slow, then fast: a slip every 20000 to 40000 clocks, whole words lost or repeated
+    for (k = 0; k < 2; k = k + 1) begin
+      restart(3.0, k ? 3.9996 : 4.0004); run(5000);
+      check("phase status", {status, jumps != 0}, 4'b0010);
+      run(45000);
+      check("drift slip", status, 5);
+      check("drift goes on", jumps >= 1 && jumps <= 3, 1);
+      check("drift words", jump_max <= 3, 1);
+      check("drift words", pair_bad + pick_bad, 0);
+    end
+    link_reset = 1; clocks(10); check("reset slip", status, 1); all_quiet("reset rows");
+
+    // ---- the snapshot: one word, all lanes, kept until the next strobe
+    restart(5.0, 4.0);
+    for (k = 0; k < 2; k = k + 1) begin
+      shoot; kept = snap; errors = 0;
+      for (s = 0; s < 4; s = s + 1) begin
+        for (n = 0; n < 8; n = n + 1) begin sample_a[n] = kept[4 * n + s]; sample_b[n] = kept[32 + 4 * n + s]; end
+        if (s == 0) first = sample_a;
+        if (sample_a !== first + s || sample_b !== (sample_a ^ 8'h55) || first[1:0] !== 0) errors = errors + 1;
+      end
+      check("snap one word", errors, 0);
+      clocks(101); check("snap kept", snap == kept, 1);
+    end
+    shoot; check("snap next", snap == kept, 0);
+
+    // ---- the lane check
+    check("check stays", align_a[7:1] != 0 && align_b[7:1] != 0, 1);
+    mode = PATTERN; clocks(20); check("check stays", align_a[7:1] != 0 && align_b[7:1] != 0, 1);
+    clear; clocks(200); check("check clear", align_a, 9'h100); check("check clear", align_b, 9'h100);
+    for (k = 0; k < 16; k = k + 1) begin
+      late = k; clocks(20); clear; clocks(200);
+      // lane 0 late is seen as every other lane of the group being off
+      check("check late", align_a, k == 0 ? 9'h1fe : k < 8 ? 9'h100 | 1 << k : 9'h100);
+      check("check late", align_b, k == 8 ? 9'h1fe : k > 8 ? 9'h100 | 1 << (k - 8) : 9'h100);
+    end
+    late = 99; mode = DEAD; clocks(20); clear; clocks(200);
+    check("check dead", {align_a, align_b}, 0);
+    mode = WORDS; clocks(200); check("check words", {align_a, align_b}, {9'h008, 9'h008});
+    // link_reset empties it without a strobe
+    mode = RAMP; clocks(20); link_reset = 1; clocks(4); all_quiet("reset rows");
+    mode = PATTERN; clocks(20); link_reset = 0; clocks(200);
+    check("check reset", {align_a, align_b}, {9'h100, 9'h100});
+
+    // ---- the clock stops, first with a lock that does not notice, and comes back
+    mode = RAMP; clocks(20); shoot; check("snap next", snap != 0 && align_a != 0 && status == 1, 1);
+    lane_clock(0); clocks(30); check("stop lock", status, 5); all_quiet("stop rows");
+    lock = 0; clocks(10); check("stop lock", status, 6); clear; clear; shoot; all_quiet("stop rows");
+    lane_clock(1); clocks(40); all_quiet("stop rows"); lock = 1; clocks(60);
+    check("stop rows", snap != 0, 0); run(10000);
+    check("again ramp", jumps + pair_bad + pick_bad, 0); check("again ramp", status, 7);
+    shoot; check("snap next", snap != 0, 1);
+    link_reset = 1; clocks(10); check("reset lost", status, 1);
+
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
+    $finish;
+  end
+endmodule

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Pad electrical keys from our own pad table, run by the chip flow before place and route.
-PINS.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of pad_table() of the board
+PINS.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE / DIFFRESISTOR of pad_table() of the board
 per net (keys != UNSET, in PIN_FILE_KEYS order); the whole row incl. SRMODE goes to PADS.json
-({ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}}, UNSET = "-" = no term) for the
+({ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}} and
+DIFFRESISTOR of an LVDS input, UNSET = "-" or an absent key = no term) for the
 option --pads of the bitgen. Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv] (rewrites
 PINS.txt, prints one count line; --from-csv: PINS.txt is first written as the "net ball" lines of
 the rows of PINS.csv that have a net). Why SRMODE stays out of the pin file: flow/README.md."""
@@ -42,9 +43,9 @@ def main():
             continue
         net, ball = f
         if net not in table:
-            raise SystemExit("pins_elec: net %s (ball %s) not in fpga/boards/hds307s/pins.py PINS" % (net, ball))
+            raise SystemExit("pins_elec: net %s (ball %s) not in PINS of %s" % (net, ball, BOARD.pins.__file__))
         row = table[net]
-        out.append(" ".join(f + ["%s=%s" % (k, row[k]) for k in PIN_FILE_KEYS if row[k] != UNSET]))
+        out.append(" ".join(f + ["%s=%s" % (k, row[k]) for k in PIN_FILE_KEYS if row.get(k, UNSET) != UNSET]))
         pads[ball.upper()] = dict(row, net=net)
         seen.add(net)
     if seen != set(table):   # every table net has a ball: never a silently unconfigured pad

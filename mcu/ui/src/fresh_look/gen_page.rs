@@ -2,12 +2,13 @@
 //! preview (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value number M face
 //! and its prefix + unit S face; the selected one SURFACE_HI with a GREEN bar and the edited digit
 //! underlined), the tray (`crate::tray`, no selected cell), the output note (RED pill "OUT OFF" +
-//! the note right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table
+//! the note right-aligned in the top bar; without one "Out of spec" in ORANGE above the top
+//! frequency of the model), the OUT OFF pill, the scroll marks, the "No table
 //! loaded" note, rows 5 and 6.
 
 use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::band_work::BandWork;
-use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
+use crate::carbon::{GREEN, GREY2, GROUND, LINE, ORANGE, RED, SURFACE, SURFACE_HI};
 use crate::draw::{Area, hline, rect, vline};
 use crate::face::{self, FACE_M, FACE_S};
 use crate::main_chrome::{TOP_STRIP_END, pill, power_icons, split_fits};
@@ -34,7 +35,7 @@ pub(crate) const VALUE_ROOM: i32 = 180;
 /// The selected row's fill x range and its GREEN bar's right column.
 pub const ROW_COLS: (i32, i32) = (10, 309);
 const BAR_X1: i32 = 12;
-/// Output pill x0..x1; the (invented) output note's right end and baseline (S face, RED).
+/// Output pill x0..x1; the (invented) output note's right end and baseline (S face).
 pub const OUT_PILL: (i32, i32) = (46, 101);
 pub const NOTE_END: (i32, i32) = (284, crate::main_chrome::STRIP_BASE);
 /// The shape name: pen x, baseline (M face).
@@ -106,14 +107,16 @@ pub fn draw_cached(
     if f.rows_hit(0, TOP_STRIP_END) {
         pill(f, 2, 41, Code::WHITE, "GEN", Code::BLACK);
         let (x0, x1) = OUT_PILL;
+        let mut note = (if v.out_of_spec { "Out of spec" } else { "" }, ORANGE);
         match v.out {
             Output::On => pill(f, x0, x1, GREEN, "OUT ON", Code::BLACK),
             Output::Off => pill(f, x0, x1, SURFACE, "OUT OFF", GREY2),
-            Output::Note(note) => {
+            Output::Note(why) => {
                 pill(f, x0, x1, RED, "OUT OFF", Code::WHITE);
-                face::text_r(f, FACE_S, note, NOTE_END.0, NOTE_END.1, RED);
+                note = (why, RED);
             }
         }
+        face::text_r(f, FACE_S, note.0, NOTE_END.0, NOTE_END.1, note.1);
         face::text(f, FACE_M, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
         power_icons(f, &v.power);
     }

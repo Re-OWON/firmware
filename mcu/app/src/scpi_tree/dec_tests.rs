@@ -209,7 +209,11 @@ impl Rig {
         let mut app = App::new(Setup::default(), user::UserSettings::new());
         *app.user = Setup::default();
         (s.start)(&mut app, variant as usize);
-        Rig { engine: Scpi::new(&TREE), inst: Instrument::new("v1", "0001"), app }
+        Rig {
+            engine: Scpi::new(&TREE),
+            inst: Instrument::new("v1", scope_core::model::Model::of_tag("HDS272SE_1"), "0001"),
+            app,
+        }
     }
 
     fn message(&mut self, msg: &str) -> (Stored, Vec<u8>) {

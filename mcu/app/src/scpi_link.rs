@@ -82,7 +82,8 @@ pub fn apply_ops<P: Ports>(
                 }
             }
             Op::Mode(m) => {
-                let _ = app.apply(Command::Mode(m), ports);
+                let e = app.apply(Command::Mode(m), ports).err();
+                done.failed = done.failed.or(e);
             }
             Op::Fft => fft_restarted = app.apply_fft_view(ports, menu, p.fft()),
             // the FFT view took this Setup already: one restart, as its key

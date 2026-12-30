@@ -69,11 +69,11 @@ impl fpgamap::glass::readback::Waiter for Time<'_> {
     }
 }
 
-/// The storage drivers a file access needs (`drive::Drive::new`): the flash (None = it failed its
-/// ID check) and port A (drive lines). Built per call by `Hw::store`.
+/// The storage drivers a file access needs (`drive::Drive::new`): the flash (or why
+/// it does not work) and port A (drive lines). Built per call by `Hw::store`.
 #[derive(Clone, Copy)]
 pub(crate) struct Store<'a> {
-    pub(crate) flash: Option<&'a drive_flash::SpiFlash>,
+    chip: &'a Result<drive_flash::SpiFlash, drive_flash::FlashError>,
     pub(crate) port_a: &'a gpio::PortA,
 }
 
@@ -81,11 +81,17 @@ impl<'a> Store<'a> {
     /// From the two drivers of `Hw`, for a caller that keeps the others (else `Hw::store`).
     #[inline]
     pub(crate) fn new(
-        flash: &'a Result<drive_flash::SpiFlash, drive_flash::FlashError>,
+        chip: &'a Result<drive_flash::SpiFlash, drive_flash::FlashError>,
         port_a: &'a gpio::PortA,
     ) -> Self {
-        Store { flash: flash.as_ref().ok(), port_a }
+        Store { chip, port_a }
     }
+
+    /// The flash driver, None = the chip failed its ID check.
+    pub(crate) fn flash(self) -> Option<&'a drive_flash::SpiFlash> {
+        self.chip.as_ref().ok()
+    }
+
     /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC
     /// block (`usb.disk`).
     pub(crate) fn drive<'b>(
@@ -93,7 +99,7 @@ impl<'a> Store<'a> {
         kick: &'a mut dyn FnMut(),
         disk: &'a mut usb_disk::Disk<'b>,
     ) -> crate::drive::Drive<'a, 'b> {
-        crate::drive::Drive::new(self.flash, self.port_a, kick, disk)
+        crate::drive::Drive::new(self.flash(), self.port_a, kick, disk)
     }
 
     /// `drive` out of line, for an access that runs on an event (a key, a console command, a file
@@ -248,7 +254,9 @@ pub(crate) struct About {
     /// The FPGA rows read when it opened (image id 0xBE; on the v3 image ID map_rev 0x04 and build
     /// 0x06).
     pub(in crate::pass) image: fpgamap::image::Loaded,
-    /// The scope's serial number, read when it opened.
+    /// The scope's model name, model tag and serial number, read when it opened.
+    pub(in crate::pass) model: &'static str,
+    pub(in crate::pass) tag: &'static str,
     pub(in crate::pass) serial: &'static str,
     pub(in crate::pass) display: scope_core::display_id::DisplayKind,
 }

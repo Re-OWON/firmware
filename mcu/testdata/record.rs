@@ -32,7 +32,7 @@ const fn put(mut r: [u8; 2156], at: usize, v: u16) -> [u8; 2156] {
 
 const fn build() -> [u8; 2156] {
     let mut r = [0u8; 2156];
-    let model = b"HDS307S";
+    let model = b"HDS272SE_1"; // the tag; the name on the case is HDS307S
     let mut i = 0;
     while i < model.len() {
         r[0x22C + i] = model[i];

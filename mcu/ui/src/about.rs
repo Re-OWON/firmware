@@ -1,5 +1,5 @@
 //! About panel over the trace area: model, serial, firmware version, FPGA image, turned-on time,
-//! display kind.
+//! display kind, model tag.
 //! Opened by the About item, closed by the next key (that key does nothing else).
 //! Layout: label + value in two columns, white on the panel colour, a hint line at the bottom.
 //! FPGA row: image ID (register 0xBE); on an interface v3 image also map_rev (0x04, shown as
@@ -19,6 +19,8 @@ pub use cold::draw;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct About<'a> {
     pub model: &'a str,
+    /// The model tag of the identity area (`scope_core::model::Model::tag`).
+    pub tag: &'a str,
     pub serial: &'a str,
     pub firmware: &'a str,
     /// 0xBE image ID.
@@ -35,7 +37,7 @@ pub struct About<'a> {
 pub const PANEL: Area =
     Area { y1: crate::menu::PANEL_AREA.y1 + LINE_STEP, ..crate::menu::PANEL_AREA };
 const LINE_STEP: i32 = crate::menu::PANEL_LINE_Y[1] - crate::menu::PANEL_LINE_Y[0];
-/// Text baselines: the value rows, the interface line, the key line.
+/// Text baselines: the value rows, the interface line with the model tag, the key line.
 pub(crate) const ROW_Y: [i32; 3] = crate::menu::PANEL_LINE_Y;
 const USB_Y: i32 = ROW_Y[2] + LINE_STEP;
 const KEY_Y: i32 = crate::menu::PANEL_KEY_Y + LINE_STEP;
@@ -91,6 +93,7 @@ mod tests {
 
     const A: About = About {
         model: "HDS307S",
+        tag: "HDS272SE_1",
         serial: "0001",
         firmware: "0.1",
         image_id: 0x53C4,

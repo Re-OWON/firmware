@@ -562,7 +562,7 @@ fn genz_flash_s1_reload_screen_and_key_words(c: &mut Console, end: u8) {
         let reply = reply_text(line(c, std::format!("KEY {wrong}").as_bytes(), end));
         assert_eq!(reply, b"ERR KEY <name> [HOLD <1..10000 ms>]\r\n", "{wrong}");
     }
-    assert!(line(c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
+    assert!(line(c, b"ID?", end).is_reply_starting(b"ID Re:OWON "));
     assert!(matches!(line(c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
 }
 

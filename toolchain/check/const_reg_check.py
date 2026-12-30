@@ -32,7 +32,8 @@ or a DSP instead of a flip-flop fails as NOT COMPARABLE (the EG4 maps of yosys i
 start value into a RAM or DSP); bits not compared are listed with the reason. The registers inside pad cells (IDDR / ODDR), PLL,
 BRAM and MULT18 cells the source instantiates are settings of those cells, no flip-flops: not covered.
 HDS_BUILD (hex, the environment of pnr.sh, as the emit reads it) = the build word: the constant bits of rd_group_0 follow it (CONST_BITS).
-HDS_IMAGE=restore (the same environment) = the restore image, which has none of the registers of CONST_BITS: its list is empty.
+HDS_IMAGE=restore or pads (the same environment) = the restore image or the pad test design (fpga/boards/lvds_pads), which have none of
+the registers of CONST_BITS: their list is empty.
 Last line: CONST-REG-CHECK PASS n registers | FAIL k without FF; exit 0 | 1 (selftest: SELFTEST PASS | FAIL, 0 | 1)."""
 import collections
 import fnmatch
@@ -572,9 +573,9 @@ def run_init(text, js, out=print, const_bits=None, env=None):
     merged = merge_partners(text, have, ALLOW)
     fails += ['NO FLIP-FLOP  %s' % r for r in check(have, ALLOW, merged)[0]]
     env = os.environ if env is None else env
-    if const_bits is None and env.get('HDS_IMAGE') == 'restore':
+    if const_bits is None and env.get('HDS_IMAGE') in ('restore', 'pads'):
         const_bits = {}
-        out('check not asked of the restore image: STALE ENTRY of CONST_BITS (registers of the product image); no constant bit is allowed')
+        out('check not asked of the ' + env['HDS_IMAGE'] + ' image: STALE ENTRY of CONST_BITS (registers of the product image); no constant bit is allowed')
     const_bits = CONST_BITS if const_bits is None else const_bits
     build, bad = build_word(text, env)
     fails += bad + const_bit_failures(consts, const_bits, build)

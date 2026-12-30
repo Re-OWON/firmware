@@ -111,11 +111,12 @@ const OPTIONS: [Opt; 12] = [
     // it stands. `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes
     // "Max 2.500 Vpp at 50 Ohm".., the scope key note; that line does not carry them);
     // drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN
-    // page are refusals); `NOTE - -` = none.
+    // page are refusals); `NOTE - -` = none. `MODEL=<tag>` = the model whose top frequency the
+    // warning goes by (default: the top model), `FREQ=<Hz>` = the frequency.
     Opt {
         flag: "--gen",
         help: "the GEN screen after keys: <out_prefix>.png and .565",
-        operands: "<out_prefix> [KEY | GENUI=<GENUI line> | NOTE=<NOTE? reply>]...",
+        operands: "<out_prefix> [KEY | GENUI=<GENUI line> | NOTE=<NOTE? reply> | MODEL=<tag> | FREQ=<Hz>]...",
         required: 1,
         tail: true,
         run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),

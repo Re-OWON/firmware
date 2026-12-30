@@ -166,6 +166,8 @@ pub struct Screen<'a> {
     pub cursor_focus: bool,
     pub gen: &'a gen_screen::GenSettings,
     pub gen_ui: &'a gen_screen::GenUi,
+    /// The generator of this scope's model (its top frequency: the GEN page's warning).
+    pub generator: Option<scope_core::model::Generator>,
     /// The loaded file table of the GEN preview (fw: files::arb::ArbLoad::preview).
     pub arb_table: &'a scope_core::gen::TablePreview,
     /// The preview curve of the shown setting, filled before the band draw (fw:

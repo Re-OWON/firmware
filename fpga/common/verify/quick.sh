@@ -10,7 +10,7 @@
 # One line per block with its seconds; logs: fpga/build/verify_<block>.log
 # Last line: QUICK PASS|FAIL <good>/<n>. Exit 0 only for PASS, 1 = FAIL, 2 = an argument or a bad list.
 set -o pipefail
-REST="model port_rules restore trig_align record_capture record_writer prefetch readout xy compose gen fectl"
+REST="model port_rules restore trig_align record_capture record_writer prefetch readout xy compose gen fectl lvds_capture setup_bus"
 PARTS="chip=8"   # BLOCK=<n>: the damages of BLOCK are shared by n jobs (DMG_PART of damage.sh)
 
 stop() { echo "quick.sh: $*" >&2; exit 2; }

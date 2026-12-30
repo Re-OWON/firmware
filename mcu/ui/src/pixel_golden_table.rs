@@ -42,7 +42,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("scope note hint long, menu open", 0xB1040BF7),
     ("scope note error", 0x0AB27EB2),
     ("scope note error long, menu open", 0xBD61DD13),
-    ("scope About panel", 0xAF8035D8),
+    ("scope About panel", 0x589F1A09),
     ("scope image panel missing", 0xC7CC235C),
     ("scope image panel other id", 0xDAE2ECC3),
     ("test screen key", 0x2062FA5F),

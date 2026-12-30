@@ -14,6 +14,7 @@ if not __package__:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from scope import regmap_scan, rows_compose, rows_fectl, rows_frontend, rows_gen, rows_pads, rows_readout
+from boards import BOARD
 from common import rows_base
 from scope import rows_recorder, rows_stats, rows_trigger, rows_trigser, rows_unit_test, rows_xy
 from common.flash_map import BLOCK, PAGE, RECORD_BASE, RELOAD_SLOTS, SLOT_A_END, SPI1_SIZE      # noqa: F401  (the importers read them here)
@@ -41,6 +42,18 @@ from scope.rows_unit_test import UNIT_REV                                       
 # 1 0x91-0x9F, unit (HDS_IMAGE=unit) has all of them. A row names its kinds in Row.images; in an
 # image of another kind it reads 0. 0 (what an absent row reads) is no kind.
 IMAGE_KINDS = {"product": 1, "debug": 2, "unit": 3}
+# The row image_kind is two fields: [7:0] the kind, [15:8] the code of the board the image was
+# built for (BOARD.code of fpga/boards/<board>/, 0 = HDS307S). The firmware runs only on an image
+# with its own board code: the pins of another board differ.
+KIND_BITS = 8
+BOARD_CODE = BOARD.code
+
+
+def image_kind_word(kind):
+    """the word the row image_kind reads in an image of kind `kind` (a name of IMAGE_KINDS)"""
+    assert IMAGE_KINDS[kind] < 1 << KIND_BITS and 0 <= BOARD_CODE < 1 << 16 - KIND_BITS, "image_kind: a field too wide"
+    return BOARD_CODE << KIND_BITS | IMAGE_KINDS[kind]
+
 
 # register windows (docs/developer/46-register-map.md, Windows): owner -> its address ranges. address[7:4]
 # names the owner; three ranges are shared: 0xA0-0xAF (the front end control rows below 0xA8, the
@@ -241,7 +254,7 @@ def check():
     returns the row count"""
     spans = sorted(span for ranges in WINDOWS.values() for span in ranges)
     assert all(a[1] < b[0] for a, b in zip(spans, spans[1:])), "windows overlap"
-    assert 0 not in IMAGE_KINDS.values() and len(set(IMAGE_KINDS.values())) == len(IMAGE_KINDS), "image kind values"
+    assert 0 not in IMAGE_KINDS.values() and len(set(image_kind_word(k) for k in IMAGE_KINDS)) == len(IMAGE_KINDS), "image kind values"
     # on the row lists themselves: the dicts keep the last row of an address or a name and hide the
     # others
     for what, key in (("address", lambda r: "0x%02X" % r.addr), ("name", lambda r: r.name)):

@@ -142,13 +142,14 @@ Two serial buses leave the FPGA for chips of the converter side. They are named 
 | Bus | Data | Clock | Frame lines | Other | Word | Registers |
 |---|---|---|---|---|---|---|
 | S24 | ball T4 | ball P5 | balls T5, P6 | - | 24 bits | 0xFE low, 0xFF high |
-| S32 | ball E8 | ball D8 | ball E7 | ball D6 | 32 bits | 0xFA low, 0xFB high |
+| S32 | ball E8 | ball D8 | ball E7 | - | 32 bits | 0xFA low, 0xFB high |
 
 - Balls and registers: SEEN in both LS groups. The eight balls carry the pad class that reads as 2.5 V or 3.3 V at 4 mA ([how to read a cell](board-pins.md#how-to-read-a-cell)). Of the S24 balls the nine-pair images drive T4, T5 and P5, of the S32 balls only E7, as the generator DAC clock; their buses were not read.
-- **Frame (SIMULATED on 6B9C037A):** the frame line goes low, the word leaves high bit first, a bit is taken at the rising clock edge, 3.2 us per bit. S24: ball T5 low, ball P6 stays 1. S32: ball E7 low, ball D6 stays 1. Both run on the 10 MHz clock of PLL3.
+- **Frame (SIMULATED on 6B9C037A):** the frame line goes low, the word leaves high bit first, a bit is taken at the rising clock edge, 3.2 us per bit. S24: ball T5 or P6 low, the other stays 1. S32: ball E7 low. At rest clock and data are 0; the data changes at the falling clock edge, and the frame line goes high with the falling edge after the last bit. Both run on the 10 MHz clock of PLL3.
 - **Two halves of the converter on S24:** one more bit above the 24, which is not sent, picks the frame line: 0 = T5, the half of CH2; 1 = P6, the half of CH1 (SAID by the project FreeHDS, in use on one HDS2202S).
-- On 1A8279E0 the start of a frame looks the same, but there both T5 and P6 went low (SIMULATED, first 13 bits only; the full word was not recorded).
-- The word arrives on the wire with data bits 13 and 14 of the MCU bus exchanged. This is the exchange of the two bus data balls known from the HDS307S; it is on these boards too (SIMULATED).
+- Both images send one frame by themselves right after the start: 24 zeros on S24 with T5 and P6 low together. A written word pulls only one of the two low (SIMULATED on 6B9C037A and 1A8279E0).
+- **The word leaves as the MCU wrote it**, on both buses of both images (SIMULATED on 6B9C037A and 1A8279E0, with MCU data bit 13 on ball A14 and bit 14 on ball B15). An earlier version of this page said that bits 13 and 14 are exchanged; that simulation had the two balls exchanged.
+- **Ball D6 is no line of this bus:** it carries a free-running 1 kHz square wave, 500 us per level, without any register write (SIMULATED on 6B9C037A and 1A8279E0). The HDS307S has the same signal on ball E4 (`out35`). What it feeds is OPEN.
 - What the chips are: S32 = the clock chip 8V97051 of the LS-8 boards; its words have the form of that chip's registers and carry its chip ID (SEEN in the words, read with the data sheet). S24 = the converter: the original firmware sends its converter set-up there (GUESS until the lines are traced on a board).
 - **How many words the original firmware sends at boot (SIMULATED, a boot with default settings):** with the record of an HDS307S, HDS2102 `_LS`: 32 converter set-up words and 12 gain words; with the record of a real HDS2102S only the 12 gain words, and the set-up with [a later start](firmware.md#a-boot-per-tag). HDS2202 `_LS`: the same and 16 more on the second bus. The values are not given here.
 
@@ -211,7 +212,7 @@ The meter protocol is the same in all ten older apps that were read (SEEN); that
 
 ## 10. What our source would have to change per board
 
-The board facts of the HDS307S (pin list and pad table, converter pads, clock numbers, display scan, roles of the control outputs) sit in one package of the FPGA design from the release after 0.1.1 on. The core of the design, the register map, the MCU bus pads, the picture and the meter protocol can stay the same for every image that was read.
+The board facts of the HDS307S sit in one package, `fpga/boards/hds307s/`: pin list and pad table (`pins.py`, `pins.csv`), converter pads (`converter_pads.py`), clock numbers (`clock_params.py`), display scan (`lcd_timing.py`) and the roles of the control outputs (`board_pins.py`). The core of the design, the register map, the MCU bus pads, the picture and the meter protocol can stay the same for every image that was read.
 
 | Board | FPGA side | MCU side |
 |---|---|---|
@@ -232,7 +233,7 @@ The board facts of the HDS307S (pin list and pad table, converter pads, clock nu
 | Lane R2; the word boundary of a lane on the chip; the K3 frequency | a unit |
 | Which input socket is on which lane group | a unit with a signal on one channel |
 | What 0x0B reports | a unit, or the netlist read further |
-| Whether T5 and P6 both frame a word on LS-8; the role of ball D6 | words recorded on the balls |
+| What the 1 kHz of ball D6 feeds | a trace on a board |
 | The link of the nine-pair boards | its image read as the two LS images were |
 | PC3, and the second analog channel of V1.7.0 | a photo or measurement of an old HDS242S or HDS272S board |
 | Which panels carry which kind letter | the identity record of a second scope |

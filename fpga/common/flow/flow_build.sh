@@ -16,8 +16,9 @@ R=$PWD; T=toolchain/nextpnr_eg4
 # the pinned prjeagle: sets PYTHONPATH and PRJEAGLE_DB (its chip database), refuses a clone beside the tag
 . toolchain/prjeagle_env.sh || exit 1
 DB_DIR=$PRJEAGLE_DB
-# pin list and PLL input frequencies of the board
+# pin list, top module and PLL input frequencies of the board
 PINS_CSV=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.pins_csv)') || exit 1
+TOP=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.top)') || exit 1
 PLL_FIN=$(cd fpga && python3 -m common.clock_table pll_fin) || exit 1
 TIMEBIN=${TIMEBIN:-$GTIME}
 python3 toolchain/nextpnr_eg4/chk_chipdb.py $META > /dev/null || exit 1     # stale chipdb -> fail
@@ -38,7 +39,7 @@ echo "flow: lut=$EG4_LUT abc9=$EG4_ABC9"
 eg4_synth_check $YOSYS || exit 1
 cp $NL $W/netlist.v || exit 1
 NL=$W/netlist.v
-eg4_synth_command hds307s_fpga $EG4_LUT $ABC > $W/synth.ys || exit 1
+eg4_synth_command $TOP $EG4_LUT $ABC > $W/synth.ys || exit 1
 echo "flow: $(cat $W/synth.ys)"
 # the libraries are read before the netlist
 YCMD="read_verilog -lib $EG4_SHARE/eg4_cells_bb.v; read_verilog -lib $EG4_SHARE/eg4_cells_sim.v; \
@@ -142,5 +143,5 @@ cat $W/bitgen.log
 python3 toolchain/bitstream/eg4_decode.py $W/fpga.bin $W --sha
 # the global-clock list of our own decoded image (nets through a gclk_ctmux), no other image's list
 python3 fpga/common/flow/gclk_from_nl.py $W/nl $W/gclk_drivers.json > $W/gclk.log || exit 1
-python3 -m prjeagle.verilog $DB_DIR $W/nl --pins $PINS_CSV --sim --top hds307s_fpga --pll-fin $PLL_FIN --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
+python3 -m prjeagle.verilog $DB_DIR $W/nl --pins $PINS_CSV --sim --top $TOP --pll-fin $PLL_FIN --names $(python3 toolchain/nextpnr_eg4/names.py $W/net_names.json $W/nl) \
   --gclk $W/gclk_drivers.json -o fpga/build/pnr/hdssim/hds_$NAME.v > $W/verilog.log 2>&1

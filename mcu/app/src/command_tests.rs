@@ -238,7 +238,7 @@ impl Unit {
                 bus: RegFile::default(),
             },
             scpi: Scpi::new(&TREE),
-            i: Instrument::new("v1", "0001"),
+            i: Instrument::new("v1", scope_core::model::Model::of_tag("HDS272SE_1"), "0001"),
         };
         apply_menu(&mut u.app.user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS, None);
         u.app.start_shown(&mut u.engine, *u.app.user);
@@ -738,6 +738,30 @@ fn mode_key_and_scpi_set_the_same() {
     s.scpi(":MODe OSC");
     assert_eq!(k.app.mode, Mode::Osc);
     assert_same(&k, &s, "mode OSC");
+}
+
+/// A model without a generator: the Mode key and SCPI reach no GEN screen, no setting and no burst
+/// start, and the output stays off. `*RST` reports no error there.
+#[test]
+fn a_model_without_a_generator_offers_none() {
+    let mut u = Unit::boot();
+    u.app.set_generator(None);
+    let before = *u.app.gen;
+    u.key(Key::Mode);
+    u.key(Key::Mode);
+    assert_eq!(u.app.mode, Mode::Osc, "SCOPE -> DMM -> SCOPE");
+    let mut on = before;
+    on.on = true;
+    for m in [Command::Mode(Mode::Gen), Command::Gen(on)] {
+        assert_eq!(u.app.apply(m, &mut u.engine), Err(scpi::Error::HARDWARE_MISSING), "{m:?}");
+    }
+    assert_eq!((u.app.mode, *u.app.gen), (Mode::Osc, before));
+    for msg in [&b":MODe AG"[..], b":CHANnel ON", b":FUNCtion:FREQuency 2000"] {
+        assert_eq!(scpi_applied(&mut u, msg).failed, Some(scpi::Error::HARDWARE_MISSING));
+    }
+    assert_eq!(scpi_applied(&mut u, b"*RST").failed, None);
+    u.scpi("*TRG");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("-241,"));
 }
 
 /// The Measure menu key sequence whose last press switches the FFT view on (Event::Fft): searched

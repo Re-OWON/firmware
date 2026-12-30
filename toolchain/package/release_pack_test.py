@@ -35,7 +35,7 @@ def good():
 
 def pack_of(parts):
     return update_file.Package("c" * 40, release_pack.APP_BASE, parts["loader"], parts["bootloader"], parts["app"],
-                               update_file.Fpga(parts["fpga"], 0x1234, 7), parts["restore"])
+                               update_file.Fpga(parts["fpga"], 0x1234, 7), parts["restore"], "parallel")
 
 
 def fails(want, call, *args):
@@ -80,9 +80,9 @@ class Fixture:
         package.regmap_ids, package.elf_regs = lambda _kind: (0x1234, 7, 1), lambda _elf: self.elf_ids
 
     def pin(self, name, image, pinned=None):
-        with open(os.path.join(self.tmp, name + "_image.bin"), "wb") as f:
+        with open(os.path.join(self.tmp, release_pack.PINNED_FILES[name] + ".bin"), "wb") as f:
             f.write(image)
-        with open(os.path.join(self.tmp, name + "_image.pin"), "w") as f:
+        with open(os.path.join(self.tmp, release_pack.PINNED_FILES[name] + ".pin"), "w") as f:
             f.write((pinned or release_pack.sha(image)) + "\n")
 
     def bundle(self, kind="product"):
@@ -158,11 +158,11 @@ def refuses_before_the_build(f):
         f.pin(name, other, release_pack.sha(image))
         ok.append(f.refused(f"the {name} image has sha256 " + release_pack.sha(other)[:12], "its pin names " + release_pack.sha(image)[:12]))
         f.pin(name, image, release_pack.sha(image)[:63])
-        ok.append(f.refused(f"{name}_image.pin is damaged"))
+        ok.append(f.refused(f"{release_pack.PINNED_FILES[name]}.pin is damaged"))
         f.pin(name, image)
-        os.rename(os.path.join(f.tmp, name + "_image.pin"), os.path.join(f.tmp, "away"))
+        os.rename(os.path.join(f.tmp, release_pack.PINNED_FILES[name] + ".pin"), os.path.join(f.tmp, "away"))
         ok.append(f.refused(f"no pinned {name} image"))
-        os.rename(os.path.join(f.tmp, "away"), os.path.join(f.tmp, name + "_image.pin"))
+        os.rename(os.path.join(f.tmp, "away"), os.path.join(f.tmp, release_pack.PINNED_FILES[name] + ".pin"))
     f.pin("restore", noise(2000))
     ok.append(f.refused("no bitstream with a multiboot trigger"))
     f.pin("restore", f.pinned["restore"])

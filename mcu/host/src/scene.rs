@@ -235,6 +235,7 @@ fn product() -> Vec<Scene> {
     all_u.set_show(3);
     let about = ui::about::About {
         model: "HDS307S",
+        tag: "HDS272SE_1",
         serial: "0",
         firmware: "product",
         image_id: 0x1234,

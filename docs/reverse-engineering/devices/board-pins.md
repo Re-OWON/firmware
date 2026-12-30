@@ -100,7 +100,7 @@ The same in every image; the order was confirmed on 62732C27, 6B9C037A and 1A827
 |---|---|
 | Address bits 16 to 23 | E11 D11 D12 G14 F14 F13 E13 H13 |
 | Chip select, write strobe, read strobe | D14, D16, E15 |
-| Data bits 0 to 15 | C15 C16 E16 F15 C11 A11 B12 A12 C13 A13 B14 C10 E10 B15 A14 B16 |
+| Data bits 0 to 15 of the MCU | C15 C16 E16 F15 C11 A11 B12 A12 C13 A13 B14 C10 E10 A14 B15 B16 |
 
 ## Control outputs that follow one register bit
 

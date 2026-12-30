@@ -96,6 +96,7 @@ pub struct Drawn {
 /// One step of a change key: `x` folded into `h` (a multiply-rotate hash; equal inputs give equal
 /// keys, unequal ones differ except for a 2^-64 collision, which would only delay a redraw to the
 /// next change).
+#[inline(never)] // a 64-bit product, one copy
 fn key_mix(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
 }

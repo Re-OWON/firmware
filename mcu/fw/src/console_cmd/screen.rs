@@ -309,7 +309,7 @@ impl HeldUsb<'_> {
             self.scsi,
             self.disk,
             self.device.state(),
-            self.store.flash,
+            self.store.flash(),
             self.store.port_a,
             &mut kick,
         );

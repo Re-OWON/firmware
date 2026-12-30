@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host test of the own pad table (parts D3 and D4; light, cwd = the tree root).
 D3: the pad table of the design package (BOARD.pins) = pins.csv mode / iotype / drive per net (113
-nets, UNSET = empty cell); every row has all PAD_KEYS; flow/pad_clk.txt = its pad_clk_text().
+nets, UNSET = empty cell); every row has all PAD_KEYS (DIFFRESISTOR only where it is set); flow/pad_clk.txt = its pad_clk_text().
 D4: the pin file the flow makes from pins.csv (option --from-csv of the pad key script) against
 the recorded output pins_elec_ref/product.txt: every line equal except IN / BI lines that gain
 exactly " PULLMODE=PULLUP"; no SRMODE in the pin file; pads.json = table rows.
@@ -27,18 +27,18 @@ def check_csv(table):
     rows = [r for r in csv.DictReader(open(BOARD.pins_csv)) if r["net"]]
     nets = {r["net"] for r in rows}
     if nets != set(table):
-        bad.append("pins.csv nets != table: %s" % sorted(nets ^ set(table)))
+        bad.append("%s nets != table: %s" % (BOARD.pins_csv, sorted(nets ^ set(table))))
     for r in rows:
         t = table.get(r["net"])
         if not t:
             continue
-        if set(t) != set(PAD_KEYS) | {"MODE"}:
+        if set(t) | {"DIFFRESISTOR"} != set(PAD_KEYS) | {"MODE"}:   # only an LVDS input has that key
             bad.append("%s: keys %s" % (r["net"], sorted(t)))
         for col, key in (("mode", "MODE"), ("iotype", "IOTYPE"), ("drive", "DRIVE")):
             want = "" if t[key] == UNSET else t[key]
             if r[col] != want:
-                bad.append("%s: pins.csv %s %r != table %s %r" % (r["net"], col, r[col], key, t[key]))
-    print("D3 pins.csv: %d nets checked (mode / iotype / drive)" % len(rows))
+                bad.append("%s: pin list %s %r != table %s %r" % (r["net"], col, r[col], key, t[key]))
+    print("D3 pin list: %d nets checked (mode / iotype / drive)" % len(rows))
     clk = open(os.path.join(HERE, "pad_clk.txt")).read()
     if clk != pad_clk_text():
         bad.append("pad_clk.txt %r != pins.py pad_clk_text() %r" % (clk, pad_clk_text()))
@@ -85,8 +85,9 @@ def check_pins_elec(table):
             bad.append("pads.json %s %s != table" % (ball, row["net"]))
     ns = sum(1 for r in pads.values() if r["SRMODE"] == "ASYNC")
     print("D4 pads.json: %d balls, SRMODE ASYNC %d" % (len(pads), ns))
-    if ns != 33:   # the converter pads and the ADC inputs
-        bad.append("pads.json SRMODE ASYNC %d != 33" % ns)
+    want = BOARD.pins.SRMODE_ASYNC_COUNT   # the converter pads and the ADC inputs
+    if ns != want:
+        bad.append("pads.json SRMODE ASYNC %d != %d" % (ns, want))
 
 
 def main():

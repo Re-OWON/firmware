@@ -27,7 +27,8 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
 pub(crate) fn about_input(about: &About, on_ms: u64) -> ui::about::About<'static> {
     let image = &about.image;
     ui::about::About {
-        model: "HDS307S",
+        model: about.model,
+        tag: about.tag,
         serial: about.serial,
         firmware: console::VERSION,
         image_id: image.id(),

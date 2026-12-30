@@ -7,6 +7,7 @@
 
 use crate::{Plan, Reading, State, Stats, Step, Target};
 use scope_core::file_result::FileResult;
+use scope_core::model::CapTop;
 
 /// Chip link after the DMM mode entry (`crate::mode_plan`). The entry has no answer handshake (0xBB
 /// / 0xEE answer only the 0xCC start), so the first frame is the only sign of life; what the meter
@@ -77,6 +78,8 @@ pub enum Note {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Session {
     link: Link,
+    /// The highest capacitance range of this scope's model (`set_cap_top`).
+    cap_top: CapTop,
     /// Last decoded frame (drives the plans: the chip's own function / input).
     last: Option<Reading>,
     /// Local display hold: the shown reading stays `shown` while set.
@@ -227,6 +230,7 @@ impl Session {
     pub const fn new() -> Self {
         Session {
             link: Link::Off,
+            cap_top: CapTop::Mf20,
             last: None,
             hold: false,
             shown: None,
@@ -241,6 +245,12 @@ impl Session {
             kick_wait: 0,
             asked: None,
         }
+    }
+
+    /// The model of this scope measures capacitance up to `top`; a new session takes the range of
+    /// the top model.
+    pub fn set_cap_top(&mut self, top: CapTop) {
+        self.cap_top = top;
     }
 
     /// REL shown / reported: the chip's frame flag (b7 bit 6) only. The app keeps no REL state of
@@ -412,7 +422,7 @@ impl Session {
     /// Entering DMM mode: the mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC.
     /// Drops a queued plan and a running leave.
     pub fn enter(&mut self) -> Plan {
-        *self = Session { link: Link::Starting, ..Session::new() };
+        *self = Session { link: Link::Starting, cap_top: self.cap_top, ..Session::new() };
         crate::mode_plan()
     }
 
@@ -595,7 +605,7 @@ impl Session {
         if self.link == Link::Off {
             return None; // no entry yet or left: no statistics, no press queued
         }
-        let r = crate::decode(payload)?;
+        let r = crate::decode(payload)?.within(self.cap_top);
         self.frames = self.frames.wrapping_add(1);
         self.asked.iter_mut().flat_map(Asked::keys).for_each(FlagKeys::frame_in);
         self.link = Link::Running;

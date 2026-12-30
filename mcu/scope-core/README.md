@@ -17,6 +17,7 @@ Every `pub mod` of `src/lib.rs`; `decode` and `acq` have their own page. Private
 - `chan_math`: Math channel and low-pass; `channel`: the name of an input channel
 - `decode`: the serial decoders ([src/decode/README.md](src/decode/README.md))
 - `display_id`: which LCD the identity area names, and its lamp curve
+- `model`: which model the tag of the identity area names, and the table of the models on this board
 - `fe`: front end (range, coupling, offset, calibration); `half_gain`: gain ratio of the two ADC
   halves
 - `fft`, `fft_mcu`, `fft_peaks`, `fft_view`: FFT view setting and full-scale level in dBV

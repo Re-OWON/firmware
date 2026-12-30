@@ -10,7 +10,7 @@ from boards import BOARD
 from .clock_table import sdc
 from .port_check import constant_pins, foreign_ports, undriven
 
-CHIP_MODULE = "hds307s_fpga"             # the module name the flow expects
+CHIP_MODULE = BOARD.top
 
 
 def require_pinned_amaranth():

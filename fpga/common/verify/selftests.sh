@@ -15,6 +15,7 @@ run() {
 run dmg_check python3 $V/dmg_check.py
 run structure_check python3 $V/structure_check.py --selftest
 run ivl bash $V/ivl_selftest.sh
+run eg4_prims bash $V/eg4_prims_selftest.sh
 run emit_pair_sums bash $V/emit_pair_sums_selftest.sh
 run mboot_log_check bash fpga/scope/verify/chip/mboot_log_check_test.sh
 run model_compare python3 -I fpga/scope/verify/v3stim/model_compare.py --selftest

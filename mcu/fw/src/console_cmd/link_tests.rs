@@ -14,7 +14,7 @@ fn a_terminal_closed_in_mid_line_leaves_no_half_line_for_the_next() {
     h.terminal(false);
     h.terminal(true);
     let reply = h.line("ID?");
-    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+    assert!(reply.starts_with("ID Re:OWON "), "{reply:?}");
     assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
 }
 
@@ -28,7 +28,7 @@ fn a_terminal_that_opens_gets_no_reply_of_the_one_before() {
     h.terminal(true);
     let reply = h.line("ID?");
     assert!(!reply.contains("OLD"), "{reply:?}");
-    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+    assert!(reply.starts_with("ID Re:OWON "), "{reply:?}");
 }
 
 /// A query whose reply waits for a record belongs to the terminal that asked: closed and opened
@@ -44,7 +44,7 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     h.terminal(false);
     h.terminal(true);
     let reply = h.line("ID?");
-    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+    assert!(reply.starts_with("ID Re:OWON "), "{reply:?}");
     assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
     assert_eq!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
     assert!(h.line("*IDN?").contains("HDS307S"));
@@ -71,11 +71,11 @@ fn fwhost_idn_and_the_usb_serial_string_are_the_serial_of_the_identity_area() {
 #[test]
 fn a_dropped_reply_leaves_a_mark_the_host_reads() {
     let mut h = Harness::boot(drive_with(&[]));
-    assert!(h.s.usb.cdc_tx.push(&[b'.'; 1000]).is_ok());
+    assert!(h.s.usb.cdc_tx.push(&[b'.'; 1010]).is_ok());
     let first = h.line("ID?");
-    assert_eq!(first, ".".repeat(1000), "the reply of the full queue is dropped");
+    assert_eq!(first, ".".repeat(1010), "the reply of the full queue is dropped");
     let second = h.line("ID?");
-    assert!(second.starts_with("ERR reply lost\r\nID Re:OWON HDS307S "), "{second:?}");
+    assert!(second.starts_with("ERR reply lost\r\nID Re:OWON "), "{second:?}");
 }
 
 /// The queue's own rule: a reply that does not fit is dropped whole; the next one that fits is led

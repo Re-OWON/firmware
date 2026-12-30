@@ -1,0 +1,15 @@
+# Ports of lvds_pads.v and their pad settings, from the classes of pad_classes.py. The balls are in pins.csv.
+from ..pad_classes import LVDS_IN, LVDS_OUT, OUT25, PAD_KEYS, PAD_MODE, PIN_FILE_KEYS, UNSET  # noqa: F401 (BOARD.pins)
+
+# net, direction, class, SRMODE: ASYNC where the pad has an IO register
+PINS = (
+    ("lvds_clk_in", "i", LVDS_IN, UNSET),
+    ("lvds_clk_out0", "o", LVDS_OUT, "ASYNC"),
+    ("lvds_clk_out1", "o", LVDS_OUT, "ASYNC"),
+    ("half_clk", "o", OUT25, UNSET),
+)
+
+
+def pad_table():
+    """net -> {MODE, key: value} of every port; an absent or UNSET key = no term"""
+    return {net: dict(keys, MODE=PAD_MODE[d], SRMODE=srmode) for net, d, keys, srmode in PINS}

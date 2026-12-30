@@ -47,6 +47,7 @@ pub mod interp;
 pub mod key;
 pub mod meas_stream;
 pub mod measure;
+pub mod model;
 pub mod num;
 pub mod numfmt;
 pub mod phase;

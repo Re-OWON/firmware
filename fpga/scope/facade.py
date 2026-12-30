@@ -41,7 +41,7 @@ class Facade(wiring.Component):
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of
         the per-block ports (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
-        self.kind, self.build = rm.IMAGE_KINDS[kind], build
+        self.kind_word, self.build = rm.image_kind_word(kind), build
         # the blocks with a settings port / a status port here = the register table's sinks
         # (regmap_v3 SETTINGS_SINKS, STATUS_SOURCES; "top" = the settings of the clocks: capture
         # phase, clocks.py)
@@ -231,7 +231,7 @@ class Facade(wiring.Component):
         # events (0x0F): sticky bits, driven in _fifo_pops_and_events; a bit number without an event
         # reads 0
         events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")
-        own_reads = {rm.ADDR["map_rev"]: Const(rm.MAP_REV, 16), rm.ADDR["image_kind"]: Const(self.kind, 16),
+        own_reads = {rm.ADDR["map_rev"]: Const(rm.MAP_REV, 16), rm.ADDR["image_kind"]: Const(self.kind_word, 16),
                      rm.ADDR["build"]: Const(self.build, 16), rm.ADDR["events"]: events}
         assert not set(own_reads) & set(rwords), "own read row on a block read row"
         rwords.update(own_reads)

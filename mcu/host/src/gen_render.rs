@@ -56,11 +56,22 @@ fn note_of_reply(reply: &str) -> Result<Option<ui::note::Note>, String> {
 
 /// GEN screen check helper: the GEN screen after `keys` (Key names as on the console;
 /// `GENUI=<reply>` = the read-back page state, see `genui_of_reply`; `NOTE=<reply>` = the note
-/// line, see `note_of_reply`) from `GenUi::new()`. An operand the parsers refuse is an error.
+/// line, see `note_of_reply`; `MODEL=<tag>`, `FREQ=<Hz>`) from `GenUi::new()`. An operand the
+/// parsers refuse is an error.
 pub(crate) fn gen_render(prefix: &str, keys: &[String]) -> Result<(), String> {
     let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
     let mut note = None;
+    let mut generator = scope_core::model::TOP_GENERATOR;
     for k in keys {
+        if let Some(tag) = k.strip_prefix("MODEL=") {
+            generator = scope_core::model::Model::of_tag(tag.to_string().leak()).profile.generator;
+            continue;
+        }
+        if let Some(hz) = k.strip_prefix("FREQ=") {
+            let hz: u32 = hz.parse().map_err(|e| format!("{k}: {e}"))?;
+            s.set(scope_core::gen_settings::Field::Freq, i64::from(hz) * 1_000_000);
+            continue;
+        }
         if let Some(reply) = k.strip_prefix("GENUI=") {
             g.set_state(&genui_of_reply(reply)?);
             continue;
@@ -74,7 +85,9 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) -> Result<(), String> {
         let _ = g.key(&mut s, key);
     }
     let f = render(|b| {
-        ui::gen_screen::draw(b, &ui::gen_screen::view(&s, &g));
+        let mut view = ui::gen_screen::view(&s, &g);
+        view.out_of_spec = s.out_of_spec(generator);
+        ui::gen_screen::draw(b, &view);
         if let Some(n) = &note {
             n.draw(b);
         }

@@ -112,6 +112,7 @@ macro_rules! screen_view {
                     == scope_core::focus::Focus::Cursor,
                 gen: $acq.app.gen_settings(),
                 gen_ui: $acq.app.gen_ui(),
+                generator: $acq.app.generator(),
                 arb_table: $files.arb.preview(),
                 gen_preview: &$ui.gen_preview,
                 dmm_ui: &$ui.dmm_ui,
@@ -389,6 +390,7 @@ pub(crate) struct ScanPage<'a> {
 }
 
 impl<'a> ScanPage<'a> {
+    #[inline(never)] // made for a whole picture, one copy
     pub(crate) fn new(
         sweep: &'a mut Sweep,
         frame: &'a mut ui::Frame,

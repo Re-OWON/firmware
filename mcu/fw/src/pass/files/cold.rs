@@ -51,10 +51,8 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     }
     if let Some(o) = files.exports.shot.poll(fpga, ms, &mut time, &mut drive) {
         acq.acquire.engine.shot_release(fpga);
-        crate::console_cmd::push_save_line(usb.cdc_tx, &o);
-        file_result_note(ui, ms, o.note, o.name);
         shot_advance(&mut files.shot_from_key, &mut acq.app, o.note);
-        ui.redraw.request();
+        export_end(&o, ui, usb.cdc_tx, ms);
     }
     if let Some(o) = files.exports.csv.poll(
         fpga,
@@ -63,16 +61,19 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         acq.app.acq_setup().as_ref(),
         &acq.acquire.engine.record(),
     ) {
-        crate::console_cmd::push_save_line(usb.cdc_tx, &o);
-        file_result_note(ui, ms, o.note, o.name);
-        ui.redraw.request();
+        export_end(&o, ui, usb.cdc_tx, ms);
     }
-    let o = files.exports.decode_csv.poll(&mut drive, acq.decode, ms);
-    export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.exports.bode_csv.poll(&mut drive, acq.take_run.hold(), acq.app.bode(), ms);
-    export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.exports.fft_csv.poll(&mut drive, acq.take_run.fft_traces(), ms);
-    export_end(o, ui, usb.cdc_tx, ms);
+    if let Some(o) = files.exports.decode_csv.poll(&mut drive, acq.decode, ms) {
+        export_end(&o, ui, usb.cdc_tx, ms);
+    }
+    if let Some(o) =
+        files.exports.bode_csv.poll(&mut drive, acq.take_run.hold(), acq.app.bode(), ms)
+    {
+        export_end(&o, ui, usb.cdc_tx, ms);
+    }
+    if let Some(o) = files.exports.fft_csv.poll(&mut drive, acq.take_run.fft_traces(), ms) {
+        export_end(&o, ui, usb.cdc_tx, ms);
+    }
     drop(kick);
     if !w.files.log.idle() {
         log_step(hw, w, ms);

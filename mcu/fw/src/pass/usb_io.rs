@@ -1,6 +1,6 @@
 //! Main-loop pass of the usb_io owner.
 use crate::pass::scpi_link::{remote_facts, scpi_after};
-use crate::pass::state::{AcqState, FileState, ScsiT, Store, UiState, UsbState, Work};
+use crate::pass::state::{AcqState, FileState, ScsiT, UiState, UsbState, Work};
 use crate::{Hw, instrument};
 use app::scpi_tree::{Need, ScreenRead, Suspended};
 use drivers::usb_drive::UsbDrive;
@@ -97,8 +97,9 @@ pub(crate) fn pass_usb_send(hw: &mut Hw, usb: &mut UsbState) {
             usb.cdc_tx.consumed(n);
         }
     }
-    let Store { flash, port_a } = hw.store();
+    let store = hw.store();
     let mut kick = hw.time().kick();
+    let (flash, port_a) = (store.flash(), store.port_a);
     pass_drive_step(&mut usb.scsi, &mut usb.disk, usb.device.state(), flash, port_a, &mut kick);
 }
 

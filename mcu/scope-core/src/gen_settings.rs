@@ -355,15 +355,21 @@ impl GenSettings {
         self.high_z
     }
 
+    /// The frequencies the mode reaches (`gen_mod::mod_reach`: the carrier; Sweep fc..f2; FM fc +/-
+    /// deviation).
+    #[cfg_attr(target_os = "none", optimize(size))]
+    #[inline(never)] // one copy
+    fn reach(&self) -> (u64, u64) {
+        crate::gen_mod::mod_reach(self.f_uhz, self.shape().max_uhz(), &self.modulation)
+    }
+
     /// The open-circuit amplitude limit (the record's, lowered where its flatness correction would
     /// overflow the gain word): the minimum of `GenCal::max_mv_at` over the frequencies the mode
-    /// reaches (`gen_mod::mod_reach`: the carrier; Sweep fc..f2; FM fc +/- deviation), because the
-    /// output amplitude is one constant for the whole mode. Evaluated at the ends and the flatness
-    /// knots inside the range (`FlatLimit::max_mv_in`).
+    /// reaches (`reach`), because the output amplitude is one constant for the whole mode.
+    /// Evaluated at the ends and the flatness knots inside the range (`FlatLimit::max_mv_in`).
     pub fn max_oc_mv(&self) -> u32 {
         let mv = self.cal.map_or(DEFAULT_MAX_OC_MV, |c| {
-            let (lo, hi) =
-                crate::gen_mod::mod_reach(self.f_uhz, self.shape().max_uhz(), &self.modulation);
+            let (lo, hi) = self.reach();
             c.max_mv_in(lo, hi)
         });
         mv.max(2 * AMPL_MIN_MV as u32)
@@ -1356,6 +1362,31 @@ mod tests {
         s.set(Field::Freq, 1_000_000_000_000); // 1 MHz
         s.set_mod(ModField::Dev, 50_000);
         assert_eq!(s.modulation().dev_hz(), 50_000);
+    }
+
+    /// A missing warning leaves the user of a 25 MHz model with a weaker sine and no reason; one
+    /// within the specification is a false alarm.
+    #[test]
+    fn out_of_spec_is_any_frequency_played_above_the_top_of_the_model() {
+        let spec = |tag| crate::model::Model::of_tag(tag).profile.generator;
+        let (mhz_25, mhz_30) = (spec("HDS272S_1"), spec("HDS272SE_1"));
+        let mut s = GenSettings::new();
+        s.set(Field::Freq, 25_000_000_000_000);
+        assert!(!s.out_of_spec(mhz_25));
+        s.set_mod_mode(ModMode::Fm); // the default deviation goes above the carrier
+        assert!(s.out_of_spec(mhz_25));
+        s.set_mod_mode(ModMode::Sweep);
+        s.set(Field::Freq, 1_000_000_000);
+        s.set_mod(ModField::Stop, 25_000_000);
+        assert!(!s.out_of_spec(mhz_25));
+        s.set_mod(ModField::Stop, 26_000_000);
+        assert!(s.out_of_spec(mhz_25));
+        s.set_mod_mode(ModMode::Off);
+        assert!(!s.out_of_spec(mhz_25), "the Stop is not played");
+        s.set(Field::Freq, 30_000_000_000_000);
+        assert!(s.out_of_spec(mhz_25) && !s.out_of_spec(mhz_30));
+        s.set_kind(Kind::Dc);
+        assert!(!s.out_of_spec(mhz_25), "DC has no frequency");
     }
 
     /// Samples of the output table at or above the middle: the pulse width the output has.

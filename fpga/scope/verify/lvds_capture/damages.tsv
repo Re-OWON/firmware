@@ -1,0 +1,88 @@
+# file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
+
+# sample 0 or 1 whatever lane_pick bit 1 says
+lvds_capture.py	bit_select(self.lane_pick[:2], 1)	bit_select(self.lane_pick[:1], 1)	main	pick sample
+
+# the samples of a word in the wrong order of time
+lvds_capture.py	bit_select(self.lane_pick[:2], 1)	bit_select(~self.lane_pick[:2], 1)	main	pick sample
+
+# both groups on both channels
+lvds_capture.py	self.adc.b.eq(Mux(link_up, Mux(self.lane_pick[2], group_a, group_b), 0))	self.adc.b.eq(Mux(link_up, group_b, 0))	main	pick groups
+
+# the groups swapped the wrong way round
+lvds_capture.py	Mux(self.lane_pick[2], group_b, group_a)	Mux(~self.lane_pick[2], group_b, group_a)	main	swap
+
+# the read side uses half of the store
+lvds_capture.py	read.addr.eq(read_count[:STORE_BITS])	read.addr.eq(read_count[:STORE_BITS - 1])	main	phase ramp
+
+# the read count starts at the edge of its range
+lvds_capture.py	written - (LEAD_START - 1)	written + 1	main	phase status
+
+# a slip is not reported
+lvds_capture.py	slip.eq(slip | (link_up & lead_bad))	slip.eq(slip)	main	drift slip
+
+# after a slip the read count runs on
+lvds_capture.py	Mux(~link_up | lead_bad, 	Mux(~link_up, 	main	drift words
+
+# link_reset leaves the slip bit
+lvds_capture.py	m.d.sync += [lock_lost.eq(0), slip.eq(0)]	m.d.sync += lock_lost.eq(0)	main	reset slip
+
+# link_reset leaves the lock lost bit
+lvds_capture.py	m.d.sync += [lock_lost.eq(0), slip.eq(0)]	m.d.sync += slip.eq(0)	main	reset lost
+
+# a stopped lane clock goes unnoticed
+lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & locked)	main	stop rows
+
+# the link comes up without a lock
+lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & ~quiet[-1])	main	no lock rows
+
+# after a slip the clock counts as stopped for good
+lvds_capture.py	Mux(written != written_before, 0,	Mux((written != written_before) & ~slip, 0,	main	drift goes on
+
+# a lost lock is not reported
+lvds_capture.py	lock_lost.eq(lock_lost | (locked_before & ~locked))	lock_lost.eq(lock_lost)	main	stop lock
+
+# the snapshot runs on
+lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(1):	main	snap kept
+
+# the snapshot takes group B from the next word
+lvds_capture.py	Cat(self.lane_snap).eq(word_core)	Cat(self.lane_snap).eq(Cat(word_core[:32], read.data[32:]))	main	snap one word
+
+# the snapshot outlives the link
+lvds_capture.py	m.d.sync += Cat(self.lane_snap).eq(0)	m.d.sync += Cat(self.lane_snap).eq(self.lane_snap[0])	main	stop rows
+
+# the lane check misses lane 7
+lvds_capture.py	for turn in turns[1:]), turns[0]	for turn in turns[1:-1]), Const(0, 1), turns[0]	main	check late
+
+# the lane check compares with nothing
+lvds_capture.py	(turn ^ turns[0]).any()	turn.any()	main	check clear
+
+# the lane check misses a change between two words
+lvds_capture.py	Cat(last[k], lane[:-1]) ^ lane	Cat(lane[0], lane[:-1]) ^ lane	main	check words
+
+# dead lanes read as toggled
+lvds_capture.py	turns[0].any())),	1)),	main	check dead
+
+# the clear strobe does nothing
+lvds_capture.py	(self.cmd_lane_clear | ~link_up) & ~clearing	~link_up & ~clearing	main	check clear
+
+# link_reset leaves the lane check
+lvds_capture.py	(self.cmd_lane_clear | ~link_up) & ~clearing	self.cmd_lane_clear & ~clearing	main	check reset
+
+# the found bits do not stay
+lvds_capture.py	found | now	now	main	check stays
+
+# the link counts as up from power-up
+lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(1)	main	dead rows
+
+# a clock that was dead once stays dead
+lvds_capture.py	Mux(written != written_before, 0,	Mux((written != written_before) & ~quiet[-1], 0,	main	late clock
+
+# link_reset leaves the samples and the lane rows on
+lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(locked & ~quiet[-1])	main	reset rows
+
+# after a lost lock the link stays down
+lvds_capture.py	link_up.eq(~self.link_reset & locked & ~quiet[-1])	link_up.eq(~self.link_reset & locked & ~quiet[-1] & ~lock_lost)	main	again ramp
+
+# only the first snapshot is taken
+lvds_capture.py	with m.Elif(self.cmd_lane_snap):	with m.Elif(self.cmd_lane_snap & ~Cat(self.lane_snap).any()):	main	snap next

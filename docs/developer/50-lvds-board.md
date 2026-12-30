@@ -9,10 +9,12 @@ Which models these are, their update files, bootloaders and what the original ap
 [Firmware of the devices](../reverse-engineering/devices/firmware.md).
 
 - **Grades:** SEEN = read from the decoded original FPGA image for this board (pad directions, pad settings, clock
-  routes). SIMULATED = seen in a simulation of that image. GUESS = concluded, not proven. OPEN = not known; the line says what
-  settles it.
+  routes). SIMULATED = seen in a simulation of that image. MODEL = seen in a simulation with our own model of the ADC
+  (section 8); it shows that a design reads the lane format, not what the chip does. SAID = one other project's word,
+  not checked here. GUESS = concluded, not proven. OPEN = not known; the line says what settles it.
 - **Not in this page:** the meaning of the set-up words of the ADC and of the clock chip (the page says where they
-  go, not their values), the relay and gain lines of the front end (a pin table of the board package, their roles
+  go, not their values; the one exception is the delay word of section 2),
+  the relay and gain lines of the front end (a pin table of the board package, their roles
   are OPEN), the boards with 9 lane pairs (models `HDS2102_1`).
 - **Kept from the HDS307S:** MCU bus, 10 MHz clock input T7, display, generator DAC data, the whole core (`top.py`)
   and every row of the [register map](46-register-map.md) that this page does not name.
@@ -23,7 +25,7 @@ Which models these are, their update files, bootloaders and what the original ap
 |---|---|---|---|
 | ADC data | 16 single-ended inputs, one sample per channel and clock | 16 LVDS pairs (130 ohm termination in the pad), each lane one bit of the sample: lanes B3 B2 C1 C3 D3 E2 F2 G3 = bits 0 to 7 of group A, H2 J3 K2 L3 M2 N3 P2 R2 = bits 0 to 7 of group B | SEEN |
 | Samples per lane | - | 4 per word clock, bit 0 first in time | [lanes of the LS groups](../reverse-engineering/devices/boards.md#lanes-of-the-two-ls-groups) |
-| ADC clock | the FPGA sends it (F1, H3) | the FPGA sends a clock on the LVDS outputs J6 and K5 and receives the capture clock from the ADC side on the pair K3 / J4 | SEEN; 500 MHz out and 250 MHz back: GUESS |
+| ADC clock | the FPGA sends it (F1, H3) | the FPGA sends a clock on the LVDS outputs J6 and K5 and receives the capture clock from the ADC side on the pair K3 / J4 | SEEN; 500 MHz out: SEEN (PLL3 output 1 has divider 1 on the 500 MHz oscillator; 10 MHz on ball T7 taken as given); 250 MHz back: GUESS |
 | Pair H4 / H3 | - | an LVDS input that nothing has to read | SEEN |
 | Set-up of the ADC side | none | two serial buses, section 4 | SEEN (pins), SIMULATED (frames) |
 | Generator DAC clock | E7 | C8; E7 is a line of a set-up bus | SEEN |
@@ -36,7 +38,7 @@ on a ball that this table has as an input (check in section 8).
 
 The second LVDS board (HDS2202 models) differs in three points: no clock output on J6 / K5 (a clock chip on the board
 makes the sample clock and needs set-up words first), the capture clock is twice as fast with reference and feedback
-dividers of 2 in the PLL, and a 125 MHz clock carries 8 samples per channel. It gets a package of its own after the first one runs.
+dividers of 2 in the PLL, and a 125 MHz clock carries 8 samples per channel. It gets a package of its own after the first one runs: [plan of the second board](51-lvds-board-2202.md), which also replaces what section 2 says about the clock of its core.
 
 ## 2. Clock plan
 
@@ -62,8 +64,8 @@ fails is a message on the screen and not a dark scope.
 | Row | Why it answers |
 |---|---|
 | 0xBE `image_id`, 0x49 `fpga_ready`, 0x4A `pll_lock_lost` | strobe path of `pads.py`, no clock at all |
-| 0x04 `map_rev`, 0x05 `image_kind`, 0x06 `build`, 0x07 `board` | facade, `core` |
-| 0xE0 to 0xEC, link and set-up rows (section 5) | board package, `core` |
+| 0x04 `map_rev`, 0x05 `image_kind` with the board code, 0x06 `build` | facade, `core` |
+| 0xE0 to 0xEE, link and set-up rows (section 5) | board package, `core`; the lane rows 0xE9 to 0xEE read 0 |
 | every other row of the [register map](46-register-map.md) | `core` |
 
 **Decision 2: `fpga_ready` (0x49) does not wait for the link.** On this board bit 0 = the core has left its reset
@@ -74,11 +76,14 @@ lost) counts PLL3 only. Else a board without a capture clock would look like a d
 
 1. FPGA loaded: PLL3 locks, the core is released, 0x49 reads 1. `link_reset` is 1 from power-up: PLL0 and the 16 lane
    registers are held in reset, the capture part hands the core a constant.
-2. The MCU checks 0xBE, 0x04, 0x05, 0x07 and sends the set-up words (section 4).
+2. The MCU checks 0xBE, 0x04, 0x05, takes the lines R7 and P7 through the levels of an ADC restart (`link_ctl`,
+   section 5) and sends the set-up words (section 4) with the test pattern of the ADC on.
 3. The MCU writes `link_reset` = 0 and reads `link_status` until bit 0 (lock) is 1, with a time limit. On the limit
    the scope part stays off with a message; the rest of the instrument works.
-4. After the lock the crossing starts and samples reach the core.
-5. `link_status` bit 1 (lock lost) or bit 2 (slip) set later: the MCU writes `link_reset` = 1 and repeats 2 to 4.
+4. After the lock the crossing starts. The MCU writes `cmd_lane_clear`, waits 1 ms and reads the lane check (below).
+   Not good: steps 2 to 4 again, at most five times, then the message of step 3.
+5. Good: the MCU switches the test pattern off and samples reach the core.
+6. `link_status` bit 1 (lock lost) or bit 2 (slip) set later: the MCU writes `link_reset` = 1 and repeats 2 to 5.
 
 Both clocks of the crossing come from the 10 MHz input on this board (PLL3 sends the ADC clock, the ADC returns the
 capture clock), so they have the same rate and an unknown but fixed phase. GUESS until a unit shows `slip` = 0
@@ -86,9 +91,45 @@ over minutes. On the second board the clock chip (8V97051) needs a reference bet
 original set-up words (its data sheet), so it does not run on the 10 MHz: this plan does not hold there, and the core has
 to move to the capture clock. Which frequency the reference has is OPEN (board photo).
 
-No capture phase search: PLL0 has no phase stepper here, rows 0xB0 / 0xB1 of our register map (0xD0 / 0xD1 in OWON's
-images) are absent (read 0, writes ignored). The
-phases of `lane_fast` and `lane_word` against K3 are constants of the board package.
+**Decision 4: the capture phase is searched in the ADC, not in the FPGA.** PLL0 has no phase stepper here: rows
+0xB0 / 0xB1 of our register map (0xD0 / 0xD1 in OWON's images) are absent (read 0, writes ignored), and the phases of
+`lane_fast` and `lane_word` against K3 are constants of the board package. What moves is the ADC: its register 0x29
+(a word on S24, not a row of the FPGA) holds two delays of 8 steps each.
+
+| Fact | Grade |
+|---|---|
+| The original app tries the 8 values of a delay and takes the middle of the good ones | SEEN (app) |
+| The good values belong to one FPGA image and its paths; another image has other ones | SAID |
+| Only the difference of the two delays counts, and it repeats after 8 steps | SAID |
+| A delay changed while the ADC runs leaves some lanes one sample off in about one of five tries; only a whole new start of the ADC cures it | SAID |
+| With the test pattern on, all 8 lanes of a group turn over together, every fifth sample | SAID |
+
+So our image needs a search of its own, and each step of it is a full restart:
+
+1. For each of the 8 values of the first delay, with the second one fixed: steps 2 to 4 of the start order with that
+   value in the word for 0x29 (`link_reset` = 1, restart of the ADC, all set-up words, `link_reset` = 0, lock, lane
+   check). No delay is ever written into a running ADC.
+2. The values with a good lane check form a window. The firmware takes the middle of the longest run of good values;
+   the run may wrap from 7 to 0.
+3. No good value: the scope part stays off with a message. 8 good values: the search found no edge; the firmware
+   takes value 0 and notes it in its log.
+4. The result is stored together with the build number of the image (row 0x06). A start with the same build uses the
+   stored value and does only the lane check of step 4 of the start order; another build searches again.
+
+**The lane check** judges a step. It runs in the capture part on every sample of both groups, on `lane_word`:
+
+- Per group a mask of 8 bits (rows `lane_align_a`, `lane_align_b`). Bit k is set when lane k XOR lane 0 of the group
+  changed from one sample to the next, and stays set until the clear. Bit 0 always reads 0.
+- Per group one bit "lane 0 toggled": lane 0 changed from one sample to the next. Without it a group of dead lanes
+  would read as good.
+- `cmd_lane_clear` clears both masks and both bits; `link_reset` = 1 does the same.
+- Good = both masks 0 and both toggle bits 1, read 1 ms after the clear with the test pattern on.
+
+The check needs no constant of the pattern: lanes that turn over together keep their XOR, whatever the two pattern
+bytes are. It names the lane that is off and sees a lane that is one sample late. It does not see the same shift on
+all lanes of a group (no harm: the stream has no frame, section 7 item 2) and not a shift between the two groups,
+which is a time offset between the channels: OPEN until a unit with one signal on both sockets. With a normal signal
+the masks are not 0; the rows mean something only while the pattern is on.
 
 ## 3. Capture part
 
@@ -106,14 +147,15 @@ touched, and its emitted text for the HDS307S stays byte-equal.
 
 - The crossing carries the whole 64-bit word, so the second step (section 6) needs no new crossing. Read and write
   pointer start half a store apart after the lock; the store running full or empty sets `slip` and starts it again.
-- The pick is a row and not a constant because two facts are OPEN (which 4 bits in a row share one lane word on the
-  chip, which input socket is on which group); the order inside a word is known (bit 0 first, SIMULATED). For one
-  sample in four any of the 4 serves, and the swap bit spares a new image.
-- `lane_snap` (0xE8 to 0xEC) reads one whole 64-bit word. With a known signal on one channel it settles both OPEN
-  facts, and lane R2, on a unit before the wide record exists.
+- The pick is a row and not a constant because one fact is OPEN (which input socket is on which group). The order
+  inside a word is known (bit 0 first, SIMULATED). Which 4 samples in a row share a word does not matter: the lanes
+  carry a stream without a frame, so for one sample in four any of the 4 serves. The swap bit spares a new image.
+- `lane_snap` (0xE8 to 0xEC) reads one whole 64-bit word. With a known signal on one channel it settles the socket
+  question, and lane R2, on a unit. It holds 4 samples per lane, too few to judge a pattern of 10 samples: that is
+  the work of the lane check (section 2).
 - Rates: 125 MSa/s per channel and every slower rate of the core. The single-channel 250 MSa/s mode of the core
-  (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, which waits for the
-  sample order.
+  (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, a second pick that
+  the first image leaves out.
 - Limit of this step: the ADC still samples at 500 MSa/s and three of four samples are dropped without a filter, so a
   signal above 62.5 MHz aliases. The wide record removes it.
 
@@ -125,38 +167,58 @@ on S24 (GUESS), on the second board the clock chip 8V97051 on S32.
 | Bus | Data | Clock | Frame lines | Other | Word |
 |---|---|---|---|---|---|
 | S24 | T4 | P5 | T5, P6 | - | 24 bits |
-| S32 | E8 | D8 | E7 | D6 | 32 bits |
+| S32 | E8 | D8 | E7 | - | 32 bits |
 
 The frame and what is known of the lines: [set-up buses](../reverse-engineering/devices/boards.md#6-set-up-buses-of-the-lvds-boards).
-T5 frames a word for one half of the ADC, P6 for the other (SAID); what D6 does is OPEN. So the
-frame lines of S24 are two bits of the word row and the level of that ball is a row bit (power-up 1, the level seen).
-Both senders run on `core` and send one word per write of the high row; a write while a frame runs is ignored
-(`link_status` bits 3 and 4 show a running frame). The original image sets all eight balls to a class that reads as
+T5 frames a word for the half of the ADC that serves CH2, P6 for the half of CH1 (SAID: the project FreeHDS, in use
+on one HDS2202S; not shown for this board). It names select lines, not lane groups: which group a half sends on stays
+the GUESS of section 1. So the frame lines of S24 are two bits of the word row. Ball D6 is no line of S32: in the original
+image it carries a free-running 1 kHz square wave (SIMULATED), as ball E4 does on the HDS307S; what it feeds is OPEN.
+Here it is still a level bit of `link_ctl` (power-up 1); to act as the original it has to carry `toggle_1k`.
+Both senders (`fpga/scope/setup_bus.py`) run on `core` and send one word per write of the high row; a write while a
+frame runs is ignored (`link_status` bits 3 and 4 show a running frame; they stay 1 for the pause of 1.6 us after it, so
+two frames never touch). At rest clock and data are 0 and the frame lines 1; the frame line goes low with the first bit
+and high with the falling clock edge after the last one (SIMULATED on the original image). A word with neither bit of
+S24 set is sent with both frame lines at 1: no half takes it. The original image sets all eight balls to a class that reads as
 2.5 V or 3.3 V at 4 mA; which one it is, is a fact of the board.
 
-The words are sent as the MCU wrote them: the pad layer undoes the swap of bus bits 13 / 14 for every row. A word list
-taken from a recording of the original FPGA image must be given as it is on the wire, not as it was written there.
+Three more lines belong to a restart of the ADC. R7 and P7 are bits 1 and 2 of register 0xF9 in the original image
+(SEEN); the original app writes 6, 1, 0 there before the set-up words, each value twice, and 6 again when it
+switches the ADC off (SEEN, app). Here they are two level bits of `link_ctl`, and the firmware goes through the same
+levels. What they do at the ADC is a GUESS: power-down of the two halves. A reset line of the ADC on ball R5 is SAID
+for the HDS2202S; on this board R5 is a line of the pin table and its role is OPEN.
+
+The words are sent as the MCU wrote them, and the original image does the same (SIMULATED on 6B9C037A and 1A8279E0). So a
+word list recorded from the original firmware's register writes is given to our rows unchanged. MCU data bit 13 is on ball
+A14 and bit 14 on ball B15; the pad names `exmc_d13` and `exmc_d14` are the other way round, and the pad layer evens
+that out for every row.
 
 ## 5. Rows added to interface v3
 
-New window 0xE0 to 0xEF, owner = the capture part of the board package (no window owns it today), and one row in
-the facade window. An image for the HDS307S has none of them: they read 0 and ignore writes.
+New window 0xE0 to 0xEF, owner = the capture part of the board package (no window owns it today).
+An image for the HDS307S has none of them: they read 0 and ignore writes.
 
 | addr | name | kind | note |
 |---|---|---|---|
-| 0x07 | board | R | which board the image is built for: 0 = HDS307S (also every image before this row), 1 = `hds2102_ls`. The firmware of a board refuses an image with another value |
-| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0 and the lane registers in reset. [1] level of ball D6, power-up 1 |
+| 0xE0 | link_ctl | W | [0] `link_reset`, power-up 1: PLL0, the lane registers and the lane check in reset. [1] level of ball D6, power-up 1. [2] level of ball R7, [3] level of ball P7, power-up 1 (the level the original app leaves with the ADC off) |
 | 0xE1 | link_status | R | [0] PLL0 locked now. [1] lock lost since the last release of `link_reset` (stays). [2] slip: the crossing ran full or empty since then (stays). [3] a frame runs on S24. [4] a frame runs on S32 |
 | 0xE2 | lane_pick | W | [1:0] which of the 4 samples of a word goes to the core. [2] 1 = group B on `a` and group A on `b` |
+| 0xE3 | cmd_lane_clear | S | clears the masks and toggle bits of `lane_align_a` and `lane_align_b` |
 | 0xE4 | setup24_lo | W | bits 15:0 of the S24 word |
-| 0xE5 | setup24_hi | W | [7:0] bits 23:16 of the word; [8] T5 low during the frame; [9] P6 low during the frame. The write sends the word |
+| 0xE5 | setup24_hi | W | [7:0] bits 23:16 of the word; [8] T5 low during the frame (half of CH2, SAID); [9] P6 low during the frame (half of CH1, SAID). The write sends the word |
 | 0xE6 | setup32_lo | W | bits 15:0 of the S32 word |
 | 0xE7 | setup32_hi | W | bits 31:16 of the word. The write sends it |
 | 0xE8 | cmd_lane_snap | S | keeps the next 64-bit word of the crossing |
 | 0xE9, 0xEA, 0xEB, 0xEC | lane_snap_0 to lane_snap_3 | R | the kept word: lane n (order of section 1, group A first) in bits 4n+3:4n |
+| 0xED | lane_align_a | R | lane check of group A (section 2). [7:0] mask, stays: bit k = lane k XOR lane 0 changed between two samples since the last clear; bit 0 reads 0. [8] lane 0 toggled since the last clear (stays). Reads 0 while `link_reset` = 1 or K3 has no clock |
+| 0xEE | lane_align_b | R | the same for group B |
+
+Free in the window: 0xEF. The three lane rows 0xE3, 0xED and 0xEE are not in the [register map](46-register-map.md)
+yet; no window owns 0xE0 to 0xEF there, so the addresses are free. The masks are built on `lane_word` and read on
+`core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
 
 Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5),
-0xB0 / 0xB1 absent. `map_rev` stays the one of the core; the board is told by 0x07.
+0xB0 / 0xB1 absent. `map_rev` stays the one of the core; the board is told by bits 15:8 of row 0x05 (0 = HDS307S, 1 = `hds2102_ls`); the firmware of a board refuses an image with another code.
 
 ## 6. Second step: the wide record
 
@@ -193,12 +255,12 @@ PLL settings as the original FPGA image on the 18 LVDS pairs and the PLL0 refere
 | # | Item | Grade | What it needs | Risk if wrong |
 |---|---|---|---|---|
 | 1 | LVDS input pair with 130 ohm termination (16 lanes, K3, H4) | TABLE | pad setting for both legs of a pair in the pin table and the bitstream writer | lanes read noise; seen in `lane_snap` |
-| 2 | 1:4 input register with two clocks | FLOW + UNIT | cell for synthesis and packing, placement of both clocks at the pad, a simulation model. The order of the 4 bits in time is bit 0 first (SIMULATED on the original FPGA image); the word boundary on the chip is OPEN | step one works with any boundary; the wide record needs it from a unit |
+| 2 | 1:4 input register with two clocks | FLOW + UNIT | cell for synthesis and packing, placement of both clocks at the pad, a simulation model. The model exists: it equals the model of the chip maker in a build of their tool (bit 0 first in time), which shows the function and not the timing on the chip. The order of the 4 bits in time is also SIMULATED on the original FPGA image. Where a word begins needs no answer: the lanes carry a stream without a frame, so any boundary gives samples in order as long as all 16 lanes share the two clocks | one lane a sample off against the others: seen by the lane check (section 2), also for the wide record |
 | 3 | LVDS output (J6, K5) with output DDR register | FLOW | pad setting and the pairing of the two legs | no ADC clock, no lock: `link_status` |
 | 4 | PLL0 reference from the pad K3 | FLOW + UNIT | the router refuses a pad clock into this reference today; allow the one route of the original FPGA image, arc for arc. That the PLL locks on it can only be read on a unit | no lock: `link_status`; the highest risk of the seven |
 | 5 | PLL reference and feedback divider other than 1 | LATER | the encoding, read from the image of the second board; only that board uses 2 | - |
 | 6 | 2.5 V outputs of 4 mA (set-up buses, some control lines) | TABLE | one pad class; its bits equal those of a 3.3 V class, so the bank voltage is a fact of the board (photo), not of the image | wrong level on a set-up bus: no set-up, no lock |
-| 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it | bit errors on the lanes; seen in `lane_snap` with a steady input |
+| 7 | Timing of the new pads and clocks | FLOW + UNIT | delay data for LVDS pads and the 1:4 register (today only 1.8 V single-rate pads have any), clocks from K3 in the timing analysis. The margin of a 500 Mbit/s lane is inside the pad and set by the PLL0 phases; only a unit shows it, with the delay search of section 2 | bit errors on the lanes; seen in the lane check with the test pattern, and in `lane_snap` with a steady input |
 
 Order: 1, 3, 6 (tables), then 2 and 4, then 7. Item 4 decides whether the board can work at all.
 
@@ -208,8 +270,23 @@ Order: 1, 3, 6 (tables), then 2 and 4, then 7. Item 4 decides whether the board 
 |---|---|
 | Tool flow | the compare of section 7: 0 differing rows, or each one named with its cause |
 | No contention | the emit fails when a ball of section 1 that is an input on this board is made an output (shown once by hand) |
-| Capture | simulation with a ramp on the lanes in the lane format of the original FPGA image: the MCU bus reads every fourth sample |
-| Clock plan | simulation with K3 stopped: 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 |
 | HDS307S untouched | the emitted design of the HDS307S is byte-equal |
 
-Only a unit shows: the lock of PLL0 on K3, the lane margin, `slip` = 0, which input socket is on which lane group, lane R2, the word boundary of a lane, the K3 frequency. The order of the samples inside a lane word is SIMULATED: bit 0 first.
+**The ADC model.** A program of our own stands at the balls in the simulation. It takes the clock of J6 / K5 (or runs
+on an oscillator of its own), the S24 bus and the lines R7 and P7, and gives K3 and the 16 lanes. It records every
+word and line change with its time. A word it does not know is recorded and changes nothing. The same model drives
+the decoded original FPGA image and our image, so a result of grade MODEL means: our capture part and OWON's read
+the same stream the same way. It does not mean that the stream is the one of the real chip.
+
+| Subject | Shown with the ADC model (grade MODEL) | Only a unit shows |
+|---|---|---|
+| Capture | the MCU bus reads sample k of each word for `lane_pick` = k (0 to 3); bit 2 swaps the groups; the record equals the one of the original image after one constant shift | which input socket is on which lane group; lane R2 |
+| Image as built | the same run on our built image, decoded like the original one, and not only on the source | - |
+| Lane check | pattern on: both masks 0, both toggle bits 1. One lane one sample late: only that lane's bit reads 1. Pattern off and a ramp: the masks are not 0 | that the lanes of the real ADC turn over together; a shift between the two groups |
+| Clock plan, K3 stopped | 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 | the lock of PLL0 on K3 |
+| Crossing | K3 made from J6: `slip` stays 0. K3 from an oscillator 100 ppm off: `slip` reads 1 within the run | `slip` = 0 over minutes; the K3 frequency (250 MHz is a GUESS) |
+| Set-up and restart | our firmware sends the same words in the same order, on the same frame line, after the same levels of R7 and P7 as the original app, with no shorter pause | what the words do in the chip; the roles of R7, P7, R5 and D6 |
+| Delay search | with a good window given to the model: one restart per step, the search ends on the middle of the window, no delay word into a running ADC | where the window of our image lies, how wide it is, the lane margin |
+
+The order of the samples inside a lane word is SIMULATED on the original image and equal to the model of the chip
+maker for the pad register: bit 0 first.

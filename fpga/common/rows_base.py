@@ -21,8 +21,9 @@ ROWS = [
              "Revision history") % MAP_REV),
     Row(0x05, "image_kind", "R",
         base=True, sinks=(own_read("facade"),),
-        doc=("which image is loaded, one value per kind (section image_kind (0x05), status (0x0E), "
-             "events (0x0F)); the firmware refuses an image with any other value")),
+        doc=("which image is loaded: [7:0] one value per kind, [15:8] the code of the board it was "
+             "built for (section image_kind (0x05), status (0x0E), events (0x0F)); the firmware "
+             "refuses an image with another kind value or another board code")),
     Row(0x06, "build", "R",
         base=True, sinks=(own_read("facade"),),
         doc=("first 4 hex digits of the git commit the image was built from")),

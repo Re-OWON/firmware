@@ -29,9 +29,10 @@ CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'pads.py', 'testbank.py', 'top.py'
 # with its reason in the file: helpers with the domain as a parameter (cdc, eg4), the makers
 # of the domains and of their clock and reset signals (chip, top), the reset generator in
 # `ref` (clocks), the `ps`, `lcd` and `nwe` parts of the pads (pads), the write strobe that
-# clocks the reload trigger (multiboot), the lcd clock part (compose), the bench domains (testbank)
-DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'multiboot.py', 'pads.py', 'testbank.py',
-                    'top.py')
+# clocks the reload trigger (multiboot), the lcd clock part (compose), the bench domains (testbank),
+# the ADC side of the crossing (lvds_capture)
+DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'lvds_capture.py', 'multiboot.py', 'pads.py',
+                    'testbank.py', 'top.py')
 # `domain="comb"` (a memory port read) and `m.d.comb` name no clock
 NO_CLOCK = ('comb',)
 # Rule 5: `Instance(` (a chip primitive) only in INSTANCE_FILES (CODING.md A3: through the eg4

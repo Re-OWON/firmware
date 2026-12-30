@@ -171,6 +171,7 @@ fn overlays_equal_the_legacy_composition_and_about_beats_nothing() {
     let o = own();
     let a = about::About {
         model: "HDS307S",
+        tag: "HDS272SE_1",
         serial: "0",
         firmware: "t",
         image_id: 0x1234,
@@ -373,6 +374,7 @@ fn rows(r: (i32, i32)) -> BandMask {
 fn about(on_ms: u64) -> about::About<'static> {
     about::About {
         model: "HDS307S",
+        tag: "HDS272SE_1",
         serial: "1",
         firmware: "fw",
         image_id: 0x55,
@@ -402,6 +404,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         cursor_focus: _, // Drawn::cursor_focus
         gen: _,          // Drawn::gen
         gen_ui: _,       // Drawn::gen_ui
+        generator: _,    // set once at boot
         arb_table: _,    // Drawn::arb_count (a load counts at its start and its end)
         gen_preview: _,  // not mirrored: filled from gen before the draw, a change redraws it
         dmm_ui: _,       // Drawn::dmm_ui
@@ -1882,6 +1885,7 @@ fn overlay_about_beats_image() {
     };
     let about = || about::About {
         model: "m",
+        tag: "t",
         serial: "s",
         firmware: "f",
         image_id: 1,

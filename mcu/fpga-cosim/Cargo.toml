@@ -8,6 +8,7 @@ description = "Host-only `regs::Bus` over the co-simulation model of the FPGA de
 
 # the crate is empty on the target
 [target.'cfg(not(target_os = "none"))'.dependencies]
+model-library = { path = "../model-library" }
 regs = { path = "../regs" }
 
 [lints]

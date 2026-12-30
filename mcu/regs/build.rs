@@ -29,6 +29,8 @@ fn main() {
     // the script lists every file it read in `regs.rs.inputs`; this list also ends cargo's default
     // watch of the crate directory
     println!("cargo:rerun-if-changed=build.rs");
+    // the board package the script reads (fpga/boards): its code is in the table
+    println!("cargo:rerun-if-env-changed=HDS_BOARD");
     let listing = std::fs::read_to_string(out.with_extension("rs.inputs"))
         .unwrap_or_else(|e| panic!("gen_regs.py: no input list: {e}"));
     for input in listing.lines() {

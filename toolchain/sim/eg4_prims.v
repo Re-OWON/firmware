@@ -3,6 +3,7 @@
 // (TD synthesises RTL -> bitstream -> our decoder -> these models, compared with the RTL in iverilog).
 // Rules:
 //   LUT index = {d,c,b,a}; an unconnected LUT data input (1'bz) reads as 1.
+//   RAMW: the write enable e0 is such an input: unconnected = the RAM is written at every clock.
 //   RIPPLE: propagate = LUT4, generate = INIT[{0,0,b,a}], sum = p ^ cin, cout = p ? cin : g.
 //   MSLICE: bits 0,1. LSLICE: 4 bits in chain order F0, G0, F1, G1; G's index uses e in place of c.
 //   ce unconnected = enabled; sr unconnected reads 1 = reset ASSERTED behind the SIG mux (silicon test si2).
@@ -203,7 +204,7 @@ module EG_PHY_LSLICE (a, b, c, d, e, mi, clk, ce, sr, fci, f, fx, q, fco,
   assign dpram_mode = (MODE == "RAMW");
   assign dpram_waddr = {D[0], C[0], B[0], A[0]};
   assign dpram_di = {D[1], C[1], B[1], A[1]};
-  assign dpram_we = `EG4_Z(e[0]) ? 1'b0 : e[0];
+  assign dpram_we = E[0];
   assign dpram_wclk = (CLKMUX == "INV") ? ~clk : clk;
 
   wire [1:0] dsel;
@@ -387,7 +388,27 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
       always @(posedge iclk) if (irst) {iq1r, iq0p} <= 2'b00; else if (ien) {iq1r, iq0p} <= {iq1, iq0};
     end
   endgenerate
-  assign diq = {2'b00, iddr ? iq1r : iq1, (iddr && IDDRPIPEMODE == "PIPED") ? iq0p : iq0};
+  // DDRX2 (1:4): isclk takes a bit on each edge, the word clock (ipclk, else clk) at half its rate hands out 4;
+  // diq[0] is the first bit in time. At coincident rising edges the word holds the values before the edge.
+`ifdef VERILATOR
+  wire x2_wclk = iclk;     // an open ipclk is not visible to Verilator: LOCCLK names the pin
+`else
+  wire x2_wclk = (ipclk !== 1'bz) ? ((INPCLKMUX == "INV") ? ~ipclk : ipclk) : iclk;
+`endif
+  reg x2_first = 1'b0;
+  reg [1:0] x2_pair = 2'b00, x2_hold = 2'b00, x2_old = 2'b00;
+  reg [3:0] x2_word = 4'b0000;
+  generate
+    if (IDDRMODE == "DDRX2") begin : ix2
+      always @(posedge isclk or posedge irst) if (irst) x2_first <= 1'b0; else x2_first <= di;
+      always @(negedge isclk or posedge irst) if (irst) x2_pair <= 2'b00; else if ($time > 0) x2_pair <= {di, x2_first};
+      always @(posedge isclk or posedge irst) if (irst) x2_hold <= 2'b00; else x2_hold <= x2_pair;
+      always @(negedge x2_wclk or posedge irst) if (irst) x2_old <= 2'b00; else if ($time > 0) x2_old <= x2_hold;
+      always @(posedge x2_wclk or posedge irst) if (irst) x2_word <= 4'b0000; else x2_word <= {x2_hold, x2_old};
+    end
+  endgenerate
+  assign diq = (IDDRMODE == "DDRX2") ? x2_word :
+               {2'b00, iddr ? iq1r : iq1, (iddr && IDDRPIPEMODE == "PIPED") ? iq0p : iq0};
 endmodule
 
 module EG_PHY_GCLK (clki, clko);

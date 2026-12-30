@@ -226,6 +226,7 @@ fn draw_scope(
     let about_view =
         replay.panels.about.as_ref().map(|(serial, fw, id, v3, ms)| ui::about::About {
             model: "HDS307S",
+            tag: "HDS272SE_1",
             serial,
             firmware: fw,
             image_id: *id,

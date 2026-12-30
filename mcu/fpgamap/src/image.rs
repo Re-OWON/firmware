@@ -159,7 +159,7 @@ pub fn read_ready<B: Bus>(bus: &mut B) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
     Match,
-    /// An image answers (0x49 = 1) but its (id, map_rev) is not this app's.
+    /// An image answers (0x49 = 1) but its (id, map_rev), kind or board code is not this app's.
     Mismatch,
     /// No image answers (0x49 != 1).
     Missing,
@@ -193,6 +193,15 @@ const _: () = assert!(
 /// This app runs on an image of `id` and `map_rev`.
 const fn runs_on(id: u16, map_rev: u16) -> bool {
     id == EXPECTED.id && OLDEST_MAP_REV <= map_rev && map_rev <= EXPECTED.map_rev
+}
+
+/// The word of the row image_kind (0x05) names a kind of `regs::image_kind` (0, what an absent row
+/// reads, is none) and the board this app is built for: an image of another board drives other
+/// pins.
+const fn runs_on_word(kind_word: u16) -> bool {
+    use crate::regs::image_kind::{BOARD_CODE, is_known, unpack};
+    let (board, kind) = unpack(kind_word);
+    board == BOARD_CODE && is_known(kind)
 }
 
 /// An image as the texts show it: the interface ID (0xBE) and the map revision (0x04).
@@ -239,19 +248,18 @@ impl Loaded {
     }
 
     /// The rows as read and the state they mean: Match only on 0x49 = 1 and an (id, map_rev) this
-    /// app runs on (`runs_on`) with a known image kind; any other ready image = Mismatch; 0x49 != 1
-    /// = Missing whatever 0xBE reads. `v3` = (map_rev, build), `kind`: None = not read.
+    /// app runs on (`runs_on`) with a known image kind and this app's board code (`runs_on_word`);
+    /// any other ready image = Mismatch; 0x49 != 1 = Missing whatever 0xBE reads. `v3` = (map_rev,
+    /// build), `kind` = the word of row 0x05: None = not read.
     pub const fn judge(
         ready_word: u16,
         id: u16,
         v3: Option<(u16, u16)>,
         kind: Option<u16>,
     ) -> Loaded {
-        use crate::regs::image_kind::is_known;
         let state = match (v3, kind) {
             _ if ready_word != 1 => ImageState::Missing,
-            // the kinds of regs::image_kind (0, what an absent row reads, is none)
-            (Some((map_rev, _)), Some(k)) if is_known(k) && runs_on(id, map_rev) => {
+            (Some((map_rev, _)), Some(word)) if runs_on_word(word) && runs_on(id, map_rev) => {
                 ImageState::Match
             }
             _ => ImageState::Mismatch,
@@ -317,8 +325,8 @@ impl Loaded {
         }
     }
 
-    /// Image kind (0x05, regs::image_kind) as read, known or not; None = not this fw's image (0x05
-    /// has another meaning there).
+    /// The word of row 0x05 as read (`regs::image_kind`: board code and kind), known or not; None =
+    /// not this fw's image (0x05 has another meaning there).
     pub const fn kind(&self) -> Option<u16> {
         self.kind
     }
@@ -700,6 +708,17 @@ mod tests {
             assert!(!l(ready, IMAGE_ID_V3, MAP_REV_V3).is_match());
         }
         assert_eq!(Loaded::NONE.state(), ImageState::Missing, "boot value before the first read");
+        // the board code (0x05 [15:8]): only the image of this app's board runs
+        use crate::regs::image_kind::{BOARD_CODE, PRODUCT, pack, unpack};
+        let on_board = |board| {
+            let word = pack(board, PRODUCT);
+            assert_eq!(unpack(word), (board, PRODUCT));
+            Loaded::judge(1, IMAGE_ID_V3, Some((MAP_REV_V3, 0)), Some(word)).state()
+        };
+        assert_eq!(on_board(BOARD_CODE), ImageState::Match);
+        assert_eq!(on_board(BOARD_CODE + 1), ImageState::Mismatch, "an image of another board");
+        assert_eq!(on_board(0xFF), ImageState::Mismatch);
+        assert_eq!((BOARD_CODE, pack(BOARD_CODE, PRODUCT)), (0, 1), "HDS307S: the word of old images");
         assert_eq!(
             [ImageState::Match, ImageState::Mismatch, ImageState::Missing].map(ImageState::name),
             ["match", "mismatch", "missing"]
@@ -733,6 +752,7 @@ mod tests {
             (image_kind::DEBUG, ImageState::Match),
             (image_kind::UNIT, ImageState::Match),
             (0, ImageState::Mismatch),
+            (image_kind::pack(1, image_kind::PRODUCT), ImageState::Mismatch),
             (0x68F1, ImageState::Mismatch),
             (0xFFFF, ImageState::Mismatch),
         ] {

@@ -268,6 +268,7 @@ fn panel_cases() -> Vec<Case> {
     let mut c = Case::new("scope About panel");
     c.overlay = Overlay::About(crate::about::About {
         model: "HDS307S",
+        tag: "HDS272SE_1",
         serial: "0123456",
         firmware: "t",
         image_id: 0x1234,

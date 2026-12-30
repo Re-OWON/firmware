@@ -98,12 +98,15 @@ mod tests {
 
     /// The words a start sends on an image of `map_rev`; checks row, first wait and spacing.
     fn words(kind: DisplayKind, map_rev: u16) -> Vec<u16> {
-        let image = Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0)), Some(image_kind::PRODUCT));
         let lamp = scope_core::display_id::LampCurve::Even;
-        let display = DisplayId { kind, voltage: 0x56, lamp };
+        words_of(&DisplayId { kind, voltage: 0x56, lamp }, map_rev)
+    }
+
+    fn words_of(display: &DisplayId, map_rev: u16) -> Vec<u16> {
+        let image = Loaded::judge(1, IMAGE_ID_V3, Some((map_rev, 0)), Some(image_kind::PRODUCT));
         let now_ms = Cell::new(0);
         let mut bus = Timed { now_ms: &now_ms, writes: Vec::new() };
-        let sent = send(&mut bus, &image, &display, &mut || now_ms.set(now_ms.get() + 1));
+        let sent = send(&mut bus, &image, display, &mut || now_ms.set(now_ms.get() + 1));
         assert_eq!(usize::from(sent), bus.writes.len());
         assert!(bus.writes.iter().all(|w| w.1 == 0xFC));
         assert!(bus.writes.first().is_none_or(|w| w.0 >= 100), "wait before the first frame");
@@ -129,6 +132,16 @@ mod tests {
         assert_eq!(words(DisplayKind::U, 0x0403), [0x3A56]);
         assert_eq!(words(DisplayKind::Z, 0x0403), []);
         assert_eq!(words(DisplayKind::Unnamed, 0x0403), []);
+    }
+
+    /// Another voltage than the one in the identity area: a pale or too dark picture.
+    #[test]
+    fn a_display_named_by_the_letter_u_gets_its_stored_voltage() {
+        for (voltage, word) in [(0x56, 0x3A56), (0x5F, 0x3A5F)] {
+            let mut area = [0; 0x200];
+            area[0x1E7..0x1E9].copy_from_slice(&[b'U', voltage]);
+            assert_eq!(words_of(&DisplayId::of(&area), 0x0403), [word]);
+        }
     }
 
     #[test]
