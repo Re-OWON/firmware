@@ -211,7 +211,7 @@ The meter protocol is the same in all ten older apps that were read (SEEN); that
 
 ## 10. What our source would have to change per board
 
-From the release after 0.1.1 on the board facts of the HDS307S sit in one package, `fpga/boards/hds307s/`: pin list and pad table (`pins.py`, `pins.csv`), converter pads (`converter_pads.py`), clock numbers (`clock_params.py`), display scan (`lcd_timing.py`) and the roles of the control outputs (`board_pins.py`). The core of the design, the register map, the MCU bus pads, the picture and the meter protocol can stay the same for every image that was read.
+The board facts of the HDS307S (pin list and pad table, converter pads, clock numbers, display scan, roles of the control outputs) sit in one package of the FPGA design from the release after 0.1.1 on. The core of the design, the register map, the MCU bus pads, the picture and the meter protocol can stay the same for every image that was read.
 
 | Board | FPGA side | MCU side |
 |---|---|---|
