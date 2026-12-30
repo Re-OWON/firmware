@@ -34,31 +34,43 @@ def output_mhz(pll, k):
 # (PLL, output number, net before the buffer, MHz) of every PLL output with a load
 PLL_CLOCKS = tuple((pll, k, net, output_mhz(pll, k)) for pll, nets in clock_params.PLL_NETS.items() for k, net in enumerate(nets) if net)
 # the restore image (restore/chip.py): the buffers of PLL3 without the PLL0 reference, and their clocks
-RESTORE_GCLKS = tuple(row for row in clock_params.GCLKS if row[1] == "clk_in_pad" or row[1] in clock_params.PLL_NETS["pll3"] and row[1] != "clk_125_pll0ref_pre")
+RESTORE_GCLKS = tuple(row for row in clock_params.GCLKS if row[1] == "clk_in_pad" or row[1] in clock_params.PLL_NETS["pll3"] and row[1] != clock_params.PLL_REFERENCE["pll0"])
 RESTORE_PLL_CLOCKS = tuple(row for row in PLL_CLOCKS if row[2] in {pre for _, pre, _ in RESTORE_GCLKS})
 # (pin, MHz)
 PIN_CLOCKS = [("clk_in", clock_params.CLK_IN_MHZ)] + [(pin, 1000 / ns) for pin, ns in clock_params.BUS_CLOCKS]
-assert float(clock_params.PLL3_PARAMS["FIN"]) == clock_params.CLK_IN_MHZ and float(clock_params.PLL0_PARAMS["FIN"]) == output_mhz("pll3", 3)
+# net -> MHz of what a PLL can take its reference from
+_REFERENCE_MHZ = {"clk_in_pad": clock_params.CLK_IN_MHZ, **dict(PIN_CLOCKS), **{net: mhz for _, _, net, mhz in PLL_CLOCKS}}
+assert all(float(p["FIN"]) == _REFERENCE_MHZ[clock_params.PLL_REFERENCE[pll]] for pll, p in PLLS.items())
 assert {net for _, _, net, _ in PLL_CLOCKS} | {"clk_in_pad"} == {pre for _, pre, _ in clock_params.GCLKS}
-assert set(clock_params.DOMAIN_CLOCK.values()) <= {net for _, _, net in clock_params.GCLKS}
+# every shared clock domain: those with a release from reset and those of the converter link
+_DOMAIN_NET = {**clock_params.DOMAIN_CLOCK, **clock_params.LINK_CLOCK}
+assert set(_DOMAIN_NET.values()) <= {net for _, _, net in clock_params.GCLKS}
 _PRE = {net: pre for _, pre, net in clock_params.GCLKS}
 # clock frequency of a domain, for the crossings (cdc.py)
-DOMAIN_MHZ = {domain: {net: mhz for _, _, net, mhz in PLL_CLOCKS}[_PRE[net]] for domain, net in clock_params.DOMAIN_CLOCK.items()}
+DOMAIN_MHZ = {domain: {net: mhz for _, _, net, mhz in PLL_CLOCKS}[_PRE[net]] for domain, net in _DOMAIN_NET.items()}
 
 # Two periods of the core clock besides its true 8 ns, both judged in ns:
-#  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): a phase step of the
-#    capture clock moves its edge by one eighth of the oscillator period of PLL0 and so shortens one
-#    core period by that much, to 7.875 ns. Every setup path of the core is judged at that period.
+#  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): on a board whose core
+#    clock comes from a PLL with a phase stepper (PHASE_STEP_PLL), a step moves its edge by one
+#    eighth of the oscillator period and so shortens one core period by that much. Every setup path
+#    of the core is judged at that period.
 #    The sign-off holds no jitter allowance: a path that passes it at slack 0 has no margin for the
-#    jitter of the two cascaded PLLs, and the achieved slack is what the report states.
-#  - place and route (sdc()): one more step shorter, 7.75 ns. The router stops improving a path once
-#    it meets this number, so a path that passes there keeps 0.125 ns against the sign-off figure,
-#    as a margin against the differences between the delay model of the router and the analysis of
+#    jitter of the PLLs, and the achieved slack is what the report states.
+#  - place and route (sdc()): ROUTER_MARGIN_NS shorter. The router stops improving a path once
+#    it meets this number, so a path that passes there keeps the margin against the sign-off figure,
+#    for the differences between the delay model of the router and the analysis of
 #    the bitstream (chosen, not measured; the jitter has no figure here).
-PHASE_STEP_NS = 1000 / (output_mhz("pll0", 0) * clock_params.PLL0_PARAMS["CLKC0_DIV"]) / 8
-CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - PHASE_STEP_NS
-CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - PHASE_STEP_NS
-assert (CORE_SIGNOFF_NS, CORE_CONSTRAINT_NS) == (7.875, 7.75)
+ROUTER_MARGIN_NS = 0.125
+
+
+def phase_step_ns(pll):
+    """how far one phase step of a PLL moves its output; None = no PLL is stepped"""
+    return 1000 / (output_mhz(pll, 0) * PLLS[pll]["CLKC0_DIV"]) / 8 if pll else 0.0
+
+
+CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - phase_step_ns(clock_params.PHASE_STEP_PLL)
+CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - ROUTER_MARGIN_NS
+assert (CORE_SIGNOFF_NS, CORE_CONSTRAINT_NS) == clock_params.CORE_PERIODS_NS
 
 
 def analysis_mhz(net, mhz):

@@ -44,6 +44,11 @@ PLL0_PARAMS = dict(
     GMC_TEST=15, ICP_CURRENT=13, KVCO=4, LPF_CAPACITOR=1, LPF_RESISTOR=2, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
+# net that each PLL takes its reference from
+PLL_REFERENCE = {"pll3": "clk_in_pad", "pll0": "clk_125_pll0ref_pre"}
+PHASE_STEP_PLL = "pll0"                  # its phase steps move the core clock (clocks.py)
+CORE_PERIODS_NS = (7.875, 7.75)          # sign-off, place and route (clock_table.py)
+
 # Clocks that come from a bus pin: (pin, shortest period in ns). exmc_nwe = the write strobe, clock
 # of the reload trigger (multiboot.py). The shortest period is 11 bus clocks of 8.333 ns: the
 # fastest write timing in use is 5 + 6 bus clocks (scope/verify/chip/tb_chip.v wr; the firmware's own is
@@ -82,3 +87,5 @@ GCLKS = (
 # the clock domains that several parts of the chip share, all defined in chip.py. `ps`: phase
 # stepper, control bits of the ADC clock pads
 DOMAIN_CLOCK = {"core": "clk_cap125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
+# clock domains of a converter link (fpga/boards/hds2102_ls/): this board has none
+LINK_CLOCK = {}
