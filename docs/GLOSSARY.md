@@ -3,7 +3,7 @@
 Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
-**.upp** - a release file for the PC. `REOWON.UPP` = own format (header, app image, optional FPGA image), read by the PC tool of the
+**.upp** - a release file for the PC. `REOWON-<models>.UPP`, one for each board = own format (header, app image, optional FPGA image), read by the PC tool of the
 RAM loader, which writes its parts; nothing on the scope reads it. `Scope.upp` = the original update file, installed by the
 original bootloader only; the one that `toolchain/package/release_pack.py` writes holds the RAM loader.
 
