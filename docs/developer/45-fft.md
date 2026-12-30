@@ -126,10 +126,10 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 - **Peaks of the drawn spectrum** (`ShownPeaks`, `mcu/scope-core/src/fft_peaks.rs`): the table and the plot row of each tip are made when a spectrum is drawn, with Peaks Off as well, and kept in
   `TakeRunBufs` (`colour_peaks`, `mcu/fpgamap/src/take_run/done.rs`). The table, the numbers at the tips, the cursor lines and the keys Down and Up read them there.
 - **Hold over the spectrum:** the Average of the Hold menu takes a column below the range as a level just under the bottom row, so a column that comes and goes stays while its average is in the range (`feed_lane`, `mcu/scope-core/src/hold/words.rs`).
-- **Peak colour:** with Peaks On the peaks that have a row are orange: the columns the main lobe of the window is drawn in, so no noise beside it (`Trace::peaks`),
-  go from the span lane of the spectrum to lane 2 (`palette_10`) and are not drawn by their own lane, as lane 2 is drawn under CH1 and CH2: there the span is kept with top below bottom (`Span::hidden`).
-  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). Lane 2 holds one span per column: where peaks of both spectra meet, it reaches over both, so
-  everything in the column is orange. While the Math trace is on it owns lane 2 and the peaks have no colour. A REF saved from the spectrum has the kept spans, so each channel its own.
+- **Peak colour:** with Peaks On a spike that has a row keeps the colour of its spectrum, only its tip is orange: the upper `TIP_ROWS` rows of the columns around its highest one
+  go from the span lane of the spectrum to lane 2 (`palette_10`) and out of their own lane, as lane 2 is drawn under CH1 and CH2; a span that is all tip is kept there with top below bottom (`Span::hidden`).
+  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). Lane 2 holds one span per column: where spikes of both spectra meet, tips that touch share it, tips apart take turns column by column.
+  While the Math trace is on it owns lane 2 and the tips have no colour. A REF saved from the spectrum has its spans with their tips (`Span::with_tip`); of two tips that touch both are saved up to the higher one, at most `TIP_ROWS` rows too high.
 - **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export take CH1's, a cursor line off the peaks too where CH1's is drawn (`fft_view::first_shown`). The keys Down and Up walk a cursor line over the peaks of that spectrum that have a row,
   3 with two spectra, else 5 (`ShownPeaks::of_first`); `:FFT:PEAK?` and the CSV export give up to 5.
 

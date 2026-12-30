@@ -3,6 +3,7 @@
 
 use super::*;
 use scope_core::channel::ChannelId;
+use scope_core::fft_peaks::MAX_ROWS;
 
 mod cold;
 use cold::{MathLevel, keep_power, measured_power};
@@ -238,20 +239,20 @@ pub(super) fn hold_frame(
 }
 
 /// The peaks of the FFT view `cfg` as drawn over `s`: their table, and with the Peaks item on their
-/// columns in the frame go to span lane 2, unless the Math trace is on it. After the hold, so that
-/// a held picture keeps every column; right before `finished`.
+/// tips in the frame go to span lane 2, unless the Math trace is on it. After the hold, so that a
+/// held picture keeps every column; right before `finished`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
     let drawn = res.view.drawn(cfg);
     bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
     if res.math.of_run(s).is_none() {
-        let on = [s.ch[0].on, s.ch[1].on];
-        let rows = fft_view::table_rows(&bufs.view_trace, &drawn, on);
         bufs.frame.unmark();
-        for (i, trace) in bufs.view_trace.iter().enumerate().filter(|_| drawn.peaks) {
-            let lane = if drawn.source.is_both() { ChannelId::BOTH[i] } else { ChannelId::Ch2 };
-            bufs.frame.mark(lane, trace.peaks(rows[i], &drawn));
+        for n in (0..MAX_ROWS).filter(|_| drawn.peaks) {
+            let Some(col) = bufs.peaks.table.column(n) else { continue };
+            // the one spectrum of a view is drawn in the lane of CH2
+            let lane = if drawn.source.is_both() { bufs.peaks.lane_of(n) } else { 1 };
+            bufs.frame.mark(ChannelId::BOTH[lane], col);
         }
     }
 }

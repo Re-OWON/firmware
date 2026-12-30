@@ -94,8 +94,10 @@ pub trait TakeRunView {
     /// The time base the shown trace was drawn with (a held record is looked at with another one
     /// than its own, `RecordView::view`).
     fn picture_tb(&self) -> Option<Tb>;
-    /// The shown spans of `ch`, those of its marked columns `Span::hidden`.
+    /// The shown spans of `ch`, without its `tips`.
     fn trace(&self, ch: ChannelId) -> &[Span];
+    /// What `Span::with_tip` joins to them: the tips of the marked spikes; empty = none.
+    fn tips(&self) -> &[Span];
     /// The view of the spectrum `trace` of `ch` is; None = a time trace.
     fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView>;
     /// Another one after every change of `spectrum`.
@@ -114,6 +116,9 @@ impl TakeRunView for TakeRunner<'_> {
     }
     fn trace(&self, ch: ChannelId) -> &[Span] {
         self.shown_trace(ch)
+    }
+    fn tips(&self) -> &[Span] {
+        self.shown_tips()
     }
     fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView> {
         self.shown_spectrum(ch)
@@ -537,7 +542,7 @@ impl RefIo {
         let written = drive
             .lend(|d, buf| {
                 store.settle(d, buf).map_err(|_| RefSaved::WriteError)?;
-                if !scope_core::refwave::encode(&info, trace, buf) {
+                if !scope_core::refwave::encode(&info, trace, take_run.tips(), buf) {
                     // a span out of the plot rows: never write a record a load rejects
                     return Err(RefSaved::NoWave);
                 }

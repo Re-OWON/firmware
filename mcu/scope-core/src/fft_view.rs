@@ -200,25 +200,6 @@ impl Trace {
         i32::from(self.s[c] >> FRAC_BITS)
     }
 
-    /// The first `rows` peaks of the table in the view `f`, strongest first: the columns the main
-    /// lobe of the window is drawn in. A column draws the line from the one before it, so the fall
-    /// from the last column of the lobe is drawn one further. Peaks close together share columns.
-    pub fn peaks(
-        &self,
-        rows: usize,
-        f: &Fft,
-    ) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
-        let view = crate::fft::columns(f);
-        let lobe = self.dc_bins(f) as u16;
-        self.kept_lines().take(rows).filter_map(move |line| {
-            view.column(line)?;
-            // the ends of the lobe may lie beyond the edges of the view
-            let first = view.column(line.saturating_sub(lobe)).unwrap_or(0);
-            let last = view.column(line + lobe).unwrap_or(COLUMNS);
-            Some(first..(last + 2).min(view.shown()))
-        })
-    }
-
     /// Plot rows -100..99 of every column, `BELOW` for a level under them.
     pub fn rows(&self, f: &Fft) -> [i8; COLUMNS] {
         let mut y = [0i8; COLUMNS];
@@ -327,7 +308,7 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 
 /// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
 /// of one key draw the same record the same way. dBV (its effect on the trace is `lanes_lower`),
-/// the CH1+CH2 turn and the peak table are not in it: `Trace::peaks` go out of the held picture.
+/// the CH1+CH2 turn and the peak table are not in it: the tips go out of the held picture.
 /// Two successive views with the same 32 bits would keep the old trace on the screen (no hold
 /// restart); the device check over a list of set-ups found no such pair.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
@@ -390,7 +371,7 @@ pub fn view_spans_both(
 
 /// The rows the peak table of the view `f` has for each trace: `ROWS` of the one shown spectrum,
 /// `ROWS_OF_TWO` of each with both shown.
-#[inline(never)] // one copy: the spans, the colour of the peaks and the label
+#[inline(never)] // one copy: the spans and the label
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn table_rows(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2]) -> [usize; 2] {
     let ch1 = !f.source.is_both() || (ch_on[0] && traces[0].is_valid());
@@ -631,28 +612,6 @@ mod tests {
             assert_eq!(lanes_lower(&Fft { unit: Unit::Db, ..dbv }, &s, probe), [0; 2]);
             s.ch[1].on = false;
             assert_eq!(lanes_lower(&dbv, &s, probe), [0; 2]);
-        }
-    }
-
-    /// The columns of the peaks with a row in the table: one of the lobe left out shows a peak in
-    /// two colours, one too many colours the noise beside it. 33 bins to a column, 2 lines of
-    /// lobe to each side; column 100 = lines 3277..=3309, the last with a bin is 249.
-    #[test]
-    fn a_peak_has_the_columns_of_its_main_lobe() {
-        let f = Fft { on: true, peaks: true, ..Fft::default() };
-        let mut codes = cols(500);
-        // the noise beside the first peak falls away from it
-        codes[97..=103].copy_from_slice(&[510, 520, 530, 1700, 530, 520, 510]);
-        (codes[200], codes[249]) = (1400, 1300);
-        let mut t = Trace::new();
-        t.update(&codes, Mode::Normal, 0, peak_in(100));
-        for (line, first) in [(10, 100..102), (1, 99..102), (32, 100..103)] {
-            let mut lines = [10; COLUMNS];
-            lines[100] = line;
-            t.keep_lines(&lines, &f);
-            let want = [first, 200..202, 249..250];
-            assert_eq!(t.peaks(ROWS, &f).collect::<Vec<_>>(), want, "line {line}");
-            assert_eq!(t.peaks(1, &f).collect::<Vec<_>>(), want[..1]);
         }
     }
 

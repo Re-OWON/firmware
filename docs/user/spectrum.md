@@ -23,12 +23,11 @@ one line; further lines are distortion or something that leaks into the signal.
   of the sample rate divided by the FFT points; row 1 is finer. A signal between two lines
   reads its own level in row 1; in rows 2 to 5 it can read up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0). With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
   The table leaves out what does not stand clearly above the noise of the record. That limit is the same at every zoom.
-  The peaks of the table are orange in the spectrum, except while the Math trace is on.
+  The tips of the peaks of the table are orange in the spectrum, except while the Math trace is on.
   The number of its row stands at the tip of each peak, in the colour of the channel, beside the peak where the numbers of
   the axis are above it. A peak behind the table has its number below the table.
-- With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Where peaks of
-  both channels stand at one frequency, everything there is orange. A level below the picture is not drawn. The exported
-  CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
+- With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. A level below
+  the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.

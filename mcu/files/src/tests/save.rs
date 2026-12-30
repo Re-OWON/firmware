@@ -189,6 +189,9 @@ impl TakeRunView for Run {
     fn trace(&self, ch: ChannelId) -> &[Span] {
         &self.spans[ch as usize]
     }
+    fn tips(&self) -> &[Span] {
+        &[]
+    }
     fn spectrum(&self, _: ChannelId) -> Option<scope_core::refwave::SpectrumView> {
         None
     }

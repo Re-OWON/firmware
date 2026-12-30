@@ -20,6 +20,10 @@ impl TakeRunner<'_> {
         Some(steps::trace_at(crossing, &acq, setup.h_pos_ps, rec))
     }
 
+    /// `FrameUpload::tips`.
+    pub fn shown_tips(&self) -> &[Span] {
+        self.bufs.frame.tips()
+    }
     /// `FrameUpload::shown_trace` of the lane of `ch`.
     pub fn shown_trace(&self, ch: ChannelId) -> &[Span] {
         self.bufs.frame.shown_trace(ch)

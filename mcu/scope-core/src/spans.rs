@@ -55,12 +55,28 @@ impl Span {
         if self.is_empty() { self } else { Span { top: self.bottom - 1, bottom: self.top } }
     }
 
+    /// This drawn extent below the row `cut`, `hidden` when none of it is.
+    pub fn below(self, cut: i8) -> Span {
+        if self.bottom >= cut { self.hidden() } else { Span { top: self.top.min(cut - 1), ..self } }
+    }
+
     /// The extent of a `hidden` column, any other as it is.
     pub fn kept(self) -> Span {
         if self.is_empty() && self != EMPTY {
             Span { top: self.bottom, bottom: self.top + 1 }
         } else {
             self
+        }
+    }
+
+    /// The whole extent of a column whose upper rows another lane draws as `tip`: that of a
+    /// `hidden` one, or this one with the tip right above it. Any other column as it is.
+    pub fn with_tip(self, tip: Span) -> Span {
+        let whole = self.kept();
+        if !tip.is_empty() && whole.top + 1 == tip.bottom {
+            Span { top: tip.top, ..whole }
+        } else {
+            whole
         }
     }
 

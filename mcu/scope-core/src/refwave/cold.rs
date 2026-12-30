@@ -3,13 +3,13 @@
 use super::*;
 use crate::timebase::Tb;
 
-/// Encode the record of `info` + the words of `spans` (columns 0..COLS; a missing column EMPTY,
-/// a `Span::hidden` one as it was) into `out` (the whole cluster). false = a field or a span is out
-/// of range: `out` holds no record.
+/// Encode the record of `info` + the words of `spans` (columns 0..COLS; a missing column EMPTY),
+/// each with its part in `tips` (`Span::with_tip`; empty = a trace without tips), into `out` (the
+/// whole cluster). false = a field or a span is out of range: `out` holds no record.
 // Use: key / console path.
 #[inline(never)] // never a part of a hot caller
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
+pub fn encode(info: &Info, spans: &[Span], tips: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     if !info.valid() {
         return false;
     }
@@ -19,7 +19,8 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
         (info.source, info.range, info.tb as u8, info.probe);
     for c in 0..COLS {
-        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |s| word(s.kept()));
+        let at = |lane: &[Span]| lane.get(c).copied().unwrap_or(crate::spans::EMPTY);
+        let w = word(at(spans).with_tip(at(tips)));
         if !word_ok(w) {
             return false;
         }

@@ -1,5 +1,6 @@
 //! The bus sequences of `scope_core::spans`; the model and the pure parts are in that module.
 use scope_core::channel::ChannelId;
+use scope_core::fft_peaks::MIN_SEP;
 use scope_core::spans::*;
 
 mod math;
@@ -10,6 +11,10 @@ use scope_core::trig_align::{self, Align};
 use scope_core::window::ChanY;
 
 use crate::{Bus, regs};
+
+/// The rows of a marked spike in the colour of lane 2: its tip, enough to be seen at the size of
+/// the screen; more hides the colour of the channel on a low spike.
+const TIP_ROWS: i8 = 8;
 
 /// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9],
 /// column 0}, then one span_data word per column; the port wraps column 299 to column 0 of the next
@@ -110,6 +115,8 @@ pub struct FrameUpload {
     lane2_claimed: bool,
     /// `lane2` = the lane 2 last written to the span port.
     lane2_shown_ok: bool,
+    /// `lane2` holds the tips of marked spikes (`mark`), else a trace of its own.
+    lane2_tips: bool,
 }
 
 impl Default for FrameUpload {
@@ -134,6 +141,7 @@ impl FrameUpload {
             lane2: [EMPTY; SPAN_COLS],
             lane2_claimed: true,
             lane2_shown_ok: true,
+            lane2_tips: false,
         }
     }
 
@@ -164,6 +172,7 @@ impl FrameUpload {
             }
             addr_of_mut!((*p).lane2_claimed).write(true);
             addr_of_mut!((*p).lane2_shown_ok).write(true);
+            addr_of_mut!((*p).lane2_tips).write(false);
         }
     }
 
@@ -219,6 +228,7 @@ impl FrameUpload {
         if !self.lane2_claimed {
             self.lane2_claimed = true;
             self.lane2_shown_ok = false;
+            self.lane2_tips = false;
             self.lane2 = [EMPTY; SPAN_COLS];
         }
     }
@@ -247,23 +257,53 @@ impl FrameUpload {
         self.claim();
         self.lane2_claimed = false;
         self.claim_lane2();
+        self.lane2_tips = true;
     }
 
-    /// The columns `peaks` of the spectrum in lane `of` in the colour of lane 2: they go there and
-    /// are `Span::hidden` in `of` (lane 2 is drawn under both channels). After `unmark`. A column
-    /// of lane 2 holds one span: where both spectra have a peak it reaches over both.
-    pub fn mark(&mut self, of: ChannelId, peaks: impl Iterator<Item = core::ops::Range<usize>>) {
-        let own = &mut self.bufs[self.cur as usize][of as usize];
-        for c in peaks.flatten() {
-            let (a, b) = (own[c], self.lane2[c]); // an EMPTY one changes nothing
-            self.lane2[c] = Span { top: a.top.max(b.top), bottom: a.bottom.min(b.bottom) };
-            own[c] = a.hidden();
+    /// The tip of the spike in lane `of` whose highest column is `col` in the colour of lane 2: its
+    /// upper `TIP_ROWS` rows go there and out of `of` (lane 2 is drawn under both channels;
+    /// `Span::with_tip` joins the two). After `unmark`. A column of lane 2 holds one span: two tips
+    /// that touch share it (`with_tip` then gives both the higher end), two apart take turns,
+    /// column by column.
+    #[inline(never)] // once per finished run and spike
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn mark(&mut self, of: ChannelId, col: usize) {
+        let [ch1, ch2] = &mut self.bufs[self.cur as usize];
+        let (own, other) = if of == ChannelId::Ch1 { (ch1, ch2) } else { (ch2, ch1) };
+        let top = own[col].top;
+        let low = top.saturating_sub(TIP_ROWS - 1);
+        // the columns nearer to it than another spike of the table; the fall is drawn one further
+        for c in (col + 1).saturating_sub(MIN_SEP)..(col + MIN_SEP + 1).min(SPAN_COLS) {
+            let a = &mut own[c];
+            if a.is_empty() || !(low..=top).contains(&a.top) {
+                continue;
+            }
+            let (mut tip, there) = (Span { bottom: a.bottom.max(low), ..*a }, self.lane2[c]);
+            if !there.is_empty() {
+                let whole = other[c].with_tip(there);
+                if tip.bottom <= there.top + 1 && there.bottom <= tip.top + 1 {
+                    tip.top = tip.top.max(there.top);
+                    tip.bottom = tip.bottom.min(there.bottom);
+                    other[c] = whole.below(tip.bottom);
+                } else if c % 2 == of as usize {
+                    other[c] = whole;
+                } else {
+                    continue;
+                }
+            }
+            self.lane2[c] = tip;
+            *a = a.below(tip.bottom);
         }
     }
 
-    /// The trace last shown in lane `of`, its marked columns `Span::hidden`.
+    /// The trace last shown in lane `of`, without its `tips`.
     pub fn shown_trace(&self, of: ChannelId) -> &[Span] {
         &self.shown()[of as usize]
+    }
+
+    /// The tips of the marked spikes, for `Span::with_tip`; empty = lane 2 holds another trace.
+    pub fn tips(&self) -> &[Span] {
+        if self.lane2_tips { &self.lane2 } else { &[] }
     }
 
     /// The lane 2 last written to the span port (FRAME? S 3 lines).
@@ -629,7 +669,7 @@ mod tests {
             dropped,
             lane2,
             lane2_claimed,
-            lane2_shown_ok,
+            lane2_shown_ok, lane2_tips,
         } = a;
         assert!(*bufs == b.bufs && *lane2 == b.lane2, "the span buffers");
         assert_eq!((*cur, *claimed, *shown, *shown_ok), (b.cur, b.claimed, b.shown, b.shown_ok));
@@ -638,8 +678,8 @@ mod tests {
             (b.owed.map(|o| (o.buf, o.draw)), b.had_setup, b.clear_owed)
         );
         assert_eq!(
-            (*dropped, *lane2_claimed, *lane2_shown_ok),
-            (b.dropped, b.lane2_claimed, b.lane2_shown_ok)
+            (*dropped, *lane2_claimed, *lane2_shown_ok, *lane2_tips),
+            (b.dropped, b.lane2_claimed, b.lane2_shown_ok, b.lane2_tips)
         );
     }
 
@@ -1255,37 +1295,61 @@ mod lane2_tests {
         p.frame();
     }
 
-    /// The columns of a marked peak and one in the last column are drawn by lane 2 alone, and the
-    /// trace a REF is saved from has them back; a hole of the other lane, or of a lane beside a
-    /// Math trace, stays a hole.
+    /// Of a marked spike only the tip has the colour of lane 2, the rest that of its channel, for
+    /// tips of both spectra in one column too; a REF saved from either has its spikes whole. A hole
+    /// beside a Math trace stays a hole.
     #[test]
-    fn a_marked_trace_is_saved_whole() {
+    fn a_marked_spike_is_orange_at_its_tip_and_saved_whole() {
         use scope_core::refwave::{CLUSTER, Info, encode, word, words};
         let saved = |f: &FrameUpload, ch| {
             let info = Info { source: 0, range: 5, tb: scope_core::timebase::Tb::Us500, probe: 0 };
             let mut b = [0; CLUSTER];
-            assert!(encode(&info, f.shown_trace(ch), &mut b));
+            assert!(encode(&info, f.shown_trace(ch), f.tips(), &mut b));
             words(&b).collect::<Vec<u16>>()
         };
         let refwave_words = |l: &[Span]| l.iter().map(|&s| word(s)).collect::<Vec<u16>>();
+        let floor = Span { top: -80, bottom: -80 };
+        let spectrum = |peaks: [(usize, i8); 5]| {
+            let mut lane = [floor; SPAN_COLS];
+            for (c, top) in peaks {
+                lane[c..(c + 2).min(SPAN_COLS)].fill(Span { top, bottom: -80 });
+            }
+            lane
+        };
+        // apart, touching from either side, equal, and one of each alone
+        let peaks = [
+            [(50, 60), (100, 20), (150, 40), (200, 30), (299, 10)],
+            [(50, 20), (100, 23), (150, 40), (250, 30), (20, -78)],
+        ];
+        let whole = peaks.map(spectrum);
         let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
-        let mut holed = lane(1);
-        holed[100] = EMPTY;
         f.start();
-        *f.cur_mut() = [holed, lane(2)];
+        *f.cur_mut() = whole;
         f.unmark();
-        f.mark(ChannelId::Ch2, [100..103, 299..300].into_iter());
+        for (of, peaks) in ChannelId::BOTH.into_iter().zip(peaks) {
+            peaks.iter().for_each(|&(c, _)| f.mark(of, c));
+        }
         f.finished(true);
         assert!(f.pass(&mut p, true).uploaded);
         p.frame();
-        for c in 0..SPAN_COLS {
-            let drawn = (f.shown()[1][c], f.shown_lane2()[c]);
-            let marked = [100, 101, 102, 299].contains(&c);
-            let want = if marked { (lane(2)[c].hidden(), lane(2)[c]) } else { (lane(2)[c], EMPTY) };
-            assert_eq!(drawn, want, "column {c}");
-        }
-        assert_eq!(saved(&f, ChannelId::Ch1), refwave_words(&holed));
-        assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&lane(2)));
+        let lane2 = |c: usize| f.shown_lane2()[c];
+        let tip = |top: i8| Span { top, bottom: (top - (TIP_ROWS - 1)).max(-80) };
+        let below = |top: i8| Span { top: top - TIP_ROWS, bottom: -80 };
+        assert_eq!((lane2(200), f.shown()[0][200], f.shown()[1][200]), (tip(30), below(30), floor));
+        assert_eq!((lane2(250), f.shown()[1][250], f.shown()[0][250]), (tip(30), below(30), floor));
+        assert_eq!((lane2(299), lane2(150)), (tip(10), tip(40)));
+        assert_eq!([50, 51].map(lane2), [tip(60), tip(20)], "two apart take turns");
+        assert_eq!(lane2(100), Span { top: 23, ..tip(20) }, "two that touch share it");
+        assert_eq!(lane2(20), Span { top: -78, bottom: -80 }, "a spike lower than a tip");
+        assert_eq!([15, 26, 202].map(lane2), [EMPTY; 3], "the floor beside a spike");
+        // two tips that touch are both saved up to the higher one
+        let mut ch1 = refwave_words(&whole[0]);
+        ch1[100..102].fill(word(Span { top: 23, bottom: -80 }));
+        assert_eq!(saved(&f, ChannelId::Ch1), ch1);
+        assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&whole[1]));
+
+        let mut holed = lane(1);
+        holed[100] = EMPTY;
         f.start();
         let (cur, math) = f.cur_with_lane2().unwrap();
         (*cur, *math) = ([lane(1), holed], lane(3));
@@ -1293,48 +1357,6 @@ mod lane2_tests {
         assert!(f.pass(&mut p, true).uploaded);
         p.frame();
         assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&holed));
-
-        // two spectra with a peak each at 50, 100 and 150, then
-        // one of CH1 and one of CH2 alone
-        let floor = Span { top: -80, bottom: -80 };
-        let spectrum = |peaks: [(usize, i8); 4]| {
-            let mut lane = [floor; SPAN_COLS];
-            for (c, top) in peaks {
-                lane[c..c + 2].fill(Span { top, bottom: -80 });
-            }
-            lane
-        };
-        let peaks = [
-            [(50, 60), (100, 20), (150, 40), (200, 30)],
-            [(50, 20), (100, 60), (150, 40), (250, 30)],
-        ];
-        let whole = peaks.map(spectrum);
-        f.start();
-        *f.cur_mut() = whole;
-        f.unmark();
-        for (of, peaks) in ChannelId::BOTH.into_iter().zip(peaks) {
-            f.mark(of, peaks.map(|(c, _)| c..c + 2).into_iter());
-        }
-        f.finished(true);
-        assert!(f.pass(&mut p, true).uploaded);
-        for (c, want) in [
-            // both have a peak in 50, 100 and 150: orange alone, up to the higher one
-            (50, [None, None, Some(whole[0][50])]),
-            (100, [None, None, Some(whole[1][100])]),
-            (150, [None, None, Some(whole[0][150])]),
-            (200, [None, Some(floor), Some(whole[0][200])]),
-            (250, [Some(floor), None, Some(whole[1][250])]),
-        ] {
-            for c in [c, c + 1] {
-                let drawn = [f.shown()[0][c], f.shown()[1][c], f.shown_lane2()[c]];
-                assert_eq!(drawn.map(|s| (!s.is_empty()).then_some(s)), want, "{c}");
-                let rows = -100..=99;
-                let hit = |s: &Span| rows.clone().any(|y| s.bottom <= y && y <= s.top);
-                assert_eq!(drawn.each_ref().map(hit), want.map(|w| w.is_some()), "{c}");
-            }
-        }
-        assert_eq!(saved(&f, ChannelId::Ch1), refwave_words(&whole[0]));
-        assert_eq!(saved(&f, ChannelId::Ch2), refwave_words(&whole[1]));
     }
 
     /// An upload writes 902 port words: lanes 0, 1, 2 reach the front, no overrun; S 3 = lane 2.
