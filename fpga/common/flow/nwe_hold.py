@@ -54,6 +54,12 @@ def read_sdf(text):
     return timing
 
 
+def read_setup(text):
+    """instance -> input pin -> (clock pin, slow setup time in ps)"""
+    return {name: {with_bit(pin): (with_bit(clock), int(slow)) for pin, clock, _, _, slow in re.findall(
+        r"\(SETUP (\S+) \(\w+ (\S+)\) %s" % TRIPLE, body)} for name, body in CELL.findall(text)}
+
+
 def check(netlist, sdf, limit):
     cells, timing = read_netlist(netlist), read_sdf(sdf)
     none = ({}, {}, {})

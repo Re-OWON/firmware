@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Test of the crossing table of each board (fpga/boards/<board>/crossings.py) through cross_specs.py
 and cross_bound.py: what the HDS307S asks, that a clock without a net and a DAC pad on another clock
-fail on either board, and that the LVDS board refuses a slow bit, a lost path, another number of end points and a reset that does not
-come from the core. Texts are made up; the CROSS line has the shape that prjeagle.sta.analyze prints,
+fail on every board, that the LVDS board refuses a slow bit, a lost path, another number of end points and a reset that does not
+come from the core, and that the HDS2202 board refuses a pad word that reaches the word clock too late,
+too early or not at all. Texts are made up; the CROSS line has the shape that prjeagle.sta.analyze prints,
 the netlist that of prjeagle.verilog. Usage: python3 -I fpga/common/flow/cross_specs_test.py; last
 line cross_specs_test: PASS|FAIL (exit 1)"""
 import json
@@ -13,7 +14,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAMES = {"hds307s": {"cap125": ["c_core"], "lcd_pix": ["x", "c_lcd"], "pll0ref": ["c_ps"], "clk_in": ["c_in"]},
-         "hds2102_ls": {"125": ["c_core"], "lcd_pix": ["x", "c_lcd"], "lane_word": ["c_word"], "clk_in": ["c_in"]}}
+         "hds2102_ls": {"125": ["c_core"], "lcd_pix": ["x", "c_lcd"], "lane_word": ["c_word"], "clk_in": ["c_in"]},
+         "hds2202_ls": {"125": ["c_core"], "lcd_pix": ["x", "c_lcd"], "lane_word": ["c_word"], "lane_pad": ["c_pad"],
+                        "clk_in": ["c_in"]}}
 WANT = {"hds307s": ["clock c_core=125",
                     "cross --cross c_core=c_lcd --cross c_core=c_ps --cross c_lcd=c_core --cross c_in=c_core --cross c_in=c_ps --cross c_in=c_lcd",
                     "specs c_core=c_lcd:154 c_core=c_ps:8 c_lcd=c_core:sync+ c_in=c_core:sync c_in=c_ps:sync c_in=c_lcd:sync"]}
@@ -34,20 +37,37 @@ DAC_PORTS = ["dac_clk"] + ["dac_d%d" % bit for bit in range(14)]
 DAC = "".join(cell("EG_PHY_PAD", "p_" + n, opad=n, osclk="c_core") for n in DAC_PORTS)
 
 
-def lvds_netlist():
+def lvds_netlist(pad_clock="c_word"):
+    """the chip of hds2102_ls; with pad_clock c_pad that of hds2202_ls, whose pad words go into `pair`"""
     text = cell("EG_PHY_MSLICE", "link_ctl", clk="c_core", q="link_reset") + cell("EG_PHY_MSLICE", "sleep", clk="c_core", q="asleep") \
         + cell("EG_PHY_MSLICE", "req", clk="c_core", q="request") + stages("far", "request", "c_word") \
         + cell("EG_PHY_MSLICE", "row", clk="c_lcd", q="shown") + stages("near", "shown", "c_core") \
         + cell("EG_PHY_MSLICE", "osc", clk="c_in", q="tick") + cell("EG_PHY_PLL", "pll1", reset="link_reset", clkc="word_pre") \
         + cell("EG_PHY_GCLK", "g", clki="word_pre", clko="c_word") + cell("EG_PHY_MSLICE", "other", clk="c_lcd", q="lcd_bit")
-    text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.INRSTMUX("RST"))', ipad=n, clk="c_word", isclk="c_fast", rst="link_reset") for n in LANES)
+    text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.INRSTMUX("RST"))', ipad=n, clk=pad_clock, isclk="c_fast", rst="link_reset") for n in LANES)
+    if pad_clock != "c_word":
+        return "module chip (input x);\n" + text + DAC + cell("EG_PHY_MSLICE", "before", clk=pad_clock, q="pad_word") \
+            + cell("EG_PHY_MSLICE", "pair", clk="c_word", mi="pad_word", q="paired") + "endmodule\n"
     text += "".join(cell("EG_PHY_PAD", "p_" + n, ' #(.OUTRSTMUX("RST"))', opad=n, osclk="c_adc", rst="asleep") for n in ("adc_clk0", "adc_clk1"))
     return "module chip (input x);\n" + text + DAC + "endmodule\n"
 
 
-def path(launch, capture, instance, pin, net, delay):
-    return "CROSS %s -> %s  %-12s %-8s d %-40s q -  data 9.000  capture clk 1.000  delta %.3f  min delta 0.100\n" % (
-        launch, capture, instance, pin, net, delay)
+def path(launch, capture, instance, pin, net, delay, early=0.1):
+    return "CROSS %s -> %s  %-12s %-8s d %-40s q -  data 9.000  capture clk 1.000  delta %.3f  min delta %.3f\n" % (
+        launch, capture, instance, pin, net, delay, early)
+
+
+# hds2202_ls: the pad words have 4 ns less the 0.5 ns of phase between the two clocks, and 0.5 ns to
+# stay. `pair` has 0.3 ns of setup, 0.1 ns of hold and a clock that arrives within 0.1 ns.
+PAIR_TIMES = '  (CELL\n    (CELLTYPE "EG_PHY_MSLICE")\n    (INSTANCE pair)\n      (PORT clk (900:950:1000))\n' \
+    '      (SETUP mi[0] (posedge clk) (200:250:300))\n      (HOLD mi[0] (posedge clk) (100:100:100))\n  )\n'
+
+
+def pad_paths(latest=3.1, earliest=0.7, pair=True):
+    text = "".join(path("c_word", "c_core", "w%d" % n, "mi[0]", "n%d" % n, 3) for n in range(21))
+    text += path("c_core", "c_lcd", "l", "mi[0]", "h", 100) + path("c_lcd", "c_core", "near", "mi[0]", "shown", 50)
+    text += path("c_core", "c_pad", "p_lane_a0", "rst", "link_reset", 12) + path("c_core", "c_word", "far", "mi[0]", "request", 30)
+    return text + (path("c_pad", "c_word", "pair", "mi[0]", "pad_word", latest, earliest) if pair else "")
 
 
 def lvds_paths(slowest=7.9, ends=21, request=True):
@@ -71,15 +91,16 @@ def specs(tmp, board, names, netlist, *image):
     return run("cross_specs.py", board, *files, *image)
 
 
-def bound(tmp, netlist, paths):
-    """last line and the FAIL lines of cross_bound.py with the specs of the LVDS board"""
-    rc, out, err = specs(tmp, "hds2102_ls", NAMES["hds2102_ls"], netlist)
+def bound(tmp, netlist, paths, board="hds2102_ls", times=""):
+    """last line and the FAIL lines of cross_bound.py with the specs of the board"""
+    rc, out, err = specs(tmp, board, NAMES[board], netlist)
     if rc:
         return rc, err
-    cross = os.path.join(tmp, "cross.txt")
-    with open(cross, "w") as f:
-        f.write(paths)
-    rc, out, err = run("cross_bound.py", "hds2102_ls", cross, os.path.join(tmp, "hds.v"), *out.splitlines()[2].split()[1:])
+    cross, sdf = os.path.join(tmp, "cross.txt"), os.path.join(tmp, "dec.sdf")
+    for name, text in ((cross, paths), (sdf, times)):
+        with open(name, "w") as f:
+            f.write(text)
+    rc, out, err = run("cross_bound.py", board, cross, os.path.join(tmp, "hds.v"), sdf, *out.splitlines()[2].split()[1:])
     return rc, "\n".join(x for x in (out + err).splitlines() if "FAIL" in x or "PASS" in x)
 
 
@@ -91,13 +112,13 @@ def main():
         if not good:
             bad.append(name)
 
-    good, reset = lvds_netlist(), ".rst(link_reset)"
+    good, reset, paired = lvds_netlist(), ".rst(link_reset)", lvds_netlist("c_pad")
     first, second = (".opad(adc_clk%d), .osclk(c_adc)" % n for n in (0, 1))
     plain = "module chip (input x);\n" + "".join(cell("EG_PHY_MSLICE", "r" + c, clk=c, q="q" + c) for c in ("c_core", "c_lcd", "c_ps", "c_in")) + DAC
     with tempfile.TemporaryDirectory() as tmp:
         got = specs(tmp, "hds307s", NAMES["hds307s"], plain)
         judge("hds307s asks its pairs", got[:2] == (0, "\n".join(WANT["hds307s"]) + "\n"), got)
-        for board, netlist in (("hds307s", plain), ("hds2102_ls", good)):
+        for board, netlist in (("hds307s", plain), ("hds2102_ls", good), ("hds2202_ls", paired)):
             got = specs(tmp, board, NAMES[board], netlist, "restore")
             judge("%s restore image" % board, got[:2] == (0, "\n".join(RESTORE) + "\n"), got)
             for name, ports, want in (("one DAC data pad", DAC_PORTS[-1:], "pads on different clocks: dac_clk on c_core,"),
@@ -138,6 +159,15 @@ def main():
                 ("PLL0 without a reset", good.replace(".reset(link_reset), ", ""), lvds_paths(), "FAIL c_core -> c_word: no net at the reset pin of pll")):
             rc, text = bound(tmp, netlist, paths)
             judge("hds2102_ls: " + name, rc == (0 if "PASS" in want else 1) and want in text, (rc, text))
+        for name, paths, times, want in (
+                ("all good", pad_paths(), PAIR_TIMES, "CROSS_BOUND PASS"),
+                ("a pad word 0.1 ns too late", pad_paths(latest=3.2), PAIR_TIMES, "FAIL c_pad -> c_word: too late, 3.600 ns > 3.500 ns"),
+                ("a pad word 0.1 ns too early", pad_paths(earliest=0.6), PAIR_TIMES, "FAIL c_pad -> c_word: too early, 0.400 ns < 0.500 ns"),
+                ("no path of the pad words", pad_paths(pair=False), PAIR_TIMES, "FAIL c_pad -> c_word: no path"),
+                ("an end point without a hold time", pad_paths(), PAIR_TIMES.replace("(HOLD", "(WIDTH"),
+                 "FAIL c_pad -> c_word: no hold time in the delay file")):
+            rc, text = bound(tmp, paired, paths, "hds2202_ls", times)
+            judge("hds2202_ls: " + name, rc == (0 if "PASS" in want else 1) and want in text, (rc, text))
     print("cross_specs_test: %s" % ("FAIL" if bad else "PASS"))
     return 1 if bad else 0
 

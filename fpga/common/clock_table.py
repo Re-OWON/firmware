@@ -86,6 +86,32 @@ def phase_step_ns(pll):
     return 1000 / (output_mhz(pll, 0) * PLLS[pll]["CLKC0_DIV"]) / 8 if pll else 0.0
 
 
+def output_lag_ns(pll, k):
+    """how far the rising edge of clkc[k] is set behind the edge of an output with no phase: whole
+    oscillator periods (CPHASE, where divider - 1 is no lag) and eighths of one (FPHASE, 0 when not set).
+    HYPOTHESIS: outputs of one PLL with CPHASE = divider - 1 and FPHASE 0 rise at the same oscillator
+    edge; the timing report of the vendor tool for such a pair, or both clocks on pins, would prove it"""
+    p = PLLS[pll]
+    coarse = (p["CLKC%d_CPHASE" % k] - (p["CLKC%d_DIV" % k] - 1)) % p["CLKC%d_DIV" % k]
+    return (8 * coarse + p.get("CLKC%d_FPHASE" % k, 0)) * phase_step_ns(pll)
+
+
+def edge_window(launch, capture):
+    """(period of the launch clock, distance of its edge from the edge of the capture clock), both in
+    ns, of two domains from one PLL where the capture period is a whole number of launch periods. The
+    distance is the smaller one of the two directions: which clock is the late one is not known.
+    ValueError when the two clocks are not such a pair"""
+    (launch_pll, launch_k), (capture_pll, capture_k) = (
+        next((pll, k) for pll, k, pre, _ in PLL_CLOCKS if pre == _PRE[_DOMAIN_NET[domain]]) for domain in (launch, capture))
+    ratio = DOMAIN_MHZ[launch] / DOMAIN_MHZ[capture]
+    if launch_pll != capture_pll or ratio != int(ratio):
+        raise ValueError("%s and %s: not two outputs of one PLL with a whole number of %s periods in one of %s" % (
+            launch, capture, launch, capture))
+    period = 1000 / DOMAIN_MHZ[launch]
+    lag = (output_lag_ns(launch_pll, launch_k) - output_lag_ns(capture_pll, capture_k)) % period
+    return period, min(lag, period - lag)
+
+
 CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - phase_step_ns(clock_params.PHASE_STEP_PLL)
 CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - ROUTER_MARGIN_NS
 assert (CORE_SIGNOFF_NS, CORE_CONSTRAINT_NS) == clock_params.CORE_PERIODS_NS

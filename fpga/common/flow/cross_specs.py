@@ -4,8 +4,9 @@
 Reads the rows CROSSINGS of the board package (fpga/boards/<board>/crossings.py, env HDS_BOARD), the
 clock names that pll_post.py found (sta_domains.json) and the routed netlist. The pads of PAD_CLOCKS
 (same file of the board) must be on the clock named there. Prints three lines:
-"clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found
-or a pad on another clock: a line CROSS_SPECS FAIL on stderr, exit 1, no output (exit 2 = usage)."""
+"clock NET=MHZ", "cross --cross A=B ...", "specs A=B:RULE ...". A clock that is not found, a pad
+on another clock or a row EDGE_OF_ONE_PLL whose clocks are no such pair: a line CROSS_SPECS FAIL on
+stderr, exit 1, no output (exit 2 = usage)."""
 import json
 import os
 import sys
@@ -61,6 +62,8 @@ def spec(row, launch, capture):
     """the argument of cross_bound.py for one row"""
     if row.rule == crossing.TWO_PERIODS:
         rule = "%.6g" % (1000 / clock_table.DOMAIN_MHZ[row.capture])
+    elif row.rule == crossing.EDGE_OF_ONE_PLL:
+        rule = "edge%.6g~%.6g" % clock_table.edge_window(row.launch, row.capture)
     else:
         rule = SYNC.get(row.rule) or "%.6g" % (row.rule / 2)         # cross_bound.py allows 2 periods
     count = "" if row.paths is None else "/%d" % row.paths
@@ -78,8 +81,12 @@ def arguments(rows, pad_clocks, domains, netlist):
         clock = pad_clock(cells, ports)
         if clock != net(domain):
             raise Missing("pads %s to %s on %s, not on %s (%s)" % (ports[0], ports[-1], clock, net(domain), domain))
-    pairs = [(net(row.launch), pad_clock(cells, row.resets) if row.rule == crossing.RESET_ONLY else net(row.capture))
-             for row in rows]
+    def capture(row):
+        """a clock whose only loads are pads has no name in sta_domains.json: read at the pads it resets"""
+        pads_only = row.rule == crossing.RESET_ONLY and report_name(row.capture) not in domains
+        return pad_clock(cells, row.resets) if pads_only else net(row.capture)
+
+    pairs = list(zip([net(row.launch) for row in rows], [capture(row) for row in rows]))
     timed = "lcd" if rows is RESTORE_CROSSINGS else "core"
     return ["clock %s=%.6g" % (net(timed), clock_table.DOMAIN_MHZ[timed]),
             "cross " + " ".join("--cross %s=%s" % pair for pair in pairs),

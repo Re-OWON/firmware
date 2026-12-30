@@ -7,6 +7,11 @@ TWO_PERIODS = "two_periods"              # every path arrives within 2 periods o
 FIRST_STAGE = "first_stage"              # every path ends in the first stage of a synchronizer
 FIRST_STAGE_REQUIRED = "first_stage_required"            # the same, and there is a path
 RESET_ONLY = "reset_only"                # no path but those to the reset pins named in `resets`
+# Both clocks are outputs of one PLL, the capture period a whole number of launch periods, no
+# synchronizer: a value is taken at the capture edge after its launch edge. Setup against that edge
+# and hold against the edge of the launch, both with the distance of the two edges that the phase
+# numbers of the PLL give (common/clock_table.py, edge_window) taken in either direction.
+EDGE_OF_ONE_PLL = "edge_of_one_pll"
 CAPTURE_PLL = "pll"                      # in `resets`: the PLL that makes the capture clock
 # The DAC takes its data at an edge of dac_clk: all 15 pads run from the clock of the generator. A pad
 # on another clock can pass every Crossing row (core to lcd allows 2 pixel clocks).

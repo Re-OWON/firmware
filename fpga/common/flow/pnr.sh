@@ -316,7 +316,7 @@ for S in $SEEDS; do
     CK=$(sed -n 's/^clock //p' $R/cross_specs.txt); XS=$(sed -n 's/^cross //p' $R/cross_specs.txt); SPECS=$(sed -n 's/^specs //p' $R/cross_specs.txt)
     ( . fpga/common/flow/tables.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --adc $R/pins.adc --clock $CK $XS ) > $R/cross.txt 2>&1 \
       || { echo "PNR FAILED (analyze --cross exit $?: $R/cross.txt)"; rc=1; }
-    python3 fpga/common/flow/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
+    python3 fpga/common/flow/cross_bound.py $R/cross.txt $R/hds.v $R/dec.sdf $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
     grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   else
     echo "PNR FAILED (cross_specs.py: a clock of the board is missing)"; rc=1

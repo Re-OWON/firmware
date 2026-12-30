@@ -17,7 +17,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..")]
 from boards import BOARD, NAME  # noqa: E402
 from common import clock_table  # noqa: E402
 from cross_specs import Missing, clock_net  # noqa: E402
-from nwe_hold import CELL, INSTANCE, TRIPLE, read_netlist, read_sdf, with_bit  # noqa: E402
+from nwe_hold import INSTANCE, read_netlist, read_sdf, read_setup  # noqa: E402
 
 # HYPOTHESIS: the pin q of this arc is the read output f. The slowest read arc of the bit (address -> f) is
 # added on top, which also covers a q in front of the read multiplexer. A netlist with delays from the vendor
@@ -41,8 +41,7 @@ class Path(NamedTuple):
 class Design:
     def __init__(self, netlist, sdf):
         self.cells, self.timing = read_netlist(netlist), read_sdf(sdf)
-        self.setup = {name: {with_bit(pin): (with_bit(clock), int(slow)) for pin, clock, _, _, slow in re.findall(
-            r"\(SETUP (\S+) \(\w+ (\S+)\) %s" % TRIPLE, body)} for name, body in CELL.findall(sdf)}
+        self.setup = read_setup(sdf)
         self.falling = {m.group(2) for m in INSTANCE.finditer(netlist) if 'CLKMUX("INV")' in m.group(0)}
         self.chain_starts = {m.group(2) for m in INSTANCE.finditer(netlist) if self.starts_chain(m.group(2), m.group(0))}
         self.loads, self.write_slice, self.read_slices = {}, {}, {}

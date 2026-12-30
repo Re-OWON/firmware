@@ -22,8 +22,8 @@ OTHER = "CROSS clk_core -> clk_lcd  src  mi[0]  d dnet  q m1  data 1.000  captur
 
 
 def run(tmp, cross, bound):
-    paths = [os.path.join(tmp, n) for n in ("cross.txt", "hds.v")]
-    for p, text in zip(paths, (cross, NETLIST)):
+    paths = [os.path.join(tmp, n) for n in ("cross.txt", "hds.v", "dec.sdf")]
+    for p, text in zip(paths, (cross, NETLIST, "")):
         open(p, "w").write(text)
     r = subprocess.run([sys.executable, os.path.join(HERE, "cross_bound.py"), *paths, "clk_lcd=clk_core:" + bound],
                        capture_output=True, text=True)

@@ -24,6 +24,15 @@ The pairs are the rows of `fpga/boards/<board>/crossings.py`; cross_specs.py wri
   LAUNCH=CAPTURE:sync+   as sync, but a pair without a path = FAIL: for a pair the design always has (LCD=CORE: the
                          request flags of cdc.py cross_flag), so a cut or empty analysis text is no PASS.
   LAUNCH=CAPTURE:reset   no path but those that end in the reset pins named after @.
+  LAUNCH=CAPTURE:edgeT~D both clocks are outputs of one PLL, the capture period a whole number of launch periods T (ns),
+                         and the edges of the two are D ns apart, in a direction that is not known (row EDGE_OF_ONE_PLL;
+                         T and D from the PLL numbers, edge_window in fpga/common/clock_table.py). No synchronizer: a
+                         value is taken at the capture edge after its launch edge. Per end point, from the CROSS line
+                         and the delay file (third argument): `delta` + the difference between the latest and the
+                         earliest arrival of its clock + its setup time <= T - D, and `min delta` - that difference -
+                         its hold time >= D. A pair without a path, an end point without a setup or hold time in the
+                         delay file, one at the falling edge and a line without `min delta` = FAIL. Not in it: the
+                         jitter of the PLL and a difference between its outputs beside the phase numbers.
   .../COUNT              behind a rule: exactly COUNT end points are listed, those at named reset pins not counted.
   ...@NAME,NAME          behind a rule or COUNT: paths may also end in the reset pin of these cells: the pad register of
                          a port, or `pll` = the PLL that makes the capture clock. Each named reset pin must be driven from
@@ -44,14 +53,14 @@ every clock, and the setup result of the static timing analysis of the same rout
 Input = the text that prjeagle.sta.analyze prints with --cross, and the netlist it ran on (NET names of the clocks:
 clock_map.tsv of the pre-flash STA, sta_domains.json of the build run):
     python3 -m prjeagle.sta.analyze --db DB hds.v dec.sdf --clock ... --cross CORE=LCD --cross LCD=CORE > cross.txt
-    python3 fpga/common/flow/cross_bound.py cross.txt hds.v CORE=LCD:154 LCD=CORE:sync
+    python3 fpga/common/flow/cross_bound.py cross.txt hds.v dec.sdf CORE=LCD:154 LCD=CORE:sync
 Prints one line per pair and every failing path; last line CROSS_BOUND PASS|FAIL. Exit 0 = PASS, 1 = FAIL, 2 = usage.
 
 ### cross_specs.py
 
 The rows CROSSINGS of the board package as arguments: the clock and the `--cross` pairs for prjeagle.sta.analyze, the
 specs for cross_bound.py. The clock names are those of sta_domains.json that occur in the netlist. A clock whose only
-loads are pads has no name there; for a pair of rule `reset` the clock net is read at the named pads (CLOCK_PINS in
+loads are pads has no name there; for a pair of rule `reset` whose capture clock has none the clock net is read at the named pads (CLOCK_PINS in
 pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, two pads on different clocks and a clock
 that is not found end it with exit 1, and the seed fails. So does a pad of PAD_CLOCKS (same file of the board: `dac_clk`
 and the 14 DAC data pads, on `core`) on another clock. The restore image has one pair on every board: the oscillator clock to `lcd`.
