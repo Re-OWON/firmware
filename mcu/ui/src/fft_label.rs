@@ -1310,12 +1310,19 @@ mod tests {
         String::from(t.as_str())
     }
 
-    /// Hz/div text at three timebases (250 MSa/s, 250 kSa/s, 2.5 MSa/s) x two zooms.
+    /// Hz/div text at three timebases (250 MSa/s, 250 kSa/s, 2.5 MSa/s) x two zooms; the HDS2202
+    /// samples one channel at 125 MSa/s at the first.
     #[test]
     fn line1_hz_per_div_three_timebases_two_zooms() {
+        use fpgamap::regs::{board::HDS2202_LS, image_kind::BOARD_CODE};
+        let fastest = if BOARD_CODE == HDS2202_LS {
+            ["FFT CH1 Hann 6.25MHz/div", "FFT CH1 Hann 1.25MHz/div"]
+        } else {
+            ["FFT CH1 Hann 12.5MHz/div", "FFT CH1 Hann 2.5MHz/div"]
+        };
         let cases = [
-            (Tb::Ns5, Depth::K4, 0u8, "FFT CH1 Hann 12.5MHz/div"),
-            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.5MHz/div"),
+            (Tb::Ns5, Depth::K4, 0u8, fastest[0]),
+            (Tb::Ns5, Depth::K4, 2, fastest[1]),
             (Tb::Ms1, Depth::K4, 0, "FFT CH1 Hann 12.5kHz/div"),
             (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.5kHz/div"),
             (Tb::Ms1, Depth::K32, 0, "FFT CH1 Hann 125kHz/div"),

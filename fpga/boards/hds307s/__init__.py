@@ -14,5 +14,6 @@ BOARD = SimpleNamespace(
     converter_pads=converter_pads,           # pad sites of the ADC and DAC interface
     clock_params=clock_params,               # oscillator, PLL parameters, clock buffers
     pll_reference=pll_reference,             # reference image of the PLLs, declared differences
+    pad_reference=None,                      # no original image that image_pads.sh compares the pads with
     crossings=crossings,                     # what each clock crossing has to show after routing
     lcd_timing=lcd_timing)                   # LCD scan

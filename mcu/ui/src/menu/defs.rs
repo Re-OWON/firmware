@@ -1,6 +1,7 @@
 //! The menu tree (every `MenuDef`), its item types and the visible-if / page rules.
 use super::*;
 use crate::note::UNIT_GAP;
+use fpgamap::regs::board::HAS_INTERLEAVE;
 
 /// Settings no menu item shows (nothing reads them): each keeps its byte of the stored record, and
 /// a loaded byte is limited to the option count it has in the stored record.
@@ -475,11 +476,14 @@ pub static CH2: MenuDef = channel!(Ch2, "CH2", 1, Ch2Switch, Ch2Coupling, Ch2Pro
 pub const SEGMENTS_OPTIONS: Words = words!(&["Off", "2", "4", "8", "16"]);
 
 /// HOR page 3 Low-pass options, index = k of the FPGA's acquisition low-pass (0 = Off): the -3 dB
-/// corner of the two cascaded 2^k boxcars with one channel on (SINGLE: the 250 MSa/s a / b
-/// sequence) and with both on (DUAL: half). `shown_page_for` shows the DUAL table with both
-/// channels on; both have 5 options (`value_max`).
+/// corner of the two cascaded 2^k boxcars at 250 MSa/s (SINGLE: one channel on, the a / b sequence)
+/// and at 125 MSa/s (DUAL: half). `shown_page_for` shows the DUAL table with both channels on and
+/// on a board without `HAS_INTERLEAVE`; both have 5 options (`value_max`).
 pub const LOW_PASS_SINGLE: Words = words!(&["Off", "45MHz", "20MHz", "10MHz", "5MHz"]);
 pub const LOW_PASS_DUAL: Words = words!(&["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"]);
+
+/// HOR "Length" options; `shown_page_for` leaves out 64K on a board without `HAS_INTERLEAVE`.
+const LENGTH_OPTIONS: [&str; 4] = ["4K", "8K", "32K", "64K"];
 
 pub static HOR: MenuDef = MenuDef {
     id: MenuId::Hor,
@@ -494,7 +498,7 @@ pub static HOR: MenuDef = MenuDef {
             Item::Choice {
                 title: "Length",
                 setting: Setting::RecordLength,
-                options: words!(&["4K", "8K", "32K", "64K"]),
+                options: words!(&LENGTH_OPTIONS),
             },
             Item::Choice { title: "XY mode", setting: Setting::XyMode, options: OFF_ON },
             Item::Next,
@@ -1471,8 +1475,12 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
                 FileKind::Image | FileKind::DecodeLog => false,
                 FileKind::Log => return LOG_INTERVAL,
             },
-            // The corner frequencies follow the channel count (both on = DUAL).
-            Setting::AcqLowPass if u.acq_on() == [true; 2] => {
+            Setting::RecordLength if !HAS_INTERLEAVE => {
+                const TO_32K: Words = words!(LENGTH_OPTIONS.split_at(LENGTH_64K as usize).0);
+                return Item::Choice { title, setting, options: TO_32K };
+            }
+            // The corner frequencies follow the sample rate: 125 MSa/s = DUAL.
+            Setting::AcqLowPass if !HAS_INTERLEAVE || u.acq_on() == [true; 2] => {
                 return Item::Choice { title, setting, options: LOW_PASS_DUAL };
             }
             // The trigger type's items (register row 0x3F): runt and window ignore the time.

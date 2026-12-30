@@ -924,6 +924,13 @@ fn display_menu_shows_the_turned_on_time() {
     );
 }
 
+/// The board whose converter gives one channel 125 MSa/s, too: by its code, not by the constant the
+/// menu itself reads.
+fn is_hds2202() -> bool {
+    use fpgamap::regs::{board::HDS2202_LS, image_kind::BOARD_CODE};
+    BOARD_CODE == HDS2202_LS
+}
+
 /// Deep-depth HOR "Length" cycles 4K, 8K, 32K and back; value 2 = Depth::K32.
 #[test]
 fn hor_length_cycles_to_32k() {
@@ -941,12 +948,18 @@ fn hor_length_cycles_to_32k() {
 }
 
 /// Deep-depth with exactly one channel on HOR "Length" cycles 4K, 8K, 32K, 64K; with two channels
-/// (the default) the cycle skips 64K; value 3 = Depth::K64.
+/// (the default) the cycle skips 64K; value 3 = Depth::K64. The HDS2202 never has 64K.
 #[test]
 fn hor_length_64k_only_with_one_channel() {
     let mut m = Menu::new();
     m.set(Setting::Ch2Switch, 1); // CH2 off
     m.key(Key::Hor, 0);
+    if is_hds2202() {
+        for (t, want) in [(10, 1), (20, 2), (30, 0)] {
+            assert_eq!(m.key(Key::F2, t), Event::Set(Setting::RecordLength, want));
+        }
+        return;
+    }
     for (t, want) in [(10, 1), (20, 2), (30, LENGTH_64K), (40, 0)] {
         assert_eq!(m.key(Key::F2, t), Event::Set(Setting::RecordLength, want));
     }
@@ -1005,6 +1018,9 @@ fn acquisition_peak_choice_and_64k_cap() {
         !seen.contains(&Event::Set(Setting::RecordLength, LENGTH_64K)),
         "Peak: no 64K in the cycle {seen:?}"
     );
+    if is_hds2202() {
+        return; // no 64K that Peak could take back
+    }
     let mut s = Menu::new();
     s.set(Setting::Ch2Switch, 1);
     s.set(Setting::RecordLength, LENGTH_64K);
@@ -3667,20 +3683,37 @@ fn measure_bode_menu_items_go_and_stop_swap() {
     assert_eq!(m.values(), saved, "nothing of it is in the saved record");
 }
 
+/// A corner of twice the true frequency, or a 64K that no key press reaches: with one channel on
+/// the menu names what the board samples, 250 MSa/s and 64K or (HDS2202) 125 MSa/s and 32K. Run it
+/// with each `HDS_BOARD`.
+#[test]
+fn one_channel_on_offers_what_the_board_samples() {
+    let shown = |m: &Menu, page: u8, slot: usize| match shown_page_for(&HOR, page, &m.user)[slot] {
+        Item::Choice { title, options, .. } => {
+            (title, options.iter().collect::<std::vec::Vec<_>>())
+        }
+        other => panic!("HOR page {page} slot {slot} is no choice: {other:?}"),
+    };
+    let at_125_msa = ("Low-pass", std::vec!["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"]);
+    let at_250_msa = ("Low-pass", std::vec!["Off", "45MHz", "20MHz", "10MHz", "5MHz"]);
+    let to_32k = ("Length", std::vec!["4K", "8K", "32K"]);
+    let to_64k = ("Length", std::vec!["4K", "8K", "32K", "64K"]);
+    let (corners, lengths) =
+        if is_hds2202() { (&at_125_msa, to_32k) } else { (&at_250_msa, to_64k) };
+    let mut m = Menu::new();
+    assert_eq!(shown(&m, 2, 2), at_125_msa, "both channels on");
+    m.set(Setting::Ch2Switch, 1);
+    assert_eq!(shown(&m, 2, 2), *corners);
+    assert_eq!(shown(&m, 0, 1), lengths);
+}
+
 /// HOR page 3 F3 Low-pass (Setting AcqLowPass): Off, then k 1..4 in the F key's cycle; the option
-/// texts follow the channel count (both on = DUAL corners, else SINGLE); choices().lp = the value
-/// and the Setup keeps it in XY and the FFT view; every k is allowed (no image capability gates
-/// it); a stored k loads clamped to the options; saved with the others.
+/// texts follow the sample rate (`one_channel_on_offers_what_the_board_samples`); choices().lp =
+/// the value and the Setup keeps it in XY and the FFT view; every k is allowed (no image capability
+/// gates it); a stored k loads clamped to the options; saved with the others.
 #[test]
 fn hor_low_pass_choice_texts_and_cycle() {
-    let words = |m: &Menu| match shown_page_for(&HOR, 2, &m.user)[2] {
-        Item::Choice { title, setting: Setting::AcqLowPass, options } => (title, options),
-        other => panic!("HOR 3/3 F3 is not the Low-pass item: {other:?}"),
-    };
     let mut m = Menu::new();
-    assert_eq!(words(&m), ("Low-pass", LOW_PASS_DUAL), "both channels on: DUAL corners");
-    m.set(Setting::Ch2Switch, 1);
-    assert_eq!(words(&m).1, LOW_PASS_SINGLE, "one channel: SINGLE corners");
     assert_eq!(LOW_PASS_SINGLE.count(), LOW_PASS_DUAL.count());
     assert_eq!(value_max()[Setting::AcqLowPass as usize] as usize, LOW_PASS_SINGLE.count() - 1);
     // the F key cycle: HOR page 3 (two page switches), F3

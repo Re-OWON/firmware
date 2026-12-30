@@ -5,6 +5,7 @@
 import os
 from types import SimpleNamespace
 
+from ..hds2102_ls import BOARD as HDS2102
 from . import clock_params, pins, pll_reference
 
 BOARD = SimpleNamespace(
@@ -12,4 +13,5 @@ BOARD = SimpleNamespace(
     pins=pins,
     pins_csv=os.path.join(os.path.dirname(os.path.abspath(__file__)), "pins.csv"),
     clock_params=clock_params,
-    pll_reference=pll_reference)
+    pll_reference=pll_reference,
+    pad_reference=HDS2102.pad_reference)

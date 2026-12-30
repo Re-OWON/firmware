@@ -60,11 +60,14 @@ pll_rules() {
   [ $pll_rc = 0 ] && [ "$(tail -1 "$1/pll_post.txt")" = "PLL_POST PASS $2" ] ||
     { echo "PNR FAILED (pll_post.py rc $pll_rc or no final PLL_POST PASS: $1/pll_post.txt)"; return 1; }
 }
-# The pads of one seed's image against the original image of the board, for the board HDS2102 LVDS: $1 =
-# run dir. Same bits at every pin, no lane on another word clock (image_pads.sh; its output stays in
-# image_pads.txt, its frames in a directory of the run dir, its record fpga.pads beside fpga.bin).
-# Return code 1 = the seed fails, also without the frames of the original image: nothing is proven then.
-PADS_REF=toolchain/ext/hds_re/6B9C037A/dump/frames.bin
+# The pads of one seed's image against the original image, for a board that names one (pad_reference
+# of the board package; none = no check): $1 = run dir. Same bits at every pin, no lane on another
+# word clock (image_pads.sh; its output stays in image_pads.txt, its frames in a directory of the run
+# dir, its record fpga.pads beside fpga.bin).
+# Return code 1 = the seed fails, also without the frames of the original image: nothing is proven
+# then.
+PADS_REF=$(cd fpga && python3 -c 'from boards import BOARD; print(BOARD.pad_reference.path if BOARD.pad_reference else "")') \
+  || { echo "PNR refused: pad_reference of the board"; exit 1; }
 pads_rules() {
   local mode=; [ "$HDS_IMAGE" != restore ] || mode=restore
   [ -f $PADS_REF ] || { echo "PNR FAILED (image_pads.sh needs $PADS_REF, the frames of the original image: docs/developer/50-lvds-board.md)"; return 1; }
@@ -276,7 +279,7 @@ for S in $SEEDS; do
   NT=$(python3 fpga/common/flow/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
   echo "$NT" > $R/net_terms.txt   # NET_TERMS_CHECK + BRAMINIT lines
   echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
-  [ $HDS_BOARD != hds2102_ls ] || pads_rules $R || rc=1
+  [ -z "$PADS_REF" ] || pads_rules $R || rc=1
   # DRC (prjeagle.drc) PASS without a WARNING or ERROR of R5c (IO register unclocked) / R7 / R9 /
   # R11 (clock routing rules); an INFO line passes
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }

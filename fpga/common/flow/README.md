@@ -255,7 +255,7 @@ fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
 Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every
 seed passed. Own sources only: pad table pad_table() of the board's pins.py
 (pins_elec.py -> pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script
-hds307s_header, per-seed gate pad_table_check.py. On the board hds2102_ls also image_pads.sh
+hds307s_header, per-seed gate pad_table_check.py. On a board with an ADC link also image_pads.sh
 (fpga/scope/verify/chip_lvds), which needs the frames of the original image. Knobs (env): PNR_NO_STOCK_REF=1 (no reference STA table: no failing endpoint is allowed),
 PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300; the fork's own
 default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,

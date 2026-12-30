@@ -2,8 +2,9 @@
 """Compares the configuration bits of the IO sites of a board's pins (HDS_BOARD) between a built image and the reference.
     HDS_BOARD=lvds_pads pad_bits.py FRAMES REFERENCE_FRAMES
     HDS_BOARD=hds2102_ls pad_bits.py restore FRAMES REFERENCE_FRAMES
-    pad_bits.py --check-reference REFERENCE_FRAMES
-Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference) and the pin list of the board; needs
+    HDS_BOARD=lvds_pads pad_bits.py --check-reference REFERENCE_FRAMES
+Reads two frames.bin of prjeagle.bitfile (build.sh says how to make the reference, pad_reference of the board package names
+it) and the pin list of the board; needs
 PRJEAGLE_DB (toolchain/prjeagle_env.sh). A site is every bit whose meaning in the chip database names the IO logic cell of
 the pad or one of its clock switches; an LVDS pair has two sites. Prints one row per site and one line per differing bit.
 Every other IO site of the chip (sites_outside) must not drive its pad and must have no IO register in the built image; one
@@ -23,7 +24,6 @@ import os
 import re
 import sys
 
-REFERENCE_SHA256 = "32a44a74ea2c325a6dc5f4abb73cd79d175025b56229a8230aaade23fb48910e"   # frames.bin of 6B9C037A
 FRAME_BYTES = 488        # one configuration frame, 3904 bits
 CLOCK_SWITCHES = ("ISCLKSWI", "IPCLKSWI", "OSCLKSWI", "OPCLKSWI")
 REGISTER_TERMS = ("DFFMODE,", "DDRMODE,", "CLKSWI")   # a set bit with one of them = the pad uses an IO register,
@@ -32,11 +32,15 @@ REGISTER_MODES = {"SRMODE", "INRSTMUX", "OUTRSTMUX", "INCEMUX", "OUTCEMUX"}   # 
 IDLE_LATCH = "TO_DFFMODE,LATCH"   # but not this one: 18 pads of the chip have it in every design, used or not
 
 
-def check_reference(data):
-    """refuses any file but the frames of the reference image; returns its sha256"""
+def check_reference(board, data):
+    """refuses any file but the frames of the original image of the board; returns its sha256"""
+    wanted = board.pad_reference
+    if wanted is None:
+        print("pad_bits: REFUSED, the board %s has no original image to compare with" % board.top)
+        raise SystemExit(2)
     sha = hashlib.sha256(data).hexdigest()
-    if sha != REFERENCE_SHA256:
-        print("pad_bits: REFUSED, the reference has sha256 %s, frames.bin of 6B9C037A has %s" % (sha, REFERENCE_SHA256))
+    if sha != wanted.sha256:
+        print("pad_bits: REFUSED, the reference has sha256 %s, %s has %s" % (sha, wanted.path, wanted.sha256))
         raise SystemExit(2)
     return sha
 
@@ -271,15 +275,15 @@ def main():
     if len(args) != 2 or args[1].startswith("-"):
         print(__doc__)
         return 2
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+    from boards import BOARD
     reference = open(args[1], "rb").read()
-    sha = check_reference(reference)
+    sha = check_reference(BOARD, reference)
     if args[0] == "--check-reference" and not restore:
         return 0
     if args[0].startswith("-") or not os.environ.get("PRJEAGLE_DB"):
         print(__doc__)
         return 2
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-    from boards import BOARD
     from prjeagle import chipdb, unpack_ref
     from prjeagle.padtable import SIDE_XY, load_pads
     assert chipdb.FRAME_BITS == 8 * FRAME_BYTES

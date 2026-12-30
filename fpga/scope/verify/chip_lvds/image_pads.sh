@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The pads of a built image of the LVDS board, from its bits: pad_bits.py (every pin as in the reference image) and
+# The pads of a built image of an LVDS board, from its bits: pad_bits.py (every pin as in the reference image) and
 # lane_ipclk.py (no lane on another word clock). Both run, also after a fault of the first. From the directory that
 # holds fpga/ and toolchain/:
-#   HDS_BOARD=hds2102_ls|lvds_pads bash fpga/scope/verify/chip_lvds/image_pads.sh [restore] FPGA.bin REFERENCE_FRAMES
+#   HDS_BOARD=hds2102_ls|hds2202_ls|lvds_pads bash fpga/scope/verify/chip_lvds/image_pads.sh [restore] FPGA.bin REFERENCE_FRAMES
 # The word `restore` is for the restore image: pad_bits.py restore, and no lane_ipclk.py, because this image has no lanes.
 # Reads the image, and the frames.bin that `python3 -m prjeagle.bitfile FILE --dump DIR` makes of the original image;
-# pad_bits.py checks its sha256. The frames of FPGA.bin are made here, in a new directory below TMPDIR that stays.
+# pad_bits.py checks its sha256 (pad_reference of the board package). The frames of FPGA.bin are made here, in a new directory below TMPDIR that stays.
 # On PASS it writes FPGA.pads beside the image: board, image=product|restore, sha256 of the image and of its frames, date. The release tools take no
 # image of this board without that record (toolchain/package/package.py check_pad_record). An older one is emptied first.
 # Last line: VERDICT image_pads PASS|FAIL board=.. image=.. pad_bits=.. lane_ipclk=PASS|FAIL|none frames_sha256=..
