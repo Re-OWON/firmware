@@ -438,10 +438,10 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
                 values: v.meas_values.of(src),
                 unit: user.level_unit(),
+                place: measure_view::Place::of(cursor_kind, label.is_some()),
             };
             match user.show() {
                 2 => measure_view::draw_stats(frame, &view, v.meas_stats, meas_bottom(menu), work),
-                3 => measure_view::draw_all(frame, &view, meas_bottom(menu), work),
                 _ => measure_view::draw(frame, &view, meas_bottom(menu), work),
             }
             match TrendLabels::of(user, v.bode_label) {

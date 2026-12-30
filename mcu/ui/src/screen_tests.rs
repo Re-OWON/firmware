@@ -99,6 +99,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         ch: src,
         values: v.meas_values.of(src),
         unit: user.level_unit(),
+        place: measure_view::Place::of(cursor_kind, label.is_some()),
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu), Direct);
     if user.get(menu::Setting::Counter) == 1 {
@@ -2271,4 +2272,62 @@ fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
     let (ohm, kohm) = (after(0x10), after(0x11)); // b7 bit 0: kOhm, the same count and decimals
     assert_eq!(screen::dirty(&ohm, &after(0x10)), 0, "same values, same bands");
     assert_eq!(screen::dirty(&ohm, &kohm), crate::ALL_BANDS);
+}
+
+/// The measurements over a letter or a number of the cursors or of the FFT label: the FFT view with
+/// the voltage lines at their default rows and Show = All, menu open and closed.
+#[test]
+fn measurements_in_the_fft_view_cover_no_text() {
+    use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
+    for (peaks, both, open) in [false, true]
+        .into_iter()
+        .flat_map(|p| [false, true].map(|b| (p, b)))
+        .flat_map(|(p, b)| [false, true].map(|o| (p, b, o)))
+    {
+        let mut o = own();
+        o.shown.ch[1].on = true;
+        if open {
+            o.menu.key(menu::Key::Measure, 0);
+        }
+        o.menu.user.set(menu::Setting::CursorType, 1);
+        let next_ch2 = false;
+        let source = if both {
+            scope_core::fft::Source::Both { next_ch2 }
+        } else {
+            scope_core::fft::Source::Ch1
+        };
+        let cfg = Fft { on: true, peaks, source, ..Default::default() };
+        let rate = o.shown.acq().derive().rate_milli_sps();
+        let peak = run_peak(1000, 100);
+        let fft = FftShown {
+            cfg: Some(cfg),
+            peak,
+            lanes: [peak.map(|p| p.peak); 2],
+            table: peaks.then(|| screen::LaneTable {
+                lane: 0,
+                table: fft_peaks::build(&Trace::new(), &cfg, rate),
+            }),
+            ..FftShown::default()
+        };
+        let shot = |o: &Own| {
+            let v = Screen { fft: fft.clone(), ..view(o, Page::Scope, Overlay::None) };
+            render(|f| screen::draw(f, &v, false))
+        };
+        o.menu.user.set_show(0);
+        let without = shot(&o);
+        o.menu.user.set_show(3);
+        let with = shot(&o);
+        let lines = o.cursors.rows;
+        let mut shown = false;
+        for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
+            if with.get(x, y) != without.get(x, y) {
+                shown = true;
+                assert!(
+                    without.get(x, y) == Code::KEY || lines.contains(&(y as i32)),
+                    "peaks {peaks} both {both} menu open {open}: text at {x},{y} covered"
+                );
+            }
+        }
+        assert!(shown);
+    }
 }

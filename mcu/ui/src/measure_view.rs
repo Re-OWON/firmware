@@ -25,8 +25,8 @@ pub use scope_core::user::SHOWN_MAX;
 /// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
-/// The pen column of every readout line (the panel starts at the key area left edge + 2, the text 1
-/// px in).
+/// The pen column of the readout at the lower left (the panel starts at the key area left edge + 2,
+/// the text 1 px in).
 pub(crate) const READOUT_X: i32 = KEY_AREA.x0 + 3;
 /// Slot width of one readout line (On / All panels): the value ends here.
 pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
@@ -34,6 +34,63 @@ pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
 /// the S face's "V" ends its pen on V's blank right bearing, so >= 4 blank ink columns separate two
 /// cells).
 pub(crate) const STAT_SLOT_W: i32 = 77;
+
+/// Where the readout stands above its last row, and how its lines (Show = On / All) are laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Columns of up to six lines at the left edge.
+    LowerLeft,
+    /// Columns of up to four lines, right of the letters of the voltage lines: they end below the
+    /// peak table and below the cursor box with the range text at the default lines, also above an
+    /// open menu.
+    BesideLetters,
+}
+
+impl Place {
+    /// The FFT view (`fft`) has texts at both sides above the readout. The box of the FFT cursors
+    /// needs the columns at the right, and their letters are at the top.
+    pub fn of(kind: crate::cursor::Kind, fft: bool) -> Place {
+        if fft && kind != crate::cursor::Kind::Freq {
+            Place::BesideLetters
+        } else {
+            Place::LowerLeft
+        }
+    }
+
+    /// The pen column of the first column.
+    const fn x(self) -> i32 {
+        match self {
+            Place::LowerLeft => READOUT_X,
+            Place::BesideLetters => READOUT_X + 10,
+        }
+    }
+
+    /// Lines of one column.
+    const fn column_lines(self) -> i32 {
+        match self {
+            Place::LowerLeft => SHOWN_MAX as i32,
+            Place::BesideLetters => 4,
+        }
+    }
+
+    /// Distance of two columns.
+    const fn column_pitch(self) -> i32 {
+        match self {
+            Place::LowerLeft => 100,
+            Place::BesideLetters => LINE_SLOT_W + 3,
+        }
+    }
+
+    /// Text lines of the readout of `types` chosen types with `show`: 0 = nothing drawn (Show Off /
+    /// no type), Stats two per type, On / All one per type up to a full column.
+    pub(crate) fn lines(self, show: u8, types: u32) -> i32 {
+        match show {
+            0 => 0,
+            2 => 2 * types.min(SHOWN_MAX) as i32,
+            _ => (types as i32).min(self.column_lines()),
+        }
+    }
+}
 
 /// What the readout shows.
 #[derive(Clone, Copy, Debug)]
@@ -48,11 +105,17 @@ pub struct MeasureView<'a> {
     /// The unit of the source's levels (a channel's are measured at the BNC, shown at the probe
     /// tip).
     pub unit: LevelUnit,
+    pub place: Place,
 }
 
 impl MeasureView<'_> {
-    pub const OFF: MeasureView<'static> =
-        MeasureView { mask: 0, ch: Source::CH1, values: None, unit: LevelUnit::Probe(Probe::X1) };
+    pub const OFF: MeasureView<'static> = MeasureView {
+        mask: 0,
+        ch: Source::CH1,
+        values: None,
+        unit: LevelUnit::Probe(Probe::X1),
+        place: Place::LowerLeft,
+    };
 }
 
 /// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours
@@ -68,8 +131,12 @@ fn source_colour(source: Source) -> crate::Code {
 /// Pixels the Math tag (text and gap) takes at the panel's right edge (`text_width(MATH_TAG)` is
 /// below it).
 const MATH_TAG_PX: i32 = 28;
-// every panel (the widest is the Stats panel) ends left of the tag
-const _: () = assert!(panel_cols(2).1 + MATH_TAG_PX <= KEY_AREA.x1 - 2);
+// every panel (the widest: Stats at the lower left, All beside the letters) ends left of the tag
+const _: () = {
+    let last = KEY_AREA.x1 - 2 - MATH_TAG_PX;
+    assert!(panel_cols(2, Place::LowerLeft).1 <= last);
+    assert!(panel_cols(3, Place::BesideLetters).1 <= last);
+};
 
 /// The top row of a panel of `lines` text lines ending at `bottom` (clipped to the key area);
 /// the Source tag "Math" sits at the panel's right edge on that row (the first readout line) when
@@ -307,18 +374,18 @@ pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
     (if top < KEY_AREA.y0 + 1 { KEY_AREA.y0 + 1 } else { top }, bottom)
 }
 
-/// Draw the lines; the last one ends at row `bottom` (inclusive). Nothing for mask 0.
+/// Draw one line per type (Show = On / All) in the columns of `v.place`; a full column ends at row
+/// `bottom` (inclusive). Nothing for mask 0.
 pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
-    // the first SHOWN_MAX types: stays inside rows(bottom)
-    let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
-    if n == 0 {
+    if v.mask == 0 {
         return;
     }
     let code = source_colour(v.ch);
-    let top = panel_top(f, v, bottom, n);
-    let x = READOUT_X;
-    for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
-        let y = top + LINE_H * i as i32;
+    let top = panel_top(f, v, bottom, v.place.lines(1, v.mask.count_ones()));
+    let column_lines = v.place.column_lines();
+    for (i, (k, _)) in chosen(v.mask).enumerate() {
+        let (column, row) = (i as i32 / column_lines, i as i32 % column_lines);
+        let (x, y) = (v.place.x() + v.place.column_pitch() * column, top + LINE_H * row);
         if !f.rows_hit(y, y + LINE_H - 1) {
             continue; // no formatting for a line outside this band
         }
@@ -390,27 +457,23 @@ pub fn draw_bode_label(f: &mut Frame, label: scope_core::bode::Label, work: impl
     );
 }
 
-/// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All
-/// (cells `slot_cell` x..x + slot width - 1 from the panel's left edge KEY_AREA.x0 + 3; On = one
-/// column, Stats = three cells at `STAT_COLS`, All = two columns `ALL_COL2` apart). The host scope
-/// check masks the panel values (the SETUP? read-back does not carry them) over exactly these
-/// columns (the All second column reaches 158..195).
-pub const fn panel_cols(show: u8) -> (i32, i32) {
-    let x0 = KEY_AREA.x0;
+/// Columns (x0, x1 inclusive) the measure panel's cells at `place` reach for `Show` = `show` (1 On,
+/// 2 Stats, 3 All); a cell is `slot_cell` x..x + slot width - 1. Stats has three cells at
+/// `STAT_COLS`, On and All the columns that the types chosen at most fill. The host scope check
+/// masks the panel values (the SETUP? read-back does not carry them) over exactly these columns.
+pub const fn panel_cols(show: u8, place: Place) -> (i32, i32) {
+    let types = if show == 3 { scope_core::user::SINGLE_KINDS as i32 } else { SHOWN_MAX as i32 };
     let right = match show {
-        3 => ALL_COL2 + LINE_SLOT_W,
         2 => STAT_COLS[2] + STAT_SLOT_W,
-        _ => LINE_SLOT_W,
+        _ => (types - 1) / place.column_lines() * place.column_pitch() + LINE_SLOT_W,
     };
-    (x0, x0 + 3 + right - 1)
+    (KEY_AREA.x0, place.x() + right - 1)
 }
 
 /// Stats panel lines: two per chosen type (current + count, then avg / min / max).
 pub const STATS_LINES: i32 = 2 * SHOWN_MAX as i32;
-/// Column offsets (px from the panel's left edge) of the Stats panel's three cells and of the All
-/// panel's second column.
+/// Column offsets (px from the panel's left edge) of the Stats panel's three cells.
 pub(crate) const STAT_COLS: [i32; 3] = [0, 80, 160];
-pub(crate) const ALL_COL2: i32 = 100;
 
 /// The Stats panel (Show = Stats): per chosen type of the Source, line 1 "<label>:<current>
 /// n:<count>", line 2 "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset;
@@ -430,7 +493,7 @@ pub fn draw_stats(
     }
     let code = source_colour(v.ch);
     let top = panel_top(f, v, bottom, 2 * n);
-    let x0 = READOUT_X;
+    let x0 = v.place.x();
     for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
         let y = top + 2 * LINE_H * i as i32;
         // Each line has its own row guard (line 1 = 2 texts, line 2 = 3 texts): a band holding one
@@ -460,25 +523,6 @@ pub fn draw_stats(
             put(1, 1, work.format(|| stat_text("min", k, s.min(), v.unit)));
             put(2, 1, work.format(|| stat_text("max", k, s.max(), v.unit)));
         }
-    }
-}
-
-/// The All panel (Show = All): the 12 kinds of the Source, two columns of six, ending at row
-/// `bottom`; the values are those of `v.values` (fetch mask 0xFFF).
-// Use: Show = All only.
-#[inline(never)]
-pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
-    let code = source_colour(v.ch);
-    let top = panel_top(f, v, bottom, SHOWN_MAX as i32);
-    // the 2 x 6 panel holds the SINGLE_KINDS (12) one-channel types; the loop bound is tied to it
-    const _: () = assert!(scope_core::user::SINGLE_KINDS == 12);
-    for k in 0..12usize {
-        let (x, y) = (READOUT_X + ALL_COL2 * (k / 6) as i32, top + LINE_H * (k % 6) as i32);
-        if !f.rows_hit(y, y + LINE_H - 1) {
-            continue;
-        }
-        let t = work.format(|| line(k, v.values.and_then(|vs| vs[k]), v.unit));
-        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, carbon::SURFACE);
     }
 }
 
@@ -657,6 +701,7 @@ mod tests {
                             ch,
                             values: Some(&vals),
                             unit: LevelUnit::Probe(Probe::X10),
+                            place: Place::LowerLeft,
                         };
                         let old = crate::tests::image(|b| draw_stats_pair_guard(b, &v, s, bottom));
                         let new = crate::tests::image(|b| {
@@ -685,6 +730,7 @@ mod tests {
             ch: Source::CH1,
             values: Some(&a),
             unit: LevelUnit::Probe(Probe::X1),
+            place: Place::LowerLeft,
         };
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct));
         let (r0, r1) = rows_lines(208, STATS_LINES);
@@ -703,7 +749,7 @@ mod tests {
             }
         }
         let g = crate::tests::image(|b| {
-            draw_all(b, &MeasureView { mask: 0xFFF, ..view }, 208, crate::band_work::Direct);
+            draw(b, &MeasureView { mask: 0xFFF, ..view }, 208, crate::band_work::Direct);
         });
         let (a0, a1) = rows(208);
         for y in 0..crate::HEIGHT as i32 {
@@ -719,7 +765,7 @@ mod tests {
             "six rows in two columns"
         );
         assert!(
-            (KEY_AREA.x0 + 3 + ALL_COL2..KEY_AREA.x0 + 3 + 2 * ALL_COL2)
+            (KEY_AREA.x0 + 103..KEY_AREA.x0 + 203)
                 .any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == carbon::CH1)),
             "second column"
         );
@@ -743,32 +789,45 @@ mod tests {
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a, None);
-        let view = MeasureView {
-            mask: 0b11_1111,
-            ch: Source::CH1,
-            values: Some(&a),
-            unit: LevelUnit::Probe(Probe::X1),
-        };
-        let all = MeasureView { mask: 0xFFF, ..view };
-        let panels = [
-            (1u8, crate::tests::image(|b| draw(b, &view, 208, crate::band_work::Direct))),
-            (2, crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct))),
-            (3, crate::tests::image(|b| draw_all(b, &all, 208, crate::band_work::Direct))),
-        ];
-        for (show, g) in panels {
-            let (c0, c1) = panel_cols(show);
-            let mut cols = (0..crate::WIDTH as i32)
-                .filter(|&x| (0..crate::HEIGHT).any(|y| g.get(x as usize, y) != crate::Code::KEY));
-            let first = cols.next();
-            let last = cols.next_back();
-            assert_eq!(
-                first,
-                Some(c0 + 3),
-                "Show {show}: first drawn column vs panel_cols {c0}..={c1}"
-            );
-            // `slot_cell` fills the whole slot, so the ink ends exactly on the last column;
-            // `panel_cols` is the slot bound the host mask must cover.
-            assert_eq!(last, Some(c1), "Show {show}: last drawn column vs panel_cols {c0}..={c1}");
+        for place in [Place::LowerLeft, Place::BesideLetters] {
+            let view = MeasureView {
+                mask: 0b11_1111,
+                ch: Source::CH1,
+                values: Some(&a),
+                unit: LevelUnit::Probe(Probe::X1),
+                place,
+            };
+            let all = MeasureView { mask: 0xFFF, ..view };
+            let panels = [
+                (1u8, crate::tests::image(|b| draw(b, &view, 208, crate::band_work::Direct))),
+                (
+                    2,
+                    crate::tests::image(|b| {
+                        draw_stats(b, &view, &st, 208, crate::band_work::Direct);
+                    }),
+                ),
+                (3, crate::tests::image(|b| draw(b, &all, 208, crate::band_work::Direct))),
+            ];
+            for (show, g) in panels {
+                let (c0, c1) = panel_cols(show, place);
+                let mut cols = (0..crate::WIDTH as i32).filter(|&x| {
+                    (0..crate::HEIGHT).any(|y| g.get(x as usize, y) != crate::Code::KEY)
+                });
+                let first = cols.next();
+                let last = cols.next_back();
+                assert_eq!(
+                    first,
+                    Some(place.x()),
+                    "{place:?} Show {show}: first drawn column vs panel_cols {c0}..={c1}"
+                );
+                // `slot_cell` fills the whole slot, so the ink ends exactly on the last column;
+                // `panel_cols` is the slot bound the host mask must cover.
+                assert_eq!(
+                    last,
+                    Some(c1),
+                    "{place:?} Show {show}: last drawn column vs panel_cols {c0}..={c1}"
+                );
+            }
         }
     }
 
@@ -787,23 +846,18 @@ mod tests {
             (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40)
                 .any(|x| (19..220).any(|y| f.get(x as usize, y as usize) == colour))
         };
-        for (name, draw_panel) in [
-            (
-                "lines",
-                (|f: &mut Frame, v: &MeasureView| draw(f, v, 208, crate::band_work::Direct))
-                    as fn(&mut Frame, &MeasureView),
-            ),
-            ("all", |f: &mut Frame, v: &MeasureView| draw_all(f, v, 208, crate::band_work::Direct)),
-        ] {
+        for (name, mask, lines) in [("lines", 1 << 0 | 1 << 5, 2), ("all", 0xFFF, 6)] {
             let v = MeasureView {
-                mask: 1 << 0 | 1 << 5,
+                mask,
                 ch: math,
                 values: None,
                 unit: LevelUnit::Probe(Probe::X1),
+                place: Place::LowerLeft,
             };
+            let draw_panel =
+                |f: &mut Frame, v: &MeasureView| draw(f, v, 208, crate::band_work::Direct);
             let f = crate::tests::image(|b| draw_panel(b, &v));
-            let first_row =
-                if name == "lines" { 209 - 2 * LINE_H } else { 209 - SHOWN_MAX as i32 * LINE_H };
+            let first_row = 209 - lines * LINE_H;
             assert!(tag_ink(&f, first_row), "{name}: Math tag on the first line");
             assert!(
                 left_ink(&f, carbon::GREEN)
@@ -820,8 +874,13 @@ mod tests {
                 "{name}: CH1 untagged"
             );
         }
-        let v =
-            MeasureView { mask: 1 << 0, ch: math, values: None, unit: LevelUnit::Probe(Probe::X1) };
+        let v = MeasureView {
+            mask: 1 << 0,
+            ch: math,
+            values: None,
+            unit: LevelUnit::Probe(Probe::X1),
+            place: Place::LowerLeft,
+        };
         let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208, crate::band_work::Direct));
         assert!(tag_ink(&f, 209 - 2 * LINE_H), "stats: Math tag on the first line");
     }
@@ -833,6 +892,7 @@ mod tests {
             ch: Source::CH2,
             values: None,
             unit: LevelUnit::Probe(Probe::X1),
+            place: Place::LowerLeft,
         };
         let f = crate::tests::image(|b| draw(b, &v, 208, crate::band_work::Direct));
         let ink = |y0: i32, y1: i32| {
@@ -848,6 +908,7 @@ mod tests {
             ch: Source::CH2,
             values: None,
             unit: LevelUnit::Probe(Probe::X1),
+            place: Place::LowerLeft,
         };
         let full = crate::tests::image(|b| draw(b, &all, 208, crate::band_work::Direct));
         let (r0, r1) = rows(208);
@@ -925,11 +986,13 @@ mod tests {
             ch: Source::CH2,
             values: Some(&vals),
             unit: LevelUnit::Probe(Probe::X10),
+            place: Place::LowerLeft,
         };
+        let all = MeasureView { mask: 0xFFF, ..v };
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200, crate::band_work::Direct))),
             fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200, crate::band_work::Direct))),
-            fnv(&crate::tests::image(|b| draw_all(b, &v, 200, crate::band_work::Direct))),
+            fnv(&crate::tests::image(|b| draw(b, &all, 200, crate::band_work::Direct))),
         ];
         assert_eq!(h, GOLD);
     }

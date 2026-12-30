@@ -235,6 +235,7 @@ mod fresh_view_tests {
             ch: scope_core::measure::Source::CH2,
             values: Some(&vals),
             unit: scope_core::measure::LevelUnit::Probe(scope_core::user::Probe::X1),
+            place: mv::Place::LowerLeft,
         };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
@@ -277,10 +278,11 @@ mod fresh_view_tests {
             }
         }
         // All: two columns of six
-        let img = crate::tests::image(|f| mv::draw_all(f, &v, 200, Direct));
+        let all = MeasureView { mask: 0xFFF, ..v };
+        let img = crate::tests::image(|f| mv::draw(f, &all, 200, Direct));
         let top = 201 - 6 * CELL_H;
         for k in 0..12 {
-            let (x, y) = (x0 + mv::ALL_COL2 * (k / 6), top + CELL_H * (k % 6));
+            let (x, y) = (x0 + 100 * (k / 6), top + CELL_H * (k % 6));
             ends_at_slot_end(
                 &img,
                 carbon::CH2,

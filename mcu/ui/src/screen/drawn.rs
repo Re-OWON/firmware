@@ -397,15 +397,8 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     m
 }
 
-/// Text lines the measure readout of `d` occupies: 0 = nothing drawn (Show Off / no type), Stats
-/// two per chosen type, All the six rows of its two columns, On one per chosen type (at most
-/// `SHOWN_MAX`, as the draw functions).
+/// Text lines the measure readout of `d` occupies.
 fn readout_lines(d: &Drawn) -> i32 {
-    let n = d.user.measures_shown().count_ones().min(measure_view::SHOWN_MAX) as i32;
-    match d.user.show() {
-        0 => 0,
-        3 => measure_view::SHOWN_MAX as i32,
-        2 => 2 * n,
-        _ => n,
-    }
+    measure_view::Place::of(cursor::Kind::from_menu(&d.user), d.fft.is_some())
+        .lines(d.user.show(), d.user.measures_shown().count_ones())
 }
