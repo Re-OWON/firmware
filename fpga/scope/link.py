@@ -83,8 +83,11 @@ class Link(wiring.Component):
         m.submodules.capture = capture = LvdsCapture()
         m.submodules.setup = setup = SetupBus()
 
-        # ---- write rows. The address compare ends in a register per row; the word stands still on
-        # the stream until the next bus write, so it is loaded one clock later
+        # ---- write rows. The address compare ends in a register per row; the word is registered
+        # beside it, so a row loads, one clock after `valid`, the word that `valid` came with
+        stream_data = Signal(16)
+        m.d.sync += stream_data.eq(self.wstream.data)
+
         def row_written(name):
             written = Signal(name=name + "_written")
             m.d.sync += written.eq(stream_word(self.wstream, ADDR[name]))
@@ -93,7 +96,7 @@ class Link(wiring.Component):
         def row_register(name, shape, init):
             register, written = Signal(shape, name=name, init=init), row_written(name)
             with m.If(written):
-                m.d.sync += Cat(register).eq(self.wstream.data)
+                m.d.sync += Cat(register).eq(stream_data)
             return register, written
 
         # HYPOTHESIS: 1 on ball R5 does not hold the ADC in reset; its level on a running board, or in a

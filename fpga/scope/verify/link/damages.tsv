@@ -88,7 +88,10 @@ link.py	Cat(capture.lane_snap)	Cat(*capture.lane_snap[::-1])	main	snap word
 link.py	s24_start.eq(s24_written)	s24_start.eq(stream_word(self.wstream, ADDR["setup24_lo"]) | s24_written)	main	setup24_lo sends nothing
 
 # the registers take the wrong bits of the word
-link.py	Cat(register).eq(self.wstream.data)	Cat(register).eq(self.wstream.data >> 4)	main	link_ctl reset
+link.py	Cat(register).eq(stream_data)	Cat(register).eq(stream_data >> 4)	main	link_ctl reset
+
+# the registers take the word one clock after `valid`
+link.py	Cat(register).eq(stream_data)	Cat(register).eq(self.wstream.data)	main	link_ctl reset
 
 # R7 follows P7
 link.py	setup.level_r7.eq(ctl.level_r7)	setup.level_r7.eq(ctl.level_p7)	main	link_ctl R7

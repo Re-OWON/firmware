@@ -73,9 +73,9 @@ module tb_link;
     else begin bad = bad + 1; $display("BAD %0s got %h exp %h", what, got, exp); end
   endtask
   task clocks(input integer count); repeat (count) @(negedge clk); endtask
-  // as the facade: valid for one clock, address and data stand until the next write
+  // valid for one clock; the word is on the stream in that clock alone, its inverse after it
   task write(input [7:0] row, input [15:0] word);
-    begin @(negedge clk); addr = row; data = word; valid = 1; @(negedge clk); valid = 0; clocks(8); end
+    begin @(negedge clk); addr = row; data = word; valid = 1; @(negedge clk); valid = 0; data = ~word; clocks(8); end
   endtask
   // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1)
   task watch_ramp(input [2:0] pick);
