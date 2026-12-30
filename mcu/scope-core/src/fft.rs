@@ -523,7 +523,7 @@ pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
 
 /// (start, stop) frequency of the shown spectrum in mHz: of the plot's left and right edge, the
 /// stop at most half the sample rate. Both stand on an even division: whole mHz at every rate of
-/// `acq::RATE_DIV`.
+/// `acq::RATE_DIV` above 1.25 Sa/s, at the slower ones rounded down.
 pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
     let view = columns(f);
     let at = |div| u64::from(div) * rate_milli_sps / (2 * u64::from(view.half_rate_div()));
@@ -1054,6 +1054,39 @@ mod tests {
         // past the end: half the sample rate at the right edge
         let f = Fft { zoom: 2, start_bin: 4000, size: Size::K8, ..Fft::default() };
         assert_eq!(range_milli_hz(&f, r), (95_000_000, 125_000_000));
+    }
+
+    /// A grid line that stands beside the frequency the user reads from it: at every sample rate,
+    /// size, zoom and start both ends of the shown span are a whole multiple of rate / (10 x zoom
+    /// factor), as fractions of the 125 MHz clock, and whole mHz above 1.25 Sa/s.
+    #[test]
+    fn the_shown_span_ends_on_whole_tenths_of_the_rate_over_the_zoom() {
+        use crate::acq::RATE_DIV;
+        for (i, div) in RATE_DIV.iter().enumerate().filter(|&(_, &div)| div != 0) {
+            // index 2 is the interleave, two samples per clock
+            let clock = if i == 2 { 250_000_000_000 } else { 125_000_000_000 };
+            let (div, rate) = (u64::from(*div), clock / u64::from(*div));
+            assert_eq!(rate * div, clock, "rate index {i}");
+            for size in [Size::K1, Size::K2, Size::K4, Size::K8, Size::K16] {
+                for (zoom, start) in (0..4).flat_map(|z| (0..8192).step_by(97).map(move |s| (z, s)))
+                {
+                    let f = Fft { zoom, start_bin: start, size, ..Fft::default() };
+                    let view = columns(&f);
+                    let ten_z = u64::from(view.half_rate_div());
+                    let first = u64::from(view.first_div());
+                    let last = (first + 12).min(ten_z);
+                    assert_eq!((first % 2, last % 2), (0, 0));
+                    // half of an even division = the multiple of clock / (div x 10 z)
+                    let (from, to) = range_milli_hz(&f, rate);
+                    for (d, at) in [(first, from), (last, to)] {
+                        let (num, den) = (d / 2 * clock, ten_z * div);
+                        assert_eq!(at, num / den, "rate {rate} zoom {zoom} division {d}");
+                        let whole = num % den == 0;
+                        assert!(whole || rate <= 1250, "rate {rate} zoom {zoom} division {d}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
