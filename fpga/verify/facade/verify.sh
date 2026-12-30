@@ -4,7 +4,7 @@
 # the register table alone (part of v3). What each checks: README.md beside this file; format of the
 # last line, `VERDICT facade PASS|FAIL ...`, and exit status: fpga/verify/README.md.
 # Run from the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/facade/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/facade/verify.sh [undamaged | damages]
 set -e
 B=facade; O=fpga/build/verify_$B; V=fpga/verify/$B; TB=$V; mkdir -p $O/full $O/base $O/tables
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -27,12 +27,13 @@ sim() {
   [ -z "$why" ] || { echo "void run ($log): $why" >&2; return 0; }
   sed -n "s/^RESULT $group ok=\([0-9]*\) bad=\([0-9]*\).*$/\1 \2/p" "$log" | tail -1
 }
-good v3; V3OK=$OK; V3BAD=$BAD
-good f1; F1OK=$OK; F1BAD=$BAD
-[ ! -f $O/good_v3.log ] || grep '^SWEEP ' $O/good_v3.log || true
 # file names in the table may also be given from the directory that holds fpga/; damage.sh wants
 # them from fpga/hds307s/
 cp $V/checks.tsv $O/tables/; sed 's|^fpga/hds307s/||' $V/damages.tsv > $O/tables/damages.tsv
+V=$O/tables damages_only
+good v3; V3OK=$OK; V3BAD=$BAD
+good f1; F1OK=$OK; F1BAD=$BAD
+[ ! -f $O/good_v3.log ] || grep '^SWEEP ' $O/good_v3.log || true
 V=$O/tables damages
 synth $O/full $B
 simok "$V3OK" "$V3BAD" && simok "$F1OK" "$F1BAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL

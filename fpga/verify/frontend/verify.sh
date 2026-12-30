@@ -5,7 +5,7 @@
 # (tb_lowpass.v). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT frontend PASS ...` (format: fpga/verify/README.md). Run
 # from the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/frontend/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/frontend/verify.sh [undamaged | damages]
 set -e
 B=frontend; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -24,6 +24,7 @@ sim() {
   case $1 in short) VVP_ARGS=+short ;; *) VVP_ARGS= ;; esac
   run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2"
 }
+damages_only
 good lowpass; LOK=$OK; LBAD=$BAD
 good main; SOK=$OK; SBAD=$BAD
 damages

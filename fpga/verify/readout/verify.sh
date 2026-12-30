@@ -5,7 +5,7 @@
 # caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT readout PASS ...` (format: fpga/verify/README.md). Run from
 # the directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/readout/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/readout/verify.sh [undamaged | damages]
 set -e
 B=readout; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -16,6 +16,7 @@ python3 -I fpga/verify/check_names.py $V/damages.tsv main $V/tb_$B.v fpga/verify
 (cd fpga && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$O/full"; done)
 dut() { (cd "$2" && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$3" || exit 1; done); }
 sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v $2/store.v" "-I $VEC -I fpga/verify/model"; }
+damages_only
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

@@ -4,7 +4,7 @@
 # must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line
 # is `VERDICT trigger PASS ...` (format: fpga/verify/README.md). Run from the directory that holds
 # fpga/, toolchain/ and mcu/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/trigger/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/trigger/verify.sh [undamaged | damages]
 set -e
 B=trigger; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/ref
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -32,6 +32,7 @@ sim() {
     spi_short)   run_tb $V/tb_${B}_spi.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger_spi.LONG=0" ;;
   esac
 }
+damages_only
 SOK=0; SBAD=0
 for v in block block_short ref spi spi_short; do
   good $v; simok "$OK" "$BAD" || R=FAIL

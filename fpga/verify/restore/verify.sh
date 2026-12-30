@@ -4,7 +4,7 @@
 # Writes one frame of the LCD pins to fpga/build/verify_restore/frame.txt (README.md). Exit 0 only
 # when the last line is `VERDICT restore PASS ...` (format: fpga/verify/README.md). Run from the
 # directory that holds fpga/ and toolchain/:
-#   AMARANTH_PY=<python with amaranth> bash fpga/verify/restore/verify.sh
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/restore/verify.sh [undamaged | damages]
 set -e
 B=restore; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -17,6 +17,7 @@ sim() {
   [ "$3" != good_main ] || VVP_ARGS="+frame=$ABS/$O/frame.txt"
   run_tb $V/tb_$B.v "$3" "$2/chip.v" "-s tb -I $2"
 }
+damages_only
 good main; SOK=$OK; SBAD=$BAD
 damages
 cp $O/good_main/chip.v $O/synth/hds307s_fpga.v

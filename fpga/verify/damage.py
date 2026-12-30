@@ -6,10 +6,14 @@ row); the format is described in fpga/verify/README.md, section "Damages". Lines
     python3 -I damage.py apply TSV N FILE     apply damage N to FILE; exit 1 = not applicable
     python3 -I damage.py fit TSV SOURCES GOOD  does every damage find its text: a .py file in SOURCES, a generated
                                               one in GOOD_<variant>/; prints DAMAGE_TEXT PASS|FAIL <n>/<all>
+    python3 -I damage.py until EXPECTED CMD...  run CMD, copy its output; at the line "BAD <expected>" kill CMD
+                                              and end the output with "STOPPED at BAD <expected>"
     python3 -I damage.py caught LOG EXPECTED  exit 0 = LOG has the line "BAD <expected>", no TIMEOUT
 """
 import os
 import re
+import signal
+import subprocess
 import sys
 
 
@@ -94,6 +98,27 @@ def is_row(line, expected):
     return line.startswith(head) and not re.match(r"\w", line[len(head):])
 
 
+def until(expected, command):
+    """Exit code of `until`: 0 = stopped at the row or CMD ended with 0. A row after a TIMEOUT line of
+    the testbench does not count, as in `caught`"""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # from `timeout`: CMD is killed below
+    out, void = sys.stdout.buffer, False
+    child = subprocess.Popen(command, stdout=subprocess.PIPE)
+    try:
+        for raw in child.stdout:
+            out.write(raw)
+            out.flush()
+            line = raw.decode("utf-8", "replace")
+            void = void or line.startswith("TIMEOUT")
+            if not void and line.endswith("\n") and is_row(line[:-1], expected):
+                out.write(f"STOPPED at BAD {expected}\n".encode())
+                return 0
+        return 1 if child.wait() else 0
+    finally:
+        child.kill()
+        child.wait()
+
+
 def main(argv):
     if argv[:1] == ["list"] and len(argv) == 2:
         for number, (file, _, _, variant, expected, label) in enumerate(rows(argv[1]), 1):
@@ -106,6 +131,8 @@ def main(argv):
             f.write(changed)
     elif argv[:1] == ["fit"] and len(argv) == 4:
         sys.exit(fit(*argv[1:]))
+    elif argv[:1] == ["until"] and len(argv) > 2:
+        sys.exit(until(argv[1], argv[2:]))
     elif argv[:1] == ["caught"] and len(argv) == 3:
         log = open(argv[1], encoding="utf-8", errors="replace").read().split("\n")
         if any(line.startswith("TIMEOUT") for line in log):
