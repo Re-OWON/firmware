@@ -34,6 +34,15 @@ pub fn load_gate(loading: bool, before: &GenSettings, after: &GenSettings) -> Lo
 }
 
 impl GenSettings {
+    /// What an edge of `edge_ns` leaves of the other one, `other_ns` (the edge set last is the one
+    /// the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any order ends
+    /// on its values when they fit).
+    #[inline(never)]
+    fn beside_edge(&self, edge_ns: u32, other_ns: u32) -> u32 {
+        let left = self.edge_room_ns().saturating_sub(u64::from(edge_ns));
+        u64::from(other_ns).min(left) as u32
+    }
+
     /// The output (also at the top of a sweep or of the FM) is above the top frequency the maker
     /// names for `generator`: played, but out of specification. DC has no frequency.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

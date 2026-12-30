@@ -22,6 +22,7 @@ const INNER: usize = 256;
 /// uHz, in u64 only: both shifted right until the rate fits 31 bits (a relative error of 2^-31, one
 /// step LSB). u64::MAX = above 0.4 cycles per sample (more than MAX_STEP; the shifted numerator
 /// would overflow) or no rate.
+#[inline(never)] // once per measured record with a tone and per sweep point: one copy
 pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
     if rate_uhz == 0 || f_uhz.saturating_mul(5) > rate_uhz.saturating_mul(2) {
         return u64::MAX;

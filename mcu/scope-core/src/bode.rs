@@ -113,6 +113,7 @@ fn rate_milli_sps(tb: Tb) -> u64 {
 }
 
 /// Whole periods of a tone of `f_uhz` in the sweep's record at `tb`.
+#[inline(never)] // at most once per time base and sweep point: one copy
 fn whole_periods(f_uhz: u64, tb: Tb) -> u64 {
     let rate_uhz = rate_milli_sps(tb).saturating_mul(1000).max(1);
     crate::tone::whole_periods(f_uhz, rate_uhz, DEPTH.samples()).unwrap_or(u64::MAX)

@@ -477,14 +477,6 @@ impl GenSettings {
         (self.rise_ns, self.fall_ns) = (share(rise), share(fall));
     }
 
-    /// What an edge of `edge_ns` leaves of the other one, `other_ns` (the edge set last is the one
-    /// the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any order ends
-    /// on its values when they fit).
-    fn beside_edge(&self, edge_ns: u32, other_ns: u32) -> u32 {
-        let left = self.edge_room_ns().saturating_sub(u64::from(edge_ns));
-        u64::from(other_ns).min(left) as u32
-    }
-
     /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >=
     /// its carrier-derived minimum (`GenMod::burst_min_us`), in every mode (it is its own field, so
     /// entering Burst finds it valid). A carrier change (the one place: `set` Freq / Period, so

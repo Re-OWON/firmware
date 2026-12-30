@@ -3,6 +3,43 @@
 use super::*;
 
 impl Menu {
+    /// One step of the Choice `setting` (`n` options) shown at `slot`: forward (the F key, Down on
+    /// a peek list) or `back` (Up); `Event::Set` of the new value. The F key and the peek list
+    /// share it, so both skip alike.
+    #[inline(never)]
+    pub(in crate::menu::state) fn choice_step(
+        &mut self,
+        u: &mut UserSettings,
+        setting: Setting,
+        n: usize,
+        slot: u8,
+        back: bool,
+        now_ms: u32,
+    ) -> Event {
+        let step = if back { n - 1 } else { 1 };
+        let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
+        // The step skips a refused entry (`UserSettings::allowed`) in the travel direction; the
+        // refused entry stays in the peek list, shown.
+        for _ in 0..n {
+            v = (v + step) % n;
+            if u.allowed(setting, v as u8) {
+                break;
+            }
+        }
+        let v = v as u8;
+        if setting == Setting::CursorType {
+            self.focus =
+                self.focus.after(scope_core::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
+        }
+        // a channel switch that leaves 64K with two (or no) channels stores 32K; the one Set event
+        // makes the fw apply both (one restart)
+        u.set(setting, v);
+        // The options show over this cell for PEEK_MS after each step (the same slot = the next
+        // entry, another Choice slot moves the list there)
+        self.armed = Some(Armed::Peek(slot, now_ms));
+        Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
+    }
+
     /// A key while the Type list popup is open: Up / Down move the highlight, the list's F key
     /// checks the highlighted type and moves to the next one, Return closes the popup only; any
     /// other key closes it and acts (None: the caller handles the key as without a popup). The
