@@ -313,11 +313,61 @@ fn the_noise_floor_ends_at_half_the_sample_rate() {
     let mut cols = [i16::MIN; COLUMNS];
     let noise = |c: usize| if c % 7 == 0 { 700 } else { 600 };
     (0..250).for_each(|c| cols[c] = noise(c));
+    let f = Fft { mode: Mode::MaxHold, ..fft() };
     let mut t = Trace::new();
     let peak = Peak { bin: 0, code: FLOOR_CODE, fine: 0 };
-    t.update(&cols, Mode::Normal, 0, peak);
-    assert_eq!(build(&t, &fft(), RATE).len(), 0);
+    t.update(&cols, f.mode, 0, peak);
+    assert_eq!(build(&t, &f, RATE).len(), 0);
     cols[249] = 900;
-    t.update(&cols, Mode::Normal, 0, peak);
-    assert_eq!(build(&t, &fft(), RATE).column(0), Some(249));
+    t.update(&cols, f.mode, 0, peak);
+    assert_eq!(build(&t, &f, RATE).column(0), Some(249));
+}
+
+/// 0.4 codes rms of noise under sines of (cycles in the record, codes), as a 16K record.
+fn noisy_record(sines: &[(f64, f64)]) -> Vec<u16> {
+    use std::f64::consts::TAU;
+    let mut state = 1u64;
+    let mut uniform = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    (0..16384)
+        .map(|i| {
+            let noise = (-2.0 * uniform().max(1e-300).ln()).sqrt() * (TAU * uniform()).cos();
+            let tones = sines.iter().map(|&(c, a)| a * (TAU * c * f64::from(i) / 16384.0).sin());
+            u16::from((tones.sum::<f64>() + 0.4 * noise).round() as i8 as u8)
+        })
+        .collect()
+}
+
+/// Zoomed in, the table lists the tones of the record and no bump of its noise: a column of few
+/// lines dips far deeper into the noise than one of many, the threshold does not follow it.
+#[test]
+fn every_zoom_lists_the_tones_and_none_of_the_noise() {
+    use crate::fft_mcu::{Fold, tests::run_and_lines};
+    use crate::take::FftSize;
+    // lines 7454.72 and 7800.3 at 100 Hz
+    const STRONG: (f64, f64) = (7454.72, 25.0);
+    const WEAK: (f64, f64) = (7800.3, 0.5);
+    for sines in [&[STRONG][..], &[STRONG, WEAK]] {
+        let pops = noisy_record(sines);
+        let mut floors = Vec::new();
+        for zoom in 0..=3 {
+            let f = Fft { zoom, start_bin: 8191, size: fft::Size::K16, ..fft() };
+            let fold = Fold { start: f.start_bin, zoom };
+            let (run, lines) = run_and_lines(FftSize::K16, f.window, fold, &pops);
+            let mut t = Trace::new();
+            t.update_from(&run, &lines, &f);
+            floors.push(find(&t, &f).floor);
+            let table = build(&t, &f, RATE);
+            let lines: Vec<f64> =
+                (0..ROWS).map_while(|n| table.row(n)).map(|p| p.milli_hz as f64 / 1e5).collect();
+            let tones = lines.iter().zip(sines).all(|(line, tone)| (line - tone.0).abs() < 1.0);
+            assert!(lines.len() == sines.len() && tones, "zoom {zoom}: {lines:.1?}");
+        }
+        assert!(floors.iter().all(|&floor| floor == floors[0]), "{floors:?}");
+    }
 }

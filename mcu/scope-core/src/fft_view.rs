@@ -3,6 +3,8 @@
 //! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
 //! trace + the peak marker tick.
 
+use core::num::NonZeroU16;
+
 use crate::fft::{Fft, Mode, Peak, Unit, ZERO_DBFS_CODE, level_offset_tenths};
 use crate::fft_mcu::{COLUMNS, Columns, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS, ROWS_OF_TWO};
@@ -52,9 +54,10 @@ pub struct Trace {
     peak_rise: u8,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
-    /// The lines of the peak table's rows in the last run: bin numbers, in `peak_rows` rows.
-    peak_lines: [u16; ROWS],
-    peak_rows: u8,
+    /// The lines of the peak table's rows in the last run: bin numbers (0 is DC, no peak).
+    peak_lines: [Option<NonZeroU16>; ROWS],
+    /// `Run::noise` of the last run; before one the lowest.
+    noise: i8,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -74,8 +77,8 @@ impl Trace {
             peak_fine: 0,
             peak_rise: 0,
             dc_lobe: 0,
-            peak_lines: [0; ROWS],
-            peak_rows: 0,
+            peak_lines: [None; ROWS],
+            noise: i8::MIN,
         }
     }
 
@@ -147,6 +150,7 @@ impl Trace {
         self.update(run.cols(), f.mode, f.avg_k, run.peak_dbfs());
         self.peak_rise = run.peak_rise();
         self.dc_lobe = run.dc_lobe();
+        self.noise = run.noise();
         self.keep_lines(lines, f);
     }
 
@@ -156,21 +160,21 @@ impl Trace {
     pub(crate) fn keep_lines(&mut self, lines: &Lines, f: &Fft) {
         let peaks = fft_peaks::find(self, f);
         let view = crate::fft::columns(f);
-        self.peak_rows = peaks.columns().len() as u8;
+        self.peak_lines = [None; ROWS];
         for (line, &c) in self.peak_lines.iter_mut().zip(peaks.columns()) {
-            *line = view.first_bin(c) as u16 + u16::from(lines[c]);
+            *line = NonZeroU16::new(view.first_bin(c) as u16 + u16::from(lines[c]));
         }
     }
 
     /// The lines kept for the rows of the table.
-    fn kept_lines(&self) -> &[u16] {
-        &self.peak_lines[..usize::from(self.peak_rows)]
+    fn kept_lines(&self) -> impl Iterator<Item = u16> + '_ {
+        self.peak_lines.iter().flatten().map(|line| line.get())
     }
 
     /// The bin of a peak in column `c` of `view`. The view may have turned since the last run and
     /// have other peaks: one without a kept line in its column has the middle bin of the column.
     pub(crate) fn peak_line(&self, c: usize, view: Columns) -> u16 {
-        let mut kept = self.kept_lines().iter().copied();
+        let mut kept = self.kept_lines();
         kept.find(|&line| view.column(line) == Some(c))
             .unwrap_or_else(|| ((view.first_bin(c) + view.first_bin(c + 1)) / 2) as u16)
     }
@@ -178,6 +182,11 @@ impl Trace {
     /// The DC main lobe in the bins of the view `f`: the wider one of a short record.
     pub fn dc_bins(&self, f: &Fft) -> usize {
         dc_bins(f.window, f.size.shift()).max(usize::from(self.dc_lobe))
+    }
+
+    /// The column code of the noise in the record of the last run (`Run::noise`).
+    pub(crate) fn noise_code(&self) -> i32 {
+        i32::from(self.noise) * 16
     }
 
     /// True once an update ran since the last `restart` (a lane of a CH1+CH2 view draws only a
@@ -201,7 +210,7 @@ impl Trace {
     ) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
         let view = crate::fft::columns(f);
         let lobe = self.dc_bins(f) as u16;
-        self.kept_lines().iter().take(rows).filter_map(move |&line| {
+        self.kept_lines().take(rows).filter_map(move |line| {
             view.column(line)?;
             // the ends of the lobe may lie beyond the edges of the view
             let first = view.column(line.saturating_sub(lobe)).unwrap_or(0);

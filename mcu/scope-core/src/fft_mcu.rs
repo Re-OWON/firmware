@@ -133,7 +133,7 @@ mod stages;
 mod window;
 
 use bins::{
-    code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
+    PF_MANT, code_of, line_slot, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point,
     pf_log2_parts, rev6, slot_get, slot_put,
 };
 pub use columns::{Columns, DIVS_ACROSS, Fold, ZOOMS};
@@ -146,7 +146,7 @@ use stages::{
 use window::{apply_window_flattop, apply_window_hann, apply_window_rect, dif4_add, fold2_add};
 
 #[cfg(test)]
-use bins::{PF_MANT, pf_enc};
+use bins::pf_enc;
 #[cfg(test)]
 use stages::{FUSED, column_load, column_peak, fused_stages, q31, shr64};
 #[cfg(test)]
@@ -172,7 +172,6 @@ const LOAD_SHIFT_8K: i32 = 8;
 const LOAD_SHIFT_16K_READ1: i32 = 10;
 /// log2 of the half amplitude 64 of a full-scale sine in the loaded record (the 0 dBFS bin).
 const HALF_AMPLITUDE_LOG2: i32 = 6;
-
 /// Level offset (octaves of power) of a record loaded with `load_shift` left shift bits: the power
 /// scales as the amplitude squared, and a full-scale sine's half amplitude is 2^6.
 const fn level_offset(load_shift: i32) -> i32 {
@@ -223,6 +222,8 @@ pub struct Run {
     /// step order), so `align_left` is never stale for `row_stages`.
     aligned: bool,
     cols: [i16; COLUMNS],
+    /// The column code of `noise_power` in steps of 16 codes (0.75 dB): a byte, for the static RAM.
+    noise: i8,
     /// None until a non-empty bin of the search range; its `fine` stands after the last read.
     peak: Option<Strongest>,
     /// The power codes the tone of the peak is above its line, after the last read; 0 = on it or
@@ -231,12 +232,9 @@ pub struct Run {
     /// 16K: what read 0 leaves for the offset of the peak.
     even: EvenLines,
     fold: Fold,
-    /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K
-    /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
-    /// bins; 0 = N is the take's.
-    fold_shift: u8,
-    /// A 16K view of the 8K take (a record too short for the 16K one): 8K bin k is view bin 2k.
-    half_bins: bool,
+    /// The view of the 8K take has N = 8192 >> view_shift; -1 = a 16K view (`half_bins`), 0 = N is
+    /// the take's.
+    view_shift: i8,
     /// Samples of the record in the 8K take: 8192, or a shorter record (`pad_short`).
     samples: u16,
 }
@@ -252,6 +250,28 @@ fn pad_short(x: &mut [i16], samples: usize) {
     let sum: i32 = record.iter().map(|&v| i32::from(v)).sum();
     let mean = (sum + n / 2).div_euclid(n) as i16; // of i8 codes
     record.iter_mut().for_each(|v| *v -= mean);
+}
+
+/// The noise in the bin powers of the 8K take or of read 0 of the 16K one, which has every second
+/// line, as a pseudo-float from the power 1 on. It is the level a quarter of the lines are
+/// below, over the whole spectrum and so the same for every span of the view: tones may take more
+/// than half of the lines. For white noise that is 5.4 dB below the mean power.
+#[inline(never)] // the size of the crate, not the speed of `fold_bins`
+fn noise_power(arena: &[[i16; 2]; M]) -> u32 {
+    // Stochastic approximation of the quantile: a line above the level lifts it by a step, one
+    // below lowers it by three, and the n-th step is 2 / n octaves. These are the lines 8 j + 2, in
+    // an order that jumps over the whole spectrum (`line_slot`); rows of tones on multiples of four
+    // lines lie beside them.
+    let mut level = slot_get(&arena[M / 4]);
+    for (n, slot) in (1..).zip(&arena[M / 4..M * 3 / 8]) {
+        let step = (2u32 << PF_MANT) / n;
+        level = if slot_get(slot) > level {
+            level + step
+        } else {
+            level.saturating_sub(3 * step).max(1 << PF_MANT)
+        };
+    }
+    level
 }
 
 impl Run {
@@ -278,12 +298,16 @@ impl Run {
             align_left: true,
             aligned: true,
             cols: [FLOOR_CODE; COLUMNS],
+            noise: i8::MIN,
             peak: None,
             rise: 0,
             even: EvenLines::NONE,
             fold,
-            fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
-            half_bins: size == FftSize::K8 && shown == Size::K16,
+            view_shift: match (size, shown) {
+                (FftSize::K8, Size::K16) => -1,
+                (FftSize::K8, _) => shown.shift() as i8,
+                (FftSize::K16, _) => 0,
+            },
             samples,
         }
     }
@@ -369,6 +393,23 @@ impl Run {
         }
     }
 
+    /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K
+    /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
+    /// bins; 0 = N is the take's.
+    fn fold_shift(&self) -> u8 {
+        self.view_shift.max(0) as u8
+    }
+
+    /// A 16K view of the 8K take (a record too short for the 16K one): 8K bin k is view bin 2k.
+    fn half_bins(&self) -> bool {
+        self.view_shift < 0
+    }
+
+    /// The noise of the whole record as a column code / 16.
+    pub fn noise(&self) -> i8 {
+        self.noise
+    }
+
     /// Bins of the DC main lobe in the take's own bins: a window of half the take has lobes of
     /// twice the bins.
     fn dc_bins_8k(&self) -> usize {
@@ -377,7 +418,7 @@ impl Run {
 
     /// Bins of the DC main lobe in view bins (`dc_bins` of the record this run read).
     pub fn dc_lobe(&self) -> u8 {
-        (dc_view_bins(self.dc_bins_8k(), self.fold_shift) << u8::from(self.half_bins)) as u8
+        (dc_view_bins(self.dc_bins_8k(), self.fold_shift()) << u8::from(self.half_bins())) as u8
     }
 
     /// The peak in dBFS: Spectrum::peak_bin and the level of its tone, `Run::rise` above that line;
@@ -642,13 +683,13 @@ impl Run {
         slot_flip: usize,
     ) {
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
-            (FftSize::K8, _) if !self.half_bins => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
+            (FftSize::K8, _) if !self.half_bins() => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
             // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of
             // the 16K sum_w; the 8K take in a 16K view stands on the same bins
             (FftSize::K8, _) | (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
             (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
         };
-        let shift = u32::from(self.fold_shift);
+        let shift = u32::from(self.fold_shift());
         let view = self.fold.columns(log2_b - shift);
         let dc = usize::from(self.dc_lobe());
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
@@ -705,6 +746,10 @@ impl Run {
                 *line = (bin_of(max) - first_bin(c)) as u8;
             }
             k0 = k1;
+        }
+        if phase == 0 {
+            let level = log2_q16(pf_dec(noise_power(arena))) + base;
+            self.noise = (level >> 14).clamp(i32::from(i8::MIN), i32::from(i8::MAX)) as i8;
         }
         let (max, best_col) = best;
         if let Some(l) = level(pf_dec(max.0)) {

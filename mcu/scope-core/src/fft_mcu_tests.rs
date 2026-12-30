@@ -1160,7 +1160,7 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
 }
 
 /// `run_whole` with the line of each column.
-fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> (Run, Lines) {
+pub(crate) fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> (Run, Lines) {
     let mut arena = Box::new([[0i16; 2]; M]);
     let (mut r, mut lines) = (Run::view(size, win, fold), [0; COLUMNS]);
     for read in 0..size.reads() {
@@ -1464,8 +1464,9 @@ fn every_table_peak_is_its_own_line() {
     }
 }
 
-/// The default dB view shows a full-scale tone whole: a 0 dBFS sine peaks in rows 0..=99 without
-/// the clamp (one step down moves it) in every window, and the 8 divisions show 79 dB below it.
+/// The default dB view shows a full-scale tone: a 0 dBFS sine ends on the top grid line (row 100),
+/// drawn one row lower at the plot's last row, in every window, and the 8 divisions show 79 dB
+/// below it.
 #[test]
 fn full_scale_tone_is_inside_the_default_view() {
     use crate::fft::Fft;
@@ -1486,18 +1487,9 @@ fn full_scale_tone_is_inside_the_default_view() {
             "premise: 0 dBFS, code {code}"
         );
         let unclamped = ((code - i32::from(f.ref_code)) * f.gain as i32) >> 16;
-        assert!(
-            (0..=99).contains(&unclamped),
-            "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}",
-            row(code, &f)
-        );
-        assert_eq!(
-            i32::from(row(code, &f)),
-            unclamped,
-            "{win:?}: row() is the formula, unclamped here"
-        );
+        assert_eq!((unclamped, row(code, &f)), (100, 99), "{win:?}: row of a 0 dBFS tone");
         let low = i32::from(crate::fft::ZERO_DBFS_CODE) - (79.0 / DB_PER_CODE) as i32;
-        assert_eq!(row(low, &f), -99, "{win:?}: 79 dB below full scale is still on the plot");
+        assert_eq!(row(low, &f), -97, "{win:?}: 79 dB below full scale is still on the plot");
     }
 }
 

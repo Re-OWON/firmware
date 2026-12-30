@@ -1,13 +1,12 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`:
 //! what is on the screen, so Average / Max hold show their own table). A peak is the strongest
-//! line of a view column with a bin: a local maximum outside the DC lobe, at least MIN_SEP
-//! columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10
-//! dB) above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental
-//! power). Harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section
+//! line of a view column with a bin: a local maximum outside the DC lobe, at least MIN_SEP columns
+//! from a stronger one, WINDOW_CODES and NOISE_CODES bound its level. THD = sqrt(sum of the
+//! harmonic powers 2..=HARMONICS / fundamental power). Rules: `mcu/scope-core/README.md`, section
 //! "fft_peaks".
 
-use crate::fft::{self, Fft, PeakLevel};
+use crate::fft::{self, Fft, Mode, PeakLevel};
 use crate::fft_mcu::{COLUMNS, Columns};
 use crate::fft_view::Trace;
 
@@ -25,8 +24,13 @@ pub const MAX_ROWS: usize = 2 * ROWS_OF_TWO;
 pub const MIN_SEP: usize = 4;
 /// Peaks must be within this many codes of the strongest (60 dB; 1 code = 3.0103 / 64 dB).
 const WINDOW_CODES: i32 = 1276;
-/// ... and at least this many codes above the trace minimum (10 dB).
-const NOISE_CODES: i32 = 213;
+/// ... and at least this many codes above the noise of the whole record, whatever part of it is
+/// shown (`Trace::noise_code`; 17.4 dB, 12 dB above the mean power of white noise): the strongest
+/// of 8192 lines of noise passes it in about one record of a hundred.
+const NOISE_CODES: i32 = 370;
+/// ... and with max hold at least this many codes (10 dB) above the lowest shown level: the held
+/// noise of many runs stands above that of one.
+const HELD_CODES: i32 = 213;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
@@ -167,15 +171,16 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     let (view, dc) = (fft::columns(f), t.dc_bins(f));
     let shown = view.shown();
     let first_col = (0..shown).find(|&c| view.first_bin(c) >= dc).unwrap_or(shown);
-    let (mut min_code, mut top) = (i32::MAX, 0);
+    let (mut lowest, mut top) = (i32::MAX, 0);
     for c in 0..shown {
         let v = t.code(c);
-        min_code = min_code.min(v);
+        lowest = lowest.min(v);
         if c >= first_col {
             top = top.max(v);
         }
     }
-    let floor = (top - WINDOW_CODES).max(min_code + NOISE_CODES);
+    let held = if f.mode == Mode::MaxHold { lowest + HELD_CODES } else { 1 };
+    let floor = (top - WINDOW_CODES).max(t.noise_code() + NOISE_CODES).max(held);
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
     // left neighbour, and the first different level on its right is lower. DC columns (before
     // `first_col`) take no part: a higher DC skirt hides no tone. Two tops never touch.

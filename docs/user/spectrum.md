@@ -22,6 +22,7 @@ one line; further lines are distortion or something that leaks into the signal.
 - To read the lines as numbers, set Peaks (page 3) to On. Rows 2 to 5 give the frequency of the FFT line itself, in steps
   of the sample rate divided by the FFT points; row 1 is finer. A signal between two lines
   reads its own level in row 1; in rows 2 to 5 it can read up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0). With Window Rect a second tone close to it can shift row 1 by up to half a step: use Hann.
+  The table leaves out what does not stand clearly above the noise of the record. That limit is the same at every zoom.
   The peaks of the table are orange in the spectrum, except while the Math trace is on.
   The number of its row stands at the tip of each peak, in the colour of the channel, beside the peak where the numbers of
   the axis are above it. A peak behind the table has its number below the table.

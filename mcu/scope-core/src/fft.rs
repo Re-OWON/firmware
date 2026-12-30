@@ -119,9 +119,13 @@ pub const ZERO_DBFS_CODE: u16 = 1792;
 /// lower.
 pub const TRACE_FLOOR_CODE: i16 = -(ZERO_DBFS_CODE as i16);
 
-/// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99
-/// at `GAIN_10DB_DIV`.
-const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_10DB_DIV) as u16;
+/// The default dB reference (the code at row 0) at `GAIN_10DB_DIV`: 0 dBFS (`ZERO_DBFS_CODE`)
+/// stands on the top grid line, row 100, one above the last drawn one. `fft_view::row` rounds
+/// down: half a row more makes that to the nearest row, and a quarter shares out what the whole
+/// number of the label hides in dBV (the full-scale level of every V/div is 0.16 to 0.20 dB, up
+/// to half a row, above it). So a level is drawn within a row of its place on the grid in both
+/// units.
+const DB_REF: u16 = ZERO_DBFS_CODE - ((100u32 << 16) + (3 << 14)).div_ceil(GAIN_10DB_DIV) as u16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Window {
@@ -463,7 +467,7 @@ impl Fft {
     }
 
     /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB =
-    /// `DB_REF` (0 dBFS at the top row); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS
+    /// `DB_REF` (0 dBFS on the top grid line); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS
     /// (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above the bottom in every
     /// window (test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
@@ -951,8 +955,8 @@ mod tests {
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             assert_eq!(
                 Fft { window: win, ..db }.default_ref(),
-                950,
-                "{win:?} dB: 0 dBFS (1792) at row 99"
+                935,
+                "{win:?} dB: 0 dBFS (1792) on the top grid line"
             );
         }
         let lin = |window| Fft { window, ..db }.with_unit(Unit::Linear);

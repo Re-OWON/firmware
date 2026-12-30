@@ -161,7 +161,7 @@ pub const FFT_REF_STEP: i32 = 21;
 pub const FFT_REF_MAX: u16 = 4095;
 
 /// The reference level "Up+Down in FFT focus" returns to: the view's unit default
-/// (`Fft::default_ref`, the one rule `Fft::with_unit` also uses): dB = 0 dBFS at the top row,
+/// (`Fft::default_ref`, the one rule `Fft::with_unit` also uses): dB = 0 dBFS on the top line,
 /// linear = the 0 dBFS code (the dB reference in the linear unit clips every column to the top
 /// row).
 pub fn fft_ref_default(f: &Fft) -> u16 {

@@ -147,7 +147,7 @@ pub struct FftLabel {
     /// The ends of the shown spectrum in mHz (`fft::range_milli_hz`).
     pub start_milli: u64,
     pub stop_milli: u64,
-    /// The level at the top row of the plot, in tenths of a dBFS.
+    /// The level of the top grid line of the plot, in tenths of a dBFS.
     pub top_tenth_db: i32,
     /// The linear Unit: the rows are no dB steps.
     pub linear: bool,
@@ -217,7 +217,7 @@ impl FftLabel {
             first_div: fft::columns(f).first_div(),
             start_milli,
             stop_milli,
-            // 0 dBFS stands at the top row at the default reference
+            // 0 dBFS stands on the top grid line at the default reference
             top_tenth_db: fft::code_db_tenths(f.ref_code.wrapping_sub(f.default_ref()) as i16),
             linear: f.unit.is_linear(),
             body: Body::Peak(spectrum, peak.and_then(|p| peak_level(f, rate_milli_sps, p))),
@@ -1357,6 +1357,40 @@ mod tests {
             }
         }
         assert!(n > 10_000);
+    }
+
+    /// A level read off the grid is the one of the tone: the top grid line (row 100) has the level
+    /// line 2 names, each division below it 10 dB less, and a tone's tip is within a row of its
+    /// place there, in dB and at every V/div in dBV.
+    #[test]
+    fn a_level_is_drawn_within_a_row_of_its_place_on_the_grid() {
+        for (unit, range) in
+            core::iter::once((Unit::Db, 0)).chain((0..10).map(|range| (Unit::DbV, range)))
+        {
+            let f = Fft { on: true, ..Fft::default() }.with_unit(unit);
+            let mut l = FftLabel::new(&f, 1_000_000_000, None).unwrap();
+            let mut full_scale = 0.0;
+            if unit == Unit::DbV {
+                l.set_dbv([LevelScale::of(range, Probe::X1); 2]);
+                // 128 codes of amplitude at 25 codes per division
+                let volts = 128.0 / 25.0 * f64::from(scope_core::fe::vdiv_uv(range)) / 1e6;
+                full_scale = 20.0 * (volts / 2f64.sqrt()).log10();
+            }
+            let text = line(|t| l.line2(t));
+            let top = text.strip_prefix("10dB/ ").unwrap();
+            let top: f64 = top.trim_end_matches('V').trim_end_matches("dB").parse().unwrap();
+            for code in -1650..0 {
+                let level = full_scale + f64::from(code) * 3.0103 / 64.0;
+                // the plot's last row is 99
+                let place = (100.0 - (top - level) * 2.5).min(99.0);
+                let row = scope_core::fft_view::row(code + i32::from(fft::ZERO_DBFS_CODE), &f);
+                let off = f64::from(row) - place;
+                assert!(
+                    off.abs() <= 1.0,
+                    "{text}, V/div {range}: {level:.2} is {off:+.2} rows off"
+                );
+            }
+        }
     }
 
     /// The axis text of line 2: without it a user cannot tell 10 dB/div from 20, nor where 0 dB

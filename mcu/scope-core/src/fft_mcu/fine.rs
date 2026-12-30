@@ -120,11 +120,11 @@ impl Run {
         let two_reads = self.size == FftSize::K16;
         let first_of_two = two_reads && read == 0;
         // a line of the 8K take is two of the 16K view
-        let line = usize::from(peak.bin) >> u8::from(self.half_bins);
+        let line = usize::from(peak.bin) >> u8::from(self.half_bins());
         let even_line = usize::from(self.even.line);
         if !first_of_two
             && (peak.bin <= u16::from(self.dc_lobe())
-                || self.fold_shift > 0
+                || self.fold_shift() > 0
                 || self.samples < FftSize::K8.n()
                 || two_reads && line.abs_diff(even_line) > 1)
         {
@@ -145,7 +145,7 @@ impl Run {
         }
         let (fine, rise) = offset(self.win, powers);
         self.rise = rise;
-        let fine = (fine << u8::from(self.half_bins)).min(i32::from(i8::MAX)) as i8;
+        let fine = (fine << u8::from(self.half_bins())).min(i32::from(i8::MAX)) as i8;
         self.peak = Some(Strongest { fine, ..peak });
     }
 }

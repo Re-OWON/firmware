@@ -60,6 +60,7 @@ pub(super) fn pf_dec(e: u32) -> u64 {
 pub(super) fn slot_put(a: &mut [i16; 2], e: u32) {
     *a = [e as u16 as i16, (e >> 16) as u16 as i16];
 }
+#[inline(always)]
 pub(super) fn slot_get(a: &[i16; 2]) -> u32 {
     u32::from(a[0] as u16) | u32::from(a[1] as u16) << 16
 }
@@ -110,6 +111,7 @@ pub(super) fn log2_of_parts(msb: u32, m: u32) -> i32 {
 }
 
 /// log2(p) in Q16 (p > 0).
+#[inline(never)] // one copy for the few levels of a run
 pub(super) fn log2_q16(p: u64) -> i32 {
     let msb = 63 - p.leading_zeros();
     log2_of_parts(msb, (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32)

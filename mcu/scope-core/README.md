@@ -322,7 +322,12 @@ of the bin: a run gives the bin of each column's level (`fft_mcu::Lines`), the t
 table's rows (`Trace::keep_lines`); with Average and Max hold a row names the last run's
 strongest bin in the column of the peak. A peak is a local maximum outside
 the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
-WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
+WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (17.4 dB) above the noise
+of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the whole
+spectrum are below, 5.4 dB below the mean power of white noise: the same at every zoom. The lowest
+shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at x10, and
+lies some 11 dB lower there. With Max hold the threshold is also at least HELD_CODES (10 dB) above
+the lowest shown column, since the held noise rises with the number of runs.
 THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
 of the harmonics that lie inside the shown span and clear the same threshold. The harmonic's level
 is the strongest of its column and the two next to it.

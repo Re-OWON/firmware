@@ -85,7 +85,8 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   peak. Where the axis numbers or the label stand there, it stands under them, right of the spike. From left to right, a number that would
   stand on the one before it goes right beside that. It may stand on a trace or on another peak.
 - **dB rows:** y = clamp(((code - ref) x gain) >> 16, -101, 99), 200 rows from -100 (8 divisions of 25 rows); -101 (`fft_view::BELOW`) = below the range. The
-  reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 950: 0 dBFS (code 1792) at the top row 99, -79.6 dBFS at the bottom row.
+  reference code is 12 bit and the same in every window; gain is 17 bit, default 7706 = 10 dB per division (8.5 codes per row). Power-up reference 935: 0 dBFS (code 1792) on the top grid line (row 100, one above the last drawn row), 10 dB
+  lower on each next one: a level is drawn within a row of its place on the grid that the label names, in dBFS and in dBV.
 - **Linear rows:** e = ref - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
   2^(-e/128) x 4096; e < 0 gives 4096, a shift of 13 or more gives 0); y = min((lin x gain) >> 16, 199) - 100, default gain
   199 x 16 = 3184 (full screen), default reference = `ZERO_DBFS_CODE`. A tone read as X dBFS by the label is drawn 199 x 10^(X/20) rows above the bottom (test
@@ -106,7 +107,7 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns, the THD,
   `SHADOWF?` and the rows of the table but that of the run's peak keep the level of the bin.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span and the vertical axis,
-  "<start>-<stop> <n>dB/ <level of the top row>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
+  "<start>-<stop> <n>dB/ <level of the top grid line>" (whole dB in the shown unit; Unit Linear: "Lin <level>"; two spectra in dBV: the higher of the two full-scale levels), below them
   "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table in the colour of the spectrum it is read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, each on the scale of the channel it reads; with CH1+CH2 `cur_a_ch` and
@@ -115,8 +116,9 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 - **Box of the FFT cursors:** right below the label, so that it hides no line at the left of the spectrum; at the top left if it would take a line from the measurements (`left_texts`, `mcu/ui/src/main_screen/ref_info.rs`).
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest;
   with two spectra shown (CH1+CH2, both channels on) the top 3 of CH1, then the top 3 of CH2, each in the ink of its channel, without THD (`PeakTable::join`). The table has a line per peak found and, of one spectrum, one for a THD that exists: the label ends below the last of them. A peak is a
-  local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
-  least 10 dB above the trace minimum; its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
+  local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
+  least 17.4 dB above the level a quarter of the lines of the whole spectrum are below (12 dB above the mean of white noise; one value at
+  every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column, in the row of the run's peak with the offset. A cursor line
   (Cursor Type FFT) within one column of a row, of either channel, reads the row's frequency and level, of several rows the highest level shown
   (`Reading::of_lines`, `mcu/ui/src/cursor/spectrum.rs`); elsewhere the centre of its column and the spectrum that is drawn there, of two the first. Each line has the scale and the ink of its channel (`Reading::ink`;
   with the focus on the box only the name A or B has it), the line Δ the difference of the frequencies and of the levels shown. Where no spectrum is drawn at the column (`fft_view::row` gives `BELOW`) it reads "---". At column code 0 it reads
