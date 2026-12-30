@@ -1,7 +1,7 @@
 """Which scopes an image of ours may be written to: the board this tree builds for, and the model tags and versions of the scopes with a board.
 The FPGA loads its image by itself at power-on, so an image for another board drives pins of that board from the next power-on.
-Reads: HDS_BOARD (default hds307s) and BOARDS of installer/common/rl_session.js, the one list of them. Writes nothing. A library: no exit code; BoardError
-where that list cannot be read."""
+Reads: HDS_BOARD (default hds307s), and BOARDS and RELEASE_FILES of installer/common/rl_session.js, the one list of them. Writes nothing. A library: no exit
+code; BoardError where they cannot be read."""
 import json
 import os
 import re
@@ -10,8 +10,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TABLE = os.path.join(HERE, "..", "..", "installer", "common", "rl_session.js")
 UNNAMED_BOARD = "parallel"            # the only board that an image without a board name is taken for (rl_session.js)
 FPGA_BOARD = os.environ.get("HDS_BOARD") or "hds307s"      # the package of fpga/boards/ this tree is built for, as fpga/boards/__init__.py reads it
-# the same board as each release file and bundle names it: a name of BOARDS
-BOARD = UNNAMED_BOARD if FPGA_BOARD == "hds307s" else FPGA_BOARD
 # the model tag and the version of the original firmware in a dump of the internal flash: ASCII, ended by a zero (rl_session.js)
 TAG_AT, TAG_BYTES = 0x7D83C, 20
 VERSION_AT, VERSION_BYTES = 0x7D814, 20
@@ -21,18 +19,44 @@ class BoardError(Exception):
     pass
 
 
+def board_name(fpga_board):
+    """The board of a package of fpga/boards/ as each release file and bundle names it: a name of BOARDS."""
+    return UNNAMED_BOARD if fpga_board == "hds307s" else fpga_board
+
+
+def fpga_board(board):
+    """The package of fpga/boards/ of a name of BOARDS: the other way round."""
+    return "hds307s" if board == UNNAMED_BOARD else board
+
+
+BOARD = board_name(FPGA_BOARD)
+
+
+def json_table(name, path):
+    """The object `const <name> = {..};` of rl_session.js, or None."""
+    with open(path) as f:
+        found = re.search(r"^const %s = (\{.*?\});$" % name, f.read(), re.M | re.S)
+    try:
+        return json.loads(found.group(1)) if found else None
+    except ValueError:
+        return None
+
+
 def boards(path=TABLE):
     """Board name -> model tag -> the first number of the version text of such a scope, as rl_session.js holds it."""
-    with open(path) as f:
-        found = re.search(r"^const BOARDS = (\{.*?\});$", f.read(), re.M | re.S)
-    try:
-        table = json.loads(found.group(1)) if found else None
-    except ValueError:
-        table = None
+    table = json_table("BOARDS", path)
     good = isinstance(table, dict) and table and all(
         isinstance(tags, dict) and tags and all(tag and type(first) is int for tag, first in tags.items()) for tags in table.values())
     if not good:
         raise BoardError(f"{path}: no table BOARDS of board names with their model tags and first version numbers")
+    return table
+
+
+def release_files(path=TABLE):
+    """Board name -> the name of its update file in a release: one for each board of BOARDS, no name twice."""
+    table, wanted = json_table("RELEASE_FILES", path), boards(path)
+    if not isinstance(table, dict) or set(table) != set(wanted) or len(set(table.values())) != len(table):
+        raise BoardError(f"{path}: RELEASE_FILES does not name one file of its own for each board of BOARDS")
     return table
 
 

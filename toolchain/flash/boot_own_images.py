@@ -68,8 +68,10 @@ def cargo_bin(name):
     return proxy if os.path.exists(proxy) else name
 
 
-def cargo(*args):
-    subprocess.run([cargo_bin("cargo"), "build", *args], cwd=MCU, check=True)
+def cargo(*args, board=None):
+    """`board`: the package of fpga/boards/ to build for; None = the one of the environment (HDS_BOARD)."""
+    env = {**os.environ, "HDS_BOARD": board} if board else None
+    subprocess.run([cargo_bin("cargo"), "build", *args], cwd=MCU, check=True, env=env)
 
 
 def raw_binary(elf, out, name):
@@ -82,9 +84,9 @@ def raw_binary(elf, out, name):
         return raw.read()
 
 
-def build_bootloader(out):
+def build_bootloader(out, board=None):
     """The one bootloader image (variant R in its pin) into OUT: bootloader.elf, bootloader.bin and its pin; returns the image."""
-    cargo("--profile", "boot", "-p", "hds307s-boot", "--bin", "hds307s-boot")
+    cargo("--profile", "boot", "-p", "hds307s-boot", "--bin", "hds307s-boot", board=board)
     image = raw_binary(os.path.join(TARGET, "boot/hds307s-boot"), out, "bootloader")
     with open(os.path.join(out, PIN), "w") as pin:
         pin.write(pin_text("R", image))
@@ -110,16 +112,17 @@ def check_images(images, manifest):
         raise Refused(str(e)) from None
 
 
-def build(out):
+def build(out, board=None):
     """The release app and the bootloader into the new directory `out`: bootloader.bin app.bin (+ the ELFs), manifest.json, the bootloader pin.
+    `board` as in `cargo`.
     Returns (manifest, {file name: bytes})."""
     assert not git("status", "--porcelain", "--", "mcu", LINKER), (
         "uncommitted change under mcu/ or in %s (the linker of every image): the build id would name no commit" % LINKER)
     build_id = git("rev-parse", "--short=9", "HEAD")
     os.makedirs(out)                        # an existing directory is refused
-    cargo("--release", "-p", "hds307s-fw")
+    cargo("--release", "-p", "hds307s-fw", board=board)
     images = {"app.bin": raw_binary(os.path.join(TARGET, "release/hds307s-fw"), out, "app"),
-              "bootloader.bin": build_bootloader(out)}
+              "bootloader.bin": build_bootloader(out, board)}
     manifest = {"commit": git("rev-parse", "HEAD"), "variant": "R", "app_build": APP_VERSION + "+" + build_id,
                 "files": {name: {"length": len(images[name]), "sha256": sha(images[name])} for name in FILES}}
     images[PIN] = open(os.path.join(out, PIN), "rb").read()

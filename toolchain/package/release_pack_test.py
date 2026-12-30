@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host test of release_pack.py: a release is written from what the build gives, and each refusal comes with its own message, before OUT_DIR exists.
 
-Only git, cargo, rustc, objcopy and the two readers of the register map are stubbed (no firmware build); the bundle is an fpga.bin with its stamp.txt.
+Only git, cargo, rustc, objcopy and the two readers of the register map are stubbed (no firmware build); a bundle is an fpga.bin with its stamp.txt.
 The test of the comparison with the original files takes its helpers (noise, plant, fails, good, pack_of) from here.
 Run: python3 -I toolchain/package/release_pack_test.py (no argument). Last line: VERDICT release_pack PASS|FAIL; exit 0 = PASS, 1 = FAIL."""
 import contextlib
@@ -16,13 +16,14 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release_pack  # noqa: E402
-import board_tags  # noqa: E402  (release_pack.py puts ../flash on the path)
-import boot_own_images  # noqa: E402
+import boot_own_images  # noqa: E402  (release_pack.py puts ../flash on the path)
 import loader_start  # noqa: E402
 import package  # noqa: E402
 import update_file  # noqa: E402
 import upp  # noqa: E402
 
+BOARDS = ("hds307s", "hds2102_ls")                 # the packages of fpga/boards/ of the two boards
+HDS2102 = "hds2102_ls-fpga-restore"
 HEAD = "c" * 64                                    # the id of a commit in a SHA-256 repository
 rng = random.Random(1224)
 noise = lambda n: bytes(rng.randrange(256) for _ in range(n))
@@ -36,9 +37,9 @@ def good():
     return {"loader": noise(9000), "bootloader": noise(4000), "app": noise(9000), "fpga": noise(5000), "restore": noise(5000)}
 
 
-def pack_of(parts):
+def pack_of(parts, board="parallel"):
     return update_file.Package("c" * 40, release_pack.APP_BASE, parts["loader"], parts["bootloader"], parts["app"],
-                               update_file.Fpga(parts["fpga"], 0x1234, 7), parts["restore"], "parallel")
+                               update_file.Fpga(parts["fpga"], 0x1234, 7), parts["restore"], board)
 
 
 def fails(want, call, *args):
@@ -55,10 +56,15 @@ def fails(want, call, *args):
     return False
 
 
-def fake_app():
-    """An app image boot_own_images.check_images takes: vectors at the app base, the build id of HEAD."""
+def app_for(app, board):
+    """`app` with what tells its board: the messages about the ADC link, only in the app of the HDS2102 (strings of the two real apps, 2026-12-30)."""
+    return plant(app, 0x600, b"\0".join(package.link_texts())) if board == "hds2102_ls" else app
+
+
+def fake_app(board):
+    """An app image boot_own_images.check_images takes: vectors at the app base, the build id of HEAD, for `board`."""
     build_id = (boot_own_images.APP_VERSION + "+" + HEAD[:9]).encode()
-    return plant(boot_own_images.app_image(5000, 1), 0x400, b"\0" + build_id + b"\0")
+    return app_for(plant(boot_own_images.app_image(5000, 1), 0x400, b"\0" + build_id + b"\0"), board)
 
 
 def fake_fpga():
@@ -67,43 +73,51 @@ def fake_fpga():
 
 
 class Fixture:
-    """What release() reads, in the directory `tmp`: a tree at HEAD, the pinned images, a bundle, and what the compiler gives."""
+    """What release() reads, in the directory `tmp`: a tree at HEAD, the pinned images, a bundle of each board, and what the compiler gives."""
 
     def __init__(self, tmp):
         self.checked, package.PAD_RECORDS = None, os.path.join(tmp, "fpga-images.pads")
         self.tmp, self.status, self.heads, self.builds, self.elf_ids = tmp, "", [], 0, (0x1234, 7)     # heads: HEAD at the next questions
-        self.images = {"app": fake_app(), "bootloader": plant(noise(2000), 0, struct.pack("<II", 0x2000F000, 0x08000201))}
-        self.pinned = {"loader": noise(3000), "restore": fake_fpga()}
-        self.fpga = fake_fpga()
+        self.board, self.codes = None, dict(zip(BOARDS, (0, 1)))     # board: the one cargo builds for; codes: BOARD_CODE in the table of its app
+        self.apps = {board: fake_app(board) for board in BOARDS}
+        self.bootloaders = dict.fromkeys(BOARDS, plant(noise(2000), 0, struct.pack("<II", 0x2000F000, 0x08000201)))
+        self.pinned = {"loader_image": noise(3000), **{board + "-fpga-restore": fake_fpga() for board in BOARDS}}
+        self.fpga = {board: fake_fpga() for board in BOARDS}
         for name, image in self.pinned.items():
             self.pin(name, image)
-        self.bundle()
-        boot_own_images.git, boot_own_images.cargo, boot_own_images.raw_binary = self.git, lambda *_args: None, self.raw_binary
+        for board in BOARDS:
+            os.makedirs(self.path(board))
+            self.bundle(board)
+        self.bundles = [self.path(board) for board in BOARDS]
+        boot_own_images.git, boot_own_images.cargo, boot_own_images.raw_binary = self.git, self.cargo, self.raw_binary
         boot_own_images.cargo_bin = lambda _name: "echo"             # rustc is asked for its version only
         package.regmap_ids, package.elf_regs = lambda _kind: (0x1234, 7, 1), lambda _elf: self.elf_ids
+        package.elf_board_code = lambda _elf: self.codes[self.board]
+
+    def path(self, *names):
+        return os.path.join(self.tmp, *names)
 
     def pin(self, name, image, pinned=None):
-        with open(os.path.join(self.tmp, release_pack.pinned_file(name) + ".bin"), "wb") as f:
+        with open(self.path(name + ".bin"), "wb") as f:
             f.write(image)
-        with open(os.path.join(self.tmp, release_pack.pinned_file(name) + ".pin"), "w") as f:
+        with open(self.path(name + ".pin"), "w") as f:
             f.write((pinned or release_pack.sha(image)) + "\n")
-        if name == "restore":
-            self.pad_record(release_pack.pinned_file(name), image)
+        if name == HDS2102:
+            self.pad_record(name, image, kind="restore")
 
-    def pad_record(self, name, image, board=None, kind=None):
-        """The record of image_pads.sh beside the image `name`, only in a tree of another board: the HDS307S has none."""
-        if board_tags.FPGA_BOARD != "hds307s":
-            kind = kind or ("product" if name == "fpga" else "restore")
-            with open(os.path.join(self.tmp, name + ".pads"), "w") as f:
-                f.write(f"board={board or board_tags.FPGA_BOARD}\nimage={kind}\nimage_sha256={release_pack.sha(image)}\n")
+    def pad_record(self, name, image, board="hds2102_ls", kind="product"):
+        """The record of image_pads.sh beside the image `name` of the HDS2102: the HDS307S has none."""
+        with open(self.path(name + ".pads"), "w") as f:
+            f.write(f"board={board}\nimage={kind}\nimage_sha256={release_pack.sha(image)}\n")
 
-    def bundle(self, kind="product", board=None):
-        """The files of the bundle; board=None: a stamp from before the word `board=`."""
-        with open(os.path.join(self.tmp, "fpga.bin"), "wb") as f:
-            f.write(self.fpga)
-        with open(os.path.join(self.tmp, "stamp.txt"), "w") as f:
-            f.write(f"DEVIATIONS: fork=8520994n3 image={kind}{'' if board is None else ' board=' + board}\n")
-        self.pad_record("fpga", self.fpga)
+    def bundle(self, board, kind="product", stamped=True):
+        """The files of the bundle of `board`; stamped=False: a stamp from before the word `board=`."""
+        with open(self.path(board, "fpga.bin"), "wb") as f:
+            f.write(self.fpga[board])
+        with open(self.path(board, "stamp.txt"), "w") as f:
+            f.write(f"DEVIATIONS: fork=8520994n3 image={kind}{' board=' + board if stamped else ''}\n")
+        if board == "hds2102_ls":
+            self.pad_record(os.path.join(board, "fpga"), self.fpga[board])
 
     def git(self, *args):
         if args[0] == "status":
@@ -111,17 +125,24 @@ class Fixture:
         assert args[0] == "rev-parse", args
         return HEAD[:9] if "--short=9" in args else self.heads.pop(0) if self.heads else HEAD
 
+    def cargo(self, *_args, board=None):
+        self.board = board
+
     def raw_binary(self, elf, out, name):
         if elf.startswith(self.tmp):       # an ELF of CHECKED; its stand-in is the raw image
             with open(elf, "rb") as f:
                 return f.read()
         self.builds += 1
         with open(os.path.join(out, name + ".bin"), "wb") as f:
-            f.write(self.images[name])
-        return self.images[name]
+            f.write(self.built(name)[self.board])
+        return self.built(name)[self.board]
+
+    def built(self, name):
+        """{board: the image `name` the compiler gives for it}"""
+        return {"app": self.apps, "bootloader": self.bootloaders}[name]
 
     def release(self, out="out"):
-        return release_pack.release(os.path.join(self.tmp, out), self.tmp, self.checked, self.tmp)
+        return release_pack.release(self.path(out), self.bundles, self.checked, self.tmp)
 
     def refused(self, *want):
         """release() fails with this message and leaves no OUT_DIR."""
@@ -143,32 +164,50 @@ def is_loader_package(scope, loader):
 
 
 def writes_the_release(f):
-    """REOWON.UPP, Scope.upp and manifest.json, nothing else; the manifest has what the workflow reads and the measures of every part."""
+    """A file for each board under its name, Scope.upp and manifest.json, nothing else. Each file holds the app, the FPGA image and the restore image of its own
+    board, also when the bundles come in the other order: the wrong one drives outputs against outputs of the chips around the FPGA from the next power-on."""
+    f.bundles.reverse()
+    f.bundle("hds307s", stamped=False)     # an old stamp is the HDS307S
     manifest = f.release("good")
-    out = os.path.join(f.tmp, "good")
-    with open(os.path.join(out, "manifest.json")) as text, open(os.path.join(out, "REOWON.UPP"), "rb") as file, \
-            open(os.path.join(out, "Scope.upp"), "rb") as update:
-        written, blob, scope = json.load(text), file.read(), update.read()
-    parts = {"loader": f.pinned["loader"], "bootloader": f.images["bootloader"], "app": f.images["app"], "fpga": f.fpga, "restore": f.pinned["restore"]}
+    f.bundles.reverse()
+    f.bundle("hds307s")
+    names = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP"}
+    held = {}
+    for name in os.listdir(f.path("good")):
+        with open(f.path("good", name), "rb") as file:
+            held[name] = file.read()
+    written, scope = json.loads(held["manifest.json"]), held["Scope.upp"]
     with open(os.path.join(boot_own_images.MCU, "Cargo.toml"), "rb") as cargo_toml:
         version = tomllib.load(cargo_toml)["workspace"]["package"]["version"]
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
-    same = [sorted(os.listdir(out)) == ["REOWON.UPP", "Scope.upp", "manifest.json"], written == manifest, update_file.parse(blob) == pack_of(parts),
-            written["version"] == version, written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]),
-            written["fpga"] == {"id": "1234", "map_rev": 7}, written["tools"]["nextpnr"] == "8520994n3",
-            written["file"] == {"name": "REOWON.UPP", **measure(blob)}, written["loader_package"] == {"name": "Scope.upp", **measure(scope)},
-            written["parts"] == {name: measure(data) for name, data in parts.items()}]
-    print("  %s    the release holds the five parts and the manifest measures them %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
-    return all(same) and is_loader_package(scope, f.pinned["loader"]) and fails(["exists already"], f.release, "good")
+    same = [sorted(held) == sorted([*names.values(), "Scope.upp", "manifest.json"]), written == manifest, written["version"] == version,
+            written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), written["loader_package"] == {"name": "Scope.upp", **measure(scope)},
+            [file["board"] for file in written["files"]] == list(names)]
+    for file, board in zip(written["files"], BOARDS):
+        parts = {"loader": f.pinned["loader_image"], "bootloader": f.bootloaders[board], "app": f.apps[board], "fpga": f.fpga[board],
+                 "restore": f.pinned[board + "-fpga-restore"]}
+        blob = held[names[file["board"]]]
+        same += [file == {"name": names[file["board"]], "board": file["board"], **measure(blob), "fpga": {"id": "1234", "map_rev": 7, "nextpnr": "8520994n3"},
+                          "parts": {name: measure(data) for name, data in parts.items()}},
+                 update_file.parse(blob) == pack_of(parts, file["board"])]
+    print("  %s    the release has a file for each board with its own images, and the manifest measures them %s" % (("ok  ", "") if all(same) else ("WRONG", same)))
+    return all(same) and is_loader_package(scope, f.pinned["loader_image"]) and fails(["exists already"], f.release, "good")
 
 
-def takes(f):
-    """The FPGA image of the bundle goes into a release of this tree."""
-    try:
-        return package.fpga_of(f.tmp, "app.elf").image == f.fpga
-    except package.BuildError as e:
-        print("  REFUSED", e)
-        return False
+def asks_for_one_image_of_each_board(f):
+    """A release without the file of a board leaves its owners with none; of two images for one board nobody knows which was meant."""
+    first, second = f.bundles
+    ok, built = [], f.builds
+    for bundles, want in (([first], "no FPGA image for the board hds2102_ls"), ([second], "no FPGA image for the board parallel"),
+                          ([first, second, first], "two FPGA images for the board parallel")):
+        f.bundles = bundles
+        ok.append(f.refused(want))
+    f.bundles = [first, second]
+    with open(f.path("hds2102_ls", "stamp.txt"), "w") as stamp:
+        stamp.write("DEVIATIONS: fork=8520994n3 image=product board=other\n")
+    ok.append(f.refused("for the board other, which BOARDS"))
+    f.bundle("hds2102_ls")
+    return all(ok) and f.builds == built
 
 
 def refuses_before_the_build(f):
@@ -179,16 +218,18 @@ def refuses_before_the_build(f):
     for name, image in f.pinned.items():
         other = image[:-1] + bytes([image[-1] ^ 1])
         f.pin(name, other, release_pack.sha(image))
-        ok.append(f.refused(f"the {name} image has sha256 " + release_pack.sha(other)[:12], "its pin names " + release_pack.sha(image)[:12]))
+        ok.append(f.refused(f"the image {name} has sha256 " + release_pack.sha(other)[:12], "its pin names " + release_pack.sha(image)[:12]))
         f.pin(name, image, release_pack.sha(image)[:63])
-        ok.append(f.refused(f"{release_pack.pinned_file(name)}.pin is damaged"))
+        ok.append(f.refused(f"{name}.pin is damaged"))
         f.pin(name, image)
-        os.rename(os.path.join(f.tmp, release_pack.pinned_file(name) + ".pin"), os.path.join(f.tmp, "away"))
-        ok.append(f.refused(f"no pinned {name} image"))
-        os.rename(os.path.join(f.tmp, "away"), os.path.join(f.tmp, release_pack.pinned_file(name) + ".pin"))
-    f.pin("restore", noise(2000))
+        os.rename(f.path(name + ".pin"), f.path("away"))
+        ok.append(f.refused(f"no pinned image {name}"))
+        os.rename(f.path("away"), f.path(name + ".pin"))
+    f.pin(HDS2102, noise(2000))
     ok.append(f.refused("no bitstream with a multiboot trigger"))
-    f.pin("restore", f.pinned["restore"])
+    os.rename(f.path(HDS2102 + ".bin"), f.path("away"))
+    ok.append(f.refused("no restore image for the board hds2102_ls"))
+    f.pin(HDS2102, f.pinned[HDS2102])
     return all(ok) and f.builds == built
 
 
@@ -197,106 +238,76 @@ def refuses_what_was_built(f):
     f.elf_ids = (0x1234, 6)
     ok.append(f.refused("compiled for FPGA image id 1234 map_rev 6, the image is id 1234 map_rev 7"))
     f.elf_ids = (0x1234, 7)
-    f.bundle("debug")
+    f.bundle("hds307s", "debug")
     ok.append(f.refused("is a debug image"))
-    f.bundle()
+    f.bundle("hds307s")
     f.heads = [HEAD, "d" * 64]             # build_parts asks first, then the build
     ok.append(f.refused("HEAD moved"))
     f.heads = []
-    app = f.images["app"]
-    f.images["app"] = plant(app, 0x800, b"/home/")
+    app = f.apps["hds307s"]
+    f.apps["hds307s"] = plant(app, 0x800, b"/home/")
     ok.append(f.refused("part app holds the path /home/"))
-    f.images["app"] = app
+    f.apps["hds307s"] = app
+    f.bootloaders["hds2102_ls"] += b"\0"
+    ok.append(f.refused("the bootloader differs between the boards"))
+    f.bootloaders["hds2102_ls"] = f.bootloaders["hds307s"]
     return all(ok)
 
 
-def refuses_the_image_of_another_board(f):
-    """An FPGA image of the wrong board drives outputs against outputs of the chips around it from the next power-on. The image id and the map revision
-    are the same on every board, so only the stamp tells them apart. The release takes the image of its own board, and an old stamp is the HDS307S."""
-    ok, was = [], (board_tags.FPGA_BOARD, board_tags.BOARD)
-    for tree, name in (("hds307s", "parallel"), ("hds2102_ls", "hds2102_ls"), ("hds2202_ls", "hds2202_ls")):
-        board_tags.FPGA_BOARD, board_tags.BOARD = tree, name
-        f.pin("restore", f.pinned["restore"])
-        for stamped in ("hds307s", "hds2102_ls", "hds2202_ls", None):
-            f.bundle(board=stamped)
-            own = (stamped or "hds307s") == tree
-            ok.append(takes(f) if own else f.refused(f"for the board {stamped or 'hds307s'}", f"built for the board {tree}"))
-    board_tags.FPGA_BOARD, board_tags.BOARD = was
-    f.bundle()
-    return all(ok)
-
-
-def takes_the_restore_image_of_the_board(f):
-    """The installer writes the restore image into every scope, and the FPGA starts from it when slot A is damaged: the one of the HDS307S in a file for
-    another board drives the wrong pins at the moment the scope needs its rescue."""
-    ok, was = [], (board_tags.FPGA_BOARD, board_tags.BOARD)
-    for board in ("hds2102_ls", "hds2202_ls"):
-        built, board_tags.FPGA_BOARD, board_tags.BOARD = f.builds, board, board
-        f.bundle(board=board)
-        ok.append(f.refused(f"no restore image for the board {board}") and f.builds == built)
-        other = plant(f.pinned["restore"], 0x700, board.encode())
-        f.pin("restore", other)
-        f.release(board)
-        with open(os.path.join(f.tmp, board, "REOWON.UPP"), "rb") as file:
-            pack = update_file.parse(file.read())
-        with open(os.path.join(f.tmp, board, "manifest.json")) as text:
-            ok.append((pack.board, json.load(text)["board"], pack.restore) == (board, board, other))
-        print("  %s the release of the board %s names it and holds its restore image" % ("ok   " if ok[-1] else "WRONG", board))
-    board_tags.FPGA_BOARD, board_tags.BOARD = was
-    f.bundle()
+def builds_the_app_for_its_board(f):
+    """The app of another board does not start the ADC of the scope: after the update there is no trace. The build refuses it by the register table
+    beside the ELF (cargo kept the build of the other board) and by the bytes of the app."""
+    ok, own = [], f.apps
+    f.apps = dict(zip(BOARDS, reversed(own.values())))
+    ok.append(f.refused("build for the board parallel", "the app is not the one for the board hds307s: it holds 3 of the 3 messages"))
+    f.apps = dict.fromkeys(BOARDS, own["hds307s"])
+    ok.append(f.refused("build for the board hds2102_ls", "the app is not the one for the board hds2102_ls: it holds 0 of the 3 messages"))
+    f.apps, f.codes = own, dict.fromkeys(BOARDS, 0)
+    ok.append(f.refused("the app is compiled for the board code 0, and the board hds2102_ls has the code 1"))
+    f.codes = dict(zip(BOARDS, (0, 1)))
     return all(ok)
 
 
 def asks_for_the_pad_record(f):
     """An image whose pads were never compared with those of the original image can drive a wrong pin of the LVDS board from the next power-on. The FPGA
-    image and the restore image each need the record of image_pads.sh, for these bytes and this board. The other cases release an HDS307S without one."""
-    ok, was = [], (board_tags.FPGA_BOARD, board_tags.BOARD)
-    board_tags.FPGA_BOARD, board_tags.BOARD = "hds2102_ls", "hds2102_ls"
-    f.bundle(board="hds2102_ls")
-    f.pin("restore", f.pinned["restore"])
-    for name, image in (("fpga", f.fpga), (release_pack.pinned_file("restore"), f.pinned["restore"])):
-        os.remove(os.path.join(f.tmp, name + ".pads"))
+    image and the restore image each need the record of image_pads.sh, for these bytes and this board. The HDS307S is released without one."""
+    ok = []
+    for name, image, kind, other in ((os.path.join("hds2102_ls", "fpga"), f.fpga["hds2102_ls"], "product", "restore"),
+                                     (HDS2102, f.pinned[HDS2102], "restore", "product")):
+        os.remove(f.path(name + ".pads"))
         ok.append(f.refused(name + ".pads", "no record"))
-        f.pad_record(name, image + b"\0")
+        f.pad_record(name, image + b"\0", kind=kind)
         ok.append(f.refused(name + ".pads", "of another image"))
-        f.pad_record(name, image, "lvds_pads")
+        f.pad_record(name, image, "lvds_pads", kind)
         ok.append(f.refused(name + ".pads", "for the board lvds_pads"))
-        kind, other = ("product", "restore") if name == "fpga" else ("restore", "product")
         f.pad_record(name, image, kind=other)
         ok.append(f.refused(name + ".pads", f"the record of a {other} image, and this is the {kind} image"))
-        f.pad_record(name, image)
-    ok.append(bool(f.release("recorded")))
-    board_tags.FPGA_BOARD, board_tags.BOARD = was
-    f.bundle()
+        f.pad_record(name, image, kind=kind)
     return all(ok)
 
 
 def finds_the_pad_record_in_the_tree(f):
     """The public pipeline builds the FPGA image and has no original image to compare it with: the record in the repository, looked up by the sha256 of
     the image, is the only one there. An image built with other bytes has none and is refused, and so is one whose own record a failed run emptied."""
-    was = (board_tags.FPGA_BOARD, board_tags.BOARD)
-    board_tags.FPGA_BOARD, board_tags.BOARD = "hds2102_ls", "hds2102_ls"
-    f.bundle(board="hds2102_ls")
-    f.pin("restore", f.pinned["restore"])
-    beside, own = os.path.join(f.tmp, "fpga.pads"), f.fpga
-    f.pad_record("fpga", own[:-1] + b"\0")
+    name, own = os.path.join("hds2102_ls", "fpga"), f.fpga["hds2102_ls"]
+    beside = f.path(name + ".pads")
+    f.pad_record(name, own[:-1] + b"\0")
     with open(beside) as one:
         records = "# the records of the product images\n" + one.read()
-    f.pad_record("fpga", own)
+    f.pad_record(name, own)
     with open(beside) as one, open(package.PAD_RECORDS, "w") as tree:
         tree.write(one.read() + records)
     open(beside, "w").close()
     ok = [f.refused("fpga.pads", "no record")]
     os.remove(beside)
     ok.append(bool(f.release("from_the_tree")))
-    f.fpga = own[:-1] + bytes([own[-1] ^ 1])
-    f.bundle(board="hds2102_ls")
+    f.fpga["hds2102_ls"] = own[:-1] + bytes([own[-1] ^ 1])
+    f.bundle("hds2102_ls")
     os.remove(beside)
-    ok.append(f.refused("fpga.pads", "no record", release_pack.sha(f.fpga)))
-    f.fpga = own
+    ok.append(f.refused("fpga.pads", "no record", release_pack.sha(f.fpga["hds2102_ls"])))
+    f.fpga["hds2102_ls"] = own
     os.remove(package.PAD_RECORDS)
-    board_tags.FPGA_BOARD, board_tags.BOARD = was
-    f.bundle()
+    f.bundle("hds2102_ls")
     return all(ok)
 
 
@@ -304,10 +315,10 @@ def says_which_image_never_ran(f):
     """The maintainer reads in the build that the restore image of a board was never started on a scope; a pinned image that ran gives no such line."""
     ok = []
     for words, want in ((" no scope run", True), ("", False)):
-        f.pin("restore", f.pinned["restore"], release_pack.sha(f.pinned["restore"]) + words)
+        f.pin(HDS2102, f.pinned[HDS2102], release_pack.sha(f.pinned[HDS2102]) + words)
         with contextlib.redirect_stdout(io.StringIO()) as said:
             f.release("noted" + str(want))
-        ok.append(("NOTE the restore image for the board hds307s has not run on a scope" in said.getvalue()) == want)
+        ok.append([line for line in said.getvalue().splitlines() if line.startswith("NOTE")] == [f"NOTE the image {HDS2102} has not run on a scope ({HDS2102}.pin)"] * want)
     print("  %s the build names the restore image that never ran on a scope, and only that" % ("ok   " if all(ok) else "WRONG"))
     return all(ok)
 
@@ -315,17 +326,21 @@ def says_which_image_never_ran(f):
 def ships_only_what_was_checked(f):
     """The release takes the build of its own; a build that differs from the checked one would ship a firmware that nobody tested."""
     f.checked = os.path.join(f.tmp, "checked")
-    ok = [f.refused("no checked bootloader")]
+    ok = []
     paths = {"bootloader": "boot/hds307s-boot", "app": "release/hds307s-fw"}
-    for name, path in paths.items():
-        os.makedirs(os.path.dirname(os.path.join(f.checked, path)))
-        with open(os.path.join(f.checked, path), "wb") as elf:
-            elf.write(f.images[name])
+    for directory, board in (("parallel", "hds307s"), ("hds2102_ls", "hds2102_ls")):
+        ok.append(f.refused("no checked bootloader", f"checked/{directory}/boot"))
+        for name, path in paths.items():
+            os.makedirs(os.path.dirname(f.path("checked", directory, path)))
+            with open(f.path("checked", directory, path), "wb") as elf:
+                elf.write(f.built(name)[board])
     ok.append(bool(f.release("same")))
-    for name, image in f.images.copy().items():
-        f.images[name] = plant(image, 0x900 if name == "app" else 0x100, b"other")
-        ok.append(f.refused(f"the {name} built here", "is not the checked one"))
-        f.images[name] = image
+    for name in paths:
+        for board in BOARDS:
+            image = f.built(name)[board]
+            f.built(name)[board] = plant(image, 0x900 if name == "app" else 0x100, b"other")
+            ok.append(f.refused(f"the {name} built here", "is not the checked one"))
+            f.built(name)[board] = image
     f.checked = None
     return all(ok)
 
@@ -337,8 +352,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tempfile.tempdir = tmp             # the build directories of release() go there
         fixture = Fixture(tmp)
-        ok = [case(fixture) for case in (writes_the_release, refuses_before_the_build, refuses_what_was_built, takes_the_restore_image_of_the_board,
-                                         refuses_the_image_of_another_board, asks_for_the_pad_record,
+        ok = [case(fixture) for case in (writes_the_release, asks_for_one_image_of_each_board, refuses_before_the_build, refuses_what_was_built, builds_the_app_for_its_board, asks_for_the_pad_record,
                                          finds_the_pad_record_in_the_tree, says_which_image_never_ran, ships_only_what_was_checked)]
     print("VERDICT release_pack " + ("PASS" if all(ok) else "FAIL"))
     return 0 if all(ok) else 1
