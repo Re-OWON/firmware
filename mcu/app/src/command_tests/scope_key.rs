@@ -85,7 +85,7 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     let view = Fft { on: true, ..Fft::DEFAULT };
     u.engine.set_fft_view(&view);
     assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "no run");
-    u.engine.traces[0].update(&codes, Mode::Normal, 0, Peak { bin: 4096, code: -92 });
+    u.engine.traces[0].update(&codes, Mode::Normal, 0, Peak { bin: 4096, code: -92, fine: 0 });
     u.engine.set_fft_view(&Fft { on: false, ..view });
     assert_eq!(after(&mut u, Key::Down, 0, Event::Ignored), NOTHING, "the view off");
     // the same with the table shown and not shown
