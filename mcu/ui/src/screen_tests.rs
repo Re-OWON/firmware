@@ -1218,8 +1218,7 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 }
 
 /// Screen rows (inclusive) that can hold a formatted text of `v`: the top and bottom bar texts, the
-/// label block (FFT or Math label, top right) and the FFT range, the cursor readout box, the REF
-/// info lines.
+/// label block (FFT or Math label, top right), the cursor readout box, the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
     // One block (single spectrum, both spectra, Math label) for the label and the boxes beside it
@@ -1228,7 +1227,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let bottom = screen::meas_bottom(v.menu);
     let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
     if let Some(block) = block {
-        rows.push((fft_label::ROW_TOP, block.end_row()));
+        rows.push((fft_label::ROW_TOP, block.last_row()));
     }
     rows.extend(places.readout);
     // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
@@ -1378,7 +1377,7 @@ fn bands_without_text_rows_format_no_values() {
     check_formats_only_text_bands("trend", &view(&trend, Page::Scope, Overlay::None));
 }
 
-/// The cursor readout box and the REF info lines never share a pixel, and `RANGE_GAP` free rows are
+/// The cursor readout box and the REF info lines never share a pixel, and `TEXT_GAP` free rows are
 /// between them: no / voltage / time cursors, with the voltage lines at the top, middle, bottom,
 /// two shown / "missing" REF lines. Each is drawn at the place `main_screen::left_texts` gives.
 #[test]
@@ -1405,7 +1404,7 @@ fn readout_box_and_ref_lines_stand_apart() {
                 assert_eq!(places.readout.is_none(), ctype == 0);
                 if let Some((y0, y1)) = places.readout {
                     assert!(
-                        last + main_screen::RANGE_GAP < y0 || y1 + main_screen::RANGE_GAP < first,
+                        last + main_screen::TEXT_GAP < y0 || y1 + main_screen::TEXT_GAP < first,
                         "cursor type {ctype} lines {lines:?}: box {y0}..={y1}, REF {first}..={last}"
                     );
                 }
@@ -1965,7 +1964,7 @@ fn dirty_fft_label_change_marks_its_rows() {
     };
     let a = at(table(100));
     assert_eq!(screen::dirty(&a, &at(table(100))), 0);
-    let label = |block: fft_label::Block| rows((fft_label::ROW_TOP, block.end_row()));
+    let label = |block: fft_label::Block| rows((fft_label::ROW_TOP, block.last_row()));
     assert_eq!(screen::dirty(&a, &at(table(200))), label(fft_label::Block::FftPeaks));
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 

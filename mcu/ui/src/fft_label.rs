@@ -1,13 +1,10 @@
-//! FFT labels of the main screen. The FFT range start-stop Hz is shown with the timebase readout.
-//!
-//! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time
-//! marker): line 1 "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span
-//! "<start>-<stop>" at the top left of the trace area (the top bar has no free column, the
-//! trigger-position bar starts at col 105). Every number comes from the pure fns
-//! of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample rate, the
-//! FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
+//! The label of the spectrum view: one panel at the top right of the trace area. Its head is what
+//! the settings give, "FFT CH<n> <window> <x>Hz/div" and the shown span "<start>-<stop>"; its body
+//! is what the runs measure, "Pk <f> <dB>dB" per spectrum or the peak table. Every number comes
+//! from the pure fns of scope_core::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the
+//! sample rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the
+//! same values.
 use crate::draw::{CELL_BASE, CELL_H, label_block, label_panel, text_width};
-use crate::main_screen::RANGE_GAP;
 use crate::text::{Text24, Text32};
 
 /// The buffer of a line of the label and of the cursor readout on the spectrum (the title is up to
@@ -21,12 +18,15 @@ use scope_core::fft_mcu::FLOOR_CODE;
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::user::{Probe, ProbeUnit};
 
-/// Label rows inside the trace-area frame.
+/// First row of the label inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
-pub const ROW_BOTTOM: i32 = 56;
-/// The rows (first, last) of the `Pk` lines: line 2 and the CH2 line 3 of `Block::FftBoth`.
+/// The lines above the body: the title and the shown span.
+const HEAD_LINES: usize = 2;
+/// First row of the body.
+pub const BODY_TOP: i32 = ROW_TOP + CELL_H * HEAD_LINES as i32;
+/// The rows (first, last) of the `Pk` lines: the body of `Block::FftBoth`.
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
-pub const PK_ROWS: (i32, i32) = (ROW_TOP + CELL_H, Block::FftBoth.last_row());
+pub const PK_ROWS: (i32, i32) = (BODY_TOP, Block::FftBoth.last_row());
 /// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
 /// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).
 const fn base(line: i32) -> i32 {
@@ -39,17 +39,17 @@ const fn base(line: i32) -> i32 {
 pub enum Block {
     /// The span3 Math label, one line (rows 33..44).
     Math,
-    /// The FFT label, two lines (rows 33..56).
+    /// The FFT label, three lines (rows 33..68).
     Fft,
-    /// The FFT label of a CH1+CH2 view with both spectra shown, three lines (rows 33..68).
+    /// The FFT label of a CH1+CH2 view with both spectra shown, four lines (rows 33..80).
     FftBoth,
-    /// The FFT label with the peak table: title, five peak rows and the THD line, seven lines (rows
-    /// 33..116).
+    /// The FFT label with the peak table: the head, five peak rows and the THD line, eight lines
+    /// (rows 33..128).
     FftPeaks,
 }
 
 impl Block {
-    /// The FFT label's block: three lines with both spectra of a CH1+CH2 view shown, else two.
+    /// The FFT label's block: the one of its body, of one line where no FFT can be.
     pub fn of_fft(l: &FftLabel) -> Block {
         match l.body {
             _ if l.no_fft => Block::Fft,
@@ -66,30 +66,15 @@ impl Block {
         fft.or(math.then_some(Block::Math))
     }
 
-    /// A block of the FFT view, which shows the range text too.
-    const fn is_fft(self) -> bool {
-        !matches!(self, Block::Math)
-    }
-
-    /// The rows (first, last) of the range text below the block of an FFT view.
-    pub const fn range_rows(self) -> (i32, i32) {
-        let top = self.last_row() + 1 + RANGE_GAP;
-        (top, top + CELL_H - 1)
-    }
-
-    /// The last row of the block and the range text below it.
-    pub const fn end_row(self) -> i32 {
-        if self.is_fft() { self.range_rows().1 } else { self.last_row() }
-    }
-
     /// The block's last row (inclusive): one `CELL_H`-row text line per label line below ROW_TOP.
     pub const fn last_row(self) -> i32 {
-        match self {
-            Block::Math => ROW_TOP + CELL_H - 1,
-            Block::Fft => ROW_BOTTOM,
-            Block::FftBoth => ROW_BOTTOM + CELL_H,
-            Block::FftPeaks => ROW_TOP + CELL_H * (1 + fft_peaks::ROWS as i32 + 1) - 1,
-        }
+        let lines = match self {
+            Block::Math => 1,
+            Block::Fft => HEAD_LINES + 1,
+            Block::FftBoth => HEAD_LINES + 2,
+            Block::FftPeaks => MAX_LINES,
+        };
+        ROW_TOP + CELL_H * lines as i32 - 1
     }
 }
 
@@ -111,7 +96,7 @@ impl Spectrum {
     }
 }
 
-/// The lines below the title, with the spectrum they belong to. A peak None = no bin above the
+/// The lines below the head, with the spectrum they belong to. A peak None = no bin above the
 /// floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Body {
@@ -338,7 +323,7 @@ impl FftLabel {
         w.write_str("/div")
     }
 
-    /// The number of lines below the title: the `Pk` line(s), or the five peak rows and the THD
+    /// The number of lines below the head: the `Pk` line(s), or the five peak rows and the THD
     /// line of the table.
     pub fn body_len(&self) -> usize {
         match self.body {
@@ -349,7 +334,7 @@ impl FftLabel {
         }
     }
 
-    /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
+    /// Line `i` (< `body_len`) below the head. "Pk 1.000kHz -6.0dB" ("Pk ---" with no
     /// peak; "Pk1 " / "Pk2 " with both spectra shown); of the table "1 1.000kHz -6.0dB" ("1 ---" =
     /// no such peak), then "THD 0.35%" ("THD ---" = no harmonic in the span or none above the
     /// threshold). The table's right column is what follows the last space (`draw`).
@@ -570,8 +555,8 @@ pub fn draw_math(
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = carbon::ORANGE;
 
-/// The lines of the largest block: title, peak rows, THD.
-const MAX_LINES: usize = 1 + fft_peaks::ROWS + 1;
+/// The lines of the largest block: head, peak rows, THD.
+const MAX_LINES: usize = HEAD_LINES + fft_peaks::ROWS + 1;
 
 /// The label as the bands draw it: its lines and the width of their panel, made when what the label
 /// shows changes (`screen::SpectrumTexts`).
@@ -580,9 +565,8 @@ const MAX_LINES: usize = 1 + fft_peaks::ROWS + 1;
 pub struct LabelText {
     /// None = no label.
     block: Option<Block>,
-    /// The title, then the body lines; a line the block does not have is empty.
+    /// The title, the shown span, then the body lines; a line the block does not have is empty.
     lines: [Line; MAX_LINES],
-    range: Line,
     width: i32,
 }
 
@@ -600,17 +584,16 @@ impl LabelText {
         self.width = 0;
         for (i, slot) in self.lines.iter_mut().enumerate() {
             let mut line = Line::new();
-            if i == 0 {
-                let _ = l.line1(&mut line);
-            } else if i <= l.body_len() {
-                let _ = l.body_line(i - 1, &mut line);
-            }
+            let _ = match i {
+                0 => l.line1(&mut line),
+                1 => l.range(&mut line),
+                _ if i - HEAD_LINES < l.body_len() => l.body_line(i - HEAD_LINES, &mut line),
+                _ => Ok(()),
+            };
             self.width = self.width.max(text_width(line.as_str()));
             changed |= renew(slot, line);
         }
-        let mut range = Line::new();
-        let _ = l.range(&mut range);
-        changed | renew(&mut self.range, range)
+        changed
     }
 }
 
@@ -621,7 +604,7 @@ pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
     changed
 }
 
-/// Draw the label (top right of the trace area) and the range below it; nothing with the FFT off.
+/// Draw the label (top right of the trace area); nothing with the FFT off.
 /// In a row of the peak table the level (the last word) ends at the right edge, the number and the
 /// frequency start at the left edge: all digits have one width, so the frequencies stand in one
 /// column.
@@ -631,7 +614,7 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
     let mut n = 0;
     for (i, line) in t.lines.iter().map(|l| l.as_str()).enumerate().filter(|(_, l)| !l.is_empty()) {
         let level = match block {
-            Block::FftPeaks if i > 0 => line.rfind(' ').map_or(0, |space| space + 1),
+            Block::FftPeaks if i >= HEAD_LINES => line.rfind(' ').map_or(0, |space| space + 1),
             _ => 0,
         };
         (labels[i], values[i]) = line.split_at(level);
@@ -639,8 +622,6 @@ pub fn draw(f: &mut Frame, t: &LabelText) {
     }
     let rows = (ROW_TOP, block.last_row());
     label_panel(f, rows, base(0), t.width, (&labels[..n], &values[..n]), Code::WHITE);
-    let rows = block.range_rows();
-    label_block(f, rows, rows.0 + CELL_BASE, (&[], &[t.range.as_str()]), Code::WHITE);
 }
 
 #[cfg(test)]
@@ -764,7 +745,7 @@ mod tests {
     }
 
     /// The Peaks item: the label gets five rows + the THD line (Block::FftPeaks), CH1+CH2 names the
-    /// table's channel, "---" rows without a peak; the drawn block covers rows 33..116 and nothing
+    /// table's channel, "---" rows without a peak; the drawn block covers rows 33..128 and nothing
     /// without the item.
     #[test]
     fn peak_table_rows_thd_line_and_block() {
@@ -808,7 +789,7 @@ mod tests {
             "column 200 = the 2nd harmonic of column 100, 400 codes (18.8 dB) down"
         );
         assert_eq!(Block::of_fft(&l), Block::FftPeaks);
-        assert_eq!(Block::FftPeaks.last_row(), ROW_TOP + 7 * 12 - 1);
+        assert_eq!(Block::FftPeaks.last_row(), ROW_TOP + 8 * 12 - 1);
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
         img.render(&mut Frame::new(), |f| draw(f, &text_of(Some(&l))));
@@ -844,10 +825,10 @@ mod tests {
             let (front, level) = row.rsplit_once(' ').unwrap();
             let level_x = TEXT_END - text_width(level);
             let want = crate::tests::image(|b| {
-                crate::draw::text(b, front, left, base(1 + i as i32), Code::WHITE);
-                crate::draw::text(b, level, level_x, base(1 + i as i32), Code::WHITE);
+                crate::draw::text(b, front, left, base(2 + i as i32), Code::WHITE);
+                crate::draw::text(b, level, level_x, base(2 + i as i32), Code::WHITE);
             });
-            let top = ROW_TOP + CELL_H * (1 + i as i32);
+            let top = BODY_TOP + CELL_H * i as i32;
             for (x, y) in (top..top + CELL_H).flat_map(|y| (left..TEXT_END).map(move |x| (x, y))) {
                 let white = |img: &crate::Image| img.get(x as usize, y as usize) == Code::WHITE;
                 assert_eq!(white(&img), white(&want), "{row} at {x},{y}");
@@ -1238,31 +1219,26 @@ mod tests {
             .count()
     }
 
-    const LABEL_AREA: Area = Area { x0: 150, x1: KEY_AREA.x1 - 1, y0: ROW_TOP, y1: ROW_BOTTOM };
-    const RANGE_AREA: Area =
-        Area { y0: Block::Fft.range_rows().0, y1: Block::Fft.range_rows().1, ..LABEL_AREA };
+    const LABEL_AREA: Area =
+        Area { x0: 150, x1: KEY_AREA.x1 - 1, y0: ROW_TOP, y1: Block::Fft.last_row() };
 
     #[test]
-    fn render_shows_label_and_range_with_fft_on_and_nothing_with_it_off() {
+    fn render_shows_three_lines_with_fft_on_and_nothing_with_it_off() {
         let l = lab(Tb::Ms1, Depth::K4, 0, 1024, -64);
         let on = render(Some(&l));
         let off = render(None);
         assert!(ink(&on, Area { y1: ROW_TOP + 11, ..LABEL_AREA }) > 40, "line 1 ink");
-        assert!(ink(&on, Area { y0: ROW_TOP + 12, ..LABEL_AREA }) > 30, "line 2 ink");
-        assert!(ink(&on, RANGE_AREA) > 30, "range ink");
+        let range = Area { y0: ROW_TOP + 12, y1: BODY_TOP - 1, ..LABEL_AREA };
+        assert!(ink(&on, range) > 30, "range ink");
+        assert!(ink(&on, Area { y0: BODY_TOP, ..LABEL_AREA }) > 30, "peak ink");
         assert_eq!(ink(&off, LABEL_AREA), 0);
-        assert_eq!(ink(&off, RANGE_AREA), 0);
-        // nothing outside the rows of the label and of the range text, nothing outside
-        // the trace area
+        // nothing outside the rows of the label, nothing outside the trace area
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
                 if on.get(x, y) != off.get(x, y) {
                     let (xi, yi) = (x as i32, y as i32);
                     assert!(KEY_AREA.contains(xi, yi), "ink outside the trace area at {x},{y}");
-                    assert!(
-                        LABEL_AREA.contains(xi, yi) || RANGE_AREA.contains(xi, yi),
-                        "stray pixel {x},{y}"
-                    );
+                    assert!(LABEL_AREA.contains(xi, yi), "stray pixel {x},{y}");
                 }
             }
         }
@@ -1388,16 +1364,16 @@ mod tests {
         let cleared = render(Some(&peak));
         let text = render(Some(&FftLabel { no_fft: true, ..peak }));
         let text_table = render(Some(&FftLabel { no_fft: true, ..table }));
-        let line2 = Area { y0: ROW_TOP + 12, ..LABEL_AREA };
-        assert!(ink(&text, Area { x0: 150, ..line2 }) > 60, "the text has ink");
-        assert_ne!(ink(&text, line2), ink(&cleared, line2), "not the Pk line");
+        let body = Area { y0: BODY_TOP, ..LABEL_AREA };
+        assert!(ink(&text, body) > 60, "the text has ink");
+        assert_ne!(ink(&text, body), ink(&cleared, body), "not the Pk line");
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
                 assert_eq!(text.get(x, y), text_table.get(x, y), "{x},{y}");
             }
         }
-        // the text stays in the rows of the Pk line, the range text below it
-        let below = Area { y0: Block::Fft.end_row() + 1, y1: ROW_TOP + 120, ..LABEL_AREA };
+        // the text stays in the rows of the Pk line
+        let below = Area { y0: Block::Fft.last_row() + 1, y1: ROW_TOP + 120, ..LABEL_AREA };
         assert_eq!(ink(&text_table, below), 0, "no row below the one line");
     }
 

@@ -343,8 +343,8 @@ mod fresh_view_tests {
         let mut t = fft_label::LabelText::default();
         t.set(Some(&l));
         let img = crate::tests::image(|f| fft_label::draw(f, &t));
-        for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
-        {
+        for (i, what) in ["title", "range", "peak"].into_iter().enumerate() {
+            let y0 = fft_label::ROW_TOP + CELL_H * i as i32;
             ends_at_slot_end(
                 &img,
                 Code::WHITE,
@@ -358,8 +358,13 @@ mod fresh_view_tests {
         only_inside(
             &img,
             carbon::SURFACE,
-            Area { x0: KEY_AREA.x0, x1: TEXT_END + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 },
-            "label panels",
+            Area {
+                x0: KEY_AREA.x0,
+                x1: TEXT_END + 1,
+                y0: fft_label::ROW_TOP,
+                y1: fft_label::Block::Fft.last_row(),
+            },
+            "label panel",
         );
     }
 

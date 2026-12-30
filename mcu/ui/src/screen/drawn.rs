@@ -119,8 +119,7 @@ fn fft_text_bands(old: &Drawn, new: &Drawn) -> crate::BandMask {
     let mut m = 0;
     if old.fft_changes.label != new.fft_changes.label {
         if let Some(block) = new.fft_block {
-            // the same block: the rows of the label and of the range text below it
-            m |= band_mask(fft_label::ROW_TOP, block.end_row());
+            m |= band_mask(fft_label::ROW_TOP, block.last_row());
         }
     }
     if old.fft_changes.readout != new.fft_changes.readout {

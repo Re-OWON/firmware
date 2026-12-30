@@ -87,8 +87,8 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
 - **Peak:** per run, the strongest bin of the displayed span outside the DC main lobe (§2); the lowest bin wins a tie;
   none = bin 0 / `FLOOR_CODE`. It comes from the raw bins of the run, not from the averaged or held trace. Frequency =
   bin x sample rate / N.
-- **Label:** "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat) and "Pk <f> <dB>dB" ("Pk1" with CH1+CH2) at the top right of the trace area; the shown span under the
-  `M:` box; with CH1+CH2 a third line "Pk2 <f> <dB>dB" for the second peak. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
+- **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the shown span "<start>-<stop>", below them
+  "Pk <f> <dB>dB", with CH1+CH2 "Pk1 .." and "Pk2 ..", or the peak table. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
   `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra; `cur_a_hz`,
   `cur_a_db`, `cur_b_hz`, `cur_b_db` with Cursor Type FFT, of the spectrum the peak marker is on),
   in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.

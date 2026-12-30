@@ -12,7 +12,7 @@ use embedded_graphics::prelude::*;
 /// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
 /// Free rows between two groups of texts, so that they do not read as one box.
-pub const RANGE_GAP: i32 = 3;
+pub const TEXT_GAP: i32 = 3;
 
 /// The places of the cursor readout box and the REF info lines at the left of the plot and of the
 /// measurements at its bottom. Rows only (no value formatted): the same in every band.
@@ -41,8 +41,8 @@ pub fn left_texts(
     let ref_rows = ref_info_lines(refs) as i32 * REF_INFO_PITCH;
     // (first REF row, last row of the box and the REF lines)
     let stack = |readout: Option<(i32, i32)>| {
-        let hit = readout.filter(|&(first, _)| first < ROW_TOP + ref_rows + RANGE_GAP);
-        let ref_top = hit.map_or(ROW_TOP, |(_, last)| last + 1 + RANGE_GAP);
+        let hit = readout.filter(|&(first, _)| first < ROW_TOP + ref_rows + TEXT_GAP);
+        let ref_top = hit.map_or(ROW_TOP, |(_, last)| last + 1 + TEXT_GAP);
         let ref_last = if ref_rows > 0 { ref_top + ref_rows - 1 } else { 0 };
         (ref_top, readout.map_or(0, |(_, last)| last).max(ref_last))
     };
@@ -53,7 +53,7 @@ pub fn left_texts(
     let kind = cursor::Kind::from_menu(user);
     let readout = cursor::readout_rows(cursors, kind, &above_measures);
     let (ref_top, last) = stack(readout);
-    let free = (meas_bottom - last.max(block.map_or(0, Block::end_row)) - 1) / REF_INFO_PITCH;
+    let free = (meas_bottom - last.max(block.map_or(0, Block::last_row)) - 1) / REF_INFO_PITCH;
     let lines = lines.min(free);
     let measure_lines = if user.show() == 2 && lines == 1 { 0 } else { lines };
     LeftTexts { readout, ref_top, measure_lines }
