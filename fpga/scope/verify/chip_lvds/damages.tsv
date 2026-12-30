@@ -81,11 +81,11 @@ link_pads.py	return self.lock[:1]	return ~self.lock[1:]	product	link: the lock o
 # rows 0xE9 and 0xEA change places
 link.py	self.status.lane_snap.eq(Cat(capture.lane_snap))	self.status.lane_snap.eq(Cat(capture.lane_snap[k] for k in (1, 0, 2, 3)))	product	lane_snap: not 4 samples in a row, S0 first
 
-# the core gets S0 for every lane_pick
-lvds_capture.py	bit_select(self.lane_pick[:2], 1)	bit_select(0, 1)	product	lane_pick: the record holds another sample of the word
+# CH1 of the core gets S0 for lane_pick 2 too
+lvds_capture.py	a_choice[0].eq(upper & ~(solo_ch1 | solo_ch2))	a_choice[0].eq(0)	product	lane_pick: the record holds another sample of the word
 
 # CH2 stays on group B
-lvds_capture.py	self.adc.b.eq(Mux(link_up, Mux(self.lane_pick[2], group_a, group_b), 0))	self.adc.b.eq(Mux(link_up, group_b, 0))	product	lane_pick: bit 2 does not swap the groups
+lvds_capture.py	b_choice[1].eq(~(swap ^ solo_ch1))	b_choice[1].eq(1)	product	lane_pick: bit 2 does not swap the groups
 
 # a lane that turns over reads as a late one
 lvds_capture.py	(turn ^ turns[0]).any()	turn.any()	product	lane check: good lanes do not read as good
@@ -100,7 +100,7 @@ link.py	self.status.lane_align_b.eq(capture.lane_align_b)	self.status.lane_align
 lvds_capture.py	(turn ^ turns[0]).any()	(turn & ~turns[0]).any()	product	lane check: a ramp reads as good lanes
 
 # CH1 of the core is 0
-lvds_capture.py	self.adc.a.eq(Mux(link_up, Mux(self.lane_pick[2], group_b, group_a), 0))	self.adc.a.eq(0)	product	record: it does not end by its trigger or is not handed over
+lvds_capture.py	self.adc.a.eq(Mux(link_up, choices.word_select(a_choice, LANES // 2), 0))	self.adc.a.eq(0)	product	record: it does not end by its trigger or is not handed over
 
 # every second word of the store is read twice
 lvds_capture.py	read.addr.eq(read_count[:STORE_BITS])	read.addr.eq(Cat(Const(0, 1), read_count[1:STORE_BITS]))	product	ramp record: CH1 has a code lost, doubled or out of order
@@ -134,3 +134,9 @@ boards/hds2102_ls/board_pins.py	("coupling_0", "coupling_1")	("coupling_1", "cou
 
 # the relay balls are inverted too
 boards/hds2102_ls/board_pins.py	INVERTED = (("board", "bw_limit"),)	INVERTED = (("board", "bw_limit"), ("board", "atten"))	product	front end: levels before the first write
+
+# the capture part does not know that one channel is on alone
+link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(0)	product	one channel: CH2 at 250 MSa/s is not the ramp of group B
+
+# the channels change places in it
+link_chip.py	link.solo.eq(core.board.adc_mux)	link.solo.eq(core.board.adc_mux[::-1])	product	one channel: CH2 at 64K is not the ramp of group B

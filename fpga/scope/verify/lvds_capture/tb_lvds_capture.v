@@ -66,13 +66,15 @@ module tb_lvds_capture;
   // ---- the block
   reg lock = 0, lane_clear = 0, take_snap = 0;
   reg [2:0] pick = 0, snap_word = 0;
+  reg [1:0] solo = 0;                                     // 1 = only CH1 on, 2 = only CH2
   wire [2:0] status;
   wire [63:0] snap;
   wire [8:0] align_a, align_b;
   wire signed [15:0] rate;
   wire [7:0] a, b;
   lvds_capture dut(.clk(clk), .rst(1'b0), .lane_word_clk(lane_clk), .lanes(on_pads ? pad_lanes : lanes),
-    .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .snap_word(snap_word), .cmd_lane_clear(lane_clear),
+    .pll0_lock(lock), .link_reset(link_reset), .lane_pick(pick), .solo(solo),
+    .snap_word(snap_word), .cmd_lane_clear(lane_clear),
     .cmd_lane_snap(take_snap), .link_status(status), .lane_snap__0(snap[15:0]), .lane_snap__1(snap[31:16]),
     .lane_snap__2(snap[47:32]), .lane_snap__3(snap[63:48]), .lane_align_a(align_a), .lane_align_b(align_b), .link_rate(rate),
     .adc__a(a), .adc__b(b));
@@ -108,6 +110,20 @@ module tb_lvds_capture;
       jumps = jumps + 1;
       if (words_off > jump_max) jump_max = words_off;
       if (-words_off > jump_max) jump_max = -words_off;
+    end
+  end
+  // ---- one channel on: both outputs as the count of its own group, `a` = the count of the clock
+  // before + 4 at place pick[0] of the word, `b` two samples later
+  wire [7:0] own_code = pick[2] ^ solo[1] ? 8'h55 : 8'h00;
+  wire [7:0] own_a = a ^ own_code, own_b = b ^ own_code;
+  reg [7:0] own_before;
+  integer own_first_bad, own_second_bad;
+  always @(posedge clk) begin
+    own_before <= own_a;
+    if (watch && !watched) begin own_first_bad = 0; own_second_bad = 0; end
+    if (watch) begin
+      if (own_a[1:0] !== {1'b0, pick[0]} || (watched && own_a !== own_before + 8'd4)) own_first_bad = own_first_bad + 1;
+      if (own_b !== own_a + 8'd2) own_second_bad = own_second_bad + 1;
     end
   end
   task run(input integer clocks);
@@ -188,7 +204,13 @@ module tb_lvds_capture;
     // the groups by their absolute value: group A stands still at 0, 1, .. only on its own channel
     pick = 0; clocks(4); check("swap", a[1:0], 0); check("swap", b[1:0], 1);
     pick = 4; clocks(4); check("swap", a[1:0], 1); check("swap", b[1:0], 0);
-    pick = 1;
+    // one channel on, lane_pick bit 1 has no say; both off as both on
+    for (k = 0; k < 16; k = k + 1) begin
+      pick = k; solo = k < 8 ? 1 : 2; clocks(4); run(300);
+      check("solo first sample", own_first_bad, 0); check("solo second sample", own_second_bad, 0);
+    end
+    pick = 6; solo = 3; clocks(4); run(300); check("both off", jumps + pair_bad + pick_bad, 0);
+    solo = 0; pick = 1;
 
     // ---- the ramp in order at eight phases, the clock running before the release
     for (k = 0; k < 8; k = k + 1) begin

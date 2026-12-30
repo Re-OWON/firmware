@@ -110,6 +110,7 @@ module tb;
 `include "tb_lanes.vh"
 `include "tb_record.vh"
 `include "tb_crossing.vh"
+`include "tb_one_channel.vh"
 
   initial begin
     start_rows;
@@ -118,6 +119,7 @@ module tb;
     pick_rows;
     ramp_record;
     crossing_rows;
+    one_channel_rows;
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end
   initial begin #8000000; $display("TIMEOUT"); $finish; end

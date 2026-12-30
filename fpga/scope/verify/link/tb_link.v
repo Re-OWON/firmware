@@ -47,6 +47,7 @@ module tb_link;
 
   // ---- the block
   reg rst = 0, valid = 0, lock = 0, sleep = 0;
+  reg [1:0] solo = 0;                                     // 1 = only CH1 on, 2 = only CH2
   reg [7:0] addr = 0;
   reg [15:0] data = 0;
   wire [127:0] rows;
@@ -54,7 +55,7 @@ module tb_link;
   wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, clock_off;
   link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk),
     .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
-    .adc__a(a), .adc__b(b), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
+    .adc__a(a), .adc__b(b), .solo(solo), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
     .link_reset(link_reset), .line_r5(r5),
     .s24_data(t4), .s24_clock(p5), .s24_select_n({p6, t5}),
     .s32_data(e8), .s32_clock(d8), .s32_select_n(e7),
@@ -90,6 +91,22 @@ module tb_link;
     end
   endtask
 
+  // one channel on: `a` = sample p of its own group and `b` two samples later. Bit 1 of p is a 1 that
+  // lane_pick ignores, bit 2 swaps the groups
+  task watch_solo(input [1:0] only, input [2:0] pick); reg [7:0] own_a, own_b;
+    begin
+      solo = only; write(8'hE2, pick | 2); clocks(8); pick_bad = 0; pair_bad = 0;
+      repeat (300) begin
+        @(negedge clk);
+        {own_a, own_b} = {a, b} ^ (pick[2] ^ only[1] ? 16'h5555 : 16'h0000);
+        if (own_a[1:0] !== {1'b0, pick[0]}) pick_bad = pick_bad + 1;
+        if (own_b !== own_a + 8'd2) pair_bad = pair_bad + 1;
+      end
+      check("one channel first sample", pick_bad, 0); check("one channel second sample", pair_bad, 0);
+      solo = 0;
+    end
+  endtask
+
   initial begin #1_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
@@ -122,6 +139,7 @@ module tb_link;
     for (k = 0; k < 8; k = k + 1) begin
       watch_ramp(k); check("lane_pick sample", pick_bad, 0); check("lane_pick pair", pair_bad, 0);
     end
+    for (k = 1; k < 3; k = k + 1) begin watch_solo(k, 0); watch_solo(k, 1); watch_solo(k, 4); end
     write(8'hE2, 0);
     // bits 6:4: word k holds the samples 4k .. 4k + 3 of the snapshot; group A counts them
     write(8'hE8, 0); clocks(8); order_bad = 0;

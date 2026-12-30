@@ -1,16 +1,31 @@
 # file	old	new	variant	expected row (format: fpga/common/verify/damage.py)
 
 # sample 0 or 1 whatever lane_pick bit 1 says
-lvds_capture.py	bit_select(self.lane_pick[:2], 1)	bit_select(self.lane_pick[:1], 1)	main	pick sample
+lvds_capture.py	a_choice[0].eq(upper & ~(solo_ch1 | solo_ch2))	a_choice[0].eq(0)	main	pick sample
 
 # the samples of a word in the wrong order of time
-lvds_capture.py	bit_select(self.lane_pick[:2], 1)	bit_select(~self.lane_pick[:2], 1)	main	pick sample
+lvds_capture.py	[:2].bit_select(self.lane_pick[0], 1)	[:2].bit_select(~self.lane_pick[0], 1)	main	pick sample
 
 # both groups on both channels
-lvds_capture.py	self.adc.b.eq(Mux(link_up, Mux(self.lane_pick[2], group_a, group_b), 0))	self.adc.b.eq(Mux(link_up, group_b, 0))	main	pick groups
+lvds_capture.py	b_choice[1].eq(~(swap ^ solo_ch1))	b_choice[1].eq(1)	main	pick groups
 
 # the groups swapped the wrong way round
-lvds_capture.py	Mux(self.lane_pick[2], group_b, group_a)	Mux(~self.lane_pick[2], group_b, group_a)	main	swap
+lvds_capture.py	swap = self.lane_pick[1], self.lane_pick[2]	swap = self.lane_pick[1], ~self.lane_pick[2]	main	swap
+
+# CH2 alone: its first sample from the group of CH1
+lvds_capture.py	a_choice[1].eq(swap ^ solo_ch2)	a_choice[1].eq(swap)	main	solo first sample
+
+# CH1 alone: the second sample from the group of CH2
+lvds_capture.py	b_choice[1].eq(~(swap ^ solo_ch1))	b_choice[1].eq(~swap)	main	solo second sample
+
+# the second sample is s + 1 and not s + 2
+lvds_capture.py	[2:].bit_select(self.lane_pick[0], 1)	[1:].bit_select(self.lane_pick[0], 1)	main	solo second sample
+
+# lane_pick bit 1 counts with one channel on too
+lvds_capture.py	a_choice[0].eq(upper & ~(solo_ch1 | solo_ch2))	a_choice[0].eq(upper)	main	solo first sample
+
+# no channel on counts as CH1 alone
+lvds_capture.py	self.solo == 0b01	self.solo[0]	main	both off
 
 # the read side uses half of the store
 lvds_capture.py	read.addr.eq(read_count[:STORE_BITS])	read.addr.eq(read_count[:STORE_BITS - 1])	main	phase ramp
