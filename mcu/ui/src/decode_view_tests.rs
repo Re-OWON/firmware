@@ -107,7 +107,7 @@ fn menu_path_has_the_clause_items() {
     // page 2 (F4 = Next): Format, then the event list items
     match def.pages[1][0] {
         crate::menu::Item::Field { title, options, .. } => {
-            seen.push((title, options.iter().collect()))
+            seen.push((title, options.iter().collect()));
         }
         ref item => panic!("{item:?}"),
     }

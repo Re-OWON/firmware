@@ -1,11 +1,14 @@
 //! Host test of the file names (`FileName::text`).
 use super::*;
 
+/// A name that takes the File no.
+type Numbered = fn(u8) -> FileName;
+
 /// Every name in the order of File no. 1 to 8. A wrong one would hide the files a user saved
 /// before, or write over another file; a number past the last means the last file.
 #[test]
 fn every_file_has_its_name() {
-    let numbered: [(fn(u8) -> FileName, [&str; 8]); 4] = [
+    let numbered: [(Numbered, [&str; 8]); 4] = [
         (
             FileName::Wave,
             [
