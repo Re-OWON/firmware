@@ -1896,6 +1896,17 @@ fn f64_tol_codes(f: f64) -> i32 {
         + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
 }
 
+/// Tolerance (codes) of column 0 of the golden case `key` against f64: `f64_tol_codes` of the
+/// reference `f` dBFS alone, as the recorded column 0 holds the mean of the record. The clipped
+/// square (signal 3) under FlatTop has a limit of its own: the window step rounds code -128 times
+/// an odd weight away from zero, which leaves -87 dBFS on line 1 (default view: from -79.6 dBFS).
+fn column0_tol_codes(key: &str, f: f64) -> i32 {
+    const CLIPPED_SQUARE_FLATTOP: [(&str, i32); 2] =
+        [("K8 FlatTop 3", 120), ("K16 FlatTop 3", 180)];
+    let own = CLIPPED_SQUARE_FLATTOP.iter().find(|(k, _)| *k == key);
+    own.map_or(f64_tol_codes(f), |&(_, limit)| limit)
+}
+
 /// The precision rule (`assert_close_to_vector`) of a spectrum against the f64 reference `f64_cols`
 /// (dBFS; `offset` = the FPGA-unit offset of `got` in codes), the judge of the 16K spectra (its
 /// even bins come from the folded 8K real path, not the arithmetic the vectors recorded): the peak
@@ -1930,8 +1941,10 @@ pub(crate) fn assert_close_to_f64(
         let (g, f_code) = (i32::from(g), (f / DB_PER_CODE).round() as i32 + offset);
         if f >= visible_db {
             let d = (g - f_code).abs();
-            // the recorded column 0 holds the mean of the record
-            let tol = f64_tol_codes(f).max(if c == 0 { 0 } else { (o - f_code).abs() });
+            let tol = match c {
+                0 => column0_tol_codes(key, f),
+                _ => f64_tol_codes(f).max((o - f_code).abs()),
+            };
             assert!(
                 d <= tol,
                 "{key}: column {c} {d} codes off f64: {g} vs {f_code} (recorded {o}, tolerance {tol})"
