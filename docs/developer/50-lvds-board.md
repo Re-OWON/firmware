@@ -89,8 +89,8 @@ lost) counts PLL3 only. Else a board without a capture clock would look like a d
 
 1. FPGA loaded: PLL3 locks, the core is released, 0x49 reads 1. `link_reset` is 1 from power-up: PLL0 and the 16 lane
    registers are held in reset, the capture part hands the core a constant.
-2. The MCU checks 0xBE, 0x04, 0x05, takes the lines R7 and P7 through the levels of an ADC restart (`link_ctl`,
-   section 5) and sends the set-up words (section 4) with the test pattern of the ADC on.
+2. The MCU checks 0xBE, 0x04, 0x05, takes the lines R5, R7 and P7 through the levels of an ADC restart (`link_ctl`,
+   sections 4 and 5) and sends the set-up words (section 4) with the test pattern of the ADC on.
 3. The MCU writes `link_reset` = 0 and reads `link_status` until bit 0 (lock) is 1, with a time limit. On the limit
    the scope part stays off with a message; the rest of the instrument works.
 4. After the lock the crossing starts. The MCU writes `cmd_lane_clear`, waits 1 ms and reads the lane check (below).
@@ -216,12 +216,12 @@ The oscillator of PLL3 runs at 500 MHz, so a coarse step is 2 ns and a fine step
 
 **Decision 5: the clock for J6 / K5 keeps fine phase 0; the 0.5 ns of the original are not taken over.** The phase
 of output C1 is a phase against the other outputs of PLL3, so against `core`. The ADC has no second clock to compare
-with: its samples, the lanes and K3 all move with J6 / K5. In our image two things stand between `core` and that clock.
-The sleep bit crosses through a synchronizer, and the samples come back through the 8-entry store
-(section 3), which starts half a store apart: 4 words, 32 ns, on each side. Neither reads 0.5 ns. With phase 0 the
-synchronizer has a whole period of 2 ns after a `core` edge; with phase 2 it could have 0.5 ns, a harder path for
-place and route with no gain. Why the original has the value is not known; it belongs to the paths of that image as
-its delay values do.
+with: its samples, the lanes and K3 all move with J6 / K5. In our image two things stand between `core` and that clock,
+and neither reads 0.5 ns. The samples come back through the 8-entry store (section 3), which starts half a store apart:
+4 words, 32 ns, on each side. The sleep bit goes to the reset of the two pad registers and to no data input ("Sleep of the
+ADC clock" above), so no flip-flop samples it on this clock; the phase only changes how short the first and the last pulse
+are, and the ADC is set up again after a sleep anyway. Why the original has the value is not known; it belongs to the paths of
+that image as its delay values do.
 
 If this is wrong, a tester sees `link_status` bit 2 (slip) set again after a good start, and the scope part restarts
 its link in a loop. Then output C1 gets fine phase 2 in `PLL3_PARAMS` of this board: one value, a new image.
@@ -269,6 +269,8 @@ touched, and its emitted text for the HDS307S stays byte-equal.
   10 samples is in it three times, so the snapshot shows which lane is wrong and how; whether a lane is wrong
   now and then is the work of the lane check (section 2). The words are in distributed RAM on `core`, no block RAM. A
   slip while they are taken breaks the row of samples; `link_status` bit 2 tells it.
+- One register of the `core` clock takes the word out of the store in every clock. The pick and the snapshot both read this
+  register, so the store has one reader and the 64 bits cross once.
 - Rates: 125 MSa/s per channel and every slower rate of the core. The single-channel 250 MSa/s mode of the core
   (`interleave`, 0x22) is not offered: it would need samples 0 and 2 of one group on `a` and `b`, a second pick that
   the first image leaves out.
@@ -351,12 +353,12 @@ An image for the HDS307S has none of them: they read 0 and ignore writes.
 | 0xEF | link_rate | R | signed: words of `lane_word` in 65,536 core clocks (524 us) minus 65,536, whatever `link_reset` and the lock are. 0 = the same rate (a window may read 1 more or less), 100 ppm = 6 or 7. Limited to -32,768 and 32,767. Half the rate and no clock both read -32,768; so does the time before the first window has ended |
 
 A value of `link_rate` belongs to one window from its first to its last clock only 1.1 ms after a change of the clock or
-of `link_reset`. The window has no free address. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
+of `link_reset`. `sleep` bit 0 = 1 stops the clock that K3 is made from, so the row reads -32,768 then. The window has no free address. The rows are in `fpga/scope/rows_link.py`, their registers in `fpga/scope/link.py`; the
 [register map](46-register-map.md) names only the window. The strobes 0xE3 and 0xE8 take any word. A write reaches
 the block over the write stream of the facade. The masks are built on `lane_word` and read on
 `core`: each bit only ever goes from 0 to 1 between two clears, so two registers per bit carry it over.
 
-Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5),
+Changed on this board without a new address: 0x49 and 0x4A (decision 2), 0xB9 bit 0 (the clock on J6 / K5, section 2),
 0xB0 / 0xB1 absent: a board without a phase stepper (`PHASE_STEP_PLL` of its package) has neither the rows nor their
 fields in the settings and command records. `map_rev` stays the one of the core; the board is told by bits 15:8 of row 0x05 (0 = HDS307S, 1 = `hds2102_ls`); the firmware of a board refuses an image with another code.
 
@@ -368,7 +370,7 @@ fields in the settings and command records. `map_rev` stays the one of the core;
 |---|---|---|---|---|
 | 32K RAM | 16 | 16, the sample store of 65,536 bytes | + 0 | + 0 |
 | 9K RAM | 64 | 60 | + 0 | + 0 |
-| Small RAM in logic cells | (slices are free) | - | crossing, 8 x 64 bits | the same |
+| Small RAM in logic cells | (slices are free) | - | crossing and snapshot, 8 x 64 bits each | the same |
 
 Memory is the limit, so the wide record uses the same 65,536 bytes: 32,768 samples per channel = 65.5 us at
 500 MSa/s with two channels, 131 us with one. What changes in the core, in this order:
@@ -425,7 +427,10 @@ the same stream the same way. It does not mean that the stream is the one of the
 | Lane check | pattern on: both masks 0, both toggle bits 1. One lane one sample late: only that lane's bit reads 1. Pattern off and a ramp: the masks are not 0 | that the lanes of the real ADC turn over together; a shift between the two groups |
 | Clock plan, K3 stopped | 0xBE, 0x04, 0x05, 0x49 answer, a word leaves on T4, `link_status` bit 0 reads 0 | the lock of PLL0 on K3 |
 | Crossing | K3 made from J6: `slip` stays 0. K3 from an oscillator 100 ppm off: `slip` reads 1 within the run | `slip` = 0 over minutes; the K3 frequency (250 MHz is a GUESS) |
-| Set-up and restart | our firmware sends the same words in the same order, on the same frame line, after the same levels of R7 and P7 as the original app, with no shorter pause | what the words do in the chip; the roles of R7, P7, R5 and D6 |
+| Set-up and restart | our firmware sends the same words in the same order, on the same frame line, after the same levels of R5, R7 and P7 as the original app, with no shorter pause | what the words do in the chip; the roles of R7, P7, R5 and D6 |
+| Sleep of the ADC clock | `sleep` bit 0 = 1 holds J6 and K5 low, 0 brings 500 MHz back, both with `link_reset` = 1; bit 1 (generator DAC) moves neither | that the ADC comes back after steps 2 to 5 of the start |
+| Rate of K3 | K3 made from J6: `link_rate` 0, one word more or less; no K3: -32,768 | the rate of the real K3 against `core` |
+| Front end lines | `fe_ch1` and `fe_ch2` move the balls of their own channel and no other, the bandwidth balls inverted (section 4); this row needs no ADC model | that each ball does on the board what the page of the balls says |
 | Restart of the lane registers | - | 20 times `link_reset` = 1 then 0 with the test pattern on: the lane check is good every time |
 | Delay search | with a good window given to the model: one restart per step, the search ends on the middle of the window, no delay word into a running ADC | where the window of our image lies, how wide it is, the lane margin |
 
