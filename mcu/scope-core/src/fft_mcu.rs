@@ -252,7 +252,7 @@ pub struct Run {
     col_k: [u8; GROUP],
     /// Pass 1: the largest column shift so far = the read's common exponent; pass 2 aligns each
     /// column to it.
-    kmax: u32,
+    kmax: u8,
     /// After pass 1: every column aligns by a left shift (kmax - k_j <= FRAC for all j).
     align_left: bool,
     /// `col_k` holds the pass 2 load shifts (`align_columns` ran since the last pass 1 step):
@@ -469,10 +469,10 @@ impl Run {
             let k = column_shifts(&g);
             column_store(arena, &g, j, k);
             self.col_k[j % GROUP] = k as u8;
-            self.kmax = self.kmax.max(k);
+            self.kmax = self.kmax.max(k as u8);
         }
         if h == 1 {
-            self.exp += self.kmax as i32 - 2 * FRAC as i32;
+            self.exp += i32::from(self.kmax) - 2 * FRAC as i32;
             self.align_columns();
         }
     }
@@ -486,7 +486,7 @@ impl Run {
         // `row_stages` holds whatever col_k held.
         let mut left = true;
         for k in self.col_k.iter_mut() {
-            let sh = (FRAC as i32 - (self.kmax as i32 - i32::from(*k))).min(FRAC as i32);
+            let sh = (FRAC as i32 - (i32::from(self.kmax) - i32::from(*k))).min(FRAC as i32);
             left &= sh >= 0;
             *k = sh as i8 as u8;
         }

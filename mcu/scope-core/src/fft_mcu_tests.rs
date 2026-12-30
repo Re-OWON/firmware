@@ -228,15 +228,15 @@ fn row_load_equals_per_element_shift() {
         let ks: [u8; GROUP] = core::array::from_fn(|_| (next() % (spread + 1)) as u8);
         let mut run = Run::view(FftSize::K8, Window::Rect, Fold::default());
         run.col_k = ks;
-        run.kmax = u32::from(ks.iter().copied().max().unwrap());
+        run.kmax = ks.iter().copied().max().unwrap();
         run.align_columns();
-        assert_eq!(run.align_left, run.kmax - u32::from(*ks.iter().min().unwrap()) <= FRAC);
+        assert_eq!(run.align_left, u32::from(run.kmax - ks.iter().min().unwrap()) <= FRAC);
         let b = (next() % GROUP as u64) as usize;
         let mut got = [[0i32; 2]; GROUP];
         run.row_load(&arena, &mut got, b);
         for m in 0..GROUP {
             let a = arena[GROUP * b + m];
-            let d = run.kmax - u32::from(ks[m]);
+            let d = u32::from(run.kmax - ks[m]);
             let want = if d <= FRAC {
                 [i32::from(a[0]) << (FRAC - d), i32::from(a[1]) << (FRAC - d)]
             } else {
