@@ -699,8 +699,8 @@ pub(crate) fn renew(slot: &mut Line, line: Line) -> bool {
 }
 
 /// Draw the numbers of the frequency axis, each centred on its grid line, on black: a grid or
-/// cursor line through a digit makes it another one. A number whose columns (first, last) are not `free`
-/// is left out: a part of it would be another frequency.
+/// cursor line through a digit makes it another one. A number whose columns (first, last) are not
+/// `free` is left out: a part of it would be another frequency.
 pub fn draw_axis(f: &mut Frame, t: &LabelText, free: impl Fn((i32, i32)) -> bool) {
     if t.block.is_none() || !f.rows_hit(AXIS_TOP, AXIS_TOP + CELL_H - 1) {
         return;

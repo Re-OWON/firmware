@@ -254,9 +254,9 @@ pub const VOLT_TOP: i32 = ROW_MIN + 2;
 
 /// First and last row of the readout box, from the kind and the lines, no value formatted; None for
 /// no cursors. Upright lines: from `fft_label::ROW_TOP` down (above it: their letters). Voltage
-/// lines: the first of `volt_top` (`VOLT_TOP`, `ROW_TOP` below a frequency axis), right below the upper line and right below the lower one that
-/// keeps `LINE_CLEAR_ROWS` clear of both lines; without such a place that is `free` too it stands
-/// at `volt_top`, over a line or its letter.
+/// lines: the first of `volt_top` (`VOLT_TOP`, `ROW_TOP` below a frequency axis), right below the
+/// upper line and right below the lower one that keeps `LINE_CLEAR_ROWS` clear of both lines;
+/// without such a place that is `free` too it stands at `volt_top`, over a line or its letter.
 pub fn readout_rows(
     c: &Cursors,
     kind: Kind,
