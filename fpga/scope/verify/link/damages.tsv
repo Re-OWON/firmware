@@ -125,3 +125,8 @@ link.py	capture.solo.eq(self.solo)	capture.solo.eq(0)	main	one channel second sa
 
 # the channels change places in it
 link.py	capture.solo.eq(self.solo)	capture.solo.eq(self.solo[::-1])	main	one channel first sample
+
+# ---- 8 samples a word (variant paired, tb_link.v with PAIRED)
+
+# the rows show the earlier pad word of the snapshot only
+link.py	Cat(pick.unused, pick.swap, pick.snap_half)	Cat(pick.unused, pick.swap)	paired	snap half

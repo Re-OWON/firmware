@@ -2,7 +2,8 @@
 // written over its stream by row address, its eight read rows as 16-bit words (emit.py packs the
 // status record as the facade does). Addresses and bits: docs/developer/50-lvds-board.md, "Rows added
 // to interface v3". Timing of the crossing: lvds_capture bench; of the frames: setup_bus bench.
-// Lanes: a fixed word (`fixed`), or sample i of the ADC (4 per lane clock)
+// PAIRED: the block of the board with 8 samples a word; its pads run at 2 x lane_word.
+// Lanes: a fixed pad word (`fixed`), or sample i of the ADC (4 per pad word)
 //   RAMP     group A = i, group B = i ^ 55h
 //   PATTERN  all lanes turn over together every fifth sample; lanes `late` carry it one sample late
 `timescale 1ns/1ps
@@ -21,13 +22,26 @@ endmodule
 
 module tb_link;
   localparam FIXED = 0, RAMP = 1, PATTERN = 2;
+`ifdef PAIRED
+  localparam PAD_WORDS = 2;                               // pad words in a word of `lane_word`
+`else
+  localparam PAD_WORDS = 1;
+`endif
+  localparam REST = 8 * 256;       // PAIRED: core clocks until the drift steps rest
   localparam SETTLE = 2048 + 60;                          // core clocks from the lock to the link
   reg clk = 0, lane_clk = 0;
   real lane_half = 4.0;
   initial begin #2; forever #4 clk = ~clk; end            // core 125 MHz, first edge after 6 ns
   initial begin #5; forever #(lane_half) lane_clk = ~lane_clk; end
 
-  // ---- the pad registers
+  // ---- the pad registers. PAIRED: a pad word 0.05 ns after each edge of the lane clock, the
+  // earlier one of a word after its rising edge (order of the edges: lvds_capture bench)
+`ifdef PAIRED
+  reg pad_clk = 0;
+  always @(lane_clk) begin #0.05 pad_clk = 1; #(lane_half / 4) pad_clk = 0; end
+`else
+  wire pad_clk = lane_clk;
+`endif
   integer i = 0, mode = FIXED, n, s;
   reg [15:0] late = 0;
   reg [63:0] fixed = 0, lanes = 0, next;
@@ -38,7 +52,7 @@ module tb_link;
       lane_bit = value[lane % 8];
     end
   endfunction
-  always @(posedge lane_clk) begin
+  always @(posedge pad_clk) begin
     for (n = 0; n < 16; n = n + 1) for (s = 0; s < 4; s = s + 1)
       next[4 * n + s] = lane_bit(n, 1000 + i + s - late[n]);
     lanes <= mode == FIXED ? fixed : next;
@@ -54,6 +68,9 @@ module tb_link;
   wire [7:0] a, b;
   wire link_reset, r5, t4, p5, t5, p6, e8, d8, e7, r7, p7, clock_off;
   link dut(.clk(clk), .rst(rst), .lane_word_clk(lane_clk),
+`ifdef PAIRED
+    .lane_pad_clk(pad_clk),
+`endif
     .wstream__valid(valid), .wstream__addr(addr), .wstream__data(data), .status(rows),
     .adc__a(a), .adc__b(b), .solo(solo), .sleep_adc(sleep), .lanes(lanes), .pll0_lock(lock),
     .link_reset(link_reset), .line_r5(r5),
@@ -67,8 +84,8 @@ module tb_link;
   wire [63:0] snap = rows[79:16];                         // 0xEC (top) to 0xE9
   wire [3:0] pins = {link_reset, r5, r7, p7};
 
-  integer ok = 0, bad = 0, k, pick_bad, pair_bad, order_bad;
-  reg [7:0] first;
+  integer ok = 0, bad = 0, k, half, pick_bad, pair_bad, order_bad, half_bad;
+  reg [7:0] first, expected, ramp, ramp_before;
   task check(input [383:0] what, input [63:0] got, input [63:0] exp);
     if (got === exp) ok = ok + 1;
     else begin bad = bad + 1; $display("BAD %0s got %h exp %h", what, got, exp); end
@@ -78,29 +95,31 @@ module tb_link;
   task write(input [7:0] row, input [15:0] word);
     begin @(negedge clk); addr = row; data = word; valid = 1; @(negedge clk); valid = 0; data = ~word; clocks(8); end
   endtask
-  // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1)
+  // sample p of a word on `a` (swap 0) or the ramp of group B there (swap 1). PAIRED: bits 1:0 and
+  // 3 do not touch the samples, the ramp goes on by the 8 samples of a word in every clock
   task watch_ramp(input [2:0] pick);
     begin
       // bits 6:4, the word of the snapshot, do not touch the samples
-      write(8'hE2, {~pick, 1'b0, pick}); clocks(8); pick_bad = 0; pair_bad = 0;
+      write(8'hE2, {~pick, PAD_WORDS == 2 && pick[0], pick}); clocks(8); pick_bad = 0; pair_bad = 0;
+      ramp = pick[2] ? b : a;
       repeat (300) begin
-        @(negedge clk);
-        if ((pick[2] ? b[1:0] : a[1:0]) !== pick[1:0]) pick_bad = pick_bad + 1;
+        ramp_before = ramp; @(negedge clk); ramp = pick[2] ? b : a;
+        if (PAD_WORDS == 2 ? ramp !== ramp_before + 8'd8 : ramp[1:0] !== pick[1:0]) pick_bad = pick_bad + 1;
         if (a !== (b ^ 8'h55)) pair_bad = pair_bad + 1;
       end
     end
   endtask
 
   // one channel on: `a` = sample p of its own group and `b` two samples later. Bit 1 of p is a 1 that
-  // lane_pick ignores, bit 2 swaps the groups
-  task watch_solo(input [1:0] only, input [2:0] pick); reg [7:0] own_a, own_b;
+  // lane_pick ignores, bit 2 swaps the groups. PAIRED: `a` = `b` = the ramp of its own group
+  task watch_solo(input [1:0] only, input [2:0] pick); reg [7:0] own_a, own_b, own_code;
     begin
       solo = only; write(8'hE2, pick | 2); clocks(8); pick_bad = 0; pair_bad = 0;
+      own_code = pick[2] ^ only[1] ? 8'h55 : 8'h00; own_a = a ^ own_code;
       repeat (300) begin
-        @(negedge clk);
-        {own_a, own_b} = {a, b} ^ (pick[2] ^ only[1] ? 16'h5555 : 16'h0000);
-        if (own_a[1:0] !== {1'b0, pick[0]}) pick_bad = pick_bad + 1;
-        if (own_b !== own_a + 8'd2) pair_bad = pair_bad + 1;
+        ramp_before = own_a; @(negedge clk); own_a = a ^ own_code; own_b = b ^ own_code;
+        if (PAD_WORDS == 2 ? own_a !== ramp_before + 8'd8 : own_a[1:0] !== {1'b0, pick[0]}) pick_bad = pick_bad + 1;
+        if (own_b !== (PAD_WORDS == 2 ? own_a : own_a + 8'd2)) pair_bad = pair_bad + 1;
       end
       check("one channel first sample", pick_bad, 0); check("one channel second sample", pair_bad, 0);
       solo = 0;
@@ -134,19 +153,26 @@ module tb_link;
     write(8'hE8, 16'hFFFF); clocks(8); check("snap word", snap, 64'h0123_4567_89AB_CDEF);
 
     // ---- 0xE2
-    mode = RAMP; clocks(20);
+    mode = RAMP; clocks(PAD_WORDS == 2 ? REST : 20);
     for (k = 0; k < 8; k = k + 1) begin
       watch_ramp(k); check("lane_pick sample", pick_bad, 0); check("lane_pick pair", pair_bad, 0);
     end
     for (k = 1; k < 3; k = k + 1) begin watch_solo(k, 0); watch_solo(k, 1); watch_solo(k, 4); end
     write(8'hE2, 0);
-    // bits 6:4: word k holds the samples 4k .. 4k + 3 of the snapshot; group A counts them
-    write(8'hE8, 0); clocks(8); order_bad = 0;
+    // bits 6:4: word k of the snapshot, PAIRED bit 3: its pad word. The 4 samples of every lane go
+    // on from one pad word to the next; group A counts them
+    write(8'hE8, 0); clocks(8); order_bad = 0; half_bad = 0;
     for (n = 0; n < 8; n = n + 1) first[n] = snap[4 * n];
-    for (k = 0; k < 8; k = k + 1) begin
-      write(8'hE2, k << 4);
-      for (n = 0; n < 8; n = n + 1) if (snap[4 * n] !== ((first + 4 * k) >> n & 1'b1)) order_bad = order_bad + 1;
+    for (k = 0; k < 8; k = k + 1) for (half = 0; half < PAD_WORDS; half = half + 1) begin
+      write(8'hE2, 16 * k + 8 * half);
+      for (s = 0; s < 4; s = s + 1) begin
+        expected = first + 4 * (PAD_WORDS * k + half) + s;
+        for (n = 0; n < 16; n = n + 1) if (snap[4 * n + s] !== (expected[n % 8] ^ (n >= 8 && n % 2 == 0))) begin
+          if (half) half_bad = half_bad + 1; else order_bad = order_bad + 1;
+        end
+      end
     end
+    if (PAD_WORDS == 2) check("snap half", half_bad, 0);
     check("snap words by lane_pick", order_bad, 0); write(8'hE2, 0);
 
     // ---- 0xE3, 0xED, 0xEE: lane 5 of A and lanes 1 and 7 of B late
