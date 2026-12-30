@@ -462,8 +462,7 @@ const WINDOWS: [fft::Window; 3] = [fft::Window::Hann, fft::Window::Rect, fft::Wi
 
 /// A tone near the left edge shares its column with DC. It is the first row, at its frequency and
 /// level and where the marker stands, whatever the DC offset (75 codes = 3 divisions); neither DC
-/// nor the tone's skirt in the next column is a row. Far down on the wide skirt of the rectangular
-/// window (50 dB and more below the tone) noise may make one.
+/// nor the tone's skirt is a row.
 #[test]
 fn a_tone_beside_dc_in_one_column_is_row_zero() {
     const RATE: u64 = 2_500_000_000; // 2.5 MSa/s
@@ -484,11 +483,8 @@ fn a_tone_beside_dc_in_one_column_is_row_zero() {
             let off_db = f64::from(row.tenth_db) / 10.0 - 20.0 * (AMP / 128.0).log10();
             let one = (peak, marker) == (row.milli_hz, table.column(0));
             let second = table.row(1).map(|r| r.tenth_db - row.tenth_db);
-            let (max_db, alone) = match window {
-                fft::Window::Rect => (1.0, second.is_none_or(|below| below < -500)),
-                _ => (0.5, second.is_none()),
-            };
-            if off_hz > line_hz / 4.0 || off_db.abs() > max_db || !one || !alone {
+            let max_db = if window == fft::Window::Rect { 1.0 } else { 0.5 };
+            if off_hz > line_hz / 4.0 || off_db.abs() > max_db || !one || second.is_some() {
                 wrong.push((window, hz, offset, off_hz, off_db, one, second));
             }
         }
@@ -565,6 +561,43 @@ fn one_tone_is_one_row() {
         }
     }
     assert!(wrong.is_empty(), "tones of {TONES} with a second row: {wrong:?}");
+}
+
+/// A second tone that stands clear of the skirt of the first keeps its row with the rectangular
+/// window: from 14 dB above the skirt on, at 318 lines 16 dB, on both sides. The skirt of a tone
+/// half way between two lines, the highest, is 34, 40, 50 and 60 dB below it at 16, 32, 100 and
+/// 318 lines.
+#[test]
+fn a_second_tone_clear_of_the_skirt_has_its_row() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (size, zoom) in [Size::K16, Size::K4].map(|s| [0, 2, 3].map(|z| (s, z))).concat() {
+        let f = Fft { window: fft::Window::Rect, size, zoom, ..fft() };
+        let view = fft::columns(&f);
+        let line = f64::from(16384 / f.points()); // in cycles of the 16K record
+        for (lines, below) in [(16.0, 20.0), (32.0, 26.0), (100.0, 36.0), (318.0, 44.0)] {
+            for (codes, n) in
+                [25.0, 100.0].map(|a| [0, 1, 2, 3, 4, 5, 6, 7].map(|n| (a, n))).concat()
+            {
+                let (from, side) = if n % 2 == 0 { (40, 1.0) } else { (200, -1.0) };
+                let first = view.first_bin(from) as f64 + f64::from(n) + 0.5;
+                let second = first + side * (lines + f64::from(n) / 8.0);
+                let Some(column) = view.column(second as u16) else { continue };
+                if column.abs_diff(from) <= MIN_SEP + 1 {
+                    continue; // may be too close for a row at any level
+                }
+                let level = codes * 10f64.powf(-below / 20.0);
+                let tones = [(first * line, codes), (second * line, level)];
+                let pops = record_with_noise(n as u64, &tones);
+                let table = build(&trace_of(&f, &pops, Trace::new()), &f, RATE);
+                let read = |k| table.row(k).map_or(0.0, |r| r.milli_hz as f64 / 1e5 / line);
+                if !(1..ROWS).any(|k| (read(k) - second).abs() <= 1.0) {
+                    wrong.push((size, zoom, lines, codes, n, [0, 1, 2].map(read)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.1?}", wrong.len(), &wrong[..wrong.len().min(12)]);
 }
 
 /// DC is no peak and leaves none beside it, at any level and in any view.

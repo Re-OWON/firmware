@@ -331,6 +331,10 @@ whole spectrum are below, 5.4 dB below the mean power of white noise: the same a
 lowest shown column is no such measure: it is the strongest of about 27 lines at x1, of about 3 at
 x10, and lies some 11 dB lower there. With Max hold the threshold is also at least HELD_CODES (10
 dB) above the lowest shown column, since the held noise rises with the number of runs.
+With the rectangular window the skirt of a tone carries the noise over that threshold: 50 dB below
+the tone at 100 lines, 60 dB at 318. A maximum more than SKIRT_BELOW (30 dB) under the strongest
+shown one is a peak there only if it stands SKIRT_CODES (9 dB) above the lower one of the columns
+two to its left and two to its right.
 THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
 of the harmonics that lie inside the shown span and clear the same threshold. The harmonic's level
 is the strongest of its column and the two next to it.

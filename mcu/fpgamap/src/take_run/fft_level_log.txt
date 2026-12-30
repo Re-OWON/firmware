@@ -15,7 +15,7 @@ new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd Non
 restart None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 0 Some((200, -46)) top Some(-46) of 245 levels 39c5f47c rows 7973fee3 table Some((24414063, -22)) 6c2cf7a0 thd Some(1042)
-0 Some((84, -268)) top Some(-335) of 249 levels 0cdc9432 rows 005f28fe table Some((10309219, -126)) c2dcba51 thd Some(58)
+0 Some((84, -268)) top Some(-335) of 249 levels 0cdc9432 rows 005f28fe table Some((10309219, -126)) f97fc442 thd Some(58)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
@@ -30,7 +30,7 @@ new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd Non
 restart None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 0 Some((50, -46)) top Some(-46) of 243 levels 3258618b rows c0ccce82 table Some((24414063, -22)) b158234e thd Some(1042)
-0 Some((21, -335)) top Some(-335) of 249 levels 36c8071d rows 8ffa9ae7 table Some((10253906, -158)) 3f439ae7 thd Some(58)
+0 Some((21, -335)) top Some(-335) of 249 levels 36c8071d rows 8ffa9ae7 table Some((10253906, -158)) 7436da88 thd Some(58)
 0 Some((0, -4252)) top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 restart None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None
 new None top None of 0 levels f9091f85 rows 38140625 table None 811c9dc5 thd None

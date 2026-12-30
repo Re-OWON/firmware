@@ -6,7 +6,7 @@
 //! harmonic powers 2..=HARMONICS / fundamental power). Rules: `mcu/scope-core/README.md`, section
 //! "fft_peaks".
 
-use crate::fft::{self, Fft, Mode, PeakLevel};
+use crate::fft::{self, Fft, Mode, PeakLevel, Window};
 use crate::fft_mcu::{BESIDE_DC, COLUMNS, Columns};
 use crate::fft_view::Trace;
 
@@ -34,6 +34,13 @@ const HELD_CODES: i32 = 213;
 /// A tone half way between two lines may have them in two columns of about one level: within this
 /// many codes (0.5 dB; an average wavers) the one with the line of the run's peak is the peak.
 const TWIN_CODES: i32 = 11;
+/// The skirt of a tone in the rectangular window falls by 6 dB per doubling of the distance and
+/// carries the noise above `NOISE_CODES`: a top more than this many codes (30 dB) under the
+/// strongest one is a peak only ...
+const SKIRT_BELOW: i32 = 638;
+/// ... at least this many codes (9 dB) above the lower one of the columns two to its left and two
+/// to its right (the next one may hold the tone as well).
+const SKIRT_CODES: i32 = 191;
 /// Highest harmonic of the THD.
 pub const HARMONICS: u64 = 6;
 
@@ -169,6 +176,7 @@ impl Peaks {
     }
 
     /// The code of column `c` of trace `t` without the DC lobe; `c` = one of `columns`.
+    #[inline(never)] // for the size of `find`
     pub(crate) fn code(&self, t: &Trace, c: usize) -> i32 {
         t.code(if c < self.first_clear { BESIDE_DC } else { c })
     }
@@ -193,6 +201,8 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     }
     let held = if f.mode == Mode::MaxHold { lowest + HELD_CODES } else { 1 };
     out.floor = (top - WINDOW_CODES).max(t.noise_code() + NOISE_CODES).max(held);
+    // from this level on the skirt of a tone is not asked for
+    let clear = if f.window == Window::Rect { top - SKIRT_BELOW } else { 0 };
     // One walk from the right finds the tops (this runs in every pass): a column higher than its
     // left neighbour, and the first different level on its right is lower. Two tops never touch.
     let mut tops = [0u16; COLUMNS / 2];
@@ -200,17 +210,17 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
     for c in (first_col..shown).rev() {
         let v = out.code(t, c);
         if v != right {
-            if v < right && falls && right >= out.floor {
-                tops[n] = c as u16 + 1;
-                n += 1;
-            }
             falls = v > right;
             right = v;
         }
-    }
-    if falls && right >= out.floor {
-        tops[n] = first_col as u16;
-        n += 1;
+        if falls && v >= out.floor && (c == first_col || out.code(t, c - 1) < v) {
+            let (left, right) = (c.saturating_sub(2), (c + 2).min(shown - 1));
+            let near = out.code(t, left).min(out.code(t, right));
+            if v >= clear || v - near >= SKIRT_CODES {
+                tops[n] = c as u16;
+                n += 1;
+            }
+        }
     }
     let run_peak = t.peak().and_then(|p| view.column(p.bin)).filter(|&c| c >= first_col);
     while out.n < ROWS {
