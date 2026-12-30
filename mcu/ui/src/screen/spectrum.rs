@@ -176,16 +176,16 @@ impl SpectrumTexts {
         }
     }
 
-    /// Place the numbers of the table's lines at their peaks, the strongest first: above the tip and
-    /// right of it, so that neither the spike nor a cursor line on it runs through the number; a
-    /// number that has the axis numbers or the box there stands under them; one that would stand on
-    /// the number of a tip left of its own goes right beside that, and one of a tip right of a level
-    /// at the left edge keeps `LEVEL_GAP` from it. One that would then cut the spike of a listed
-    /// peak, be more than a text row beside its tip or not stand in the order of the tips goes to
-    /// the left of its tip. Where that is no place either, or below its tip, it is left out: it
-    /// would be read as the number of another line. Two spectra with a peak of one number in one
-    /// column share it, above the higher tip (`fft_label::draw`: white). `ends` = the last columns
-    /// of the levels.
+    /// Place the numbers of the table's lines at their peaks, the strongest first: above the
+    /// tip and right of it, so that neither the spike nor a cursor line on it runs through the
+    /// number; a number that has the axis numbers or the box there stands under them; one that
+    /// would stand on the number of a tip left of its own goes right beside that, and one of a
+    /// tip right of a level at the left edge keeps `LEVEL_GAP` from it. One that would then cut
+    /// the spike of a listed peak, be more than a text row beside its tip or not stand in the
+    /// order of the tips goes to the left of its tip. Where that is no place either, or below
+    /// its tip, it is left out: it would be read as the number of another line. Two spectra
+    /// with a peak of one number in one column share it, above the higher tip
+    /// (`fft_label::draw`: white). `ends` = the last columns of the levels.
     #[inline(always)] // one caller
     fn place_ranks(&mut self, places: [Area; 2], ends: &[i32; LEFT_NUMBERS], tips: &Tips) {
         let Some(LabelInputs { table: Some(shown), .. }) = &self.inputs else { return };
