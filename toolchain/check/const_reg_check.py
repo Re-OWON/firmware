@@ -31,6 +31,7 @@ eg4_legalize folds flip-flops into) equals the start value of its register in EM
 or a DSP instead of a flip-flop fails as NOT COMPARABLE (the EG4 maps of yosys invert no flip-flop and move no register with a
 start value into a RAM or DSP); bits not compared are listed with the reason. The registers inside pad cells (IDDR / ODDR), PLL,
 BRAM and MULT18 cells the source instantiates are settings of those cells, no flip-flops: not covered.
+HDS_BOARD (as pnr.sh exports it) adds the entries of that board (BOARD_ALLOW, BOARD_CONST_BITS).
 HDS_BUILD (hex, the environment of pnr.sh, as the emit reads it) = the build word: the constant bits of rd_group_0 follow it (CONST_BITS).
 HDS_IMAGE=restore or pads (the same environment) = the restore image or the pad test design (fpga/boards/lvds_pads), which have none of
 the registers of CONST_BITS: their list is empty.
@@ -111,6 +112,18 @@ CONST_BITS = {
     'u_core.xy.xy_a': ((0, 1, 2, 3, 4, 15), 'xy.py:181: `(xy_row << 6) + (xy_row << 5)` = 96 * row: a multiple of 32 (bits 0..4 = 0), below 2^15'),
     'u_core.xy.xy_b': (range(11, 16), 'xy.py:182: `(xy_row << 2) + xy_c1[1:8]`: below 2^11, bits 11..15 never set'),
 }
+# the same two lists for the registers that only one board has: value of HDS_BOARD -> its own entries, added to the lists above
+NO_PIN = 'fectl.py:136-137 writes it on every board; boards/hds2102_ls/board_pins.py has no pin for the field: no reader in this chip'
+LANE_0 = ((0,), 'lvds_capture.py lane_check(): bit k = lane k against lane 0, so bit 0 is `Const(0, 1)`')
+BOARD_ALLOW = {'hds2102_ls': {'u_core.fectl.board__adc_mux': NO_PIN, 'u_core.fectl.board__adc_clk0_inv': NO_PIN}}
+BOARD_CONST_BITS = {'hds2102_ls': {'u_link.capture.' + reg: LANE_0 for reg in (
+    'check_a_sync.stage0', 'check_a_sync.stage1', 'check_b_sync.stage0', 'check_b_sync.stage1', 'lane_align_a', 'lane_align_b')}}
+
+
+def of_board(common, own, env):
+    """the list of the board that the environment names (HDS_BOARD, as boards/__init__.py reads it)"""
+    return {**common, **own.get(env.get('HDS_BOARD'), {})}
+
 
 FF_TYPES = ('DFF', 'EG_LOGIC_FF', 'EG_LOGIC_DFF', 'AL_DFF')
 SLICE_TYPES = ('EG_PHY_MSLICE', 'EG_PHY_LSLICE')
@@ -431,7 +444,7 @@ def report_left_out(mem, const, unread, out):
 
 
 def run(emitted_path, synth_path, bits=False, allow=None, out=print):
-    allow = ALLOW if allow is None else allow
+    allow = of_board(ALLOW, BOARD_ALLOW, os.environ) if allow is None else allow
     with open(emitted_path) as f:
         text = f.read()
     with open(synth_path) as f:
@@ -570,13 +583,14 @@ def run_init(text, js, out=print, const_bits=None, env=None):
     nets, q, _ = synth_ffs(js)
     fails, rest, made, n, consts = init_check(text, js)
     have = reg_ff_bits(text, nets, q)[0]
-    merged = merge_partners(text, have, ALLOW)
-    fails += ['NO FLIP-FLOP  %s' % r for r in check(have, ALLOW, merged)[0]]
     env = os.environ if env is None else env
+    allow = of_board(ALLOW, BOARD_ALLOW, env)
+    merged = merge_partners(text, have, allow)
+    fails += ['NO FLIP-FLOP  %s' % r for r in check(have, allow, merged)[0]]
     if const_bits is None and env.get('HDS_IMAGE') in ('restore', 'pads'):
         const_bits = {}
         out('check not asked of the ' + env['HDS_IMAGE'] + ' image: STALE ENTRY of CONST_BITS (registers of the product image); no constant bit is allowed')
-    const_bits = CONST_BITS if const_bits is None else const_bits
+    const_bits = of_board(CONST_BITS, BOARD_CONST_BITS, env) if const_bits is None else const_bits
     build, bad = build_word(text, env)
     fails += bad + const_bit_failures(consts, const_bits, build)
     for line in fails:

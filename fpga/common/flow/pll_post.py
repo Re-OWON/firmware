@@ -2,7 +2,7 @@
 """Per-seed check after routing: the PLL rules and the static timing of the decoded bitstream (cwd =
 hds307s/; run by the seed flow and the packaging). Usage: pll_post.py RUN_DIR NAME META [restore]
 (META = eg4x20_meta.json of the run's chip database; restore = the clock list of the restore image). Reads the decode, hds.v, dec.sdf and fpga.bin of
-RUN_DIR; writes sta.txt, sta.tsv, io.txt (a clock without an endpoint), newfail.txt, sta_domains.json, sta_loads.json,
+RUN_DIR; writes sta.txt, sta.tsv, io.txt (a clock without an endpoint, a board with lanes), newfail.txt, sta_domains.json, sta_loads.json,
 gclk_through.txt, hds_thru.v there. The rules decide and need no reference design; one that is there
 is compared too, and a difference fails. Last line "PLL_POST PASS <name>" (exit 0): every rule ran,
 nothing failed; else "PLL_POST FAILED ..." (exit 1, 2 = usage). "TD" / "TD-seen" in a line = the
@@ -21,6 +21,7 @@ import prjeagle_env  # noqa: E402
 import pll_run  # noqa: E402  (puts the pinned prjeagle on the path)
 from pll_run import ARM_FUNC, ARM_PAD, CTL_NAMES, NL, SITE_K, Report, Run, Void  # noqa: E402
 import ioclk_kinds  # noqa: E402
+import lane_windows  # noqa: E402
 import noreg_loads  # noqa: E402
 import pad_only_clocks  # noqa: E402
 import pll_ref_cmp  # noqa: E402
@@ -356,12 +357,28 @@ def pad_report(run, command, adc):
     return open(run.path("io.txt")).read()
 
 
-def without_endpoint(run, report, clocks, hds, domains, tool):
+def lanes_judged(run, report, clocks, pads):
+    """the input windows of the lanes against the width that the delay search of the board needs"""
+    search = clock_table.clock_params.LANE_SEARCH
+    lines, faults = lane_windows.judge(search, clocks.names.get(search.clock, ()), lane_mhz(run), pads)
+    for line in lines:
+        report.line("LANES PASS " + line)
+    for fault in faults:
+        report.fail("LANES FAIL " + fault)
+
+
+def lane_mhz(run):
+    """the rate of the bit clock of the lanes; None: a board or an image (restore) without lanes"""
+    search = clock_table.clock_params.LANE_SEARCH
+    return next((float(mhz) for outs in run.outs.values() for _, mhz, domain in outs if search and domain == search.clock), None)
+
+
+def without_endpoint(run, report, clocks, hds, domains, pads):
     """a domain without an endpoint passes only as a clock of pad registers; it leaves the domain lists,
     which name the clocks with registers in the fabric"""
-    pads = pad_report(run, *tool) if domains else ""
+    search = clock_table.clock_params.LANE_SEARCH
     for domain in domains:
-        lines, faults = pad_only_clocks.judge(hds, domain, clocks.names[domain], pads)
+        lines, faults = pad_only_clocks.judge(hds, domain, clocks.names[domain], pads, bool(search) and domain == search.clock)
         if faults:
             report.fail("PNR VOID: 0 %s endpoints in the decoded STA (names %s)" % (domain, clocks.names[domain]))
         else:
@@ -424,8 +441,11 @@ def static_timing(run, report):
         if "\t%s\t" % net in table:
             report.fail("PNR VOID: pad clock %s counted as refclk-only but has STA endpoints" % net)
     judged = len(clocks.names)
-    without_endpoint(run, report, clocks, hds, [domain for domain, nets in clocks.names.items()
-                                                if not any("\t%s\t" % net in table for net in nets)], tool)
+    idle = [domain for domain, nets in clocks.names.items() if not any("\t%s\t" % net in table for net in nets)]
+    pads = pad_report(run, *tool) if idle or lane_mhz(run) else ""
+    if lane_mhz(run):
+        lanes_judged(run, report, clocks, pads)
+    without_endpoint(run, report, clocks, hds, idle, pads)
     json.dump(clocks.names, open(run.path("sta_domains.json"), "w"))
     json.dump(clocks.loads, open(run.path("sta_loads.json"), "w"))
     for line in text.splitlines():

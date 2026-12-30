@@ -41,7 +41,7 @@ NO_TERM = [
     ("PLL", "FEEDBK_PATH", None, "feedback source: the routed arc ARCVAL(FBCLK,..) carries it (pll_post.py rule 1), no PROPERTY"),
     ("PLL", "REFCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE, a value other than 1 has no entry and FAILs until the encoding is known"),
     ("PLL", "FBCLK_DIV", "1", "divider 1 = db default, leaves no bit; UNSURE (same as REFCLK_DIV)"),
-    ("PLL", r"(STDBY|SYNC)_ENABLE", "DISABLE", "the bit means ENABLE (pll_matrix MC1_STDBY, MC1_ENABLE_SYNC); DISABLE = bit clear"),
+    ("PLL", r"(STDBY|SYNC|CLKC\d)_ENABLE", "DISABLE", "the bit means ENABLE (pll_matrix MC1_STDBY, MC1_ENABLE_SYNC, MC1_ENCLK_<n>); DISABLE = clear"),
     ("MULT", "SRMODE", "SYNC", "the bit means ASYNC (dsp MC1_ASYN); SYNC = bit clear"),
     ("PAD", "PULLMODE", "PULLUP", "in no db expression: NONE, PULLDOWN and KEEPER each set a bit (iol USR_PD, USR_PU_N), pull-up = both "
      "clear; pad_table_check.py checks that the bitgen asked for it"),
@@ -52,6 +52,9 @@ NO_TERM = [
 SHARED_BIT = {
     ("BRAM", "MODE", "DP8K"): {("READBACK", "OFF")},
     ("BRAM", "READBACK", "OFF"): {("MODE", "DP8K"), ("MODE", "PDPW8K"), ("MODE", "FIFO8K")},
+    # USR_PD alone = no pull; the LVDS types set it themselves, and the decode names the type for it. A pull of an
+    # LVDS pad sets USR_PU_N too, and the decode names that
+    ("PAD", "PULLMODE", "NONE"): {("IOTYPE", "LVDS25"), ("IOTYPE", "LVDS33")},
 }
 # one bit pattern of a pad with two names: (settings of the cell, terms that the decode prints for them). It
 # counts only when all of them are as listed; else each parameter is compared under its own name.
@@ -556,17 +559,26 @@ def bitless_cases():
                 tile["terms"].append(old.replace(find, new))
         return change
 
-    def slow_pad(drive, terms):
+    def pad_as(par, *terms):
         def change(sy, ro, de):
-            ro[pad]["parameters"].update(IOTYPE="LVCMOS33", DRIVE=drive, SLEWRATE="SLOW")
+            ro[pad]["parameters"].update(par)
             tile = de["iol4_b_x30y0"]
-            tile["terms"] = [t for t in tile["terms"] if not re.search("IOTYPE|DRIVE|SLEWRATE", t)] + ["PROPERTY(IOL0.%s)" % t for t in terms]
+            tile["terms"] = [t for t in tile["terms"] if not re.search(r"\.(%s)," % "|".join(par), t)] + ["PROPERTY(IOL0.%s)" % t for t in terms]
         return change
 
+    slow, lvds = dict(IOTYPE="LVCMOS33", DRIVE="4", SLEWRATE="SLOW"), dict(IOTYPE="LVDS33", PULLMODE="NONE")
     return [
-        ("pad LVCMOS33 4 mA SLOW, the bits print LVCMOS25 4 mA", slow_pad("4", ("IOTYPE,LVCMOS25", "DRIVE,4")), True),
-        ("damage: pad LVCMOS33 4 mA SLOW, a slew bit is set", slow_pad("4", ("IOTYPE,LVCMOS25", "DRIVE,4", "SLEWRATE,MED")), False),
-        ("damage: pad LVCMOS33 8 mA SLOW, the bits print LVCMOS25 4 mA", slow_pad("8", ("IOTYPE,LVCMOS25", "DRIVE,4")), False),
+        ("LVDS pad PULLMODE=NONE, no pull term in the bits", pad_as(lvds, "IOTYPE,LVDS25", "IOTYPE,LVDS33"), True),
+        ("damage: LVDS pad PULLMODE=NONE, a pull bit is set", pad_as(lvds, "IOTYPE,LVDS25", "IOTYPE,LVDS33", "PULLMODE,PULLDOWN"), False),
+        ("damage: single-ended pad PULLMODE=NONE, no pull term in the bits", shared("PULLMODE,NONE", None), False),
+        ("PLL output DISABLE, its bit is clear",
+         lambda sy, ro, de: [c["u_clocks.pll3"]["parameters"].update(CLKC1_ENABLE="DISABLE") for c in (sy, ro)], True),
+        ("damage: PLL output DISABLE, the bits enable it",
+         lambda sy, ro, de: [c["u_clocks.pll3"]["parameters"].update(CLKC1_ENABLE="DISABLE") for c in (sy, ro)]
+         + [de["pll_m_x0y71"]["terms"].append("PROPERTY(PLL.CLKC1_ENABLE,ENABLE)")], False),
+        ("pad LVCMOS33 4 mA SLOW, the bits print LVCMOS25 4 mA", pad_as(slow, "IOTYPE,LVCMOS25", "DRIVE,4"), True),
+        ("damage: pad LVCMOS33 4 mA SLOW, a slew bit is set", pad_as(slow, "IOTYPE,LVCMOS25", "DRIVE,4", "SLEWRATE,MED"), False),
+        ("damage: pad LVCMOS33 8 mA SLOW, the bits print LVCMOS25 4 mA", pad_as(dict(slow, DRIVE="8"), "IOTYPE,LVCMOS25", "DRIVE,4"), False),
         ("pad PULLMODE=PULLUP, no pull term in the bits", pullup(False), True),
         ("damage: pad PULLMODE=PULLUP, the bits say NONE", pullup(True), False),
         ("damage: multiplier SRMODE=SYNC, the bits say ASYNC",

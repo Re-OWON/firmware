@@ -57,6 +57,14 @@ pad_only_clocks.py). A named port without a pad, a pad with no or two clocks, tw
 that is not found end it with exit 1, and the seed fails. So does a pad of PAD_CLOCKS (same file of the board: `dac_clk`
 and the 14 DAC data pads, on `core`) on another clock. The restore image has one pair on every board: the oscillator clock to `lcd`.
 
+### lane_windows.py
+
+Rule of pll_post.py for a board whose converter sends serial lanes (LANE_SEARCH in its clock_params.py): the worst setup
+and the worst hold over all lanes, from the pad report, against the time of one lane bit. What is left must hold two
+neighbouring values of the delay search of the ADC. Less, a lane without a window, or a lane that takes data at one edge
+only is a line LANES FAIL and the seed fails. The size of one value is not measured: it is one eighth of a lane bit if
+the 8 values cover one bit. The difference of two clock outputs is printed as PLL INFO and not judged.
+
 ### gclk_from_nl.py
 
 Global-clock driver list of our own decoded bitstream (prjeagle.netlist --out dir), for prjeagle.verilog --gclk (

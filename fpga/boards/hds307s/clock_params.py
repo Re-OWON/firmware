@@ -89,3 +89,4 @@ GCLKS = (
 DOMAIN_CLOCK = {"core": "clk_cap125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
 # clock domains of a converter link (fpga/boards/hds2102_ls/): this board has none
 LINK_CLOCK = {}
+LANE_SEARCH = None                       # no lanes, no delay search

@@ -10,4 +10,4 @@ BUS_CLOCKS = tuple(row for row in board.BUS_CLOCKS if row[0] == board.PLL_REFERE
 _NO_PIN = "clk_lcd_out_pre"
 PLL_NETS = {pll: tuple(None if net == _NO_PIN else net for net in nets) for pll, nets in board.PLL_NETS.items()}
 GCLKS = tuple(row for row in board.GCLKS if row[1] != _NO_PIN)
-DOMAIN_CLOCK, LINK_CLOCK = board.DOMAIN_CLOCK, board.LINK_CLOCK
+DOMAIN_CLOCK, LINK_CLOCK, LANE_SEARCH = board.DOMAIN_CLOCK, board.LINK_CLOCK, board.LANE_SEARCH

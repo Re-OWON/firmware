@@ -2,7 +2,10 @@
 # that come from pins (docs/developer/50-lvds-board.md, "Clock plan"). PLL3 makes every clock of the
 # core from the 10 MHz input; PLL0 belongs to the converter link alone, and its reference may stop at
 # any time.
+from types import SimpleNamespace
+
 from ..hds307s import clock_params as base
+from . import converter_pads
 
 CLK_IN_MHZ = base.CLK_IN_MHZ
 # capture clock from the ADC side on the pin link_clk, reference of PLL0.
@@ -59,3 +62,11 @@ DOMAIN_CLOCK = {"core": "clk_125", "lcd": "clk_lcd_pix"}
 # clock domains of the converter link, none with a reset: the clocks of PLL0 come and go with the
 # ADC side
 LINK_CLOCK = {"adc_out": "clk_adc_out", "lane_fast": "clk_lane_fast", "lane_word": "clk_lane_word"}
+
+# What the routed lanes must leave of a lane bit (common/flow/lane_windows.py). The firmware searches
+# the capture delay in the ADC, 8 values, and takes the middle of the good ones; `good` neighbouring
+# values must fit on all lanes: 2, the least that the page accepts (decision 4), because with one
+# value a drift of the delay by half a step or less is an error on a lane.
+# HYPOTHESIS: the 8 values are one lane bit, so a value is 0.25 ns and the limit 0.5 ns; a sweep of the
+# delay on an instrument would show it
+LANE_SEARCH = SimpleNamespace(clock="lane_fast", lanes=converter_pads.LANES, steps=8, good=2)

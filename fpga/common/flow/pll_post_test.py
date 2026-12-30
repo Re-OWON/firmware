@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "../../.."))
@@ -24,6 +25,7 @@ os.environ["PRJEAGLE_DB"] = "no database, the analyzer is replaced"
 sys.path.insert(0, HERE)
 import pll_post  # noqa: E402
 import pll_ref_cmp  # noqa: E402
+from boards.hds2102_ls.clock_params import LANE_SEARCH  # noqa: E402
 from boards.pll_reference_rows import Setting  # noqa: E402  (path: pll_ref_cmp)
 
 # the scripts that a run starts look for the clone from another working directory
@@ -377,6 +379,7 @@ def rules():
          damage=replace("hds.v", ".clk(" + NWE_NET, ".clk(other"))
     bus_pin_of_a_pll()
     clock_of_pads_only()
+    lane_windows()
     tables_of_the_run()
     case("decode of another image", ("PNR VOID: decode not of",),
          damage=replace("fpga.bin", "image", "other"))
@@ -438,6 +441,38 @@ def clock_of_pads_only():
     case("a pad register without its line", (none, "pad register pad_iol4_r_x40y50_2.osclk[0] (clock pll0_clkc_1) has no line"),
          forbid=(shown,), call=no_endpoint, damage=loads(lane, clock, other))
     case("a clock net without a load", (none, "has no load in hds.v"), call=no_endpoint)
+
+
+def lane_windows():
+    """the lanes of the board with a converter link on a clock of this run: all in the pad report, and
+    together they leave two steps of the delay search"""
+    search = SimpleNamespace(**{**vars(LANE_SEARCH), "clock": "cap125"})
+    worst = "setup -0.445 (lane_a1) + hold 1.256 (lane_a0)"
+
+    def report(change=lambda rows: rows, windows=lambda n: (-0.588, 1.256) if n in (0, 15) else (-0.445, 1.084)):
+        rows = ["IOREG IN %s %s clk pll0_clkc_1 edges rise+fall vccio 2.5 -> window at clock root: setup %.3f hold %.3f\n" % (
+            port, pad, *windows(n)) for n, (port, pad) in enumerate(search.lanes)]
+
+        def call(command, **options):
+            if "--io" not in command:
+                return analyzer(command, **options)
+            options["stdout"].write("".join(change(rows)))
+            return 0
+        return call
+    table = pll_post.clock_table
+    table.clock_params.LANE_SEARCH = search
+    rate, table.analysis_mhz = table.analysis_mhz, lambda net, mhz: 250.0 if net == "clk_cap125_ps_pre" else mhz
+    try:
+        case("16 lanes as routed", ("LANES PASS 16 lanes: " + worst + " of a bit of 2.000 ns leave 1.189 ns", "limit 0.500 ns"),
+             rc=0, call=report())
+        case("one lane 1 ns late", ("LANES FAIL 16 lanes: setup 0.555 (lane_b2) + hold 1.256 (lane_a0)", "leave 0.189 ns"),
+             call=report(windows=lambda n: (0.555, 0.084) if n == 10 else (-0.588, 1.256) if n in (0, 15) else (-0.445, 1.084)))
+        case("a lane without a window", ("LANES FAIL lane lane_a3 (pad_iol4_r_x40y14_2) has no input window",),
+             forbid=("LANES PASS",), call=report(lambda rows: rows[:3] + rows[4:]))
+        case("a lane at one edge", ("LANES FAIL lane lane_a0 takes data at the edges rise, rise+fall expected",),
+             forbid=("LANES PASS",), call=report(lambda rows: [rows[0].replace("rise+fall", "rise")] + rows[1:]))
+    finally:
+        table.clock_params.LANE_SEARCH, table.analysis_mhz = None, rate
 
 
 def tables_of_the_run():
