@@ -44,7 +44,7 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A reads 0x1F after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n        m.d.ref += clocks.pll_lock_lost.eq(0)\n    with m.Else():	product	0x4A reads 0x1F after the PLL3 lock is back
 
 # 0x4A: the two lock bits swapped
 pads.py	clock_state = Cat(self.lock_lost, self.lock, 	clock_state = Cat(self.lock_lost, self.lock[1], self.lock[0], 	product	0x4A reads 0x1D after PLL3 lost its lock
@@ -53,13 +53,13 @@ pads.py	clock_state = Cat(self.lock_lost, self.lock, 	clock_state = Cat(self.loc
 pads.py	self.lock, self.core_released, self.ref_ran)	self.lock, self.lock[1], self.ref_ran)	product	0x4A reads 0x1B while PLL0 has no lock
 
 # 0x4A: the reference bit never rises
-clocks.py	m.d.ref += self.ref_ran.eq(1)	m.d.ref += self.ref_ran.eq(0)	product	0x4A reads 0x1E before the forced lock loss
+clocks.py	m.d.ref += clocks.ref_ran.eq(1)	m.d.ref += clocks.ref_ran.eq(0)	product	0x4A reads 0x1E before the forced lock loss
 
 # 0x49 does not depend on the locks, only on the core flip-flop
-pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
 
 # 0x49 waits for the synchronised lock only: a lock loss with a stopped core clock is not seen
-pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released	product	0x49 reads 0 while PLL3 has no lock
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.core_released	product	0x49 reads 0 while PLL3 has no lock
 
 # PLL0 is not in reset from the configuration on
 clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until PLL3 is stable
@@ -68,7 +68,7 @@ clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(ini
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
 # reset step 2 does not wait for the lock of PLL0
-clocks.py	locked = pll3_locked & (pll0_locked | pll0_reset)	locked = pll3_locked	product	reset: step 2 waits for the PLL0 lock
+clocks.py	locked = locked & (in_ref["pll0"] | pll0_reset)	locked = in_ref["pll3"]	product	reset: step 2 waits for the PLL0 lock
 
 # a gap in a lock does not start the count again
 clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
@@ -168,10 +168,10 @@ boards/hds307s/board_pins.py	("board", "coupling"): ("out45", "out31"), ("board"
 facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high
 
 # the first ADC clock is never turned over: with one channel both converters sample at the same time
-pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+pads.py	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
 
 # the first ADC clock is turned over in the wrong mode, with both channels on
-pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+pads.py	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
 
 # sleep: the clock pads of the ADC run on
 pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b011: adc_clk0 / dac_clk not held low
@@ -258,34 +258,34 @@ facade.py	Const(self.kind_word, 16)	Const(self.kind_word ^ 1, 16)	unit	0x05 imag
 facade.py	Const(self.build, 16)	Const(self.build ^ 1, 16)	product	0x06 build = env HDS_BUILD of the emit
 
 # 0x49 never reads 1
-pads.py	ready = self.core_released & self.lock.all()	ready = Const(0, 1)	product	0x49 fpga_ready != 1
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = Const(0, 1)	product	0x49 fpga_ready != 1
 
 # 0x49 answers the clock state of 0x4A
 pads.py	Mux(ready_rd, ready, clock_state)	clock_state	test	0x49 on the strobe path
 
 # 0x49 follows the locks and not the release
-pads.py	ready = self.core_released & self.lock.all()	ready = self.lock.all()	product	0x49 reads 0 before the release
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.lock.all()	product	0x49 reads 0 before the release
 
 # 0x49 sees the locks through a register of the core clock
-pads.py	ready = self.core_released & self.lock.all()	locks_q = Signal(2, name="locks_q"); m.d.core += locks_q.eq(self.lock); ready = self.core_released & locks_q.all()	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+pads.py	ready = self.core_released & self.locks_of_ready().all()	locks_q = Signal(2, name="locks_q"); m.d.core += locks_q.eq(self.lock); ready = self.core_released & locks_q.all()	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
 
 # 0x49 does not depend on the PLL0 lock
-pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock[0]	product	0x49 reads 0 while PLL0 has no lock
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.core_released & self.lock[0]	product	0x49 reads 0 while PLL0 has no lock
 
 # 0x49 stays 0 after a lock loss that is over
-pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL3 lock is back
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL3 lock is back
 
 # the same fault, seen in the next row
-pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the core clock and the PLL3 lock are back
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the core clock and the PLL3 lock are back
 
 # the same fault, seen in the next row
-pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL0 lock is back
+pads.py	ready = self.core_released & self.locks_of_ready().all()	ready = self.core_released & self.lock.all() & ~self.lock_lost	product	0x49 reads 1 after the PLL0 lock is back
 
 # each reset step waits for 2560 clocks: the release comes after 540 us
-clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	reset: released after 2048 clocks of both locks
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n        with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n        m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n        with m.If(locked & (slow_count == 2559)):	product	reset: released after 2048 clocks of both locks
 
 # the same fault, seen in the next row
-clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n            with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n            m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n            with m.If(locked & (slow_count == 2559)):	product	0x49 reads 1 after the release
+clocks.py	m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))\n        with m.If(locked & (lock_count == LOCK_STABLE - 1)):	slow_count = Signal(12, name="slow_count")\n        m.d.ref += slow_count.eq(Mux(locked & (slow_count != 2559), slow_count + 1, 0))\n        with m.If(locked & (slow_count == 2559)):	product	0x49 reads 1 after the release
 
 # each reset step waits for twice the clocks
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 4096	product	PLL0 reset low after its start
@@ -312,7 +312,7 @@ chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(
 pads.py	lcd_on = Signal(name="lcd_on", init=0)	lcd_on = Signal(name="lcd_on", init=1)	product	lcd_18 high during the reset
 
 # the first ADC clock pad is at a constant level
-pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", Const(0, 1), Const(0, 1))	product	adc_clk0: no edge within 1 us
+pads.py	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", Const(0, 1), Const(0, 1))	product	adc_clk0: no edge within 1 us
 
 # the second ADC clock pad is at a constant level
 pads.py	"adc_clk1", "ps", adc_on, 0)	"adc_clk1", "ps", Const(0, 1), 0)	product	clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency
@@ -333,7 +333,7 @@ gen.py	dac_code.eq(Mux(play, clamped, MID_SCALE))	dac_code.eq(MID_SCALE)	product
 pads.py	adc_on = ~adc_asleep	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); adc_on = ~(adc_asleep | adc_was)	product	sleep 0: adc_clk0 / dac_clk not restored
 
 # the ADC clock comes back turned over after a sleep
-pads.py	oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", (~adc_clk0_inv ^ adc_was) & adc_on, (adc_clk0_inv ^ adc_was) & adc_on)	product	sleep 0: dac_clk vs adc_clk0 phase changed
+pads.py	self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	adc_was = Signal(name="adc_was"); m.d.ps += adc_was.eq(adc_was | adc_asleep); self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", (~adc_clk0_inv ^ adc_was) & adc_on, (adc_clk0_inv ^ adc_was) & adc_on)	product	sleep 0: dac_clk vs adc_clk0 phase changed
 
 # sleep: the clock pads of the ADC run on, seen with all three bits
 pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b111: adc_clk0 / dac_clk not held low

@@ -101,7 +101,8 @@ Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every bloc
 the DAC pads), `lcd` 6.49 MHz pixel clock (compositor scan); the front-end slow outputs (buzzer,
 backlight) count ticks of `core`. No domain has a reset. `pads.py` adds local pad domains,
 `clocks.py` the 125 MHz clock of the PLL0 start and the phase stepper, `testbank.py` the clocks it
-counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC.
+counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC,
+and `link_pads.py` besides `lane_fast` and `adc_out`.
 
 | module | function | spec | verification |
 |---|---|---|---|
@@ -135,6 +136,7 @@ counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC.
 | `scope/emit.py` | Verilog emit of the blocks, the core top and the chip top (below) | - | `fpga/common/verify/emit_check.sh` |
 | `scope/__init__.py` | marks the package (empty) | - | - |
 | **`fpga/boards/`** | **the constants of the board, read as `from boards import BOARD`; imports no other package** | | |
+| `link_chip.py`, `link_pads.py` | what the chip of a board with `BOARD.has_link` has instead: `link.py` beside the core; the 16 lane pads, the ADC clock outputs, the pins of the set-up buses. Product image only | docs/50 | none yet |
 | `boards/__init__.py` | the board of the build, chosen by `HDS_BOARD=<board>` (default `hds307s`; another name than a package below `fpga/boards/` is refused); `__init__.py` of the board's package makes the object `BOARD` | - | - |
 | `pins.py`, `board_pins.py` | in `fpga/boards/hds307s/`: the pins of the chip with their pad settings (balls: `pins.csv` beside it); which pin carries which signal of the LCD, the board and the bus | docs/43, docs/09 | `fpga/common/flow/pad_table_test.py`, `fpga/scope/verify/chip/` |
 | `boards/pad_classes.py` | keys of a pad-table row, shared by the boards; classes of LVDS pairs and 2.5 V outputs | docs/50 | `common/flow/pad_table_test.py` |
@@ -143,6 +145,7 @@ counts; `lvds_capture.py` (LVDS boards) has `lane_word`, the clock of the ADC.
 | `boards/lvds_pads/`, `pad_bits.py` | test design, no product: an LVDS clock input, two LVDS outputs with an output DDR register, a 2.5 V output; `build.sh` builds it with the flow of the product, `pad_bits.py` in it compares the bits of its pads with a reference image | docs/50 | `build.sh` |
 | **`fpga/common/`** | **what both images use, see `fpga/common/README.md`** | | |
 | `clocks.py`, `clock_table.py`, `multiboot.py` | PLLs, clock buffers, PLL0 start and phase stepper; the clock lists of both images, computed from the clock parameters of the board; reload trigger | docs/43 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
+| `link_clocks.py` | the clock part of a board with `BOARD.has_link`: PLL3 for the core, PLL0 for the lane pads alone | docs/50 | none yet |
 | `strobe_rows.py`, `ranges.py` | the bus rows answered at the pads; `within`, a position between two bounds | docs/46, docs/39 | `fpga/scope/verify/chip/`, `fpga/restore/verify/restore/` |
 | `eg4.py` | EG4 helpers: `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `lut_rom`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `kept_inverter` (an inverter the synthesis keeps), `keep_reg` | - | - |
 | `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), a level to another domain (`cross_flag`), register chain (`delayed`); every synchroniser is made here | docs/31, Settings, commands, write streams | (blocks that cross domains) |

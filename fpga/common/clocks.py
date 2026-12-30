@@ -67,6 +67,43 @@ def add_gclks(m, net, rows):
         m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=net[clki], o_clko=net[clko])
 
 
+def add_release(m, clocks, ref, locks, pll0_reset=None):
+    """The reset generator of the clock part `clocks` (outputs ref_ran, pll_lock_lost, released) on
+    the reference clock net `ref`. locks: PLL -> its lock output, the PLLs that the release and
+    pll_lock_lost wait for. pll0_reset: a register that is 1 at power-up; it falls after step 1.
+    Without it there is the one step for pll3"""
+    m.domains += ClockDomain("ref", reset_less=True)
+    m.d.comb += ClockSignal("ref").eq(ref)
+    # the locks in `ref`
+    in_ref = {pll: Signal(name=pll + "_locked") for pll in locks}
+    for pll, lock in locks.items():
+        cross_flag(m, lock, in_ref[pll], "ref", name=pll + "_lock_sync")
+    # powers up 0: stays 0 only without a reference clock
+    m.d.ref += clocks.ref_ran.eq(1)
+    # clocks in a row with the locks of this step
+    lock_count = Signal(range(LOCK_STABLE), name="lock_count")
+    running = Signal(name="running")                                # rises once
+    locked, step_done = in_ref["pll3"], [running.eq(1)]
+    if pll0_reset is not None:
+        # PLL0 cannot lock before its reset falls
+        locked = locked & (in_ref["pll0"] | pll0_reset)
+        step_done = [pll0_reset.eq(0), running.eq(~pll0_reset)]
+    with m.If(~running):
+        # wraps to 0 for the second step
+        m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))
+        with m.If(locked & (lock_count == LOCK_STABLE - 1)):
+            m.d.ref += step_done
+    # register 0x4A, set only. The locks are sampled every 100 ns: a shorter low pulse can be
+    # missed
+    with m.Elif(~locked):
+        m.d.ref += clocks.pll_lock_lost.eq(1)
+    # The release reaches each domain through two flip-flops on its own clock, so all its
+    # registers leave the reset with the same edge. They power up 0 = reset, also while the
+    # clock stands still
+    for domain, released in clocks.released.items():
+        cross_flag(m, running, released, domain, name="release_" + domain)
+
+
 class Clocks(wiring.Component):
     def __init__(self):
         super().__init__({
@@ -111,34 +148,7 @@ class Clocks(wiring.Component):
         add_gclks(m, net, clock_params.GCLKS)
         m.d.comb += self.lock.eq(Cat(pll3_lock, pll0_lock))
 
-        # ---- reset generator
-        m.domains += ClockDomain("ref", reset_less=True)
-        m.d.comb += ClockSignal("ref").eq(net["clk_in_ref"])
-        # the locks in `ref`
-        pll3_locked, pll0_locked = Signal(name="pll3_locked"), Signal(name="pll0_locked")
-        cross_flag(m, pll3_lock, pll3_locked, "ref", name="pll3_lock_sync")
-        cross_flag(m, pll0_lock, pll0_locked, "ref", name="pll0_lock_sync")
-        # powers up 0: stays 0 only without a reference clock
-        m.d.ref += self.ref_ran.eq(1)
-        # clocks in a row with the locks of this step
-        lock_count = Signal(range(LOCK_STABLE), name="lock_count")
-        running = Signal(name="running")                                # rises once
-        # PLL0 cannot lock before its reset falls
-        locked = pll3_locked & (pll0_locked | pll0_reset)
-        with m.If(~running):
-            # wraps to 0 for the second step
-            m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))
-            with m.If(locked & (lock_count == LOCK_STABLE - 1)):
-                m.d.ref += [pll0_reset.eq(0), running.eq(~pll0_reset)]
-        # register 0x4A, set only. The locks are sampled every 100 ns: a shorter low pulse can be
-        # missed
-        with m.Elif(~locked):
-            m.d.ref += self.pll_lock_lost.eq(1)
-        # The release reaches each domain through two flip-flops on its own clock, so all its
-        # registers leave the reset with the same edge. They power up 0 = reset, also while the
-        # clock stands still
-        for domain, released in self.released.items():
-            cross_flag(m, running, released, domain, name="release_" + domain)
+        add_release(m, self, net["clk_in_ref"], {"pll3": pll3_lock, "pll0": pll0_lock}, pll0_reset)
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and

@@ -7,6 +7,7 @@ from . import board_pins, clock_params, converter_pads, lcd_timing, pins
 BOARD = SimpleNamespace(
     top="hds307s_fpga",                      # top module of the chip
     code=0,                                  # board code, read in row image_kind [15:8] (regmap_v3.py)
+    has_link=False,                          # no serial link to the ADC: parallel samples (scope/link.py)
     pins=pins,                               # chip ports with their direction and pad settings
     pins_csv=os.path.join(os.path.dirname(os.path.abspath(__file__)), "pins.csv"),   # ball -> pad, net
     board_pins=board_pins,                   # which pin carries which signal

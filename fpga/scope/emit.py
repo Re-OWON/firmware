@@ -14,6 +14,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import Out
 
 from . import emit_store, regmap_v3
+from boards import BOARD
 from common.clock_table import PLL_CLOCKS
 from common.netlist import build_word, chip_text, refuse, refuse_undriven, require_pinned_amaranth, verilog_text, write_netlist
 from .regrecords import pack_words, event_fields
@@ -58,7 +59,10 @@ def classes():
     the record capture and its three parts, the capture part and the set-up buses of the LVDS
     boards, the core top and the chip top"""
     from .top import BLOCKS, Top
-    from .chip import Chip
+    if BOARD.has_link:
+        from .link_chip import LinkChip as Chip
+    else:
+        from .chip import Chip
     from .lowpass import LowPass
     from .lvds_capture import LvdsCapture
     from .prefetch import Prefetch

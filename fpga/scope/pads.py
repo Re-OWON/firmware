@@ -33,7 +33,7 @@ class Pads(wiring.Component):
         self.pins = pins
         super().__init__({
             # core (top.py)
-            "adc": Out(AdcIn), "exmc": Out(Exmc), "dac": In(14), "lcd": In(Lcd), "board": In(Board), "gen_pins": In(GenPins),
+            **self.converter_members(), "exmc": Out(Exmc), "dac": In(14), "lcd": In(Lcd), "board": In(Board), "gen_pins": In(GenPins),
             "dac_clk_on": In(1),                         # core: the DAC clock pad runs (gen.py)
             "sleep": In(SleepRow),                       # register 0xB9
             # clocks and resets (clocks.py); pad registers use domains core, ps and lcd of chip.py
@@ -47,10 +47,32 @@ class Pads(wiring.Component):
             "bank_d": In(16),                            # ... and its data
         })
 
-    def elaborate(self, platform):
-        m = Module()
-        p = self.pins
+    def converter_members(self):
+        """the members of the signature for the ADC side; with add_adc and locks_of_ready what a chip
+        with another ADC interface replaces (link_pads.py)"""
+        return {"adc": Out(AdcIn)}
 
+    def locks_of_ready(self):
+        """the PLL locks that fpga_ready waits for"""
+        return self.lock
+
+    def oddr(self, m, inst, pin, domain, d1, d0):
+        """An output pad with a register for both clock edges, the instance `inst` on the pin `pin`.
+        ODDR order, stated here once: d0 goes out after the rising edge of its clock, d1 after the
+        falling edge, so a clock pad with d1 = 1, d0 = 0 is high in the second half of the clock and
+        its rising edge lies half a period after the data pads' edge.
+        HYPOTHESIS: this is the order of the silicon; a measurement of a forwarded clock edge
+        against its data pad edge on the chip would prove it. The simulation model and the chip
+        may differ here (forwarded clocks inverted), which no check here can tell, and the DAC
+        sampling point below depends on it."""
+        q = Signal(name=pin + "_ddr")
+        m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),
+                                      i_d1=d1, i_d0=d0, i_rst=0)
+        m.d.comb += self.pins[pin].eq(q)
+
+    def add_adc(self, m):
+        """the ADC data and clock pads"""
+        p = self.pins
         # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more
         #      rising-edge stage; q1 unused)
         adc_q = {}
@@ -62,20 +84,6 @@ class Pads(wiring.Component):
                 i_d=p["adc_d%d" % bit], i_rst=0)
         m.d.comb += [self.adc.a.eq(Cat(adc_q[b] for b in converter_pads.ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in converter_pads.ADC_B))]
 
-        # ---- clock-forwarding pads and the DAC data pads. ODDR order, stated here once: d0 goes
-        # out after the rising edge of its clock, d1 after the falling edge, so a clock pad with
-        # d1 = 1, d0 = 0 is high in the second half of the clock and its rising edge lies half a
-        # period after the data pads' edge.
-        # HYPOTHESIS: this is the order of the silicon; a measurement of a forwarded clock edge
-        # against its data pad edge on the chip would prove it. The simulation model and the chip
-        # may differ here (forwarded clocks inverted), which no check here can tell, and the DAC
-        # sampling point below depends on it.
-        def oddr(inst, pin, domain, d1, d0):
-            q = Signal(name=pin + "_ddr")
-            m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),
-                                          i_d1=d1, i_d0=d0, i_rst=0)
-            m.d.comb += p[pin].eq(q)
-
         # sleep (settings row 0xB9, power-up 0 = awake): 1 holds the converter clock pads low from
         # the next edge (both ODDR data inputs 0); the clocks inside the chip never stop. The bit of
         # the ADC is synchronised into `ps`, the clock of its pads
@@ -84,17 +92,25 @@ class Pads(wiring.Component):
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
         cross_flag(m, self.board.adc_clk0_inv, adc_clk0_inv, "ps", name="adc_clk0_inv_sync")
-        oddr(converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
-        oddr(converter_pads.CLOCK_PADS["adc_clk1"], "adc_clk1", "ps", adc_on, 0)
-        # DAC: the data pads change at the rising edge of `core`; by the ODDR order above the clock
+        self.oddr(m, converter_pads.CLOCK_PADS["adc_clk0"], "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
+        self.oddr(m, converter_pads.CLOCK_PADS["adc_clk1"], "adc_clk1", "ps", adc_on, 0)
+
+    def elaborate(self, platform):
+        m = Module()
+        p = self.pins
+
+        self.add_adc(m)
+
+        # ---- DAC clock and data pads
+        # DAC: the data pads change at the rising edge of `core`; by the ODDR order at oddr() the clock
         # pad rises in the middle of the clock, so the DAC takes a word in the middle of the time it
         # stands on the pads. It stays low until the core is released: gen asks for the clock while
         # it is held in reset, when the PLL may not have locked yet
         dac_clk_run = Signal(name="dac_clk_run")         # its own register, near the pad
         m.d.core += dac_clk_run.eq(self.dac_clk_on & self.core_released & ~self.sleep.sleep_dac)
-        oddr(converter_pads.CLOCK_PADS["dac_clk"], "dac_clk", "core", dac_clk_run, 0)
+        self.oddr(m, converter_pads.CLOCK_PADS["dac_clk"], "dac_clk", "core", dac_clk_run, 0)
         for bit in range(14):                            # the same word on both edges
-            oddr("dacq_d%d" % bit, "dac_d%d" % bit, "core", self.dac[bit], self.dac[bit])
+            self.oddr(m, "dacq_d%d" % bit, "dac_d%d" % bit, "core", self.dac[bit], self.dac[bit])
         m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)
 
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter
@@ -127,12 +143,12 @@ class Pads(wiring.Component):
         id_rd = Signal(name="id_rd")
         m.d.comb += [x.ncs.eq(p["exmc_ne0"]), x.nwe.eq(p["exmc_nwe"]), x.noe.eq(p["exmc_noe"]), x.addr.eq(addr),
                      x.d_in.eq(d_in), id_rd.eq((addr == REG_ID) & ~p["exmc_ne0"] & ~p["exmc_noe"])]
-        # fpga_ready 0x49, bit 0 = both PLLs are locked and the core is released: 1 only after a
+        # fpga_ready 0x49, bit 0 = the PLLs are locked (locks_of_ready) and the core is released: 1 only after a
         # core clock has taken the core out of its reset (the core really runs), and 0 at once when
         # a lock is lost, also when that stops the core clock. Answered here and not in the facade,
         # so a chip whose PLLs never lock reads 0 while 0xBE still answers and still reloads (the
         # test bank, testbank.py, answers its own rows)
-        ready = self.core_released & self.lock.all()
+        ready = self.core_released & self.locks_of_ready().all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
         # 0x4A: answered here for the same reason: bit 0 = a lock was lost, bits 1 to 4 = what

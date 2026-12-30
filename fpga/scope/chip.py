@@ -22,9 +22,15 @@ pins = BOARD.pins
 
 
 class Chip(Elaboratable):
+    """What a chip with another ADC interface replaces (link_chip.py): the clock part, the pads, the
+    image kinds it can be built as, phase_stepper and add_converter"""
+    CLOCKS, PADS, KINDS = Clocks, Pads, tuple(regmap_v3.IMAGE_KINDS)
+
     def __init__(self, spec):
         if not isinstance(spec, ImageSpec):
             raise TypeError("Chip(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
+        if spec.kind not in self.KINDS:
+            raise ValueError("no image of kind %s for this board, only %s" % (spec.kind, " ".join(self.KINDS)))
         self.spec = spec
         self.pins = {}
         for name, direction in pins.PINS:
@@ -33,11 +39,19 @@ class Chip(Elaboratable):
     def ports(self):
         return [self.pins[name] for name, direction in pins.PINS if direction != "io"]
 
+    def phase_stepper(self, clocks, core):
+        """the inputs of the capture phase stepper"""
+        return clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)
+
+    def add_converter(self, m, clocks, core, pads):
+        """the connections between the ADC side and the core"""
+        connect(m, pads.adc, core.adc)
+
     def elaborate(self, platform):
         m = Module()
-        m.submodules[HIER] = clocks = Clocks()      # the name the constraints are written with
+        m.submodules[HIER] = clocks = self.CLOCKS()      # the name the constraints are written with
         m.submodules.u_core = core = Top(self.spec, own_domains=False)
-        m.submodules.u_pads = pads = Pads(self.pins)
+        m.submodules.u_pads = pads = self.PADS(self.pins)
         # read by port_check.py, as is `tied`
         self.blocks = {HIER: clocks, "u_core": core, "u_pads": pads}
         self.tied = ()
@@ -51,15 +65,18 @@ class Chip(Elaboratable):
             m.d.comb += ClockSignal(domain).eq(clocks.clk[net])
             if domain != "core":
                 m.d.comb += ResetSignal(domain).eq(~clocks.released[domain])
+        # the domains of a converter link have no reset: their clocks come and go with the ADC side
+        for domain, net in clock_params.LINK_CLOCK.items():
+            m.domains += ClockDomain(domain, reset_less=True)
+            m.d.comb += ClockSignal(domain).eq(clocks.clk[net])
         m.d.comb += [
-            clocks.clk_in.eq(self.pins["clk_in"]),
-            clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase),
+            clocks.clk_in.eq(self.pins["clk_in"]), *self.phase_stepper(clocks, core),
             core.released.eq(clocks.released["core"]), pads.core_released.eq(clocks.released["core"]),
             pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.pll_lock_lost), pads.ref_ran.eq(clocks.ref_ran),
             pads.clk_lcd_out.eq(clocks.clk_lcd_out),
             pads.dac.eq(core.dac), pads.dac_clk_on.eq(core.dac_clk_on), pads.sleep.eq(core.top_settings.sleep),
         ]
-        connect(m, pads.adc, core.adc)
+        self.add_converter(m, clocks, core, pads)
         connect(m, pads.exmc, core.exmc)
         connect(m, core.lcd, pads.lcd)
         connect(m, core.board, pads.board)
