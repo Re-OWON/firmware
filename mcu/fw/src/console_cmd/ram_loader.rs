@@ -8,6 +8,7 @@
 use crate::console_cmd::console_dispatch;
 use crate::console_cmd::device::REBOOT_DELAY_CYCLES;
 use crate::console_cmd::flash::low_battery_reply;
+use crate::console_cmd::reply_queue::queue_reply;
 use crate::pass::acq::pass_reboot;
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{BandHw, show_busy_page};
@@ -36,7 +37,11 @@ pub(crate) fn take_pass(
 ) {
     pass_usb_poll(w.usb);
     console_dispatch(hw, w, power, diag, console, t);
-    w.acq.ram_loader.tick(t.ms, app::ram_loader::TIMEOUT_MS);
+    // A drive transfer leaves the drive free at its end until the drive step of the next pass
+    // (`pass_usb_send` below), so a waiting start gets its turn here before the next transfer.
+    if w.acq.ram_loader.tick(t.ms, app::ram_loader::TIMEOUT_MS, w.usb.disk.busy()) {
+        waiting_start(hw, w, power, t);
+    }
     // An ended take restarts the scope as console REBOOT does (the reply goes out, the files and
     // settings are flushed). REBOOT refuses to cut a drive transfer; here the restart waits for its
     // end (the drive is served below).
@@ -45,6 +50,14 @@ pub(crate) fn take_pass(
     }
     pass_reboot(hw, w, t.now);
     pass_usb_send(hw, w.usb);
+}
+
+/// `RAMLOADGO` again for a start that waited for the drive; a refusal goes out as its reply.
+#[inline(never)]
+fn waiting_start(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pass) {
+    let mut out = Line::new();
+    console_ram_loader(&mut out, RamLoadCmd::Start, hw, w, power, t);
+    queue_reply(w.usb.cdc_tx, out.as_bytes());
 }
 
 /// `RAMLOAD` / `RAMLOADW` / `RAMLOADX` / `RAMLOADGO`.
@@ -107,27 +120,38 @@ pub(super) fn console_ram_loader(
                 out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO not started")));
                 return;
             };
-            match start_checks(out, hw, w, power, len as usize) {
-                Some(header) => hand_over_to_loader(hw, w, &header),
-                None => w.acq.ram_loader.end(),
+            match start_checks(out, hw, w, power, len as usize, t.ms) {
+                Checked::Start(header) => hand_over_to_loader(hw, w, &header),
+                Checked::Waits => {} // no reply yet, `take_pass` tries again
+                Checked::Refused => w.acq.ram_loader.end(),
             }
         }
     }
 }
 
-/// The checks of `RAMLOADGO` on the take of `len` bytes, in order. A failed one says its refusal
-/// and gives None; with all passed, the header of the staged image.
+/// What the checks of `RAMLOADGO` give.
+enum Checked {
+    /// All passed: the header of the staged image.
+    Start(Header),
+    /// Only a drive transfer runs, the start waits for its end.
+    Waits,
+    /// One failed, its refusal is said.
+    Refused,
+}
+
+/// The checks of `RAMLOADGO` on the take of `len` bytes, in order.
 fn start_checks(
     out: &mut Line,
     hw: &Hw,
     w: &mut Work<'_>,
     power: &PowerState,
     len: usize,
-) -> Option<Header> {
+    ms: u32,
+) -> Checked {
     // 1. every declared byte is in
     if !w.acq.ram_loader.complete() {
         out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO incomplete")));
-        return None;
+        return Checked::Refused;
     }
     // 2. the header, link address, length, entry and CRC of the staged image
     let image_crc = |bytes: &[u8]| crc32(0, bytes);
@@ -141,7 +165,7 @@ fn start_checks(
                 Refusal::Entry => console::lit!(b"ERR RAMLOADGO entry"),
                 Refusal::Crc => console::lit!(b"ERR RAMLOADGO crc"),
             }));
-            return None;
+            return Checked::Refused;
         }
     };
     // 3. the battery floor (the jump leaves the app, so a weak cell must not brown out)
@@ -150,20 +174,25 @@ fn start_checks(
     );
     if let Err(low) = floor {
         low_battery_reply(out, "RAMLOADGO", low);
-        return None;
+        return Checked::Refused;
     }
     // 4. no task runs: a drive transfer (the loader reuses its paths), a data log, a file save, an
-    // arbitrary-wave load or a Self-cal would be cut by the jump
+    // arbitrary-wave load or a Self-cal would be cut by the jump. The transfer alone comes to its
+    // end during a take, so the start waits for it.
     let tasks =
         crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk, w.acq.acquire.readout());
-    if tasks.busy() {
+    let kept_busy = tasks.busy_in_take();
+    if kept_busy || w.usb.disk.busy() {
+        if !kept_busy && w.acq.ram_loader.start_waits(ms) {
+            return Checked::Waits;
+        }
         out.say(console::reply_lit(console::lit!(b"ERR RAMLOADGO busy")));
-        return None;
+        return Checked::Refused;
     }
-    Some(header)
+    Checked::Start(header)
 }
 
-/// Write a pending settings change (the flush of REBOOT; no task runs, `start_checks`), draw the
+/// Write a pending settings change (the flush of REBOOT; no task runs, no drive transfer), draw the
 /// note line and start the loader. The source is the whole staging buffer (`staging_start`, at or
 /// above `LINK_ADDR` by the memory.x assert); `words` rounds the image length up to words; the
 /// entry is `LINK_ADDR + entry_offset` and carries the Thumb bit. Never returns.
@@ -377,23 +406,63 @@ mod tests {
         assert!(failed.is_empty(), "no clean restart after: {failed:?}");
     }
 
-    #[test]
-    fn fwhost_a_start_while_the_drive_transfers_is_refused_and_the_restart_waits_for_it() {
-        let lock = staging_lock();
-        let mut h = scope(&lock);
+    /// A scope with a whole image; the PC has begun a read of its drive and takes no data yet.
+    fn scope_read_by_the_pc(lock: &StagingLock) -> Harness {
+        let mut h = scope(lock);
         stage(&mut h, 256, &image(256));
-        h.s.usb.disk.host_set_busy(true);
-        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO busy");
-        // the transfer is not cut: no restart, no take run, and no new take
+        h.pc_starts_a_drive_read();
+        h.passes(2);
+        assert!(h.s.usb.disk.busy(), "the transfer runs");
+        h
+    }
+
+    #[test]
+    fn fwhost_a_start_waits_for_the_drive_and_gets_its_turn_between_two_reads_of_the_pc() {
+        let lock = staging_lock();
+        let mut h = scope_read_by_the_pc(&lock);
+        assert_eq!(h.line("RAMLOADGO"), "", "no refusal while the PC reads");
+        h.passes(app::ram_loader::TIMEOUT_MS / PASS_MS); // the wait outlasts the time-out
+        assert_eq!(h.heard(), "");
+        let end = catch_unwind(AssertUnwindSafe(|| {
+            for _ in 0..RESTART_PASSES * 10 {
+                if h.pc_takes_drive_data() {
+                    h.pc_starts_a_drive_read(); // the PC asks for the next block at once
+                }
+                h.passes(1);
+            }
+        }));
+        let end = end.expect_err("the PC kept the loader from its start");
+        assert_eq!(end.downcast_ref::<&str>(), Some(&"ram loader start"));
+    }
+
+    #[test]
+    fn fwhost_a_start_is_refused_after_its_wait_and_the_restart_does_not_cut_the_transfer() {
+        let lock = staging_lock();
+        let mut h = scope_read_by_the_pc(&lock);
+        assert_eq!(h.line("RAMLOADGO"), "");
+        h.passes(app::ram_loader::START_WAIT_MS / PASS_MS - 2 * PASSES_PER_LINE);
+        assert_eq!(h.heard(), "", "it still waits");
         grant_a_record(&mut h);
-        for _ in 0..RESTART_PASSES {
-            // the drive step of a pass ends the harness's transfer (no command behind it)
-            h.s.usb.disk.host_set_busy(true);
+        h.passes(3 * PASSES_PER_LINE);
+        assert_eq!(h.heard().trim(), "ERR RAMLOADGO busy");
+        // no restart while the transfer runs, no take run and no new take
+        assert!(h.s.usb.disk.busy() && !took_a_record(&mut h));
+        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 256 }), "ERR RAMLOAD restarting");
+        while h.s.usb.disk.busy() {
+            h.pc_takes_drive_data();
             h.passes(1);
         }
-        assert!(!took_a_record(&mut h), "a record was taken on the staged bytes");
-        assert_eq!(run(&mut h, RamLoadCmd::Begin { len: 256 }), "ERR RAMLOAD restarting");
         restarts_within(&mut h, RESTART_PASSES);
+    }
+
+    /// The take keeps a save from its end, so waiting would only hold back the refusal.
+    #[test]
+    fn fwhost_a_start_during_a_file_save_is_refused_at_once_also_while_the_pc_reads() {
+        use scope_core::readout::Holder;
+        let lock = staging_lock();
+        let mut h = scope_read_by_the_pc(&lock);
+        core::mem::forget(h.s.acq.acquire.readout().claim(Holder::Csv).expect("free"));
+        assert_eq!(run(&mut h, RamLoadCmd::Start), "ERR RAMLOADGO busy");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The queries every background task answers: busy (auto-off is held off), progress (the progress
 //! bar 0x7D and the FRAME? end line) and exempt (the pass is left out of the LOOP? maximum). All
-//! three queries run over the one task list (`task_list!`); a new task implements this trait and is
+//! queries run over the one task list (`task_list!`); a new task implements this trait and is
 //! added there. Polls keep their own arguments.
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::FileState;
@@ -11,6 +11,11 @@ pub(crate) trait Task {
     /// The task is running, the auto power-off must not fire.
     fn busy(&self) -> bool {
         false
+    }
+    /// The task is running and does not end while a RAM loader take owns the scope: `take_pass`
+    /// serves the drive only.
+    fn busy_in_take(&self) -> bool {
+        self.busy()
     }
     /// The progress-bar percent, None = no bar.
     fn progress(&self) -> Option<u8> {
@@ -31,10 +36,13 @@ impl Task for usb_disk::Disk<'_> {
     fn busy(&self) -> bool {
         usb_disk::Disk::busy(self)
     }
+    fn busy_in_take(&self) -> bool {
+        false
+    }
 }
 
 /// The one task list: `$field: $ty` per task, in progress priority order. It defines `Tasks` (a
-/// borrow of each task) and its three queries, each over every task of the list (static dispatch: a
+/// borrow of each task) and its queries, each over every task of the list (static dispatch: a
 /// task's trait defaults fold away).
 macro_rules! task_list {
     ($($field:ident: $ty:ty),* $(,)?) => {
@@ -49,6 +57,10 @@ macro_rules! task_list {
             #[inline(always)]
             pub(crate) fn busy(&self) -> bool {
                 false $(|| Task::busy(self.$field))*
+            }
+            /// Any task is busy that a RAM loader take does not let end.
+            pub(crate) fn busy_in_take(&self) -> bool {
+                false $(|| Task::busy_in_take(self.$field))*
             }
             /// The progress of the first task that shows a bar (list order = priority).
             #[inline(always)]

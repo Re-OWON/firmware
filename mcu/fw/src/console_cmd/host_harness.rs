@@ -23,6 +23,8 @@ use usb_device::device::UsbDeviceState;
 
 /// fw time of one harness pass (the unit's loop runs a pass in a few ms; a reply comes after many).
 pub(crate) const PASS_MS: u32 = 10;
+/// The drive's bulk endpoint, IN and OUT (allocation order of pass/boot.rs `init_usb`).
+const DRIVE_ENDPOINT: usize = 5;
 /// Harness passes after each console line (the unit script's next line comes >= 100 ms later).
 pub(crate) const PASSES_PER_LINE: u32 = 20;
 /// Passes a console line may wait for its bytes to be read (a suspended CDC SCPI line holds the
@@ -493,6 +495,29 @@ impl Harness {
         }
     }
 
+    /// The PC asks for block 0 of the drive.
+    pub(crate) fn pc_starts_a_drive_read(&mut self) {
+        const BLOCK_BYTES: u32 = crate::drive_flash::SECTOR_SIZE as u32;
+        let mut command = Vec::from(*b"USBC");
+        command.extend(1u32.to_le_bytes());
+        command.extend(BLOCK_BYTES.to_le_bytes());
+        command.extend([0x80, 0, 10]); // data to the PC, unit 0, a 10-byte command
+        command.extend([0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]); // READ(10), 1 block
+        let sent = crate::usb::host::send(DRIVE_ENDPOINT, &command);
+        assert_eq!(sent, crate::usbd_model::Handshake::Ack);
+    }
+
+    /// The PC takes a packet of the drive, if there is one; true = the status that ends a command.
+    pub(crate) fn pc_takes_drive_data(&mut self) -> bool {
+        let packet = crate::usb::host::receive(DRIVE_ENDPOINT);
+        matches!(packet, crate::usbd_model::Handshake::Data(p) if p.len() == 13)
+    }
+
+    /// What the PC read on the console since the last reply.
+    pub(crate) fn heard(&mut self) -> String {
+        String::from_utf8_lossy(&core::mem::take(&mut self.heard)).into_owned()
+    }
+
     /// One console line (as typed on the CDC port, no line end) -> its reply (what the PC reads
     /// until `PASSES_PER_LINE` - 1 passes after the line has run and its reply has left the queue).
     pub(crate) fn line(&mut self, text: &str) -> String {
@@ -507,7 +532,7 @@ impl Harness {
             self.pass();
         }
         self.passes(PASSES_PER_LINE - 1);
-        String::from_utf8_lossy(&core::mem::take(&mut self.heard)).into_owned()
+        self.heard()
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the

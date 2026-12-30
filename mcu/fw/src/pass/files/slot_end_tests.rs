@@ -3,7 +3,6 @@
 use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
 use crate::settings_io::{DEBOUNCE_MS, MIN_INTERVAL_MS, SlotOp, State, defaults};
-use crate::usbd_model::Handshake;
 use settings::Slot;
 use ui::menu::Act;
 
@@ -123,33 +122,19 @@ fn the_power_off_saves_the_defaults_of_a_failed_factory_setting() {
     assert!(s1(&mut next) == Some(saved), "S1 stays as it was");
 }
 
-/// The drive's bulk endpoint, IN and OUT (allocation order of pass/boot.rs `init_usb`).
-const DRIVE_ENDPOINT: usize = 5;
-
-/// The PC starts to read block 0 and takes no data yet.
-fn start_pc_read(h: &mut Harness) {
-    const BLOCK_BYTES: u32 = drive_flash::SECTOR_SIZE as u32;
-    let mut command = Vec::from(*b"USBC");
-    command.extend(1u32.to_le_bytes());
-    command.extend(BLOCK_BYTES.to_le_bytes());
-    command.extend([0x80, 0, 10]); // data to the PC, unit 0, a 10-byte command
-    command.extend([0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]); // READ(10), 1 block
-    assert_eq!(crate::usb::host::send(DRIVE_ENDPOINT, &command), Handshake::Ack);
-    h.passes(2);
-    assert!(h.s.usb.disk.busy(), "the transfer runs");
-}
-
 #[test]
 fn a_slot_change_waits_for_a_busy_drive_and_is_no_failure() {
     for (key, end) in [(Act::SaveSetting, Some("Saved to S1")), (Act::FactorySetting, None)] {
         let (mut h, saved) = with_s1();
         let (writes, errors) = (h.s.files.saver.writes, h.s.files.saver.errors);
-        start_pc_read(&mut h);
+        h.pc_starts_a_drive_read();
+        h.passes(2);
+        assert!(h.s.usb.disk.busy(), "the transfer runs");
         act(&mut h, key);
         h.passes(TRY_PASSES);
         assert_eq!((note(&h), h.s.files.saver.writes), (None, writes), "{key:?} waits");
         while h.s.usb.disk.busy() {
-            let _ = crate::usb::host::receive(DRIVE_ENDPOINT);
+            h.pc_takes_drive_data();
             h.passes(1);
         }
         h.passes(TRY_PASSES);

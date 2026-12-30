@@ -10,6 +10,11 @@ use settings::loader_take::{LoadError, Take};
 /// `tick`); the host sends the next line well inside it.
 pub const TIMEOUT_MS: u32 = 5000;
 
+/// How long `RAMLOADGO` waits for the end of a drive transfer (ms) before it is refused. The host
+/// waits longer for the refusal (`GO_REPLY_S` in installer/common/rl_start.js); one that has gone
+/// on after 3 s looks for the loader for 20 s, which this must stay inside.
+pub const START_WAIT_MS: u32 = 10_000;
+
 /// Why `RAMLOAD <len>` is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BeginRefusal {
@@ -23,15 +28,18 @@ pub enum BeginRefusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RamLoader {
     take: Take,
-    /// The uptime ms of the last begin or write (the time-out measures from here).
+    /// The uptime ms of the last begin or write, or of the start that waits (the time-out and the
+    /// wait measure from here).
     last_ms: u32,
+    /// `RAMLOADGO` came and waits for the end of a drive transfer.
+    start_waits: bool,
     /// A take has begun and ended without a start: the fw restarts the scope.
     ended: bool,
 }
 
 impl RamLoader {
     pub const fn new() -> Self {
-        RamLoader { take: Take::new(), last_ms: 0, ended: false }
+        RamLoader { take: Take::new(), last_ms: 0, start_waits: false, ended: false }
     }
 
     /// Whether a take owns the staging buffer: from the first accepted `RAMLOAD` until the reset
@@ -58,6 +66,7 @@ impl RamLoader {
         }
         self.take.begin(len).map_err(|_| BeginRefusal::Length)?;
         self.last_ms = now_ms;
+        self.start_waits = false;
         Ok(())
     }
 
@@ -74,12 +83,29 @@ impl RamLoader {
         self.take.complete()
     }
 
-    /// A pass at uptime `now_ms`: an image being taken whose last begin or write is `timeout_ms` or
-    /// more ago ends the take (`end`). Uptime ms wraps; the span is a wrapping difference.
-    pub fn tick(&mut self, now_ms: u32, timeout_ms: u32) {
-        if self.take.active() && now_ms.wrapping_sub(self.last_ms) >= timeout_ms {
+    /// `RAMLOADGO` finds a drive transfer running at uptime `now_ms`: whether the start waits for
+    /// its end. False for a start that has waited already.
+    pub fn start_waits(&mut self, now_ms: u32) -> bool {
+        let first = !core::mem::replace(&mut self.start_waits, true);
+        if first {
+            self.last_ms = now_ms;
+        }
+        first
+    }
+
+    /// A pass at uptime `now_ms`: true = a waiting start is to be tried again, as no drive transfer
+    /// runs or it has waited `START_WAIT_MS`. An image being taken whose last begin or write is
+    /// `timeout_ms` or more ago ends the take (`end`), unless its start waits. Uptime ms wraps; the
+    /// span is a wrapping difference.
+    pub fn tick(&mut self, now_ms: u32, timeout_ms: u32, drive_busy: bool) -> bool {
+        let span = now_ms.wrapping_sub(self.last_ms);
+        if self.start_waits {
+            return !drive_busy || span >= START_WAIT_MS;
+        }
+        if span >= timeout_ms {
             self.end();
         }
+        false
     }
 
     /// `RAMLOADX`, the time-out or a refused start: the image being taken is dropped and the take
@@ -87,6 +113,7 @@ impl RamLoader {
     pub fn end(&mut self) {
         if self.take.active() {
             self.take.cancel();
+            self.start_waits = false;
             self.ended = true;
         }
     }
@@ -100,12 +127,12 @@ mod tests {
     fn a_take_times_out_but_a_write_keeps_it_alive() {
         let mut rl = RamLoader::new();
         rl.begin(300, 1_000).unwrap();
-        rl.tick(1_000 + 4_999, 5_000);
+        rl.tick(1_000 + 4_999, 5_000, false);
         assert!(!rl.ended(), "under the time-out it stays");
         rl.write(0, 128, 6_000).unwrap(); // a write resets the clock
-        rl.tick(6_000 + 4_999, 5_000);
+        rl.tick(6_000 + 4_999, 5_000, false);
         assert!(!rl.ended());
-        rl.tick(6_000 + 5_000, 5_000);
+        rl.tick(6_000 + 5_000, 5_000, false);
         assert!(rl.ended(), "past the time-out it has ended");
     }
 
@@ -114,9 +141,9 @@ mod tests {
         let mut rl = RamLoader::new();
         let start = u32::MAX - 100;
         rl.begin(300, start).unwrap();
-        rl.tick(start.wrapping_add(4_999), 5_000);
+        rl.tick(start.wrapping_add(4_999), 5_000, false);
         assert!(!rl.ended());
-        rl.tick(start.wrapping_add(5_000), 5_000);
+        rl.tick(start.wrapping_add(5_000), 5_000, false);
         assert!(rl.ended());
     }
 
@@ -133,10 +160,26 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_start_outlasts_the_time_out_and_ends_with_the_take() {
+        let mut rl = RamLoader::new();
+        rl.begin(300, 0).unwrap();
+        assert!(!rl.tick(4_000, 5_000, false), "no start was asked for");
+        assert!(rl.start_waits(4_000));
+        assert!(!rl.tick(13_999, 5_000, true) && !rl.ended());
+        assert!(rl.tick(13_999, 5_000, false), "the drive is free");
+        assert!(rl.tick(14_000, 5_000, true) && !rl.start_waits(14_000), "the wait is over");
+        rl.begin(300, 14_000).unwrap();
+        assert!(!rl.tick(14_000, 5_000, false), "a new take was not started yet");
+        assert!(rl.start_waits(14_000));
+        rl.end();
+        assert!(!rl.tick(14_000, 5_000, false), "a cancelled take is not started");
+    }
+
+    #[test]
     fn without_a_take_nothing_ends_and_nothing_times_out() {
         let mut rl = RamLoader::new();
         rl.end();
-        rl.tick(10_000_000, 5_000);
+        rl.tick(10_000_000, 5_000, false);
         assert!(!rl.active() && !rl.ended());
         assert_eq!(rl.begin(0, 0), Err(BeginRefusal::Length));
         assert!(!rl.active(), "a refused begin starts no take");
