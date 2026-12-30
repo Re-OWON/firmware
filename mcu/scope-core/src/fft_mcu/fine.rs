@@ -1,151 +1,260 @@
-//! The offset of a run's peak from its line (`Peak::fine`) and how far the line is below the tone
-//! (`Run::rise`): from the powers of the peak line and of its two neighbours, by the shape of
-//! the window's main lobe. The 16K take has its even lines in
-//! read 0 and its odd ones in read 1, in one arena: read 0 leaves the powers of its strongest line
-//! and of the even lines beside that one (`EvenLines`). Formulas: `docs/developer/45-fft.md`,
-//! section "Peak and labels".
+//! The offset of a tone from its line (`Peak::fine`) and how far the line is below the tone, for
+//! every line that may be a peak (`Tone`): from the levels of the line and of its two neighbours,
+//! by the shape of the window's main lobe. The 16K take has its even lines in read 0 and its odd
+//! ones in read 1, in one arena: read 0 leaves the level of the even line beyond the strongest one
+//! of each column (`Lines::beside`), so an odd line has both its neighbours. Formulas:
+//! `docs/developer/45-fft.md`, section "Peak and labels".
 
-use super::bins::{PF_MANT, line_slot, log2_of_parts, slot_get};
-use super::{FftSize, LOAD_SHIFT_8K, LOAD_SHIFT_16K_READ1, M, Run, Strongest, level_offset};
+use super::bins::{code_of, line_slot, log2_of_parts, pf_log2_parts, slot_get};
+use super::{
+    BESIDE_DC, COLUMNS, Columns, FLOOR_CODE, FftSize, LEVELS, LOAD_SHIFT_8K, LOAD_SHIFT_16K_READ1,
+    Lines, M, Run, Strongest,
+};
 use crate::fft::{FINE_PER_LINE, Window};
-use crate::num::isqrt;
+use crate::fft_peaks::NOISE_CODES;
+use crate::fft_view::amplitude;
 
-/// Bits of the mantissa in a `Power` (0.2 % of the power, 0.002 line in the offset).
-const MANT: u32 = 9;
-/// Added to the exponent of a `Power`: 2 x `Run::exp` + the level offset is at least -28.
-const SCALE_BIAS: i32 = 32;
-/// Half a line: the peak is the strongest line, so its tone is not further away.
-const HALF_LINE: i32 = FINE_PER_LINE as i32 / 2;
-/// The amplitude of the peak line in the scale of `Power::amplitude`.
-const PEAK_AMPLITUDE: i32 = 1 << 11;
+/// The largest offset an i8 holds to both sides.
+const MOST_FINE: i32 = FINE_PER_LINE as i32 - 1;
+/// The strongest line of a flat lobe is at most this far from its tone (0.59 line): the lobe is so
+/// flat that a line a little more than half a line away may read as high as the nearer one.
+const MOST_FINE_FLAT: i32 = 76;
+/// A neighbour more than this many codes (94 dB) below its line has no power.
+const NO_POWER: i32 = 2000;
+/// Power codes of one step of the levels read 0 leaves in `Lines::beside`, `FAR_EVEN` = the level
+/// of the column's line: 18 dB to both sides, and one tone has these two lines at most 14 dB apart.
+const FAR_STEP: i32 = 3;
+const FAR_EVEN: i32 = 128;
+/// `Lines::beside` of a column read 0 kept no level for.
+const FAR_NOT_KNOWN: u8 = 0;
+/// The column code of a neighbour that is not known: as one without power (`NO_POWER`).
+const NOT_KNOWN: i32 = 2 * FLOOR_CODE as i32;
+/// Added to the rise of a tone (at most 82) in `Lines::beside` when it is of the right column.
+const RIGHT: u8 = 128;
 
-/// The power of one line in one scale for both reads: the upper half of the pseudo-float (7 bits
-/// exponent, `MANT` bits mantissa), 0 = none.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Power(u16);
+/// Where the tone of a line is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tone {
+    /// `Peak::fine`.
+    pub fine: i8,
+    /// The power codes the tone is above its line.
+    pub rise: u8,
+}
 
-impl Power {
-    const NONE: Power = Power(0);
+impl Tone {
+    /// On its line, or not known.
+    pub(crate) const ON_LINE: Tone = Tone { fine: 0, rise: 0 };
 
-    const fn exponent(self) -> u32 {
-        (self.0 >> MANT) as u32
-    }
-
-    const fn mantissa(self) -> u32 {
-        1 << MANT | (self.0 & ((1 << MANT) - 1)) as u32
-    }
-
-    /// The amplitude where that of the line `peak`, not below this one, is `PEAK_AMPLITUDE`.
-    fn amplitude(self, peak: Power) -> i32 {
-        // the ratio of the powers in Q22: a mantissa has 10 bits
-        let mantissas = (self.mantissa() << 22) / peak.mantissa();
-        let ratio = mantissas.checked_shr(peak.exponent() - self.exponent()).unwrap_or(0);
-        isqrt(u64::from(ratio)) as i32
-    }
-
-    /// log2 in Q16.
-    fn log2(self) -> i32 {
-        log2_of_parts(self.exponent(), self.mantissa() << (30 - MANT))
+    /// The tone of a line whose neighbours are `below` and `above` codes lower than it.
+    fn of(win: Window, below: i32, above: i32) -> Tone {
+        if below.max(above) > NO_POWER {
+            return Tone::ON_LINE;
+        }
+        if win == Window::FlatTop {
+            // its lobe is flat: the line has the level of the tone
+            let fine = ((below - above) * 145 + 32) >> 6;
+            return Tone { fine: fine.clamp(-MOST_FINE_FLAT, MOST_FINE_FLAT) as i8, rise: 0 };
+        }
+        // a neighbour above the peak is a tone outside the shown span, or half a line away
+        let [near, far] = [below.min(above), below.max(above)].map(|codes| amplitude(codes.max(0)));
+        // The offset by each neighbour. They agree for one tone; a second tone close by moves them
+        // apart, and the smaller one keeps the level from rising by a tone that is not there.
+        let hann = win == Window::Hann;
+        let line = amplitude(0);
+        let by = |neighbour: i32| {
+            let part = if hann { 2 * neighbour - line } else { neighbour };
+            let sum = (line + neighbour).max(1);
+            (part * FINE_PER_LINE as i32 + sum / 2) / sum
+        };
+        let away = by(near).max(0);
+        // two steps: the stored far level is rounded (`FAR_STEP`), and the division rounds to 0
+        let least = away.min(2 - by(if hann { far } else { -far })).max(0);
+        // the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB
+        let rise = (least * least * if hann { 30 } else { 82 } + (1 << 11)) >> 12;
+        // both at most 82
+        Tone { fine: if above < below { away } else { -away } as i8, rise: rise as u8 }
     }
 }
 
-/// The strongest line of 16K read 0 and the powers of the even lines `line` - 2, `line` and
-/// `line` + 2.
-#[derive(Clone, Copy)]
+/// What the fold of the odd lines overwrites: of each column the strongest even line and its level.
 pub(super) struct EvenLines {
-    line: u16,
-    powers: [Power; 3],
+    in_column: [u8; COLUMNS],
+    levels: [i16; LEVELS],
 }
 
-impl EvenLines {
-    pub(super) const NONE: EvenLines = EvenLines { line: 0, powers: [Power::NONE; 3] };
-}
-
-/// The offset of a tone from its strongest line in 1/`FINE_PER_LINE` line and the power codes the
-/// line is below the tone; `powers` = those of the line below, the line and the line above.
-fn offset(win: Window, [below, at, above]: [Power; 3]) -> (i32, u8) {
-    if below == Power::NONE || above == Power::NONE {
-        return (0, 0);
-    }
-    if win == Window::FlatTop {
-        // 145 / 64 for each power code (2^10 of the Q16 logarithm)
-        let q16 = (above.log2() - below.log2()) * 145;
-        // its lobe is flat: the line has the level of the tone
-        return (((q16 + (1 << 15)) >> 16).clamp(-HALF_LINE, HALF_LINE), 0);
-    }
-    // a neighbour above the peak is a tone outside the shown span, or half a line away
-    let [near, far] = [below.max(above), below.min(above)].map(|power| power.min(at).amplitude(at));
-    // The offset by each neighbour. They agree for one tone; a second tone close by moves them
-    // apart, and the smaller one keeps the level from rising by a tone that is not there.
-    let hann = win == Window::Hann;
-    let by = |amplitude: i32| {
-        let part = if hann { 2 * amplitude - PEAK_AMPLITUDE } else { amplitude };
-        let sum = (PEAK_AMPLITUDE + amplitude).max(1);
-        (part * FINE_PER_LINE as i32 + sum / 2).div_euclid(sum)
-    };
-    let away = by(near).max(0);
-    let least = away.min(-by(if hann { far } else { -far })).max(0);
-    // the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB
-    let rise = (least * least * if hann { 30 } else { 82 } + (1 << 11)) >> 12;
-    (if above > below { away } else { -away }, rise as u8) // at most 82
+/// The strongest line of a column.
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnLine {
+    pub bin: usize,
+    /// Where the column has the level of its lines outside the DC lobe: in `levels` or in a trace.
+    pub index: usize,
 }
 
 impl Run {
-    /// The power of line `line` of the take, which the read in `arena` holds.
-    fn power(&self, line: usize, arena: &[[i16; 2]; M]) -> Power {
-        // its output k, whether that is a mirrored one (`Run::post`), the scale of its read
-        let (k, flip, shift) = match (self.size, line % 4) {
-            (FftSize::K8, _) => (line, 0, LOAD_SHIFT_8K),
-            (FftSize::K16, 1) => (line / 4, 0, LOAD_SHIFT_16K_READ1),
-            (FftSize::K16, 3) => (line / 4, M - 1, LOAD_SHIFT_16K_READ1),
-            (FftSize::K16, _) => (line / 2, 0, LOAD_SHIFT_8K),
-        };
-        // the line at half the sample rate has no slot
-        let e = if k < M { slot_get(&arena[line_slot(k) ^ flip]) } else { 0 };
-        if e == 0 {
-            return Power::NONE;
-        }
-        let octaves = 2 * i32::from(self.exp) + level_offset(shift) + SCALE_BIAS;
-        Power((e.wrapping_add_signed(octaves << PF_MANT) >> 16) as u16)
+    /// The strongest line of column `c`; `in_column` = `Lines::in_column` of the run, `dc` =
+    /// `Run::dc_lobe`.
+    #[inline(never)] // one copy: size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn column_line(view: Columns, dc: usize, in_column: &[u8; COLUMNS], c: usize) -> ColumnLine {
+        let first = view.first_bin(c);
+        let index = if first < dc { BESIDE_DC } else { c };
+        ColumnLine { bin: first + usize::from(in_column[c]), index }
     }
 
-    /// After the fold of read `read`: the offset and rise of the run's peak, for 16K read 0 the
-    /// even lines kept for it. None of them (0) where the lobe is not the window's (a padded
-    /// record, merged lines), beside the DC lobe, and with 16K for a peak that is not beside
-    /// the strongest even line.
-    #[inline(never)] // once per read: size over speed
+    /// The strongest line of column `c`, the offset of its tone (`Peak::fine`) and the column code
+    /// of the tone, after the last read; `lines` = the run's. A tone between the lines of two
+    /// columns is kept once, for the higher one of them in this run.
+    pub(crate) fn tone(&self, view: Columns, lines: &Lines, c: usize) -> (ColumnLine, i8, i32) {
+        let (kept, rise) = (lines.beside[c & !1] as i8, lines.beside[c | 1]);
+        let of = (c & !1) + usize::from(rise / RIGHT);
+        let dc = usize::from(self.dc_lobe());
+        let [own, at] = [c, of].map(|c| Self::column_line(view, dc, &lines.in_column, c));
+        let fine = (at.bin as i32 - own.bin as i32) * FINE_PER_LINE as i32 + i32::from(kept);
+        let level = |line: ColumnLine| i32::from(self.levels[line.index]);
+        // `Tone::ON_LINE` may be a tone that is not known: it is of its own line alone. Half a line
+        // of the 8K take is a bin of the 16K view, one step more than an i8 holds.
+        if (kept, rise % RIGHT) == (0, 0) || fine.abs() > FINE_PER_LINE as i32 + 1 {
+            return (own, 0, level(own));
+        }
+        (own, fine.clamp(-MOST_FINE, MOST_FINE) as i8, level(at) + i32::from(rise % RIGHT))
+    }
+
+    /// The power of the line `line` of the take, which the read in `arena` holds, as a
+    /// pseudo-float; 0 = none.
+    #[inline(never)] // one copy: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
-    pub(super) fn refine_peak(&mut self, read: u8, arena: &[[i16; 2]; M]) {
-        let Some(peak) = self.peak else { return };
-        let two_reads = self.size == FftSize::K16;
-        let first_of_two = two_reads && read == 0;
-        // a line of the 8K take is two of the 16K view
-        let line = usize::from(peak.bin) >> u8::from(self.half_bins());
-        let even_line = usize::from(self.even.line);
-        if !first_of_two
-            && (peak.bin <= u16::from(self.dc_lobe())
-                || self.fold_shift() > 0
-                || self.samples < FftSize::K8.n()
-                || two_reads && line.abs_diff(even_line) > 1)
-        {
-            return;
-        }
-        // read 0 holds the even lines only
-        let step = if first_of_two { 2 } else { 1 };
-        let powers = [line - step, line, line + step].map(|l| {
-            if two_reads && !first_of_two && l % 2 == 0 {
-                self.even.powers[(l + 2 - even_line) / 2]
-            } else {
-                self.power(l, arena)
+    fn power_of_line(&self, line: usize, arena: &[[i16; 2]; M]) -> u32 {
+        // its output k, whether that is a mirrored one (`Run::post`)
+        let (k, flip) = match (self.size, line % 4) {
+            (FftSize::K8, _) => (line, 0),
+            (FftSize::K16, 1) => (line / 4, 0),
+            (FftSize::K16, 3) => (line / 4, M - 1),
+            (FftSize::K16, _) => (line / 2, 0),
+        };
+        // the line at half the sample rate has no slot
+        if k < M { slot_get(&arena[line_slot(k) ^ flip]) } else { 0 }
+    }
+
+    /// After the fold of 16K read 0: how far the stronger one of the even lines beside the
+    /// strongest one of each column is below it, in `FAR_STEP`; it is the higher one of the two if
+    /// it lies in the next column. A tone whose strongest line is an odd one has that line between
+    /// these two. A column below the noise of the record keeps none: its even lines tell nothing
+    /// of a tone.
+    #[inline(never)] // once per run: size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn keep_far(&self, arena: &[[i16; 2]; M], lines: &mut Lines) {
+        let (view, base) = (self.shown_columns(), self.level_base(LOAD_SHIFT_8K));
+        let (dc, noise) = (usize::from(self.dc_lobe()), i16::from(self.noise) * 16);
+        for (c, beside) in lines.beside.iter_mut().enumerate() {
+            // the level of a column is at least that of its lines outside the DC lobe
+            if self.levels[c] < noise {
+                *beside = FAR_NOT_KNOWN;
+                continue;
             }
-        });
-        if first_of_two {
-            self.even = EvenLines { line: peak.bin, powers };
+            let ColumnLine { bin, index } = Self::column_line(view, dc, &lines.in_column, c);
+            let far = [bin.saturating_sub(2), bin + 2].map(|line| self.power_of_line(line, arena));
+            let below = i32::from(self.levels[index]) - code_of_power(far[0].max(far[1]), base);
+            let steps = (below + FAR_STEP * FAR_EVEN + FAR_STEP / 2) / FAR_STEP;
+            *beside = steps.clamp(1, 255) as u8;
+        }
+    }
+
+    /// The folds of 16K read 1, and the tones of the run.
+    #[inline(never)] // its frame holds `EvenLines`
+    pub(super) fn post_odd(&mut self, arena: &[[i16; 2]; M], lines: &mut Lines) {
+        let even = EvenLines { in_column: lines.in_column, levels: self.levels };
+        self.fold_bins(arena, lines, 1, 0);
+        self.fold_bins(arena, lines, 3, M - 1);
+        self.find_tones(arena, lines, Some(&even));
+    }
+
+    /// After the last fold: the tone of the strongest line of every column that may be a row of the
+    /// peak table, and the peak of the run: its strongest tone. A tone is on its line where the
+    /// lobe is not the window's (a padded record, merged lines), beside the DC lobe, and with 16K
+    /// for an odd line without the strongest even one of its column beside it; there the peak
+    /// stays the strongest line.
+    #[inline(never)] // once per run: size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn find_tones(
+        &mut self,
+        arena: &[[i16; 2]; M],
+        lines: &mut Lines,
+        even: Option<&EvenLines>,
+    ) {
+        if self.fold_shift() > 0 || self.samples < FftSize::K8.n() {
+            lines.beside = Lines::EMPTY.beside;
             return;
         }
-        let (fine, rise) = offset(self.win, powers);
-        self.rise = rise;
-        let fine = (fine << u8::from(self.half_bins())).min(i32::from(i8::MAX)) as i8;
-        self.peak = Some(Strongest { fine, ..peak });
+        let (view, dc) = (self.shown_columns(), usize::from(self.dc_lobe()));
+        // a line of the 8K take is two of the 16K view
+        let halves = u8::from(self.half_bins());
+        let shift = if even.is_some() { LOAD_SHIFT_16K_READ1 } else { LOAD_SHIFT_8K };
+        let base = self.level_base(shift);
+        // the least level of a row of the peak table
+        let clear = i16::from(self.noise) * 16 + NOISE_CODES as i16;
+        // the level of the strongest tone so far
+        let mut top = i32::MIN;
+        for pair in 0..COLUMNS / 2 {
+            // the level of a column is at least that of its lines outside the DC lobe
+            if self.levels[2 * pair].max(self.levels[2 * pair + 1]) < clear {
+                (lines.beside[2 * pair], lines.beside[2 * pair + 1]) = (0, 0); // `Tone::ON_LINE`
+                continue;
+            }
+            // The one of the two columns that may be a peak: two peaks never touch. It is the
+            // higher one, the left one of equal ones. With both beside DC the left one is in the
+            // lobe.
+            let at = [2 * pair, 2 * pair + 1].map(|c| Self::column_line(view, dc, &lines.in_column, c));
+            let [left, right] = at.map(|line| self.levels[line.index]);
+            let is_right = right > left || at[0].index == at[1].index;
+            let c = 2 * pair + usize::from(is_right);
+            let ColumnLine { bin, index } = at[usize::from(is_right)];
+            let level = i32::from(self.levels[index]);
+            let mut tone = Tone::ON_LINE;
+            if bin > dc {
+                let line = bin >> halves;
+                let code = |line: usize| code_of_power(self.power_of_line(line, arena), base);
+                let [below, above] = match even.filter(|_| line % 2 == 1) {
+                    None => [code(line - 1), code(line + 1)],
+                    Some(even) => {
+                        let near = i32::from(even.levels[index]);
+                        let far = near - FAR_STEP * (i32::from(lines.beside[c]) - FAR_EVEN);
+                        let first = bin - usize::from(lines.in_column[c]);
+                        let ahead = (first + usize::from(even.in_column[c])).wrapping_sub(line);
+                        match (ahead, lines.beside[c]) {
+                            (_, FAR_NOT_KNOWN) => [NOT_KNOWN; 2],
+                            (1, _) => [far, near],
+                            (usize::MAX, _) => [near, far],
+                            _ => [NOT_KNOWN; 2],
+                        }
+                    }
+                };
+                tone = Tone::of(self.win, level - below, level - above);
+            }
+            // in 1 / `FINE_PER_LINE` bin of the view
+            let fine = (i32::from(tone.fine) << halves).clamp(-MOST_FINE, MOST_FINE) as i8;
+            lines.beside[2 * pair] = fine as u8;
+            lines.beside[2 * pair + 1] = tone.rise + RIGHT * u8::from(is_right);
+            // The peak of the run is its strongest tone, the lowest one of equal ones: the first
+            // row of the peak table. A column with lines of the DC lobe alone has none.
+            let of_tone = level + i32::from(tone.rise);
+            if bin >= dc && of_tone > top {
+                top = of_tone;
+                // 1 code = 2^10 of the Q16 level
+                self.peak = Some(Strongest { bin: bin as u16, fine, level: level << 10 });
+                self.rise = tone.rise;
+            }
+        }
+    }
+}
+
+/// The column code of the line power `e` (pseudo-float; 0 = none); `base` = `Run::level_base` of
+/// the read that has the line.
+fn code_of_power(e: u32, base: i32) -> i32 {
+    match e {
+        0 => i32::from(FLOOR_CODE),
+        e => {
+            let (msb, m) = pf_log2_parts(e);
+            i32::from(code_of(log2_of_parts(msb, m) + base))
+        }
     }
 }

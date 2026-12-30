@@ -57,8 +57,8 @@ impl Size {
     }
 }
 
-/// The strongest bin of a spectrum and its power code in dBFS (0 = 0 dBFS); no bin above the floor
-/// = bin 0 at `fft_mcu::FLOOR_CODE`.
+/// The peak of a spectrum, its strongest tone: the bin and the power code in dBFS (0 = 0 dBFS); no
+/// bin above the floor = bin 0 at `fft_mcu::FLOOR_CODE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Peak {
     pub bin: u16,

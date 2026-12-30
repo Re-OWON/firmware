@@ -528,7 +528,7 @@ fn the_last_point_of_a_full_ring_does_not_change_the_spectrum() {
         for read in 0..size.reads() {
             r.load(read, 0, &pops, &mut arena);
             for step in ComputeStep::ALL {
-                r.compute(read, step, &mut arena, &mut [0; crate::fft_mcu::COLUMNS]);
+                r.compute(read, step, &mut arena, &mut { crate::fft_mcu::Lines::EMPTY });
             }
         }
         *r.cols()

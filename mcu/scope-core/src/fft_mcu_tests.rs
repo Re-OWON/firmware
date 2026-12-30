@@ -27,12 +27,13 @@ fn run_view(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Spectrum {
     assert_eq!(pops.len(), size.n() as usize);
     let mut arena = Box::new([[0i16; 2]; M]);
     let mut r = Run::view(size, win, fold);
+    let mut lines = Lines::EMPTY;
     for read in 0..size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
         }
         for step in ComputeStep::ALL {
-            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+            r.compute(read, step, &mut arena, &mut lines);
         }
     }
     r.spectrum()
@@ -437,16 +438,17 @@ fn post_equals_per_bin_post() {
             .collect();
         let mut arena = Box::new([[0i16; 2]; M]);
         let mut run = Run::view(size, win, fold);
+        let mut lines = Lines::EMPTY;
         for read in 0..size.reads() {
             for (i, chunk) in pops.chunks(2048).enumerate() {
                 run.load(read, i * 2048, chunk, &mut arena);
             }
             for &step in &ComputeStep::ALL[..7] {
-                run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+                run.compute(read, step, &mut arena, &mut lines);
             }
             let mut reference = run.clone();
             post_per_bin(&mut reference, read, &arena, ZERO_DBFS_Q16);
-            run.compute(read, ComputeStep::Post, &mut arena, &mut [0; COLUMNS]);
+            run.compute(read, ComputeStep::Post, &mut arena, &mut lines);
             assert_eq!(
                 run.spectrum(),
                 reference.spectrum(),
@@ -652,6 +654,7 @@ fn read_0_loaded_again_keeps_the_level() {
     let spectrum = |loads: usize| {
         let mut arena = Box::new([[0i16; 2]; M]);
         let mut run = Run::view(FftSize::K16, Window::Hann, Fold::default());
+        let mut lines = Lines::EMPTY;
         for read in 0..FftSize::K16.reads() {
             for _ in 0..if read == 0 { loads } else { 1 } {
                 for (i, chunk) in pops.chunks(64).enumerate() {
@@ -659,7 +662,7 @@ fn read_0_loaded_again_keeps_the_level() {
                 }
             }
             for step in ComputeStep::ALL {
-                run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+                run.compute(read, step, &mut arena, &mut lines);
             }
         }
         run.spectrum()
@@ -1050,7 +1053,7 @@ fn a_low_tone_of_a_short_view_is_the_peak() {
             let mut arena = Box::new([[0i16; 2]; M]);
             r.load(0, 0, &pops_of(&codes), &mut arena);
             for step in ComputeStep::ALL {
-                r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
+                r.compute(0, step, &mut arena, &mut { Lines::EMPTY });
             }
             assert_eq!(usize::from(r.peak().bin), v, "{shown:?} {win:?}");
         }
@@ -1081,7 +1084,7 @@ fn small_n_view_peak_bin() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
+                        r.compute(0, step, &mut arena, &mut { Lines::EMPTY });
                     }
                     let s = r.spectrum();
                     assert_eq!(s.peak_bin as usize, v, "{shift} {win:?} v {v} off {off}");
@@ -1099,7 +1102,7 @@ fn small_n_view_peak_bin() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(0, step, &mut arena, &mut [0; COLUMNS]);
+                        r.compute(0, step, &mut arena, &mut { Lines::EMPTY });
                     }
                     let z = r.spectrum();
                     let zcol = fold.columns_of(2 * b as u32).column(v as u16).unwrap();
@@ -1120,10 +1123,11 @@ fn small_n_view_peak_bin() {
 fn run_reference_dbfs(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
     let mut arena = Box::new([[0i16; 2]; M]);
     let mut r = Run::view(size, win, Fold::default());
+    let mut lines = Lines::EMPTY;
     for read in 0..size.reads() {
         r.load(read, 0, pops, &mut arena);
         for &step in &ComputeStep::ALL[..7] {
-            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+            r.compute(read, step, &mut arena, &mut lines);
         }
         post_per_bin(&mut r, read, &arena, 0);
     }
@@ -1167,7 +1171,7 @@ pub(crate) fn run_and_lines(size: FftSize, win: Window, fold: Fold, pops: &[u16]
 /// The new run `r` with the record `pops` computed, and its lines.
 pub(crate) fn finished(mut r: Run, pops: &[u16]) -> (Run, Lines) {
     let mut arena = Box::new([[0i16; 2]; M]);
-    let mut lines = [0; COLUMNS];
+    let mut lines = Lines::EMPTY;
     for read in 0..r.size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
@@ -1315,17 +1319,16 @@ fn the_level_of_a_peak_beside_other_lines_is_not_worse_than_its_line() {
     assert!(worse.is_empty(), "{worse:?}");
 }
 
-/// With a strong tone on an even line elsewhere, the lines kept from read 0 are not beside the
-/// peak: it reads its line, not an offset from the lines of the other tone.
+/// A strong tone on an even line elsewhere does not take the offset from a peak on an odd line.
 #[test]
-fn the_peak_away_from_the_strongest_even_line_reads_its_line() {
+fn the_peak_away_from_the_strongest_even_line_is_at_its_tone() {
     let n = FftSize::K16.n() as usize;
     let pops: Vec<u16> = sine(n, 128.0, &[(1001.2, 0.4), (2000.0, 0.3)])
         .iter()
         .map(|&c| i16::from(c) as u16)
         .collect();
     let peak = run_whole(FftSize::K16, Window::Rect, Fold::default(), &pops).peak_dbfs();
-    assert_eq!((peak.bin, peak.fine), (1001, 0));
+    assert!(peak.bin == 1001 && (peak.fine - 26).abs() <= 2, "{peak:?}"); // 0.2 line
 }
 
 /// fft::ZERO_DBFS_CODE (the linear default reference) is the offset peak_dbfs removes from the
@@ -1928,12 +1931,13 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                 // the odd cases recorded column codes of a per-window offset (RECORDED_ZERO_DBFS):
                 // add that offset to the dBFS codes
                 let mut r = Run::view(size, win, fold);
+                let mut lines = Lines::EMPTY;
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
                     for s in ComputeStep::ALL {
-                        r.compute(read, s, &mut arena, &mut [0; COLUMNS]);
+                        r.compute(read, s, &mut arena, &mut lines);
                         step(&arena);
                     }
                 }
@@ -2070,7 +2074,7 @@ fn compute_any_step_order_is_defined() {
                 if step >= 3 && std::mem::replace(&mut done[step as usize], true) {
                     continue;
                 }
-                r.compute(0, ComputeStep::at(u32::from(step)), &mut arena, &mut [0; COLUMNS]);
+                r.compute(0, ComputeStep::at(u32::from(step)), &mut arena, &mut { Lines::EMPTY });
             }
         }
     }
@@ -2124,6 +2128,7 @@ fn load_and_window_bits_are_pinned() {
                     let mut run = Run::view(size, win, Fold::default());
                     let mut arena = Box::new([[0x5a5ai16, -1234]; M]);
                     let mut h = 0xcbf2_9ce4_8422_2325;
+                    let mut lines = Lines::EMPTY;
                     for read in 0..size.reads() {
                         let mut first = 0;
                         while first < n {
@@ -2133,10 +2138,10 @@ fn load_and_window_bits_are_pinned() {
                             first += len;
                         }
                         h = digest(h, &run, &arena);
-                        run.compute(read, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
+                        run.compute(read, ComputeStep::Pre, &mut arena, &mut lines);
                         h = digest(h, &run, &arena);
                         for &step in &ComputeStep::ALL[1..] {
-                            run.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+                            run.compute(read, step, &mut arena, &mut lines);
                         }
                     }
                     let s = run.spectrum();

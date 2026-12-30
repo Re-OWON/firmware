@@ -1,6 +1,6 @@
 //! What runs once per drawn spectrum, a key press or a message: the table and the THD.
 use super::*;
-use crate::fft_view::{BELOW, MARK_ROWS, first_shown, row, table_rows};
+use crate::fft_view::{BELOW, MARK_ROWS, PeakLine, first_shown, row, table_rows};
 use crate::num::isqrt;
 use crate::setup::Setup;
 
@@ -18,11 +18,16 @@ impl ShownPeaks {
             table.join(&build(&traces[1], f, rate));
         }
         let mut shown = ShownPeaks { lane, both, table };
+        // the marker stands on the peak of the last run of the first trace
+        // (`fft_view::view_spans_both`): with average and max hold it may be another row than row 1
+        let marked = traces[lane].peak_column(f).filter(|_| f.marker).map(|(_, c)| c);
         for n in 0..MAX_ROWS {
+            let of_first = shown.lane_of(n) == lane;
             let lane = shown.lane_of(n);
             let Some(peak) = &mut shown.table.rows[n] else { continue };
             let code = traces[lane].code(usize::from(peak.column)) - i32::from(lower[lane]);
-            let mark = if f.marker && n == 0 { MARK_ROWS } else { 0 };
+            let on_marker = of_first && marked == Some(usize::from(peak.column));
+            let mark = if on_marker { MARK_ROWS } else { 0 };
             let y = row(code, f);
             peak.tip = (y != BELOW).then(|| (99 - (i32::from(y) + mark).min(99)) as u8);
         }
@@ -60,16 +65,14 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         return PeakTable::EMPTY;
     }
     let view = fft::columns(f);
-    let peaks = find(t, f);
+    let peaks = find(t, f, &|c| i32::from(t.peak_line(c, view).rise));
     let mut out = PeakTable { view, rate_milli_sps, ..PeakTable::EMPTY };
-    let run_peak = t.peak().unwrap_or(fft::Peak::NONE);
-    for (row, &c) in out.rows.iter_mut().zip(peaks.columns()) {
-        let line = t.peak_line(c, view);
-        let (mut code, mut fine) = (peaks.code(t, c) - i32::from(fft::ZERO_DBFS_CODE), 0);
-        if line == run_peak.bin {
-            (code, fine) = (t.tone_code(code, f.mode), run_peak.fine);
-        }
-        let tenth_db = fft::code_db_tenths(code as i16) as i16;
+    // the levels of the tones, not of their lines
+    let mut levels = [0; ROWS];
+    for ((row, level), &c) in out.rows.iter_mut().zip(&mut levels).zip(peaks.columns()) {
+        let PeakLine { line, fine, rise } = t.peak_line(c, view);
+        *level = peaks.code(t, c) + i32::from(rise);
+        let tenth_db = fft::code_db_tenths((*level - i32::from(fft::ZERO_DBFS_CODE)) as i16) as i16;
         *row = Some(Row { line, tenth_db, column: c as u16, fine, tip: None });
     }
     if let Some(p) = out.row(0) {
@@ -77,22 +80,24 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         // fundamental's peak bin) reaches at most this many columns to each side
         let lobe_cols = t.dc_bins(f).div_ceil(view.least_bins());
         let harmonic = |h| view.column_at(p.milli_hz * h, rate_milli_sps);
-        out.thd1 = thd(t, &peaks, harmonic, lobe_cols).map_or(0, |v| v.saturating_add(1));
+        out.thd1 = thd(t, &peaks, &levels, harmonic, lobe_cols).map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
 /// THD (0.01 %) of the fundamental, the first of `peaks` in column c0: the harmonics
 /// 2..=HARMONICS whose column `harmonic` tells, those inside the view. The `lobe_cols` columns to
-/// each side of c0 may hold the main lobe of the fundamental: no search reaches them.
+/// each side of c0 may hold the main lobe of the fundamental: no search reaches them. A harmonic
+/// that is one of `peaks` has the level of its tone in `levels`, a weaker one that of its line.
 fn thd(
     t: &Trace,
     peaks: &Peaks,
+    levels: &[i32; ROWS],
     harmonic: impl Fn(u64) -> Option<usize>,
     lobe_cols: usize,
 ) -> Option<u32> {
     let c0 = peaks.cols[0];
-    let l1 = peaks.code(t, c0);
+    let l1 = levels[0];
     let (mut sum, mut seen) = (0u64, false);
     for ch in (2..=HARMONICS).filter_map(harmonic) {
         // the search range ch - 1..=ch + 1 clear of the lobe columns c0 -+ lobe_cols
@@ -102,7 +107,8 @@ fn thd(
         seen = true;
         let lh = (ch.saturating_sub(1)..(ch + 2).min(COLUMNS)).map(|c| t.code(c)).max();
         if let Some(lh) = lh.filter(|&l| l >= peaks.floor) {
-            sum += ratio_q32(l1 - lh);
+            let row = peaks.columns().iter().position(|c| c.abs_diff(ch) <= 1);
+            sum += ratio_q32(l1 - row.map_or(lh, |n| levels[n]));
         }
     }
     // sqrt(sum / 2^32) x 100 % = sqrt(sum x 10^8 / 2^32) in 0.01 %

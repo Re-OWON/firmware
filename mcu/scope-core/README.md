@@ -318,12 +318,13 @@ is on the screen, so Average / Max hold show their own table).
 `ShownPeaks::of` makes the table and the plot row of each peak's tip once per drawn spectrum; the
 screen, the cursor lines and the keys read that one copy.
 
-Resolution: a peak is the strongest bin of one of the 300 view columns, and its frequency is that
-of the bin: a run gives the strongest bin of each column outside the DC lobe (`fft_mcu::Lines`),
-the trace those of the table's rows (`Trace::keep_lines`); with Average and Max hold a row names
-the last run's strongest bin in the column of the peak. A tone half way between two bins may have
-them in two columns of about one level: within TWIN_CODES (0.5 dB) the column of the run's peak is
-the peak, so that the row has its offset and stands at the marker. A peak is a local maximum
+Resolution: a peak is the strongest bin of one of the 300 view columns, its frequency, its level and
+its place in the table are those of the tone beside that bin (`fft_mcu::fine`). A run gives the
+strongest bin of each column outside the DC lobe and the tone of every second one (`fft_mcu::Lines`),
+the trace those of the table's rows (`Trace::keep_lines`), with Average and Max hold of the last run.
+"Pk", the marker and row 0 are one peak, the strongest tone of the run. A tone half way between two
+bins has two columns of about one level: within TWIN_CODES (0.5 dB) that of the run's peak is the
+peak. A peak is a local maximum
 outside the DC lobe (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
 WINDOW_CODES (60 dB) of the strongest shown one and at least NOISE_CODES (18.3 dB) above the noise
 of the record. That noise (`fft_mcu::noise_power`) is the level a quarter of the lines of the
@@ -344,8 +345,7 @@ other bins too, at x1 with 16K points and Hann 31 of its 33: a run and its trace
 these beside the 300 of the columns (`fft_mcu::BESIDE_DC`), averaged and held like them, and the
 search reads it for that column (`Peaks::code`). So a tone there has its row whatever the DC
 level, the column after it is no peak by the skirt of that tone, and row 0 is the marker's peak
-(`Trace::peak`: the strongest bin outside the lobe). The trace on the screen shows the column with
-DC. A column that can hold a bin of the main lobe of the fundamental is never read as a harmonic:
+(`Trace::peak`). The trace on the screen shows the column with DC. A column that can hold a bin of the main lobe of the fundamental is never read as a harmonic:
 the lobe reaches `dc_bins` bins to each side of the peak bin, a column holds at least span /
 COLUMNS bins, so that many columns (rounded up) to each side; a harmonic whose search range
 reaches them gives no THD.
@@ -453,8 +453,8 @@ size. A record of at most half the 8K take has its mean off the codes before the
 Post converts the bins to power codes (1/64 octave of power; `fft::ZERO_DBFS_CODE` = 0 dBFS = a
 full-scale sine on a bin centre; a column without power holds FLOOR_CODE) and folds them into
 the 300 view columns (column c = the maximum of the bins ceil(c S / 300) .. ceil((c + 1) S /
-300) (the last one excluded) of the shown span of S bins, `Fold`) and the peak (the strongest
-bin of the span outside the DC main lobe, `dc_bins`). Only the column and peak maxima take a
+300) (the last one excluded) of the shown span of S bins, `Fold`) and the strongest bin of the
+span outside the DC main lobe (`dc_bins`); the peak is the strongest tone (`Run::find_tones`). Only the column and peak maxima take a
 logarithm (it is monotone), so post costs one log2 per column and fold; read 1 of a 16K FFT has
 two folds (4k + 1, 4k + 3). The compute functions carry `#[optimize(speed)]` on the target build
 (`target_os = "none"`; the crate builds with opt-level "s", and the attribute is only stable

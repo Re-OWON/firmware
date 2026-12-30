@@ -135,7 +135,7 @@ mod tests {
     extern crate std;
     use super::*;
     use scope_core::fft::{Size, Window};
-    use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
+    use scope_core::fft_mcu::{Fold, Lines, M, Run};
     use scope_core::fft_view::lanes_lower;
     use scope_core::take::{ComputeStep, FftSize};
 
@@ -166,7 +166,7 @@ mod tests {
         };
         let pops: std::vec::Vec<u16> = (0..8192).map(sample).collect();
         let mut arena = std::boxed::Box::new([[0i16; 2]; M]);
-        let mut lines = [0; COLUMNS];
+        let mut lines = Lines::EMPTY;
         let mut run = Run::view(FftSize::K8, f.window, Fold { start: 0, zoom: f.zoom });
         for (i, chunk) in pops.chunks(2048).enumerate() {
             run.load(0, i * 2048, chunk, &mut arena);
@@ -313,7 +313,7 @@ mod tests {
         let source = Source::Both { next_ch2: false };
         let f = Fft { on: true, zoom: 1, size: Size::K8, source, ..Fft::DEFAULT };
         let trace = |drawn: &[(usize, i16)]| {
-            let mut cols = [0i16; COLUMNS];
+            let mut cols = [0i16; scope_core::fft_mcu::COLUMNS];
             for &(c, code) in drawn {
                 cols[c] = code;
             }

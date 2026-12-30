@@ -149,7 +149,7 @@ fn new_run(win: Window, samples: usize) -> Run {
 }
 
 fn finish(run: &mut Run, arena: &mut [[i16; 2]; M]) -> Lines {
-    let mut lines = [0; COLUMNS];
+    let mut lines = Lines::EMPTY;
     for step in ComputeStep::ALL.into_iter().filter(|&s| s != ComputeStep::Pre) {
         run.compute(0, step, arena, &mut lines);
     }
@@ -300,7 +300,7 @@ fn product_path_is_this_run(x: &[i16], win: Window, run: &Run) {
     let pops: Vec<u16> = x.iter().map(|&v| u16::from(v as i8 as u8)).collect();
     assert_eq!(i16::from(code(pops[0])), x[0], "the pop format");
     product.load(0, 0, &pops, &mut arena);
-    product.compute(0, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
+    product.compute(0, ComputeStep::Pre, &mut arena, &mut { Lines::EMPTY });
     finish(&mut product, &mut arena);
     assert_eq!(product.spectrum(), run.spectrum());
 }
@@ -387,7 +387,7 @@ fn stray_rows(size: Size, win: Window, samples: usize, zoom: u8, offset: f64) ->
     let fold = Fold { start: 0, zoom };
     let mut run = Run::view_shifted(FftSize::K8, win, fold, size, samples as u16);
     run.load(0, 0, &pops, &mut arena);
-    run.compute(0, ComputeStep::Pre, &mut arena, &mut [0; COLUMNS]);
+    run.compute(0, ComputeStep::Pre, &mut arena, &mut { Lines::EMPTY });
     let lines = finish(&mut run, &mut arena);
     let mut trace = crate::fft_view::Trace::new();
     let f = crate::fft::Fft { on: true, window: win, size, zoom, ..crate::fft::Fft::default() };

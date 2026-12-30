@@ -179,8 +179,8 @@ the FFT trace.
   marker / linear toggle. y from s >> 6.
 - **Linear:** e = ref_eff - c; lin = LIN_T[e mod 128] >> (e div 128) (e <= 0 -> 4096, shift >= 13 -> 0);
   y = clamp(((lin x gain) >> 16) - 100).
-- **Peak search** (§11): largest raw bin of the displayed span, DC main lobe excluded (rect 0, Hann 0-1, flat-top 0-4),
-  first wins; marker = the column of the largest y (first wins), tick {min(top + 8, 99), bottom}.
+- **Peak search** (§11): strongest tone of the displayed span, DC main lobe excluded (rect 0, Hann 0-1, flat-top 0-4),
+  the lowest of equal ones; marker = its column, tick {min(top + 8, 99), bottom}.
 - **Columns -> spans:** line y(c-1) -> y(c) per column (column 0: top = bottom = y) = the composite CH2 spans.
 - **Judge**: peak bin = 0xD2 (8K, same samples), power within 10 codes of 0xD3 (+ exponent), columns
   equal within 1 row where above the floor (y > -100 + 1), f/level vs gen truth; host f64 reference per function

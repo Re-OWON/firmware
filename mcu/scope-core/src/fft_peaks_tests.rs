@@ -1,6 +1,7 @@
 use super::*;
 use crate::fft::{Fft, Mode, Peak};
 use crate::fft_mcu::{FLOOR_CODE, dc_bins};
+use crate::fft_view::PeakLine;
 use crate::num::isqrt;
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
@@ -8,6 +9,12 @@ const OFF: i16 = fft::ZERO_DBFS_CODE as i16;
 
 fn fft() -> Fft {
     Fft { on: true, ..Fft::default() }
+}
+
+/// Keeps `lines`, one per column counted from its first, as those of the last run.
+fn keep(t: &mut Trace, lines: &[u8; COLUMNS], f: &Fft) {
+    let line = |c| (fft::columns(f).first_bin(c) + usize::from(lines[c])) as u16;
+    t.keep_lines(f, &|_, c| PeakLine { line: line(c), ..PeakLine::NONE });
 }
 
 /// A trace with the dBFS codes `lines` (column, code) over a flat floor, column codes as the run
@@ -29,7 +36,7 @@ fn trace_with_peak(lines: &[(usize, i32)], floor: i32, (bin, code): (u16, i16)) 
     line[col] = (usize::from(bin) - view.first_bin(col)) as u8;
     let mut t = Trace::new();
     t.update(&cols, Mode::Normal, 0, Peak { bin, code, fine: 0 });
-    t.keep_lines(&line, &fft());
+    keep(&mut t, &line, &fft());
     t
 }
 
@@ -104,7 +111,7 @@ fn zoomed_view_places_rows_in_the_shown_span() {
     // zoom x5 from bin 1024: the left edge is division 6 = bin 983.04, column 100 = division 10
     let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
     let mut t = trace(&[(100, -600)], -3000);
-    t.keep_lines(&[0; COLUMNS], &f);
+    keep(&mut t, &[0; COLUMNS], &f);
     let p = build(&t, &f, RATE);
     assert_eq!(p.row(0).unwrap().milli_hz, fft::bin_milli_hz(1639, RATE, f.points()));
     let (a, b) = fft::range_milli_hz(&f, RATE);
@@ -121,7 +128,7 @@ fn a_turned_view_gives_no_peak_the_line_of_another() {
     let mut t = trace(&[(0, -20), (100, -600), (200, -900)], -3000);
     let mut lines = [0; COLUMNS];
     (lines[100], lines[200]) = (3, 5);
-    t.keep_lines(&lines, &view(2, 0));
+    keep(&mut t, &lines, &view(2, 0));
     for turned in [view(2, 1024), view(3, 1024)] {
         let table = build(&t, &turned, RATE);
         assert_eq!([0, 1, 2].map(|n| table.column(n)), [Some(0), Some(100), Some(200)]);
@@ -365,7 +372,7 @@ fn every_zoom_lists_the_tones_and_none_of_the_noise() {
             let (run, lines) = run_and_lines(FftSize::K16, f.window, fold, &pops);
             let mut t = Trace::new();
             t.update_from(&run, &lines, &f);
-            floors.push(find(&t, &f).floor);
+            floors.push(find(&t, &f, &|_| 0).floor);
             let table = build(&t, &f, RATE);
             let lines: Vec<f64> =
                 (0..ROWS).map_while(|n| table.row(n)).map(|p| p.milli_hz as f64 / 1e5).collect();
@@ -628,4 +635,144 @@ fn rows_follow_two_tones_rect() {
 #[test]
 fn rows_follow_two_tones_flat_top() {
     rows_follow_two_tones(fft::Window::FlatTop);
+}
+
+/// How far row `n` is from the tone at `tone` lines of `codes`: in lines and dB.
+fn off_tone(table: &PeakTable, n: usize, lines: f64, (tone, codes): (f64, f64)) -> [f64; 2] {
+    let row = table.row(n).expect("a peak");
+    let level = f64::from(row.tenth_db) / 10.0;
+    [row.milli_hz as f64 / 1e5 / lines - tone, level - 20.0 * (codes / 128.0).log10()]
+}
+
+/// The largest offsets of a row from its tone: in lines and dB (0.05 of it the shown tenth).
+fn limits(window: fft::Window) -> [f64; 2] {
+    [if window == fft::Window::FlatTop { 0.05 } else { 0.02 }, 0.2]
+}
+
+/// The five rows are the five strongest tones, strongest first, each with its frequency and its
+/// level, not those of the line next to it: at every zoom and in a view that does not begin at
+/// 0 Hz, moved in steps of an eighth of a line under 0.4 codes of noise. A line alone is up to half
+/// a line and 1.4 dB (Hann) or 3.9 dB (Rect) off. With Rect the skirts of tones 91 lines apart, as
+/// the views of few lines need them, move each other by up to a tenth of a line.
+#[test]
+fn every_row_is_at_its_tone() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (size, window) in [Size::K16, Size::K8].map(|s| WINDOWS.map(|w| (s, w))).concat() {
+        let lines = f64::from(16384 / size.points()); // in cycles of the 16K record
+        let mut largest = [0.0f64; 2];
+        for (zoom, start_bin) in [(0, 0), (1, 0), (2, 0), (3, 0), (3, 2000)] {
+            let f = Fft { window, size, zoom, start_bin, ..fft() };
+            let first = fft::columns(&f).first_bin(0) as f64;
+            let mut limits = limits(window);
+            if window == fft::Window::Rect && zoom >= 2 {
+                limits[0] = 0.1;
+            }
+            for step in 0..8u32 {
+                let at = f64::from(step) / 8.0;
+                let tones = if zoom < 2 {
+                    [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0]
+                        .map(|h| ((164.0 + at) * h, 60.0 / h))
+                        .to_vec()
+                } else {
+                    // steps that give each tone an offset of its own
+                    [(41.0, 30.0), (132.2, 27.0), (223.4, 24.0), (318.6, 21.0), (409.8, 18.0)]
+                        .map(|(line, codes)| (first + at + line, codes))
+                        .to_vec()
+                };
+                let cycles: Vec<_> = tones.iter().map(|&(c, a)| (c * lines, a)).collect();
+                let pops = record_with_noise(u64::from(step), &cycles);
+                let table = build(&trace_of(&f, &pops, Trace::new()), &f, RATE);
+                for (n, &tone) in tones.iter().take(ROWS).enumerate() {
+                    let off = off_tone(&table, n, lines, tone);
+                    (0..2).for_each(|i| largest[i] = largest[i].max(off[i].abs()));
+                    if (0..2).any(|i| off[i].abs() > limits[i]) {
+                        wrong.push((size, window, zoom, start_bin, step, n, off));
+                    }
+                }
+            }
+        }
+        println!("{size:?} {window:?}: {:.3} line, {:.2} dB", largest[0], largest[1]);
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.3?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// A harmonic between two lines keeps its row before a weaker one on its line: with Rect the ninth
+/// of this square, 0.36 of a line off, has a line 0.3 dB below that of the eleventh.
+#[test]
+fn a_square_lists_its_harmonics_in_order() {
+    let f = Fft { window: fft::Window::Rect, size: fft::Size::K16, ..fft() };
+    let square = [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0].map(|h| (1813.0 / 11.0 * h, 60.0 / h));
+    let table = build(&trace_of(&f, &noisy_record(&square), Trace::new()), &f, RATE);
+    let rows = [0, 1, 2, 3, 4].map(|n| table.row(n).expect("a peak"));
+    for (row, (tone, _)) in rows.iter().zip(square) {
+        assert!((row.milli_hz as f64 / 1e5 - tone).abs() < 0.5, "{tone}: {rows:?}");
+    }
+    assert!(rows.is_sorted_by(|a, b| a.tenth_db > b.tenth_db), "{rows:?}");
+}
+
+/// With average and max hold a row does not jump between its tone and its line from run to run: a
+/// tone half way between the last line of a column and the first one of the next has two columns
+/// of one level, and the noise of the run says which is higher.
+#[test]
+fn a_held_row_stays_at_its_tone() {
+    use crate::fft::Size;
+    let mut wrong = Vec::new();
+    for (mode, window) in [Mode::Average, Mode::MaxHold].map(|m| WINDOWS.map(|w| (m, w))).concat() {
+        for (size, zoom) in [(Size::K16, 0), (Size::K8, 3)] {
+            let f = Fft { window, size, zoom, mode, avg_k: 3, ..fft() };
+            let (view, lines) = (fft::columns(&f), f64::from(16384 / size.points()));
+            for boundary in [101, 102, 151] {
+                let strong = (view.first_bin(40) as f64 + 0.2, 60.0);
+                let weak = (view.first_bin(boundary) as f64 - 0.5, 30.0);
+                let mut t = Trace::new();
+                for run in 0..16 {
+                    let tones = [strong, weak].map(|(line, a)| (line * lines, a));
+                    t = trace_of(&f, &record_with_noise(run, &tones), t);
+                    let off = off_tone(&build(&t, &f, RATE), 1, lines, weak);
+                    if (0..2).any(|i| off[i].abs() > limits(window)[i]) {
+                        wrong.push((mode, window, size, boundary, run, off));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:.3?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+/// "Pk", the marker and the first row are one peak, and the marker lifts the number of that peak
+/// alone. Fault: of two tones, one on its line and one 0.7 dB stronger half way between two lines
+/// (its lines read 0.7 dB less than the line of the other), the marker and "Pk" name the first and
+/// row 1 the second; with max hold the marker of the last run stands on row 2, and the number of
+/// row 1 is drawn a marker above its peak.
+#[test]
+fn the_marker_and_the_first_row_are_one_peak() {
+    use crate::fft_view::{MARK_ROWS, row};
+    let setup = crate::setup::Setup::default();
+    let tones = |on_line: f64, between: f64| [(1000.0, on_line), (2400.5, between)];
+    for window in [fft::Window::Hann, fft::Window::Rect] {
+        let f = Fft { window, size: fft::Size::K16, marker: true, ..fft() };
+        // 0.7 dB = a factor 1.084
+        let t = trace_of(&f, &noisy_record(&tones(40.0, 43.4)), Trace::new());
+        let table = build(&t, &f, RATE);
+        let (first, peak) = (table.row(0).expect("a row"), t.peak().expect("a peak"));
+        assert!((first.milli_hz as f64 / 1e5 - 2400.5).abs() < 0.05, "{window:?} {first:?}");
+        assert_eq!(t.peak_column(&f).map(|(_, c)| c), table.column(0), "{window:?} marker");
+        let label = (peak.milli_hz(RATE, f.points()), fft::code_db_tenths(peak.code));
+        assert_eq!(label, (first.milli_hz, first.tenth_db), "{window:?} Pk");
+
+        // max hold: the tone on its line was stronger once, the last run has the other one
+        let held = Fft { mode: Mode::MaxHold, ..f };
+        let t = trace_of(&held, &noisy_record(&tones(60.0, 43.4)), Trace::new());
+        let t = trace_of(&held, &record_with_noise(2, &tones(40.0, 43.4)), t);
+        let marked = t.peak_column(&held).map(|(_, c)| c).expect("a marker");
+        let traces = [t, Trace::new()];
+        let shown = ShownPeaks::of(&traces, &held, &setup, [0; 2]);
+        assert_eq!(shown.table.column(1), Some(marked), "{window:?} the marker is on row 2");
+        for (n, (column, tip)) in shown.table.tips().take(2).enumerate() {
+            let lift = if column == marked { MARK_ROWS } else { 0 };
+            let y = i32::from(row(traces[0].code(column), &held));
+            assert_eq!(tip.map(i32::from), Some(99 - (y + lift)), "{window:?} row {}", n + 1);
+        }
+    }
 }

@@ -9,7 +9,7 @@ For the FFT connect GEN Out to channel 1.
 3. Press Measure, F3 (FFT), then F1 (FFT) for On.
 4. Press F4 for page 2, then F2 (Zoom) until it reads x10. Press Return until no menu is open.
 
-![The spectrum (blue) from 0 to 150 kHz, 12.5 kHz per division. Pk is the highest line: 10 kHz, -12.1 dB](img/fft-square.png)
+![The spectrum (blue) from 0 to 150 kHz, 12.5 kHz per division. Pk is the strongest signal: 10 kHz, -12.1 dB](img/fft-square.png)
 
 A square wave contains its own frequency and its odd multiples: 10, 30, 50 to 150 kHz. A pure sine has
 one line; further lines are distortion or something that leaks into the signal.
@@ -22,7 +22,8 @@ one line; further lines are distortion or something that leaks into the signal.
 - If a flat part of the signal lies on the edge between two steps of the converter, the noise floor rises. The recorded
   samples then jump between the two steps: the floor is in the record, not a fault of the FFT.
 - To read the lines as numbers, set Peaks (page 3) to On. Every row gives the frequency and the
-  level of the signal, also of one between two FFT lines, strongest first. With FFT points of 1K to 4K, or a record of fewer than
+  level of the signal, also of one between two FFT lines, strongest first. Without the table `Pk` gives row 1, with Mode Average and Max hold
+  the strongest signal of the last record. With FFT points of 1K to 4K, or a record of fewer than
   8192 samples, the rows give the nearest line instead: up to half a step off and up to 1.4 dB low (Window Rect 3.9 dB, Flat top 0).
   Two signals closer than 3 lines (Flat top 5) are one row between them; with Window Rect a second tone close by can shift a row: use Hann.
   THD counts a harmonic without a row at the level of its line. The peak rows of an FFT.CSV are signals, not lines of the file.
@@ -33,7 +34,7 @@ one line; further lines are distortion or something that leaks into the signal.
   number in the spectrum, nor has one that stands so close to others that there is no room right of the tip or that its number would cover another peak of the table.
   Where both channels have the peak of one number at the same place, they share one white number above the higher tip.
 - With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Without
-  the table the lines CH1 and CH2 give the highest line of each. A level below the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
+  the table the lines CH1 and CH2 give the strongest signal of each. A level below the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.

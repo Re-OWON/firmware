@@ -129,6 +129,7 @@ mod bins;
 mod columns;
 mod fine;
 mod mean;
+mod scale;
 mod stages;
 mod window;
 
@@ -138,8 +139,8 @@ use bins::{
 };
 pub(crate) use columns::{BESIDE_DC, LEVELS};
 pub use columns::{Columns, DIVS_ACROSS, Fold, ZOOMS};
-use fine::EvenLines;
 use mean::MEAN_SHARE_FLATTOP;
+use scale::{LOAD_SHIFT_8K, LOAD_SHIFT_16K_READ1, ZERO_DBFS_Q16};
 use stages::{
     FRAC, GROUP, ROW_TW, Twiddle, column_shifts, column_store, fused_stages_column,
     fused_stages_row, radix4_point_sums, row_stages_tail, shr,
@@ -148,6 +149,8 @@ use window::{apply_window_flattop, apply_window_hann, apply_window_rect, dif4_ad
 
 #[cfg(test)]
 use bins::pf_enc;
+#[cfg(test)]
+use scale::level_offset;
 #[cfg(test)]
 use stages::{FUSED, column_load, column_peak, fused_stages, q31, shr64};
 #[cfg(test)]
@@ -161,33 +164,31 @@ use window::{
 pub struct Spectrum {
     /// Power code (1/64 octave; `ZERO_DBFS_CODE` = 0 dBFS) per view column.
     pub cols: [i16; COLUMNS],
-    /// Strongest bin of the displayed span outside the DC main lobe (lowest bin on a tie) and its
-    /// power code; bin 0 / FLOOR_CODE when every such bin is empty.
+    /// The line of the peak (`Run::peak`) and its power code; bin 0 / FLOOR_CODE when every bin of
+    /// the displayed span outside the DC main lobe is empty.
     pub peak_bin: u16,
     pub peak_code: i16,
 }
 
-/// Left shift of the load into the scratch for the 8K path's bins (the 8K take, the 16K read 0).
-const LOAD_SHIFT_8K: i32 = 8;
-/// The same for the 16K read 1 (its y sums are 2 bits coarser, `dif4_add`).
-const LOAD_SHIFT_16K_READ1: i32 = 10;
-/// log2 of the half amplitude 64 of a full-scale sine in the loaded record (the 0 dBFS bin).
-const HALF_AMPLITUDE_LOG2: i32 = 6;
-/// Level offset (octaves of power) of a record loaded with `load_shift` left shift bits: the power
-/// scales as the amplitude squared, and a full-scale sine's half amplitude is 2^6.
-const fn level_offset(load_shift: i32) -> i32 {
-    2 * (load_shift - HALF_AMPLITUDE_LOG2)
+/// What a run knows of single lines. Not in `Run`: two runs may be kept, one computes at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    /// The strongest bin of each view column outside the DC lobe, counted from the column's first
+    /// (`Columns::first_bin`).
+    pub in_column: [u8; COLUMNS],
+    /// Between the reads of a 16K take one level per column (`Run::keep_far`), after the last read
+    /// `Tone::fine` and `Tone::rise` for each two columns (`Run::tone`).
+    beside: [u8; COLUMNS],
 }
 
-/// `ZERO_DBFS_CODE` as a Q16 log2 level (1 code = 2^10): the fold adds it to the columns and the
-/// peak, `Run::peak_dbfs` removes it again.
-const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
+impl Lines {
+    pub const EMPTY: Lines = Lines { in_column: [0; COLUMNS], beside: [0; COLUMNS] };
+}
 
-/// The strongest bin of each view column outside the DC lobe, counted from the column's first
-/// (`Columns::first_bin`). Not in `Run`: two runs may be kept, one computes at a time.
-pub type Lines = [u8; COLUMNS];
-
-/// The strongest bin of a run: its number, the offset of its tone (`Peak::fine`) and its Q16 level.
+/// The peak of a run: the number of its line, the offset of its tone (`Peak::fine`) and the Q16
+/// level of the line. During the reads the strongest line of the displayed span outside the DC
+/// main lobe (the lowest one of equal ones), after the last read the line of the strongest tone
+/// (`Run::find_tones`).
 #[derive(Clone, Copy)]
 struct Strongest {
     bin: u16,
@@ -225,13 +226,11 @@ pub struct Run {
     pub(crate) levels: [i16; LEVELS],
     /// The column code of `noise_power` in steps of 16 codes (0.75 dB): a byte, for the static RAM.
     noise: i8,
-    /// None until a non-empty bin of the search range; its `fine` stands after the last read.
+    /// None until a non-empty bin of the search range.
     peak: Option<Strongest>,
     /// The power codes the tone of the peak is above its line, after the last read; 0 = on it or
     /// not known.
     rise: u8,
-    /// 16K: what read 0 leaves for the offset of the peak.
-    even: EvenLines,
     fold: Fold,
     /// The view of the 8K take has N = 8192 >> view_shift; -1 = a 16K view (`half_bins`), 0 = N is
     /// the take's.
@@ -302,7 +301,6 @@ impl Run {
             noise: i8::MIN,
             peak: None,
             rise: 0,
-            even: EvenLines::NONE,
             fold,
             view_shift: match (size, shown) {
                 (FftSize::K8, Size::K16) => -1,
@@ -356,7 +354,7 @@ impl Run {
         match step {
             ComputeStep::Pre => {
                 if read == 0 {
-                    lines.fill(0);
+                    *lines = Lines::EMPTY;
                 }
                 self.pre(read, arena);
             }
@@ -434,11 +432,6 @@ impl Run {
             },
             None => Peak::NONE,
         }
-    }
-
-    /// The power codes the tone of `peak` is above its line; 0 = on it or not known.
-    pub(crate) fn peak_rise(&self) -> u8 {
-        self.rise
     }
 
     fn pre(&mut self, read: u8, arena: &mut [[i16; 2]; M]) {
@@ -655,14 +648,16 @@ impl Run {
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn post(&mut self, read: u8, arena: &[[i16; 2]; M], lines: &mut Lines) {
         match (self.size, read) {
-            (FftSize::K8, _) => self.fold_bins(arena, lines, 0, 0),
-            (FftSize::K16, 1) => {
-                self.fold_bins(arena, lines, 1, 0);
-                self.fold_bins(arena, lines, 3, M - 1);
+            (FftSize::K8, _) => {
+                self.fold_bins(arena, lines, 0, 0);
+                self.find_tones(arena, lines, None);
             }
-            (FftSize::K16, _) => self.fold_bins(arena, lines, 0, 0),
+            (FftSize::K16, 1) => self.post_odd(arena, lines),
+            (FftSize::K16, _) => {
+                self.fold_bins(arena, lines, 0, 0);
+                self.keep_far(arena, lines);
+            }
         }
-        self.refine_peak(read, arena);
     }
 
     /// Fold the bins stride k + phase (8K stride 1, in a 16K view 2; 16K read 0 (phase 0) stride 2,
@@ -680,20 +675,17 @@ impl Run {
         phase: usize,
         slot_flip: usize,
     ) {
-        let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
-            (FftSize::K8, _) if !self.half_bins() => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
+        let (bins, load_shift, stride_log2) = match (self.size, phase) {
+            (FftSize::K8, _) if !self.half_bins() => (M, LOAD_SHIFT_8K, 0),
             // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of
             // the 16K sum_w; the 8K take in a 16K view stands on the same bins
-            (FftSize::K8, _) | (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
-            (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
+            (FftSize::K8, _) | (FftSize::K16, 0) => (M, LOAD_SHIFT_8K, 1),
+            (FftSize::K16, _) => (M / 2, LOAD_SHIFT_16K_READ1, 2),
         };
         let shift = u32::from(self.fold_shift());
-        let view = self.fold.columns(log2_b - shift);
+        let view = self.shown_columns();
         let dc = usize::from(self.dc_lobe());
-        // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
-        // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
-        let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
-        let base = ((2 * i32::from(self.exp) + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
+        let base = self.level_base(load_shift);
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
         let first_bin = |c: usize| view.first_bin(c);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins` (a
@@ -732,7 +724,7 @@ impl Run {
         // the strongest bin outside the DC lobe (power 0: none yet) and its column
         let mut best = ((0u32, 0usize), 0usize);
         let mut k0 = k_of(first_bin(0));
-        for (c, line) in lines.iter_mut().enumerate() {
+        for (c, line) in lines.in_column.iter_mut().enumerate() {
             let k1 = k_of(first_bin(c + 1));
             let split = k_dc.clamp(k0, k1);
             let (lobe, open) = (strongest(k0, split), strongest(split, k1));
@@ -764,7 +756,7 @@ impl Run {
             if better {
                 self.peak = Some(Strongest { bin: best_bin, fine: 0, level: l });
                 // of two bins of one code the peak's: the table and the marker name one line
-                lines[best_col] = (usize::from(best_bin) - first_bin(best_col)) as u8;
+                lines.in_column[best_col] = (usize::from(best_bin) - first_bin(best_col)) as u8;
             }
         }
     }

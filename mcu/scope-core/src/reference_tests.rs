@@ -535,12 +535,13 @@ fn fft_new(
 ) -> new_fft::Spectrum {
     let mut rn = new_fft::Run::view(size, win, new_fft::Fold { start, zoom });
     let mut an = Box::new([[0i16; 2]; new_fft::M]);
+    let mut lines = new_fft::Lines::EMPTY;
     for read in 0..size.reads() {
         for &(i, k) in cs {
             rn.load(read, i, &p[i..i + k], &mut an);
         }
         for step in crate::take::ComputeStep::ALL {
-            rn.compute(read, step, &mut an, &mut [0; new_fft::COLUMNS]);
+            rn.compute(read, step, &mut an, &mut lines);
         }
     }
     new_fft::tests::dbfs(rn.spectrum())
@@ -599,9 +600,33 @@ fn fft_columns_match_f64() {
     }
 }
 
+/// The level of the tone of line `line` in dBFS: the highest one of the f64 transform of the record
+/// less its mean, up to half a line to each side. Not for Flat top: its tone has the
+/// level of the line.
+fn tone_db(x: &[i8], win: Window, line: usize) -> f64 {
+    use std::f64::consts::TAU;
+    let n = x.len() as f64;
+    let weight = |i: usize| match win {
+        Window::Hann => 0.5 - 0.5 * (TAU * i as f64 / n).cos(),
+        Window::Rect | Window::FlatTop => 1.0,
+    };
+    let sum_w: f64 = (0..x.len()).map(weight).sum();
+    let mean = x.iter().enumerate().map(|(i, &c)| f64::from(c) * weight(i)).sum::<f64>() / sum_w;
+    let level = |step: i32| {
+        let turn = TAU * (line as f64 + f64::from(step) / 32.0) / n;
+        let (re, im) = x.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, &c)| {
+            let (v, (sin, cos)) = ((f64::from(c) - mean) * weight(i), (turn * i as f64).sin_cos());
+            (re + v * cos, im - v * sin)
+        });
+        20.0 * (re.hypot(im) / (sum_w / 2.0 * 128.0)).log10()
+    };
+    (-16..=16).map(level).fold(f64::MIN, f64::max)
+}
+
 /// The peak of the 8K and 16K spectra of the same cases: the strongest f64 bin in view and outside
-/// the DC lobe, or one within `TOL_CODES` of it, and its level within `TOL_CODES`. A record with
-/// nothing in view has no peak to judge.
+/// the DC lobe, or one within `TOL_CODES` of it, and its level within `TOL_CODES`. A weaker bin is
+/// the peak only if its tone, which lies between two bins, is the stronger one, within `TOL_CODES`.
+/// A record with nothing in view has no peak to judge.
 #[test]
 fn fft_peak_matches_f64() {
     use crate::fft_mcu::tests::TOL_CODES;
@@ -622,7 +647,8 @@ fn fft_peak_matches_f64() {
         };
         assert_eq!(new_fft::dc_bins(win, 0), dc_lobe, "case {case}: the DC lobe of the code");
         let first = view.bins(0).start.max(dc_lobe);
-        let strongest = bins[first..end].iter().copied().fold(f64::MIN, f64::max);
+        let line = (first..end).max_by(|&a, &b| bins[a].total_cmp(&bins[b])).expect("a view");
+        let strongest = bins[line];
         if strongest < FFT_VISIBLE_DB {
             continue;
         }
@@ -630,8 +656,14 @@ fn fft_peak_matches_f64() {
         let at_peak = bins[usize::from(got.peak_bin)];
         let level = f64::from(got.peak_code) * DB_PER_CODE;
         assert!((first..end).contains(&usize::from(got.peak_bin)), "case {case}: peak out of view");
-        assert!(strongest - at_peak <= limit, "case {case}: {at_peak} dBFS, not {strongest}");
-        assert!((level - strongest).abs() <= limit, "case {case}: {level} dBFS, not {strongest}");
+        let mut want = strongest;
+        if strongest - at_peak > limit {
+            assert!(win != Window::FlatTop, "case {case}: {at_peak} dBFS, not {strongest}");
+            let [peak, other] = [usize::from(got.peak_bin), line].map(|b| tone_db(&x, win, b));
+            assert!(other - peak <= limit, "case {case}: a tone of {peak} dBFS, not {other}");
+            want = at_peak;
+        }
+        assert!((level - want).abs() <= limit, "case {case}: {level} dBFS, not {want}");
         judged += 1;
     }
     assert!(judged >= 30, "{judged} judged");

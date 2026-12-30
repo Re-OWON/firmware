@@ -27,7 +27,7 @@ const WINDOW_CODES: i32 = 1276;
 /// ... and at least this many codes above the noise of the whole record, whatever part of it is
 /// shown (`Trace::noise_code`; 18.3 dB, 12.9 dB above the mean power of white noise): the strongest
 /// of 8192 lines of noise passes it in at most one record of two hundred (Hann, Flat top).
-const NOISE_CODES: i32 = 390;
+pub(crate) const NOISE_CODES: i32 = 390;
 /// ... and with max hold at least this many codes (10 dB) above the lowest shown level: the held
 /// noise of many runs stands above that of one.
 const HELD_CODES: i32 = 213;
@@ -67,7 +67,7 @@ struct Row {
     tenth_db: i16,
     /// The view column of the line.
     column: u16,
-    /// `Peak::fine` in the row on the line of the run's peak, else 0.
+    /// `Peak::fine`.
     fine: i8,
     /// The plot row of the peak's tip or of the marker on it, 0 = the top one; None = below the
     /// plot, or a table that is of no drawn spectrum.
@@ -188,9 +188,10 @@ impl Peaks {
     }
 }
 
-/// The peaks of trace `t` at view `f`.
+/// The peaks of trace `t` at view `f`, chosen and ordered by the level of their tone: that of the
+/// column and `rise` codes, for a column its line does not reach the tone by.
 #[inline(never)] // one copy: the trace update and the table
-pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
+pub(crate) fn find(t: &Trace, f: &Fft, rise: &dyn Fn(usize) -> i32) -> Peaks {
     let (view, dc) = (fft::columns(f), t.dc_bins(f));
     let shown = view.shown();
     let first_clear = (0..shown).find(|&c| view.first_bin(c) >= dc).unwrap_or(shown);
@@ -233,13 +234,13 @@ pub(crate) fn find(t: &Trace, f: &Fft) -> Peaks {
         // from the right: of equal levels the leftmost stays
         let (mut best, mut level) = (None, out.floor);
         for c in tops[..n].iter().map(|&c| usize::from(c)) {
-            let v = out.code(t, c);
+            let v = out.code(t, c) + rise(c);
             if v >= level && out.columns().iter().all(|&p| p.abs_diff(c) >= MIN_SEP) {
                 (best, level) = (Some(c), v);
             }
         }
         let Some(c) = best else { break };
-        let twin = |&p: &usize| p.abs_diff(c) == 1 && out.code(t, p) + TWIN_CODES >= level;
+        let twin = |&p: &usize| p.abs_diff(c) == 1 && out.code(t, p) + TWIN_CODES >= out.code(t, c);
         out.cols[out.n] = run_peak.filter(twin).unwrap_or(c);
         out.n += 1;
     }

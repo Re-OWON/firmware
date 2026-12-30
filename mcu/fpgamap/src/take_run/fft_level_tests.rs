@@ -2,7 +2,7 @@
 //! give the same peak, trace rows, dBFS levels and peak table as the log below.
 
 use super::*;
-use scope_core::fft_mcu::COLUMNS;
+use scope_core::fft_mcu::{COLUMNS, Lines};
 use scope_core::fft_peaks;
 
 const RATE_MILLI_SPS: u64 = 1_000_000_000;
@@ -33,7 +33,7 @@ fn finished(
         &setup(),
         LOOP_GEN,
     );
-    let (a, mut lines) = (arena(), [0; COLUMNS]);
+    let (a, mut lines) = (arena(), Lines::EMPTY);
     for read in 0..size.reads() {
         for (i, piece) in pops[..size.n() as usize].chunks(64).enumerate() {
             f.run.load(read, 64 * i, piece, a);

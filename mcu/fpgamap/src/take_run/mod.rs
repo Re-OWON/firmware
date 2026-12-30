@@ -482,9 +482,9 @@ pub struct TakeRunBufs {
 // kept setup of the held frames + 8 B for the count of statistics resets the Trend ring follows (1
 // B and its padding).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
-// all buffers together, on the 64-bit host (the thumb target is smaller); 300 B are `fft_lines`,
-// 2 * 10 B the kept lines of the peak table, 96 B the shown peaks (`peaks`, made once a spectrum)
-const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8400);
+// all buffers together, on the 64-bit host (the thumb target is smaller); 600 B are `fft_lines`,
+// 2 * 20 B the kept lines of the peak table, 96 B the shown peaks (`peaks`, made once a spectrum)
+const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8712);
 
 impl TakeRunBufs {
     pub const fn new() -> Self {
@@ -492,7 +492,7 @@ impl TakeRunBufs {
             frame: crate::spans::FrameUpload::new(),
             meas: [MeasState::Idle, MeasState::Idle],
             view_trace: [Trace::new(), Trace::new()],
-            fft_lines: [0; fft_mcu::COLUMNS],
+            fft_lines: fft_mcu::Lines::EMPTY,
             peaks: ShownPeaks::EMPTY,
             latest_fft: None,
             view_key: ViewKey(0),
@@ -515,7 +515,7 @@ impl TakeRunBufs {
             let traces = addr_of_mut!((*p).view_trace) as *mut Trace;
             traces.write(Trace::new());
             traces.add(1).write(Trace::new());
-            addr_of_mut!((*p).fft_lines).write([0; fft_mcu::COLUMNS]);
+            addr_of_mut!((*p).fft_lines).write(fft_mcu::Lines::EMPTY);
             addr_of_mut!((*p).peaks).write(ShownPeaks::EMPTY);
             addr_of_mut!((*p).latest_fft).write(None);
             addr_of_mut!((*p).view_key).write(ViewKey(0));

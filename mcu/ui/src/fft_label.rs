@@ -1169,7 +1169,7 @@ mod tests {
     /// version gave ~+84 dB with Hann).
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
-        use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
+        use scope_core::fft_mcu::{Fold, M, Run};
         use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
@@ -1186,12 +1186,13 @@ mod tests {
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
                 let mut arena = Box::new([[0i16; 2]; M]);
                 let mut r = Run::view(size, win, Fold::default());
+                let mut lines = fft_mcu::Lines::EMPTY;
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
                     for step in ComputeStep::ALL {
-                        r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+                        r.compute(read, step, &mut arena, &mut lines);
                     }
                 }
                 let sp = r.spectrum();
@@ -1223,7 +1224,7 @@ mod tests {
     /// 10X reads +20 dB; the table rows take the same offset; dBFS and Linear keep the dBFS level.
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
-        use scope_core::fft_mcu::{COLUMNS, Fold, M, Run};
+        use scope_core::fft_mcu::{Fold, M, Run};
         use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
@@ -1244,12 +1245,13 @@ mod tests {
                 .collect();
             let mut arena = Box::new([[0i16; 2]; M]);
             let mut r = Run::view(size, Window::FlatTop, Fold::default());
+            let mut lines = fft_mcu::Lines::EMPTY;
             for read in 0..size.reads() {
                 for (i, chunk) in pops.chunks(2048).enumerate() {
                     r.load(read, i * 2048, chunk, &mut arena);
                 }
                 for step in ComputeStep::ALL {
-                    r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+                    r.compute(read, step, &mut arena, &mut lines);
                 }
             }
             let peak = shown_peak(run(r.peak_dbfs(), true));

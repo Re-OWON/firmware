@@ -99,15 +99,15 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   `linear_row_is_the_dbfs_amplitude`, `db_row_of_the_same_dbfs_is_the_same_in_every_window`). A unit change sets the unit's default
   reference and gain; a window change keeps the reference.
 - **Spans:** column c draws the line from y(c-1) to y(c) (top = max, bottom = min); column 0 is the point y(0). A line that ends below the range is drawn to the bottom row, one wholly below it is EMPTY.
-- **Marker:** with the marker on, a tick of 8 rows (1/3 division) above the top of the column of the largest y (first wins),
-  drawn in that column's span. With CH1+CH2 the one marker is on the first shown spectrum.
+- **Marker:** with the marker on, a tick of 8 rows (1/3 division) above the top of the column of the peak (§6), drawn in that column's span. With CH1+CH2 the one marker is on the first shown spectrum.
 
 ## 6. Peak and labels
-- **Peak:** per run, the strongest bin of the displayed span outside the DC main lobe (§2); the lowest bin wins a tie;
-  none = bin 0 / `FLOOR_CODE`. It comes from the raw bins of the run, not from the averaged or held trace. Frequency =
+- **Peak:** per run, the strongest tone of the displayed span outside the DC main lobe (§2), the lowest one of equal ones; none = bin 0 / `FLOOR_CODE`.
+  "Pk", the marker and row 1 of the table are this one peak. With average and max hold "Pk" and the marker stay with the last run, row 1 is the strongest of the drawn trace.
+  Where no tone is known (nothing above the noise threshold of the table, a record of fewer than 8192 samples, merged bins) it is the strongest bin. Frequency =
   (bin + offset) x sample rate / N; the offset (`mcu/scope-core/src/fft_mcu/fine.rs`, -1/2 to 1/2 bin in steps of 1/128) puts a tone between two bins. With a0 the
   amplitude of the peak bin and a1 of its stronger neighbour, towards which it points: Rect a1 / (a0 + a1), Hann (2 a1 - a0) / (a0 + a1), not below 0. Flat top: (c[k+1] - c[k-1]) x 145 / 64 in 1/128 bin, c = power code (§4).
-  It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for a peak more than one bin from the strongest even bin.
+  It is 0 (the frequency of the bin) next to the DC main lobe, without power in a neighbour, with a record of fewer than 8192 samples or merged bins, and with 16384 points for an odd bin without the strongest even one of its column beside it.
 - **Level of the peak:** the bin of a tone between two bins is below the tone, by offset^2 x 5.6 dB (Hann, 1.4 dB at half a bin) or x 15.4 dB (Rect, 3.9 dB); flat top has no such loss. `Run::peak_dbfs` adds
   it (`Run::rise`), with the smaller one of the offsets by the two neighbours: they agree for one tone, and a second tone close by moves them apart. Without an offset nothing is added. Label, `FFT?`, the peak table and with it the
   cursor on a peak, the CSV peak section and `:FFT:PEAK?` read this level, the table on top of the averaged level or, with max hold, not below the held one. The trace, a cursor off a peak, the CSV columns and
@@ -129,13 +129,9 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   local maximum column, the bins of the DC lobe left out, at least 4 columns from a stronger one, within 60 dB of the strongest shown one and at
   least 18.3 dB above the level a quarter of the lines of the whole spectrum are below (12.9 dB above the mean of white noise; one value at
   every zoom, `noise_power` in `mcu/scope-core/src/fft_mcu.rs`; with Max hold also 10 dB above the lowest shown column); its frequency is that of the strongest bin in its column with the offset. Of two columns side by side within 0.5 dB, which a tone half way between two bins has, the one of the run's peak is the peak.
-  Of the records of one tone in noise at most 0.5 % have a row of noise with Hann or Flat top. The price is 1.2 dB: the weakest tone, one that has its row in half of the records, is 17.7 dB above that level (before: 16.5 dB), at 16K points and 0.4 codes rms of noise an amplitude of 0.040 codes with Hann (before: 0.035) and 0.061 with Flat top (before: 0.053).
+  Of the records of one tone in noise at most 0.5 % have a row of noise with Hann or Flat top. The weakest tone, one that has its row in half of the records, is 17.7 dB above that level, at 16K points and 0.4 codes rms of noise an amplitude of 0.040 codes with Hann and 0.061 with Flat top.
   With Rect a maximum more than 30 dB below the strongest shown one is a peak only if it is at least 9 dB above the lower one of the columns two to its left and two to its right: the skirt of a tone falls slowly and has bumps of noise.
-  A second tone with Rect, 6 columns or more from the first, has its row from 14 dB above the skirt at its place on, at 318 bins from 16 dB (the skirt of a tone half way between two bins, the highest: 34, 40, 50, 60 dB below the tone at 16, 32, 100, 318 bins):
-  at 16 bins down to 20 dB below the first tone,
-  at 32 bins down to 26 dB,
-  at 100 bins down to 36 dB,
-  at 318 bins down to 44 dB, if it is 18.3 dB above the noise as with every window; Hann shows weaker ones close to the first.
+  A second tone with Rect, 6 columns or more from the first, has its row down to 20, 26, 36, 44 dB below the first at 16, 32, 100, 318 bins from it (14 dB above the highest skirt there, at 318 bins 16 dB), if it is 18.3 dB above the noise as with every window; Hann shows weaker ones close to the first.
   The last column with a bin of the DC lobe can hold tones as well: at x1 with 16384 points it has the bins 0 to 32 (the lobe of Hann is 0 and 1), so at 2.5 MSa/s those below
   5 kHz. A run gives the level of its bins outside the lobe apart from the column (`BESIDE_DC`, `mcu/scope-core/src/fft_mcu.rs`), the trace averages
   and holds it like a column, and the table takes it for that column. DC is never a row, and a tone beside it has its own frequency and level at any DC

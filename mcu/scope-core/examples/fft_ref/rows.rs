@@ -2,7 +2,7 @@
 //! the spans of a trace. Also a module of `mcu/fpgamap/tests/unit_vectors.rs`.
 use super::reference::{DB_PER_CODE, bin_db, fold};
 use scope_core::fft::{Fft, Mode, Peak, Unit, Window, ZERO_DBFS_CODE, columns};
-use scope_core::fft_mcu::{COLUMNS, FLOOR_CODE, Fold, Run, Spectrum};
+use scope_core::fft_mcu::{COLUMNS, FLOOR_CODE, Fold, Lines, Run, Spectrum};
 use scope_core::fft_view::{CODE_MAX, Trace, view_spans};
 use scope_core::spans::Span;
 use scope_core::take::{ComputeStep, FftSize};
@@ -75,12 +75,13 @@ pub fn mcu_spectrum(codes: &[i8], win: Window, f: &Fft) -> Spectrum {
     let mut r =
         Run::view(size, win, Fold { start: f.start_bin & (bins as u16 - 1), zoom: f.zoom.min(3) });
     let pops: Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
+    let mut lines = Lines::EMPTY;
     for read in 0..size.reads() {
         for (i, chunk) in pops.chunks(64).enumerate() {
             r.load(read, i * 64, chunk, &mut arena);
         }
         for step in ComputeStep::ALL {
-            r.compute(read, step, &mut arena, &mut [0; COLUMNS]);
+            r.compute(read, step, &mut arena, &mut lines);
         }
     }
     r.spectrum()

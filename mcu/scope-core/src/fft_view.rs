@@ -3,8 +3,6 @@
 //! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
 //! trace + the peak marker tick.
 
-use core::num::NonZeroU16;
-
 use crate::fft::{
     Fft, Mode, Peak, Source, Unit, ZERO_DBFS_CODE, dbv_top_tenths, level_offset_tenths,
 };
@@ -36,6 +34,28 @@ const fn lin_t() -> [u16; 128] {
     t
 }
 
+/// 2^(-codes / 128) x 2^12: the amplitude of a level `codes` >= 0 power codes below the one of
+/// amplitude 4096.
+pub(crate) fn amplitude(codes: i32) -> i32 {
+    i32::from(LIN_T[(codes & 127) as usize]).checked_shr(codes as u32 >> 7).unwrap_or(0)
+}
+
+/// The line of a peak and its `Tone`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PeakLine {
+    /// Bin number.
+    pub line: u16,
+    /// `Peak::fine`.
+    pub fine: i8,
+    /// The power codes the tone is above the level the trace has there.
+    pub rise: u8,
+}
+
+impl PeakLine {
+    /// No peak: bin 0 is DC.
+    pub(crate) const NONE: PeakLine = PeakLine { line: 0, fine: 0, rise: 0 };
+}
+
 /// Fraction bits of the per-column trace state (s = code x 2^4 in a u16, 12 + 4 bits; the average
 /// weight k is clamped to 0..=AVG_K_MAX, so the average stalls under 1 code = 0.05 dB).
 pub const FRAC_BITS: u32 = 4;
@@ -52,12 +72,10 @@ pub struct Trace {
     peak_bin: u16,
     peak_code: i16,
     peak_fine: i8,
-    /// `Run::peak_rise` of that run.
-    peak_rise: u8,
     /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
     dc_lobe: u8,
-    /// The lines of the peak table's rows in the last run: bin numbers (0 is DC, no peak).
-    peak_lines: [Option<NonZeroU16>; ROWS],
+    /// The lines of the peak table's rows in the last run.
+    peak_lines: [PeakLine; ROWS],
     /// `Run::noise` of the last run; before one the lowest.
     noise: i8,
 }
@@ -77,9 +95,8 @@ impl Trace {
             peak_bin: NO_PEAK,
             peak_code: 0,
             peak_fine: 0,
-            peak_rise: 0,
             dc_lobe: 0,
-            peak_lines: [None; ROWS],
+            peak_lines: [PeakLine::NONE; ROWS],
             noise: i8::MIN,
         }
     }
@@ -113,16 +130,6 @@ impl Trace {
         }
     }
 
-    /// The dBFS code of the tone of the last run's peak, whose line has the level `line` in this
-    /// trace of mode `mode`.
-    pub(crate) fn tone_code(&self, line: i32, mode: Mode) -> i32 {
-        match mode {
-            // the held level may be of a run with the tone on its line
-            Mode::MaxHold => line.max(i32::from(self.peak_code)),
-            Mode::Normal | Mode::Average => line + i32::from(self.peak_rise),
-        }
-    }
-
     /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
     /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16). `peak` = the
     /// run's (bin, dBFS code) (`Run::peak_dbfs`; the code is FLOOR_CODE with no bin above the
@@ -150,35 +157,41 @@ impl Trace {
     /// `f`; `lines` = those the run computed.
     pub fn update_from(&mut self, run: &Run, lines: &Lines, f: &Fft) {
         self.update(&run.levels, f.mode, f.avg_k, run.peak_dbfs());
-        self.peak_rise = run.peak_rise();
         self.dc_lobe = run.dc_lobe();
         self.noise = run.noise();
-        self.keep_lines(lines, f);
+        let view = crate::fft::columns(f);
+        self.keep_lines(f, &|trace, c| {
+            let (at, fine, level) = run.tone(view, lines, c);
+            let shown = match f.mode {
+                Mode::Average => i32::from(run.levels[at.index]),
+                // the held level may be of a run with the tone on its line
+                Mode::MaxHold | Mode::Normal => trace.code(at.index),
+            };
+            PeakLine { line: at.bin as u16, fine, rise: (level - shown).clamp(0, 255) as u8 }
+        });
     }
 
-    /// Keeps the lines of the table's rows out of `lines` (of the run): one per column would be
+    /// Keeps the lines of the table's rows out of `line_of` (of the run): one per column would be
     /// 300 B of static RAM for each trace. With average and max hold the line is the last run's
     /// strongest in the column of the peak.
-    pub(crate) fn keep_lines(&mut self, lines: &Lines, f: &Fft) {
-        let peaks = fft_peaks::find(self, f);
-        let view = crate::fft::columns(f);
-        self.peak_lines = [None; ROWS];
-        for (line, &c) in self.peak_lines.iter_mut().zip(peaks.columns()) {
-            *line = NonZeroU16::new(view.first_bin(c) as u16 + u16::from(lines[c]));
+    pub(crate) fn keep_lines(&mut self, f: &Fft, line_of: &dyn Fn(&Trace, usize) -> PeakLine) {
+        let peaks = fft_peaks::find(self, f, &|c| i32::from(line_of(self, c).rise));
+        let mut kept = [PeakLine::NONE; ROWS];
+        for (peak, &c) in kept.iter_mut().zip(peaks.columns()) {
+            *peak = line_of(self, c);
         }
+        self.peak_lines = kept;
     }
 
-    /// The lines kept for the rows of the table.
-    fn kept_lines(&self) -> impl Iterator<Item = u16> + '_ {
-        self.peak_lines.iter().flatten().map(|line| line.get())
-    }
-
-    /// The bin of a peak in column `c` of `view`. The view may have turned since the last run and
+    /// The line of a peak in column `c` of `view`. The view may have turned since the last run and
     /// have other peaks: one without a kept line in its column has the middle bin of the column.
-    pub(crate) fn peak_line(&self, c: usize, view: Columns) -> u16 {
-        let mut kept = self.kept_lines();
-        kept.find(|&line| view.column(line) == Some(c))
-            .unwrap_or_else(|| ((view.first_bin(c) + view.first_bin(c + 1)) / 2) as u16)
+    #[inline(never)] // one copy: the choice of the rows and the table
+    pub(crate) fn peak_line(&self, c: usize, view: Columns) -> PeakLine {
+        let mut kept = self.peak_lines.iter().filter(|peak| peak.line != 0);
+        kept.find(|peak| view.column(peak.line) == Some(c)).copied().unwrap_or_else(|| {
+            let middle = (view.first_bin(c) + view.first_bin(c + 1)) / 2;
+            PeakLine { line: middle as u16, ..PeakLine::NONE }
+        })
     }
 
     /// The DC main lobe in the bins of the view `f`: the wider one of a short record.
@@ -589,7 +602,7 @@ mod tests {
         let sample = |i: usize| (amp * (core::f64::consts::TAU * i as f64 / 8.192).sin()).round();
         let pops: Vec<u16> = (0..8192).map(|i| u16::from(sample(i) as i8 as u8)).collect();
         let mut arena = Box::new([[0i16; 2]; crate::fft_mcu::M]);
-        let mut lines = [0; COLUMNS];
+        let mut lines = Lines::EMPTY;
         let mut run = Run::view(crate::take::FftSize::K8, f.window, Fold::default());
         for (i, chunk) in pops.chunks(2048).enumerate() {
             run.load(0, i * 2048, chunk, &mut arena);
