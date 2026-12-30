@@ -34,7 +34,7 @@ NAMES = ["fpga.bin", "mcu_app.bin"]
 STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the app region of its layout whatever the size
 # Board of BOARDS -> the version text of its Scope.upp. The original bootloader takes a file whose first number is that of the scope and whose other
 # two are not lower than those of the scope: the last version the vendor gave out for the board.
-UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1"}
+UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1", "hds2202_ls": "V2.5.1"}
 
 
 def decode(buf):

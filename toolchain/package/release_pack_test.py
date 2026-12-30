@@ -22,8 +22,8 @@ import package  # noqa: E402
 import update_file  # noqa: E402
 import upp  # noqa: E402
 
-BOARDS = ("hds307s", "hds2102_ls")                 # the packages of fpga/boards/ of the two boards
-CODES = dict(zip(BOARDS, (0, 1)))                  # BOARD.code of each
+BOARDS = ("hds307s", "hds2102_ls", "hds2202_ls")   # the packages of fpga/boards/ of the three boards
+CODES = dict(zip(BOARDS, (0, 1, 2)))               # BOARD.code of each
 HDS2102 = "hds2102_ls-fpga-restore"
 HEAD = "c" * 64                                    # the id of a commit in a SHA-256 repository
 rng = random.Random(1224)
@@ -102,11 +102,12 @@ class Fixture:
             f.write(image)
         with open(self.path(name + ".pin"), "w") as f:
             f.write((pinned or release_pack.sha(image)) + "\n")
-        if name == HDS2102:
-            self.pad_record(name, image, kind="restore")
+        board = name.removesuffix("-fpga-restore")
+        if board in BOARDS[1:]:
+            self.pad_record(name, image, board, "restore")
 
     def pad_record(self, name, image, board="hds2102_ls", kind="product"):
-        """The record of image_pads.sh beside the image `name` of the HDS2102: the HDS307S has none."""
+        """The record of image_pads.sh beside the image `name` of another board than the HDS307S, which has none."""
         with open(self.path(name + ".pads"), "w") as f:
             f.write(f"board={board}\nimage={kind}\nimage_sha256={release_pack.sha(image)}\n")
 
@@ -116,8 +117,8 @@ class Fixture:
             f.write(self.fpga[board])
         with open(self.path(board, "stamp.txt"), "w") as f:
             f.write(f"DEVIATIONS: fork=8520994n3 image={kind}{' board=' + board if stamped else ''}\n")
-        if board == "hds2102_ls":
-            self.pad_record(os.path.join(board, "fpga"), self.fpga[board])
+        if board in BOARDS[1:]:
+            self.pad_record(os.path.join(board, "fpga"), self.fpga[board], board)
 
     def git(self, *args):
         if args[0] == "status":
@@ -171,7 +172,8 @@ def writes_the_release(f):
     manifest = f.release("good")
     f.bundles.reverse()
     f.bundle("hds307s")
-    names = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP"}
+    names = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP",
+             "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
     held = {}
     for name in os.listdir(f.path("good")):
         with open(f.path("good", name), "rb") as file:
@@ -196,13 +198,13 @@ def writes_the_release(f):
 
 def asks_for_one_image_of_each_board(f):
     """A release without the file of a board leaves its owners with none; of two images for one board nobody knows which was meant."""
-    first, second = f.bundles
+    every = f.bundles
     ok, built = [], f.builds
-    for bundles, want in (([first], "no FPGA image for the board hds2102_ls"), ([second], "no FPGA image for the board parallel"),
-                          ([first, second, first], "two FPGA images for the board parallel")):
+    for bundles, want in ((every[:1], "no FPGA image for the board hds2102_ls, hds2202_ls"), (every[1:], "no FPGA image for the board parallel"),
+                          (every[:2], "no FPGA image for the board hds2202_ls"), ([*every, every[0]], "two FPGA images for the board parallel")):
         f.bundles = bundles
         ok.append(f.refused(want))
-    f.bundles = [first, second]
+    f.bundles = every
     with open(f.path("hds2102_ls", "stamp.txt"), "w") as stamp:
         stamp.write("DEVIATIONS: fork=8520994n3 image=product board=other\n")
     ok.append(f.refused("for the board other, which BOARDS"))
@@ -258,7 +260,7 @@ def builds_the_app_for_its_board(f):
     """The app of another board does not start the ADC of the scope: after the update there is no trace. An app that does not say its board, or that
     says two, is refused like it."""
     ok, own = [], f.apps
-    f.apps = dict(zip(BOARDS, reversed(own.values())))
+    f.apps = {**own, "hds307s": own["hds2102_ls"], "hds2102_ls": own["hds307s"]}
     ok.append(f.refused("build for the board parallel", "not the one for the board hds307s: its mark has the board code 1, and that board has the code 0"))
     f.apps = dict.fromkeys(BOARDS, own["hds307s"])
     ok.append(f.refused("build for the board hds2102_ls", "not the one for the board hds2102_ls: its mark has the board code 0"))
@@ -331,7 +333,7 @@ def ships_only_what_was_checked(f):
     f.checked = os.path.join(f.tmp, "checked")
     ok = []
     paths = {"bootloader": "boot/hds307s-boot", "app": "release/hds307s-fw"}
-    for directory, board in (("parallel", "hds307s"), ("hds2102_ls", "hds2102_ls")):
+    for directory, board in (("parallel", "hds307s"), ("hds2102_ls", "hds2102_ls"), ("hds2202_ls", "hds2202_ls")):
         ok.append(f.refused("no checked bootloader", f"checked/{directory}/boot"))
         for name, path in paths.items():
             os.makedirs(os.path.dirname(f.path("checked", directory, path)))
