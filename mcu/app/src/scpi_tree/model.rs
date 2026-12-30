@@ -83,6 +83,8 @@ pub struct Facts<'a> {
     /// The take-run's FFT view (no view set yet = the power-up view). While it is on, menu applies
     /// keep Sample acquisition and its take size as the record depth (`controls::choices_under`).
     pub fft: Fft,
+    /// The view and the setup `fft_traces` are read with (`TakeRunner::drawn_view`).
+    pub fft_drawn: (Fft, &'a Setup),
     /// The spectra of the take-run, read by `:FFT:PEAK?`.
     pub fft_traces: &'a [Trace; 2],
     /// The console `SHADOW DEPTH` record depth override (`FftView::depth`): a menu apply uses it
@@ -151,6 +153,7 @@ impl Facts<'static> {
         static NO_DECODE: scope_core::decode::job::DecodeJob =
             scope_core::decode::job::DecodeJob::new();
         static NO_SPECTRUM: [Trace; 2] = [Trace::new(), Trace::new()];
+        static SETUP: std::sync::LazyLock<Setup> = std::sync::LazyLock::new(Setup::default);
         Facts {
             gen_cal: None,
             screen_available: false,
@@ -162,6 +165,7 @@ impl Facts<'static> {
             screen_len: SCREEN_POINTS,
             means: controls::NO_MEANS,
             fft: Fft::DEFAULT,
+            fft_drawn: (Fft::DEFAULT, &SETUP),
             fft_traces: &NO_SPECTRUM,
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },

@@ -82,3 +82,55 @@ fn average_and_max_hold_start_afresh_with_a_change_of_zoom() {
         }
     }
 }
+
+/// What the user reads of the strongest line: its source, and its frequency in Hz on the axis of
+/// the label and from `:FFT:PEAK?`.
+fn read_line(h: &mut Harness) -> (scope_core::fft::Source, [f64; 2]) {
+    let (acq, cursors) = (&*h.s.acq, &h.s.ui.cursors);
+    let live = acq.app.acq_setup().expect("the running setup");
+    let (of, fft) = crate::pass::screen::fft_shown(acq, &live, cursors);
+    let (view, trace) = (fft.cfg.expect("a view"), &acq.take_run.fft_traces()[0]);
+    let top = (0..COLUMNS).max_by_key(|&c| trace.code(c)).expect("a column");
+    let rate = of.acq().derive().rate_milli_sps();
+    let axis = scope_core::fft::columns(&view).centre_milli_hz(top, rate) as f64 / 1000.0;
+    let peaks = h.line(":FFT:PEAK?");
+    let peak = peaks.split(',').next().and_then(|f| f.trim().parse().ok());
+    (view.source, [axis, peak.unwrap_or_else(|| panic!("PEAK? {peaks:?}"))])
+}
+
+/// A changed zoom, rate or source leaves the old spectrum on the screen until a take of the new one
+/// comes, without a trigger for ever: the axis and the peaks are read with the view and the rate of
+/// the spectrum that stands there, else the user reads a frequency that is not in the signal.
+#[test]
+fn a_spectrum_is_read_with_its_own_view_until_the_next_one_is_drawn() {
+    use scope_core::fft::Source;
+    let changes = [":FFT:ZOOM 5", ":HORizontal:SCALe 200us", ":FFT:SOURce CH2"];
+    for change in changes {
+        let mut h = Harness::boot(crate::test_drive::drive());
+        h.line(":FFT:DISP ON;:FFT:SOURce CH1");
+        h.line(":HORizontal:SCALe 20us");
+        h.passes(300);
+        let mut ms = 10_000;
+        let tone_hz = |h: &Harness| {
+            let setup = h.s.acq.app.acq_setup().expect("the running setup");
+            setup.acq().derive().rate_milli_sps() as f64 / 1000.0 / NOW as f64
+        };
+        let check = |h: &mut Harness, source: Source, hz: f64, when: &str| {
+            let (of, read) = read_line(h);
+            assert_eq!(of, source, "{change}, {when}");
+            for f in read {
+                assert!((f / hz - 1.0).abs() < 0.03, "{change}, {when}: {read:?}, the tone {hz}");
+            }
+        };
+        spectra(&mut h, &mut ms, NOW, 1);
+        let before = tone_hz(&h);
+        check(&mut h, Source::Ch1, before, "before");
+        h.line(change);
+        check(&mut h, Source::Ch1, before, "no take yet");
+        spectra(&mut h, &mut ms, NOW, 1);
+        let source = if change.contains("SOUR") { Source::Ch2 } else { Source::Ch1 };
+        let after = tone_hz(&h);
+        assert_eq!(change.contains("SCAL"), after != before, "{change}: the rate");
+        check(&mut h, source, after, "a new spectrum");
+    }
+}

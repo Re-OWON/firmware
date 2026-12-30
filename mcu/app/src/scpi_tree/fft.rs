@@ -1,6 +1,6 @@
 //! `:FFT`: the options of the FFT view, as Measure > FFT shows them, and the peak table.
 
-use super::{Instrument, OFF_ON, Remote, TreeItem, fixed, sci};
+use super::{Instrument, OFF_ON, Op, Remote, TreeItem, fixed, sci};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{self, MenuItem, Source, Unit};
@@ -45,18 +45,17 @@ pub(super) fn fft_query(
 /// shown or not. A view this message changed has no spectrum yet.
 fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    let view = i.fft();
-    if !view.on {
+    if !i.fft().on {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    let shown = i.meas_setup();
+    let (view, shown) = i.facts().fft_drawn;
     let rate_milli_sps = shown.acq().derive().rate_milli_sps();
     let traces = i.facts().fft_traces;
     let lane = fft_view::first_shown(traces, &view, [shown.ch[0].on, shown.ch[1].on]);
-    let table = if view == i.facts().fft {
-        fft_peaks::build(&traces[lane], &view, rate_milli_sps)
-    } else {
+    let table = if i.pending.has(Op::Fft) {
         PeakTable::EMPTY
+    } else {
+        fft_peaks::build(&traces[lane], &view, rate_milli_sps)
     };
     let channel = match view.source {
         Source::Math => None, // no volt scale: dBFS

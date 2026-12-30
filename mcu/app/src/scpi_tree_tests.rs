@@ -3072,6 +3072,8 @@ fn fft_peak_query_gives_the_peak_table() {
     assert_eq!(b.run(":FFT:PEAK?"), "");
     assert!(b.err().starts_with("-221,"));
     b.facts.fft = Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT };
+    let shown = b.app.acq_setup.expect("an acquisition");
+    b.facts.fft_drawn = (b.facts.fft, std::boxed::Box::leak(std::boxed::Box::new(shown)));
     assert_eq!(b.run(":FFT:PEAK?"), NO_PEAK, "no finished run");
 
     let mut cols = [100i16; scope_core::fft_mcu::COLUMNS];
@@ -3079,13 +3081,13 @@ fn fft_peak_query_gives_the_peak_table() {
     let mut trace = Trace::new();
     trace.update(&cols, Mode::Normal, 0, Peak { bin: 2731, code: -92, fine: 0 });
     b.facts.fft_traces = std::boxed::Box::leak(std::boxed::Box::new([trace, Trace::new()]));
-    let shown = b.app.acq_setup.expect("an acquisition");
     let offset = fft::level_offset_tenths(
         shown.ch[1].range,
         b.app.settings.probe(scope_core::channel::ChannelId::Ch2).factor(),
     );
     for (unit, offset) in [(Unit::Db, 0), (Unit::DbV, offset)] {
         b.facts.fft.unit = unit;
+        b.facts.fft_drawn.0 = b.facts.fft;
         let (view, rate) = (b.facts.fft, shown.acq().derive().rate_milli_sps());
         let table = scope_core::fft_peaks::build(&b.facts.fft_traces[0], &view, rate);
         let reply = b.run(":FFT:PEAK?");

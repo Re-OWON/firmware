@@ -390,6 +390,21 @@ impl<'a> TakeRunner<'a> {
         &self.bufs.peaks
     }
 
+    /// The view and the setup of the spectrum in the finished frame, the pair `fft_traces` are read
+    /// with: a changed view or setup is theirs from the next finished run on, which without a
+    /// trigger may never come. With the view off or no spectrum there: the set view over `live`.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn drawn_view<'s>(&'s self, live: &'s Setup) -> (fft::Fft, &'s Setup) {
+        let view = &self.res.view;
+        let set = view.cfg.as_ref().unwrap_or(&fft::Fft::DEFAULT);
+        let (of, setup) = match (&view.last, self.shown_setup()) {
+            (Some(last), Some(shown)) if view.in_frame && set.on => (last, shown),
+            _ => (set, live),
+        };
+        (view.drawn(of), setup)
+    }
+
     /// The two FFT view traces.
     pub fn fft_traces(&self) -> &[Trace; 2] {
         &self.bufs.view_trace
@@ -417,13 +432,22 @@ pub(super) struct ViewState {
     first_sample: u16,
     /// The config set by the fw (console FFT / FFT view); None = not set since boot.
     cfg: Option<fft::Fft>,
+    /// The finished frame has the lanes of `draw`.
+    pub(super) in_frame: bool,
     /// `fft_view::lanes_lower` of the last `draw`.
     pub(super) lower: [u16; 2],
 }
 
 impl ViewState {
     pub(super) const fn new() -> Self {
-        ViewState { last: None, restart: false, first_sample: 0, cfg: None, lower: [0; 2] }
+        ViewState {
+            last: None,
+            restart: false,
+            first_sample: 0,
+            cfg: None,
+            in_frame: false,
+            lower: [0; 2],
+        }
     }
 
     pub(super) fn cfg(&self) -> Option<fft::Fft> {
@@ -501,6 +525,7 @@ impl ViewState {
         probe: [u16; 2],
     ) -> Option<u16> {
         let drawn = self.drawn(cfg);
+        self.in_frame = true;
         self.lower = fft_view::lanes_lower(&drawn, s, probe);
         let marker = if drawn.source.is_both() {
             let on = [s.ch[0].on, s.ch[1].on];

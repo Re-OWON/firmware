@@ -23,35 +23,39 @@ pub(crate) fn spectrum_texts<'a>(
 ) -> &'a ui::screen::SpectrumTexts {
     let user = acq.app.settings();
     let probe = scope_core::channel::ChannelId::each(|c| user.probe(c));
-    texts.update(shown, probe, &fft_shown(acq, shown, cursors));
+    let (of, fft) = fft_shown(acq, shown, cursors);
+    texts.update(of, probe, &fft);
     texts
 }
 
-/// The FFT view over `shown` and what its label and the cursor lines on it read.
+/// The FFT view of the spectrum on the screen with its setup, and what its label and the cursor
+/// lines on it read; with no spectrum there the set view over `live`.
 #[inline(never)]
-pub(crate) fn fft_shown(
-    acq: &AcqState,
-    shown: &scope_core::setup::Setup,
+pub(crate) fn fft_shown<'a>(
+    acq: &'a AcqState,
+    live: &'a scope_core::setup::Setup,
     cursors: &ui::cursor::Cursors,
-) -> ui::screen::FftShown {
+) -> (&'a scope_core::setup::Setup, ui::screen::FftShown) {
     let run = &acq.take_run;
-    let (cfg, traces) = (run.fft_view_cfg(), run.fft_traces());
+    let (cfg, shown) = run.drawn_view(live);
+    let traces = run.fft_traces();
     let (table, cursors) = ui::screen::fft_read(
         acq.app.settings(),
         cursors,
         shown,
-        cfg,
+        Some(cfg),
         traces,
         run.fft_shown_peaks(),
     );
-    ui::screen::FftShown {
-        cfg,
+    let fft = ui::screen::FftShown {
+        cfg: Some(cfg),
         peak: run.fft_peak(),
         lanes: run.fft_lane_peaks(),
         table,
         cursors,
-        no_fft: run.fft_lacks_record(shown, &acq.acquire.engine.record()),
-    }
+        no_fft: run.fft_lacks_record(live, &acq.acquire.engine.record()),
+    };
+    (shown, fft)
 }
 
 /// Mark the bands whose drawing changed since the last call (ui::sweep::Sweep::track over the

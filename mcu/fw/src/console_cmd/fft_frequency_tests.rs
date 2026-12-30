@@ -76,10 +76,10 @@ impl Bench {
     /// The text of body line `i` of the FFT label: the peak line or row `i` of the peak table.
     fn label_line(&self, i: usize) -> String {
         let (acq, ui) = (&*self.h.s.acq, &*self.h.s.ui);
-        let shown = acq.app.acq_setup().expect("set up");
-        let fft = crate::pass::screen::fft_shown(acq, &shown, &ui.cursors);
+        let live = acq.app.acq_setup().expect("set up");
+        let (shown, fft) = crate::pass::screen::fft_shown(acq, &live, &ui.cursors);
         let probe = ChannelId::each(|c| acq.app.settings().probe(c));
-        let inputs = ui::screen::LabelInputs::new(&shown, probe, &fft).expect("a view");
+        let inputs = ui::screen::LabelInputs::new(shown, probe, &fft).expect("a view");
         let mut text = String::new();
         ui::screen::fft_label_of(&inputs).expect("on").body_line(i, &mut text).unwrap();
         text

@@ -211,7 +211,8 @@ fn fft_export(
     files: &mut FileState,
     ms: u32,
 ) {
-    let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
+    let live = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
+    let (view, shown) = acq.take_run.drawn_view(live);
     let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
     use scope_core::user::ProbeUnit;
     let scale = scope_core::channel::ChannelId::each(|c| {
@@ -225,7 +226,7 @@ fn fft_export(
         }
     });
     if let Some(o) = files.exports.fft_csv.request(
-        acq.take_run.fft_view_cfg(),
+        Some(view),
         rate,
         ch_on,
         scale,

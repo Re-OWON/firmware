@@ -123,13 +123,11 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
 
 /// `FFT?`: the FFT label of the shown setup and the cursor lines on the spectrum.
 fn fft_query_reply(out: &mut Line, acq: &AcqState, cursors: &ui::cursor::Cursors) {
-    let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
-    let fft = FftShown {
-        table: None, // the marker's peaks, not the table's first row
-        ..crate::pass::screen::fft_shown(acq, &shown, cursors)
-    };
+    let live = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
+    let (shown, fft) = crate::pass::screen::fft_shown(acq, live, cursors);
+    let fft = FftShown { table: None, ..fft }; // the marker's peaks, not the table's first row
     let probe = ChannelId::each(|c| acq.app.settings().probe(c));
-    let label = LabelInputs::new(&shown, probe, &fft).and_then(|i| fft_label_of(&i));
+    let label = LabelInputs::new(shown, probe, &fft).and_then(|i| fft_label_of(&i));
     out.say(console::fft_query_reply(label.as_ref(), fft.cursors.as_ref()));
 }
 
