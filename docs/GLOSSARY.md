@@ -7,6 +7,9 @@ specified). Paths are relative to the root of the tree (the directory that holds
 RAM loader, which writes its parts; nothing on the scope reads it. `Scope.upp` = the original update file, installed by the
 original bootloader only.
 
+**1:4 register** - the input register of an FPGA pad that takes 4 bits in a row from one line and hands them on
+together (docs/reverse-engineering/devices/boards.md).
+
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
 the first interface-v3 flash; frozen as the v2 reference.
 
@@ -137,6 +140,9 @@ margin on silicon.
 **HYPOTHESIS** - marker for a meaning or behaviour that is not proven (by the original firmware, a simulation of the original
 FPGA design or a unit measurement); it stays marked until a test proves or refutes it.
 
+**identity record** - internal flash from 0x0807D800: version, serial number, tag, model and calibration of one scope
+(docs/reverse-engineering/flash.md).
+
 **image ID** - the value register 0xBE reads (interface v3: 0x53C4); the firmware enables scope features only on the ID
 it was built for (docs/46 §1).
 
@@ -148,6 +154,8 @@ it tells which unit test rows an image has and nothing else (docs/46 §3).
 history and not part of this tree; no code uses them any more.
 
 **map_rev** - register 0x04: the revision of the register table within interface v3 (docs/46 §1).
+
+**lane** - one LVDS pair that carries one bit of each converter sample (docs/reverse-engineering/devices/boards.md).
 
 **legalize** - the step between synthesis and place and route that rewrites cells of the netlist into forms the EG4 has;
 its script (the legalizer) belongs to the build tools.
@@ -273,6 +281,9 @@ only what an oracle shows.
 **TDC** - time-to-digital converter in the unit-test image that measures path delays on silicon (docs/44 §3.2).
 
 **tb** - testbench.
+
+**tag** - the model text of a scope and of its update file, `HDS272SE_1` on the HDS307S; the original bootloader
+compares the two (docs/reverse-engineering/devices/index.md).
 
 **test flag / product image** - the build flag that adds page 1 of the unit test bank to an FPGA image (debug image); the
 product image is the same commit without it (image kind; docs/46).

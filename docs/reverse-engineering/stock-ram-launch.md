@@ -13,7 +13,8 @@ from the command line with `node installer/cli/reowon.mjs start FILE` (which cal
 and its own protocol are described in `installer/ramloader/README.md`.
 
 The addresses and the fixed packet bytes below are the ones that ship in `installer/common/stock_v8_8_2.js`; they belong
-to firmware V8.8.2 and to no other.
+to the application of V8.8.2. V4.7.1 and V2.5.1 of the `_LS` models hold the same application, but the start was never tried
+there, and the installer refuses them.
 
 ## The device on the original firmware
 
