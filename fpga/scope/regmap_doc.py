@@ -3,10 +3,13 @@
 # --write-docs` rewrites them, the plain run (and the code gate, check `regdoc`) fails when
 # docs/46 is stale. The prose around the tables is hand-written. Row.doc: a note = one table row
 # (base table for Row.base rows, else block table) headed by this row; follower rows carry the head
-# row's address; See(where) = explained in the docs/46 prose (status, events). DOC_WINDOWS =
+# row's address; See(where) = explained in the docs/46 prose (status, events, link rows). The tables
+# show the rows of every board, so they are the same for each HDS_BOARD. DOC_WINDOWS =
 # content per WINDOWS entry; DOC_IMAGES = (image kind, build, rows beyond the always-present ones).
 import os
 import re
+
+from scope import rows_pads
 
 DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
@@ -35,11 +38,17 @@ DOC_IMAGES = [
 DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "developer", "46-register-map.md")
 
 
-def _table_rows(rm, base):
+def _rows_of_all_boards(rm):
+    """{address: Row}: the rows of the board of this run and the capture phase rows, which only a board
+    with a phase stepper has. The link rows of another board are left out: they are in no table"""
+    return {r.addr: r for r in (*rows_pads.CAPTURE, *rm.ROWS)}
+
+
+def _table_rows(rm, row, base):
     """[(rows, note)] of the base table / the block tables: a head row (its doc is a note) with the
-    rows that name it, by head address"""
-    heads = [r for r in rm.ROWS if isinstance(r.doc, str) and not isinstance(r.doc, rm.See) and r.base == base]
-    return [((h.addr,) + tuple(sorted(f.addr for f in rm.ROWS if f.doc == h.addr and not isinstance(f.doc, str))), h.doc)
+    rows that name it, by head address. row: {address: Row}"""
+    heads = [r for r in row.values() if isinstance(r.doc, str) and not isinstance(r.doc, rm.See) and r.base == base]
+    return [((h.addr,) + tuple(sorted(f.addr for f in row.values() if f.doc == h.addr and not isinstance(f.doc, str))), h.doc)
             for h in sorted(heads, key=lambda r: r.addr)]
 
 
@@ -52,21 +61,21 @@ def _addr_label(rows):
     return ", ".join("0x%02X" % a for a in rows)
 
 
-def _names_label(rm, rows):
+def _names_label(row, rows):
     """row names joined; a run name0 .. nameN (> 2 rows, numbered from 0 in order) = name0..N"""
-    names = [rm.ROW[a].name for a in rows]
+    names = [row[a].name for a in rows]
     stem = names[0].rstrip("0123456789")
     if len(names) > 2 and all(n == "%s%d" % (stem, k) for k, n in enumerate(names)):
         return "%s0..%d" % (stem, len(names) - 1)
     return ", ".join(names)
 
 
-def _row_table(rm, entries, last):
+def _row_table(row, entries, last):
     out = ["| addr | name | kind | %s |" % last, "|---|---|---|---|"]
     for rows, note in entries:
-        kinds = [rm.ROW[a].kind for a in rows]
+        kinds = [row[a].kind for a in rows]
         kind = kinds[0] if len(set(kinds)) == 1 else ", ".join(kinds)
-        out.append("| %s | %s | %s | %s |" % (_addr_label(rows), _names_label(rm, rows), kind, note))
+        out.append("| %s | %s | %s | %s |" % (_addr_label(rows), _names_label(row, rows), kind, note))
     return out
 
 
@@ -74,14 +83,15 @@ def _row_table(rm, entries, last):
 
 def doc_tables(rm):
     """docs/46 tables {marker name: [markdown lines]}: base, windows, images, blocks"""
+    row = _rows_of_all_boards(rm)
     win = ["| window | owner | content |", "|---|---|---|"]
     for (lo, hi), name in sorted((span, name) for name, ranges in rm.WINDOWS.items() for span in ranges):
         win.append("| 0x%02X-0x%02X | %s | %s |" % (lo, hi, name, DOC_WINDOWS[name]))
     img = ["| image kind | value | build | rows beyond the always-present ones |", "|---|---|---|---|"]
     for image, build, rows in DOC_IMAGES:
         img.append("| %s | %d | %s | %s |" % (image, rm.IMAGE_KINDS[image], build, rows))
-    return {"base": _row_table(rm, _table_rows(rm, True), "note"), "windows": win, "images": img,
-            "blocks": _row_table(rm, _table_rows(rm, False), "meaning")}
+    return {"base": _row_table(row, _table_rows(rm, row, True), "note"), "windows": win, "images": img,
+            "blocks": _row_table(row, _table_rows(rm, row, False), "meaning")}
 
 
 def doc_check(rm):

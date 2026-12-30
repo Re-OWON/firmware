@@ -115,6 +115,8 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 <!-- regmap_v3 table windows end -->
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
 0xF1, 0xFD-0xFF. In an image for a board without a link no window owns 0xE0-0xEF.
+The tables show the rows of every board. 0xB0 / 0xB1 exist only on a board whose core clock can be moved in phase
+(HDS307S); on the LVDS boards the two addresses are free.
 
 **Row 0xE2 `lane_pick`** is the one link row whose bits depend on the board:
 
