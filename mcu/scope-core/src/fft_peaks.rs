@@ -1,7 +1,7 @@
 //! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`:
 //! what is on the screen, so Average / Max hold show their own table). A peak is the strongest
-//! line of one of the view columns with a bin: a local maximum outside the DC lobe, at least MIN_SEP
+//! line of a view column with a bin: a local maximum outside the DC lobe, at least MIN_SEP
 //! columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and NOISE_CODES (10
 //! dB) above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental
 //! power). Harmonic search ranges and the DC-lobe rule: `mcu/scope-core/README.md`, section

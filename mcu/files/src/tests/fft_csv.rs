@@ -56,7 +56,8 @@ fn run(io: &mut FftCsvIo, d: &mut Ram, traces: &[Trace; 2]) -> Outcome {
     panic!("the export did not end");
 }
 
-/// One spectrum: header, a row for each column up to half the sample rate (centre frequency rising, level in dBFS tenths), the peak
+/// One spectrum: header, a row for each column up to half the sample rate (centre frequency
+/// rising, level in dBFS tenths), the peak
 /// section; the strongest file row is the peak table's row 1 column and the levels agree within 0.1
 /// dB.
 #[test]
