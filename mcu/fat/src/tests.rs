@@ -646,9 +646,10 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
 }
 
 /// The fw save path replayed on the drive image with IMAGE1.BMP (153666 B) present. Call order as
-/// the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)` when
-/// old >= 2, Step::Write = `write_block` per cluster, abort = `free_chain(old)` (Free step only)
-/// and `remove`. WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count =
+/// the `files` crate's CSV save: `open_step` = `replace_len`, `free_step` = `free_chain(old)` when
+/// old >= 2, `write_step` = `write_block` per cluster, abort = `free_chain(old)` (before the
+/// free only) and `remove`. WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different
+/// cluster count =
 /// new chain, old freed), then a WAVE2.CSV abort from the Write step and one from the Free step.
 /// fsck.fat clean after every step; at the end the free-cluster count = start - the clusters of the
 /// live files (IMAGE1.BMP + the last WAVE1.CSV).

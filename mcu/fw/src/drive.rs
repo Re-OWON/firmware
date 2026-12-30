@@ -85,6 +85,25 @@ impl<'a, 'b> Drive<'a, 'b> {
         }
     }
 
+    /// The MSC reference out of the Drive for a `lend`; None is left in its place.
+    #[inline(never)] // one copy for every `lend`
+    fn take_msc(&mut self) -> Result<&'a mut usb_disk::Disk<'b>, NotLent> {
+        if self.flash.is_none() {
+            return Err(NotLent::NoDrive);
+        }
+        self.msc.take().ok_or(NotLent::Busy)
+    }
+
+    /// The MSC reference back into the Drive after a `lend`, with what happened meanwhile.
+    #[inline(never)] // one copy for every `lend`
+    fn put_msc(&mut self, msc: &'a mut usb_disk::Disk<'b>) {
+        let pending = core::mem::take(&mut self.pending);
+        if pending != 0 {
+            msc.after_access(pending);
+        }
+        self.msc = Some(msc);
+    }
+
     /// Take the block from a half-done MSC transfer (usb_disk::Disk::flush_abort: power-off /
     /// reboot flush; the PC's command fails once).
     pub fn abort(&mut self) {
@@ -109,16 +128,9 @@ impl files::Lend for Drive<'_, '_> {
     /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped
     /// (usb_disk::Disk::lend).
     fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
-        if self.flash.is_none() {
-            return Err(NotLent::NoDrive);
-        }
-        let msc = self.msc.take().ok_or(NotLent::Busy)?;
-        let r = msc.lend(|sector| f(self, sector));
-        let pending = core::mem::take(&mut self.pending);
-        if pending != 0 {
-            msc.after_access(pending);
-        }
-        self.msc = Some(msc);
+        let msc = self.take_msc()?;
+        let r = msc.lend().map(|sector| f(self, sector));
+        self.put_msc(msc);
         r.ok_or(NotLent::Busy)
     }
 

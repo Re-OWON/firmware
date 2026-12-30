@@ -7,13 +7,13 @@ impl FileSave {
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
         match self.step {
             Step::Idle | Step::Source => Pass::Pending,
-            Step::Remove { file, note } => self.remove_step(drive, file, note),
             Step::Open => self.open_step(drive, ms, src),
-            Step::Free { volume, entry, old } => self.free_step(drive, ms, volume, entry, old),
-            Step::Write { volume, entry, cluster } => {
-                self.write_step(drive, ms, volume, entry, cluster, src)
-            }
-            Step::Close { volume, entry, len } => self.close_step(drive, ms, volume, entry, len),
+            Step::File { file, next } => match next {
+                Next::Free { old } => self.free_step(drive, ms, file, old),
+                Next::Write { cluster } => self.write_step(drive, ms, file, cluster, src),
+                Next::Close { len } => self.close_step(drive, ms, file, len),
+                Next::Remove { old, note } => self.remove_step(drive, file, old, note),
+            },
         }
     }
 }

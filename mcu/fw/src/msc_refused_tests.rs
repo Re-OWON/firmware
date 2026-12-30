@@ -171,7 +171,7 @@ impl Pc {
     /// clobbers it.
     fn flush(&mut self) {
         self.disk.flush_abort();
-        let lent = self.disk.lend(|block| block.fill(0xEE));
+        let lent = self.disk.lend().map(|block| block.fill(0xEE));
         assert!(lent.is_some(), "the flush gets the block at once");
     }
 

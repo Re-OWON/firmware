@@ -119,6 +119,12 @@ impl LendDeadline {
             self.granted();
             return lent.map_err(|_| false);
         };
+        Err(self.refused(ms))
+    }
+
+    /// The rule of a refused lend: `settle`'s Err.
+    #[inline(never)] // one copy for every type of `settle`
+    fn refused(&mut self, ms: u32) -> bool {
         let first = self.refused_since.get_or_insert(
             core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN),
         );
@@ -129,7 +135,7 @@ impl LendDeadline {
         if overdue {
             self.granted();
         }
-        Err(overdue)
+        overdue
     }
 }
 
@@ -211,29 +217,35 @@ enum Step {
     Source,
     /// Data in: the file is (re)created in the next lend.
     Open,
-    /// Old chain (first cluster) of the replaced file, freed in the next lend.
-    Free {
-        volume: Volume,
-        entry: Entry,
-        old: u16,
-    },
-    Write {
-        volume: Volume,
-        entry: Entry,
-        cluster: u32,
-    },
-    /// Every byte is written and the file is longer than its `len` bytes: cut in the next lend.
-    Close {
-        volume: Volume,
-        entry: Entry,
-        len: u32,
-    },
-    /// The save ended early with its file partly written: the file (and a replaced file's old
-    /// chain) removed in the next granted lend, retried every pass, then the outcome `note`.
-    Remove {
+    /// The file is on the drive and not finished; `next` is done in the next lend.
+    File {
         file: Partial,
-        note: FileResult,
+        next: Next,
     },
+}
+
+/// The next step of a save whose file is created.
+#[derive(Clone, Copy)]
+enum Next {
+    /// The replaced file's old chain (first cluster) freed.
+    Free { old: u16 },
+    /// This cluster written.
+    Write { cluster: u32 },
+    /// Every byte is written and the file is longer than its `len` bytes: cut.
+    Close { len: u32 },
+    /// The save ended early with its file partly written: the file (and a replaced file's old
+    /// chain, 0 = none) removed, retried every pass, then the outcome `note`.
+    Remove { old: u16, note: FileResult },
+}
+
+impl Next {
+    /// The first cluster of a replaced file's chain that is still to be freed, 0 = none.
+    fn old(self) -> u16 {
+        match self {
+            Next::Free { old } | Next::Remove { old, .. } => old,
+            Next::Write { .. } | Next::Close { .. } => 0,
+        }
+    }
 }
 
 /// What one `FileSave::poll` pass did.
@@ -256,9 +268,27 @@ pub enum Pass {
 /// gone and ends it as a write error. Power gone at once (battery pulled): nothing of this runs.
 /// The file then has its full length, with old drive contents after the part written so far (a
 /// screenshot: no BMP header until its last block; a log: after its last flushed row).
-pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial) {
+pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial, old: u16) {
     // an error: FAT consistent (lost clusters at worst)
-    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector));
+    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector, old));
+}
+
+/// The file `file` of a failed save removed (`Partial::remove`: a file the host put under the name
+/// is kept) and the replaced file's chain `old`, UNIT ATTENTION. One lend try: false = refused,
+/// next pass.
+#[inline(never)] // one copy for the file saves and the screenshot
+pub(crate) fn remove_failed<D: Lend>(drive: &mut D, file: &Partial, old: u16) -> bool {
+    if drive.present() {
+        let lent = drive.lend(|d, sector: &mut Sector| {
+            // an error: FAT consistent (lost clusters at worst, fsck)
+            let _ = file.remove(d, sector, old);
+        });
+        if lent.is_err() {
+            return false;
+        }
+        drive.medium_changed();
+    }
+    true
 }
 
 /// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned
@@ -323,7 +353,10 @@ impl FileSave {
     /// A save in flight that still needs its source (not idle, not cutting a file that has all its
     /// bytes, not removing a partial one): the kind's record and save deadline checks apply.
     pub fn holds(&self) -> bool {
-        !matches!(self.step, Step::Idle | Step::Close { .. } | Step::Remove { .. })
+        !matches!(
+            self.step,
+            Step::Idle | Step::File { next: Next::Close { .. } | Next::Remove { .. }, .. }
+        )
     }
 
     /// The cluster the next write step asks `Source::fill` for (0 before the file is written): a
@@ -331,7 +364,7 @@ impl FileSave {
     /// that before each `poll`.
     pub fn next_cluster(&self) -> u32 {
         match self.step {
-            Step::Write { cluster, .. } => cluster,
+            Step::File { next: Next::Write { cluster }, .. } => cluster,
             _ => 0,
         }
     }
@@ -341,34 +374,33 @@ impl FileSave {
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub fn percent(&self) -> Option<u8> {
         match &self.step {
-            Step::Idle | Step::Remove { .. } => None,
-            Step::Write { entry, cluster, .. } => {
-                Some(fpgamap::glass::display::percent_of(cluster * SECTOR, entry.size))
-            }
-            Step::Source | Step::Open | Step::Free { .. } => Some(0),
-            Step::Close { .. } => Some(100),
+            Step::Idle => None,
+            Step::Source | Step::Open => Some(0),
+            Step::File { file, next } => match next {
+                Next::Free { .. } => Some(0),
+                Next::Write { cluster } => {
+                    Some(fpgamap::glass::display::percent_of(cluster * SECTOR, file.entry.size))
+                }
+                Next::Close { .. } => Some(100),
+                Next::Remove { .. } => None,
+            },
         }
     }
 
     /// The file of this save while it is not finished (from Free / Write on, also one waiting for
-    /// its removal).
+    /// its removal), and the replaced file's chain that goes with it (`Next::old`).
     #[inline(never)]
-    pub(crate) fn unfinished(&self) -> Option<Partial> {
-        let (volume, entry, old) = match self.step {
-            Step::Free { volume, entry, old } => (volume, entry, old),
-            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
-                (volume, entry, 0)
-            }
-            Step::Remove { file, .. } => return Some(file),
-            Step::Idle | Step::Source | Step::Open => return None,
-        };
-        Some(Partial { volume, entry, old })
+    pub(crate) fn unfinished(&self) -> Option<(Partial, u16)> {
+        match self.step {
+            Step::File { file, next } => Some((file, next.old())),
+            Step::Idle | Step::Source | Step::Open => None,
+        }
     }
 
     /// The power drops or the scope restarts: no unfinished file stays (`remove_unfinished`).
     pub fn cut<D: Lend>(&self, drive: &mut D) {
-        if let Some(file) = self.unfinished() {
-            remove_unfinished(drive, &file);
+        if let Some((file, old)) = self.unfinished() {
+            remove_unfinished(drive, &file, old);
         }
     }
 
@@ -376,9 +408,9 @@ impl FileSave {
     /// Free / Write on) -> Remove, true (the kind releases its source; the outcome comes from a
     /// later `poll`); no file yet = false (the kind ends at once).
     pub fn abandon(&mut self, note: FileResult) -> bool {
-        let Some(file) = self.unfinished() else { return false };
+        let Some((file, old)) = self.unfinished() else { return false };
         self.deadline.granted();
-        self.step = Step::Remove { file, note };
+        self.step = Step::File { file, next: Next::Remove { old, note } };
         true
     }
 
@@ -388,20 +420,14 @@ impl FileSave {
     }
 
     /// The partial file removed (one lend try a pass), then the outcome `note`.
-    fn remove_step<D: Lend>(&mut self, drive: &mut D, file: Partial, note: FileResult) -> Pass {
-        // one lend try a pass; granted = the partial file removed (Partial::remove: a file the host
-        // put under the name is kept), UNIT ATTENTION
-        if drive.present() {
-            let lent = drive.lend(|d, sector: &mut Sector| {
-                // an error: FAT consistent (lost clusters at worst, fsck)
-                let _ = file.remove(d, sector);
-            });
-            if lent.is_err() {
-                return Pass::Pending;
-            }
-            drive.medium_changed();
-        }
-        self.ended(note, 0)
+    fn remove_step<D: Lend>(
+        &mut self,
+        drive: &mut D,
+        file: Partial,
+        old: u16,
+        note: FileResult,
+    ) -> Pass {
+        if remove_failed(drive, &file, old) { self.ended(note, 0) } else { Pass::Pending }
     }
 
     /// The file (re)created with its full length: `Free` when it replaced one, else `Write`.
@@ -412,12 +438,12 @@ impl FileSave {
         }
         // The full file length before any data cluster is written
         let len = src.len();
-        let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), FileResult> {
+        let r = drive.lend(|d, sector| -> Result<(Partial, u16), FileResult> {
             let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
             // Exists: a directory / read-only file, never replaced; Full: the old export is kept
             volume
                 .replace_len(d, sector, name, len)
-                .map(|(e, old)| (volume, e, old))
+                .map(|(entry, old)| (Partial { volume, entry }, old))
                 .map_err(open_error)
         });
         let r = match self.deadline.settle(r, ms) {
@@ -433,12 +459,9 @@ impl FileSave {
             drive.medium_changed();
         }
         match r {
-            Ok((volume, entry, old)) => {
-                self.step = if old >= 2 {
-                    Step::Free { volume, entry, old }
-                } else {
-                    Step::Write { volume, entry, cluster: 0 }
-                };
+            Ok((file, old)) => {
+                let next = if old >= 2 { Next::Free { old } } else { Next::Write { cluster: 0 } };
+                self.step = Step::File { file, next };
                 Pass::Pending
             }
             Err(note) => self.ended(note, len),
@@ -446,24 +469,19 @@ impl FileSave {
     }
 
     /// The replaced file's old chain `old` freed.
-    fn free_step<D: Lend>(
-        &mut self,
-        drive: &mut D,
-        ms: u32,
-        volume: Volume,
-        entry: Entry,
-        old: u16,
-    ) -> Pass {
+    fn free_step<D: Lend>(&mut self, drive: &mut D, ms: u32, file: Partial, old: u16) -> Pass {
         let r = drive.lend(|d, sector: &mut Sector| {
             // the host may have written to the drive since the open: `old` is freed only while this
             // save's file is still the one on the drive (same volume, entry and chain), else it
             // could hold live clusters
-            let r =
-                volume.check_entry(d, "", &entry).and_then(|()| volume.free_chain(d, sector, old));
+            let r = file
+                .volume
+                .check_entry(d, "", &file.entry)
+                .and_then(|()| file.volume.free_chain(d, sector, old));
             if r.is_err() {
                 // no full-size file of stale clusters: this save's own file only (a file the host
                 // put under the name stays)
-                let _ = Partial { volume, entry, old: 0 }.remove(d, sector);
+                let _ = file.remove(d, sector, 0);
             }
             r
         });
@@ -474,9 +492,9 @@ impl FileSave {
         };
         drive.medium_changed();
         if r.is_err() {
-            return self.ended(FileResult::WriteError, entry.size);
+            return self.ended(FileResult::WriteError, 0);
         }
-        self.step = Step::Write { volume, entry, cluster: 0 };
+        self.step = Step::File { file, next: Next::Write { cluster: 0 } };
         Pass::Pending
     }
 
@@ -485,57 +503,55 @@ impl FileSave {
         &mut self,
         drive: &mut D,
         ms: u32,
-        volume: Volume,
-        entry: Entry,
+        file: Partial,
         cluster: u32,
         src: &mut dyn Source,
     ) -> Pass {
         let r = drive.lend(|d, sector: &mut Sector| {
             let n = src.fill(cluster, sector);
             sector[n..].fill(0);
-            let r = volume.write_block(d, "", &entry, cluster, sector);
+            let r = file.volume.write_block(d, "", &file.entry, cluster, sector);
             if r.is_err() {
                 // No full-size file of stale clusters left behind: this save's own file only
                 // (write_block fails with Changed exactly when the host replaced the file or the
                 // volume; that file stays)
-                let _ = Partial { volume, entry, old: 0 }.remove(d, sector);
+                let _ = file.remove(d, sector, 0);
             }
             r
         });
-        let note = match self.deadline.settle(r, ms) {
+        let size = file.entry.size;
+        let next = match self.deadline.settle(r, ms) {
             // next pass; past the deadline removed later
             Err(overdue) => return self.refused(overdue),
-            Ok(Ok(())) if let Some(len) = src.written().filter(|&len| len < entry.size) => {
-                self.step = Step::Close { volume, entry, len };
+            Ok(Ok(())) if let Some(len) = src.written().filter(|&len| len < size) => {
+                Ok(Next::Close { len })
+            }
+            Ok(Ok(())) if cluster + 1 < size.div_ceil(SECTOR) => {
+                Ok(Next::Write { cluster: cluster + 1 })
+            }
+            Ok(Ok(())) => Err(FileResult::Saved),
+            Ok(Err(_)) => Err(FileResult::WriteError),
+        };
+        let note = match next {
+            Ok(next) => {
+                self.step = Step::File { file, next };
                 return Pass::Pending;
             }
-            Ok(Ok(())) if cluster + 1 < entry.size.div_ceil(SECTOR) => {
-                self.step = Step::Write { volume, entry, cluster: cluster + 1 };
-                return Pass::Pending;
-            }
-            Ok(Ok(())) => FileResult::Saved,
-            Ok(Err(_)) => FileResult::WriteError,
+            Err(note) => note,
         };
         drive.medium_changed();
-        self.ended(note, entry.size)
+        self.ended(note, size)
     }
 
     /// The file cut to its real length `len`.
-    fn close_step<D: Lend>(
-        &mut self,
-        drive: &mut D,
-        ms: u32,
-        volume: Volume,
-        entry: Entry,
-        len: u32,
-    ) -> Pass {
+    fn close_step<D: Lend>(&mut self, drive: &mut D, ms: u32, file: Partial, len: u32) -> Pass {
         let r = drive.lend(|d, sector: &mut Sector| {
-            let r = volume.shrink_file(d, sector, "", &entry, len);
+            let r = file.volume.shrink_file(d, sector, "", &file.entry, len);
             if r.is_err() {
                 // this save's own file only, with the size before or after the cut
-                for size in [entry.size, len] {
-                    let own = Partial { volume, entry: Entry { size, ..entry }, old: 0 };
-                    let _ = own.remove(d, sector);
+                for size in [file.entry.size, len] {
+                    let own = Partial { volume: file.volume, entry: Entry { size, ..file.entry } };
+                    let _ = own.remove(d, sector, 0);
                 }
             }
             r

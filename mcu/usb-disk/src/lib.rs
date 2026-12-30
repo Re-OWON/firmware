@@ -325,12 +325,13 @@ impl<'b> Disk<'b> {
     /// Lend the block buffer to the other SPI0 user (settings save) while no READ/WRITE is in
     /// progress; the read cache is dropped (the flash may change under it). None = busy, try again
     /// on a later pass.
-    pub fn lend<R>(&mut self, f: impl FnOnce(&mut Sector) -> R) -> Option<R> {
+    #[inline(never)] // one copy for every file access
+    pub fn lend(&mut self) -> Option<&mut Sector> {
         if self.busy() || self.held {
             return None;
         }
         self.cached = None;
-        Some(f(self.block))
+        Some(self.block)
     }
 
     /// Lend the block to the status page writer, also while held. `f` gets the block and `held`

@@ -9,7 +9,7 @@ use std::vec::Vec;
 
 const LEN: u32 = 5 * SECTOR + 100;
 
-/// Rows of '5'; `len` is an upper bound (the save then cuts the file: Step::Close).
+/// Rows of '5'; `len` is an upper bound (the save then cuts the file: `close_step`).
 struct Text {
     last: bool,
 }

@@ -11,7 +11,7 @@
 
 use crate::partial::Partial;
 use crate::{FileResult, Lend, LendDeadline, Outcome, SaveTail};
-use fat::{Entry, Sector, Volume};
+use fat::{Sector, Volume};
 use scope_core::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
@@ -28,8 +28,7 @@ const NAMES: [&str; 8] = numbered_names!("IMAGE", "BMP");
 
 #[derive(Clone, Copy)]
 struct Open {
-    volume: Volume,
-    entry: Entry,
+    file: Partial,
     name: &'static str,
     started_ms: u32,
     /// The file was created by this save (not an existing one rewritten in place).
@@ -47,7 +46,7 @@ enum Phase {
         since_ms: Option<u32>,
     },
     Open(Open),
-    Remove(Open),
+    Remove(Partial),
 }
 
 pub struct ShotIo {
@@ -84,23 +83,22 @@ impl ShotIo {
     /// The picture file while it is not whole: a new one from its creation to its last cluster (or
     /// its removal), an older one of that name from the first cluster written over it.
     pub(crate) fn unfinished(&self) -> Option<Partial> {
-        let o = match &self.phase {
+        match &self.phase {
             Phase::Open(o)
                 if (u32::from(!o.created)..FILE_CLUSTERS)
                     .contains(&self.shot.clusters_written()) =>
             {
-                o
+                Some(o.file)
             }
-            Phase::Remove(o) => o,
-            _ => return None,
-        };
-        Some(Partial { volume: o.volume, entry: o.entry, old: 0 })
+            Phase::Remove(file) => Some(*file),
+            _ => None,
+        }
     }
 
     /// `FileSave::cut` of the screenshot: the power drops or the scope restarts.
     pub fn cut(&self, drive: &mut impl Lend) {
         if let Some(file) = self.unfinished() {
-            crate::remove_unfinished(drive, &file);
+            crate::remove_unfinished(drive, &file, 0);
         }
     }
 
@@ -141,8 +139,10 @@ impl ShotIo {
         waiter: &mut impl Waiter,
         drive: &mut impl Lend,
     ) -> Option<Outcome> {
-        if let Phase::Remove(o) = self.phase {
-            self.remove(o, drive);
+        if let Phase::Remove(file) = &self.phase {
+            if crate::remove_failed(drive, file, 0) {
+                self.phase = Phase::Idle;
+            }
             return None;
         }
         if let Phase::Request { index: n, since_ms } = &mut self.phase {
@@ -162,18 +162,13 @@ impl ShotIo {
                     self.phase = Phase::Idle;
                     return Some(outcome(note, NAMES[n], since, ms));
                 }
-                Ok(Ok((volume, entry, created))) => {
+                Ok(Ok((file, created))) => {
                     if created {
                         drive.medium_changed();
                     }
                     self.shot.start(ms);
-                    self.phase = Phase::Open(Open {
-                        volume,
-                        entry,
-                        name: NAMES[n],
-                        started_ms: since,
-                        created,
-                    });
+                    self.phase =
+                        Phase::Open(Open { file, name: NAMES[n], started_ms: since, created });
                     return None;
                 }
             }
@@ -190,7 +185,7 @@ impl ShotIo {
                     let block = file_block(c);
                     let mut write = |block, sector: &Sector| {
                         wrote = true;
-                        let r = o.volume.write_block(d, "", &o.entry, block, sector);
+                        let r = o.file.volume.write_block(d, "", &o.file.entry, block, sector);
                         r.map_err(|_| ClusterError::Write)
                     };
                     let mut zeroed = c != 0; // 1st capture before the older file is zeroed
@@ -231,24 +226,8 @@ impl ShotIo {
         drive.medium_changed();
         let r = outcome(note, o.name, o.started_ms, ms);
         self.phase =
-            if remove && note != FileResult::Saved { Phase::Remove(*o) } else { Phase::Idle };
+            if remove && note != FileResult::Saved { Phase::Remove(o.file) } else { Phase::Idle };
         Some(r)
-    }
-
-    /// The file of a failed save removed (one lend try a pass; a file the host put under the name
-    /// is kept), UNIT ATTENTION.
-    fn remove(&mut self, o: Open, drive: &mut impl Lend) {
-        if drive.present() {
-            let lent = drive.lend(|d, sector: &mut Sector| {
-                // an error: FAT consistent (lost clusters at worst, fsck)
-                let _ = Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector);
-            });
-            if lent.is_err() {
-                return;
-            }
-            drive.medium_changed();
-        }
-        self.phase = Phase::Idle;
     }
 }
 
@@ -262,12 +241,12 @@ fn open<D: fat::Disk>(
     d: &mut D,
     sector: &mut Sector,
     name: &str,
-) -> Result<(Volume, Entry, bool), FileResult> {
+) -> Result<(Partial, bool), FileResult> {
     let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
     // Exists: another file under this name, never overwritten
     volume
         .open_len(d, sector, name, FILE_BYTES)
-        .map(|found| (volume, found.0, found.1))
+        .map(|(entry, created)| (Partial { volume, entry }, created))
         .map_err(crate::open_error)
 }
 

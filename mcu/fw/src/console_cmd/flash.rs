@@ -109,7 +109,7 @@ pub(crate) fn sread_reply(
         + u32::from(page) * console::SREAD_PAGE as u32;
     match flash {
         None => out.say(sread(Sread::NoFlash)),
-        Some(flash) => match disk.lend(|block| {
+        Some(flash) => match disk.lend().map(|block| {
             let data = &mut block[..console::SREAD_PAGE];
             flash.read(port, address, data).map(|()| {
                 out.say(sread(Sread::Page { sector, page, data, crc: crc32::crc32(0, data) }));

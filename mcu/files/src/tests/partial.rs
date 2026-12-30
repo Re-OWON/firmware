@@ -31,9 +31,9 @@ fn abort_with_refused_lend_leaves_no_file() {
     let mut buf = [0u8; SECTOR];
     let free0 = free(&mut m, &v);
     // one export pass of the pending removal: `granted` = the fw's lend outcome
-    let pass = |m: &mut Ram, granted: bool, p: &Partial| -> Option<()> {
+    let pass = |m: &mut Ram, granted: bool, p: &Partial, old: u16| -> Option<()> {
         let mut buf = [0u8; SECTOR];
-        granted.then(|| p.remove(m, &mut buf).unwrap())
+        granted.then(|| p.remove(m, &mut buf, old).unwrap())
     };
     // an earlier export (3 clusters written)
     let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
@@ -44,14 +44,14 @@ fn abort_with_refused_lend_leaves_no_file() {
     // changes, refused
     let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
     assert_eq!(old, e0.cluster);
-    let p = Partial { volume: v, entry: e1, old };
+    let p = Partial { volume: v, entry: e1 };
     for _ in 0..3 {
         m.writes = 0;
-        assert_eq!(pass(&mut m, false, &p), None);
+        assert_eq!(pass(&mut m, false, &p, old), None);
         assert!(m.writes == 0, "refused pass wrote {} sectors", m.writes);
     }
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e1)), "pending: the old code's end state");
-    assert_eq!(pass(&mut m, true, &p), Some(()));
+    assert_eq!(pass(&mut m, true, &p, old), Some(()));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
     assert_eq!(free(&mut m, &v), free0, "old and new chain freed");
     fsck_clean("d5_free", &m);
@@ -61,10 +61,10 @@ fn abort_with_refused_lend_leaves_no_file() {
     for i in 0..2 {
         v.write_block(&mut m, "", &e2, i, &pattern(70 + i as u8)).unwrap();
     }
-    let p = Partial { volume: v, entry: e2, old };
-    assert_eq!(pass(&mut m, false, &p), None);
+    let p = Partial { volume: v, entry: e2 };
+    assert_eq!(pass(&mut m, false, &p, old), None);
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e2)));
-    assert_eq!(pass(&mut m, true, &p), Some(()));
+    assert_eq!(pass(&mut m, true, &p, old), Some(()));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
     assert_eq!(free(&mut m, &v), free0);
     fsck_clean("d5_write", &m);
@@ -77,7 +77,7 @@ fn abort_with_refused_lend_leaves_no_file() {
     v.remove(&mut m, &mut buf, "", &e4).unwrap();
     let host = v.create_len(&mut m, &mut buf, "", "WAVE1.CSV", 5_000).unwrap();
     assert_ne!((host.cluster, host.size), (e4.cluster, e4.size));
-    assert_eq!(pass(&mut m, true, &Partial { volume: v, entry: e4, old }), Some(()));
+    assert_eq!(pass(&mut m, true, &Partial { volume: v, entry: e4 }, old), Some(()));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)), "host file kept");
     assert_eq!(
         free(&mut m, &v),
@@ -85,9 +85,9 @@ fn abort_with_refused_lend_leaves_no_file() {
         "the host file's 2 clusters in use + the 3 lost ones of `old`"
     );
     // (d) another volume (host reformat): nothing written
-    let other = Partial { volume: Volume { clusters: v.clusters - 1, ..v }, entry: host, old: 0 };
+    let other = Partial { volume: Volume { clusters: v.clusters - 1, ..v }, entry: host };
     m.writes = 0;
-    assert_eq!(pass(&mut m, true, &other), Some(()));
+    assert_eq!(pass(&mut m, true, &other, 0), Some(()));
     assert!(m.writes == 0, "{} sectors", m.writes);
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)));
 }
@@ -106,23 +106,23 @@ fn partial_remove_frees_old_only_with_its_own_entry_and_removes_the_entry_when_f
         let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
         let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
         assert_eq!(old, e0.cluster);
-        (m, v, Partial { volume: v, entry: e1, old })
+        (m, v, Partial { volume: v, entry: e1 }, old)
     };
     // (a) the host reformats and writes files that take the clusters of `old`: nothing of ours is
     // written
-    let (mut m, v, p) = exported();
+    let (mut m, v, p, old) = exported();
     m.d = crate::test_drive::drive();
     let host = v.create_len(&mut m, &mut buf, "", "HOST.BIN", 8 * SECTOR as u32).unwrap();
-    assert!((host.cluster..host.cluster + 8).contains(&p.old), "the host file holds `old`");
+    assert!((host.cluster..host.cluster + 8).contains(&old), "the host file holds `old`");
     let image = m.d.clone();
     m.writes = 0;
-    assert_eq!(p.remove(&mut m, &mut buf), Ok(()));
+    assert_eq!(p.remove(&mut m, &mut buf, old), Ok(()));
     assert!(m.writes == 0 && m.d == image, "wrote {} sectors", m.writes);
     // (b) freeing `old` fails (the first FAT write): the entry and its chain are removed all the
     // same, the error comes back
-    let (mut m, v, p) = exported();
+    let (mut m, v, p, old) = exported();
     m.writes = 0;
     m.fail_after = Some(0);
-    assert_eq!(p.remove(&mut m, &mut buf), Err(Error::Disk(())));
+    assert_eq!(p.remove(&mut m, &mut buf, old), Err(Error::Disk(())));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None), "no full-size file of stale clusters");
 }
