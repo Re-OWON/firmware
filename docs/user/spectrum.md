@@ -9,7 +9,7 @@ For the FFT connect GEN Out to channel 1.
 3. Press Measure, F3 (FFT), then F1 (FFT) for On.
 4. Press F4 for page 2, then F2 (Zoom) until it reads x10. Press Return until no menu is open.
 
-![The spectrum (blue) from 0 to 156 kHz, 13 kHz per division. Pk is the highest line: 10 kHz, -13.3 dB](img/fft-square.png)
+![The spectrum (blue) from 0 to 150 kHz, 12.5 kHz per division. Pk is the highest line: 10 kHz, -12.1 dB](img/fft-square.png)
 
 A square wave contains its own frequency and its odd multiples: 10, 30, 50 to 150 kHz. A pure sine has
 one line; further lines are distortion or something that leaks into the signal.
