@@ -100,7 +100,7 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   (Cursor Type FFT) in the column of a row reads the row's frequency and level, elsewhere the centre of its column. At column code 0 it reads
   "<-84.3dB" (in the dBV unit the same floor on the scale of the channel), without a spectrum "---"; `cur_a_db` and `cur_b_db` are "-" in both cases. THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
 - **Peak colour:** with Peaks On the columns of the table's rows, and the fall in the column after each, go from the spectrum's span lane to lane 2 (`palette_10`) and are EMPTY in their own lane, as lane 2 is drawn under CH1 and CH2.
-  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). While the Math trace is on it owns lane 2 and the peaks have no colour. A REF saved from the spectrum takes these columns from lane 2.
+  This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). While the Math trace is on it owns lane 2 and the peaks have no colour; with two spectra shown (CH1+CH2, both channels on) they have none either, as the colour tells the channel (`fft_view::peak_columns`). A REF saved from the spectrum takes these columns from lane 2.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /

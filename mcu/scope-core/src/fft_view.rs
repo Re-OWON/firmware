@@ -338,7 +338,8 @@ fn first_shown(traces: &[Trace; 2], ch_on: [bool; 2]) -> usize {
     usize::from(!(ch_on[0] && traces[0].is_valid()))
 }
 
-/// The lane with the peak table and the columns of its rows; no column with the table off.
+/// The lane with the peak table and the columns of its rows; no column with the table off or with
+/// two spectra shown, where the colour tells the channel.
 pub fn peak_columns<'a>(
     traces: &'a [Trace; 2],
     f: &Fft,
@@ -350,7 +351,8 @@ pub fn peak_columns<'a>(
     } else {
         (&traces[0], ChannelId::Ch2)
     };
-    let lines = if f.peaks { trace.kept_lines() } else { &[] };
+    let two = f.source.is_both() && (0..2).all(|i| ch_on[i] && traces[i].is_valid());
+    let lines = if f.peaks && !two { trace.kept_lines() } else { &[] };
     let log2_span = crate::fft::span_bins(f).trailing_zeros();
     (lane, lines.iter().map(move |&line| Fold::column(line, log2_span)))
 }
@@ -539,7 +541,8 @@ mod tests {
     }
 
     /// The lane and the columns of the table's rows: a wrong one colours a line the table does not
-    /// list. Peaks is taken from the view at draw time (`drawn_cfg`).
+    /// list. Peaks is taken from the view at draw time (`drawn_cfg`). With two spectra shown a
+    /// coloured line would read as one of the other channel: no column.
     #[test]
     fn the_peak_columns_are_those_of_the_table() {
         let both = Source::Both { next_ch2: false };
@@ -549,13 +552,16 @@ mod tests {
             let mut c0 = cols(500);
             (c0[100], c0[200]) = (1700, 1500);
             t[0].update(&c0, Mode::Normal, 0, peak_in(100));
-            t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
             t[0].keep_lines(&[0; COLUMNS], &f);
             for (peaks, want) in [(false, &[][..]), (true, &[100, 200])] {
                 let f = drawn_cfg(&f, Some(&Fft { peaks, ..f }));
                 let (of, columns) = peak_columns(&t, &f, [true, true]);
                 assert_eq!((of, &columns.collect::<Vec<_>>()[..]), (lane, want), "{source:?}");
             }
+            t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
+            let count = |ch_on| peak_columns(&t, &f, ch_on).1.count();
+            let two = if source.is_both() { 0 } else { 2 };
+            assert_eq!((count([true, true]), count([true, false])), (two, 2), "{source:?}");
         }
     }
 
