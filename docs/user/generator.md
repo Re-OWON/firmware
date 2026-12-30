@@ -18,7 +18,7 @@ Example: a square wave of 1 kHz from 0 V to 2 V, as a clock for a circuit.
 
 The output stays on when you go to another screen with Mode. Run/Stop switches it off on the generator screen only.
 
-A model whose name has no S, such as the HDS272, has no generator: Mode goes from the multimeter back to the oscilloscope, a Bode sweep answers `No generator` and the generator commands of SCPI give error -241.
+A model whose name ends without S (HDS242, HDS272, HDS2102, HDS2202) has no generator: Mode goes from the multimeter back to the oscilloscope, a Bode sweep answers `No generator` and the generator commands of SCPI give error -241.
 
 | shape | highest frequency |
 |---|---|
@@ -29,7 +29,7 @@ A model whose name has no S, such as the HDS272, has no generator: Mode goes fro
 
 DC is set with Offset.
 
-The specification of the HDS242S and HDS272S ends at 25 MHz, that of the HDS307S at 30 MHz. Above it the generator screen shows `Out of spec`, also when only the top of a sweep or of the FM is above it. The output still plays the frequency, but nobody promises its level and shape.
+The specification of the HDS242S, HDS272S, HDS2102S and HDS2202S ends at 25 MHz, that of the HDS307S, HDS310S and HDS3202S at 30 MHz. Above it the generator screen shows `Out of spec`, also when only the top of a sweep or of the FM is above it. The output still plays the frequency, but nobody promises its level and shape.
 
 ## Why the voltage is not the one you set
 
