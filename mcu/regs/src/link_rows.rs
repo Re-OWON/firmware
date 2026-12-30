@@ -1,5 +1,5 @@
 //! The rows only an image for a board with a link to an LVDS ADC has
-//! (`docs/developer/50-lvds-board.md`, "Rows added to interface v3"): the link and its set-up buses.
+//! (`docs/developer/50-lvds-board.md`): the link and its set-up buses.
 //! Every other image reads 0 there and ignores a write. The link boards share the rows; they come
 //! from the generated table of the board hds2102_ls, which every build has: the code that uses them
 //! compiles for each board and runs only on a link board.
