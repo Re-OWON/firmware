@@ -173,7 +173,7 @@ module tb_lvds_capture_paired;
     // lane_word late and early in turn
     for (k = 0; k < 8; k = k + 1) begin
       word_late = k % 2 ? -0.5 : 0.5;
-      restart(k * 1.0 - word_late, 2.0); run(6000);
+      restart(k * 1.0 - 0.5 - word_late, 2.0); run(6000);   // lane_word comes 0.5 + word_late after `phase`
       check("rest", steps_up + steps_down, 0); check("drift steps", jumps, 0);
       check("groups", pair_bad, 0); check("drift status", status, 1);
       check("crossing room", tight, 0);
