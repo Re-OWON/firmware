@@ -122,7 +122,7 @@ the chips are is a HYPOTHESIS: the ADC on S24, a clock chip on S32):
 
 Frame (SIMULATED on the maker's image): the frame line goes low, the word leaves high bit first, a bit is valid at
 the rising clock edge, 3.2 us per bit. Which of T5 / P6 frames a word on S24, and what D6 does, is OPEN; so the
-frame lines of S24 are two bits of the word row and the level of D6 is a row bit (power-up 1, the level seen).
+frame lines of S24 are two bits of the word row and the level of that ball is a row bit (power-up 1, the level seen).
 Both senders run on `core` and send one word per write of the high row; a write while a frame runs is ignored
 (`link_status` bits 3 and 4 show a running frame). All eight balls are 2.5 V outputs of 4 mA.
 
