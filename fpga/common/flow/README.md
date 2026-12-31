@@ -284,7 +284,8 @@ other check is the same, `nwe_hold.py` included.
 nextpnr forks of pnr.sh PNR_FORK: the table that fork.sh reads (pnr.sh, the packaging script s7pkg
 and the scripts regress_td and eg4_nlflow of the build tools; docs/GLOSSARY.md) and the comparison with a stored run. TAB separated; the first non-# line
 is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
-snap/<dbn>. Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
+snap/<dbn>. The published tree has the row of the default fork only.
+Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
 package stamp under fpga/build/pkg names, forks an open or WATCH row or a script names); the removed rows are in
 the authors' archive, recorded runs on them are judged from their logs, not re-run.
 pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the hold check P14M2 (docs/GLOSSARY.md);

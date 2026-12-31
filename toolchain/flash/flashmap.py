@@ -29,7 +29,7 @@ CALIBRATION = 0x0807D800
 # the simulation and the golden tests run on it. NOT the base of our app (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
 # the code of the known original bootloaders from FLASH_BASE on and its CRC-32 of each; ties:
-# installer/ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS (flashmap_copies_test.py)
+# installer/ramloader/src/formats.rs ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS
 ORIGINAL_CODE_BYTES, ORIGINAL_CODE_CRCS = 0x8004, (0xD859BAE6, 0xDD1252DB)
 
 
