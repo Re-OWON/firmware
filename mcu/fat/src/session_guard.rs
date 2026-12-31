@@ -1,9 +1,11 @@
 //! The stale-mount rule of the scope's USB drive.
 
-/// Two flags. `session`: a host has the drive open. `stale`: the firmware wrote metadata (below the
-/// data start) in a session, so the host's cache of the FAT and the root directory is stale, and no
-/// host read shows that the cache is gone (a probe reads the same blocks as a mount): every host
-/// WRITE is then refused, else the next one puts the stale FAT back and the scope's file is gone.
+/// Two flags. `session`: a host has the drive open. `stale`: in a session the firmware wrote
+/// metadata (below the data start), so the host's cache of the FAT and the root directory is stale,
+/// or it saved over a file in that file's own clusters, which the host may have given to another
+/// file in its cache. No host read shows that the cache is gone (a probe reads the same blocks as
+/// a mount): every host WRITE is then refused, else the next one puts the stale FAT back and a
+/// file is gone. The rows of a running log are neither: the host may write on.
 /// Only `clear` ends both; a read, a bus reset alone and a Suspend that the host resumes without a
 /// reset (it slept, its mount lives on) clear nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,9 +24,9 @@ impl SessionGuard {
         self.session = true;
     }
 
-    /// The firmware wrote a block below the data start (FAT, root directory, journal; not file
-    /// data).
-    pub fn fw_meta_write(&mut self) {
+    /// The firmware wrote a block below the data start (FAT, root directory, journal) or a block of
+    /// a file it saves over.
+    pub fn fw_write(&mut self) {
         if self.session {
             self.stale = true;
         }
@@ -63,10 +65,10 @@ mod tests {
     }
 
     #[test]
-    fn a_read_fw_meta_write_then_host_write_is_refused() {
+    fn a_read_fw_write_then_host_write_is_refused() {
         let mut g = SessionGuard::new();
         g.host_io();
-        g.fw_meta_write();
+        g.fw_write();
         assert!(!g.write_allowed());
     }
 
@@ -74,7 +76,7 @@ mod tests {
     fn further_host_reads_never_clear() {
         let mut g = SessionGuard::new();
         g.host_io();
-        g.fw_meta_write();
+        g.fw_write();
         host_reads(&mut g);
         assert!(!g.write_allowed());
         assert!(g.session() && g.stale());
@@ -84,21 +86,21 @@ mod tests {
     fn clear_then_host_write_passes() {
         let mut g = SessionGuard::new();
         g.host_io();
-        g.fw_meta_write();
+        g.fw_write();
         g.clear();
         assert!(g.write_allowed());
         assert!(!g.session() && !g.stale());
         // the next mount reads, the firmware saves again behind it: stale again
         host_reads(&mut g);
-        g.fw_meta_write();
+        g.fw_write();
         assert!(!g.write_allowed());
     }
 
     #[test]
     fn fw_write_without_a_session_then_host_read_and_write_pass() {
         let mut g = SessionGuard::new();
-        g.fw_meta_write(); // saved while unplugged / before the host touched the drive
-        g.fw_meta_write();
+        g.fw_write(); // saved while unplugged / before the host touched the drive
+        g.fw_write();
         assert!(!g.session() && !g.stale());
         host_reads(&mut g);
         assert!(g.write_allowed());
@@ -106,13 +108,13 @@ mod tests {
     }
 
     #[test]
-    fn a_second_read_and_metadata_write_change_nothing() {
+    fn a_second_read_and_fw_write_change_nothing() {
         let mut g = SessionGuard::new();
         g.host_io();
-        g.fw_meta_write();
+        g.fw_write();
         let before = g;
         g.host_io();
-        g.fw_meta_write();
+        g.fw_write();
         assert_eq!(g, before);
     }
 }

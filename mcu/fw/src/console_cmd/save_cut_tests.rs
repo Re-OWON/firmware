@@ -10,7 +10,7 @@ use scope_core::decode::job::{Key, LIVE_PERIOD_MS};
 use scope_core::decode::menu::{BAUDS, DEFAULT, DecodeItem};
 
 /// The root file `name` of the drive image as it is now.
-pub(super) fn file(name: &str) -> Option<Vec<u8>> {
+pub(crate) fn file(name: &str) -> Option<Vec<u8>> {
     struct Image(Vec<u8>);
     impl fat::Disk for Image {
         type Error = ();

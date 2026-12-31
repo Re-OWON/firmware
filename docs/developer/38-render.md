@@ -27,6 +27,11 @@ The compositor places the plane in the box at screen columns 61 .. 260, rows 19 
 of the live spans while the block's `xy` flag is set (docs/39). The flag rises at the first frame after `xy_on` = 1 that has a
 complete new picture (until then the live spans stay) and falls at the first frame after `xy_on` = 0.
 
+The overlay of the MCU follows the figure (`mcu/ui/src/fresh_look/main_chrome.rs` `xy_markers`, `mcu/ui/src/cursor.rs` `Kind::on_picture`):
+the markers of CH1 = 0 and of the trigger level of source CH1 stand at the top edge at column 161 + y1, the cursor lines CH1 V are
+columns, and nothing of the time axis is marked. CH2 = 0 is screen row 118 in the figure and row 119 in the time view, where the
+marker and the cursor lines of CH2 count from: the figure stands one row higher than they say.
+
 ## 2. New inside
 - State machine REST -> ASK -> WAIT -> CLEAR -> DRAW -> REST. ASK drops the request for one clock between two requests;
   while WAIT is open each new frame toggle withdraws the request and asks again with the new settings (a grant in the

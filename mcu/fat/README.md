@@ -16,7 +16,8 @@ One line per module of `src/lib.rs`:
 
 - `journal`: the journal of the FAT and directory sectors and `recover` (section Journal).
 - `session_guard`: `SessionGuard`, the stale-mount rule: after the scope saved a file while a PC had
-  the drive mounted, the PC's writes are refused until it unmounts the drive or is replugged.
+  the drive mounted, also over an existing file, the PC's writes are refused until it unmounts the
+  drive or is replugged. The rows of a running log do not count.
 - `table_guard`: `TableGuard`, `Verdict`, `TABLE_BYTES`: keeps `SYSTEM/TABLE.BIN` on a drive whose
   raw blocks a PC writes (section Table guard).
 - `write`: everything that changes the drive: create, replace, remove, mkdir, append, shrink, the

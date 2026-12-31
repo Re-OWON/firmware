@@ -339,7 +339,7 @@ fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork)
     let mut text = main_screen::LiveText::new();
     let mut live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame), work);
     live.menu_open = v.menu.is_open();
-    live.plot = v.fft.plot(v.user.math() != 0);
+    live.plot = v.fft.plot(v.user, v.shown);
     main_screen::draw(frame, &live);
 }
 
@@ -348,7 +348,7 @@ fn draw_main(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork)
 fn draw_axis_numbers(frame: &mut Frame, v: &Screen<'_>, texts: &main_screen::LeftTexts) {
     fft_label::draw_axis(frame, v.fft.label(), |cell| {
         cell.x1 < readouts::counter_row_start(counter_on(v.user), v.mask.is_some())
-            && cursor::clear_of_lines(v.cursors, cursor::Kind::from_menu(v.user), cell)
+            && cursor::clear_of_lines(v.cursors, cursor::Kind::on_picture(v.user, v.shown), cell)
             && texts.leave(cell, meas_bottom(v.menu))
     });
 }
@@ -398,13 +398,13 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
         Page::Test(_) | Page::Scope => {
             let stopped = v.running && held;
             draw_main(frame, v, stopped, work);
-            let cursor_kind = cursor::Kind::from_menu(user);
+            let cursor_kind = cursor::Kind::on_picture(user, shown);
             let math_label = math_label(user, shown, v.fft.is_on());
             let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
             let mut scale = cursor_scale(user, shown, v.tb);
             scale.spectrum = v.fft.readout();
             let bottom = meas_bottom(menu);
-            let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
+            let places = main_screen::left_texts((user, shown), cursors, block, &v.refs, bottom);
             // the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,

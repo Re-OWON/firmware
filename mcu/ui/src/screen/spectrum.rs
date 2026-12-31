@@ -274,12 +274,19 @@ impl SpectrumTexts {
         self.cfg().is_some_and(|f| f.on)
     }
 
-    /// What the plot shows; `math` = the Math trace is chosen. A record that can have no FFT keeps
-    /// the time traces.
-    pub(crate) fn plot(&self, math: bool) -> main_screen::Plot {
+    /// What the plot shows with the settings `user` and the setup `shown`: an X-Y figure takes the
+    /// place of every trace. A record that can have no FFT keeps the time traces.
+    pub(crate) fn plot(
+        &self,
+        user: &crate::menu::UserSettings,
+        shown: &Setup,
+    ) -> main_screen::Plot {
         use main_screen::Plot;
+        if shown.xy {
+            return Plot::Xy;
+        }
         match self.inputs.as_ref().filter(|i| i.view.on) {
-            None if math => Plot::TracesMath,
+            None if user.math() != 0 => Plot::TracesMath,
             Some(LabelInputs { notice: Some(Notice::NoFft), .. }) | None => Plot::Traces,
             Some(i) if i.view.source.is_both() => Plot::Spectra,
             Some(_) => Plot::SpectrumCh1,

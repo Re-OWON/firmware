@@ -112,6 +112,9 @@ pub struct MainView<'a> {
     pub trig_coupling: Coupling,
     /// Screen row of the trigger level (centre row of its right marker).
     pub trig_level_row: i32,
+    /// `Plot::Xy`: the columns of CH1 = 0 and of the trigger level of source CH1.
+    pub zero_col: i32,
+    pub trig_level_col: i32,
     /// Screen column of the trigger time (centre column of its top marker; 160 = T:0).
     pub trig_time_col: i32,
     /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (an
@@ -134,15 +137,18 @@ pub enum Plot {
     Spectra,
     /// One spectrum beside the time trace of CH1.
     SpectrumCh1,
+    /// The X-Y figure: CH1 to the right, CH2 up. The markers of CH1 stand at the top edge, those of
+    /// CH2 at their rows; no time.
+    Xy,
 }
 
 impl Plot {
-    /// The time trace of channel `c` can be there: its zero marker shows while the channel is on.
-    pub fn has_trace(self, c: usize) -> bool {
-        self.is_time() || (self == Plot::SpectrumCh1 && c == 0)
+    /// The level of channel `c` is a row: its zero marker shows while the channel is on.
+    pub fn has_level_rows(self, c: usize) -> bool {
+        self.is_time() || (self == Plot::SpectrumCh1 && c == 0) || (self == Plot::Xy && c == 1)
     }
 
-    /// The trigger's level and time markers show.
+    /// The trigger's time marker shows, and its level marker at a row.
     pub fn is_time(self) -> bool {
         matches!(self, Plot::Traces | Plot::TracesMath)
     }
@@ -204,6 +210,8 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     trig_level: Quantity { number: "0.00", unit: "pV" },
     trig_coupling: Coupling::Dc,
     trig_level_row: 69,
+    zero_col: 161,
+    trig_level_col: 161,
     trig_time_col: 160,
     trig_pos_shown: true,
     menu_open: false,
@@ -327,6 +335,15 @@ pub struct LiveInput {
     pub tb_ps: u64,
     pub record: RecordWindow,
     pub power: PowerInput,
+}
+
+impl LiveInput {
+    /// The trigger level in pixels above the trace-area centre (right of it in an X-Y figure).
+    fn trig_level_above_centre(&self) -> i32 {
+        let zero =
+            if self.trig_ac { self.trig_mean_px } else { self.ch[self.trig_source.index()].pos_px };
+        zero + self.trig_level_px
+    }
 }
 
 /// Text storage of a live view (the view borrows it).
@@ -536,6 +553,7 @@ pub(crate) fn live_through<'a>(
             .format(|| chrome_quantity(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp), 3));
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
+    let level_px = inp.trig_level_above_centre();
     let RecordWindow { samples: len, first, shown: span } = inp.record;
     let t: &'a LiveText = t;
     let channel = |c: usize, scale: Quantity<'a>| ChannelView {
@@ -575,10 +593,9 @@ pub(crate) fn live_through<'a>(
         rising: inp.rising,
         trig_level: t.level.view(),
         trig_coupling: if inp.trig_ac { Coupling::Ac } else { Coupling::Dc },
-        trig_level_row: marker_row(
-            if inp.trig_ac { inp.trig_mean_px } else { inp.ch[src].pos_px } + inp.trig_level_px,
-            crate::main_chrome::LEVEL_MARKER_HALF,
-        ),
+        trig_level_row: marker_row(level_px, crate::main_chrome::LEVEL_MARKER_HALF),
+        zero_col: crate::cursor::xy_col(inp.ch[0].pos_px),
+        trig_level_col: crate::cursor::xy_col(level_px),
         focus: inp.focus,
         trig_delay: t.delay.as_str(),
         trig_time_col,

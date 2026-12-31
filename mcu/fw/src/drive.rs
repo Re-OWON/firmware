@@ -39,8 +39,9 @@ pub struct Drive<'a, 'b> {
     /// None during a `lend` (the closure holds the block) and for the boot Drive (no MSC yet).
     msc: Option<&'a mut usb_disk::Disk<'b>>,
     /// What happened while the MSC reference was out, reported when it comes back
-    /// (`usb_disk::Disk::after_access`): CHANGED = `medium_changed` was called; META = a
-    /// `write_sector` / `program` below `data` ran (FAT, root directory, journal).
+    /// (`usb_disk::Disk::after_access`): CHANGED = `medium_changed` was called; STALE = a
+    /// `write_sector` / `program` below `data` ran (FAT, root directory, journal) or
+    /// `file_rewritten` was called.
     pending: u8,
     /// `fat::Disk::table_open`: true only inside `restore_table`.
     table_open: bool,
@@ -81,7 +82,7 @@ impl<'a, 'b> Drive<'a, 'b> {
     #[inline(never)]
     fn note_write(&mut self, addr: u32) {
         if addr < self.data || self.data == 0 {
-            self.pending |= usb_disk::META;
+            self.pending |= usb_disk::STALE;
         }
     }
 
@@ -141,6 +142,11 @@ impl files::Lend for Drive<'_, '_> {
             Some(m) => m.medium_changed(),
             None => self.pending |= usb_disk::CHANGED,
         }
+    }
+
+    /// Called inside a `lend`, like the write it tells of: reported at its end (`put_msc`).
+    fn file_rewritten(&mut self) {
+        self.pending |= usb_disk::STALE;
     }
 }
 

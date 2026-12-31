@@ -10,8 +10,8 @@ impl Cursors {
     /// the distance kept).
     pub fn key_repeat(&mut self, kind: Kind, active: Active, key: Key, repeat: u16) -> bool {
         let (pos, lo, hi, dir) = match (kind, key) {
-            (Kind::Volt(_), Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
-            (Kind::Volt(_), Key::Down) => (&mut self.rows, ROW_MIN, ROW_MAX, 1),
+            (Kind::Volt(_) | Kind::VoltAcross, Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
+            (Kind::Volt(_) | Kind::VoltAcross, Key::Down) => (&mut self.rows, ROW_MIN, ROW_MAX, 1),
             (Kind::Time | Kind::Freq, Key::Left) => (&mut self.cols, COL_MIN, COL_MAX, -1),
             (Kind::Time | Kind::Freq, Key::Right) => (&mut self.cols, COL_MIN, COL_MAX, 1),
             _ => return false,
@@ -65,7 +65,7 @@ impl Cursors {
     #[inline(never)] // never a part of a hot caller
     pub fn centre(&mut self, kind: Kind, active: Active) -> bool {
         let (pos, to) = match kind {
-            Kind::Volt(_) => (&mut self.rows, ROW_CENTRE),
+            Kind::Volt(_) | Kind::VoltAcross => (&mut self.rows, ROW_CENTRE),
             Kind::Time | Kind::Freq => (&mut self.cols, COL_CENTRE),
             Kind::None => return false,
         };

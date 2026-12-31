@@ -67,7 +67,7 @@ pub(crate) mod ram_loader;
 mod record;
 mod reply_queue;
 #[cfg(test)]
-mod save_cut_tests;
+pub(crate) mod save_cut_tests;
 #[cfg(feature = "debug-cmds")]
 mod screen;
 #[cfg(feature = "debug-cmds")]

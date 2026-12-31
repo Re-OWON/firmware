@@ -195,7 +195,7 @@ impl Drawn {
             triggered: v.triggered,
             ets: v.ets,
             trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel().index()]),
-            plot: v.fft.plot(user.math() != 0),
+            plot: v.fft.plot(user, v.shown),
             fft_block: v.fft.label().block(),
             fft_changes: v.fft.changes(),
             decode: (
@@ -286,8 +286,11 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         // pixels, are equal here); the marker is inside the bands of its old and new row
         let (Some(a), Some(b)) = (old.trig_mean, new.trig_mean) else { return ALL_BANDS };
         let level = new.shown.trig_level_px;
-        m |=
-            main_screen::level_marker_bands(a + level) | main_screen::level_marker_bands(b + level);
+        m |= if new.plot == main_screen::Plot::Xy && new.shown.trig_channel() == ChannelId::Ch1 {
+            rows(crate::main_chrome::XY_MARKER_ROWS)
+        } else {
+            main_screen::level_marker_bands(a + level) | main_screen::level_marker_bands(b + level)
+        };
     }
     if old.running != new.running || old.held != new.held || old.triggered != new.triggered {
         // the Run / Stop / Trig'd marks are drawn by the look's top bar only (fresh top_strip:
@@ -324,5 +327,11 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
 /// The places of the texts of `d`. Without the Math label, which can only take lines from the
 /// measurements: the rows of a change are never too few.
 fn left_texts(d: &Drawn) -> main_screen::LeftTexts {
-    main_screen::left_texts(&d.user, &d.cursors, d.fft_block, &d.refs, meas_bottom(&d.menu))
+    main_screen::left_texts(
+        (&d.user, &d.shown),
+        &d.cursors,
+        d.fft_block,
+        &d.refs,
+        meas_bottom(&d.menu),
+    )
 }

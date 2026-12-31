@@ -9,8 +9,9 @@
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
 use crate::draw::{Area, KEY_AREA, hline, outline, px, rect, vline};
 use crate::face::{self, FACE_M, FACE_S};
-use crate::main_screen::{Coupling, MainView, Pill, PowerShown, Quantity};
+use crate::main_screen::{Coupling, MainView, Pill, Plot, PowerShown, Quantity};
 use crate::{Code, Frame};
+use scope_core::channel::ChannelId;
 use scope_core::focus::Focus;
 
 /// The memory bar's record line: columns of the first and the last record sample (`main_screen`
@@ -248,12 +249,12 @@ fn zero_markers(f: &mut Frame, v: &MainView) {
     let mut marks = [mark(ROW_CENTRE, "M", crate::fft_label::MATH_INK); 3];
     let mut n = 0;
     for (k, ch) in v.ch.iter().enumerate() {
-        if ch.on && v.plot.has_trace(k) {
+        if ch.on && v.plot.has_level_rows(k) {
             marks[n] = mark(ch.zero_row, ch.tag, IDENT[k]);
             n += 1;
         }
     }
-    let marks = &mut marks[..n + usize::from(v.plot == crate::main_screen::Plot::TracesMath)];
+    let marks = &mut marks[..n + usize::from(v.plot == Plot::TracesMath)];
     for i in [1, 2, 1] {
         if i < marks.len() && marks[i].zero_row < marks[i - 1].zero_row {
             marks.swap(i, i - 1);
@@ -357,6 +358,59 @@ fn level_marker(f: &mut Frame, row: i32) {
         ORANGE,
     );
     face::text(f, FACE_S, "T", tab_tag_pen(FACE_S, "T", LEVEL_TAB), row + 4, BLACK_INK);
+}
+
+/// Rows of the markers at the top edge of an X-Y figure: the tab (10 rows), the bevel row, the
+/// pointer row. They end above the texts of the plot (`fft_label::ROW_TOP`); the one-line readouts
+/// at the top right are drawn over them and leave their first two rows.
+pub(crate) const XY_MARKER_ROWS: (i32, i32) = (crate::cursor::ROW_MIN, crate::cursor::ROW_MIN + 11);
+const _: () = assert!(XY_MARKER_ROWS.1 < crate::fft_label::ROW_TOP);
+/// Columns of such a tab left and right of its centre, and the pitch of two edge to edge.
+const XY_TAB_HALF: i32 = 4;
+const XY_TAB_PITCH: i32 = 2 * XY_TAB_HALF + 1;
+
+/// A marker at the top edge of an X-Y figure.
+#[derive(Clone, Copy)]
+struct XyMark<'a> {
+    col: i32,
+    tag: &'a str,
+    colour: Code,
+}
+
+/// The markers of CH1 at the top edge of an X-Y figure: CH1 = 0 and the trigger level of source
+/// CH1. Tabs closer than their width stand edge to edge (equal columns: CH1 left) and the pointers
+/// split at the middle column, as `zero_markers` does with rows.
+fn xy_markers(f: &mut Frame, v: &MainView) {
+    let zero = XyMark { col: v.zero_col, tag: v.ch[0].tag, colour: IDENT[0] };
+    let level = XyMark { col: v.trig_level_col, tag: "T", colour: ORANGE };
+    match (v.ch[0].on, v.trig_source == ChannelId::Ch1) {
+        (true, true) => {
+            let (a, b) = if level.col < zero.col { (level, zero) } else { (zero, level) };
+            let overlap = (XY_TAB_PITCH - (b.col - a.col)).max(0);
+            let tab = a.col - overlap / 2;
+            let middle = (a.col + b.col) / 2;
+            xy_marker(f, &a, tab, (i32::MIN, middle));
+            xy_marker(f, &b, b.col.max(tab + XY_TAB_PITCH), (middle + 1, i32::MAX));
+        }
+        (true, false) => xy_marker(f, &zero, zero.col, (i32::MIN, i32::MAX)),
+        (false, true) => xy_marker(f, &level, level.col, (i32::MIN, i32::MAX)),
+        (false, false) => {}
+    }
+}
+
+/// One of them: the tab centred on column `tab`, its pointer on the marker's column (run on to the
+/// tab's bevel when that stands aside) inside the columns `lo..=hi`.
+fn xy_marker(f: &mut Frame, mark: &XyMark, tab: i32, (lo, hi): (i32, i32)) {
+    let &XyMark { col, tag, colour } = mark;
+    let (y0, y1) = XY_MARKER_ROWS;
+    let (x0, x1) = (tab - XY_TAB_HALF, tab + XY_TAB_HALF);
+    rect(f, Area { x0, x1, y0, y1: y1 - 2 }, colour);
+    hline(f, x0 + 1, x1 - 1, y1 - 1, colour);
+    let (p0, p1) = ((col - 1).min(x1 - 1).max(lo), (col + 1).max(x0 + 1).min(hi));
+    if p0 <= p1 {
+        hline(f, p0, p1, y1, colour);
+    }
+    face::text(f, FACE_S, tag, tab_tag_pen(FACE_S, tag, (x0, x1)), y1 - 2, BLACK_INK);
 }
 
 /// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns):
@@ -559,7 +613,10 @@ pub fn draw(f: &mut Frame, v: &MainView) {
         top_strip(f, v);
     }
     zero_markers(f, v);
-    if v.plot.is_time() {
+    if v.plot == Plot::Xy && f.rows_hit(XY_MARKER_ROWS.0, XY_MARKER_ROWS.1) {
+        xy_markers(f, v);
+    }
+    if v.plot.is_time() || (v.plot == Plot::Xy && v.trig_source == ChannelId::Ch2) {
         level_marker(f, v.trig_level_row);
     }
     if v.plot.is_time() && v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {

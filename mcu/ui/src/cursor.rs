@@ -52,10 +52,27 @@ const COL_CENTRE: i32 = TRIG_COL;
 /// The row in the middle of the plot: the zero of a trace at position 0 and of the Math trace.
 pub const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
 
+/// Column of an X-Y figure `px` pixels right of its centre (CH1, 25 per division), kept inside its
+/// box: 200 columns, one per row of the trace area (`docs/developer/38-render.md`).
+pub const fn xy_col(px: i32) -> i32 {
+    let (first, last) = (ROW_CENTRE - ROW_MAX, ROW_CENTRE - ROW_MIN);
+    TRIG_COL
+        + if px < first {
+            first
+        } else if px > last {
+            last
+        } else {
+            px
+        }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     None,
     Volt(ChannelId),
+    /// The voltage lines of CH1 over an X-Y figure, which has CH1 to the right: upright, at the
+    /// columns of the same levels (`Cursors::rows`).
+    VoltAcross,
     Time,
     /// On the spectrum the FFT view shows.
     Freq,
@@ -72,9 +89,33 @@ impl Kind {
         }
     }
 
+    /// The lines on the picture of `shown`: an X-Y figure has no time, and CH1 to the right.
+    pub fn on_picture(m: &crate::menu::UserSettings, shown: &scope_core::setup::Setup) -> Kind {
+        match Kind::from_menu(m) {
+            Kind::Time if shown.xy => Kind::None,
+            Kind::Volt(ChannelId::Ch1) if shown.xy => Kind::VoltAcross,
+            kind => kind,
+        }
+    }
+
     /// The lines are upright (columns).
     const fn upright(self) -> bool {
-        matches!(self, Kind::Time | Kind::Freq)
+        matches!(self, Kind::VoltAcross | Kind::Time | Kind::Freq)
+    }
+
+    /// The channel whose voltage the lines measure.
+    const fn volt(self) -> Option<ChannelId> {
+        match self {
+            Kind::Volt(ch) => Some(ch),
+            Kind::VoltAcross => Some(ChannelId::Ch1),
+            Kind::None | Kind::Time | Kind::Freq => None,
+        }
+    }
+
+    /// First row of the upright lines and their letters: over an X-Y figure below the markers at
+    /// the top edge (`main_chrome::XY_MARKER_ROWS`).
+    const fn upright_top(self) -> i32 {
+        if matches!(self, Kind::VoltAcross) { fft_label::ROW_TOP } else { ROW_MIN }
     }
 }
 
@@ -145,19 +186,26 @@ impl Default for Cursors {
 }
 
 impl Cursors {
+    /// Where the lines of `kind` stand: columns if upright, else rows.
+    fn places(&self, kind: Kind) -> [i32; 2] {
+        match kind {
+            Kind::VoltAcross => self.rows.map(|r| xy_col(ROW_CENTRE - r)),
+            Kind::Time | Kind::Freq => self.cols,
+            Kind::None | Kind::Volt(_) => self.rows,
+        }
+    }
+
     /// Line values in base units (Time: ps from the trigger; Volt: uV from the channel's zero
     /// level), A then B.
     pub fn values(&self, kind: Kind, s: &Scale) -> Option<[i64; 2]> {
         let px = i64::from(PX_PER_DIV);
-        match kind {
-            Kind::None | Kind::Freq => None,
-            Kind::Time => Some(self.cols.map(|c| {
+        if kind == Kind::Time {
+            return Some(self.cols.map(|c| {
                 i64::from(c).saturating_sub(s.trig_col).saturating_mul(s.tb_ps as i64) / px
-            })),
-            Kind::Volt(ch) => Some(self.rows.map(|r| {
-                i64::from(s.zero_row[ch.index()] - r) * s.vdiv_uv[ch.index()] as i64 / px
-            })),
+            }));
         }
+        let ch = kind.volt()?.index();
+        Some(self.rows.map(|r| i64::from(s.zero_row[ch] - r) * s.vdiv_uv[ch] as i64 / px))
     }
 }
 
@@ -179,9 +227,9 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     let Some([a, b]) = c.values(kind, s) else { return out };
     let d = b - a;
-    let (delta, exp, unit) = match kind {
-        Kind::Time => (DELTA_T, -12, "s"),
-        Kind::Volt(ch) if s.amp[ch.index()] => (DELTA_A, -6, "A"),
+    let (delta, exp, unit) = match kind.volt() {
+        None => (DELTA_T, -12, "s"),
+        Some(ch) if s.amp[ch.index()] => (DELTA_A, -6, "A"),
         _ => (DELTA_V, -6, "V"),
     };
     let names = [LINE_LABELS[0], LINE_LABELS[1], delta];
@@ -202,10 +250,10 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
 /// Line colour: a voltage line in its channel's colour (it measures that channel), upright lines
 /// (Time, FFT) in `look::CURSOR_TIME`, white: no colour of a trace or of the trigger.
 pub fn colour(kind: Kind) -> Code {
-    match kind {
-        Kind::Volt(ChannelId::Ch1) => carbon::CH1,
-        Kind::Volt(ChannelId::Ch2) => carbon::CH2,
-        _ => crate::look::CURSOR_TIME,
+    match kind.volt() {
+        Some(ChannelId::Ch1) => carbon::CH1,
+        Some(ChannelId::Ch2) => carbon::CH2,
+        None => crate::look::CURSOR_TIME,
     }
 }
 
@@ -232,11 +280,11 @@ fn upright_label_x(p: i32, name: &str) -> i32 {
     if p + 2 + w > COL_MAX { p - 1 - w } else { p + 2 }
 }
 
-/// The cell of the end label `name` of the line at `p`: right of the top end of an `upright` line,
-/// above the left end of a voltage line (below it at the top frame).
-fn end_label_cell(upright: bool, p: i32, name: &str) -> Area {
-    let (x0, y0) = if upright {
-        (upright_label_x(p, name), ROW_MIN)
+/// The cell of the end label `name` of the line of `kind` at `p`: right of the top end of an
+/// upright line, above the left end of a voltage line (below it at the top frame).
+fn end_label_cell(kind: Kind, p: i32, name: &str) -> Area {
+    let (x0, y0) = if kind.upright() {
+        (upright_label_x(p, name), kind.upright_top())
     } else {
         (VOLT_LETTER_X, if p - 1 - LABEL_ROWS < ROW_MIN { p + 2 } else { p - 1 - LABEL_ROWS })
     };
@@ -245,12 +293,10 @@ fn end_label_cell(upright: bool, p: i32, name: &str) -> Area {
 
 /// No end label of the lines of `kind` meets `cell`, nor an upright line in the rows of the labels.
 pub(crate) fn clear_of_lines(c: &Cursors, kind: Kind, cell: Area) -> bool {
-    let upright = kind.upright();
-    let pos = if upright { c.cols } else { c.rows };
     kind == Kind::None
-        || pos.into_iter().zip(LINE_NAMES).all(|(p, name)| {
-            let mut label = end_label_cell(upright, p, name);
-            if upright {
+        || c.places(kind).into_iter().zip(LINE_NAMES).all(|(p, name)| {
+            let mut label = end_label_cell(kind, p, name);
+            if kind.upright() {
                 (label.x0, label.x1) = (label.x0.min(p), label.x1.max(p));
             }
             !label.meets(cell)
@@ -269,7 +315,8 @@ fn end_label(f: &mut Frame, name: &str, cell: Area, colour: Code) {
 pub const VOLT_TOP: i32 = ROW_MIN + 2;
 
 /// First and last row of the readout box, from the kind and the lines, no value formatted; None for
-/// no cursors. Upright lines: from `fft_label::ROW_TOP` down (above it: their letters). Voltage
+/// no cursors. Upright lines: from `fft_label::ROW_TOP` down (above it: their letters), over an X-Y
+/// figure below the letters, which start there. Voltage
 /// lines: the first of `volt_top` (`VOLT_TOP`, `ROW_TOP` below a frequency axis), right below the
 /// upper line and right below the lower one that keeps `LINE_CLEAR_ROWS` clear of both lines;
 /// without such a place that is `free` too it stands at `volt_top`, over a line or its letter.
@@ -284,7 +331,8 @@ pub fn readout_rows(
         return None;
     }
     if kind.upright() {
-        return Some(at(fft_label::ROW_TOP));
+        let below_letters = kind.upright_top() + LABEL_ROWS + 1;
+        return Some(at(below_letters.max(fft_label::ROW_TOP)));
     }
     let (upper, lower) = (c.rows[0].min(c.rows[1]), c.rows[0].max(c.rows[1]));
     let ends_above = |rows: (i32, i32), line: i32| rows.1 < line - LINE_CLEAR_ROWS;
@@ -340,7 +388,7 @@ pub(crate) fn readout_area(
 pub const fn readout_lines(kind: Kind) -> i32 {
     match kind {
         Kind::None => 0,
-        Kind::Volt(_) | Kind::Freq => 3,
+        Kind::Volt(_) | Kind::VoltAcross | Kind::Freq => 3,
         Kind::Time => 4,
     }
 }
@@ -366,16 +414,15 @@ pub fn draw_stacked(
     }
     let code = colour(kind);
     let upright = kind.upright();
-    let pos = if upright { c.cols } else { c.rows };
-    let (lo, hi) = if upright { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
-    for (i, p) in pos.into_iter().enumerate() {
+    let (lo, hi) = if upright { (kind.upright_top(), ROW_MAX) } else { (COL_MIN, COL_MAX) };
+    for (i, p) in c.places(kind).into_iter().enumerate() {
         if active.has(i) {
             if upright { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
             dashed(f, upright, p, (lo, hi), code);
         }
         let name = LINE_NAMES[i];
-        end_label(f, name, end_label_cell(upright, p, name), code);
+        end_label(f, name, end_label_cell(kind, p, name), code);
     }
     let Some(place) = place else { return };
     if !f.rows_hit(place.rows.0, place.rows.1) {

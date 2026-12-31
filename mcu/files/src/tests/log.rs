@@ -65,6 +65,7 @@ impl Lend for Rec {
     fn medium_changed(&mut self) {
         self.ram.changed += 1;
     }
+    fn file_rewritten(&mut self) {}
 }
 
 fn rec() -> Rec {

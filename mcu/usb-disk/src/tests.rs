@@ -216,7 +216,7 @@ fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
 fn a_suspend_repeated_keeps_the_mount_stale_and_a_bus_reset_ends_the_session() {
     let mut r = Rig::new(&drive());
     r.disk.begin_read();
-    r.disk.after_access(META); // the scope saves a file
+    r.disk.after_access(STALE); // the scope saves a file
     assert!(r.disk.mount.stale());
     r.disk.bus_state(UsbDeviceState::Suspend);
     r.disk.bus_state(UsbDeviceState::Suspend);
@@ -241,7 +241,7 @@ fn a_reset_ends_the_session_only_right_after_the_wake_up() {
     for (n, (states, ends)) in cases.into_iter().enumerate() {
         let mut r = Rig::new(&drive());
         r.disk.begin_read();
-        r.disk.after_access(META); // the scope saves a file
+        r.disk.after_access(STALE); // the scope saves a file
         for &state in states {
             assert!(r.disk.mount.stale(), "case {n}: before the last state");
             r.disk.bus_state(state);

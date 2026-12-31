@@ -58,6 +58,9 @@ pub trait Lend: fat::Disk {
     /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host
     /// once.
     fn medium_changed(&mut self);
+    /// A save wrote a block of a file that was there before it: every PC write is refused until the
+    /// PC mounts the drive anew (`fat::SessionGuard`). A log's rows are not told here.
+    fn file_rewritten(&mut self);
 }
 
 /// A host that keeps the MSC busy must not freeze the save (and the held menu display) for ever:

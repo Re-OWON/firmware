@@ -49,7 +49,7 @@ impl LeftTexts {
 /// (`Block::readout_rows`), where it hides no line at the left of the spectrum, unless that costs a
 /// line of measurements. Measurements of one column end left of the label and may stand beside it.
 pub fn left_texts(
-    user: &menu::UserSettings,
+    (user, shown): (&menu::UserSettings, &scope_core::setup::Setup),
     cursors: &Cursors,
     block: Option<Block>,
     refs: &RefShown,
@@ -68,9 +68,10 @@ pub fn left_texts(
     // one row stays free above the measurements
     let measures_top = meas_bottom - lines.min(measure_view::COLUMN_LINES) * REF_INFO_PITCH;
     let above_measures = |readout| stack(Some(readout)).2 < measures_top;
-    let kind = cursor::Kind::from_menu(user);
-    // the numbers of the frequency axis stand above the label of a spectrum
-    let volt_top = if block.is_some_and(|b| b != Block::MATH) { ROW_TOP } else { cursor::VOLT_TOP };
+    let kind = cursor::Kind::on_picture(user, shown);
+    // above it stand the numbers of the frequency axis, or the markers of an X-Y figure
+    let taken = shown.xy || block.is_some_and(|b| b != Block::MATH);
+    let volt_top = if taken { ROW_TOP } else { cursor::VOLT_TOP };
     let readout = cursor::readout_rows(cursors, kind, volt_top, &above_measures);
     let one_column = user.show() != 2 && types <= measure_view::COLUMN_LINES as u32;
     let block_last = block.filter(|_| !one_column).map_or(0, Block::last_row);

@@ -182,7 +182,11 @@ impl ShotIo {
                     let mut write = |block, sector: &Sector| {
                         wrote = true;
                         let r = o.file.volume.write_block(d, "", &o.file.entry, block, sector);
-                        r.map_err(|_| ClusterError::Write)
+                        r.map_err(|_| ClusterError::Write)?;
+                        if !o.created {
+                            d.file_rewritten();
+                        }
+                        Ok(())
                     };
                     let mut zeroed = c != 0; // 1st capture before the older file is zeroed
                     loop {

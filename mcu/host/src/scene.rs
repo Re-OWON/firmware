@@ -118,6 +118,8 @@ pub(crate) fn scope_view(
         trig_level: Quantity { number: "400", unit: "mV" },
         trig_coupling: Coupling::Dc,
         trig_level_row: 109,
+        zero_col: 161,
+        trig_level_col: 171,
         trig_time_col: 160,
         trig_pos_shown: true,
         menu_open: false,

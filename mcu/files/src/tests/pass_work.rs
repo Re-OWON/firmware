@@ -82,6 +82,7 @@ impl Lend for Flash {
         Ok(f(self, block))
     }
     fn medium_changed(&mut self) {}
+    fn file_rewritten(&mut self) {}
 }
 
 /// Text of `written` bytes in a file opened with room for `room`.

@@ -202,6 +202,14 @@ fn analysis_cases() -> Vec<Case> {
     let mut c = Case::new("scope XY");
     c.fx.shown.xy = true;
     out.push(c);
+    for (name, kind) in [("scope XY cursor CH1 V", 1), ("scope XY cursor CH2 V", 2)] {
+        let mut c = Case::new(name);
+        c.fx.shown.xy = true;
+        c.fx.shown.ch[0].pos = 30;
+        c.fx.shown.trig_level_px = -50;
+        c.menu.set(Setting::CursorType, kind);
+        out.push(c);
+    }
     let mut c = Case::new("scope math A+B");
     c.menu.user.set_math(1);
     out.push(c);

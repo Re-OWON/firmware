@@ -221,7 +221,9 @@ Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAG
 drive root (names image1..8, kept compatible with the original firmware), filled by
 fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and the
 watchdog are served in between). An existing IMAGE<n>.BMP of the BMP size is written over; a new one
-is created (FAT + root entry change -> msc UNIT ATTENTION, the host drops its cached view).
+is created (FAT + root entry change -> msc UNIT ATTENTION). Either way a PC that has the drive open
+can write no more until it ejects the drive or is replugged (`fat::SessionGuard`): over an existing
+file from the first block written on (`Lend::file_rewritten`).
 
 Write order: the block with the BMP header is zeroed first and written last (`file_block`), so a
 file of new and old blocks has no header. After a power cut the drive holds: before the first write

@@ -96,7 +96,7 @@ fn inquiry(product: &str) -> [u8; 36] {
 
 /// `Drive::pending` bits for `Disk::after_access`.
 pub const CHANGED: u8 = 1;
-pub const META: u8 = 2;
+pub const STALE: u8 = 2;
 
 pub type ScsiBbb<'a, B> = Scsi<BulkOnly<'a, B, &'a mut [u8]>>;
 type ScsiCmd<'c, 'a, B> = Command<'c, ScsiCommand, ScsiBbb<'a, B>>;
@@ -219,15 +219,15 @@ impl<'b> Disk<'b> {
         self.replug
     }
 
-    /// What a firmware file access changed (`Drive::lend`, `pending` = CHANGED | META): the
-    /// structure (UNIT ATTENTION to the host once) and / or metadata below the data start (the
+    /// What a firmware file access changed (`Drive::lend`, `pending` = CHANGED | STALE): the
+    /// structure (UNIT ATTENTION to the host once) and / or what a host's mount relies on (the
     /// stale-mount rule).
     pub fn after_access(&mut self, pending: u8) {
         if pending & CHANGED != 0 {
             self.medium_changed();
         }
-        if pending & META != 0 {
-            self.mount.guard.fw_meta_write();
+        if pending & STALE != 0 {
+            self.mount.guard.fw_write();
         }
     }
 
@@ -662,12 +662,12 @@ impl Disk<'_> {
     /// The scope saves a file: its own access to the drive, with a write of metadata.
     pub fn firmware_saves(&mut self) {
         self.mount.guard.host_io();
-        self.mount.guard.fw_meta_write();
+        self.mount.guard.fw_write();
     }
 
     /// The scope saves a file: a write of metadata, whether or not a host has the drive open.
     pub fn firmware_saves_metadata(&mut self) {
-        self.mount.guard.fw_meta_write();
+        self.mount.guard.fw_write();
     }
 }
 

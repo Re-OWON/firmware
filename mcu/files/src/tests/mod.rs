@@ -112,6 +112,7 @@ impl Lend for Ram {
     fn medium_changed(&mut self) {
         self.changed += 1;
     }
+    fn file_rewritten(&mut self) {}
 }
 
 fn ram() -> Ram {

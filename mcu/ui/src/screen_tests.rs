@@ -64,14 +64,14 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::TextBlocks::ALL,
     );
     // The look's status cells over an open menu (above the tray)
-    let plot = v.fft.plot(user.math() != 0);
+    let plot = v.fft.plot(user, shown);
     let live = main_screen::MainView { menu_open: menu.is_open(), plot, ..live };
     main_screen::draw(frame, &live);
-    let cursor_kind = cursor::Kind::from_menu(user);
+    let cursor_kind = cursor::Kind::on_picture(user, shown);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
     let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
     let bottom = screen::meas_bottom(menu);
-    let places = main_screen::left_texts(user, cursors, block, &v.refs, bottom);
+    let places = main_screen::left_texts((user, shown), cursors, block, &v.refs, bottom);
     fft_label::draw(frame, v.fft.label());
     fft_label::draw_axis(frame, v.fft.label(), |cell| {
         cell.x1 < crate::readouts::counter_row_start(screen::counter_on(user), v.mask.is_some())
@@ -1257,7 +1257,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let math_label = screen::math_label(v.user, v.shown, v.fft.is_on());
     let block = fft_label::Block::shown(v.fft.label().block(), math_label.is_some());
     let bottom = screen::meas_bottom(v.menu);
-    let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
+    let places = main_screen::left_texts((v.user, v.shown), v.cursors, block, &v.refs, bottom);
     if let Some(block) = block {
         rows.push((block.first_row(), block.last_row()));
     }
@@ -1427,7 +1427,13 @@ fn readout_box_and_ref_lines_stand_apart() {
             o.cursors.rows = lines;
             for refs in [&two, &missing] {
                 let bottom = screen::meas_bottom(&o.menu.menu);
-                let places = main_screen::left_texts(&o.menu.user, &o.cursors, None, refs, bottom);
+                let places = main_screen::left_texts(
+                    (&o.menu.user, &o.shown),
+                    &o.cursors,
+                    None,
+                    refs,
+                    bottom,
+                );
                 let img = render(|f| main_screen::ref_info(f, refs, places.ref_top));
                 let mut inked = (0..HEIGHT)
                     .filter(|&y| (0..WIDTH).any(|x| img.get(x, y) != blank.get(x, y)))
@@ -1465,7 +1471,13 @@ fn the_box_of_the_fft_cursors_stands_below_the_label_or_costs_no_measurement() {
                 o.menu.user.set_show(show);
                 let refs = &refs::RefShown::default();
                 let places = |block, bottom| {
-                    main_screen::left_texts(&o.menu.user, &o.cursors, block, refs, bottom)
+                    main_screen::left_texts(
+                        (&o.menu.user, &o.shown),
+                        &o.cursors,
+                        block,
+                        refs,
+                        bottom,
+                    )
                 };
                 let p = places(Some(block), bottom);
                 let place = p.readout.unwrap();
@@ -2553,7 +2565,8 @@ fn measurements_in_the_fft_view_cover_no_text() {
                 Screen { fft: fft_texts(&o.shown, &fft), ..view(o, Page::Scope, Overlay::None) };
             let block = fft_label::Block::shown(v.fft.label().block(), false);
             let bottom = screen::meas_bottom(v.menu);
-            let places = main_screen::left_texts(v.user, v.cursors, block, &v.refs, bottom);
+            let places =
+                main_screen::left_texts((v.user, v.shown), v.cursors, block, &v.refs, bottom);
             // the level numbers that give way to a text
             let given_way = (0..fft_label::LEFT_NUMBERS)
                 .map(|i| v.fft.label().left_cell(i))
@@ -2613,4 +2626,93 @@ fn measurements_in_the_fft_view_cover_no_text() {
             assert_eq!(mark, show == 2 && lines < measure_view::STATS_LINES, "{at}: +N");
         }
     }
+}
+
+// ---- the X-Y figure: CH1 to the right (screen column 161 + CH1 position), CH2 up ----
+
+/// The X-Y screen with CH1 at `pos` px and 2 V/div, CH2 at -10 px and 500 mV/div, trigger CH1 at
+/// `level` px, and Cursor `kind` (`Setting::CursorType`).
+fn xy_own(pos: i32, level: i32, kind: u8) -> Own {
+    let mut o = own();
+    o.shown.xy = true;
+    (o.shown.ch[0].pos, o.shown.ch[0].range) = (pos, 10);
+    (o.shown.ch[1].pos, o.shown.ch[1].range) = (-10, 8);
+    o.shown.trig_source = scope_core::channel::ChannelId::Ch1;
+    o.shown.trig_level_px = level;
+    o.menu.set(menu::Setting::CursorType, kind);
+    o
+}
+
+fn xy_picture(o: &Own) -> std::boxed::Box<crate::Image> {
+    let v = view(o, Page::Scope, Overlay::None);
+    crate::tests::image(|b| screen::draw(b, &v, false))
+}
+
+/// The columns of row `y` in the colour `code`.
+fn columns_of(img: &crate::Image, y: i32, code: Code) -> std::vec::Vec<i32> {
+    (0..crate::WIDTH as i32).filter(|&x| img.get(x as usize, y as usize) == code).collect()
+}
+
+/// A marker at the row of CH1 (time view) would tell a wrong zero of the figure.
+#[test]
+fn xy_markers_of_ch1_point_at_their_columns() {
+    let pointers = crate::main_chrome::XY_MARKER_ROWS.1;
+    let trigger = crate::palette::carbon::ORANGE;
+    let img = xy_picture(&xy_own(30, -50, 0));
+    assert_eq!(columns_of(&img, pointers, carbon::CH1), [190, 191, 192]);
+    assert_eq!(columns_of(&img, pointers, trigger), [140, 141, 142]);
+    // no marker of CH1 at the left edge, none of the trigger at the right edge
+    for y in cursor::ROW_MIN..=cursor::ROW_MAX {
+        assert_ne!(img.get(0, y as usize), carbon::CH1, "row {y}");
+        assert_ne!(img.get(319, y as usize), trigger, "row {y}");
+    }
+    assert_eq!(img.get(0, 119 + 10), carbon::CH2, "CH2 stays at its row");
+    // the level on the zero: the tabs side by side, both to be seen
+    let img = xy_picture(&xy_own(30, 0, 0));
+    assert_eq!(columns_of(&img, cursor::ROW_MIN, carbon::CH1).len(), 9);
+    assert_eq!(columns_of(&img, cursor::ROW_MIN, trigger).len(), 9);
+}
+
+/// Two rows of CH2 read with the V/div of CH1 would be a wrong voltage.
+#[test]
+fn xy_cursors_of_ch1_are_columns_and_read_ch1() {
+    let mut o = xy_own(30, -50, 1);
+    // the level of row 94 is 25 px above the centre: column 161 + 25; row 189: 70 below
+    o.cursors.rows = [94, 189];
+    let img = xy_picture(&o);
+    for y in [152, 153] {
+        assert_eq!(columns_of(&img, y, carbon::CH1), [91, 186], "row {y}");
+    }
+    let kind = cursor::Kind::on_picture(&o.menu.user, &o.shown);
+    let probe = i64::from(o.menu.user.probe(scope_core::channel::ChannelId::Ch1).factor());
+    let volts = |range: u8| {
+        let mut s = o.shown;
+        s.ch[0].range = range;
+        let v = o.cursors.values(kind, &screen::cursor_scale(&o.menu.user, &s, s.tb)).unwrap();
+        // -5 px and -100 px from CH1 = 0 at column 191
+        let div = i64::from(scope_core::fe::VDIV_UV[range as usize]) * probe;
+        assert_eq!(v, [-5 * div / 25, -100 * div / 25], "range {range}");
+        v
+    };
+    assert_ne!(volts(10), volts(8));
+}
+
+/// Seconds over an axis in volts would be a wrong reading.
+#[test]
+fn xy_has_no_time_cursors() {
+    let (time, none) = (xy_own(30, -50, 3), xy_own(30, -50, 0));
+    assert!(xy_picture(&time).as_bytes() == xy_picture(&none).as_bytes());
+}
+
+/// The AC trigger level follows the mean of CH1: a marker left behind would show an old level.
+#[test]
+fn xy_trigger_mean_redraws_the_marker_at_the_top_edge() {
+    let mut o = xy_own(0, 0, 0);
+    o.menu.set(menu::Setting::TriggerCoupling, 1);
+    let v = view(&o, Page::Scope, Overlay::None);
+    let a = Screen { trig_means: [-40; 2], ..v.clone() };
+    let b = Screen { trig_means: [60; 2], ..v.clone() };
+    let (dirty, differ) = assert_dirty_covers("mean in X-Y", &a, false, &b, false);
+    assert_ne!(differ, 0);
+    assert_ne!(dirty, ALL_BANDS);
 }

@@ -48,6 +48,7 @@ starts again at a new generator frequency.
 ![A and B one period apart: ΔT 1 ms, 1/ΔT 1 kHz](img/measure-cursors.png)
 
 For a voltage choose CH1 V or CH2 V; Up and Down then move the lines. F4 (AB) moves both lines together.
+In XY mode the lines of CH1 V stand upright and Up moves them to the right; Time shows no lines there.
 The lines keep their place on the screen: after a change of the time per division or the position, set them again.
 
 ## Add, subtract or multiply the channels

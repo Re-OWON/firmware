@@ -3,6 +3,8 @@
 //! (drive_flash::host). The drive is the test drive of crate fat; the rules of the disk alone are
 //! tested in `mcu/usb-disk/src/tests.rs`.
 use crate::clock;
+use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
+use crate::console_cmd::save_cut_tests::file;
 use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
 use drivers::usb_drive::UsbDrive;
@@ -300,6 +302,55 @@ fn only_metadata_below_the_mounted_data_start_marks() {
             .unwrap();
     }
     assert!(r.disk.mount.stale());
+}
+
+/// The scope with its drive open on a PC: the session begins, and the PC may write.
+fn pc_opens_the_drive(h: &mut Harness) {
+    let disk = &mut h.s.usb.disk;
+    assert!(disk.data_start() > 0, "a write is known as data or metadata");
+    disk.prevent_allow(false); // no session of the start is left
+    disk.begin_read();
+    assert!(disk.begin_write());
+}
+
+/// The PC has deleted IMAGE1.BMP and put a file into its clusters, its directory is not on the
+/// drive yet: the scope's next image 1 goes into the same clusters without a write of metadata.
+/// The PC must hear of it at its next write.
+#[test]
+fn an_image_over_an_image_refuses_the_writes_of_the_pc_from_its_first_block_on() {
+    let mut h = Harness::boot(drive_with(&[]));
+    assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
+    h.passes(5_000 / PASS_MS);
+    assert!(!h.s.files.exports.shot.active());
+    assert!(file("IMAGE1.BMP").expect("the older image").starts_with(b"BM"));
+
+    pc_opens_the_drive(&mut h);
+    assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
+    while file("IMAGE1.BMP").unwrap().starts_with(b"BM") {
+        assert!(h.s.usb.disk.begin_write(), "nothing of the image is written yet");
+        h.passes(1);
+    }
+    assert!(h.s.files.exports.shot.active(), "the first block is written, more follow");
+    assert!(!h.s.usb.disk.begin_write());
+    h.passes(5_000 / PASS_MS);
+    assert!(!h.s.files.exports.shot.active() && !h.s.usb.disk.begin_write());
+    h.s.usb.disk.prevent_allow(false); // the PC ejects the drive
+    assert!(h.s.usb.disk.begin_write());
+}
+
+#[test]
+fn the_rows_of_a_running_log_leave_the_writes_of_the_pc_open() {
+    let mut h = Harness::boot(drive_with(&[]));
+    let unit = h.s.acq.app.settings().level_unit();
+    let source =
+        files::logger::LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, unit };
+    h.s.files.log.start("LOG1.CSV", 0, source, h.ms).unwrap();
+    h.passes(3);
+    pc_opens_the_drive(&mut h);
+    let before = file("LOG1.CSV").unwrap();
+    h.passes(20_000 / PASS_MS);
+    assert!(h.s.files.log.logging() && file("LOG1.CSV").unwrap() != before, "rows were written");
+    assert!(h.s.usb.disk.begin_write());
 }
 
 /// The PC gives the drive a partition table and moves the volume up while the cable stays in: after
