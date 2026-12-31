@@ -47,7 +47,8 @@ set Invert of the channel to On.
 
 Wrong bytes or errors on a UART mostly mean a wrong Baud, or a line that needs Invert. If you do not know the baud rate, press Find (F4) in
 the UART setup. Find needs a signal that triggers: it reads two records, and gives up after 5 s without them. While a
-decode log runs, Find is refused. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
+decode log runs, Find is refused. Find chooses from the rates of Baud: for a line at another rate it can name the nearest
+one, and the bytes are wrong. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
 
 ## Find one frame in a long record
 
