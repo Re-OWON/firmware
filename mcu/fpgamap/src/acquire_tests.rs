@@ -1335,7 +1335,8 @@ fn a_held_record_is_looked_at_closer_until_the_next_start() {
     assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
     assert!(!a.view(&mut bus, &taken, Tb::Us10), "running");
     assert!(!a.run_stop(&mut bus, &taken), "the stop waits for the whole record");
-    assert!(!a.view(&mut bus, &taken, Tb::Us10), "stopping");
+    assert!(a.view(&mut bus, &taken, Tb::Us10), "the record that the stop waits for");
+    assert!(a.view(&mut bus, &taken, Tb::Ms2));
     a.finish_stop(&mut bus, &taken, true, 0);
     let (mut held, whole) = (stopped_fpga(), a.record());
     assert!(!a.view(&mut held, &taken, Tb::Ms5), "slower than the record");

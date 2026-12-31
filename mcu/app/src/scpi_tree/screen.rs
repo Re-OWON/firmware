@@ -61,7 +61,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     // acquisition starts with it)
     let setup = i.pending_user().unwrap_or(shown);
     // a held record: the time base of its picture, whose points CHn? returns
-    let tb = i.held_record().map_or(setup.tb, |held| held.picture_tb(i.user()));
+    let tb = i.held_record().map_or(setup.tb, |held| held.picture_tb_after(i.user()));
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
     w.write_str(tb.label())?;
     w.write_str("\",\"HOFFSET\":")?;

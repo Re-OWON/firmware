@@ -90,11 +90,17 @@ pub fn interval_ps(s: Sums, rate_milli_sps: u64) -> Option<u64> {
     sub_steps_ps(s.mean()?, rate_milli_sps)
 }
 
-/// Rise and Fall are times of an edge from this one on (ps): two sample intervals of a record of
+/// The shortest Rise or Fall that is a time, in sample intervals of a record: Sample, then PEAK. A
+/// PEAK record is timed on the middles of its (min, max) pairs, two sample intervals each
+/// (`Timing::of`), so an edge far shorter than a pair can read as two pairs and more.
+pub const EDGE_LIMIT_SAMPLES: [u64; 2] = [2, 6];
+
+/// Rise and Fall are times of an edge from this one on (ps): `EDGE_LIMIT_SAMPLES` of a record of
 /// `setup`. A shorter one tells where the samples lie on the edge, not how long the edge is
 /// (`below_edge_limit`).
 pub fn edge_limit_ps(setup: &crate::setup::Setup) -> u64 {
-    2 * setup.acq().derive().sample_ps()
+    let a = setup.acq().derive();
+    EDGE_LIMIT_SAMPLES[usize::from(a.peak_active())] * a.sample_ps()
 }
 
 /// True for a Rise or Fall below `limit_ps` (`edge_limit_ps`): only the limit is known of it, which
@@ -1263,6 +1269,66 @@ mod tests {
         assert!(s.acq().derive().peak_active());
         slow.judge_alias(&counted(50), &s.acq().derive());
         assert!(!slow.aliased);
+    }
+
+    /// The PEAK record (400 pairs) of a square of `-amp` and `amp` with 40 pairs per period, whose
+    /// edges last `edge` and start `phase` after a pair border (both in clocks): the scope takes
+    /// one value per clock and keeps the (min, max) of every `2 * div` clocks.
+    fn peak_square(amp: i8, div: usize, edge: f64, phase: f64) -> Update {
+        let pair = 2 * div;
+        let half = (20 * pair) as f64;
+        let ramp = |t: f64| if t <= 0.0 { 0.0 } else { (t / edge).min(1.0) };
+        let at = |clock: usize| {
+            let t = (clock as f64 - phase).rem_euclid(2.0 * half);
+            let up = ramp(t) - ramp(t - half);
+            (f64::from(amp) * (2.0 * up - 1.0)).round() as i8
+        };
+        let codes: Vec<i8> = (0..400)
+            .flat_map(|k| {
+                let of = || (k * pair..(k + 1) * pair).map(at);
+                [of().min().unwrap(), of().max().unwrap()]
+            })
+            .collect();
+        record_update(&codes, true, None)
+    }
+
+    /// A step reads below the limit of a Peak setup wherever it lies in its pair: inside, on a
+    /// border, or over it. An edge clearly longer than the limit reads its time, within one sample
+    /// interval. A step that reads as a plain time tells the user of a slow edge he does not have.
+    #[test]
+    fn a_step_of_a_peak_record_is_below_the_edge_limit() {
+        use crate::acq::AcqMode;
+        let peak = crate::setup::Setup { mode: AcqMode::Peak, tb: Tb::Ms1, ..Default::default() };
+        let a = peak.acq().derive();
+        assert!(a.peak_active());
+        let limit_ps = edge_limit_ps(&peak);
+        let sample = crate::setup::Setup { mode: AcqMode::Sample, ..peak };
+        assert_eq!(edge_limit_ps(&sample), 2 * sample.acq().derive().sample_ps());
+        const DIV: usize = 2;
+        // `clocks` from 0 % to 100 %, at every quarter of a clock of a pair
+        let check = |clocks: u8, want: &dyn Fn(Kind, Value) -> bool| {
+            for amp in [100, 12, 3] {
+                for quarter in 0..8 * DIV {
+                    let phase = quarter as f64 / 4.0;
+                    let u = peak_square(amp, DIV, f64::from(clocks), phase);
+                    for k in [Kind::Rise, Kind::Fall] {
+                        let v = value(&u, &peak, ChannelId::Ch1, k).unwrap();
+                        assert!(
+                            want(k, v),
+                            "{clocks} clocks, amp {amp}, phase {phase}: {k:?} {v:?}"
+                        );
+                    }
+                }
+            }
+        };
+        for clocks in [0, 1, 2] {
+            check(clocks, &|k, v| below_edge_limit(k, v, limit_ps));
+        }
+        // 15 sample intervals, 12 of them from 10 % to 90 %
+        check(15 * DIV as u8, &|k, v| {
+            let Value::Ps(ps) = v else { return false };
+            !below_edge_limit(k, v, limit_ps) && ps.abs_diff(12 * a.sample_ps()) < a.sample_ps()
+        });
     }
 
     /// The update of a clipped square phase-locked to the sample clock (sampling aliases the

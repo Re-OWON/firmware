@@ -255,11 +255,14 @@ fn put_kind(t: &mut Text24, k: usize, v: Option<Value>, view: &MeasureView) {
     }
 }
 
-// the limit, two samples of 8 ns x a divider, has at most the two digits `eng_short` writes
+// the limit, samples of 8 ns x a divider, has at most the two digits `eng_short` writes
 const _: () = {
+    let [sample, peak] = measure::EDGE_LIMIT_SAMPLES;
     let mut i = 0;
     while i < scope_core::acq::RATE_DIV.len() {
-        assert!(crate::text::significant(2 * 8 * scope_core::acq::RATE_DIV[i] as u64) < 100);
+        let sample_ns = 8 * scope_core::acq::RATE_DIV[i] as u64;
+        assert!(crate::text::significant(sample * sample_ns) < 100);
+        assert!(crate::text::significant(peak * sample_ns) < 100);
         i += 1;
     }
 };

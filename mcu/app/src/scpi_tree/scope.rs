@@ -143,7 +143,7 @@ fn hor_scale_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// One division of the picture: a held record shows another time base than the user's Setup when
 /// that one is outside its limits (it applies at Run).
 fn picture_div_ps(i: &Remote) -> i64 {
-    let tb = i.held_record().map_or(i.user().tb, |held| held.picture_tb(i.user()));
+    let tb = i.held_record().map_or(i.user().tb, |held| held.picture_tb_after(i.user()));
     tb.ns() as i64 * 1000
 }
 

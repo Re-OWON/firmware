@@ -28,7 +28,9 @@ Gain, Phase and Delay compare channel 2 with channel 1 at the frequency of the g
 They read `-` while its output is off.
 
 A `<` before Rise or Fall, for example `<1.6μs`, means that the edge is shorter than the record can tell: choose a
-shorter time per division.
+shorter time per division. Peak (HOR > Acquisition) needs a longer edge than Sample to tell its time.
+
+The values are those of the whole record, also while the screen shows only a part of it.
 
 ## See how much a value varies
 

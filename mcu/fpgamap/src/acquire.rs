@@ -417,12 +417,15 @@ impl Acquire {
         crate::start::pan(shown, user, held, &self.record())
     }
 
-    /// Look at the held record of `shown` with the time base `tb`. False (the picture stays) unless
-    /// the record is held and takes it (`scope_core::setup::view_allowed`). Another
-    /// picture is a new record generation: the take run in flight ends and the traces are taken
-    /// again from the same record.
+    /// Look at the held record of `shown` with the time base `tb`, or at the one RUN/STOP waits
+    /// for: `finish_stop` then holds it with that picture, also when the time limit cuts it. False
+    /// (the picture stays) while the acquisition runs or if the record does not take `tb`
+    /// (`scope_core::setup::view_allowed`). Another picture is a new record generation: the take
+    /// run in flight ends and the traces are taken again.
     pub fn view<B: Bus>(&mut self, bus: &mut B, shown: &Setup, tb: Tb) -> bool {
-        if !scope_core::setup::view_allowed(shown, &self.record(), tb) || !self.held(bus, shown) {
+        if !scope_core::setup::view_allowed(shown, &self.record(), tb)
+            || !self.held_or_stopping(bus, shown)
+        {
             return false;
         }
         let view = (tb != shown.tb).then_some(tb);
@@ -535,7 +538,8 @@ impl Acquire {
     /// roll (`start::stop`). The resume of the shown `setup` re-arms with the split of its h_pos
     /// (`start::resume_setup`). The screenshot hold carries over (RunState::Stopped { shot }). A
     /// running deep record: nothing is written, `finish_stop` stops it; the key again before that
-    /// takes the stop back.
+    /// takes the stop back (`view` is None then: with another time base in the user's Setup the key
+    /// is a `start`).
     pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &Setup) -> bool {
         let stop = match self.run {
             // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes

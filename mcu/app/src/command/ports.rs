@@ -55,7 +55,7 @@ pub trait Ports: FftView {
     /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan)
     /// to the h_pos_ps returned; None = running, the caller restarts.
     fn pan(&mut self, shown: &Setup, user: &Setup) -> Option<i64>;
-    /// Look at the held record of `shown` with the time base `tb`; false = the picture stays (the
+    /// Look at the `held` record of `shown` with the time base `tb`; false = the picture stays (the
     /// record runs, or `tb` is outside its limits: `Window::view_fits`).
     fn view(&mut self, shown: &Setup, tb: Tb) -> bool;
     /// The shown record as its readers see it: its split, the time base of its picture.

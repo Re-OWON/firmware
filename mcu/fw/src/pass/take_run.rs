@@ -314,7 +314,10 @@ mod old_record_tests;
 #[cfg(test)]
 mod tests {
     use crate::console_cmd::host_harness::{Harness, drive_with};
+    use app::command::Command;
     use fpgamap::regs;
+    use scope_core::setup::Setup;
+    use scope_core::timebase::Tb;
     use ui::menu::Act;
 
     /// A running 32K record behind a stop: no record is finished yet.
@@ -366,6 +369,52 @@ mod tests {
         h.passes(20);
         let engine = &h.s.acq.acquire.engine;
         assert!(!engine.is_stopped() && !engine.is_stopping());
+    }
+
+    fn apply(h: &mut Harness, c: Command<'_>) {
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        app.apply(c, &mut ports).expect("applied");
+    }
+
+    /// RUN/STOP waits, the user's time base goes from 2 ms to 200 us.
+    fn zoomed_in_the_wait() -> Harness {
+        let mut h = stopping();
+        let user = Setup { tb: Tb::Us200, ..*h.s.acq.app.user() };
+        apply(&mut h, Command::SetUser(user));
+        assert!(h.s.acq.stop_waits());
+        h
+    }
+
+    /// The time base of the record and the one of its picture.
+    fn tbs(h: &Harness) -> (Tb, Tb) {
+        let shown = h.s.acq.app.acq_setup().unwrap().tb;
+        (shown, h.s.acq.acquire.engine.record().picture_tb(shown))
+    }
+
+    /// A faster time base in the wait is the one of the picture, whether a finished record or the
+    /// time limit ends the wait. Else the scope shows the old picture beside the new setting.
+    #[test]
+    fn a_faster_time_base_in_the_wait_zooms_the_record_that_is_held() {
+        for ready in [true, false] {
+            let mut h = zoomed_in_the_wait();
+            assert_eq!(h.s.acq.app.take_start_note(), None, "no `applies at Run`");
+            if ready {
+                record_ready(&mut h);
+            }
+            passes_until_stopped(&mut h);
+            assert_eq!(tbs(&h), (Tb::Ms2, Tb::Us200), "ready {ready}");
+        }
+    }
+
+    /// RUN/STOP again after that: the new record has the time base itself, and its picture no zoom.
+    #[test]
+    fn run_in_the_wait_starts_a_record_without_the_zoom() {
+        let mut h = zoomed_in_the_wait();
+        assert_eq!(tbs(&h), (Tb::Ms2, Tb::Us200));
+        apply(&mut h, Command::RunStopToggle);
+        let engine = &h.s.acq.acquire.engine;
+        assert!(!engine.is_stopped() && !engine.is_stopping());
+        assert_eq!((engine.record().view, tbs(&h).0), (None, Tb::Us200));
     }
 
     /// Save of a waveform in the wait: it starts once the record is held, not on the running one.

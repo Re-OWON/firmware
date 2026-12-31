@@ -13,7 +13,7 @@ pub struct HeldRecord {
 impl HeldRecord {
     /// The time base of its picture once the picture follows the user's Setup `user`
     /// (`App::restart_with`): that of `user`, or, outside the limits, the one it has.
-    pub fn picture_tb(&self, user: &Setup) -> Tb {
+    pub fn picture_tb_after(&self, user: &Setup) -> Tb {
         let HeldRecord { shown, rec } = self;
         if view_allowed(shown, rec, user.tb) { user.tb } else { rec.picture_tb(shown.tb) }
     }
@@ -28,8 +28,8 @@ struct HorScale {
 }
 
 impl HorScale {
-    /// For the user's Setup `s`: the held record in its picture (`HeldRecord::picture_tb`), else
-    /// the record `s` starts.
+    /// For the user's Setup `s`: the held record in its picture (`HeldRecord::picture_tb_after`),
+    /// else the record `s` starts.
     fn of(s: &Setup, held: Option<&HeldRecord>) -> HorScale {
         let Some(record) = held else {
             let acq = s.acq();
@@ -37,7 +37,7 @@ impl HorScale {
         };
         let HeldRecord { shown, rec } = record;
         let acq = shown.record_acq(rec.split);
-        let tb = record.picture_tb(s);
+        let tb = record.picture_tb_after(s);
         let range_ps =
             if shown.roll() { Window::roll_range_ps(&acq) } else { Window::pan_range_ps(&acq, tb) };
         HorScale { acq, tb, range_ps }
