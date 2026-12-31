@@ -167,6 +167,14 @@ impl Acquire {
         gen_cal(self.fw.generator.trim)
     }
 
+    /// Whether the generator can be switched on. Err = not this map's image or no usable master
+    /// record.
+    pub fn gen_ready(&self, fpga: &mut impl fpgamap::Bus) -> Result<(), GenError> {
+        let mut bus = fpga;
+        scope_check(&mut bus)?;
+        self.gen_cal().map(|_| ()).ok_or(GenError::NoCalibration)
+    }
+
     /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values
     /// incl. the GENZ trim). Err = not this map's image or no usable master record.
     pub fn set_gen(

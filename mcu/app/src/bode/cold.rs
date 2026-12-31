@@ -1,6 +1,9 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::command::generator::gen_result;
+use scope_core::gen_settings::{Kind as GenKind, ModMode};
+use ui::gen_screen::GenNote;
 
 impl App {
     /// The sweep's own acquisition for its current point (`bode::setup`): a restart where another
@@ -34,6 +37,34 @@ impl App {
         self.bode_end(ports);
     }
 
+    /// The output has no steady tone, so no point gives a gain at its frequency.
+    fn no_tone(&self) -> Option<BodeRefused> {
+        if self.gen.kind == GenKind::Dc {
+            Some(BodeRefused::Dc)
+        } else if self.gen.modulation().mode() != ModMode::Off {
+            Some(BodeRefused::Modulation)
+        } else {
+            None
+        }
+    }
+
+    /// Why no sweep may start now, None = Go may: asked by its key before the plot takes lane 1,
+    /// and by the first tick (a file load can lie between them).
+    #[inline(never)]
+    pub(crate) fn bode_refused<P: Ports>(&mut self, ports: &mut P) -> Option<BodeRefused> {
+        if self.settings.bode_range().is_none() {
+            return Some(BodeRefused::Range);
+        }
+        self.no_tone().or_else(|| {
+            if self.generator.is_none() {
+                self.gen_ui.set_note(GenNote::NoGenerator);
+            } else {
+                gen_result(&mut self.gen, &mut self.gen_ui, ports.gen_ready())?;
+            }
+            Some(BodeRefused::Generator(self.gen_ui.state().note))
+        })
+    }
+
     #[inline(never)]
     pub(super) fn bode_tick_cold<P: Ports>(
         &mut self,
@@ -43,13 +74,6 @@ impl App {
         fresh: bool,
     ) -> Option<Point> {
         let go = self.settings.bode_running();
-        let range = self.settings.bode_range();
-        if go && !self.bode.active() && range.is_none() {
-            // before the lane check: the menu took no lane for such a Go
-            self.settings.set_bode_running(false);
-            note.show(ms, Message::Bode(BodeRefused::Range));
-            return None;
-        }
         if (go || self.bode.active()) && ports.arb_loading() {
             // A file load refuses the frequency: Go, the points and the generator's way back wait
             // for its end; Stop and Trend off give the acquisition back at once
@@ -66,17 +90,21 @@ impl App {
         if !self.settings.trend() {
             self.bode.release();
         }
-        // Stop, Trend off, the output went off (GEN screen, SCPI) or the user set another
-        // frequency: the sweep ends here
-        if !go
-            || !self.settings.trend()
-            || (self.bode.active() && !self.gen.on)
-            || self.bode.moved(self.gen.f_uhz())
-        {
+        // Stop, Trend off or the output went off (GEN screen, SCPI): the sweep ends here
+        if !go || !self.settings.trend() || (self.bode.active() && !self.gen.on) {
             self.bode_end(ports);
             return None;
         }
-        let (point, next) = match range.filter(|_| !self.bode.active()) {
+        // so it does where the user chose DC or a modulation, which can move the frequency too
+        let why = if self.bode.active() { self.no_tone() } else { self.bode_refused(ports) };
+        if let Some(why) = why {
+            note.show(ms, Message::Bode(why));
+        }
+        if why.is_some() || self.bode.moved(self.gen.f_uhz()) {
+            self.bode_end(ports);
+            return None;
+        }
+        let (point, next) = match self.settings.bode_range().filter(|_| !self.bode.active()) {
             Some(range) => (None, Some(self.bode.start(range, self.settings.bode(2), &*self.gen))),
             None => match self.bode_measured(fresh)? {
                 Step::Wait => return None,

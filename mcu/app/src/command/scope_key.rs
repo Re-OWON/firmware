@@ -203,16 +203,26 @@ impl App {
         note: &mut Note,
         k: &ScopeKey,
     ) -> bool {
+        let event = match k.event {
+            Event::Do(Act::BodeGo) => {
+                if let Some(why) = self.bode_refused(ports) {
+                    note.show(k.ms, Message::Bode(why));
+                    return false;
+                }
+                menu.bode_go(&mut self.settings, controls::fft_options(ports))
+            }
+            event => event,
+        };
         let means = ports.trig_means();
         let held = self.held_record(ports);
         let math_on = self.settings.math() != 0;
         // the item is pressed, or the change (a channel or Math off) ended a set qualifier
-        let qualifier = matches!(k.event, Event::Set(Setting::TriggerQualifier, _))
+        let qualifier = matches!(event, Event::Set(Setting::TriggerQualifier, _))
             || self.user.trig_qual.other != OtherLevel::Any;
         if let Some(cause) = self.settings.qualifier_refused().filter(|_| qualifier) {
             note.show(k.ms, Message::Qualifier(cause));
         }
-        match k.event {
+        match event {
             Event::Set(..) | Event::Reapply => {
                 fft_math_guard(math_on, ports); // Math off takes the FFT's Math source with it
                 self.menu_apply(ports, means, held.as_ref())
@@ -220,7 +230,7 @@ impl App {
             // Measure > FFT item: the same config path as the console FFT command (set_fft_view),
             // then the menu apply (Peak -> Sample while the view is on)
             Event::Fft(item) | Event::FftBack(item) => {
-                let back = matches!(k.event, Event::FftBack(_));
+                let back = matches!(event, Event::FftBack(_));
                 fft_item_store(item, back, math_on, ports);
                 fft_math_guard(math_on, ports);
                 self.menu_apply(ports, means, held.as_ref())

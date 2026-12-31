@@ -44,8 +44,7 @@ impl Log {
 }
 
 fn held(setup: &Setup, gen: u32) -> RunRecord<'_> {
-    let view =
-        RecordView { stopped: true, gen, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+    let view = RecordView { stopped: true, gen, ..RecordView::RUNNING };
     RunRecord { setup: Some(setup), view }
 }
 

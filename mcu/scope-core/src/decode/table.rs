@@ -123,12 +123,13 @@ pub fn time_ps(sample: u32, trig_sample: i32, rate_milli_sps: u64) -> i64 {
     if d < 0 { 0i64.saturating_sub_unsigned(mag) } else { i64::try_from(mag).unwrap_or(i64::MAX) }
 }
 
-/// The horizontal position (ps right of the screen centre, window::Window::at) that puts record
-/// sample `sample` in the screen centre: the jump to a frame (the trigger at `trig_sample`). The
-/// caller clamps it to the pan range as every horizontal move does.
+/// The horizontal position (ps, `window::Window::panned`) that puts record sample `sample` in the
+/// screen centre: the jump to a frame. `centre` = the sample there at position 0: the trigger
+/// sample, for a roll record `window::Window::centre` of its end view. The caller clamps the
+/// result to the pan range as every horizontal move does.
 #[inline(never)]
-pub fn centre_h_pos_ps(sample: u32, trig_sample: i32, rate_milli_sps: u64) -> i64 {
-    time_ps(sample, trig_sample, rate_milli_sps).saturating_neg()
+pub fn centre_h_pos_ps(sample: u32, centre: i32, rate_milli_sps: u64) -> i64 {
+    time_ps(sample, centre, rate_milli_sps).saturating_neg()
 }
 
 /// The column names of the CSV export; the writer of the file ends the line.

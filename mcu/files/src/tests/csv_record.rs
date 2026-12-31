@@ -8,8 +8,7 @@ use fpgamap::regs::status::{DONE_ANY, STOPPED};
 use scope_core::acq::{AcqMode, Depth};
 use scope_core::timebase::Tb;
 
-const HELD: RecordView =
-    RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+const HELD: RecordView = RecordView::STOPPED;
 
 /// One held record and what its save must read and write.
 struct Held {

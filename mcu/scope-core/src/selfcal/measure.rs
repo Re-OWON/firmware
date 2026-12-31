@@ -1,6 +1,7 @@
 //! The measure side of a Self-cal step: the sample of one update, the average of a step's updates
 //! and the trace line of a step.
 
+use crate::meas_stream::Rail;
 use crate::num::div_round;
 
 use super::AVG_UPDATES;
@@ -8,11 +9,6 @@ use super::AVG_UPDATES;
 /// Below this peak-to-peak (codes) an input counts as flat: idle noise. An input without a signal
 /// shows less at every range from 50 mV/div on.
 pub const FLAT_CODES: u8 = 8;
-
-/// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at
-/// +119 / -120 (the same on both channels), not at the ADC's -128..127: a limit of 120 would never
-/// flag the top rail. 2 codes margin, still above the +-100 px screen edge.
-pub const CLIP_CODE: i8 = 117;
 
 /// Measured state of one channel at the current step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,19 +20,27 @@ pub struct Sample {
     /// Top / base level (signed codes; clipping check).
     pub top: i8,
     pub base: i8,
+    /// The rail of the record.
+    pub rail: Rail,
 }
 
 impl Sample {
-    /// A level at or beyond CLIP_CODE on either side.
+    /// A level at the rail on either side.
     pub fn clipped(&self) -> bool {
-        self.top >= CLIP_CODE || self.base <= -CLIP_CODE
+        self.rail.reached(self.base, self.top)
     }
 }
 
 impl From<&crate::measure::Update> for Sample {
     fn from(u: &crate::measure::Update) -> Sample {
         let l = &u.levels;
-        Sample { mean_milli_code: l.mean_milli(0), p2p: l.pkpk(), top: l.top, base: l.base }
+        Sample {
+            mean_milli_code: l.mean_milli(0),
+            p2p: l.pkpk(),
+            top: l.top,
+            base: l.base,
+            rail: l.rail,
+        }
     }
 }
 
@@ -50,6 +54,7 @@ pub struct Acc {
     p2p: [u8; 2],
     top: [i8; 2],
     base: [i8; 2],
+    rail: [Rail; 2],
     missing: [bool; 2],
 }
 
@@ -61,6 +66,7 @@ impl Default for Acc {
             p2p: [0; 2],
             top: [i8::MIN; 2],
             base: [i8::MAX; 2],
+            rail: [Rail::HIGHEST; 2],
             missing: [false; 2],
         }
     }
@@ -76,6 +82,7 @@ impl Acc {
                     self.p2p[c] = self.p2p[c].max(s.p2p);
                     self.top[c] = self.top[c].max(s.top);
                     self.base[c] = self.base[c].min(s.base);
+                    self.rail[c] = s.rail;
                 }
             }
         }
@@ -101,6 +108,7 @@ impl Acc {
                 p2p: self.p2p[c],
                 top: self.top[c],
                 base: self.base[c],
+                rail: self.rail[c],
             })
         })
     }

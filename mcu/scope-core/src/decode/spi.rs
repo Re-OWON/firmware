@@ -4,7 +4,7 @@
 //! periods restarts the word and lists the bits so far as `Fault::Partial`. Entry: `Kind::Data`,
 //! value = the word. A word still open at the record's end is not listed. Full rules:
 //! `mcu/scope-core/src/decode/README.md`, section "spi".
-use crate::decode::level::{LanePair, Threshold};
+use crate::decode::level::{CfgError, ClockRuns, LanePair, Threshold};
 use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::menu::{DecodeOptions, SpiEdge, SpiOrder};
 
@@ -19,6 +19,7 @@ const GAP_PERIODS: u32 = 4;
 pub struct Spi {
     /// CLK is lane A (CH1) and DATA lane B, or swapped.
     lanes: LanePair,
+    clock: ClockRuns,
     /// Samples fed so far (= the next sample's index).
     idx: u32,
     /// The previous selected edge's sample index.
@@ -41,11 +42,12 @@ pub struct Spi {
 }
 
 impl Spi {
-    /// The decoder for options `o`, thresholds `th` = [lane A, lane B]. The clock lane gives the
-    /// bit time: no sample rate.
+    /// The decoder for options `o`, thresholds `th` = [lane A, lane B]. It takes no rate: the
+    /// clock lane gives the bit time, and `check_rate` judges it once the record is read.
     pub fn new(o: DecodeOptions, th: [Threshold; 2]) -> Spi {
         Spi {
             lanes: LanePair::new(th, o.lanes_swapped),
+            clock: ClockRuns::new(),
             idx: 0,
             last_edge: 0,
             word_start: 0,
@@ -65,12 +67,20 @@ impl Spi {
         for &pair in pairs {
             let (prev, (clk, _)) = self.lanes.step(pair);
             if let Some((prev_clk, prev_data)) = prev {
-                if prev_clk != clk && clk == self.edge_level {
-                    self.edge(list, prev_data);
+                if prev_clk != clk {
+                    self.clock.end_run(self.idx, prev_clk);
+                    if clk == self.edge_level {
+                        self.edge(list, prev_data);
+                    }
                 }
             }
             self.idx += 1;
         }
+    }
+
+    /// The whole record is fed: Err = its CLK has too few samples per clock to trust the list.
+    pub fn check_rate(&self) -> Result<(), CfgError> {
+        self.clock.check()
     }
 
     /// The clock period, samples: the median of the last 3 intervals (the shortest of fewer); 0 =
@@ -207,8 +217,8 @@ mod tests {
     fn ram_size() {
         assert_eq!(
             core::mem::size_of::<Spi>(),
-            44,
-            "3 recent intervals (12 B) instead of the one period (4 B); Decoder bound DECODER_MAX"
+            56,
+            "3 recent intervals (12 B) and the clock runs (12 B); Decoder bound DECODER_MAX"
         );
     }
 

@@ -910,10 +910,12 @@ mod tests {
         assert_eq!(t(e(Kind::Id, 0x3C, Fault::None), Format::Ascii), "3C");
         assert_eq!(t(e(Kind::Control, 4, Fault::None), Format::Hex), "C4");
         assert_eq!(t(e(Kind::Control, 0x10 | 2, Fault::None), Format::Hex), "C2R");
+        assert_eq!(t(e(Kind::Control, 0x28, Fault::None), Format::Hex), "C8", "29-bit identifier");
+        assert_eq!(t(e(Kind::Control, 0x33, Fault::None), Format::Hex), "C3R", "and remote");
         for (byte, name) in
             [(0x33, "READ"), (0x55, "MATCH"), (0xCC, "SKIP"), (0xF0, "SEARCH"), (0xEC, "ALARM")]
         {
-            assert_eq!(t(e(Kind::Control, byte, Fault::None), Format::Dec), name);
+            assert_eq!(t(e(Kind::RomCommand, byte, Fault::None), Format::Dec), name);
         }
         assert_eq!(t(e(Kind::Check, 0x1A5F, Fault::Crc), Format::Hex), "1A5F");
         assert_eq!(t(e(Kind::Break, 0, Fault::None), Format::Hex), "BRK");

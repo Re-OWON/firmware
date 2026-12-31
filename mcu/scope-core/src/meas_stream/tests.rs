@@ -1017,6 +1017,7 @@ fn zone_bounds_equals_reference() {
                 sum: 0,
                 sq: 0,
                 tone: None,
+                rail: crate::meas_stream::Rail::HIGHEST,
             };
             let lv = Thresholds::of(&l).unwrap();
             let unsorted = [
@@ -1747,9 +1748,10 @@ fn golden_hash_levels_timing() {
                 t.finish()
             });
             timed += t.map_or(0, |t| usize::from(t.rising >= 2));
-            // GOLDEN is the hash of texts that call `SignalLevels` `LevelResult`
-            let text =
-                without_pairs_field(format!("{lr:?}{t:?}")).replace("SignalLevels", "LevelResult");
+            // GOLDEN is the hash of texts that call `SignalLevels` `LevelResult`, without its rail
+            let text = without_pairs_field(format!("{lr:?}{t:?}"))
+                .replace("SignalLevels", "LevelResult")
+                .replace(", rail: Rail(115)", "");
             for b in text.bytes() {
                 h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
             }
@@ -1765,7 +1767,7 @@ fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin>
     let pops: Vec<u16> = (0..1000)
         .map(|n| i16::from((amp * (2.0 * PI * f64::from(n) / 100.0).sin()).round() as i8) as u16)
         .collect();
-    let mut l = LevelHistogram::with_tone(cfg);
+    let mut l = LevelHistogram::of_channel(Rail::HIGHEST, cfg);
     for c in pops.chunks(300) {
         l.add(c);
     }

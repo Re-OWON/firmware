@@ -77,6 +77,24 @@ impl Probe {
     }
 }
 
+/// The probe factor of one channel over that of another, as its power of ten.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ProbeRatio(i8);
+
+impl ProbeRatio {
+    pub const ONE: Self = Self(0);
+
+    pub fn of(a: Probe, b: Probe) -> Self {
+        Self(a.factor().ilog10() as i8 - b.factor().ilog10() as i8)
+    }
+
+    /// The ratio as a fraction.
+    pub fn fraction(self) -> (u32, u32) {
+        let power = 10u32.pow(self.0.unsigned_abs().into());
+        if self.0 < 0 { (1, power) } else { (power, 1) }
+    }
+}
+
 const _: () = assert!(PROBE_FACTOR[Probe::A1.0 as usize] == 1 && Probe::A1.0 >= PROBE_AMP_FIRST);
 
 listed_enum! {

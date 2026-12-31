@@ -886,8 +886,7 @@ mod console_take_run {
         ))
     }
 
-    const REC: RecordView =
-        RecordView { stopped: true, gen: 91, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+    const REC: RecordView = RecordView { stopped: true, gen: 91, ..RecordView::RUNNING };
 
     fn take_run() -> (TakeRunner<'static>, &'static ReadOut) {
         let ro: &'static ReadOut = Box::leak(Box::new(ReadOut::new()));
@@ -978,6 +977,7 @@ mod console_take_run {
                 stopped: false,
                 gen: 92,
                 gain: [1024; 2],
+                rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
                 view_steps: 0,

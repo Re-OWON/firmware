@@ -154,6 +154,8 @@ pub struct MenuChoices {
     pub trig_qual: crate::acq::TrigQual,
     /// The Measure > Decode options of the serial trigger (`Setup::trig_decode`).
     pub trig_decode: crate::decode::menu::PackedOptions,
+    /// The probe of each channel (`Setup::trig_other_probe`).
+    pub probes: [crate::user::Probe; 2],
     /// HOR XY mode On.
     pub xy: bool,
     /// Acquire menu Acquisition (the setting: Sample, Peak, HiRes).

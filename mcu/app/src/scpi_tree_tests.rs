@@ -258,6 +258,7 @@ fn math_level_items_answer_only_with_measure_source_math() {
                 sum: 10_000,
                 sq: 400_000,
                 tone: None,
+                rail: scope_core::meas_stream::Rail::HIGHEST,
             }),
             timing: None,
             run_mean: None,
@@ -318,6 +319,7 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
         sum: 0,
         sq: 625_000,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     // the product of both, mean 24.5 of 25 codes
     static RUN: fpgamap::take_run::MathMeas = fpgamap::take_run::MathMeas {
@@ -389,6 +391,7 @@ fn measurement_items_answer_in_si_units() {
         sum: 10_000,
         sq: 400_000,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     // period 40 steps, high 13, low 27, rise 4, fall 6, three rising edges
     let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
@@ -481,8 +484,9 @@ fn measurement_pair_and_duty_nodes() {
             sum: 0,
             sq: 0,
             tone: Some(Bin { re, im, step }),
+            rail: scope_core::meas_stream::Rail::HIGHEST,
         };
-        Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
+        Some(Update { aliased: false, levels, timing, run_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
@@ -1014,6 +1018,7 @@ fn dmm_auto_rel_hold_keys_and_the_held_reading() {
     b.run(":DMM:HOLD ON");
     b.i.dmm.set_last(Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false)));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
+    b.i.dmm.drop_sets(); // no key of a set is on its way: the latest frame is the reading
     b.run(":DMM:HOLD OFF");
     assert_eq!(b.run(":DMM:MEAS?"), "1.2340e+01");
     b.no_error();
@@ -1272,8 +1277,17 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
     }
     b.app.acq_setup = Some(setup);
     let rate = setup.acq().derive().rate_milli_sps() as f64 / 1000.0; // Sa/s
-    let levels =
-        SignalLevels { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 0, sq: 0, tone: None };
+    let levels = SignalLevels {
+        n: 1000,
+        min: -50,
+        max: 75,
+        top: 50,
+        base: -25,
+        sum: 0,
+        sq: 0,
+        tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
+    };
     let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
     // period 40 steps (three rising edges 40 steps apart): the frequency is rate / 40
     let timing = TimingResult {
@@ -1286,7 +1300,9 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
+    let upd = |timing| {
+        Some(Update { aliased: false, levels, timing, run_mean: None, stats: StatsRaw::default() })
+    };
     // CH1 has a period, CH2 none (no edges): 0.000
     b.app.meas_last = [upd(Some(timing)), upd(None)];
     let h = b.head();
@@ -3088,7 +3104,8 @@ fn fft_peak_query_gives_the_peak_table() {
     assert!(b.err().starts_with("-221,"));
     b.facts.fft = Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT };
     let shown = b.app.acq_setup.expect("an acquisition");
-    b.facts.fft_drawn = (b.facts.fft, std::boxed::Box::leak(std::boxed::Box::new(shown)));
+    let shown_ref = &*std::boxed::Box::leak(std::boxed::Box::new(shown));
+    b.facts.fft_drawn = Some((b.facts.fft, shown_ref));
     assert_eq!(b.run(":FFT:PEAK?"), NO_PEAK, "no finished run");
 
     let mut cols = [100i16; scope_core::fft_mcu::COLUMNS];
@@ -3102,7 +3119,7 @@ fn fft_peak_query_gives_the_peak_table() {
     );
     for (unit, offset) in [(Unit::Db, 0), (Unit::DbV, offset)] {
         b.facts.fft.unit = unit;
-        b.facts.fft_drawn.0 = b.facts.fft;
+        b.facts.fft_drawn = Some((b.facts.fft, shown_ref));
         let (view, rate) = (b.facts.fft, shown.acq().derive().rate_milli_sps());
         let table = scope_core::fft_peaks::build(&b.facts.fft_traces[0], &view, rate);
         let reply = b.run(":FFT:PEAK?");

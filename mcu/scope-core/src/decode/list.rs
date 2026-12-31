@@ -28,8 +28,8 @@ pub enum Kind {
     /// CAN identifier (11 or 29 bits: value < 2^29) or LIN identifier (6 bits, without the parity
     /// bits).
     Id = 4,
-    /// CAN control field (value < 0x20: DLC, bit 4 = remote frame), 1-Wire ROM command (value = its
-    /// byte, one of `decode::onewire::rom_command`, all above 0x20).
+    /// CAN control field. value = DLC | RTR << 4 | IDE << 5 (RTR = remote frame, IDE = 29-bit
+    /// identifier).
     Control = 5,
     /// CAN CRC / LIN checksum / CRC byte of a 1-Wire ROM code. value = the received check word.
     Check = 6,
@@ -54,11 +54,25 @@ pub enum Kind {
     Command = 14,
     /// NEC repeat code (value 0).
     Repeat = 15,
-    /// WS2812 LED: value = its number in the frame (modulo 256) << 24 | its colour 0xRRGGBB.
+    /// WS2812 LED: value = its number in the frame, 0 to 254, and its colour (`led_value`).
     Led = 16,
     /// WS2812 LED with a white channel: value = its colour 0xRRGGBBWW, which leaves no bits for its
     /// number: the entries of a frame are its LEDs in order.
     LedRgbw = 17,
+    /// 1-Wire ROM command. value = its byte, one of `decode::onewire::rom_command`.
+    RomCommand = 18,
+}
+
+/// The value of a `Kind::Led` entry: the LED's number (0 to 254) in bits 24..31, 255 there = None,
+/// and its colour 0xRRGGBB below.
+pub(crate) fn led_value(number: Option<u8>, colour: u32) -> u32 {
+    u32::from(number.unwrap_or(u8::MAX)) << 24 | colour
+}
+
+/// The number and the colour of a `led_value`.
+pub(crate) fn led_parts(value: u32) -> (Option<u8>, u32) {
+    let [number, ..] = value.to_be_bytes();
+    ((number != u8::MAX).then_some(number), value & 0xFF_FFFF)
 }
 
 /// The words of one entry kind, `Kind::words`.
@@ -89,7 +103,7 @@ impl Kind {
             Kind::Start => const { &words("Start", "S", false) },
             Kind::Stop => const { &words("Stop", "P", false) },
             Kind::Id => const { &words("ID", "ID", true) },
-            Kind::Control => const { &words("Ctrl", "C", true) },
+            Kind::Control | Kind::RomCommand => const { &words("Ctrl", "C", true) },
             Kind::Check => const { &words("Check", "CK", true) },
             Kind::Break => const { &words("Break", "BRK", false) },
             Kind::Sync => const { &words("Sync", "SYN", true) },
@@ -475,6 +489,7 @@ mod tests {
             (Kind::Repeat, "Rep", "REP", false),
             (Kind::Led, "LED", "LD", true),
             (Kind::LedRgbw, "LED", "LW", true),
+            (Kind::RomCommand, "Ctrl", "C", true),
         ];
         for (i, (k, name, tag, tag_value)) in all.into_iter().enumerate() {
             assert_eq!(k as usize, i);

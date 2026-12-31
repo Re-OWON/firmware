@@ -250,23 +250,25 @@ impl CsvIo {
             head: 0,
             tail: 0,
         });
-        // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe
-        // attenuation').
+        // VDIV_UV is at the BNC; the file is in probe-tip volts (header 'Probe attenuation').
         let probe = wanted.probe.factor();
         let vdiv =
             u64::from(scope_core::fe::vdiv_uv(setup.ch[ch.index()].range)) * u64::from(probe);
         let px = scope_core::fe::PX_PER_DIV as u64;
         let rate = acq.derive().rate_milli_sps();
         let meas = wanted.meas.as_ref();
+        // as on the screen: no times of an alias, no levels of a cut channel
+        let timed = meas.filter(|u| !u.aliased);
+        let level = meas.filter(|u| !u.levels.at_rail());
         self.csv = Csv {
             ch,
-            freq_milli_hz: meas.and_then(|u| u.freq_milli_hz(rate)),
-            period_ps: meas.and_then(|u| u.period_ps(rate)),
-            pkpk_uv: meas
+            freq_milli_hz: timed.and_then(|u| u.freq_milli_hz(rate)),
+            period_ps: timed.and_then(|u| u.period_ps(rate)),
+            pkpk_uv: level
                 .map(|u| measure::milli_code_to_uv(i64::from(u.levels.pkpk()) * 1000, vdiv)),
             // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs
             // Y_POS 0).
-            mean_uv: meas.map(|u| {
+            mean_uv: level.map(|u| {
                 measure::milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv)
             }),
             pos_uv: i64::from(setup.ch[ch.index()].pos) * vdiv as i64 / px as i64,

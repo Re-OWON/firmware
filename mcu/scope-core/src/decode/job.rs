@@ -64,7 +64,8 @@ pub enum Idle {
     Peak,
     /// The decode input channel is off (not recorded); for I2C / SPI: either channel is off.
     InputOff,
-    /// The job has a key but its decoder refused the config: the timebase is too slow for the bus
+    /// The job has a key but its decoder refused the config or the record: the timebase is too slow
+    /// for the bus
     /// (`CfgError::TooFewSamplesPerBit`). Not `want`'s: `DecodeJob::idle`.
     Rate,
 }
@@ -188,15 +189,22 @@ impl Decoder {
         }
     }
 
-    /// The read is over: a decoder that holds bytes back lists them.
-    fn finish(&mut self, list: &mut EntryList) {
+    /// The read is over: a decoder that holds bytes back lists them. Err = the samples show that
+    /// the list is not to be trusted (I2C and SPI, `ClockRuns::check`).
+    fn finish(&mut self, list: &mut EntryList) -> Result<(), CfgError> {
         match self {
+            Decoder::Lin(d) => d.finish(list),
             Decoder::Modbus(d) => d.finish(list),
-            Decoder::I2c(d) => d.finish(list),
+            Decoder::I2c(d) => {
+                d.finish(list);
+                return d.check_rate();
+            }
+            Decoder::Spi(d) => return d.check_rate(),
             Decoder::Ws2812(d) => d.finish(list),
             Decoder::Dali(d) => d.finish(list),
             _ => {}
         }
+        Ok(())
     }
 
     /// The read starts inside the record: a UART lists no byte before the line was idle for a frame
@@ -352,7 +360,7 @@ impl DecodeJob {
         match self.state {
             State::Idle => Phase::Idle,
             State::Waiting { .. } | State::Ranging { .. } => Phase::Range,
-            State::Decoding => Phase::Decode,
+            State::Decoding { .. } => Phase::Decode,
             State::Done(_) => Phase::Done,
         }
     }
@@ -434,7 +442,7 @@ impl DecodeJob {
                 pairs.len()
             }
         };
-        if self.state == State::Decoding {
+        if matches!(self.state, State::Decoding { .. }) {
             self.dec.feed(&mut self.list, samples);
         }
         self.at += n as u32;
@@ -531,7 +539,7 @@ impl DecodeJob {
         (self.range, self.at) = ([Range::new(); 2], 0);
         match self.thresholds.map(|th| self.decoder(&k, th)) {
             Some(Ok(d)) => {
-                (self.dec, self.state) = (d, State::Decoding);
+                (self.dec, self.state) = (d, State::Decoding { refused: self.state.refused() });
                 if k.starts_inside(skip) {
                     self.dec.wait_idle();
                 }
@@ -554,9 +562,9 @@ impl DecodeJob {
     /// The run's decode read ended (all its samples fed): its Range gives the next read's
     /// thresholds, a flat one leaves them (a quiet bus between two bursts). A decoding read
     /// finishes the list (entry indices shifted by `skip`, take::Plan::decode_skip, to window
-    /// samples), of a flat record an empty one; a refused config or a flat Range-only read finishes
-    /// with no list; any other Range-only read leaves the job in Phase::Range for the next run
-    /// read. `ready_ms` = the time the record was found finished.
+    /// samples), of a flat record an empty one; a refused config or record, or a flat Range-only
+    /// read, finishes with no list; any other Range-only read leaves the job in Phase::Range for
+    /// the next run read. `ready_ms` = the time the record was found finished.
     pub fn run_end(&mut self, ready_ms: u32, skip: u32) {
         let Some(k) = self.key else { return };
         if !self.state.reading() {
@@ -565,12 +573,12 @@ impl DecodeJob {
         self.takes = self.takes.wrapping_add(1);
         self.thresholds = self.range_thresholds(k.lanes() == Lanes::Both).or(self.thresholds);
         match self.state {
-            State::Decoding => {
-                self.dec.finish(&mut self.list);
+            State::Decoding { .. } => {
+                let judged = self.dec.finish(&mut self.list);
                 // a skip past the pre-roll (the valid part starts inside the window) = window
                 // samples before the read
                 self.list.shift(skip.saturating_sub(k.preroll()));
-                self.finish(Outcome::List);
+                self.finish(judged.map_or_else(Outcome::Refused, |()| Outcome::List));
                 if k.live && self.has_list() {
                     self.live_done = self.live_done.wrapping_add(1);
                     self.live_ready_ms = ready_ms;
@@ -1228,6 +1236,50 @@ mod tests {
         runs
     }
 
+    /// Too few samples per clock lose clock pulses, and the user would read shifted bytes: at 2.5
+    /// samples per clock period an I2C and an SPI record end refused with an empty list, held and
+    /// live, and the reason stays while the next live record is read.
+    #[test]
+    fn two_and_a_half_samples_per_clock_are_refused() {
+        let lvl = |b: bool| u16::from(if b { 50i8 } else { -50 } as u8);
+        // the lines at 4 steps per clock period, [clock, data]
+        let mut i2c = vec![[true, true]; 40];
+        i2c.extend([[true, false]; 4]);
+        let mut spi = vec![[false, false]; 40];
+        for byte in [0xA0u8, 0x5A, 0x3C] {
+            let bits: Vec<bool> = (0..8).map(|i| byte >> (7 - i) & 1 == 1).collect();
+            for &bit in bits.iter().chain(&[false]) {
+                i2c.extend([[false, bit], [false, bit], [true, bit], [true, bit]]);
+            }
+            for &bit in &bits {
+                spi.extend([[false, bit], [false, bit], [true, bit], [true, bit]]);
+            }
+        }
+        i2c.extend([[false, false], [false, false], [true, false], [true, false]]);
+        i2c.extend([[true, true]; 40]);
+        spi.extend([[false, false]; 40]);
+        for (protocol, line) in [(Protocol::I2c, i2c), (Protocol::Spi, spi)] {
+            let rec: Vec<[u16; 2]> =
+                (0..line.len() * 5 / 8).map(|i| line[i * 8 / 5].map(lvl)).collect();
+            let o = decode::menu::with_protocol(on(), protocol);
+            let refused = State::Done(Outcome::Refused(CfgError::TooFewSamplesPerBit));
+            let mut j = DecodeJob::new();
+            run_pairs(&mut j, case_key(1, o, 250_000, rec.len(), false), &rec);
+            assert_eq!((j.state, j.entries().0.len()), (refused, 0), "{protocol:?} held");
+            let mut j = DecodeJob::new();
+            for gen in 1..=3 {
+                let k = case_key(gen, o, 250_000, rec.len(), true);
+                let t = j.run_take(Some(k), gen * LIVE_PERIOD_MS, false).expect("a read");
+                j.run_begin(t, 0);
+                j.feed_pairs(&rec);
+                let shown = (gen == 3).then_some(Idle::Rate);
+                assert_eq!(j.idle(), shown, "{protocol:?} live record {gen}, not ended");
+                j.run_end(0, 0);
+            }
+            assert_eq!((j.state, j.entries().0.len()), (refused, 0), "{protocol:?} live");
+        }
+    }
+
     /// I2C needs no rate: at 0.5 S/s (rate 0 in whole S/s) it decodes.
     #[test]
     fn i2c_decodes_below_one_sample_per_second() {
@@ -1390,8 +1442,8 @@ mod tests {
     }
 
     /// The reference for the job: the decode of `rec` in two passes, written out directly (Range
-    /// over the window, thresholds, `Decoder::new`, then the decoder over the window; no list for a
-    /// flat lane or a refused config).
+    /// over the window, thresholds, `Decoder::new`, then the decoder over the window and its
+    /// `finish`; no list for a flat lane, a refused config or a refused record).
     fn two_phase(k: Key, rec: &[[u16; 2]]) -> Vec<Entry> {
         let part = &rec[k.first() as usize..(k.first() + k.len()) as usize];
         let mut r = [Range::new(); 2];
@@ -1427,7 +1479,10 @@ mod tests {
             Some(pops) => pops.chunks(1024).for_each(|c| d.feed(&mut list, Samples::Pops(c))),
             None => part.chunks(512).for_each(|c| d.feed(&mut list, Samples::Pairs(c))),
         }
-        list.entries().to_vec()
+        match d.finish(&mut list) {
+            Ok(()) => list.entries().to_vec(),
+            Err(_) => Vec::new(),
+        }
     }
 
     /// One run's decode read of `rec` (take::TIMING_CHUNK_POPS pieces); false = the run read

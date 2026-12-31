@@ -3,7 +3,7 @@
 
   python3 -I toolchain/ci/board_jobs.py SEEDS      SEEDS = the input of a run by hand, a JSON list like [4, 7]; empty = none
 
-Reads RELEASE_FILES (toolchain/flash/board_tags.py) and toolchain/package/image.pin, the recipes of the FPGA images. Writes nothing.
+Reads toolchain/flash/boards.json (board_tags.py beside it) and toolchain/package/image.pin, the recipes of the FPGA images. Writes nothing.
   boards=[{"board", "name"}, ..]                      board = HDS_BOARD, name = the board as a release names it
   images=[{"board", "name", "seed", "verilog"}, ..]   seed = that of a run by hand, "" = the one of the recipe; verilog = the store of
                                                       the job `verilog`, "" = it has nothing for this board, and pnr.sh makes it

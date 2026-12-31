@@ -349,7 +349,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             for lane in lanes.into_iter().flatten() {
                 let state = &mut self.bufs.meas[lane.half()];
                 if read == 0 {
-                    *state = levels_state(self.tone_uhz, lane, s, total);
+                    *state = levels_state(self.tone_uhz, lane, s, total, self.rec.rail);
                 } else {
                     start_timing(state, s);
                 }
@@ -480,7 +480,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let levels = read == 0 && plan.levels_lane() == Some(lane);
         let state = &mut self.bufs.meas[lane.half()];
         if levels && first == 0 {
-            *state = levels_state(self.tone_uhz, lane, s, total as u32);
+            *state = levels_state(self.tone_uhz, lane, s, total as u32, self.rec.rail);
         }
         let first = first as usize;
         let end = first + count as usize;

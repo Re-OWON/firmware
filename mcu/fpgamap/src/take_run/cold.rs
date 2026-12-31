@@ -34,15 +34,20 @@ impl TakeRunner<'_> {
         self.res.latest_meas.as_ref().map(|l| l.picture_tb)
     }
 
-    /// The view of the spectrum in the lane of `ch` of the shown trace; None = a time trace. One
-    /// spectrum stands in the CH2 lane whatever its source is.
+    /// The source and the view of the spectrum in the lane of `ch` of the shown trace; None = a
+    /// time trace. One spectrum stands in the CH2 lane whatever its source is.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
-    pub fn shown_spectrum(&self, ch: ChannelId) -> Option<scope_core::refwave::SpectrumView> {
+    pub fn shown_spectrum(
+        &self,
+        ch: ChannelId,
+    ) -> Option<(fft::Source, scope_core::refwave::SpectrumView)> {
         // the view is off with the set one: at once, not with the next finished run
         let (view, setup) = self.drawn_view(self.shown_setup()?);
         let spectrum = view.on && (ch == ChannelId::Ch2 || view.source.is_both());
-        (spectrum && self.res.view.in_frame)
-            .then(|| scope_core::refwave::SpectrumView::of(&view, setup, self.res.math.probe))
+        (spectrum && self.has_spectrum()).then(|| {
+            let of = scope_core::refwave::SpectrumView::of(&view, setup, self.res.math.probe);
+            (view.source, of)
+        })
     }
 }

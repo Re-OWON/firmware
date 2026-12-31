@@ -86,6 +86,9 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     } else if w.files.arb.active() {
         arb_step(hw, w, ms);
     }
+    if let Some(error) = w.acq.app.take_file_error() {
+        w.usb.scpi.push_error(error);
+    }
 }
 
 /// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after
@@ -235,6 +238,7 @@ pub(crate) fn log_end(
 #[inline(never)]
 pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::Start};
+    use scpi::Error;
     let Work { acq, ui, usb, files, .. } = w;
     let take = acq.acquire.arb_link().take(files.arb.active());
     if take.abort {
@@ -249,7 +253,13 @@ pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     match arb_start(hw.io(), usb, files, slot, table_lost) {
         Start::Started => {}
         Start::Missing => {
-            arb_revert(acq, &mut hw.fpga, ui, RevertWrite::after(table_lost));
+            arb_revert(
+                acq,
+                &mut hw.fpga,
+                ui,
+                RevertWrite::after(table_lost),
+                Error::FILE_NAME_NOT_FOUND,
+            );
             file_result_note(ui, ms, FileResult::NoFile, Some(files::arb::file_name(slot)));
             ui.redraw.request();
         }
@@ -259,7 +269,7 @@ pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         Start::NoGenerator => {
             // not our image: no table to replay into, `set_gen` would only meet the image gate
-            arb_revert(acq, &mut hw.fpga, ui, RevertWrite::Nothing);
+            arb_revert(acq, &mut hw.fpga, ui, RevertWrite::Nothing, Error::HARDWARE_MISSING);
             let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
             render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
         }
@@ -292,14 +302,17 @@ impl RevertWrite {
 /// brings the generator to the settings the screen and SCPI show (every field of the Gen write the
 /// selection came with, the output on or off, the modulation): a built-in shape and the output
 /// state come back through `set_gen`, a file slot through a new request marked stale
-/// (`Link::replayed`: its own failure replays built-in 0 too).
+/// (`Link::replayed`: its own failure replays built-in 0 too). `error` is what the error queue gets
+/// for a selection that a message made (`files_body` queues it).
 pub(super) fn arb_revert(
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
     write: RevertWrite,
+    error: scpi::Error,
 ) {
     let live = acq.acquire.gen_live();
+    acq.app.file_failed(error);
     {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         // never Err: the arm is `Ok(true)` (command_tests
@@ -334,6 +347,7 @@ pub(super) fn arb_revert(
 #[inline(never)]
 pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::arb::ArbPass;
+    use scpi::Error;
     let Work { acq, ui, usb, files, .. } = w;
     let Io { fpga, time, store, .. } = hw.io();
     let mut kick = time.kick();
@@ -354,7 +368,13 @@ pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
                 Err(why) => {
                     // no calibration record / not this map's image: the generator's reason
                     files.arb.abort();
-                    arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()));
+                    arb_revert(
+                        acq,
+                        fpga,
+                        ui,
+                        RevertWrite::after(files.arb.table_lost()),
+                        Error::HARDWARE_MISSING,
+                    );
                     render_failed(acq, fpga, ui, why);
                 }
             }
@@ -362,7 +382,7 @@ pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         ArbPass::Failed(note) => note,
     };
-    arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()));
+    arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()), Error::MASS_STORAGE);
     file_result_note(ui, ms, note, Some(files.arb.name()));
     ui.redraw.request();
 }

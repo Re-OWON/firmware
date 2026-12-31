@@ -186,8 +186,8 @@ record holds the serial number and the calibration of your scope. Say that you h
 
 | gate | effect |
 |---|---|
-| the installer reads `*IDN?` | goes on only for a model and version of the table `MODELS` in `installer/common/rl_stock.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
-| the installer reads the model tag in the backup | each release file names its board, and the installer writes it only to a scope with a tag of that board: the five `_1` tags, the three of LS-4 or the three of LS-8 (`BOARDS` in `installer/common/rl_session.js`) |
+| the installer reads `*IDN?` | goes on only for a model and version of the table in `installer/common/rl_boards.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
+| the installer reads the model tag in the backup | each release file names its board, and the installer writes it only to a scope with a tag of that board: the five `_1` tags, the three of LS-4 or the three of LS-8 (`installer/common/rl_boards.js`) |
 | the installer reads the original FPGA image in the backup | an image that `ORIGINAL_IMAGES` in `installer/common/rl_session.js` does not list for the board: the install stops before the first write and goes on only with a yes of the owner |
 | the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
 | the model tag in an update file for the original bootloader | such a file is made for one tag, and an original bootloader with another tag refuses it (SIMULATED); a release has none today |

@@ -78,7 +78,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 1 | Coupling | DC, AC, Ground |
 | 1 | Probe | 1X, 10X; for current probes 1mV/A, 10mV/A, 100mV/A, 1V/A (the channel then reads in amperes) |
 | 2 | Bandwidth | Full, 20MHz |
-| 2 | Math | Off, A+B, A-B, AxB, LPF1, LPF2 (low-pass of channel 1 or 2) |
+| 2 | Math | Off, A+B, A-B, AxB, LPF1, LPF2 (low-pass of channel 1 or 2); each switches both channels on |
 | 2 | Invert | Off, On |
 | 3 | LPF cutoff | Fs/22, Fs/47, Fs/97, Fs/198, Fs/399 (for LPF1 and LPF2; Fs is the sample rate) |
 
@@ -112,7 +112,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 3 | Time | 20 ns to 20 s (Pulse, Timeout, Slope) |
 | 4 | Band | 0.5div, 1div, 2div, 4div (Runt, Slope, Window) |
 | 4 | Holdoff | Off, 20 ns to 20 s: the time after a trigger in which the next one is ignored |
-| 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger |
+| 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger. High is above the voltage of the trigger level (Coupling AC: counted from its own mean) |
 | 5 | Serial | the value to trigger on: Protocol, ID or R/W, Data and its digits (Mode Serial) |
 
 ### Measure
@@ -166,8 +166,8 @@ How the files reach the PC: [saving and the PC](saving.md).
 |---|---|---|
 | 1 | Display | the table below |
 | 1 | System | the table below |
-| 1 | Default setting | the settings of the first start |
-| 2 | Factory | the settings of the first start, and S1 to S8 are erased |
+| 1 | Default setting | the settings of the first start; the generator keeps its own |
+| 2 | Factory | the same, and S1 to S8 are erased |
 | 2 | Self-cal | sets the zero lines; disconnect both inputs first. Any key cancels it and keeps the old calibration |
 | 2 | Restore | only shown when TABLE.BIN on the drive is changed or missing: writes it again |
 
@@ -236,23 +236,27 @@ print(os.read(scope, 4096).decode())
 |---|---|
 | `*IDN?` | names the scope and its firmware |
 | `:RUNNing STOP`, `:RUNNing RUN` | stops, starts |
-| `:CH1:SCALe 5e-1` | 500 mV per division; with `?` it reads the setting, as most commands do |
-| `:HORizontal:SCALe 2e-4` | 200 μs per division |
+| `:CH1:SCALe 5e-1` | 500 mV per division, for another value the nearest step; with `?` it reads the setting, as most commands do |
+| `:HORizontal:SCALe 2e-4` | 200 μs per division, for another value the nearest step |
 | `:TRIGger:STATus?` | the text at the top left |
-| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy` |
+| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy`. `9.91e37` = no value; after a change wait for the next record |
 | `:MEASurement:ITEMs FREQuency,PKPK` | the values on the screen, at most six, or `NONE`; `:MEASurement:DISPlay ON` shows them, `:MEASurement:SOURce` takes `CH1`, `CH2`, `MATH`. The words: `FREQuency`, `PERiod`, `VAMP`, `MIN`, `MAX`, `PKPK`, `AVERage`, `RMS`, `RTime`, `FTime`, `PWIDth`, `NWIDth`, `GAIN`, `PHASe`, `DELay`, `PDUTy`, `APParent`, `PFACtor` |
 | `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `5`, `10`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
-| `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
+| `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; the level is dB as on the screen, with `:FFT:UNIT DBV` dBV (dBA with a current probe), except for `MATH`; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
 | `:FUNCtion:SPECification?` | `OUT` when the generator screen shows `Out of spec`, else `IN` |
+| `:FUNCtion:AMPLitude 2` | also `OFFSet`, `HIGHt`, `LOW` in V, `PERiod`, `WIDTh`, `RISing`, `FALing` in s, `SYMMetry` in percent. `DTYCycle` is in permille: `500` is 50 % |
 | `:CHANnel ON` | generator output on |
+| `:MODe DMM` | the multimeter; `OSC` the scope, `AG` the generator |
+| `:DMM:CONFigure RESistance` | the function; also `DIODe`, `CONTinuity`, `CAPacitance`, and `:DMM:CONFigure:VOLTage DC`, `:DMM:CONFigure:CURRent AC` |
+| `:DMM:MEAS?` | the reading in V, A, Ω or F; `9.91e37` = no value; after a new function or `:DMM:REL` wait for the next reading |
 
-The words for `:FUNCtion`; it also takes the capitals alone, as in `SQU`:
+The words for `:FUNCtion`; it also takes the capitals alone, as in `SQU`. Write the `STair..` and `BESSel..` words in full: their capitals are the same.
 
 | words | shape |
 |---|---|
 | `SINe`, `SQUare`, `RAMP`, `PULSe`, `DC` | as F1 on the generator screen |
 | `AMPalt`, `ATTalt`, `STairD`, `STairUD`, `STairUp`, `BESSelJ`, `BESSelY`, `SINC`, `EXPFall`, `EXPRise`, `GAUSs`, `HSINe`, `LOG`, `LORentz`, `LN`, `X2` | Arb with a built-in Type |
-| `FILE1` to `FILE8` | Arb from the file `ARB1.CSV` to `ARB8.CSV` on the drive |
+| `FILE1` to `FILE8` | Arb from the file `ARB1.CSV` to `ARB8.CSV` on the drive; without the file the shape before stays and `:SYSTem:ERRor?` says so |
 | `UART`, `LIN`, `CAN` | Arb with a test frame at its bit rate |
 | `BITS2`, `BITS4` | a LIN frame with a wrong checksum, a CAN frame with a wrong CRC; only over the PC |

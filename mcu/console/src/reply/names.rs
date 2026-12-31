@@ -89,6 +89,6 @@ mod tests {
         codes!(Fail: NoData 0, Signal 1, Clipped 2, Range 3, NoConverge 4, NoMaster 5, NoAcq 6);
         codes!(Kind: Data 0, Address 1, Start 2, Stop 3, Id 4, Control 5, Check 6, Break 7);
         codes!(Kind: Sync 8, Ack 9, Error 10, Code 11, Reset 12, Device 13, Command 14, Repeat 15);
-        codes!(Kind: Led 16, LedRgbw 17);
+        codes!(Kind: Led 16, LedRgbw 17, RomCommand 18);
     }
 }

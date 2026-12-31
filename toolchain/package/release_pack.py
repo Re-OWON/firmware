@@ -4,13 +4,13 @@
   release_pack.py [--checked DIR] OUT_DIR BUNDLE...
 
 OUT_DIR   a new directory; gets the files only after every check passed
-BUNDLE    the directory of an FPGA image build, one for each board of BOARDS (installer/common/rl_session.js), in any order: fpga.bin and stamp.txt, which
+BUNDLE    the directory of an FPGA image build, one for each board of toolchain/flash/boards.json, in any order: fpga.bin and stamp.txt, which
           names the board; for another board than the HDS307S also fpga.pads (image_pads.sh), unless fpga-images.pads of toolchain/flash has the record
---checked DIR   holds a directory for each board, named as in BOARDS, with release/hds307s-fw and boot/hds307s-boot: the ELF files whose size, stack and
+--checked DIR   holds a directory for each board, named as in boards.json, with release/hds307s-fw and boot/hds307s-boot: the ELF files whose size, stack and
           tests were checked. The app and the bootloader built here for that board have to be the same bytes
 Last line: VERDICT release BUILT | VERDICT release FAIL: <reason>. Exit 0 = BUILT, 1 = FAIL, 2 = wrong usage.
 
-An update file (update_file.py; its name: RELEASE_FILES of rl_session.js) holds five parts. The app is built here from the checked-out commit once for each board
+An update file (update_file.py; its name: release_file of boards.json) holds five parts. The app is built here from the checked-out commit once for each board
 (HDS_BOARD): its register table and its ADC code are those of one board. The bootloader, built here too, and the RAM loader are the same in every file; the
 FPGA image of the BUNDLE and the restore image are those of the board. The loader and the restore image are the files
 loader_image.bin and <board>-fpga-restore.bin of toolchain/flash and not built here. A .pin file holds the sha256 of its image, and the words `no scope run`
@@ -65,7 +65,7 @@ def check_clean():
 
 
 def restore_file(board):
-    """The file name of the pinned restore image of `board` (a name of BOARDS), without .bin or .pin."""
+    """The file name of the pinned restore image of `board` (a name of boards.json), without .bin or .pin."""
     return board_tags.fpga_board(board) + "-fpga-restore"
 
 
@@ -112,7 +112,7 @@ def restore_image(board, directory=FLASH):
 
 
 def bundles_by_board(bundles):
-    """{board: BUNDLE}, in the order of BOARDS: exactly one for each board, told apart by their stamp.txt."""
+    """{board: BUNDLE}, in the order of boards.json: exactly one for each board, told apart by their stamp.txt."""
     found, boards = {}, board_tags.release_files()
     for bundle in bundles:
         try:
@@ -120,7 +120,7 @@ def bundles_by_board(bundles):
         except BUILD_FAULTS as e:
             raise ReleaseError(f"{bundle}: {e}") from None
         if board not in boards:
-            raise ReleaseError(f"{bundle} is for the board {board}, which BOARDS of rl_session.js does not list")
+            raise ReleaseError(f"{bundle} is for the board {board}, which boards.json does not list")
         if board in found:
             raise ReleaseError(f"two FPGA images for the board {board}: {found[board]} and {bundle}")
         found[board] = bundle

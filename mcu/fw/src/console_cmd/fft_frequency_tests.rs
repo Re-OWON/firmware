@@ -7,6 +7,7 @@ use super::save_cut_tests::file;
 use app::command::Command;
 use scope_core::channel::ChannelId;
 use scope_core::fft_mcu::COLUMNS;
+use scope_core::refwave::Info;
 use scope_core::spans::EMPTY;
 use scope_core::user::Setting;
 use std::{string::String, vec::Vec};
@@ -239,6 +240,25 @@ fn a_saved_spectrum_has_the_columns_of_the_drawn_one() {
     assert!(saved[250..].iter().all(|w| *w == scope_core::refwave::EMPTY_RECORD_WORD));
 }
 
+/// The spectrum of channel 1 with channel 2 off stands in the place of channel 2 and is saved from
+/// there, with the scales of channel 1. Else the only spectrum on the screen ends in "No wave".
+#[test]
+fn a_spectrum_is_saved_while_only_its_source_is_on() {
+    let mut b = Bench::new(&MSPS_1, 160e3);
+    for line in [":CH2:DISPlay OFF", ":CH1:PROBe 10X", ":CH2:PROBe 1X", &view_line(0, 0)] {
+        b.h.line(line);
+    }
+    b.records();
+    let setup = b.h.s.acq.app.acq_setup().expect("set up");
+    assert_eq!(setup.ch.map(|c| c.on), [true, false]);
+    b.save_reference(0);
+    let slots = file("SYSTEM/NREF.BIN").expect("made at the start");
+    let saved = scope_core::refwave::decode(slots.first_chunk().unwrap());
+    let header = Info { source: 0, range: setup.ch[0].range, tb: setup.tb, probe: 1 };
+    assert_eq!(saved, Some(header));
+    assert_eq!(b.reference(0), (0b01, String::from("R1 FFT 50.0kHz/div")));
+}
+
 /// A saved spectrum is drawn over a spectrum of its own view only: over another one its tone stands
 /// at a frequency it does not have. A time trace saved before stays.
 #[test]
@@ -268,4 +288,58 @@ fn a_saved_spectrum_is_drawn_only_over_its_own_view() {
         assert_eq!((b.reference(0), b.drawn()), (shown("R1 FFT 50.0kHz/div"), column), "{what}");
     }
     assert_eq!(b.reference(1), (0b11, time_trace));
+}
+
+/// FFT on, FFT off, then a stopped Peak record and FFT on again: that record has no FFT, and the
+/// tone of the earlier spectrum is not read at the rate of the shown record, where nobody can tell
+/// it from a signal. RUN gives the next spectrum.
+#[test]
+fn no_reader_names_a_tone_of_an_earlier_spectrum() {
+    let mut b = Bench::new(&MSPS_1, 160e3);
+    b.h.line(&view_line(0, 0));
+    let f = b.h.s.acq.take_run.fft_view_cfg().unwrap();
+    let with_table = scope_core::fft::Fft { peaks: true, ..f };
+    let (app, mut ports) = b.h.s.acq.app_view(&mut b.h.s.hw.fpga);
+    app.apply_fft_view(&mut ports, &mut b.h.s.ui.menu, &with_table);
+    b.records();
+    b.h.s.ui.cursors.cols = [b.drawn(); 2].map(|c| ui::cursor::COL_MIN + c as i32);
+    // the FFT view keeps the acquisition at Sample
+    for line in [":FFT:DISPlay OFF", ":ACQuire:MODE PEAK", "KEY RUNSTOP", ":FFT:DISPlay ON"] {
+        b.held |= line.contains("RUNSTOP");
+        b.h.line(line);
+        b.records();
+    }
+    b.set(Setting::CursorType, 4); // FFT off takes the cursors off the spectrum
+
+    let mut wrong = Vec::new();
+    let scpi = b.h.line(":FFT:PEAK?");
+    if scpi.trim() != "9.91e37,9.91e37" {
+        wrong.push(std::format!("SCPI {scpi:?}"));
+    }
+    let (acq, ui) = (&*b.h.s.acq, &*b.h.s.ui);
+    let live = acq.app.acq_setup().expect("set up");
+    let (_, fft) = crate::pass::screen::fft_shown(acq, &live, &ui.cursors);
+    assert!(fft.no_fft, "a record with an FFT");
+    if let Some(peak) = fft.table.expect("Peaks On").table.row(0) {
+        wrong.push(std::format!("table {peak:?}"));
+    }
+    let cursor = fft.cursors.expect("on the spectrum")[0];
+    if cursor.level != ui::cursor::Level::Unknown {
+        wrong.push(std::format!("cursor A {} mHz {:?}", cursor.milli_hz, cursor.level));
+    }
+    b.h.s.ui.act = Some(Act::FftExport);
+    b.h.passes(200);
+    if let Some(csv) = file("FFT.CSV") {
+        let text = String::from_utf8(csv).unwrap();
+        let peak = text.lines().skip_while(|l| !l.starts_with("Peak")).nth(1);
+        wrong.push(std::format!("FFT.CSV {peak:?}"));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    b.h.line("KEY RUNSTOP");
+    b.held = false;
+    b.records();
+    let next = b.h.line(":FFT:PEAK?");
+    let hz: f64 = next.split(',').next().unwrap().trim().parse().unwrap();
+    assert!((hz - 160e3).abs() < 1.0, "the next spectrum: {next}");
 }

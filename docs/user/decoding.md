@@ -26,16 +26,20 @@ Connect the ground of the probe to the ground of the circuit, and set Probe to t
 | UART | the line to channel 1 | Baud, Bits, Parity |
 | I2C | SCL to channel 1, SDA to channel 2 | nothing |
 | SPI | clock to channel 1, data to channel 2 | Clock edge, Bit order |
-| CAN | one line to channel 1 | Bit rate |
+| CAN | CAN_H to channel 1 | Bit rate |
 | LIN | the line to channel 1 | Baud |
 | Modbus RTU | the line to channel 1 | Baud, Parity |
-| DMX512, 1-Wire, NEC, DALI | the line to channel 1 | nothing |
+| DMX512, 1-Wire, DALI | the line to channel 1 | nothing |
+| NEC | the output of the infrared receiver to channel 1 | nothing |
 | WS2812 | the line to channel 1 | RGB or RGBW |
 
 With the two lines swapped, change Inputs (F2) instead of the cables. SPI is read without the chip select, so
-connect the bus while only one chip is in use.
+connect the bus while only one chip is in use. The words start after a pause of the clock.
 
-Wrong bytes or errors on a UART mostly mean a wrong Baud. If you do not know the baud rate, press Find (F4) in
+UART, Modbus and DMX512 are read with the line high at rest. If it rests low, as with RS-232, line B of RS-485 or D- of DMX512,
+set Invert of the channel to On.
+
+Wrong bytes or errors on a UART mostly mean a wrong Baud, or a line that needs Invert. If you do not know the baud rate, press Find (F4) in
 the UART setup. Find needs a signal that triggers: it reads two records, and gives up after 5 s without them. While a
 decode log runs, Find is refused. Or measure the shortest pulse with a cursor: the rate is 1 / its length.
 
@@ -51,6 +55,7 @@ decode log runs, Find is refused. Or measure the shortest pulse with a cursor: t
 
 Return, with no menu open, goes to the next entry with an error. Measure > Decode > Export (page 2) writes the list to
 `DECODE.CSV`.
+Its times count from the trigger position. A record stopped before its trigger, or a rolling one, has no event there.
 
 ## Stop at one value
 
@@ -64,3 +69,6 @@ The trigger can wait for a byte or an address. Example: the byte A7 of the test 
 An address has more digits, and CAN and I2C have the fields ID or R/W on the first page.
 
 This works for UART, Modbus RTU, I2C, SPI, CAN, LIN and DMX512, not for 1-Wire, NEC, WS2812 and DALI.
+
+SPI compares only the first word after a pause of the clock. With LIN the value is the ID of the frame; a data byte equal to the
+ID byte on the line stops the scope too. With DMX512 every slot of that value does.

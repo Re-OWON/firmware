@@ -8,13 +8,13 @@ use crate::command::FftView;
 use crate::timers::reached;
 use scope_core::acq::Acq;
 use scope_core::channel::ChannelId;
-use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::fe::{POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
 use scope_core::focus::*;
 use scope_core::measure::Update;
 use scope_core::num::{cold::div_round, div_round_i128};
 use scope_core::record_view::RecordView;
-use scope_core::setup::{Setup, view_allowed};
+use scope_core::setup::{LEVEL_SPAN_PX, Setup, view_allowed};
 use scope_core::timebase::Tb;
 use scope_core::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};
@@ -27,9 +27,6 @@ pub use cold::{
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
 pub const STEP_PX: i32 = 5;
-/// The trigger level stays on screen: |reference + level| <= 4 divisions (the screen is 8 divisions
-/// tall).
-pub const LEVEL_SPAN_PX: i32 = 4 * PX_PER_DIV;
 
 /// Running trigger means per channel in ADC codes (FPGA TRIG_MEAN_CH1 / _CH2, one code = one
 /// pixel), read by the fw.

@@ -14,11 +14,13 @@ use crate::user::Probe;
 
 mod cold;
 mod counter;
-pub use cold::{Power, pair_gain, pair_value};
+mod stats;
+pub use cold::{Power, pair_gain, pair_period_ps, pair_value};
 pub use counter::{
     COUNTED_CODES, COUNTER_CLEAR_MS, COUNTER_EMPTY_MS, COUNTER_HOLD_MS, LEVEL_BLOCK_MS,
     LEVELS_FALSE_MS, LevelBlocks, counter_passed_ms, counter_settled_ms, counter_wait_ms,
 };
+pub use stats::{KindStats, MathKey, Stats};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa (period_ps = PS_MILLI_SPS /
 /// rate_milli_sps).
@@ -137,6 +139,8 @@ pub struct Update {
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
+    /// The edges are those of an alias (`Update::judge_alias`): no frequency and no times.
+    pub aliased: bool,
 }
 
 impl Update {
@@ -158,7 +162,9 @@ impl Update {
         run_mean: Option<i8>,
         stats: StatsRaw,
     ) -> Option<Update> {
-        levels.filter(|l| l.n > 0).map(|levels| Update { levels, timing, run_mean, stats })
+        let aliased = false;
+        let levels = levels.filter(|l| l.n > 0)?;
+        Some(Update { levels, timing, run_mean, stats, aliased })
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -350,8 +356,8 @@ impl LevelUnit {
 }
 
 /// The value of measurement `k` on channel `ch` from its last update; None = no value ('-' on the
-/// screen: no edges, no complete interval). Levels count from the channel's GND marker (codes are
-/// screen-centre relative, the offset DAC carries the position).
+/// screen: no edges, no complete interval, or the edges of an alias). Levels count from the
+/// channel's GND marker (codes are screen-centre relative, the offset DAC carries the position).
 pub fn value(u: &Update, setup: &crate::setup::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
     let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
@@ -438,7 +444,7 @@ pub fn product_step(per_div: u64) -> i64 {
 /// The value core: ground `pos` (codes), `unit` = one division. A Math trace easily leaves the code
 /// span (a product 16 div for two full-screen signals): its extremes and, when top or base is at
 /// the limit, its levels and times are None then (`math`: the source is Math, not a channel); its
-/// mean and RMS count the clipped part.
+/// mean and RMS count the clipped part. A channel at its rail (`Rail`) has Freq and Period only.
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 fn value_scaled(
     u: &Update,
@@ -459,8 +465,11 @@ fn value_scaled(
     let clipped = |c: i8| math && (c == i8::MIN || c == i8::MAX);
     let gnd = i64::from(pos);
     match k {
+        Kind::Freq | Kind::Period if u.aliased => None,
         Kind::Freq => Some(Value::MilliHz(u.freq_milli_hz(rate)?)),
         Kind::Period => Some(Value::Ps(u.period_ps(rate)?)),
+        // an overdriven channel: the signal goes on past every level of the record
+        _ if !math && l.at_rail() => None,
         Kind::Amp if clipped(l.top) || clipped(l.base) => None,
         Kind::Min if clipped(l.min) => None,
         Kind::Max if clipped(l.max) => None,
@@ -472,7 +481,7 @@ fn value_scaled(
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
         Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
         Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Duty
-            if clipped(l.top) || clipped(l.base) =>
+            if u.aliased || clipped(l.top) || clipped(l.base) =>
         {
             None
         }
@@ -569,204 +578,6 @@ pub fn raw(v: Value) -> i64 {
     }
 }
 
-/// Statistics of one measurement type over the finished runs (None values are not counted).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KindStats {
-    /// The value of the last finished run; `NO_CUR` when that run had no value (no flag of its own:
-    /// its byte would take `rem` out of the 40 B).
-    cur: i64,
-    /// The mean of the `count` runs to within one, and `rem` what is left: the sum of the values is
-    /// `mean_q * count + rem`, |rem| < count (no wide sum: nothing fills up). `min` and `max` mean
-    /// nothing while `count` is 0.
-    mean_q: i64,
-    min: i64,
-    max: i64,
-    /// Finished runs with a value, up to `i32::MAX` (so `rem` is an i32) and up to the one whose
-    /// distance to the mean would not fit an i64.
-    pub count: u32,
-    rem: i32,
-}
-
-/// `KindStats::cur` of a run without a value; no value of `raw` is that.
-const NO_CUR: i64 = i64::MIN;
-
-const _: () = assert!(size_of::<KindStats>() == 40);
-
-impl KindStats {
-    const EMPTY: KindStats = KindStats { cur: NO_CUR, mean_q: 0, min: 0, max: 0, count: 0, rem: 0 };
-
-    /// The value of the last finished run; None = that run had no value for this type.
-    pub fn cur(&self) -> Option<i64> {
-        (self.cur != NO_CUR).then_some(self.cur)
-    }
-
-    /// Smallest value; None before the first.
-    pub fn min(&self) -> Option<i64> {
-        (self.count > 0).then_some(self.min)
-    }
-
-    /// Largest value; None before the first.
-    pub fn max(&self) -> Option<i64> {
-        (self.count > 0).then_some(self.max)
-    }
-
-    /// Mean over the counted runs, rounded half away from zero; None while count is 0.
-    pub fn mean(&self) -> Option<i64> {
-        if self.count == 0 {
-            return None;
-        }
-        // q + rem / n, |rem| < n, rounded half away from zero: the sign of the sum is that of q
-        // (that of rem when q is 0)
-        let (q, r2, n) = (self.mean_q, i64::from(self.rem) * 2, i64::from(self.count));
-        let negative = if q == 0 { r2 < 0 } else { q < 0 };
-        let up = if negative { r2 > n } else { r2 >= n };
-        let down = if negative { r2 <= -n } else { r2 < -n };
-        Some(q + i64::from(up) - i64::from(down))
-    }
-}
-
-/// The statistics of the `Kind::COUNT` kinds of the Source channel (all accumulate; the panels show
-/// the chosen ones). Reset by `track` on a Setup or Source change and by `clear` (Clear all =
-/// factory setting). Mean and count stop after `i32::MAX` runs of a type (or at a value farther
-/// than i64 from the mean); current, minimum and maximum go on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stats {
-    kinds: [KindStats; Kind::COUNT],
-    /// Changes on every push / reset: the redraw key of the Stats panel.
-    stamp: u32,
-    /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by
-    /// `clear`, so 100 ms pushes do not redraw the Stats rows each time.
-    shown_stamp: u32,
-    /// Counts every reset (`clear`, so `track` as well), wrapping: who keeps points of the old
-    /// statistics (the Trend ring) compares it with the count it saw last, so a reset is seen even
-    /// if no run is pushed on its edge.
-    resets: u8,
-    /// `Power::seq` of the last push (None: it had no power values).
-    power_seq: Option<u32>,
-    /// The last push renewed the power kinds.
-    power_new: bool,
-    key: Option<(crate::setup::Setup, Source, u8, [Probe; 2])>,
-}
-
-/// What the Math values follow beside the Setup: `UserSettings::math_packed` and both probes, whose
-/// factors and units are in the values.
-pub type MathKey = (u8, [Probe; 2]);
-
-impl Stats {
-    pub const fn new() -> Stats {
-        Stats {
-            kinds: [KindStats::EMPTY; Kind::COUNT],
-            stamp: 0,
-            shown_stamp: 0,
-            resets: 0,
-            power_seq: None,
-            power_new: false,
-            key: None,
-        }
-    }
-
-    pub fn kind(&self, k: usize) -> &KindStats {
-        &self.kinds[k.min(Kind::COUNT - 1)]
-    }
-
-    /// The number of resets so far (wrapping): see the field.
-    pub fn resets(&self) -> u8 {
-        self.resets
-    }
-
-    /// The last push renewed the value of `kind`.
-    pub fn renewed(&self, kind: Kind) -> bool {
-        self.power_new || !kind.is_power()
-    }
-
-    pub fn stamp(&self) -> u32 {
-        self.stamp
-    }
-
-    /// The stamp as of the last `latch_shown` / `clear`: the redraw key of the Stats panel and the
-    /// Trend labels.
-    pub fn shown_stamp(&self) -> u32 {
-        self.shown_stamp
-    }
-
-    /// The panels show the values of now: the next redraw key changes iff a push or reset happened
-    /// since the last latch.
-    pub fn latch_shown(&mut self) {
-        self.shown_stamp = self.stamp;
-    }
-
-    /// Reset all statistics (Clear all).
-    pub fn clear(&mut self) {
-        self.kinds = [KindStats::EMPTY; Kind::COUNT];
-        self.resets = self.resets.wrapping_add(1);
-        self.stamp = self.stamp.wrapping_add(1);
-        self.shown_stamp = self.stamp; // a reset shows at once
-    }
-
-    /// The Math key of the last `track`; None = a channel, or no call yet.
-    pub fn math_key(&self) -> Option<MathKey> {
-        self.key.filter(|k| k.1 == Source::Math).map(|k| (k.2, k.3))
-    }
-
-    /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`:
-    /// `UserSettings::math_packed` while the Source is Math, else 0) different from the last call
-    /// resets; true = reset. Any probe change resets: Gain and the Math levels contain the probe
-    /// factors, and a probe change is rare, so the simple rule costs nothing worth keeping.
-    pub fn track(
-        &mut self,
-        setup: &crate::setup::Setup,
-        source: Source,
-        math: u8,
-        probe: [Probe; 2],
-    ) -> bool {
-        let key = Some((*setup, source, math, probe));
-        if self.key == key {
-            return false;
-        }
-        self.key = key;
-        self.clear();
-        true
-    }
-
-    /// One finished run's values. `power_seq` = `Power::seq` of the power values among them: the
-    /// power kinds (the last two) count each number once, also over a `clear`, and keep what they
-    /// have in the pushes between. None = no power values.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
-    pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT], power_seq: Option<u32>) {
-        self.power_new = power_seq.is_none() || power_seq != self.power_seq;
-        self.power_seq = power_seq;
-        let n = if self.power_new { Kind::COUNT } else { Kind::Apparent as usize };
-        for (s, v) in self.kinds[..n].iter_mut().zip(values) {
-            s.cur = NO_CUR;
-            if let Some(x) = v.map(|v| raw(v).max(NO_CUR + 1)) {
-                s.cur = x;
-                if s.count == 0 {
-                    s.min = x;
-                    s.max = x;
-                } else {
-                    s.min = s.min.min(x);
-                    s.max = s.max.max(x);
-                }
-                // sum = q * n + rem; n' = n + 1, d = rem + x - q, q' = q + d / n', rem' = d % n'
-                let n = i64::from(s.count) + 1;
-                let d = x.checked_sub(s.mean_q).and_then(|d| d.checked_add(i64::from(s.rem)));
-                if let (Some(d), true) = (d, n <= i64::from(i32::MAX)) {
-                    s.mean_q += d / n;
-                    (s.rem, s.count) = ((d % n) as i32, s.count + 1);
-                }
-            }
-        }
-        self.stamp = self.stamp.wrapping_add(1);
-    }
-}
-
-impl Default for Stats {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// The kinds of one `SHADOWM? <ch> stats <page>` reply: page p = the chosen types (bit k of `mask`)
 /// number 3p..3p+2.
 pub fn stats_page(mask: u32, page: usize) -> impl Iterator<Item = usize> {
@@ -798,7 +609,17 @@ mod tests {
     use std::vec::Vec;
 
     fn levels(min: i8, max: i8, top: i8, base: i8, n: u32, sum: i64, sq: u64) -> SignalLevels {
-        SignalLevels { n, min, max, top, base, sum, sq, tone: None }
+        SignalLevels {
+            n,
+            min,
+            max,
+            top,
+            base,
+            sum,
+            sq,
+            tone: None,
+            rail: crate::meas_stream::Rail::HIGHEST,
+        }
     }
 
     #[test]
@@ -1016,6 +837,7 @@ mod tests {
             no_period: None,
         };
         let u = Update {
+            aliased: false,
             levels: l,
             timing: Some(t),
             run_mean: Some(-128),
@@ -1057,6 +879,7 @@ mod tests {
             assert!(b.0.len() <= 158, "tb {tb:?}: {}", b.0.len());
         }
         let flat = Update {
+            aliased: false,
             levels: levels(0, 0, 0, 0, 100, 0, 0),
             timing: None,
             run_mean: None,
@@ -1102,7 +925,13 @@ mod tests {
             fall: st(3, 4),
             no_period: None,
         };
-        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
+        let u = Update {
+            aliased: false,
+            levels: l,
+            timing: Some(t),
+            run_mean: None,
+            stats: StatsRaw::default(),
+        };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
         let v = |k| value(&u, &s, ChannelId::Ch2, k);
         assert_eq!(v(Kind::Freq), Some(Value::MilliHz(rate / 100)));
@@ -1126,6 +955,7 @@ mod tests {
         assert_eq!(v(Kind::Duty), Some(Value::Permille(400)), "Duty = the stream's duty_permille");
         // No edges (flat record: no timing): no time values; levels stay.
         let flat = Update {
+            aliased: false,
             levels: levels(3, 3, 3, 3, n, 3 * i64::from(n), 9 * u64::from(n)),
             timing: None,
             run_mean: None,
@@ -1189,7 +1019,7 @@ mod tests {
     }
 
     /// Math of a trace beyond the code span (A + B: two DC +3 div, 150 codes, clip at 127): the
-    /// clip limit is no measured level for any operation; a real channel at its code limit is.
+    /// clip limit is no measured level for any operation.
     fn clipped_math_update() -> Update {
         let n = 400u32;
         let st = |steps: i64, count: u32| Sums { sum: steps * 256 * i64::from(count), count };
@@ -1204,7 +1034,13 @@ mod tests {
             no_period: None,
         };
         let l = levels(0, 127, 127, 0, n, 63 * i64::from(n), 63 * 63 * u64::from(n));
-        Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() }
+        Update {
+            aliased: false,
+            levels: l,
+            timing: Some(t),
+            run_mean: None,
+            stats: StatsRaw::default(),
+        }
     }
 
     #[test]
@@ -1219,10 +1055,23 @@ mod tests {
             assert!(math_value(&u, &s, unit, Kind::Min).is_some(), "{unit:?}: min 0 is no clip");
             assert!(math_value(&u, &s, unit, Kind::Mean).is_some(), "{unit:?} mean");
         }
-        // a real channel keeps its values at the code limit
-        for k in [Kind::Max, Kind::PkPk, Kind::Amp] {
-            assert!(value(&u, &s, ChannelId::Ch1, k).is_some(), "channel {k:?}");
+    }
+
+    /// Measured: an overdriven channel ends at 118 to 122 codes, not at the code limit. A trace off
+    /// the screen (100) and below the rail keeps its values.
+    #[test]
+    fn a_channel_at_the_rail_has_its_frequency_only() {
+        let s = crate::setup::Setup::default();
+        let mut u = clipped_math_update();
+        let some = |u: &Update| Kind::ALL.map(|k| value(u, &s, ChannelId::Ch1, k).is_some());
+        for (min, max) in [(0, 119), (-118, 0)] {
+            u.levels = levels(min, max, max, min, 400, 0, 0);
+            for (k, some) in Kind::ALL.into_iter().zip(some(&u)) {
+                assert_eq!(some, matches!(k, Kind::Freq | Kind::Period), "{k:?} at {min}, {max}");
+            }
         }
+        u.levels = levels(-110, 110, 110, -110, 400, 0, 0);
+        assert!(value(&u, &s, ChannelId::Ch1, Kind::Max).is_some());
     }
 
     #[test]
@@ -1237,9 +1086,6 @@ mod tests {
             for k in [Kind::Freq, Kind::Period] {
                 assert!(math_value(&u, &s, unit, k).is_some(), "{unit:?} {k:?} stay");
             }
-        }
-        for k in [Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth, Kind::Duty] {
-            assert!(value(&u, &s, ChannelId::Ch1, k).is_some(), "channel {k:?}");
         }
     }
 
@@ -1302,7 +1148,13 @@ mod tests {
             fall: st(2, 4),
             no_period: None,
         };
-        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
+        let u = Update {
+            aliased: false,
+            levels: l,
+            timing: Some(t),
+            run_mean: None,
+            stats: StatsRaw::default(),
+        };
         let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)
         let m = |k| math_value(&u, &s, Unit::Uv(vdiv), k);
         assert_eq!(m(Kind::Amp), Some(Value::Uv(2 * vdiv as i64)));
@@ -1361,6 +1213,48 @@ mod tests {
             source_value(Source::CH1, Some(&u), &s, None, Kind::Max),
             value(&u, &s, ChannelId::Ch1, Kind::Max)
         );
+    }
+
+    /// A sine far above the sample rate folds into a clean slow one: its seven times read `-`. A
+    /// slow sine under spikes that the counter counts keeps them, and so does a PEAK record.
+    #[test]
+    fn a_signal_faster_than_the_record_shows_no_times_of_its_alias() {
+        let mut s = crate::setup::Setup { tb: crate::timebase::Tb::Ms5, ..Default::default() };
+        let rate = s.acq().derive().rate_milli_sps();
+        // 37 Hz above a multiple of the rate
+        let fast = 1_000_037_000u64;
+        let steps = (rate as f64) / 1000.0;
+        let sine = |hz: f64, amp: f64| -> Vec<i8> {
+            let turn = |n: usize| (n as f64 * hz / steps).fract() * core::f64::consts::TAU;
+            (0..4000).map(|n| (amp * turn(n).sin()).round() as i8).collect()
+        };
+        let events = 67_000;
+        let ticks = (u64::from(events) * 125_000_000_000 / fast) as u32;
+        let counted =
+            |top: i8| StatsRaw { events, ticks, extremes: Some(Extremes { min: -top, max: top }) };
+        const TIMES: [Kind; 7] = [
+            Kind::Freq,
+            Kind::Period,
+            Kind::Rise,
+            Kind::Fall,
+            Kind::PosWidth,
+            Kind::NegWidth,
+            Kind::Duty,
+        ];
+        let shown = |u: &Update| TIMES.map(|k| value(u, &s, ChannelId::Ch1, k));
+        let mut u = record_update(&sine(fast as f64 / 1000.0, 50.0), false, None);
+        assert!(u.levels.pkpk() >= 98 && u.freq_milli_hz(rate).is_some(), "a clean alias");
+        u.judge_alias(&counted(50), &s.acq().derive());
+        assert_eq!(shown(&u), [None; 7]);
+        assert!(value(&u, &s, ChannelId::Ch1, Kind::PkPk).is_some());
+
+        let mut slow = record_update(&sine(steps / 200.0, 50.0), false, None);
+        slow.judge_alias(&counted(100), &s.acq().derive());
+        assert!(shown(&slow).iter().all(Option::is_some), "{:?}", shown(&slow));
+        s.mode = crate::acq::AcqMode::Peak;
+        assert!(s.acq().derive().peak_active());
+        slow.judge_alias(&counted(50), &s.acq().derive());
+        assert!(!slow.aliased);
     }
 
     /// The update of a clipped square phase-locked to the sample clock (sampling aliases the
@@ -1563,9 +1457,12 @@ mod tests {
         let k20 = phase_locked_square(13, 12, Some(-1));
         assert_eq!(k20.mean_gnd_milli_code(&s, ChannelId::Ch1), 2090, "(rm - g + 1) code + margin");
         assert_eq!(mean_uv(&k20), 16_720);
+        let mut below = k20; // the readout has no mean at the rail
+        (below.levels.min, below.levels.max) = (-114, 114);
+        assert_ne!(mean_uv(&below), 50_240);
         assert_eq!(
-            value(&k20, &s, ChannelId::Ch1, Kind::Mean),
-            Some(Value::Uv(16_720)),
+            value(&below, &s, ChannelId::Ch1, Kind::Mean),
+            Some(Value::Uv(mean_uv(&below))),
             "the readout uses the same bound"
         );
         // 4 kHz: 62 / 63 of 125, margin 446 -> the lower edge.
@@ -1798,6 +1695,31 @@ mod tests {
         );
     }
 
+    /// The Phase of an inverting amplifier reads +179.9 and -179.9 degrees in turn: the average is
+    /// near 180, not near 0, and no number leaves the range of Phase. A Phase that takes every
+    /// value has the whole circle as its minimum and maximum, not a part of it.
+    #[test]
+    fn stats_of_a_phase_around_180_degrees() {
+        let shown = |phases: &[i64]| {
+            let mut s = Stats::new();
+            for &p in phases {
+                let mut a = [None; Kind::COUNT];
+                a[Kind::Phase.index()] = Some(Value::MilliDeg(p));
+                s.push(&a, None);
+            }
+            let k = s.kind(Kind::Phase.index());
+            [k.cur(), k.mean(), k.min(), k.max()].map(Option::unwrap)
+        };
+        assert_eq!(
+            shown(&[179_900, -179_900, 179_700, -179_900]),
+            [-179_900, 179_950, 179_700, -179_900]
+        );
+        assert_eq!(shown(&[-179_900, 179_900, -179_700]), [-179_700, -179_900, 179_900, -179_700]);
+        assert_eq!(shown(&[-90_000, 80_000, -20_000]), [-20_000, -10_000, -90_000, 80_000]);
+        let around = [0, 179_000, -91_000, -32_000, 13_000];
+        assert_eq!(shown(&around)[2..], [-179_999, 180_000]);
+    }
+
     #[test]
     fn stats_reset_rows() {
         let mut s = Stats::new();
@@ -1949,7 +1871,7 @@ mod tests {
     }
 
     /// No apparent power and no power factor: a channel off or missing, a DC or flat input, a
-    /// clipped channel or product, a PEAK record, a sum instead of a product.
+    /// channel at the rail, a clipped product, a PEAK record, a sum instead of a product.
     #[test]
     fn power_values_are_none_without_a_whole_signal() {
         let (s, unit) = (both_on(), MathUnit::Product(1_000_000_000));
@@ -1976,7 +1898,8 @@ mod tests {
         none(&good, &peak, unit, "PEAK");
         none(&power_record(sine(50.0, 0.0), |_| 30.0), &s, unit, "DC");
         none(&power_record(|_| 0.0, sine(50.0, 0.0)), &s, unit, "flat");
-        none(&power_record(sine(20.0, 0.0), sine(200.0, 0.0)), &s, unit, "clipped channel");
+        let at_rail = |i: f64| sine(200.0, 0.0)(i).clamp(-120.0, 119.0);
+        none(&power_record(sine(20.0, 0.0), at_rail), &s, unit, "channel at the rail");
         none(&power_record(sine(100.0, 0.0), sine(100.0, 0.0)), &s, unit, "clipped product");
     }
 
@@ -1994,7 +1917,13 @@ mod tests {
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
             l.tone = Some(crate::tone::Bin { re, im, step });
-            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
+            Some(Update {
+                aliased: false,
+                levels: l,
+                timing: None,
+                run_mean: None,
+                stats: StatsRaw::default(),
+            })
         };
         let meas = [upd(16384, 0), upd(0, 8192)];
         let at =
@@ -2041,7 +1970,13 @@ mod tests {
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
             l.tone = Some(crate::tone::Bin { re, im, step });
-            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
+            Some(Update {
+                aliased: false,
+                levels: l,
+                timing: None,
+                run_mean: None,
+                stats: StatsRaw::default(),
+            })
         };
         let meas = [upd(16384, 0), upd(0, 16384)];
         let Some(Value::SignedPs(d)) = pair_value(&meas, &setup, [Probe::X1; 2], Kind::Delay)
@@ -2067,6 +2002,7 @@ mod tests {
         setup.ch[0].range = 10; // 1 V/div
         setup.ch[1].range = 11; // 2 V/div
         let u = Update {
+            aliased: false,
             levels: levels(-50, 75, 50, -25, 1000, 10_000, 400_000),
             timing: None,
             run_mean: None,

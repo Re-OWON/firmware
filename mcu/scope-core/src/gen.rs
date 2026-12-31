@@ -15,6 +15,7 @@ pub(crate) mod offset_line;
 mod points;
 mod preview;
 pub use arb::Arb;
+use points::POINT_SAMPLES;
 pub use points::{JUMP_BIG, JUMP_QUIET, POINTS, point};
 pub use preview::{PREVIEW_COLS, TablePreview};
 
@@ -576,7 +577,8 @@ impl Sampler {
         let n = TABLE_LEN as u32;
         let (rise, fall, fall_start) = match shape {
             Shape::Pulse { duty, rise_ns, fall_ns } => {
-                // The 50 % points are `width` apart (rise starts at 0).
+                // The 50 % points are `width` apart (the rise starts at 0, a rise of 0
+                // samples one point later: `at`).
                 let (er, ef) = (edge_samples(rise_ns, f_uhz), edge_samples(fall_ns, f_uhz));
                 let width = share(duty);
                 (er, ef, (width + er / 2).saturating_sub(ef / 2).max(er).min(n - ef))
@@ -621,6 +623,11 @@ impl Sampler {
             }
             Shape::Pulse { .. } => {
                 let (er, ef, fall_start) = (self.rise, self.fall, self.fall_start);
+                // Point 0 is the level between the bursts, Low also without a rise edge: that pulse
+                // starts one whole point later. One sample later, point 1 would already lie on a
+                // long fall, below High. A fall up to the end of the period loses its last point.
+                let late = if er == 0 { POINT_SAMPLES as u32 } else { 0 };
+                let Some(i) = i.checked_sub(late) else { return 0 };
                 // only called with k < len (the branch below tests it), so len > 0
                 let ramp = |k: u32, len: u32| (k * u32::from(FULL) / len).min(u32::from(FULL));
                 (if i < er {
@@ -1074,14 +1081,35 @@ pub(crate) mod tests {
         let half = |v: u16| v >= MID;
         let hi = (0..TABLE_LEN).filter(|&i| half(s(p, i))).count();
         assert!((2047..=2049).contains(&hi), "{hi}");
-        // Zero edges = sharp, same as square.
+        // Zero edges = sharp, the square one table point later.
         let p0 = Shape::Pulse { duty: 250, rise_ns: 0, fall_ns: 0 };
-        assert!((0..TABLE_LEN).all(|i| s(p0, i) == s(sq, i)));
+        assert!((0..TABLE_LEN).all(|i| s(p0, i + POINT_SAMPLES) == s(sq, i)));
         // Every table stays 14 bit.
         for shape in
             [Shape::Sine, sq, ramp, p, Shape::Pulse { duty: 1000, rise_ns: 10_000_000, fall_ns: 0 }]
         {
             assert!((0..TABLE_LEN).all(|i| s(shape, i) <= FULL));
+        }
+    }
+
+    /// Point 0 is the level between the bursts: a Rise from 0 to one table sample must not move it
+    /// from High to Low, and the rise from it stays a clean jump to the full level, also with the
+    /// longest Fall beside the shortest Width.
+    #[test]
+    fn pulse_rests_at_low_at_every_rise_time() {
+        // 1 kHz: a table sample is 122.07 ns
+        let points = |duty, rise_ns, fall_ns| {
+            let s = |i| sample(Shape::Pulse { duty, rise_ns, fall_ns }, 1_000_000_000, i);
+            [0, 1].map(|k| point(s, k))
+        };
+        for (duty, fall_ns) in [(1, 0), (1, 2_000), (10, 20_000), (500, 0), (999, 0), (999, 2_000)]
+        {
+            for rise_ns in [0, 122, 123, 1_000] {
+                let rest = points(duty, rise_ns, fall_ns)[0].0;
+                assert_eq!(rest, 0, "duty={duty} rise={rise_ns} fall={fall_ns}");
+            }
+            let rise = points(duty, 0, fall_ns)[1];
+            assert_eq!(rise, (FULL, 8 | 7), "duty={duty} fall={fall_ns}");
         }
     }
 

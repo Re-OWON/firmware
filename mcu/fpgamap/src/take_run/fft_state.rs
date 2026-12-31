@@ -385,9 +385,16 @@ impl<'a> TakeRunner<'a> {
         res.publish_next();
     }
 
+    /// The finished frame has a spectrum. Without one (a record that can have no FFT, or no take
+    /// since the view was set) `fft_traces` hold one of an earlier record, which is not shown,
+    /// answered or exported.
+    pub fn has_spectrum(&self) -> bool {
+        self.res.view.in_frame
+    }
+
     /// The peaks of the spectrum on the screen.
     pub fn fft_shown_peaks(&self) -> &ShownPeaks {
-        &self.bufs.peaks
+        if self.has_spectrum() { &self.bufs.peaks } else { &ShownPeaks::EMPTY }
     }
 
     /// The view and the setup of the spectrum in the finished frame, the pair `fft_traces` are read
@@ -399,22 +406,24 @@ impl<'a> TakeRunner<'a> {
         let view = &self.res.view;
         let set = view.cfg.as_ref().unwrap_or(&fft::Fft::DEFAULT);
         let (of, setup) = match (&view.last, self.shown_setup()) {
-            (Some(last), Some(shown)) if view.in_frame && set.on => (last, shown),
+            (Some(last), Some(shown)) if self.has_spectrum() && set.on => (last, shown),
             _ => (set, live),
         };
         (view.drawn(of), setup)
     }
 
-    /// The two FFT view traces.
+    /// The two FFT view traces: the last spectrum, also while the frame has none
+    /// (`has_spectrum`).
     pub fn fft_traces(&self) -> &[Trace; 2] {
         &self.bufs.view_trace
     }
 
     /// The peak (bin, dBFS code) of each CH1+CH2 view trace (None = no run of that trace since its
-    /// restart); the per-spectrum peak read-out (ui::fft_label::FftLabel::with_lanes, `FFT?`).
+    /// restart, or no spectrum in the frame); the per-spectrum peak read-out
+    /// (ui::fft_label::FftLabel::with_lanes, `FFT?`).
     #[inline(never)]
     pub fn fft_lane_peaks(&self) -> [Option<fft::Peak>; 2] {
-        [self.bufs.view_trace[0].peak(), self.bufs.view_trace[1].peak()]
+        [0, 1].map(|i| self.bufs.view_trace[i].peak().filter(|_| self.has_spectrum()))
     }
 }
 
@@ -425,8 +434,8 @@ pub(super) struct ViewState {
     /// Config of the last trace update (a change of the trace settings restarts both traces,
     /// fft_view::restarts).
     last: Option<fft::Fft>,
-    /// `set` touched the trace settings, or `restart` was asked, since the last trace update: the
-    /// next one restarts the traces.
+    /// Since the last trace update `set` touched the trace settings, `ran_on` found another signal
+    /// or `restart` was asked: the next one restarts the traces.
     restart: bool,
     /// First record sample of the last trace update's take (`Plan::fft_start`).
     first_sample: u16,
@@ -483,6 +492,13 @@ impl ViewState {
         let first = first as u16; // the ring has at most 65536 samples
         self.restart |= first != self.first_sample;
         self.first_sample = first;
+    }
+
+    /// A run on `now` finished after one on `before`: a change of what the spectrum of the view
+    /// depends on starts Average and Max hold anew, else a held line stands at another frequency
+    /// or level than the signal had. Asked of every finished run, also of one without an FFT.
+    pub(super) fn ran_on(&mut self, before: &Setup, now: &Setup) {
+        self.restart |= self.cfg.is_some_and(|c| !fft_view::same_signal(c.source, before, now));
     }
 
     /// The trace update of a fresh finished result `f` with view `cfg` (poll's Done, the deferred

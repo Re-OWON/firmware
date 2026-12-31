@@ -12,14 +12,18 @@ use crate::timebase::Tb;
 use crate::trig_align::HeldTrace;
 
 use crate::decode::menu::PackedOptions;
-use crate::fe::{Channel, Coupling};
+use crate::fe::{Channel, Coupling, PX_PER_DIV, vdiv_uv};
 
 use crate::window::{Render, Samples, TakenRecord, Window};
 
 use crate::record_view::RecordView;
-use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
+use crate::user::{ACQ_LP_MAX, Probe, ProbeRatio, SEG_CHOICE_MAX};
 
 use crate::acq::Sweep;
+
+/// The trigger level stays on screen: |reference + level| <= 4 divisions (the screen is 8 divisions
+/// tall).
+pub const LEVEL_SPAN_PX: i32 = 4 * PX_PER_DIV;
 
 /// Instrument state as the user sets it.
 #[derive(Clone, Copy, Debug, Eq)]
@@ -46,6 +50,10 @@ pub struct Setup {
     /// The Measure > Decode options the serial trigger matches with; `PackedOptions::ZERO` for
     /// every other trigger type, so a change of them restarts the acquisition in Mode Serial only.
     pub trig_decode: PackedOptions,
+    /// The probe factor of the trigger's channel over that of the other one, for `trig`;
+    /// `ProbeRatio::ONE` where no threshold depends on it (`other_probe`), so that a change of a
+    /// probe restarts the acquisition only where the trigger needs it.
+    pub trig_other_probe: ProbeRatio,
     /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole
     /// record (`regs::XY_ON`). Not in the settings record: it follows the saved menu value
     /// (apply_menu).
@@ -79,6 +87,7 @@ impl PartialEq for Setup {
             trig_ac,
             trig_qual,
             trig_decode,
+            trig_other_probe,
             xy,
             mode,
             seg_lp,
@@ -95,6 +104,7 @@ impl PartialEq for Setup {
             && trig_ac == other.trig_ac
             && trig_qual == other.trig_qual
             && trig_decode == other.trig_decode
+            && trig_other_probe == other.trig_other_probe
             && xy == other.xy
             && mode == other.mode
             && seg_lp == other.seg_lp
@@ -124,6 +134,7 @@ impl Default for Setup {
             trig_ac: false,
             trig_qual: TrigQual::EDGE,
             trig_decode: PackedOptions::ZERO,
+            trig_other_probe: ProbeRatio::ONE,
             xy: false,
             mode: AcqMode::Sample,
             seg_lp: SegLp::OFF,
@@ -238,8 +249,29 @@ impl Setup {
         }
     }
 
+    /// `trig_other_probe` of this setup with the `probes` of the channels.
+    pub fn other_probe(&self, probes: [Probe; 2]) -> ProbeRatio {
+        if self.trig_ac || !self.trig_qual.reads_other(self.trig_decode.get()) {
+            return ProbeRatio::ONE;
+        }
+        let src = self.trig_channel();
+        ProbeRatio::of(probes[src.index()], probes[src.other().index()])
+    }
+
+    /// The trigger level in pixels above the GND marker of the channel that is not `src`: the same
+    /// value at the probe tips, at the V/div and the probe of that channel.
+    fn other_level_px(&self, src: ChannelId) -> i32 {
+        let uv = |ch: ChannelId| i64::from(vdiv_uv(self.ch[ch.index()].range));
+        let (over, under) = self.trig_other_probe.fraction();
+        let (num, den) = (uv(src) * i64::from(over), uv(src.other()) * i64::from(under));
+        let twice = 2 * i64::from(self.trig_level_px) * num;
+        let px = (twice + den * twice.signum()) / (2 * den);
+        px.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i32
+    }
+
     pub fn trig(&self) -> Trig {
         let src = self.trig_channel();
+        let level = |ch: ChannelId, px| acq::trig_level(self.ch[ch.index()].pos, px);
         Trig {
             source: src,
             slope: self.slope,
@@ -251,7 +283,12 @@ impl Setup {
             level: if self.trig_ac {
                 acq::trig_level(0, self.trig_level_px)
             } else {
-                acq::trig_level(self.ch[src.index()].pos, self.trig_level_px)
+                level(src, self.trig_level_px)
+            },
+            other_level: if self.trig_ac {
+                acq::trig_level(0, self.trig_level_px)
+            } else {
+                level(src.other(), self.other_level_px(src))
             },
             hyst: ChannelId::each(|ch| {
                 acq::Hyst::full(self.ch[ch.index()].range, self.bw_limit[ch.index()])
@@ -315,9 +352,12 @@ pub fn view_allowed(setup: &Setup, rec: &RecordView, tb: crate::timebase::Tb) ->
 /// FFT of the shown record: a running roll record is written continuously (valid only up
 /// to `regs::TAKE_LEN`, the part before is stale), so it has no FFT (the FFT slot stays empty: 'no
 /// record'); the held (`stopped`) roll record and every non-roll record have one. A roll record
-/// with fewer valid samples than the take reads has none either (take::Plan).
+/// with fewer valid samples than the take reads has none either (take::Plan), nor has a PEAK
+/// record: its (min, max) pairs read as samples give lines that are not in the signal, the
+/// strongest at half the sample rate. With the FFT view on a run takes samples
+/// (`user::values::put_choices`), so a PEAK record comes here only held.
 pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
-    rec.stopped || !setup.roll()
+    (rec.stopped || !setup.roll()) && !setup.acq().derive().peak_active()
 }
 
 /// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw
@@ -532,6 +572,40 @@ mod tests {
         assert_eq!(words(4, true, Rising, Ch1), [0, -12, 0, -12], "10 mV/div, limited");
         assert_eq!(words(5, false, Rising, Ch1), [0, -12, 0, -12], "20 mV/div");
         assert_eq!(words(4, false, Rising, Ch2), [0, -12, 0, -24], "10 mV/div on the other lane");
+    }
+
+    /// The layout of AUTO, CH1 two divisions up and CH2 two down: the qualifier compares CH2 at the
+    /// voltage of the trigger level, wherever CH2 stands and whatever its V/div and probe are. On
+    /// the screen line of the level CH2 would always be low.
+    #[test]
+    fn the_other_channel_is_compared_at_the_voltage_of_the_level() {
+        use crate::user::{Setting, UserSettings, put_choices};
+        // CH1 1 V/div with a 10X probe, level 10 px = 4 V above its GND
+        let setup = |range, probe_ch2, qualifier| {
+            let mut user = UserSettings::new();
+            user.set(Setting::Ch2Probe, probe_ch2);
+            user.set(Setting::TriggerQualifier, qualifier);
+            let mut s = Setup { trig_level_px: 10, ..Setup::default() };
+            (s.ch[0].pos, s.ch[1].pos, s.ch[1].range) = (50, -50, range);
+            put_choices(&mut s, &user.acq_choices());
+            s
+        };
+        let words = |range, probe_ch2| {
+            let r = setup(range, probe_ch2, 1).trig().regs();
+            [r.hi, r.lo, r.clock_hi, r.clock_lo].map(|w| w as i16)
+        };
+        let [x1, x10] = [0, 1];
+        let got = [(10, x10), (9, x10), (11, x10), (13, x1), (10, x1)].map(|(r, p)| words(r, p));
+        let want = [
+            [60, 48, -40, -52], // 1 V/div too: 10 px above the GND of CH2
+            [60, 48, -30, -42], // 500 mV/div: 20 px
+            [60, 48, -45, -57], // 2 V/div: 5 px
+            [60, 48, -40, -52], // 10 V/div at 1X
+            [60, 48, 50, 38],   // 1 V/div at 1X: 100 px
+        ];
+        assert_eq!(got, want);
+        // without the qualifier a probe changes nothing, so it restarts nothing
+        assert_eq!(setup(10, x1, 0), setup(10, x10, 0));
     }
 
     /// A ripple of 6 codes at 500 mV/div with the level at its middle triggers, a tall signal keeps

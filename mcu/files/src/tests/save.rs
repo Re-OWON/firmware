@@ -192,7 +192,10 @@ impl TakeRunView for Run {
     fn tips(&self) -> &[Span] {
         &[]
     }
-    fn spectrum(&self, _: ChannelId) -> Option<scope_core::refwave::SpectrumView> {
+    fn spectrum(
+        &self,
+        _: ChannelId,
+    ) -> Option<(scope_core::fft::Source, scope_core::refwave::SpectrumView)> {
         None
     }
     fn view_key(&self) -> fpgamap::take_run::ViewKey {

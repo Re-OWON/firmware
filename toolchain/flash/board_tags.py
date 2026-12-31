@@ -1,80 +1,105 @@
 """Which scopes an image of ours may be written to: the board this tree builds for, and the model tags and versions of the scopes with a board.
 The FPGA loads its image by itself at power-on, so an image for another board drives pins of that board from the next power-on.
-Reads: HDS_BOARD (default hds307s), BOARDS and RELEASE_FILES of installer/common/rl_session.js, the one list of them, and for tried_tags MODELS of rl_stock.js
-beside it. Writes nothing. A library: no exit
-code; BoardError where they cannot be read."""
+Reads: HDS_BOARD (default hds307s) and boards.json beside it, the one table of the boards, once at the import. Writes nothing. A library: no exit
+code; BoardError where the table has another shape than this:
+  unnamed_board    the only board that an image without a board name is taken for
+  boards           board name, as each release file and bundle has it -> its row:
+    fpga             the package of fpga/boards/
+    release_file     the name of its update file in a release
+    update_version   the version text of its Scope.upp: the last version the vendor gave out for the board. Its first number is that of every scope
+                     with the board; a scope with the same tag and another first number has another board (docs/reverse-engineering/devices/boards.md)
+    models           model: the name on the case and in *IDN?; tag: the model tag in its flash and in the vendor's update file (that of the HDS307S names
+                     another model); tried: our RAM loader was started on a real scope of this model"""
 import json
 import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TABLE = os.path.join(HERE, "..", "..", "installer", "common", "rl_session.js")
-STOCK_TABLE = os.path.join(os.path.dirname(TABLE), "rl_stock.js")
-UNNAMED_BOARD = "parallel"            # the only board that an image without a board name is taken for (rl_session.js)
+TABLE = os.path.join(HERE, "boards.json")
 FPGA_BOARD = os.environ.get("HDS_BOARD") or "hds307s"      # the package of fpga/boards/ this tree is built for, as fpga/boards/__init__.py reads it
-# the model tag and the version of the original firmware in a dump of the internal flash: ASCII, ended by a zero (rl_session.js)
+# the model tag and the version of the original firmware in a dump of the internal flash: ASCII, ended by a zero; the installer reads the same two fields
 TAG_AT, TAG_BYTES = 0x7D83C, 20
 VERSION_AT, VERSION_BYTES = 0x7D814, 20
+ROW = {"fpga": str, "release_file": str, "update_version": str, "models": list}
+MODEL = {"model": str, "tag": str, "tried": bool}
 
 
 class BoardError(Exception):
     pass
 
 
+def first_number(version):
+    """The first number of a version text like V8.8.2, or None."""
+    found = re.match(r"V(\d+)\.", version)
+    return int(found.group(1)) if found else None
+
+
+def shaped(value, shape):
+    """Whether `value` is an object with the keys of `shape` and no other, each of its type and not an empty text or list."""
+    return isinstance(value, dict) and value.keys() == shape.keys() and all(
+        type(value[key]) is kind and value[key] not in ("", []) for key, kind in shape.items())
+
+
+def load(path=TABLE):
+    """The table; BoardError: it cannot be read, it has another shape, or a name that has to tell two rows apart stands there twice."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            table = json.load(f)
+    except (OSError, ValueError) as e:
+        raise BoardError(f"{path}: {e}") from None
+    if not shaped(table, {"unnamed_board": str, "boards": dict}) or table["unnamed_board"] not in table["boards"]:
+        raise BoardError(f"{path}: no table of boards with the board of an image that names none")
+    rows = table["boards"].values()
+    for name, row in table["boards"].items():
+        if not shaped(row, ROW) or first_number(row["update_version"]) is None or not all(shaped(model, MODEL) for model in row["models"]):
+            raise BoardError(f"{path}: the row of the board {name!r} has another shape")
+    models = [model for row in rows for model in row["models"]]
+    for key, names in [(key, [row[key] for row in rows]) for key in ("fpga", "release_file")] + [(key, [m[key] for m in models]) for key in ("model", "tag")]:
+        if len(set(names)) != len(names):
+            raise BoardError(f"{path}: two rows have the same {key}")
+    return table
+
+
+_TABLE = load()
+UNNAMED_BOARD, BOARDS = _TABLE["unnamed_board"], _TABLE["boards"]
+
+
 def board_name(fpga_board):
-    """The board of a package of fpga/boards/ as each release file and bundle names it: a name of BOARDS."""
-    return UNNAMED_BOARD if fpga_board == "hds307s" else fpga_board
+    """The board of a package of fpga/boards/ as each release file and bundle names it; a package without a row keeps its name."""
+    return next((name for name, row in BOARDS.items() if row["fpga"] == fpga_board), fpga_board)
 
 
 def fpga_board(board):
-    """The package of fpga/boards/ of a name of BOARDS: the other way round."""
-    return "hds307s" if board == UNNAMED_BOARD else board
+    """The package of fpga/boards/ of a board name: the other way round."""
+    return BOARDS[board]["fpga"] if board in BOARDS else board
 
 
 BOARD = board_name(FPGA_BOARD)
 
 
-def json_table(name, path):
-    """The object `const <name> = {..};` of rl_session.js, or None."""
-    with open(path) as f:
-        found = re.search(r"^const %s = (\{.*?\});$" % name, f.read(), re.M | re.S)
-    try:
-        return json.loads(found.group(1)) if found else None
-    except ValueError:
-        return None
+def boards():
+    """Board name -> model tag -> the first number of the version text of such a scope."""
+    return {name: {model["tag"]: first_number(row["update_version"]) for model in row["models"]} for name, row in BOARDS.items()}
 
 
-def boards(path=TABLE):
-    """Board name -> model tag -> the first number of the version text of such a scope, as rl_session.js holds it."""
-    table = json_table("BOARDS", path)
-    good = isinstance(table, dict) and table and all(
-        isinstance(tags, dict) and tags and all(tag and type(first) is int for tag, first in tags.items()) for tags in table.values())
-    if not good:
-        raise BoardError(f"{path}: no table BOARDS of board names with their model tags and first version numbers")
-    return table
+def release_files():
+    """Board name -> the name of its update file in a release."""
+    return {name: row["release_file"] for name, row in BOARDS.items()}
 
 
-def release_files(path=TABLE):
-    """Board name -> the name of its update file in a release: one for each board of BOARDS, no name twice."""
-    table, wanted = json_table("RELEASE_FILES", path), boards(path)
-    if not isinstance(table, dict) or set(table) != set(wanted) or len(set(table.values())) != len(table):
-        raise BoardError(f"{path}: RELEASE_FILES does not name one file of its own for each board of BOARDS")
-    return table
+def update_versions():
+    """Board name -> the version text of its Scope.upp."""
+    return {name: row["update_version"] for name, row in BOARDS.items()}
 
 
-def models(path=STOCK_TABLE):
-    """Model tag -> the name on the case of the scope, of every row of MODELS of rl_stock.js: the tag of the HDS307S names another model."""
-    with open(path) as f:
-        found = {tag: model for model, tag in re.findall(r'^ *\{model: "([^"]+)", tag: "([^"]+)",', f.read(), re.M)}
-    if set(found) != {tag for tags in boards().values() for tag in tags}:
-        raise BoardError(f"MODELS of {path} and BOARDS do not have the same model tags")
-    return found
+def models():
+    """Model tag -> the name on the case of the scope."""
+    return {model["tag"]: model["model"] for row in BOARDS.values() for model in row["models"]}
 
 
-def tried_tags(path=STOCK_TABLE):
-    """The model tags of the scopes on which our RAM loader was started for real: `tried: true` in MODELS of rl_stock.js."""
-    with open(path) as f:
-        return set(re.findall(r'^ *\{model: "[^"]+", tag: "([^"]+)",.*\btried: true\b', f.read(), re.M))
+def tried_tags():
+    """The model tags of the scopes on which our RAM loader was started for real."""
+    return {model["tag"] for row in BOARDS.values() for model in row["models"] if model["tried"]}
 
 
 def text_at(internal, at, length):
@@ -104,9 +129,9 @@ def refusal(internal, board, table=None):
     if tag not in table[board]:
         return f"This scope has the model tag {tag}, and the image is for a scope with the tag {', '.join(table[board])}: nothing was written."
     version = text_at(internal, VERSION_AT, VERSION_BYTES)
-    first = re.match(r"V(\d+)\.", version or "")
+    first = first_number(version or "")
     if first is None:
         return "This scope does not name the version of its original firmware, so its board is not known: nothing was written."
-    if int(first.group(1)) != table[board][tag]:
+    if first != table[board][tag]:
         return f"This scope came with the original firmware {version}, and the image is for a scope with V{table[board][tag]}: nothing was written."
     return None

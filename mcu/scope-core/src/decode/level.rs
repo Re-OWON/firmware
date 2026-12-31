@@ -18,7 +18,8 @@ pub const MIN_SAMPLES_PER_BIT: u32 = 3;
 pub enum CfgError {
     /// baud or sample rate 0.
     Zero,
-    /// sample_rate / baud < MIN_SAMPLES_PER_BIT, or under the `MIN_RATE` of 1-Wire, NEC or WS2812.
+    /// sample_rate / baud < MIN_SAMPLES_PER_BIT, or under the `MIN_RATE` of 1-Wire, NEC or WS2812,
+    /// or a clock of I2C or SPI with runs of one sample (`ClockRuns::check`).
     TooFewSamplesPerBit,
 }
 
@@ -71,6 +72,52 @@ impl LanePair {
         let data = self.th[d].level(v2(code(pair[d])), prev.map(|p| p.1));
         self.last = Some((clock, data));
         (prev, (clock, data))
+    }
+}
+
+/// The one-sample runs from which a record can be refused (`ClockRuns::check`); fewer are glitches.
+const MIN_SHORT_RUNS: u16 = 8;
+
+/// The lengths of the clock's runs of the two-lane decoders (a run = the samples between two clock
+/// changes). They have no bit rate to compare with the sample rate: the clock line itself shows
+/// that it is too fast. Each level counts alone: a clock whose high pulses alone are too short
+/// loses bits as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ClockRuns {
+    /// Sample of the last clock change.
+    since: u32,
+    /// Runs of the [low, high] clock.
+    runs: [u16; 2],
+    /// Those of them that are one sample long.
+    short: [u16; 2],
+}
+
+impl ClockRuns {
+    pub(crate) const fn new() -> ClockRuns {
+        ClockRuns { since: 0, runs: [0; 2], short: [0; 2] }
+    }
+
+    /// The clock left the level `was` at sample `at`.
+    #[inline]
+    pub(crate) fn end_run(&mut self, at: u32, was: bool) {
+        let level = usize::from(was);
+        self.runs[level] = self.runs[level].saturating_add(1);
+        if at - self.since == 1 {
+            self.short[level] = self.short[level].saturating_add(1);
+        }
+        self.since = at;
+    }
+
+    /// Err = the clock is too fast for the sample rate: at least `MIN_SHORT_RUNS` runs, and at
+    /// least half the runs of one level, are one sample long. A pulse a little shorter falls
+    /// between two samples and is a lost bit.
+    pub(crate) fn check(&self) -> Result<(), CfgError> {
+        let [low, high] = self.short;
+        let half = |level: usize| self.short[level] >= self.runs[level].div_ceil(2);
+        if low.saturating_add(high) >= MIN_SHORT_RUNS && (half(0) || half(1)) {
+            return Err(CfgError::TooFewSamplesPerBit);
+        }
+        Ok(())
     }
 }
 

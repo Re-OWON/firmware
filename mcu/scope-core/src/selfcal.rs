@@ -30,7 +30,7 @@ use halves::HalfSums;
 pub(crate) use halves::half_setup;
 #[cfg(test)]
 use halves::{HALF_WEIGHTS, half_weight};
-pub use measure::{Acc, CLIP_CODE, FLAT_CODES, Fail, Sample, Trace};
+pub use measure::{Acc, FLAT_CODES, Fail, Sample, Trace};
 pub use settle::*;
 
 mod cold;
@@ -622,6 +622,7 @@ impl SelfCal {
 mod tests {
     use super::*;
     use crate::fe::front_end;
+    use crate::meas_stream::Rail;
 
     use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
@@ -769,7 +770,13 @@ mod tests {
     fn equal_halves(s: &Setup) -> Option<[Option<Sample>; 2]> {
         (s.ch[0].on != s.ch[1].on).then(|| {
             [0, 1].map(|c| {
-                s.ch[c].on.then_some(Sample { mean_milli_code: 0, p2p: 2, top: 1, base: -1 })
+                s.ch[c].on.then_some(Sample {
+                    mean_milli_code: 0,
+                    p2p: 2,
+                    top: 1,
+                    base: -1,
+                    rail: Rail::HIGHEST,
+                })
             })
         })
     }
@@ -812,6 +819,7 @@ mod tests {
                     p2p: self.p2p,
                     top: code,
                     base: code,
+                    rail: Rail::HIGHEST,
                 })
             })
         }
@@ -1196,7 +1204,7 @@ mod tests {
             );
         }
         let sc = SelfCal { range: HALF_RANGE, point: Point::HalfCh2, ..SelfCal::new() };
-        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
+        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100, rail: Rail::HIGHEST };
         assert_eq!(
             { sc }.step(&master, [None, Some(s)]),
             Progress::Failed(Fail::Signal, ChannelId::Ch2)
@@ -1453,6 +1461,7 @@ mod tests {
                             p2p: 2,
                             top: (mc / 1000) as i8,
                             base: (mc / 1000) as i8,
+                            rail: Rail::HIGHEST,
                         });
                     }
                     k += 1;
@@ -1602,7 +1611,13 @@ mod tests {
     /// An idle-input averaged sample with mean `mean_mc` (milli-codes).
     fn flat(mean_mc: i32) -> Option<Sample> {
         let code = (mean_mc / 1000) as i8;
-        Some(Sample { mean_milli_code: mean_mc, p2p: 2, top: code, base: code })
+        Some(Sample {
+            mean_milli_code: mean_mc,
+            p2p: 2,
+            top: code,
+            base: code,
+            rail: Rail::HIGHEST,
+        })
     }
 
     /// The first two steps of a recorded trace at range 9 end point 1 (marker +75 000 mc). CH1:
@@ -1938,12 +1953,21 @@ mod tests {
         assert_eq!(a.result(), [None, None]);
         for (mean, top) in [(1000, 1i8), (2001, 3), (-30, -2)] {
             a.push([
-                Some(Sample { mean_milli_code: mean, p2p: top.unsigned_abs(), top, base: -top }),
+                Some(Sample {
+                    mean_milli_code: mean,
+                    p2p: top.unsigned_abs(),
+                    top,
+                    base: -top,
+                    rail: Rail::HIGHEST,
+                }),
                 None,
             ]);
         }
         assert!(!a.full());
-        assert_eq!(a.result()[0], Some(Sample { mean_milli_code: 990, p2p: 3, top: 3, base: -3 }));
+        assert_eq!(
+            a.result()[0],
+            Some(Sample { mean_milli_code: 990, p2p: 3, top: 3, base: -3, rail: Rail::HIGHEST })
+        );
         assert_eq!(a.result()[1], None);
     }
 

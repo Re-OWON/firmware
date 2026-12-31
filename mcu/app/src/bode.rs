@@ -1,5 +1,5 @@
 //! The frequency-response sweep in the app (plan scope_core::bode): Go starts it on the next
-//! measure tick (the menu sets `UserSettings::bode_running` and takes the Trend lane). It runs its
+//! measure tick (its key asks `bode_refused` before the plot takes the Trend lane). It runs its
 //! own acquisition (`scope_core::bode::setup`); a fresh measure update may finish a point and step
 //! the generator, a file load makes it wait. Every end (the note line says why a Go or a point was
 //! refused) gives the user's generator settings and Setup back (`bode_end`); a change the user
@@ -175,7 +175,7 @@ mod tests {
     use core::num::NonZeroU32;
     use scope_core::bode::step_of;
     use scope_core::gen_settings::{GenSettings, Kind as GenKind, ModField, ModMode};
-    use scope_core::meas_stream::SignalLevels;
+    use scope_core::meas_stream::{Rail, SignalLevels};
     use scope_core::measure::StatsRaw;
     use scope_core::tone::Bin;
 
@@ -192,8 +192,15 @@ mod tests {
             sum: 0,
             sq: 0,
             tone: Some(Bin { re: amp, im: 0, step }),
+            rail: Rail::HIGHEST,
         };
-        Some(measure::Update { levels, timing: None, run_mean: None, stats: StatsRaw::default() })
+        Some(measure::Update {
+            aliased: false,
+            levels,
+            timing: None,
+            run_mean: None,
+            stats: StatsRaw::default(),
+        })
     }
 
     /// A unit with the generator on at 7 kHz, both channels shown, Trend on and Go pressed (Start
@@ -284,17 +291,26 @@ mod tests {
         assert!(u.app.settings.measure_math(), "the user's choice was never changed");
     }
 
-    /// Go in the menu with Stop not above Start: Math and the FFT view keep their lane, the
-    /// generator is not touched, the note line names the reason. With a good range Go takes the
-    /// lane.
+    /// A refused Go in the menu: Math and the FFT view keep their lane, the generator is not
+    /// touched, the note line names the reason. With the reason gone Go takes the lane.
     #[test]
-    fn go_with_stop_not_above_start_keeps_math_and_fft_and_says_why() {
+    fn a_refused_go_keeps_math_and_fft_and_says_why() {
         use ui::menu::Key;
-        for math in [true, false] {
+        type Refuse = fn(&mut Unit);
+        let refusals: [(Refuse, &str); 4] = [
+            (|u| u.app.settings.set_bode(0, 4), "Bode: Stop must be above Start"),
+            (|u| u.app.gen.set_kind(GenKind::Dc), "Bode: DC has no frequency"),
+            (|u| u.app.gen.set_mod_mode(ModMode::Am), "Bode: Mod must be Off"),
+            (|u| u.engine.arb.refuse = Some(crate::command::GenError::NoCalibration), "No gen cal"),
+        ];
+        for (math, (refuse, why)) in
+            [true, false].into_iter().flat_map(|math| refusals.map(|r| (math, r)))
+        {
             let mut u = go();
             u.app.settings.set_bode_running(false);
             u.app.settings.set_trend(false);
-            u.app.settings.set_bode(0, 4); // Start 100 kHz, Stop 10 kHz
+            let good = *u.app.gen;
+            refuse(&mut u);
             let mut keys = [Key::Measure, Key::F4, Key::F2, Key::F4].to_vec();
             if math {
                 u.app.settings.set_math(1);
@@ -308,16 +324,93 @@ mod tests {
             assert_eq!(fft_on(&u), !math, "the lane before Go");
             u.key(Key::F1);
             tick(&mut u, false);
-            assert_eq!(u.app.settings.math(), u8::from(math), "Math keeps the lane");
-            assert_eq!(fft_on(&u), !math, "the FFT view stays");
-            assert!(!u.app.settings.trend(), "no Trend lane for a sweep that does not run");
-            assert_eq!(u.note.text(), Some("Bode: Stop must be above Start"));
+            let lane = (u.app.settings.math(), fft_on(&u), u.app.settings.trend());
+            assert_eq!(lane, (u8::from(math), !math, false), "Math, FFT, Trend: {why}");
+            assert_eq!(u.note.text(), Some(why));
             sweep_ended_at_the_user_frequency(&u);
+            *u.app.gen = good;
+            u.engine.arb.refuse = None;
             u.app.settings.set_bode(0, 1); // Start 100 Hz
             u.key(Key::F1);
             tick(&mut u, false);
             assert!(u.app.bode.active() && u.app.settings.trend() && u.app.settings.math() == 0);
             assert_eq!(u.note.text(), None);
+        }
+    }
+
+    /// Go while the generator plays DC (no tone) or a modulation is on (the output leaves the
+    /// frequency of the point): no sweep, the generator as it was, the reason on the note line.
+    #[test]
+    fn go_without_a_steady_tone_leaves_the_generator_and_says_why() {
+        let with = |edit: fn(&mut GenSettings)| {
+            let mut g = GenSettings::new();
+            edit(&mut g);
+            g
+        };
+        let mod_on = "Bode: Mod must be Off";
+        for (before, text) in [
+            (with(|g| g.set_kind(GenKind::Dc)), "Bode: DC has no frequency"),
+            (with(|g| g.set_mod_mode(ModMode::Sweep)), mod_on),
+            (with(|g| g.set_mod_mode(ModMode::Am)), mod_on),
+            (with(|g| g.set_mod_mode(ModMode::Fm)), mod_on),
+            (with(|g| g.set_mod_mode(ModMode::Burst)), mod_on),
+        ] {
+            let mut u = go_from(before, 1, 1);
+            tick(&mut u, false);
+            let (mut points, mut updates) = (0, 0);
+            while u.app.bode.active() {
+                // DC gives no bin; a record of a modulated tone may give one
+                let empty = u.app.gen.kind == GenKind::Dc;
+                let f = u.app.gen.f_uhz();
+                points += u32::from(feed(&mut u, if empty { f / 2 } else { f }).is_some());
+                updates += 1;
+            }
+            let what = (before.kind, before.modulation().mode());
+            assert_eq!((points, updates, u.note.text()), (0, 0, Some(text)), "{what:?}");
+            assert_eq!(*u.app.gen, before, "{text}: the output stays off");
+            assert!(!u.app.settings.bode_running(), "F1 reads Go");
+        }
+    }
+
+    /// DC or a modulation the user chooses while a sweep runs, on the GEN screen or by SCPI: no
+    /// further point (its gain would be wrong), the reason on the note line, the points stay as
+    /// after Stop. The generator is what the same choice makes of it without a sweep.
+    #[test]
+    fn dc_or_a_modulation_chosen_mid_sweep_ends_it_and_says_why() {
+        type Choose = fn(&mut GenSettings);
+        let choices: [(Choose, Option<&str>, &str); 5] = [
+            (|g| g.set_kind(GenKind::Dc), Some(":FUNCtion DC"), "Bode: DC has no frequency"),
+            (|g| g.set_mod_mode(ModMode::Sweep), None, "Bode: Mod must be Off"),
+            (|g| g.set_mod_mode(ModMode::Am), None, "Bode: Mod must be Off"),
+            (|g| g.set_mod_mode(ModMode::Fm), None, "Bode: Mod must be Off"),
+            (|g| g.set_mod_mode(ModMode::Burst), None, "Bode: Mod must be Off"),
+        ];
+        for (choose, scpi, why) in choices {
+            for by_scpi in [None, scpi].into_iter().take(1 + usize::from(scpi.is_some())) {
+                let mut before = GenSettings::new();
+                before.set(Field::Freq, 100_000_000_000);
+                before.set_mod(ModField::Dev, 5_000);
+                before.on = true;
+                let mut want = before;
+                choose(&mut want);
+                let mut u = go_from(before, 1, 1); // 100 Hz .. 10 kHz
+                tick(&mut u, false);
+                for _ in 0..3 {
+                    assert!(point(&mut u).is_some());
+                }
+                match by_scpi {
+                    Some(message) => _ = u.scpi(message),
+                    None => user_gens(&mut u, choose),
+                }
+                let mut wrong = 0;
+                while u.app.bode.active() && wrong < 50 {
+                    wrong += u32::from(point(&mut u).is_some());
+                }
+                assert_eq!((wrong, u.note.text()), (0, Some(why)), "{by_scpi:?}");
+                assert!(!u.app.settings.bode_running() && u.app.bode_plot(), "as after Stop");
+                assert_eq!(u.app.bode.done_points(), 3);
+                assert_eq!(*u.app.gen, want, "{why} {by_scpi:?}");
+            }
         }
     }
 
@@ -1059,13 +1152,14 @@ mod tests {
         g
     }
 
-    /// Burst of one cycle at 1 kHz with the shortest burst period the carrier allows.
+    /// 1 kHz, Mod Off; the Burst it holds has one cycle and the shortest period the carrier allows.
     fn burst_before() -> GenSettings {
         let mut g = GenSettings::new();
         g.set(Field::Freq, 1_000_000_000);
         g.set_mod_mode(ModMode::Burst);
         g.set_mod(ModField::Cycles, 1);
         g.set_mod(ModField::Period, 1);
+        g.set_mod_mode(ModMode::Off);
         g.on = true;
         assert_eq!(g.modulation().burst_period_us(), g.modulation().burst_min_us(1_000_000_000));
         g
@@ -1159,29 +1253,29 @@ mod tests {
         assert_eq!(*u.app.gen, want);
     }
 
-    /// A sweep from 100 Hz cuts the FM Deviation of a 100 kHz carrier: the end and Stop give it
-    /// back; one the user sets during the sweep stays.
+    /// FM chosen during a sweep from 100 Hz cuts the Deviation of a 100 kHz carrier: the end it
+    /// makes gives it back; one the user sets before that stays.
     #[test]
     fn the_deviation_is_back_after_the_sweep_unless_the_user_set_it() {
         let mut before = GenSettings::new();
         before.set(Field::Freq, 100_000_000_000);
-        before.set_mod_mode(ModMode::Fm);
         before.set_mod(ModField::Dev, 5_000);
         before.on = true;
-        let mut u = go_from(before, 1, 1); // 100 Hz .. 10 kHz
-        tick(&mut u, false);
-        assert_eq!(u.app.gen.modulation().get(ModField::Dev), 99, "the first point cuts it");
+        let mut want = before;
+        want.set_mod_mode(ModMode::Fm);
+        let fm_at_the_first_point = || {
+            let mut u = go_from(before, 1, 1); // 100 Hz .. 10 kHz
+            tick(&mut u, false);
+            user_gens(&mut u, |g| g.set_mod_mode(ModMode::Fm));
+            assert_eq!(u.app.gen.modulation().get(ModField::Dev), 99, "the point cuts it");
+            u
+        };
+        let mut u = fm_at_the_first_point();
         run_to_end(&mut u);
-        assert_eq!(*u.app.gen, before, "the end");
-        midway_then(before, 1, 1, |u| {
-            u.app.settings.set_bode_running(false);
-            tick(u, false);
-        });
-        let mut u = go_from(before, 1, 1);
-        tick(&mut u, false);
+        assert_eq!(*u.app.gen, want, "the end");
+        let mut u = fm_at_the_first_point();
         u.scpi(":FUNCtion:FM:DEViation 50");
         run_to_end(&mut u);
-        let mut want = before;
         want.set_mod(ModField::Dev, 50);
         assert_eq!(*u.app.gen, want, "the user's");
     }
@@ -1245,57 +1339,31 @@ mod tests {
         }
     }
 
-    /// DC selected during the sweep (Go in Sine 4000 mV, or in DC with 4000 mV held), the Offset
-    /// set in it, Sine selected again: the generator shows 1000 mV around 2000 mV, a record written
-    /// then and the generator after the end hold the same (not 2500 mV around 1250 mV).
+    /// DC selected during the sweep (Go in Sine 4000 mV), the Offset set in it, Sine selected
+    /// again: the generator shows 1000 mV around 2000 mV, a record written then and the generator
+    /// after the end hold the same (not 2500 mV around 1250 mV).
     #[test]
     fn a_sweep_left_to_sine_keeps_the_offset_and_the_record_agrees() {
-        for go_in_dc in [false, true] {
-            let mut before = GenSettings::new();
-            before.set_high_z(true);
-            before.set(Field::Ampl, 4000);
-            if go_in_dc {
-                before.set_kind(GenKind::Dc);
-            }
-            before.on = true;
-            let mut u = go_from(before, 1, 1);
-            tick(&mut u, false);
-            if !go_in_dc {
-                user_gens(&mut u, |g| g.set_kind(GenKind::Dc));
-            }
-            user_gens(&mut u, |g| {
-                g.set(Field::Offset, 2000);
-            });
-            user_gens(&mut u, |g| g.set_kind(GenKind::Sine));
-            let recorded = recorded_gen(&u.app);
-            run_to_end(&mut u);
-            let got = (u.app.gen.kind, u.app.gen.get(Field::Ampl), u.app.gen.get(Field::Offset));
-            assert_eq!(got, (GenKind::Sine, 1000, 2000), "dc {go_in_dc}");
-            assert_eq!(recorded_gen(&u.app), recorded, "the record after the end, dc {go_in_dc}");
-            let mut h = GenSettings::new();
-            h.set_high_z(true);
-            assert!(h.restore(&recorded));
-            assert_eq!((h.get(Field::Ampl), h.get(Field::Offset)), (1000, 2000), "restored");
-        }
-    }
-
-    /// Go in DC with 1000 mV held before it, Sine selected during the sweep: the end gives 1000 mV.
-    #[test]
-    fn a_sweep_left_to_sine_from_dc_gives_the_amplitude_held() {
         let mut before = GenSettings::new();
-        before.set(Field::Ampl, 1000);
-        before.set_kind(GenKind::Dc);
+        before.set_high_z(true);
+        before.set(Field::Ampl, 4000);
         before.on = true;
         let mut u = go_from(before, 1, 1);
         tick(&mut u, false);
+        user_gens(&mut u, |g| g.set_kind(GenKind::Dc));
+        user_gens(&mut u, |g| {
+            g.set(Field::Offset, 2000);
+        });
         user_gens(&mut u, |g| g.set_kind(GenKind::Sine));
         let recorded = recorded_gen(&u.app);
         run_to_end(&mut u);
-        assert_eq!((u.app.gen.kind, u.app.gen.get(Field::Ampl)), (GenKind::Sine, 1000));
+        let got = (u.app.gen.kind, u.app.gen.get(Field::Ampl), u.app.gen.get(Field::Offset));
+        assert_eq!(got, (GenKind::Sine, 1000, 2000));
         assert_eq!(recorded_gen(&u.app), recorded, "the record after the end");
         let mut h = GenSettings::new();
+        h.set_high_z(true);
         assert!(h.restore(&recorded));
-        assert_eq!(h.get(Field::Ampl), 1000, "restored");
+        assert_eq!((h.get(Field::Ampl), h.get(Field::Offset)), (1000, 2000), "restored");
     }
 
     /// Points until the sweep's frequency is above 100 kHz: Rise, Fall and the burst period are

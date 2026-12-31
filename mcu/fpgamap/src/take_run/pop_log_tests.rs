@@ -1,7 +1,7 @@
 //! The recorded pops of the take runs that `poll_log_tests` leaves out: every Math option on Sample
-//! and Peak-detect records, drawn, measured and transformed, and the decode reads beside them. Per
-//! run: the pops, the bursts and the digests of the bus accesses in order, the decode pops, the
-//! drawn lanes, the results and the arena.
+//! and Peak-detect records, drawn and measured, an FFT view over each (a Peak-detect record gets no
+//! FFT take), and the decode reads beside them. Per run: the pops, the bursts and the digests of
+//! the bus accesses in order, the decode pops, the drawn lanes, the results and the arena.
 
 use super::*;
 use scope_core::acq::AcqMode;

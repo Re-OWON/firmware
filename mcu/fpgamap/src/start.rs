@@ -237,9 +237,9 @@ pub fn select_segment<B: Bus>(
 /// = `held`, `stopped` = the RUN/STOP state): the h_pos_ps both have from now on. A running roll
 /// ignores h_pos: that of `user`. A running record: None (the caller restarts it). A held record
 /// keeps the split it was recorded with: user h_pos clamps to that record's own range
-/// at the time base it is looked at with (`Window::pan_range_ps`; a held roll pans its end view,
-/// `display_window`). Nothing is written: the record shape stays until `resume_setup`, and the next
-/// take writes the window of the result.
+/// at the time base it is looked at with (`Window::pan_range_ps`; a held roll:
+/// `Window::roll_range_ps`). Nothing is written: the record shape stays until `resume_setup`, and
+/// the next take writes the window of the result.
 // Use: a restart after a settings change (key, menu, remote message).
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
@@ -252,10 +252,11 @@ pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<
     if !held {
         return None;
     }
-    if roll {
-        return Some(user.h_pos_ps);
-    }
-    let (lo, hi) = Window::pan_range_ps(&acq, rec.picture_tb(acq.tb));
+    let (lo, hi) = if roll {
+        Window::roll_range_ps(&acq)
+    } else {
+        Window::pan_range_ps(&acq, rec.picture_tb(acq.tb))
+    };
     Some(user.h_pos_ps.clamp(lo, hi))
 }
 

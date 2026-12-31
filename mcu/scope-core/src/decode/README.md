@@ -93,6 +93,12 @@ with hysteresis):
 Once the list is full decoding goes on without storing (the entries past the list are dropped;
 `EntryList::is_full`).
 
+A record with too few samples per clock is refused at its end (`CfgError::TooFewSamplesPerBit`, no
+list): at least 8 clock runs (the samples between two SCL changes), and at least half the runs of
+the high or of the low level, are one sample long (`level::ClockRuns`), as with an even clock of
+1.5 to 3 samples per period. Limit: an SCL near a whole multiple of the sample rate (within a
+third of the sample rate) looks like a slow clock and is not refused.
+
 RAM: `size_of::<I2c>()` (const assert in `i2c.rs`, test `ram_size`) fits `decode::job::DECODER_MAX`.
 
 ### can
@@ -169,9 +175,9 @@ Frame = break, sync 0x55, protected identifier, up to 8 data bytes, checksum. Th
 header giving the data length, so the checksum is the LAST byte of the frame: the end of a frame
 is the 9th byte after the PID, the next break or an idle line (`IDLE_BITS` bit times after the
 end of the last byte). The last byte is held back until the end is known; a record that ends
-before that lists the frame without this byte. A response may start any time after the PID:
-until its first byte an idle line ends nothing. After a break an idle line ends the wait for the
-sync byte. Bytes after the end are ignored up to the next break.
+before that lists it as `Data`, without a checksum verdict (`finish`). A response may start any
+time after the PID: until its first byte an idle line ends nothing. After a break an idle line
+ends the wait for the sync byte. Bytes after the end are ignored up to the next break.
 
 Entries (start / end = first / last sample): `Break`, `Sync` (value = the byte; fault `Sync` =
 not 0x55, or no byte before the next break / idle: value 0, one sample), `Id` (value = the 6-bit
@@ -251,7 +257,7 @@ be a reset, so the presence pulse after it is none either; nor is a first pulse 
 start with the recovery time of a presence pulse after it (a master that pauses 150 us after a
 first 0 loses that bit).
 
-The first byte after a reset is a `Control` entry when it is a ROM command (`rom_command`: 33h READ,
+The first byte after a reset is a `RomCommand` entry when it is one (`rom_command`: 33h READ,
 55h MATCH, CCh SKIP, F0h SEARCH, ECh ALARM), else `Data`. After READ and MATCH come the eight bytes
 of a ROM code: seven `Data`, the last one `Check` (fault `Crc` when the CRC-8 over the eight is not
 0). A reset ends the ROM code; after an odd pulse the bytes are `Data` up to the next reset. After
@@ -283,7 +289,11 @@ Rules:
   after it in the same way;
 - words follow each other with no pause needed (no CS): the 8th selected edge closes a word, the
   next edge opens one;
-- a word still open at the record's end is not listed (no pause seen).
+- a word still open at the record's end is not listed (no pause seen);
+- a record with too few samples per clock is refused at its end by the rule of I2C (section "i2c":
+  at least 8 clock runs, and at least half the runs of one CLK level, are one sample long), with
+  the same limit: a CLK near a whole multiple of the sample rate looks like a slow clock and is
+  not refused.
 
 Entry: `Kind::Data`, start = the first selected edge's sample, end = the last (8th) one's; value
 = the word.
@@ -345,9 +355,11 @@ each +-0.15 us. Before a low over `PAUSE_NS` the high alone counts, 1 from `ONE_
 G, R, B; 32 with RGBW LEDs (`LedType`), W last.
 
 Entries (start / end = first sample of the LED's first pulse / last sample of its last pulse):
-`Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
-colour 0xRRGGBB below) or `LedRgbw` (value = the colour 0xRRGGBBWW), listed when the low after
-its last pulse or the read ends. The bits of a last LED that are too few for one are one `Error`
+`Led` (value = the LED's number in the frame, counted from 0, in bits 24..31, and its colour
+0xRRGGBB below) or `LedRgbw` (value = the colour 0xRRGGBBWW), listed when the low after its last
+pulse ends. An LED whose last low the read cuts short at `PAUSE_NS` or less is not listed, as that
+low does not tell the bit. From LED 255 on bits 24..31 are 255 and the text is the colour without a
+number. The bits of a last LED that are too few for one are one `Error`
 entry (fault `Framing`), listed when the line rises after the reset low. A high pulse of
 `RESET_US` or more (no strip sends it) ends the frame too, with the same entry when it comes
 inside an LED, and the decoder waits for the next reset. A frame starts only after a reset low:

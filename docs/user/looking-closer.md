@@ -70,13 +70,13 @@ In HOR > Hold (page 2):
 
 - **Persist** lets old traces stay for a few seconds.
 - **Envelope** keeps every place the trace has been.
-- **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test.
+- **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test; a change of a scope setting, such as the position or the trigger level, ends it.
 
 To test against a mask:
 
 1. Set Segments to Off, the generator to Sine, 1 kHz and 1 V, the scope to Sample, then press Auto.
 2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Envelope. Wait until it no longer grows.
-3. Press F3 once more for Mask. The Envelope, a little wider, is now the band.
+3. Press F3 once more for Mask. The Envelope, a little wider, is now the band. It takes the place of reference R4 until Mask ends.
 4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (F1 on page 2) > Stop stops at the first bad trace.
 
 ![Mask, at the top: how many traces left the band / how many were tested](img/looking-mask.png)

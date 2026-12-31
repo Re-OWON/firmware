@@ -51,7 +51,7 @@ sed -n '/^PADS_REF=/,/^}/p' "$H/pnr.sh" > "$T/pads.sh"
   { echo "pnr_seed_test: FAIL (pads_rules or its one call not found in pnr.sh)"; exit 1; }
 mkdir -p "$P/toolchain/flash" "$P/$(dirname $REF)" "$P/fpga/scope/verify/chip_lvds"
 ln -s "$H/../../../toolchain/package" "$P/toolchain/package"
-ln -s "$H/../../../toolchain/flash/"*.py "$P/toolchain/flash/"
+ln -s "$H/../../../toolchain/flash/"*.py "$H/../../../toolchain/flash/boards.json" "$P/toolchain/flash/"
 ln -s "$H/../../../mcu" "$H/../../../installer" "$P/"
 ln -s "$H/../../boards" "$H/../../common" "$P/fpga/"      # pad_reference of the board
 cat > "$P/fpga/scope/verify/chip_lvds/image_pads.sh" <<'P'

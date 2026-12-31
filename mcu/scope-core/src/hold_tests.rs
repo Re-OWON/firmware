@@ -650,6 +650,7 @@ fn a_changed_setup_field_is_adopted_once() {
     use crate::acq::{AcqMode, Depth, Slope, Sweep, TrigKind};
     use crate::channel::ChannelId;
     use crate::setup::SegLp;
+    use crate::user::{Probe, ProbeRatio};
     let s = Setup::default();
     // Destructured, so a new field does not compile until it has its row below.
     let Setup {
@@ -665,6 +666,7 @@ fn a_changed_setup_field_is_adopted_once() {
         trig_ac,
         trig_qual,
         trig_decode,
+        trig_other_probe,
         xy,
         mode,
         seg_lp,
@@ -675,6 +677,7 @@ fn a_changed_setup_field_is_adopted_once() {
     }
     let mut ch_pos = ch;
     ch_pos[1].pos += 1;
+    let tenfold = ProbeRatio::of(Probe::X10, Probe::X1);
     let mut qual = trig_qual;
     qual.kind = other(qual.kind, TrigKind::Edge, TrigKind::Pulse);
     let changes = [
@@ -690,6 +693,7 @@ fn a_changed_setup_field_is_adopted_once() {
         Setup { trig_ac: !trig_ac, ..s },
         Setup { trig_qual: qual, ..s },
         Setup { trig_decode: crate::decode::menu::PackedOptions(trig_decode.0 ^ 1), ..s },
+        Setup { trig_other_probe: other(trig_other_probe, ProbeRatio::ONE, tenfold), ..s },
         Setup { xy: !xy, ..s },
         Setup { mode: other(mode, AcqMode::Sample, AcqMode::Peak), ..s },
         Setup { seg_lp: other(seg_lp, SegLp::OFF, SegLp::of_segments(1)), ..s },

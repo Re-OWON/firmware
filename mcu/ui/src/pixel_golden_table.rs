@@ -19,7 +19,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("scope stopped", 0x4B2692F6),
     ("scope stopped single", 0x4B2692F6),
     ("scope normal sweep, falling, source CH2", 0x2A942C6A),
-    ("scope peak detect, slow timebase", 0x293BACEB),
+    ("scope peak detect, slow timebase", 0xBA873F4D),
     ("scope fast timebase", 0xADD868FB),
     ("scope not triggered", 0xDE98C4E6),
     ("scope no counter reading", 0x0CC33026),

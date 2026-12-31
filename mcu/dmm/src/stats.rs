@@ -1,10 +1,10 @@
 //! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring frames
 //! since the start (Return key), restarted by the reset key (Down) and by a change of what is
 //! measured (function, input, unit family, REL). The values are signed counts at 4 decimals
-//! (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so an auto range step
-//! inside a family (Ohm -> kOhm) keeps them. `shown` gives them back in the unit and decimals of
-//! the latest non-overloaded reading, or in the next larger unit where the count would not fit the
-//! display. i64 per extreme and for the sum: `Session` is Copy and the SCPI message copies it.
+//! (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF): an auto range step inside
+//! a family keeps them. `shown` gives them in the unit and decimals of the latest non-overloaded
+//! reading; in the next larger unit where the count would not fit the display; in a smaller unit
+//! where a value that is not zero would show only zeros. i64 each: `Session` is Copy.
 
 use crate::{Func, Input, Reading, Unit};
 
@@ -104,8 +104,10 @@ impl Stats {
     }
 
     /// (min, max, average) as they are shown, each in the unit of the latest reading when it fits
-    /// the display width (`MAX_COUNT`), else in the next larger unit of the family that fits; None
-    /// before the first joined reading. Never a cut count: see `show_key`.
+    /// the display width (`MAX_COUNT`), else in the next larger unit of the family that fits. Never
+    /// a cut count (`show_key`); a value with only zeros there in a smaller unit
+    /// (`show_small_key`).
+    /// None before the first joined reading.
     pub fn shown(&self) -> Option<[StatValue; 3]> {
         if self.n == 0 {
             return None;
@@ -114,7 +116,13 @@ impl Stats {
         let avg = (self.sum.unsigned_abs() + n / 2) / n;
         let avg = i64::try_from(avg).unwrap_or(i64::MAX);
         let avg = if self.sum < 0 { -avg } else { avg };
-        Some([self.min, self.max, avg].map(|k| show_key(k, self.unit, self.exp)))
+        // the mean of a zero reading that jumps by a digit is less than the meter can tell: it
+        // stays 0.000, where a mean of readings that were all above or all below zero is a value
+        let tells = self.min > 0 || self.max < 0;
+        Some([(self.min, true), (self.max, true), (avg, tells)].map(|(k, tells)| {
+            let v = show_key(k, self.unit, self.exp);
+            if tells && k != 0 && v.count == 0 { show_small_key(k, self.unit) } else { v }
+        }))
     }
 }
 
@@ -162,6 +170,30 @@ fn show_key(k: i64, latest: Unit, exp: u8) -> StatValue {
         }
         p += 1;
     }
+}
+
+/// The key `k`, too small for the unit `latest`, as a shown value: in the largest unit of the
+/// family of which it is at least 1 (else in the smallest), with as many decimals as fit
+/// `MAX_COUNT` and no zeros behind the first decimal: 150.0 Ohm under a MOhm reading stays 150.0
+/// Ohm, not 0.15 kOhm.
+fn show_small_key(k: i64, latest: Unit) -> StatValue {
+    let (fam, mut p) = family(latest);
+    let a = k.unsigned_abs();
+    let one = 10u64.pow(u32::from(KEY_EXP));
+    while p > 0 && a < one * factor(p) {
+        p -= 1;
+    }
+    let count = |exp: u8| {
+        let div = factor(p) * 10u64.pow(u32::from(KEY_EXP - exp));
+        (a + div / 2) / div
+    };
+    let mut exp = KEY_EXP;
+    while exp > 1 && (count(exp) > u64::from(MAX_COUNT) || count(exp).is_multiple_of(10)) {
+        exp -= 1;
+    }
+    // under 1000 of the unit: at 1 decimal the count is at most 10000
+    let count = count(exp) as u32;
+    StatValue { count, negative: k < 0, exp, unit: unit_at(fam, p).unwrap_or(latest) }
 }
 
 /// The unit of family `fam` at power `p` of 1000 over its smallest unit; None above the largest.

@@ -11,6 +11,8 @@ mod cold;
 pub(crate) use cold::log_end;
 use cold::{arb_revert, files_body};
 #[cfg(test)]
+mod arb_error_tests;
+#[cfg(test)]
 mod slot_end_tests;
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are
@@ -91,7 +93,7 @@ pub(crate) fn arb_reload_end(
         return;
     }
     files.arb.abort();
-    arb_revert(acq, fpga, ui, cold::RevertWrite::Replay);
+    arb_revert(acq, fpga, ui, cold::RevertWrite::Replay, scpi::Error::MASS_STORAGE);
     file_result_note(ui, ms, files::FileResult::BadFile, Some(files.arb.name()));
     ui.redraw.request();
 }

@@ -145,8 +145,11 @@ pair (between the two the last level counts), taken at the beat of the edge: a l
 new value. An edge with the wrong level is no event: it starts no holdoff and does not restart the auto timeout. SINGLE beats hold
 no sample of the other channel, there the qualifier has no effect. The other types ignore it. `top.py` feeds this
 port of the trigger block from `trig_type` [4] (`on`) and [5] (`low`); a write to the row restarts the qualifier like any trigger row.
-The app writes the same trigger level to the pairs of both channels (relative: each lane adds its own mean), each with the
-edge hysteresis H of its channel, so high and low mean above and below the trigger level line, not above and below the mean of the other channel.
+The app writes one trigger level to the pairs of both channels, each with the edge hysteresis H of its channel. With trigger
+coupling DC it is one voltage: the pair of the other channel lies at the position of that channel plus the level converted to its V/div
+and probe factor, so high and low mean above and below the voltage of the trigger level, not its line on the screen. An inverted
+channel counts as it is shown. With coupling AC (relative) both pairs get the same offset in codes and each lane adds its own mean.
+The clock channel of I2C and SPI (§2.2) gets its pair by the same rule.
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/scope/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
@@ -190,7 +193,7 @@ T = `trig_time` in 8 ns clocks.
 
 | protocol | mode | framing | N | K | T |
 |---|---|---|---|---|---|
-| UART one byte, Modbus, 1-Wire, NEC | async | plain | F | 1 | 63 .. 104167 (2 Mbit/s .. 1200 bit/s) |
+| UART one byte, Modbus (1-Wire, NEC with decode off: as UART) | async | plain | F | 1 | 63 .. 104167 (2 Mbit/s .. 1200 bit/s) |
 | DMX512 | async | plain | 10 | 1 | 500 (250 kbit/s) |
 | LIN | async | plain | 10 | 1 | 1085 .. 104167 (115200 .. 1200 bit/s) |
 | UART two bytes | async | UART pair | 2 F | 1 | as UART one byte |

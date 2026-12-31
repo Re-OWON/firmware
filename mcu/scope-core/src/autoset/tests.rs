@@ -1,7 +1,7 @@
 //! AUTO on the signals it promises (`TABLE`), each from 10 mV/div, 1 V/div and 10 V/div: what the
 //! stats block shows of a signal (docs/developer/37-stats.md) drives `Autoset` to its end, with the
-//! waits of the app (`shrinks_partial`, `counter_wait_ms`, `Autoset::envelope_ms`). Volts are those
-//! at the BNC: a tenth of the ones at the tip of a 10X probe.
+//! waits of the app (`needs_two_blocks`, `counter_wait_ms`, `Autoset::envelope_ms`). Volts are
+//! those at the BNC: a tenth of the ones at the tip of a 10X probe.
 extern crate std;
 use super::*;
 use crate::measure::{COUNTER_EMPTY_MS, COUNTER_HOLD_MS, RUN_MEAN_PS};
@@ -157,9 +157,9 @@ fn press(user: &Setup, sig: [Signal; 2], long: bool, key_ms: i64) -> (Setup, Fou
             let counted = |s: Seen| Seen { milli_hz: s.milli_hz.filter(|_| ms >= counted_ms), ..s };
             let seen = see(from_ms, ms).map(|seen| seen.map(counted));
             let mut next = model;
-            let step = next.step(&s, seen, ms);
+            let step = next.step(&s, Rail::HIGHEST, seen, ms);
             let until_ms = match &step {
-                Step::Again(n) if shrinks_partial(n, &s, &seen) => from_ms + LEVEL_BLOCK_MS,
+                Step::Again(n) if needs_two_blocks(n, &s, &seen) => from_ms + LEVEL_BLOCK_MS,
                 Step::Again(_) => ms,
                 Step::Done(..) => counted_ms,
             };
@@ -345,6 +345,76 @@ fn auto_fits_the_signals_it_promises_from_near_and_far_ranges() {
     }
 }
 
+/// Fault: a signal above GND that is too tall for the largest range ends with the trigger level at
+/// GND, where it never crosses: the picture runs through. Of the second one, 36 to 52 V, position 0
+/// has only the lowest 4 V on screen; the end of the position span has all of it.
+#[test]
+fn a_signal_too_tall_for_the_largest_range_gets_a_level_it_crosses() {
+    for (sig, pos) in [(pulse(48_000, 1000, 50), 0), (sine(16_000, 44_000, 1000), -POS_SPAN)] {
+        let u = user(&one("", sig, STARTS, on(Tb::Us200)), V10);
+        let (s, found, _) = press(&u, [sig, OPEN], false, 10_000);
+        assert_eq!((found, s.ch[0].range, s.ch[0].pos), (Found::Signal, V10, pos));
+        let [low_px, high_px] =
+            [-500, 500].map(|k| pos + px_at(sig.mid_mv * 1000 + sig.pp_mv * k, V10));
+        let level_px = pos + s.trig_level_px;
+        assert!(low_px < level_px && level_px < high_px, "{low_px} < {level_px} < {high_px}");
+        assert!(level_px <= LEVEL_SPAN_PX, "{level_px}");
+        assert!(pos == 0 || high_px <= LEVEL_SPAN_PX, "{high_px}");
+    }
+}
+
+/// Fault: one level block shows only the upper part of a slow signal from near GND to 60 V, and
+/// AUTO ends at -3 divisions or at 0, depending on when the key came.
+#[test]
+fn a_slow_signal_from_ground_up_stays_at_position_zero() {
+    let sig = Signal { milli_hz: 2500, ..sine(57_000, 31_500, 1) };
+    for (start, key_ms) in STARTS.into_iter().flat_map(|r| keys_ms().map(move |k| (r, k))) {
+        let u = user(&one("", sig, STARTS, on(Tb::Ms100)), start);
+        for long in [false, true] {
+            let (s, found, ms) = press(&u, [sig, OPEN], long, key_ms);
+            let at = std::format!("range {start}, key at {key_ms}, {long}: {ms} ms");
+            assert_eq!((found, s.ch[0].range, s.ch[0].pos), (Found::Signal, V10, 0), "{at}");
+            assert!(ms <= DEADLINE_MS, "{at}");
+        }
+    }
+}
+
+/// Fault: a slow +-60 V square, of which each look shows one half, sends the trace up and down
+/// until the time of AUTO is over, and it ends on the side of the last look.
+#[test]
+fn a_signal_seen_on_both_sides_of_ground_goes_back_to_position_zero_for_good() {
+    let line = |code: i8| [Some(Seen { max: code, min: code, milli_hz: None }), None];
+    let mut u = user(&one("", OPEN, STARTS, End::Nothing), V10);
+    u.ch[0].pos = 0;
+    let (mut model, at_0) = Autoset::begin(&u, false);
+    let Step::Again(down) = model.step(&at_0, Rail::HIGHEST, line(119), 0) else { panic!() };
+    assert_eq!(down.ch[0].pos, -POS_SPAN);
+    let Step::Again(back) = model.step(&down, Rail::HIGHEST, line(-120), 810) else { panic!() };
+    assert_eq!(back.ch[0].pos, 0);
+    let Step::Done(end, _) = model.step(&back, Rail::HIGHEST, line(119), 1620) else { panic!() };
+    assert_eq!(end.ch[0].pos, 0);
+}
+
+/// Fault: the ripple of a 48 V supply, wholly above the screen of the largest range at position 0,
+/// or below it, ends without a trace and without a trigger.
+#[test]
+fn a_signal_wholly_above_or_below_the_largest_range_ends_on_screen() {
+    for (start, mid_mv) in STARTS.into_iter().flat_map(|r| [(r, 44_500), (r, -44_500)]) {
+        let sig = sine(7000, mid_mv, 1000);
+        let u = user(&one("", sig, STARTS, on(Tb::Us200)), start);
+        let (s, found, ms) = press(&u, [sig, OPEN], false, 10_000);
+        let ch = s.ch[0];
+        let [low_px, high_px] =
+            [-500, 500].map(|k| ch.pos + px_at(sig.mid_mv * 1000 + sig.pp_mv * k, ch.range));
+        let level_px = ch.pos + s.trig_level_px;
+        let at =
+            std::format!("{mid_mv} mV from range {start}: {low_px} < {level_px} < {high_px} px");
+        assert_eq!((found, ch.range, ch.coupling), (Found::Signal, V10, Coupling::Dc), "{at}");
+        assert!(-LEVEL_SPAN_PX <= low_px && high_px <= LEVEL_SPAN_PX, "{at}");
+        assert!(low_px < level_px && level_px < high_px && ms <= DEADLINE_MS, "{at}, {ms} ms");
+    }
+}
+
 /// Fault: AUTO again on a signal that came after an end without one searches with looks of 2 s and
 /// ends without its frequency.
 #[test]
@@ -410,11 +480,11 @@ fn a_range_shown_too_small_is_not_tried_again() {
     u.ch[0].pos = 0;
     let (mut model, at_2v) = Autoset::begin(&u, false);
     // 37 px off GND at 2 V/div: 74 px at 1 V/div, inside the position span
-    let Step::Again(at_1v) = model.step(&at_2v, line(37), 0) else { panic!() };
+    let Step::Again(at_1v) = model.step(&at_2v, Rail::HIGHEST, line(37), 0) else { panic!() };
     assert_eq!((at_1v.ch[0].range, at_1v.ch[0].pos), (V1, -74));
     // 1 V/div shows it 76 px off GND: outside
-    let Step::Again(back) = model.step(&at_1v, line(2), 700) else { panic!() };
+    let Step::Again(back) = model.step(&at_1v, Rail::HIGHEST, line(2), 700) else { panic!() };
     assert_eq!(back.ch[0].range, V2);
-    let Step::Done(end, _) = model.step(&back, line(0), 1400) else { panic!() };
+    let Step::Done(end, _) = model.step(&back, Rail::HIGHEST, line(0), 1400) else { panic!() };
     assert_eq!(end.ch[0].range, V2);
 }

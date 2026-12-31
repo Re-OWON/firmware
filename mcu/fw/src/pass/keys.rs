@@ -225,8 +225,9 @@ fn fft_export(
             unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
         }
     });
+    let view = acq.take_run.has_spectrum().then_some(view);
     let traces = acq.take_run.fft_traces();
-    if let Some(o) = files.exports.fft_csv.request(Some(view), rate, ch_on, scale, traces, ms) {
+    if let Some(o) = files.exports.fft_csv.request(view, rate, ch_on, scale, traces, ms) {
         super::files::export_end(&o, ui, usb.cdc_tx, ms);
     }
     ui.redraw.request();

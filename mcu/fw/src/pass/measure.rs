@@ -118,7 +118,8 @@ fn pass_measure_update(
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     // `setup` is the one of the last start, so its registers are those the FPGA runs with
-    let regs = setup.acq().derive().regs;
+    let derived = setup.acq().derive();
+    let regs = derived.regs;
     let stats = scope_core::channel::ChannelId::each(|ch| {
         let rows = fpgamap::stats_regs::rows_of(&regs, ch);
         let raw = rows.map(|rows| StatsRaw {
@@ -134,6 +135,9 @@ fn pass_measure_update(
     {
         acq.app.autoset_stats(hold.last());
     }
+    let rec = acq.acquire.engine.record();
+    let held = fpgamap::start::held(&rec, setup, fpga.read_row(fpgamap::regs::STATUS));
+    let record_stats = latest.map(|l| hold.of_record(rec.record_gen(), l.seq, held));
     for ch in scope_core::channel::ChannelId::BOTH {
         let stats = stats[ch.index()];
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
@@ -142,7 +146,11 @@ fn pass_measure_update(
             ch,
             latest.filter(|_| setup.ch[ch.index()].on).and_then(|l| {
                 let t = &l.ch[ch.index()];
-                scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)
+                let mut u = scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)?;
+                if let Some(counters) = &record_stats {
+                    u.judge_alias(&counters[ch.index()], &derived);
+                }
+                Some(u)
             }),
         );
     }

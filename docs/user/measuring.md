@@ -20,7 +20,12 @@ For channel 2 press F2 (Source).
 
 If a value reads `-`, the record does not contain it. Freq, Period and Duty need whole periods: choose a longer time
 per division. They can also read `-` for a burst of up to 8 periods that never returns to its rest level: measure its
-period with the cursors, see below.
+period with the cursors, see below. All values but Freq and Period read `-` when the signal is far too large for the
+screen: choose more volts per division. A signal too fast for the time per division gives `-` for Freq and for every
+time: choose a shorter one.
+
+Gain, Phase and Delay compare channel 2 with channel 1 at the frequency of the generator, so drive the circuit with it.
+They read `-` while its output is off.
 
 A `<` before Rise or Fall, for example `<1.6μs`, means that the edge is shorter than the record can tell: choose a
 shorter time per division.
@@ -30,7 +35,8 @@ shorter time per division.
 1. Press Measure, F1 (Auto), then F1 (Show) until it reads Stats.
 2. Each value now has one line: the current value, then average (avg), minimum (min), maximum (max) and count (n).
 
-The count starts again when you change the volts or the time per division.
+The count starts again when you change the volts or the time per division. With Gain, Phase or Delay marked it also
+starts again at a new generator frequency.
 
 ## Measure between two points
 
@@ -66,4 +72,5 @@ ground of the circuit.
 3. Mark Mean, VA and PF in Measure > Auto > Type.
 
 Mean is the real power in watts, VA the apparent power, and PF the power factor, the first divided by the second. If
-Mean is negative, the current probe points the wrong way. VA and PF read `-` when a trace runs off the screen.
+Mean is negative, the current probe points the wrong way. VA and PF read `-` when a trace runs far off the screen, and
+without whole periods, for example for a DC voltage and a DC current. With Acquisition on Peak all three read `-`.

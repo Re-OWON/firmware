@@ -1,9 +1,12 @@
 //! The table points the FPGA plays and their clean-jump values.
 use super::TABLE_LEN;
 
+/// Table samples from one played point to the next.
+pub const POINT_SAMPLES: usize = 8;
+
 /// Table points the FPGA plays (the uploaded table): every 8th sample, 1024 uniform segments, the
 /// last one interpolating to point 0 (the periodic signal).
-pub const POINTS: usize = TABLE_LEN / 8;
+pub const POINTS: usize = TABLE_LEN / POINT_SAMPLES;
 
 /// Clean-jump rule: a segment has a clean jump when exactly one step is >= JUMP_BIG codes and every
 /// other step is < JUMP_QUIET. A fall counts one code less, the one's-complement magnitude: the DAC

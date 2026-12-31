@@ -54,3 +54,5 @@ Example: a sine whose height goes up and down (AM).
 5. On the oscilloscope set 1 ms per division, and HOR > Acquisition (F1) to Peak.
 
 ![1 ms per division, Peak: the height of the sine rises and falls once in 5 ms, which is 200 Hz](img/gen-am.png)
+
+With Mod on Burst the output rests between the bursts: Sine at the offset, Square at High level, Ramp and Pulse at Low level (Ramp with Symmetry 0 % at High level), Arb at the first value of its shape.

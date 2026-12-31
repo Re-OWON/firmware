@@ -3665,7 +3665,11 @@ fn measure_bode_menu_items_go_and_stop_swap() {
     let shown = |m: &Menu| shown_page_for(m.current().unwrap().0, 1, &m.user)[0];
     assert_eq!(m.key(Key::F4, 40), Event::Redraw, "F4 (next) = page 2");
     assert!(matches!(shown(&m), Item::Action { act: Act::BodeGo, .. }));
-    assert_eq!(m.key(Key::F1, 50), Event::Reapply);
+    let go = |m: &mut Menu, ms| {
+        assert_eq!(m.key(Key::F1, ms), Event::Do(Act::BodeGo));
+        m.menu.bode_go(&mut m.user, m.fft.menu_options())
+    };
+    assert_eq!(go(&mut m, 50), Event::Reapply);
     assert!(m.user.bode_running() && m.user.trend() && m.user.math() == 0);
     assert!(
         matches!(shown(&m), Item::Action { act: Act::BodeStop, .. }),
@@ -3676,7 +3680,7 @@ fn measure_bode_menu_items_go_and_stop_swap() {
     assert!(!m.user.bode_running() && m.user.trend());
     assert!(matches!(shown(&m), Item::Action { act: Act::BodeGo, .. }));
     // Go with the Trend lane already on: no lane change
-    assert_eq!(m.key(Key::F1, 70), Event::Redraw);
+    assert_eq!(go(&mut m, 70), Event::Redraw);
     assert!(m.user.bode_running());
     // F2 Export: the act for the fw (its refusals are the files crate's)
     assert_eq!(m.key(Key::F2, 80), Event::Do(Act::BodeExport));

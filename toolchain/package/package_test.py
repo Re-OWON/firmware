@@ -53,14 +53,13 @@ def check_tags(app):
     assert files['parallel']['HDS272SE_1'] == upp.stock_package(app)
     for tag in ('HDS272SE', 'HDS2202S_1', '', None):
         assert refused(upp.stock_package, app, tag), f'stock_package accepted the tag {tag!r}'
-    assert refused(upp.stock_package, app, 'HDS2102S_LS', {'hds2102_ls': {'HDS2102S_LS': 3}}), 'a V4 file for scopes that take V3'
-    assert refused(upp.board_packages, app, 'hds307s'), 'board_packages accepted a board that BOARDS does not have'
+    assert refused(upp.board_packages, app, 'hds307s'), 'board_packages accepted a board that boards.json does not have'
 
 
 def check_switch():
     """The original firmware is gone behind this update: on a board whose loader never ran, the owner may be left with a scope that does not start."""
     saved = upp.SCOPE_UPP_BOARDS, board_tags.tried_tags
-    assert 'HDS272SE_1' in saved[1](), 'the run on the HDS307S is not read from rl_stock.js'
+    assert 'HDS272SE_1' in saved[1](), 'the run on the HDS307S is not read from boards.json'
     assert upp.scope_upp_boards() == ('parallel',), 'a release holds a Scope.upp for another board than that of the HDS307S'
     try:
         board_tags.tried_tags = lambda: {'HDS272SE_1'}

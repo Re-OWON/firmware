@@ -234,6 +234,75 @@ fn period_view_is_exact() {
     assert_eq!(val(&g, Field::Freq), ("333.3Hz".into(), Some(0)));
 }
 
+/// A row that cuts at the lowest cursor digit reads 0.1Hz while 0.143 Hz plays (30 % off).
+#[test]
+fn frequency_below_the_cursor_digits_reads_as_it_plays() {
+    let mut g = Rig::new();
+    let row = |g: &mut Rig, uhz: i64| {
+        g.set(Field::Freq, uhz);
+        val(g, Field::Freq)
+    };
+    for _ in 0..4 {
+        g.key(Key::Right);
+    }
+    assert_eq!(g.cursor(Field::Freq), Some(-1));
+    // Periods of 7 s and 0.95 s, then what a host can set; the cursor stays on the 0.1 Hz digit.
+    for (period_ns, text) in [(7_000_000_000, "0.1429Hz"), (950_000_000, "1.053Hz")] {
+        g.set(Field::Period, period_ns);
+        assert_eq!(val(&g, Field::Freq), (text.into(), Some(2)));
+    }
+    assert_eq!(row(&mut g, 12_345_000), ("12.35Hz".into(), Some(3)));
+    assert_eq!(row(&mut g, 9_999_900), ("10.000Hz".into(), Some(3)));
+    // No digits below 0.1 Hz: as short as the cursor allows.
+    assert_eq!(row(&mut g, 1_200_000), ("1.2Hz".into(), Some(2)));
+    // A step moves the 0.1 Hz digit and keeps the ones below it.
+    g.set(Field::Period, 7_000_000_000);
+    g.key(Key::Up);
+    assert_eq!((g.gen().f_uhz, val(&g, Field::Freq).0), (242_857, "0.2429Hz".into()));
+    // The cursor on the 10 MHz digit: the widest text still fits its slot, number and unit split.
+    for _ in 0..8 {
+        g.key(Key::Left);
+    }
+    let (t, cursor) = g.value_text(Field::Freq);
+    assert_eq!(page::value_parts(t.as_str(), t.number_len()), ("00000000.2429", "Hz"));
+    assert_eq!(cursor, Some(0));
+}
+
+/// Zeros in front of a value that use up its digits: 0.1 Hz reads 00000000Hz, 100 ns reads 0 ns.
+#[test]
+fn a_cursor_above_the_value_only_adds_zeros_in_front() {
+    let mut g = Rig::new();
+    let left = |g: &mut Rig| {
+        for _ in 0..4 {
+            g.key(Key::Left);
+        }
+    };
+    let row = |g: &mut Rig, f: Field, v: i64| {
+        g.set(f, v);
+        let (t, cursor) = g.value_text(f);
+        assert_eq!(cursor, Some(0));
+        let (number, unit) = page::value_parts(t.as_str(), t.number_len());
+        (std::string::String::from(number), std::string::String::from(unit))
+    };
+    left(&mut g);
+    assert_eq!(g.cursor(Field::Freq), Some(7));
+    for (uhz, number, unit) in [
+        (100_000, "00000000.1", "Hz"),
+        (1_200_000, "00000001.2", "Hz"),
+        (1_234_567_800_000, "01.2345678", "MHz"),
+        // More than 8 digits: cut at the eighth.
+        (12_345_678_900_000, "12.345679", "MHz"),
+    ] {
+        assert_eq!(row(&mut g, Field::Freq, uhz), (number.into(), unit.into()));
+    }
+    g.key(Key::F2);
+    left(&mut g);
+    assert_eq!(g.cursor(Field::Period), Some(1));
+    for (ns, number, unit) in [(100, "00000000100", "ns"), (1_234_567, "00001.234567", "ms")] {
+        assert_eq!(row(&mut g, Field::Period, ns), (number.into(), unit.into()));
+    }
+}
+
 #[test]
 fn levels_at_the_load() {
     let mut g = Rig::new();
@@ -1223,6 +1292,23 @@ fn width_rig() -> Rig {
     press(&mut g, Key::Right, 10);
     assert_eq!(g.cursor(Field::Width), Some(-6));
     g
+}
+
+/// A row that cuts at the width's lowest cursor digit reads 0 us while 0.4 us plays.
+#[test]
+fn a_width_below_its_cursor_digits_reads_as_it_plays() {
+    let mut g = width_rig();
+    // The cursor stays on the lowest digit: 1 us at 2.5 kHz and 1 kHz, 10 us at 300 Hz.
+    for (uhz, duty, text, cursor) in [
+        (2_500_000_000, 1, "0.400μs", 0),
+        (2_500_000_000, 503, "201.2μs", 2),
+        (300_000_000, 10, "0.03333ms", 3),
+        (1_000_000_000, 500, "500μs", 2),
+    ] {
+        g.set(Field::Freq, uhz);
+        g.set(Field::Duty, duty);
+        assert_eq!(val(&g, Field::Width), (text.into(), Some(cursor)));
+    }
 }
 
 #[test]

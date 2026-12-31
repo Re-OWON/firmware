@@ -84,6 +84,7 @@ impl Meter {
     fn show(&mut self, frames: u32) {
         for _ in 0..frames {
             self.session.set_last(Some(self.chip));
+            self.session.set_hold(self.session.hold()); // not held: the frame is the shown reading
             self.session.set_frames(self.session.frames() + 1);
             self.send_keys();
         }
@@ -353,4 +354,33 @@ fn a_manual_range_the_chip_shows_follows_an_auto_press_set_before_it() {
     }
     assert!(!m.chip.auto, "the meter ends in the manual range");
     assert_eq!(m.session.range_goal(), None);
+}
+
+/// `:DMM:CONFigure RES;:DMM:MEAS?` on 1.234 V must not read as 1.234 ohm: no value until the frames
+/// show what the set asked for. A new range alone, or a set that presses nothing, keeps the value.
+#[test]
+fn meas_has_no_value_until_the_frames_show_a_new_function_or_rel() {
+    const OLD: &str = "1.2340e+00";
+    const NONE: &str = "9.91e37";
+    for (set, meanwhile) in [
+        (":DMM:CONF RES", NONE),
+        (":DMM:CONF:VOLT AC", NONE),
+        (":DMM:RANG 200MV", NONE),
+        (":DMM:REL ON", NONE),
+        (":DMM:AUTo OFF", OLD),
+        (":DMM:RANG 20V", OLD),
+        (":DMM:CONF:VOLT DC", OLD),
+    ] {
+        let mut m = Meter::new();
+        let same_message = m.send(&format!("{set};:DMM:MEAS?"));
+        m.send_keys();
+        m.show(1); // this frame is still from before the keys
+        let one_frame = m.send(":DMM:MEAS?");
+        m.chip.count = 4700;
+        m.show(u32::from(dmm::SWITCH_SETTLE_FRAMES));
+        let settled = m.send(":DMM:MEAS?");
+        m.bench.no_error();
+        let got = [same_message.as_str(), &one_frame, &settled];
+        assert_eq!(got, [meanwhile, meanwhile, "4.7000e+00"], "{set}");
+    }
 }

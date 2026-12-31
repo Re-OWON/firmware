@@ -297,7 +297,8 @@ impl Item<Instrument> for TreeItem {
 ///   2V..1000V | 200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that
 ///   input; ON = auto range; the range is reached by a closed loop on the frames,
 ///   dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm / F
-///   (no reading / OL = 9.91e37).
+///   (no reading / OL = 9.91e37, also after a new function, input or REL until the frames show it:
+///   wait for the next reading; a held reading and a new range keep the value).
 ///
 /// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
 /// FUNCtion:BUZZer (the app has no buzzer setting).

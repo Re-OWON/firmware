@@ -5,7 +5,7 @@ two. A library: it opens no file. Layout (little endian; an empty part is refuse
    0  magic "REOWONUP"           8  version u32              12  commit, 20 bytes
   32  length u32, CRC-32 u32 of loader, bootloader, app, FPGA image and restore image (five pairs)
   72  load address of the app   76  FPGA image id u16        78  register map revision u16
-  80  board name, 16 bytes ASCII filled with zeros: the board the images are for (installer/common/rl_session.js BOARDS)
+  80  board name, 16 bytes ASCII filled with zeros: the board the images are for (toolchain/flash/boards.json)
   96  CRC-32 of bytes 0 to 95  100  the five parts in the order of their pairs
 The restore image is what FPGA slot B holds: the FPGA loads it when slot A is not whole."""
 import re

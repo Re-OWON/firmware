@@ -75,6 +75,7 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             serial_word: crate::acq::SerialWord::ZERO, // UserSettings::choices sets it
         },
         trig_decode: PackedOptions::ZERO, // UserSettings::choices sets it
+        probes: [S::Ch1Probe, S::Ch2Probe].map(|s| super::Probe::of_option(get(s))),
         xy: get(S::XyMode) == XY_ON,
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: AcqChoice::of(get(S::Acquisition)).mode(),
@@ -231,6 +232,7 @@ pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
     s.trig_ac = m.trig_ac;
     s.trig_qual = m.trig_qual;
     s.trig_decode = m.trig_decode;
+    s.trig_other_probe = s.other_probe(m.probes);
     s.xy = m.xy;
     // XY plots the whole record and the FFT view transforms it, both as samples: Sample acquisition
     // Peak and HiRes are Sample for those views too

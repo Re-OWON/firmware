@@ -23,6 +23,13 @@ impl Menu {
         if had_math { Event::Reapply } else { Event::Redraw }
     }
 
+    /// Go of Measure > Bode, which the app does not refuse: the run bit, and the Trend lane for the
+    /// plot (as a Trend press: Math / the FFT view off).
+    pub fn bode_go(&mut self, u: &mut UserSettings, fft: scope_core::fft::MenuOptions) -> Event {
+        u.set_bode_running(true);
+        if u.trend() { Event::Redraw } else { self.trend_step(u, fft) }
+    }
+
     /// Math set to option `to`. On takes lane 1 from Trend and from an FFT view of the channels
     /// (not an FFT of Math); off sends an FFT of Math back to CH1.
     #[inline(always)]

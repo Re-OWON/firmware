@@ -5,7 +5,7 @@
 //! later ones `Kind::Data`; a NAK flags the byte, a START / STOP inside a byte flags
 //! `Fault::Misplaced`.
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "i2c".
-use crate::decode::level::{LanePair, Threshold};
+use crate::decode::level::{CfgError, ClockRuns, LanePair, Threshold};
 use crate::decode::list::{EntryList, Fault, Kind};
 use crate::decode::menu::DecodeOptions;
 
@@ -13,6 +13,7 @@ use crate::decode::menu::DecodeOptions;
 pub struct I2c {
     /// SCL is lane A (CH1) and SDA lane B, or swapped; the (SCL, SDA) levels after the last sample.
     lanes: LanePair,
+    clock: ClockRuns,
     /// Index of the next sample pair.
     idx: u32,
     /// Sample of the current byte's first bit.
@@ -40,11 +41,12 @@ const ACK_HIGH: u8 = 9;
 const _: () = assert!(core::mem::size_of::<I2c>() <= crate::decode::job::DECODER_MAX);
 
 impl I2c {
-    /// The decoder with thresholds `th` = [lane A = SCL, lane B = SDA]; the clock is the record's
-    /// SCL, so it reads no rate.
+    /// The decoder with thresholds `th` = [lane A = SCL, lane B = SDA]. It takes no rate:
+    /// the record's SCL is the clock, and `check_rate` judges it once the record is read.
     pub fn new(o: DecodeOptions, th: [Threshold; 2]) -> I2c {
         I2c {
             lanes: LanePair::new(th, o.lanes_swapped),
+            clock: ClockRuns::new(),
             idx: 0,
             byte_start: 0,
             in_xfer: false,
@@ -72,10 +74,13 @@ impl I2c {
                 self.list_acked_byte(list);
             }
             if let Some((was_scl, was_sda)) = old {
-                if scl && was_scl && sda != was_sda {
+                if scl != was_scl {
+                    self.clock.end_run(self.idx, was_scl);
+                    if scl {
+                        self.clock_rise(sda);
+                    }
+                } else if scl && sda != was_sda {
                     self.condition(list, !sda);
-                } else if scl && !was_scl {
-                    self.clock_rise(sda);
                 }
             }
             self.idx += 1;
@@ -87,6 +92,11 @@ impl I2c {
         if self.nbit == ACK_HIGH {
             self.list_acked_byte(list);
         }
+    }
+
+    /// The whole record is fed: Err = its SCL has too few samples per clock to trust the list.
+    pub fn check_rate(&self) -> Result<(), CfgError> {
+        self.clock.check()
     }
 
     /// The ACK bit's clock ended without a condition: list the byte with its ACK (SDA low) or NAK.
@@ -432,7 +442,7 @@ mod tests {
 
     #[test]
     fn samples_per_half_period() {
-        for n in [3usize, 4, 5, 17] {
+        for n in [2usize, 3, 4, 5, 17] {
             let mut b = Bus::new(n);
             b.start();
             b.byte(0xA6, false);

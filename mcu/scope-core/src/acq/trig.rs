@@ -3,6 +3,7 @@
 
 use super::{PackedOptions, Sweep, one_two_five};
 use crate::channel::ChannelId;
+use crate::decode::menu::DecodeOptions;
 use crate::fe::{RANGE_MIN, vdiv_uv};
 
 /// Edge trigger hysteresis in ADC codes (`edge_hyst`).
@@ -175,6 +176,8 @@ pub struct Trig {
     pub relative: bool,
     /// Level in signed ADC codes (absolute, or the offset from the running mean when `relative`).
     pub level: i16,
+    /// The level of the other channel, in the same codes.
+    pub other_level: i16,
     /// Hysteresis of each channel, CH1 first.
     pub hyst: [Hyst; 2],
     /// Trigger type, condition, time, band and holdoff (default: edge).
@@ -227,7 +230,7 @@ impl TrigKind {
 }
 
 /// What the edge trigger asks of the other channel at the edge (`regs::TRIG_TYPE` bits 4 and 5):
-/// its level against the trigger level line.
+/// its level against the trigger level (`Trig::other_level`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum OtherLevel {
@@ -340,6 +343,16 @@ impl TrigQual {
         self.serial_word.value()
     }
 
+    /// The trigger compares the other channel too: the clock lane of I2C / SPI (`decode` = the
+    /// options of the serial type) and the level qualifier of the edge type.
+    pub const fn reads_other(&self, decode: DecodeOptions) -> bool {
+        match self.kind {
+            TrigKind::Edge => !matches!(self.other, OtherLevel::Any),
+            TrigKind::Serial => decode.protocol.two_lanes(),
+            _ => false,
+        }
+    }
+
     /// The qualifier with the serial value set.
     pub const fn with_serial_value(mut self, v: SerialValue) -> Self {
         self.serial_word = SerialWord::new(v);
@@ -427,7 +440,8 @@ impl Trig {
         // a calibration record with a wrong gain can end the samples below the dead band
         let (mean, top) =
             if self.relative { (mean, (top_code - MEAN_DEAD_BAND).max(0)) } else { (0, top_code) };
-        let l = self.level + mean;
+        let level = if ch == self.source { self.level } else { self.other_level };
+        let l = level + mean;
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
             // band types: hi - lo = the band always (the slope trigger measures over it), around
@@ -478,6 +492,7 @@ impl Trig {
                 | other.type_bits(),
             serial: q.serial_word,
             decode: self.decode,
+            uses_other: q.reads_other(self.decode.get()),
         }
     }
 }
@@ -491,9 +506,8 @@ pub struct TrigRegs {
     /// Upper and lower threshold (ADC codes) of the source channel (`source`: 0 = CH1, 1 = CH2).
     pub hi: u16,
     pub lo: u16,
-    /// The words of the other channel (the clock lane of I2C / SPI, the qualifier's): the same
-    /// level placed for that channel's own mean and hysteresis (equal to `hi` / `lo` where these
-    /// are equal).
+    /// The words of the other channel (the clock lane of I2C / SPI, the qualifier's): its level
+    /// (`Trig::other_level`) placed for that channel's own mean and hysteresis.
     pub clock_hi: u16,
     pub clock_lo: u16,
     /// Trigger time (`regs::TRIG_TIME`) and holdoff (`regs::TRIG_HOLDOFF`) in 8 ns clocks; type
@@ -507,6 +521,8 @@ pub struct TrigRegs {
     /// write derives the rows (`scope_core::serial_rows::trigger_rows`).
     pub serial: SerialWord,
     pub decode: PackedOptions,
+    /// The trigger reads the other channel (`TrigQual::reads_other`): its words are written.
+    pub uses_other: bool,
 }
 
 /// Trigger level in ADC codes from the screen level `level` (pixels above the source channel's GND

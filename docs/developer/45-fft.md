@@ -18,9 +18,9 @@ block and no FFT register. The view draws into the CH2 span lanes of the compose
 - **Length N:** the menu always uses N = 16384 (`Size::K16`, two reads of the record). The console can select 8192, 4096,
   2048 or 1024 (`Size`, code 0..=3 = 8192 >> code; N = 8192 is one read, the smaller views merge adjacent 8192-point
   bins by their strongest, `Run::with_size_shift`).
-- **Samples used:** the first N samples of a complete record; for a partly written record (roll mode, a cut deep record)
-  the newest N valid samples (`Acq` take: `fft_start`). A record with fewer valid samples than N is skipped (no result
-  that run; a record that is only the last sample short is still used). The source channel must be on.
+- **Samples used:** the first N samples of a complete record (of a longer stopped record the middle of the screen); for a partly written record (roll mode, a cut deep record)
+  the newest N valid samples (`Acq` take: `fft_start`). A record of 4000 or 8000 samples is padded (section 6); any other
+  with fewer valid samples than N is skipped (no result that run; one that is only the last sample short is still used). The source channel must be on.
 - **Pacing:** every acquisition run carries the FFT take while the view is on; a result older than 500 ms
   (`FftPacer::MAX_AGE_MS`) makes the deferred compute run back to back.
 - **CH1+CH2:** the runs alternate between the channels (one take each); each channel keeps its own trace state, so each
@@ -79,8 +79,10 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   k, k = 0..4 (the menu uses k = 3, alpha = 1/8; the average is taken in the code = log domain, so a noise floor reads
   about 2.5 dB below a power average; steady sines are unaffected). Max hold: s = max(s, code x 16). The first run
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
-  window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
-  peak table and the CH1+CH2 turn do not restart.
+  window, size, zoom, mode, average weight or start bin changes, or after a skipped run, and when the sample rate, the
+  acquisition low-pass, or the range, coupling, invert or bandwidth limit of a channel of the source changes (`same_signal`,
+  `mcu/scope-core/src/fft_view.rs`); marker, unit, reference, gain, peak table, the CH1+CH2 turn, the trigger, the positions
+  and the other channel's settings do not restart.
 - Numbers at the left edge: the level of grid lines 1, 3, 5 and 7 from the top in whole dB of the unit line 2 of the label names; the top line has none, as it would stand
   among the frequencies, nor has the bottom line, nor the Unit Linear. In dBV they are multiples of 10 at the default reference. `SpectrumTexts::place_left` leaves out one that would hide the tip of a table row (its first
   6 rows) or a number at a peak, or stand between the two; `draw_axis_numbers` (`mcu/ui/src/screen.rs`) one where a cursor letter, the cursor box, a REF line or a measurement stands. The numbers lie over the trace and over

@@ -509,7 +509,13 @@ fn selfcal_bar(
         let samples = [0, 1].map(|c| {
             // a channel alone = the step of the ADC halves: their difference, 0 for equal halves
             let pos = if s.ch[0].on == s.ch[1].on { s.ch[c].pos } else { 0 };
-            Some(Sample { mean_milli_code: pos * 1000, p2p, top: pos as i8, base: pos as i8 })
+            Some(Sample {
+                mean_milli_code: pos * 1000,
+                p2p,
+                top: pos as i8,
+                base: pos as i8,
+                rail: scope_core::meas_stream::Rail::HIGHEST,
+            })
         });
         if cancel_after == Some(steps) {
             run = None;

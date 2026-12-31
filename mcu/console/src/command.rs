@@ -81,8 +81,6 @@ pub enum DeviceCmd {
     DmmRead,
     /// `DMMUI?`: hold flag and note line of the DMM screen.
     DmmUi,
-    /// `DMMPWR <0|1>`: the multimeter's power line.
-    DmmPwr(bool),
     /// `BL <duty>`: backlight duty, 0..=1000.
     Backlight(u16),
     /// `GENZ <counts>`: generator zero trim, stored.
@@ -112,8 +110,6 @@ pub enum LoopCmd {
 
 /// Test screens, screen dumps, read-back compares and screen state.
 pub enum ScreenCmd {
-    /// `XE`: the next band push reads a reserved address (test of the DMA error path).
-    PushFault,
     /// `SCREEN <n>`: draws test screen n of `ui::screens::ALL`.
     TestScreen(usize),
     /// `FRAME?`: the drawn screen as lines, without a read-back.

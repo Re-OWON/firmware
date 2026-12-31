@@ -26,6 +26,7 @@ fn menu_of(s: &Setup) -> AcqChoices {
         trig_ac: s.trig_ac,
         trig_qual: s.trig_qual,
         trig_decode: s.trig_decode,
+        probes: [scope_core::user::Probe::X10; 2],
         xy: s.xy,
         mode: s.mode,
         lp: s.seg_lp.lp(),
@@ -694,6 +695,7 @@ fn serial_level_reference_is_the_engine_lane() {
             sum: 0,
             sq: 0,
             tone: None,
+            rail: scope_core::meas_stream::Rail::HIGHEST,
         };
         scope_core::measure::Update::of(
             Some(l),

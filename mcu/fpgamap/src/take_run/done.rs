@@ -50,6 +50,9 @@ pub(super) fn poll_done(
     }
     if *outcome == Outcome::Running {
         *outcome = Outcome::Spans { setup: *s, win: *win, gen };
+        if let Some(before) = &res.latest_meas {
+            res.view.ran_on(&before.setup, s);
+        }
         publish_meas(res, &mut bufs.meas, run, &rec, ms);
         res.view.in_frame = false; // until `draw`
         if let Some(f) = res.fft.as_mut() {

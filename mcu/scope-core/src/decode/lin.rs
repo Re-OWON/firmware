@@ -69,7 +69,8 @@ pub struct Lin {
     /// Sample of the last level change (falling: the break / byte start; rising: the high run's
     /// start).
     since: u32,
-    /// The held-back last byte (a `Data` entry, listed as data or as the checksum).
+    /// The held-back last byte (a `Data` entry, listed as the checksum when the frame ends, as data
+    /// when a byte follows or the read ends).
     pend: Entry,
     /// Running carry sums of the data bytes: classic (init 0) and enhanced (init PID).
     sum_classic: u8,
@@ -114,6 +115,16 @@ impl Lin {
         for &p in pops {
             self.step(list, v2(code(p)));
         }
+    }
+
+    /// The read is over (`Decoder::finish`): the held byte is listed as data, without a checksum
+    /// verdict, as the frame may go on after the read.
+    pub fn finish(&mut self, list: &mut EntryList) {
+        if self.have_pend {
+            list.push(self.pend);
+        }
+        self.have_pend = false;
+        self.st = St::NoBreak;
     }
 
     fn step(&mut self, list: &mut EntryList, v: i16) {
@@ -251,6 +262,7 @@ mod tests {
         let mut d = lin();
         let mut list = EntryList::new();
         d.feed_pops(&mut list, &pops(bits));
+        d.finish(&mut list);
         (list.entries().to_vec(), list.is_full())
     }
 
@@ -387,6 +399,27 @@ mod tests {
             ];
             assert_eq!(kinds(&e)[3..], want, "gap {gap}");
         }
+    }
+
+    /// The record ends before the line was idle long enough to end the frame: the list shows every
+    /// byte the bus carried, the last one as data; a byte the record cuts is not listed.
+    #[test]
+    fn record_end_lists_the_last_byte() {
+        let pid = protected_id(0x10);
+        let mut bits = frame(13, &[0x55, pid, 0x4A, 0x93, 0xE5]);
+        let last_byte_end = bits.len() - IDLE;
+        let want = [
+            (Kind::Break, 0, Fault::None),
+            (Kind::Sync, 0x55, Fault::None),
+            (Kind::Id, 0x10, Fault::None),
+            (Kind::Data, 0x4A, Fault::None),
+            (Kind::Data, 0x93, Fault::None),
+            (Kind::Data, 0xE5, Fault::None),
+        ];
+        bits.truncate(last_byte_end + 10);
+        assert_eq!(kinds(&run(&bits).0), want, "10 bit times after the last byte");
+        bits.truncate(last_byte_end - 5);
+        assert_eq!(kinds(&run(&bits).0), want[..5], "inside the last byte");
     }
 
     #[test]

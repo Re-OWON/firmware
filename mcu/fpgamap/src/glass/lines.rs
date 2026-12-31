@@ -10,6 +10,7 @@ pub const END_MAX: usize = 80;
 
 pub(crate) const HEX: &[u8; 16] = b"0123456789abcdef";
 
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn dec3(out: &mut [u8], v: usize) {
     out[0] = b'0' + (v / 100 % 10) as u8;
     out[1] = b'0' + (v / 10 % 10) as u8;
@@ -75,6 +76,7 @@ pub enum CutDump {
 impl CutDump {
     /// `FRAME abort <row>` or `SHOT abort <row> <why>` + CR LF into `out`; returns its length.
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn abort_line(self, out: &mut [u8; END_MAX]) -> usize {
         let (head, row, why): (&[u8], _, _) = match self {
             CutDump::Frame { row } => (b"FRAME", row, None),

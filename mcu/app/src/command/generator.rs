@@ -119,6 +119,17 @@ impl TypeCut {
     }
 }
 
+/// Who made a change of the (kind, Type) pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TypeBy {
+    /// The settings record at the start, or a message whose file selection failed.
+    Nobody,
+    /// A generator key.
+    Key,
+    /// A SCPI message.
+    Message,
+}
+
 impl App {
     /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
     /// refused edit or a failed write.
@@ -129,7 +140,7 @@ impl App {
     ) -> Result<(), scpi::Error> {
         let before = *self.gen;
         let result = self.gen_put(ports, &before, next);
-        self.gen_edited(&before, false);
+        self.gen_edited(&before, TypeBy::Message);
         result
     }
 
@@ -180,7 +191,7 @@ impl App {
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }
-                self.gen_edited(&before, true);
+                self.gen_edited(&before, TypeBy::Key);
                 gen_write(ports, &before, &self.gen)
             }
         };
@@ -192,7 +203,7 @@ impl App {
     /// with the frequency and the sweep stop / FM deviation the selection cut (`TypeCut`).
     pub(super) fn gen_type_revert(&mut self) {
         let failed = self.gen.type_pair();
-        if failed != self.arb_prev && self.arb_by_key {
+        if failed != self.arb_prev && self.arb_by == TypeBy::Key {
             // the next Type key steps on from the failed slot (no trap); a revert of a revert (the
             // landing fails on its replay: failed = arb_prev) keeps the user's first failed slot
             self.gen_ui.type_failed(self.gen.arb());
@@ -208,16 +219,30 @@ impl App {
         self.gen_ui.clamp_sel(&self.gen);
     }
 
+    /// The file of the current selection does not play (`error`); `Command::GenArbRevert` follows.
+    /// A selection of a message keeps the error for `take_file_error`, once: what the revert lands
+    /// on is nobody's selection.
+    pub fn file_failed(&mut self, error: scpi::Error) {
+        if self.arb_by == TypeBy::Message {
+            self.arb_by = TypeBy::Nobody;
+            self.arb_error = Some(error);
+        }
+    }
+
+    /// The error a failed file selection leaves for the error queue.
+    pub fn take_file_error(&mut self) -> Option<scpi::Error> {
+        self.arb_error.take()
+    }
+
     /// The (kind, Type) the last change left (a file selection that fails goes back to it), with
-    /// what it cut; `by_key` = a generator key made the change. A running Bode sweep keeps what the
-    /// edit set.
-    fn gen_edited(&mut self, before: &GenSettings, by_key: bool) {
+    /// what it cut; `by` made the change. A running Bode sweep keeps what the edit set.
+    fn gen_edited(&mut self, before: &GenSettings, by: TypeBy) {
         self.bode.edited(before, &self.gen);
         let set = core::mem::take(&mut self.gen_set_by);
         if before.type_pair() != self.gen.type_pair() {
             self.arb_prev = before.type_pair();
             self.arb_cut = TypeCut::new(before, &self.gen, set);
-            self.arb_by_key = by_key;
+            self.arb_by = by;
         }
     }
 

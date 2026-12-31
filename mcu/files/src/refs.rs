@@ -20,6 +20,7 @@ use fpgamap::Bus;
 use fpgamap::image::scope_image;
 use fpgamap::take_run::{TakeRunner, ViewKey};
 use scope_core::channel::ChannelId;
+use scope_core::fft;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::setup::Setup;
 use scope_core::spans::{EMPTY, Span};
@@ -98,8 +99,8 @@ pub trait TakeRunView {
     fn trace(&self, ch: ChannelId) -> &[Span];
     /// What `Span::with_tip` joins to them: the tips of the marked spikes; empty = none.
     fn tips(&self) -> &[Span];
-    /// The view of the spectrum `trace` of `ch` is; None = a time trace.
-    fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView>;
+    /// The source and the view of the spectrum `trace` of `ch` is; None = a time trace.
+    fn spectrum(&self, ch: ChannelId) -> Option<(fft::Source, SpectrumView)>;
     /// Another one after every change of `spectrum`.
     fn view_key(&self) -> ViewKey;
 }
@@ -120,7 +121,7 @@ impl TakeRunView for TakeRunner<'_> {
     fn tips(&self) -> &[Span] {
         self.shown_tips()
     }
-    fn spectrum(&self, ch: ChannelId) -> Option<SpectrumView> {
+    fn spectrum(&self, ch: ChannelId) -> Option<(fft::Source, SpectrumView)> {
         self.shown_spectrum(ch)
     }
     #[inline(always)] // a load, asked in every pass
@@ -167,9 +168,10 @@ impl RefQuery {
 /// A Save that waits (`RefIo::poll_save`): the choices at the press and the request ms.
 struct PendingSave {
     slot: u8,
-    /// The channel to save (0 = CH1, 1 = CH2) and its Probe option (user::PROBE_FACTOR index).
-    source: u8,
-    probe: u8,
+    /// The channel whose place on the screen is saved.
+    lane: ChannelId,
+    /// The Probe options of the channels (user::PROBE_FACTOR index).
+    probes: [u8; 2],
     since_ms: u32,
     /// The RefSave claim of the read-out arbiter: the take loop starts no run while it holds.
     claim: Claim<'static>,
@@ -305,7 +307,7 @@ impl RefIo {
     pub fn follow_view(&mut self, take_run: &impl TakeRunView, fpga: &mut impl Bus) {
         self.followed = Some(take_run.view_key());
         // the CH2 lane holds a spectrum in every view with one
-        let view = take_run.spectrum(ChannelId::Ch2);
+        let view = take_run.spectrum(ChannelId::Ch2).map(|(_, view)| view);
         let before = self.shown.fpga_mask();
         self.shown.draw_spectra(self.views.iter().map(|saved| *saved == view));
         if self.shown.fpga_mask() != before {
@@ -481,9 +483,9 @@ impl RefIo {
         let Some(claim) = held.or_else(|| readout.claim(Holder::RefSave)) else {
             return false;
         };
-        let source = u.get(Setting::RefSource) & 1;
-        let probe = u.get([Setting::Ch1Probe, Setting::Ch2Probe][source as usize]);
-        self.save = Some(PendingSave { slot, source, probe, since_ms: ms, claim });
+        let lane = ChannelId::of(u.get(Setting::RefSource) & 1 != 0);
+        let probes = [Setting::Ch1Probe, Setting::Ch2Probe].map(|probe| u.get(probe));
+        self.save = Some(PendingSave { slot, lane, probes, since_ms: ms, claim });
         true
     }
 
@@ -493,8 +495,9 @@ impl RefIo {
     }
 
     /// Every pass: a pending Save once the shown frame is settled. Refused "No wave" when no
-    /// acquisition is set up or the channel is off or shows no trace; one NREF.BIN cluster, then
-    /// the Display On path of that slot.
+    /// acquisition is set up or the channel of the trace is off (of a spectrum its source, with
+    /// Math both channels) or no trace is there; one NREF.BIN cluster, then the Display On path of
+    /// that slot.
     /// Returns how the save ended (None = still waiting or none pending; Some: the caller redraws),
     /// with the Display write when the saved slot was shown (the caller applies it).
     #[inline(never)]
@@ -521,19 +524,28 @@ impl RefIo {
             self.save = Some(p);
             return None;
         }
-        let ch = p.source as usize;
-        let trace = take_run.trace(ChannelId::BOTH[ch]);
+        let trace = take_run.trace(p.lane);
+        let spectrum = take_run.spectrum(p.lane);
+        // the channel in the header of the record, and the other one that must be on
+        let (of, with) = match spectrum {
+            None | Some((fft::Source::Both { .. }, _)) => (p.lane, p.lane),
+            Some((fft::Source::Ch1, _)) => (ChannelId::Ch1, ChannelId::Ch1),
+            Some((fft::Source::Ch2, _)) => (ChannelId::Ch2, ChannelId::Ch2),
+            // the header has no Math; nothing on the screen names the channel of a spectrum
+            Some((fft::Source::Math, _)) => (ChannelId::Ch2, ChannelId::Ch1),
+        };
         // the trace of an older setup keeps its own range and time base: it is what the screen
         // shows
         let (Some(now), Some(s), Some(tb)) = (acq_setup, take_run.setup(), take_run.picture_tb())
         else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
-        if !(now.ch[ch].on && s.ch[ch].on && trace.iter().any(|c| *c != EMPTY)) {
+        let on = |setup: &Setup| setup.ch[of as usize].on && setup.ch[with as usize].on;
+        if !(on(now) && on(s) && trace.iter().any(|c| *c != EMPTY)) {
             return Some(SaveEnd::note(RefSaved::NoWave));
         }
-        let spectrum = take_run.spectrum(ChannelId::BOTH[ch]);
-        let info = Info { source: p.source, range: s.ch[ch].range, tb, probe: p.probe };
+        let (range, probe) = (s.ch[of as usize].range, p.probes[of as usize]);
+        let info = Info { source: of as u8, range, tb, probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
             return Some(SaveEnd::note(RefSaved::Missing(unavailable)));
@@ -546,7 +558,7 @@ impl RefIo {
                     // a span out of the plot rows: never write a record a load rejects
                     return Err(RefSaved::NoWave);
                 }
-                if let Some(view) = &spectrum {
+                if let Some((_, view)) = &spectrum {
                     scope_core::refwave::encode_spectrum(view, buf);
                 }
                 store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)

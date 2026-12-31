@@ -126,6 +126,10 @@ pub use scope_core::file_result::FileResult;
 pub enum BodeRefused {
     /// Stop is not above Start.
     Range,
+    /// The shape is DC: no tone to measure.
+    Dc,
+    /// A modulation is on: the output leaves the frequency of the point.
+    Modulation,
     /// The generator write failed; the GEN screen shows the same text.
     Generator(GenNote),
 }
@@ -271,7 +275,7 @@ impl Message<'_> {
             | Message::AutoNoSignal
             | Message::AutoNoFrequency
             | Message::Qualifier(_)
-            | Message::Bode(BodeRefused::Range)
+            | Message::Bode(BodeRefused::Range | BodeRefused::Dc | BodeRefused::Modulation)
             | Message::BaudFind(Err(_))
             | Message::DriveUnprotected
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
@@ -370,6 +374,8 @@ impl fmt::Display for Message<'_> {
             Message::AppliesAtRun => note_text!("Stopped: applies at Run"),
             Message::FpgaClockFault => note_text!("FPGA clock fault: switch off and on"),
             Message::Bode(BodeRefused::Range) => note_text!("Bode: Stop must be above Start"),
+            Message::Bode(BodeRefused::Dc) => note_text!("Bode: DC has no frequency"),
+            Message::Bode(BodeRefused::Modulation) => note_text!("Bode: Mod must be Off"),
             Message::Bode(BodeRefused::Generator(why)) => why.text(),
             Message::BaudFind(Ok(baud)) => return write!(f, "Baud set to {baud}"),
             Message::BaudFind(Err(why)) => match why {

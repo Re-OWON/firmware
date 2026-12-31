@@ -62,6 +62,7 @@ pub struct Store {
 /// excluded), then every block (a change of a block alone is written too) as magic and payload,
 /// without its own CRC: a CRC32 over data and its CRC is a constant, every sound block would look
 /// the same.
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn content_crc(copy: &Sector, n: usize) -> u32 {
     blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| crc32(h, &copy[b.at..b.crc_at()]))
 }

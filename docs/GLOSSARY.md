@@ -108,7 +108,7 @@ must end there (an ASSERT of `mcu/fw/memory.x`).
 
 **FD34x (fd34f, fd34h, fd34m, fd34n, fd34o)** - names of nextpnr forks in `fpga/common/flow/forks.tsv`: each is its
 predecessor plus the change in the note column. `chip/fork.sh` and the flow scripts select a fork by these names and by the
-upper-case token in column 7, so they stay as written.
+upper-case token in column 7, so they stay as written. The published table has the row of the default fork only.
 
 **FIXUP** - the list of findings, review items and proof items of the FPGA blocks, worked after all blocks existed;
 now rows of the open-work list.

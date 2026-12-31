@@ -204,8 +204,9 @@ pub fn view(d: &Session) -> DmmView {
 }
 
 /// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" in the
-/// unit of the latest reading and with its decimals where the value fits, else in the next larger
-/// unit that fits ("Max 1.000 MΩ"; `Stats::shown`); "Min ----" before the first reading.
+/// unit of the latest reading and with its decimals where the value fits, else in a larger unit
+/// ("Max 1.000 MΩ"), or in a smaller one where it would show only zeros ("Min 150.0 Ω";
+/// `Stats::shown`); "Min ----" before the first reading.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
     let line = |i: usize, label: &str| stat_text(label, v.as_ref().map(|v| &v[i]));

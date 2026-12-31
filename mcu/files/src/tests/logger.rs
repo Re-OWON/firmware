@@ -543,6 +543,10 @@ fn a_decode_log_tells_a_full_list() {
     let rows = decode_log(&[live(8, &frames(LIVE_ENTRIES), 1_010)], 40);
     assert_eq!(rows.len(), 1 + LIVE_ENTRIES + 1);
     assert!(rows.last().unwrap().ends_with(",,List full,32,"), "{rows:?}");
+    // 16 passes queue the 32 frames, the next list comes before the row `List full`: none is lost
+    let one = frames(1);
+    let rows = decode_log(&[live(8, &frames(LIVE_ENTRIES), 1_010), live(9, &one, 1_095)], 16);
+    assert!(!rows.iter().any(|r| r.contains(",,Lost,")), "{rows:?}");
 }
 
 /// A power cut leaves a decode log at its full length: the next start cuts it to its rows.

@@ -887,7 +887,9 @@ mod tests {
     #[test]
     fn a_record_with_adc_trims_shows_the_right_volts() {
         let mut rec = TABLE.to_vec();
-        for (cell, n) in rec[OFS_GAIN..OFS_GAIN + 64].as_chunks_mut::<2>().0.iter_mut().zip(16usize..) {
+        for (cell, n) in
+            rec[OFS_GAIN..OFS_GAIN + 64].as_chunks_mut::<2>().0.iter_mut().zip(16usize..)
+        {
             let trim = 8 * ((n - usize::from(RANGE_MIN)) % 16) as u16;
             *cell = trim.to_le_bytes();
         }

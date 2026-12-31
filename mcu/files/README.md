@@ -131,7 +131,7 @@ longer record are counted, not exported.
 Measure > FFT page 3 Export: the held FFT view as FFT.CSV in the drive root.
 
 The text is made from what the screen shows and nothing else (no FFT run, no read-out claim): the
-300 view columns of the shown trace(s) (`fft_view::Trace`, the column codes the plot draws) and the
+view columns of the shown trace(s) (`fft_view::Trace`, the column codes the plot draws) and the
 peak table (`fft_peaks::build` of the same trace, the five peaks of the label). Layout (every line
 exactly `SHORT_ROW` bytes, left-padded with spaces which a reader's number parse trims, the two
 header lines without padding, CRLF ended: the length is known at the open, as DECODE.CSV):
@@ -139,8 +139,8 @@ header lines without padding, CRLF ended: the length is known at the open, as DE
 ```text
 Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes);
                        dBV / dBA with the dBV Unit
-16.500,-62.3           300 rows: the centre of column c in the shown span, the level of the
-                       column; empty level = the column at the code floor
+16.500,-62.3           300 rows, 250 at Zoom x1 (up to half the sample rate): the centre
+                       of column c in the shown span, the level of the column; empty level = the column at the code floor
 Peak,Hz,dBFS           peak table header (only with a peak)
 1,10000.000,-1.2       rows 1..5, strongest first (row 1 = the exact bin frequency)
 ```
@@ -203,7 +203,8 @@ by draw_screen), its FPGA-writing changes = `shown_write`.
   value always = the mask bit of Target (`sync_menu`).
 - Save: the trace of Source on the screen (TakeRunner::shown_spans, columns 0..299), with the
   setup it was taken with -> one NREF.BIN cluster, then the same recall path as Display On for
-  that slot (no second upload path). A run in flight or without a trigger does not matter: its
+  that slot (no second upload path). The channel of Source must be on; where a spectrum stands in
+  its place, the source of the spectrum instead (Math: both channels). A run in flight or without a trigger does not matter: its
   frame is not on the screen. A save waits for a finished frame on its way to the screen (the
   take-run loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
 - No static REF word copy: the file is the copy; a SHADOW? compare borrows the take-run arena

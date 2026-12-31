@@ -166,8 +166,7 @@ fn stats(inst: &Instrument) -> Vec<String> {
 fn take_short(inst: &Instrument) -> Vec<String> {
     let cut = Setup { depth: Depth::K32, tb: Tb::Ms5, ..Setup::default() };
     assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
-    let held =
-        RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+    let held = RecordView::STOPPED;
     let mut ts = inst.ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(|b| crate::start::stop(b, &cut));

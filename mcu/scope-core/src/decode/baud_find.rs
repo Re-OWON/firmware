@@ -1,7 +1,8 @@
 //! Finds the baud rate of a UART line from the lengths of its pulses: at the right rate of `BAUDS`
 //! nearly every pulse is a whole number of bits and some are one bit long. Both levels count alike,
-//! so the line may idle high or low. One glitch changes at most three pulses and is outvoted. Two
-//! rates 8.5 % apart fit the same pulses: the mean length of the one-bit pulses tells them apart.
+//! so the line may idle high or low. One glitch changes at most three pulses: one glitch names no
+//! wrong rate. Two rates 8.5 % apart fit the same pulses: the mean length of the one-bit pulses
+//! tells them apart.
 //! Pure, `no_std`, within the 64 B of a decoder state.
 use crate::decode::edges::Edges;
 use crate::decode::job::DECODER_MAX;

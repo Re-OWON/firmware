@@ -48,7 +48,7 @@ impl Reading {
     pub(crate) fn of_lines(
         cursors: &Cursors,
         peaks: &ShownPeaks,
-        traces: &[Trace; 2],
+        traces: Option<&[Trace; 2]>,
         f: &Fft,
         shown: &Setup,
         user: &UserSettings,
@@ -67,7 +67,8 @@ impl Reading {
         cursors.cols.map(|col| {
             let c = (col - COL_MIN) as usize;
             let level_of = |lane: usize| {
-                let (t, code) = (&traces[lane], traces[lane].code(c));
+                let Some(t) = traces.map(|t| &t[lane]) else { return Level::Unknown };
+                let code = t.code(c);
                 let row = fft_view::row(code - i32::from(lower[lane]), f);
                 match t.dbfs_code(c) {
                     _ if c >= view.shown() || !t.is_valid() || row == fft_view::BELOW => {
@@ -149,7 +150,7 @@ mod tests {
     ) -> (Option<ShownPeaks>, Option<[Reading; 2]>) {
         let probe = ChannelId::BOTH.map(|c| user.probe(c).factor());
         let peaks = ShownPeaks::of(traces, &f, shown, lanes_lower(&f, shown, probe));
-        crate::screen::fft_read(user, cursors, shown, Some(f), traces, &peaks)
+        crate::screen::fft_read(user, cursors, shown, Some(f), Some(traces), &peaks)
     }
 
     /// Five tones of different level (line, amplitude); the strongest is between two lines.

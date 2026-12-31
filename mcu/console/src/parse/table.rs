@@ -177,8 +177,6 @@ grammar! {
         HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
         DMM: exact(b"DMM?") => Action::Device(DeviceCmd::DmmRead),
         DMMUI: exact(b"DMMUI?") => Action::Device(DeviceCmd::DmmUi),
-        DMMPWR: number(b"DMMPWR ", 0, 1, b"ERR DMMPWR <0|1>") =>
-            Action::Device(DeviceCmd::DmmPwr(n == 1)),
         GENZ: rest(b"GENZ ", b"ERR GENZ <-4096..4096>") =>
             Action::Device(DeviceCmd::GenTrim(signed(arg, 4096)? as i16)),
         BL: number_u16(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
@@ -195,7 +193,6 @@ grammar! {
         LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
         LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::Clear),
         // Screen
-        XE: exact(b"XE") => Action::Screen(ScreenCmd::PushFault),
         SCREEN: number(b"SCREEN ", 0, ui::screens::ALL.len() as u32 - 1, b"ERR screen number") =>
             Action::Screen(ScreenCmd::TestScreen(n as usize)),
         NOTE: exact(b"NOTE?") => Action::Screen(ScreenCmd::NoteQuery),

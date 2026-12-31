@@ -4,7 +4,7 @@ use super::*;
 
 impl MenuItem {
     /// `f` with the item's field set to option `option` (clamped to the last option); every other
-    /// field is kept (Window in the linear unit: the reference follows, `Fft::with_window`).
+    /// field is kept (Window too: the reference stays, `Fft::with_window`).
     // Use: menu key.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -20,7 +20,7 @@ impl MenuItem {
                 }
             }
             MenuItem::Source => f.source = f.source.with_option(o),
-            MenuItem::Window => f = f.with_window(WINDOW_MENU[o as usize]), // linear: ref follows
+            MenuItem::Window => f = f.with_window(WINDOW_MENU[o as usize]),
             // Average = fixed k 3 (alpha 1/8); every other mode takes k 0
             MenuItem::Mode => {
                 f.mode = [Mode::Normal, Mode::Average, Mode::MaxHold][o as usize];

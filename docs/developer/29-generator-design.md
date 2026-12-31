@@ -6,7 +6,7 @@ information, linear interpolation. The outer contract (registers, apply command,
 - **Code:** `fpga/scope/gen_core.py` (`Points`, `Timebase`, `Source`), used by `fpga/scope/gen.py` (settings, output
   stage).
 - **Verification:** `fpga/scope/verify/gen/verify.sh` (through the generator block); the MCU side of the table (the jump
-  rule and the point computation) has host tests in `mcu/fpgamap/src/gen.rs`.
+  rule and the point computation) has host tests in `mcu/scope-core/src/gen/points.rs`.
 - **Stock behaviour it is modelled on:** the stock generator's register meanings and output waveforms;
   designed from scratch, not a port: latency and edge details may differ, waveforms and interface timing are kept.
 
@@ -30,7 +30,7 @@ the uploaded table only: the MCU uploads every waveform shape (sine, square, ram
 2. **Table = points + clean-jump info:** 1024 points x 14 bit + 4 bit jump info = 18-bit words in two BRAM9K; even /
    odd banks give both neighbours per clock; linear interpolation between neighbouring points, a clean jump stays a
    sharp edge at its step position; the last segment interpolates to point 0 (the periodic signal). The jump rule that
-   decides where a clean jump is (`JUMP_BIG` / `JUMP_QUIET`) runs in the MCU (`mcu/fpgamap/src/gen.rs`).
+   decides where a clean jump is (`JUMP_BIG` / `JUMP_QUIET`) runs in the MCU (`mcu/scope-core/src/gen/points.rs`).
 3. **Interpolation in one MULT18:** the weight has 9 values, 0 .. 8 eighths (8 = the full step after a clean jump). The
    signed difference of the two points (15 bit) times the weight (4 bit) gives the step; out = lower point +
    ((product + 4) >> 3), so a half always rounds up, on rising and falling segments. The gain stage of docs/42 has the

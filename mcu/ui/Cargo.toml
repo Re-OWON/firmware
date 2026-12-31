@@ -13,9 +13,6 @@ fpgamap = { path = "../fpgamap" }
 embedded-graphics = "0.8.2"
 
 [features]
-# What only the debug console commands read or set in `Sweep`; the tests have it without.
-# hds307s-fw forwards its own debug-cmds.
-debug-cmds = []
 # For the host renderer (`uirender`) and the tests of other crates, never for the firmware; ui's own
 # tests have it without: the `Screen` fixture, the face readers (`PFont::chars` / `glyph_ink`), the
 # layout rects, `Menu` states set directly (focus, a menu by its path code).

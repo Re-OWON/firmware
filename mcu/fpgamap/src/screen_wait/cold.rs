@@ -52,6 +52,7 @@ impl<'r> ScreenWait<'r> {
 
 /// A held record whose first picture will find the place of its trace (`spans::aligned_ratio`) and
 /// is not drawn yet.
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(super) fn lacks_picture(setup: &Setup, rec: &RecordView, trace: Option<HeldTrace>) -> bool {
     let win = scope_core::setup::display_window(setup, rec);
     trace.is_some_and(|trace| trace.crossing.is_none())

@@ -53,7 +53,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
 /// without its `no_period` field while that is None, the Math result `MathMeas` as its `run` while
-/// it has no power values, and the trigger without its `other` level while that is Any.
+/// it has no power values, the trigger without its `other` level while that is Any, and the Setup
+/// without its probe ratio while that is one.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -80,6 +81,7 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     // the recorded text has no `no_period` field of the timing result; a set one (a PEAK pair read
     // that missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
+    text = text.replace(", trig_other_probe: ProbeRatio(0)", "");
     // it has no power values beside the Math result either; set ones stay in the digest
     while let Some(at) = text.find("MathMeas { run: ") {
         let tail = at + text[at..].find(", power: ").expect("the power values");
@@ -90,6 +92,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     }
     // nor the wanted level of the other channel; a set one stays in the digest
     text = text.replace(", other: Any", "");
+    // nor the rail of a record at its highest; an earlier one stays in the digest
+    text = text.replace(", rail: Rail(115)", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {
@@ -252,6 +256,7 @@ fn loop_runs(s: &Setup, reads: RunReads, runs: usize) -> String {
             stopped: true,
             gen: LOOP_GEN,
             gain: [1024; 2],
+            rail: scope_core::meas_stream::Rail::HIGHEST,
             split: 0,
             view: None,
             view_steps: 0,
@@ -271,6 +276,7 @@ fn ets_runs(s: &Setup) -> String {
             stopped: false,
             gen,
             gain: [1024; 2],
+            rail: scope_core::meas_stream::Rail::HIGHEST,
             split: 0,
             view: None,
             view_steps: 0,

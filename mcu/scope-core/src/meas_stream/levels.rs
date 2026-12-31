@@ -29,6 +29,7 @@ pub struct LevelHistogram {
     pub(super) hist: [u16; 256],
     pub(super) n: u32,
     extra: Extra,
+    rail: Rail,
 }
 
 /// What a read sums beside the histogram.
@@ -45,7 +46,7 @@ enum Extra {
 
 impl Default for LevelHistogram {
     fn default() -> Self {
-        LevelHistogram { hist: [0; 256], n: 0, extra: Extra::None }
+        LevelHistogram { hist: [0; 256], n: 0, extra: Extra::None, rail: Rail::HIGHEST }
     }
 }
 
@@ -67,6 +68,30 @@ pub const fn v2(code: i8) -> i16 {
     code as i16 * 2
 }
 
+/// The rail of the channel lanes (codes, either side): a channel that reaches it is overdriven, and
+/// the signal can be past it. The FPGA limits a channel to its clamp x gain / 1024, which moves
+/// with the calibration of the scope. The Math stream has no rail but the code range
+/// (`SignalLevels::clipped`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rail(i8);
+
+impl Rail {
+    /// Measured from 10 mV/div to 1 V/div on both channels, an overdriven input ends at 118 to 122
+    /// codes; 3 codes below that, and above the screen edge at 100.
+    pub const HIGHEST: Rail = Rail(115);
+
+    /// The rail of a record taken with `fe`: `HIGHEST`, or where the samples end before it (one
+    /// channel alone with a large trim or gain difference of its ADC halves).
+    pub fn of(fe: &crate::fe::Fe) -> Rail {
+        Rail(fe.top_code().min(i16::from(Rail::HIGHEST.0)) as i8)
+    }
+
+    /// Samples or levels from `min` to `max` reach the rail on either side.
+    pub fn reached(self, min: i8, max: i8) -> bool {
+        max >= self.0 || min <= -self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignalLevels {
     pub n: u32,
@@ -83,6 +108,8 @@ pub struct SignalLevels {
     pub sq: u64,
     /// The generator-tone bin of this read (tone.rs; None = no tone or too few periods).
     pub tone: Option<crate::tone::Bin>,
+    /// The rail of the record (of a channel; the Math stream has none).
+    pub rail: Rail,
 }
 
 impl SignalLevels {
@@ -120,9 +147,14 @@ impl SignalLevels {
         crate::num::isqrt(s2.max(0) as u64 * 1000 / u64::from(self.n)) as u32
     }
 
-    /// A sample at an end of the code range: the signal can be past it.
+    /// A sample of the Math stream at an end of the code range: the result can be past it.
     pub fn clipped(&self) -> bool {
         self.min == i8::MIN || self.max == i8::MAX
+    }
+
+    /// A sample of a channel at its rail.
+    pub fn at_rail(&self) -> bool {
+        self.rail.reached(self.min, self.max)
     }
 
     pub fn pkpk(&self) -> u8 {
@@ -136,10 +168,11 @@ impl LevelHistogram {
     /// take::MEASURE_MAX_POPS per lane (const assert there).
     pub const MAX_N: u32 = u16::MAX as u32;
 
-    /// Levels that also correlate their pops with the tone `cfg` (None = plain Levels).
-    pub fn with_tone(cfg: Option<crate::tone::Cfg>) -> LevelHistogram {
+    /// The levels of a channel with the rail `rail`, which also correlate their pops with the tone
+    /// `cfg` (None = plain Levels).
+    pub fn of_channel(rail: Rail, cfg: Option<crate::tone::Cfg>) -> LevelHistogram {
         let extra = cfg.map_or(Extra::None, |c| Extra::Tone(crate::tone::Acc::new(c)));
-        LevelHistogram { extra, ..LevelHistogram::default() }
+        LevelHistogram { extra, rail, ..LevelHistogram::default() }
     }
 
     /// The levels of the Math stream (`chan_math::PairStream::lane_b_pops`): mean and RMS are those
@@ -250,6 +283,7 @@ impl LevelHistogram {
             sum,
             sq,
             tone,
+            rail: self.rail,
         })
     }
 

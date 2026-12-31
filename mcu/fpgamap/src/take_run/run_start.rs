@@ -84,8 +84,8 @@ impl TakeRunner<'_> {
     #[inline(never)] // own frame, as `install_state`
     fn pace_fft(&mut self, setup: Option<&Setup>, rec: &RecordView, reads: &RunReads) -> StartFft {
         let res = &mut self.res;
-        // A running roll record has no FFT (scope_core::setup::fft_allowed): the FFT slot stays
-        // empty below
+        // A running roll and a held PEAK record have no FFT (scope_core::setup::fft_allowed): the
+        // FFT slot stays empty below
         let fft =
             reads.fft.filter(|_| setup.is_some_and(|s| scope_core::setup::fft_allowed(s, rec)));
         let loaded = res.next_loaded().is_some();

@@ -608,9 +608,6 @@ fn every_command_maps_to_its_action() {
             core::str::from_utf8(gone).unwrap()
         );
     }
-    assert!(matches!(line(&mut c, b"DMMPWR 1", b'\r'), Action::Device(DeviceCmd::DmmPwr(true))));
-    assert!(matches!(line(&mut c, b"DMMPWR 0", b'\r'), Action::Device(DeviceCmd::DmmPwr(false))));
-    assert!(line(&mut c, b"DMMPWR 2", b'\r').is_reply_starting(b"ERR DMMPWR"));
     assert!(matches!(c.feed(b'\n'), Action::None));
 }
 

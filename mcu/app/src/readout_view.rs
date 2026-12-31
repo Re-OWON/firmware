@@ -32,6 +32,14 @@ struct InputSetup {
     joined: Option<u16>,
 }
 
+/// The counter readings that belong to the record of generation `gen`, measured as number `seq`.
+#[derive(Clone, Copy)]
+struct RecordCounters {
+    gen: u32,
+    seq: u32,
+    stats: [StatsRaw; 2],
+}
+
 /// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20
 /// MHz bandwidth limit or probe change, and after a change of the channel that both ADC lanes
 /// sample (`AcqRegs::interleave`; none = one lane each): a lane then changes its input, and its
@@ -55,6 +63,8 @@ pub struct CounterHold {
     levels: [LevelBlocks; 2],
     /// The last readings that `filter` gave.
     last: [StatsRaw; 2],
+    /// The readings as they were when a record was measured (`of_record`).
+    record: Option<RecordCounters>,
 }
 
 impl CounterHold {
@@ -68,10 +78,21 @@ impl CounterHold {
         replaced: [false; 2],
         levels: [LevelBlocks::NEW; 2],
         last: [StatsRaw { events: 0, ticks: 0, extremes: None }; 2],
+        record: None,
     };
 
     pub fn last(&self) -> &[StatsRaw; 2] {
         &self.last
+    }
+
+    /// The usable readings of the time when the record of generation `gen` was measured as number
+    /// `seq`: the last ones for a new measurement, but a held record keeps those of its first one,
+    /// because the input may change after the STOP.
+    pub fn of_record(&mut self, gen: u32, seq: u32, held: bool) -> [StatsRaw; 2] {
+        let kept = self.record.filter(|r| r.gen == gen && (held || r.seq == seq));
+        let stats = kept.map_or(self.last, |r| r.stats);
+        self.record = Some(RecordCounters { gen, seq, stats });
+        stats
     }
 
     /// The ms of the last change of each channel's front end.
@@ -251,6 +272,7 @@ impl ReadoutShown {
         };
         let fresh_values = fresh.then(|| Kind::ALL.map(value));
         if let Some(values) = &fresh_values {
+            self.stats.follow_tone(measure::pair_period_ps(meas_last, setup));
             self.stats.push(values, power.map(|p| p.seq));
         }
         let shown = s.measures_shown();
@@ -280,9 +302,10 @@ impl Default for ReadoutShown {
     }
 }
 
-/// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and
-/// both channels are; a channel reads its `meas_last` while it is on; else None ('-' for every
-/// value).
+/// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on, both
+/// channels are and neither is at its rail (its record then gives no true result); a channel reads
+/// its `meas_last` while it is on; else None ('-' for every value). Edges made of an alias are no
+/// edges of the result: Math has the `aliased` of its channels.
 pub(crate) fn source_update(
     src: Source,
     s: &UserSettings,
@@ -295,7 +318,9 @@ pub(crate) fn source_update(
     }
     math_take
         .filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on)
+        .filter(|_| !meas_last.iter().flatten().any(|u| u.levels.at_rail()))
         .and_then(|t| Update::of(t.run.levels, t.run.timing, t.run.run_mean, Default::default()))
+        .map(|u| Update { aliased: meas_last.iter().flatten().any(|u| u.aliased), ..u })
 }
 
 /// The value of `kind` with Measure Source Math (`math` = its `source_update`), the one way for the
@@ -333,7 +358,7 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
         return hold.set_trend_range(None);
     }
     let kind = chosen.trailing_zeros() as usize;
-    let k = stats.kind(kind);
+    let k = stats.in_line(kind);
     let unit = s.math_unit(setup).filter(|_| s.measure_source() == Source::Math);
     let of_kind = Kind::ALL[kind.min(Kind::COUNT - 1)];
     let scaled = |raw| trend_scaled(of_kind, raw, unit);

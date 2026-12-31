@@ -199,8 +199,7 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
         .collect()
 }
 
-const REC: RecordView =
-    RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+const REC: RecordView = RecordView::RUNNING;
 
 /// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
 fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {

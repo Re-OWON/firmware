@@ -6,8 +6,7 @@ one of the HDS2202(S) and HDS3202S. Tried on an HDS307S only.
 This tree contains no original firmware and no vendor files; which facts come from studying the original device is listed in
 [docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The FPGA image also needs chip data of the EG4X20, which comes from the vendor's tool and is not published. All paths in the documents are
 relative to this directory. Paths that start with `installer/` are in
-[Re-OWON/installer](https://github.com/Re-OWON/installer), where `installer/` is the top directory; only `installer/common/rl_session.js` and
-`installer/common/rl_stock.js` are here too.
+[Re-OWON/installer](https://github.com/Re-OWON/installer), where `installer/` is the top directory.
 
 | directory | contents | result |
 |---|---|---|

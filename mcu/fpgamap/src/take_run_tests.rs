@@ -27,6 +27,9 @@ mod poll_log;
 #[path = "take_run/peak_math_tests.rs"]
 mod peak_math;
 
+#[path = "take_run/rail_tests.rs"]
+mod rail;
+
 #[path = "take_run/short_record_fft_tests.rs"]
 mod short_record_fft;
 
@@ -147,8 +150,7 @@ fn setup() -> Setup {
     s
 }
 
-const REC: RecordView =
-    RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+const REC: RecordView = RecordView { stopped: true, gen: 7, ..RecordView::RUNNING };
 /// The record of a running acquisition: every run measures a new one.
 const LIVE: RecordView = RecordView { stopped: false, ..REC };
 const FFT8K: FftTake = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
@@ -2559,7 +2561,7 @@ impl UartRoll {
 fn held_record_too_short_for_the_fft_lets_the_decode_read() {
     use scope_core::decode::job::{DecodeJob, Phase};
     let roll = UartRoll::new();
-    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
+    let newest = scope_core::window::Window::roll_range_ps(&roll.setup.acq()).0;
     for defer in [false, true] {
         let s = Setup { h_pos_ps: newest, ..roll.setup };
         let (mut sh, _ro) = fresh();
@@ -2600,7 +2602,7 @@ fn held_record_too_short_for_the_fft_lets_the_decode_read() {
 fn fft_dropped_for_a_held_record_does_not_bind_another_record() {
     use scope_core::decode::job::DecodeJob;
     let roll = UartRoll::new();
-    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
+    let newest = scope_core::window::Window::roll_range_ps(&roll.setup.acq()).0;
     let s = Setup { h_pos_ps: newest, ..roll.setup };
     let (mut sh, _ro) = fresh();
     let mut job = DecodeJob::new();
@@ -2698,7 +2700,7 @@ fn held_decode_of_an_unwritten_window_ends_empty() {
     use scope_core::decode::job::{DecodeJob, Phase};
     let roll = UartRoll::new();
     let oldest = roll.setup.h_pos_ps;
-    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
+    let newest = scope_core::window::Window::roll_range_ps(&roll.setup.acq()).0;
     let mut job = DecodeJob::new();
     // (window position, runs with a decode read, the list is empty)
     for (h_pos_ps, reads, empty) in [(oldest, 1, true), (newest, 2, false), (oldest, 1, true)] {
@@ -3411,6 +3413,7 @@ fn the_variance_of_levels_does_not_overflow() {
         sum,
         sq,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     // codes +-10 in equal numbers: mean 0, variance 100
     assert_eq!(levels(1000, 0, 100_000).variance(), 100);

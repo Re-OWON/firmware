@@ -171,6 +171,10 @@ impl Ports for Engine {
     fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         None
     }
+    /// As fw acquire/generator.rs `gen_ready`: the refusal `set_gen` answers.
+    fn gen_ready(&mut self) -> Result<(), GenError> {
+        self.arb.refuse.map_or(Ok(()), Err)
+    }
     fn set_gen(&mut self, g: Option<&Gen>) -> Result<(), GenError> {
         self.arb.sets.push(g.copied());
         self.bus.write_raw(GEN_ON, 0);
@@ -893,9 +897,11 @@ fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
         sum: 0,
         sq: 0,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     [
         Some(scope_core::measure::Update {
+            aliased: false,
             levels,
             timing: None,
             run_mean: None,
@@ -2480,9 +2486,11 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
         sum: 0,
         sq: 0,
         tone: Some(bin),
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     u.app.meas_last = [None; 2];
     u.app.meas_last[ch as usize] = Some(scope_core::measure::Update {
+        aliased: false,
         levels,
         timing: None,
         run_mean: None,

@@ -77,10 +77,11 @@ pub(super) fn levels_state(
     lane: Lane,
     setup: &Setup,
     total: u32,
+    rail: Rail,
 ) -> MeasState {
     MeasState::LevelHistogram(match lane {
         Lane::Math => LevelHistogram::of_math(),
-        _ => LevelHistogram::with_tone(tone_cfg(tone_uhz, setup, total)),
+        _ => LevelHistogram::of_channel(rail, tone_cfg(tone_uhz, setup, total)),
     })
 }
 

@@ -320,7 +320,7 @@ fn a_box_too_narrow_for_the_name_of_a_rom_command_shows_its_byte() {
     use scope_core::decode::list::Kind;
     let m = decoded(0);
     let row = |e: Entry| pixels(&render(&m, &[e], PX1), ROW);
-    let command = |end| Entry::new(Kind::Control, 150, end, 0x33, Fault::None);
+    let command = |end| Entry::new(Kind::RomCommand, 150, end, 0x33, Fault::None);
     let byte = |end| Entry::uart(150, end, 0x33, Fault::None);
     assert_eq!(row(command(174)), row(byte(174)));
     assert_ne!(row(command(210)), row(byte(210)));

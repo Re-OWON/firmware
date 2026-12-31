@@ -116,10 +116,6 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                         let shown = (user.show() + 1) % options.count().max(1) as u8;
                         field_answer(item, F_KEYS[slot], options.count(), serial, shown)
                     }
-                    Item::Action { act: Act::BodeGo, .. } => {
-                        assert!(m.user.bode_running() && m.user.trend(), "{at}");
-                        Event::Redraw
-                    }
                     Item::Action { act: Act::BodeStop, .. } => {
                         assert!(!m.user.bode_running(), "{at}");
                         Event::Redraw

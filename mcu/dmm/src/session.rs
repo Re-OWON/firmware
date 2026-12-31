@@ -384,6 +384,14 @@ impl Session {
         self.asked_state().is_some() || self.asked.and_then(|a| a.auto).is_some_and(|a| a.counts())
     }
 
+    /// The shown reading may still be another quantity than the sets asked for: a function or input
+    /// switch or a REL key waits or has just been sent. A new range keeps the quantity; a held
+    /// reading is the one the user froze.
+    pub fn reading_outdated(&self) -> bool {
+        let rel = self.asked.and_then(|a| a.rel).is_some_and(|a| a.counts());
+        !self.hold && (self.asked_state().is_some() || rel)
+    }
+
     /// The chip's function and input once the keys on their way took effect: a `:DMM` set starts
     /// from it.
     pub fn state_after_sets(&self) -> Option<State> {

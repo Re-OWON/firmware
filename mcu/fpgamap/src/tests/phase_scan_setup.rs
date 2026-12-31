@@ -68,6 +68,7 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
             ..TrigQual::default()
         },
         trig_decode: scope_core::decode::menu::PackedOptions::ZERO,
+        trig_other_probe: scope_core::user::ProbeRatio::ONE,
         xy: true,
         mode: scope_core::setup::AcqMode::Peak,
         seg_lp: scope_core::setup::SegLp::OFF,

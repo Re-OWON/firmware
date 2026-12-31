@@ -1,5 +1,6 @@
 //! The state of the acquisition engine (fpgamap::acquire) that the pure readers of a record need.
 
+use crate::meas_stream::Rail;
 use crate::timebase::Tb;
 
 /// The record generation and RUN/STOP state as the readers of the record need them (take loop, CSV
@@ -15,6 +16,8 @@ pub struct RecordView {
     /// (`Acquire::ets_gain`: the last start's `Fe::gain`; a later setting changes it only by a new
     /// start): the ETS bins' `trig_align::code64`.
     pub gain: [i16; 2],
+    /// Where an overdriven channel of this record ends (of the same `Fe`).
+    pub rail: Rail,
     /// The pre/post split (`Acq::split`) the record was written with: that of h_pos at the last
     /// start or resume. A held record keeps it while h_pos pans (`Setup::record_acq`).
     pub split: i16,
@@ -35,8 +38,15 @@ impl RecordView {
 
     /// A running acquisition of a centred record (split 0), generation 0: for the `setup::*`
     /// functions that read only the RUN/STOP state and the split.
-    pub const RUNNING: RecordView =
-        RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+    pub const RUNNING: RecordView = RecordView {
+        stopped: false,
+        gen: 0,
+        gain: [1024; 2],
+        rail: Rail::HIGHEST,
+        split: 0,
+        view: None,
+        view_steps: 0,
+    };
     /// A RUN/STOP-stopped acquisition, generation 0 (as `RUNNING`).
     pub const STOPPED: RecordView = RecordView { stopped: true, ..RecordView::RUNNING };
 

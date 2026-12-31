@@ -1,11 +1,13 @@
 """Main-loop part of hot_calls.py (which runs it): every function that a main-loop pass reaches.
 
-pass_check walks an ELF (hot_calls.Elf) from the functions that main_pass calls and FAILs on a slow
-function that neither PASS_EVENT nor PASS_SLOW names. pass_selftest: hot_calls.py --selftest.
+pass_check walks an ELF (hot_calls.Elf) from the functions that main_pass calls and FAILs on a
+function that neither PASS_EVENT nor PASS_SLOW names and that lies behind the fast block of
+mcu/fw/memory.x: such code is fast only as long as the block is short enough for it.
+pass_selftest: hot_calls.py --selftest.
 """
 import re
 
-from hot_calls import SLOW, Elf, find_roots, pointer_edges, reach
+from hot_calls import SLOW, Elf, find_roots, place, pointer_edges, reach
 
 # The main loop. main_pass is inlined into main, whose direct callees are then the roots: every pass
 # function, and the start-up code before the loop.
@@ -25,7 +27,7 @@ PASS_EVENT = {
     r'^ui::screen::draw$': 'checked by the walk from ROOTS',
     r'^OUTLINED_FUNCTION_': 'a few instructions, placed by link_cold.py from who refers to them',
     # start-up, before the loop
-    r'^hds307s_fw::(pass::boot::|(pass::acq::)?image_loaded_start$|drive::recover)': 'start-up',
+    r'^hds307s_fw::(pass::boot::|(pass::acq::)?image_loaded_start$|drive::recover|handover::quiesce$)': 'start-up',
     r'^hds307s_fw::pass::image::(load_image|image_features|boot_ready_wait|cold::(start_image|send_display_setup)$)': 'start-up',
     r'^hds307s_fw::pass::selfcal::boot_notes': 'start-up',
     r'^settings::(fixed_file::open|store::Store>::)': 'start-up, a settings save',
@@ -57,7 +59,7 @@ PASS_EVENT = {
     r'^<app::timers::Limits>::chosen': 'a poll of 2 s, a SCPI message that changed something',
     r'^hds307s_fw::pass::timers::upgrade_state': 'a poll of 2 s',
     r'^<app::command::App>::runs_measure_math': 'measure tick (100 ms), start of a take run',
-    r'^<scope_core::measure::Update>::(longest_period_ps|run_mean_is_of_the_record)':
+    r'^<scope_core::measure::Update>::(longest_period_ps|run_mean_is_of_the_record|judge_alias)':
         'measure tick (100 ms)',
     r'^scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
@@ -98,7 +100,6 @@ PASS_SLOW = {
     r'^hds307s_fw::pass::scpi_link::scpi_after$': 'returns when no change waits',
     r'^<fpgamap::screen_wait::ScreenWait>::abort::': 'while no query is suspended',
     r'^hds307s_fw::drive::cold::table_guard_session$': 'three tests of the disk state',
-    r'^<usb_disk::Disk>::bus_state$': 'a compare',
     r'^<app::readout_view::CounterHold>::track$': 'while the scope screen has a setup',
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
     r'^<dmm::Plan>::steps$': 'DmmLink::busy, twice per pass',
@@ -127,7 +128,8 @@ PASS_SLOW = {
 
 
 def pass_check(e, lists=False, known=PASS_SLOW):
-    """(rc, lines): the slow functions that a main-loop pass reaches."""
+    """(rc, lines): the functions behind the fast block that a main-loop pass reaches."""
+    slow_from = e.slow_from()
     start, fails = find_roots(PASS_ROOTS, e.name, e.starts, PASS_INLINED, e.calls)
     if fails:
         return 1, fails
@@ -135,7 +137,7 @@ def pass_check(e, lists=False, known=PASS_SLOW):
     named = lambda table, a: next((r for r in table if re.search(r, e.name(a))), None)
     seen, _ = reach(start, edges, e.name, PASS_EVENT)
     lines, bad, used, events = [], 0, {}, 0
-    for a in sorted(x for x in seen if x >= SLOW):
+    for a in sorted(x for x in seen if x >= slow_from):
         if named(PASS_EVENT, a):
             events += 1
             continue
@@ -148,9 +150,9 @@ def pass_check(e, lists=False, known=PASS_SLOW):
             continue
         bad += 1
         callers = sorted(e.name(c)[:80] for c in seen
-                         if c < SLOW and a in edges(c) and not named(PASS_EVENT, c))
-        lines.append('  SLOW in the main-loop pass 0x%08x %d B %s <- %s'
-                     % (a, e.sizes[a], e.name(a)[:160], ' | '.join(callers) or 'main'))
+                         if c < slow_from and a in edges(c) and not named(PASS_EVENT, c))
+        lines.append('  %s in the main-loop pass 0x%08x %d B %s <- %s'
+                     % (place(a), a, e.sizes[a], e.name(a)[:160], ' | '.join(callers) or 'main'))
     for r in known:
         if r not in used:
             bad += 1
@@ -172,15 +174,17 @@ def pass_selftest():
     compare = ('<core::option::Option<&scope_core::gen_mod::GenMod>>::is_some_and::'
                '<<fpgamap::gen::ModRun>::sync_due::{closure#0}>')
     known = {r'^known$': 'k'}
+    STEXT = SLOW - 0x1000
     cases = [('compare in slow flash', compare, SLOW + 0x100, {}, 1, 'SLOW in the main-loop pass'),
              ('compare in fast flash', compare, 0x8000300, {}, 0, 'PASS'),
+             ('compare behind the fast block', compare, STEXT + 0x100, {}, 1, 'NO PLACE'),
              ('an event function', 'hds307s_fw::pass::image::lock_poll', SLOW + 0x100, {}, 0,
               'PASS'),
              ('a known call', 'known', SLOW + 0x100, known, 0, 'PASS'),
              ('a known call, now fast', 'known', 0x8000300, known, 1, 'PASS_SLOW entry')]
     good = 0
     for what, callee, at, table, want, text in cases:
-        nm = '08000100 00000008 T main_fn\n08000200 00000008 T timed\n%08x 00000060 T callee' % at
+        nm = '%08x T _stext\n08000100 00000008 T main_fn\n08000200 00000008 T timed\n%08x 00000060 T callee' % (STEXT, at)
         dis = '\n'.join(['08000100 <main_fn>:', ' 8000100:\tbl\t8000200 <timed>',
                          ' 8000104:\tbx\tlr', '08000200 <timed>:',
                          ' 8000200:\tbl\t%x <callee>' % at, ' 8000204:\tbx\tlr',

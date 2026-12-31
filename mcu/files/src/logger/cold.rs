@@ -59,7 +59,9 @@ impl Logger {
         let end_ps = (i64::from(self.elapsed_ms(ms)) - age_ms) * 1_000_000_000;
         let rows = entries.len() + usize::from(entries.len() >= LIVE_ENTRIES);
         if list.count != at.list || rows < at.rows {
-            let lost = at.lost + (at.rows - at.next + list.unsure) as u32;
+            // the row `List full` is no frame
+            let left = at.rows.min(LIVE_ENTRIES).saturating_sub(at.next);
+            let lost = at.lost + (left + list.unsure) as u32;
             at = Place { list: list.count, rows, next: list.unsure, lost };
         }
         for _ in 0..DECODE_ROWS_PER_PASS {

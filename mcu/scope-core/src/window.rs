@@ -156,6 +156,11 @@ impl Window {
         }
     }
 
+    /// The record sample in the screen centre (column 150, `half_span`).
+    pub fn centre(&self) -> i32 {
+        self.win_start + self.half_span() as i32
+    }
+
     /// The window `mode` over `len` points whose first sample is `first` in the record.
     pub const fn new(mode: Mode, first: i32, len: u16) -> Window {
         Window { mode, win_start: first, win_len: len }
@@ -247,7 +252,8 @@ impl Window {
 
     /// Roll (scan, `Acq::roll`) window while running: the read-out window ends at the record end,
     /// so the last point is the newest element and the trace grows from the right edge; h_pos is
-    /// ignored while rolling (a held roll record pans by h_pos through `at`, as any held record).
+    /// ignored while rolling (a held roll record pans this window by h_pos: `panned`, inside
+    /// `roll_range_ps`).
     pub fn roll(acq: &Acq) -> Window {
         let mut w = Window::of(acq);
         w.win_start = acq.depth.samples() as i32 - w.span() as i32;
@@ -401,6 +407,14 @@ impl Window {
         let (before, points) = (i64::from(w.win_len / 2), i64::from(w.win_len));
         let time = |points: i64| points * sample / i64::from(ratio);
         ((trig - last) * sample + time(points - 1 - before), trig * sample - time(before))
+    }
+
+    /// Horizontal positions in ps that move the picture of a held roll record: its window (`roll`)
+    /// `panned` from the newest samples (0) to the oldest ones.
+    #[cfg_attr(target_os = "none", optimize(size))] // on a pan
+    pub fn roll_range_ps(acq: &Acq) -> (i64, i64) {
+        let (lo, hi) = Window::roll(acq).shift_range(acq);
+        samples_ps(acq, lo, hi)
     }
 
     /// The end of `pan_range_ps` at which `h_pos_ps` stands (or beyond it).

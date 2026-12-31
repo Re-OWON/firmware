@@ -77,7 +77,7 @@ Set Type to Normal for these. The field Slope is on page 2, Band on page 4.
 | Timeout | a line that goes silent | Arb, Type UART; Slope Falling, Time 2ms: the pause after each message |
 | Runt | a pulse that is not high enough | Square 10 kHz, Mod AM, Depth 80 %; Band 0.5div, level near the top |
 | Slope | an edge that is too slow | Ramp 1 kHz; Cond Longer, Time 10μs. A Square does not trigger |
-| Window | a voltage that leaves its limits | Sine 1 kHz; Band 1div triggers, Band 4div does not |
+| Window | a voltage that leaves its limits | Sine 1 kHz, 2 divisions tall; Band 1div triggers, Band 4div does not |
 | Serial | one value on a bus | [Reading a bus](decoding.md#stop-at-one-value) |
 
 Next: [short pulses, noise and long records](looking-closer.md).

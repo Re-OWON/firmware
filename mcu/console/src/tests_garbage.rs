@@ -18,7 +18,6 @@ const HEADS: &[&str] = &[
     "CRASH?",
     "DECODE?",
     "DMM?",
-    "DMMPWR",
     "DMMUI",
     "ETS?",
     "FE?",
@@ -79,7 +78,6 @@ const HEADS: &[&str] = &[
     "SREAD?",
     "STAT?",
     "UP?",
-    "XE",
 ];
 /// Argument tokens.
 const TOKENS: &[&str] = &[

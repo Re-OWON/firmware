@@ -344,14 +344,6 @@ impl DmmLink {
         Some((self.newest, n))
     }
 
-    /// Console `DMMPWR`: DMM power line now; false = link closed.
-    pub fn raw_power(&mut self, on: bool, fpga: &mut impl fpgamap::Bus) -> bool {
-        self.open && {
-            self.set_power(on, fpga);
-            true
-        }
-    }
-
     /// Runs the due plan steps and reads the ring to its end; the newest frame waits for
     /// `take_newest`. True = START_TIMEOUT_MS passed without a frame: call again, until it is
     /// false.

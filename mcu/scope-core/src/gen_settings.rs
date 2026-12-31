@@ -1861,66 +1861,31 @@ mod tests {
         }
     }
 
-    /// Go in DC with an amplitude held before it, the user selects Sine during the sweep: the
-    /// amplitude held comes back, with the Offset the user sets after it.
-    #[test]
-    fn give_back_after_go_in_dc_keeps_the_amplitude_held() {
-        for offset in [None, Some(300)] {
-            let mut g = GenSettings::new();
-            g.set(Field::Ampl, 1000);
-            g.set_kind(Kind::Dc);
-            let mut kept = g.freq_dependent();
-            g.set(Field::Freq, 30_000_000);
-            user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
-            if let Some(o) = offset {
-                user_edit(&mut g, &mut kept, |g| {
-                    g.set(Field::Offset, o);
-                });
-            }
-            g.give_back(&kept);
-            assert_eq!(
-                (g.kind, g.get(Field::Ampl), g.get(Field::Offset)),
-                (Kind::Sine, 1000, offset.unwrap_or(0)),
-                "{offset:?}"
-            );
-            let mut h = GenSettings::new();
-            assert!(h.restore(&g.saved_bytes()));
-            assert_eq!(h.get(Field::Ampl), 1000);
-        }
-    }
-
     /// The peak at the end of the sweep is lower than the amplitude of Go around the Offset the
-    /// user set in DC (High Z, peak 2500 mV; Go in Sine 4000 mV, or in DC with 4000 mV held):
-    /// the Offset stays, the amplitude takes what the peak leaves (as the generator showed it).
+    /// user set in DC (High Z, peak 2500 mV; Go in Sine 4000 mV): the Offset stays, the amplitude
+    /// takes what the peak leaves (as the generator showed it).
     #[test]
     fn give_back_keeps_an_offset_of_the_user_the_peak_cuts_the_amplitude_around() {
-        for go_in_dc in [false, true] {
-            let mut g = GenSettings::new();
-            g.set_high_z(true);
-            g.set(Field::Ampl, 4000);
-            if go_in_dc {
-                g.set_kind(Kind::Dc);
-            }
-            let mut kept = g.freq_dependent();
-            g.set(Field::Freq, 30_000_000);
-            if !go_in_dc {
-                user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
-            }
-            user_edit(&mut g, &mut kept, |g| {
-                g.set(Field::Offset, 2000);
-            });
-            user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
-            assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (1000, 2000), "shown");
-            let mut h = g;
-            h.give_back(&kept);
-            let want = (Kind::Sine, 1000, 2000);
-            assert_eq!((h.kind, h.get(Field::Ampl), h.get(Field::Offset)), want, "dc {go_in_dc}");
-            // the record written during the sweep (`App::saved_gen_bytes`) holds the same levels
-            let mut r = GenSettings::new();
-            r.set_high_z(true);
-            assert!(r.restore(&h.saved_bytes()));
-            assert_eq!((r.get(Field::Ampl), r.get(Field::Offset)), (1000, 2000), "saved");
-        }
+        let mut g = GenSettings::new();
+        g.set_high_z(true);
+        g.set(Field::Ampl, 4000);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000);
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
+        user_edit(&mut g, &mut kept, |g| {
+            g.set(Field::Offset, 2000);
+        });
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (1000, 2000), "shown");
+        let mut h = g;
+        h.give_back(&kept);
+        let got = (h.kind, h.get(Field::Ampl), h.get(Field::Offset));
+        assert_eq!(got, (Kind::Sine, 1000, 2000));
+        // the record written during the sweep (`App::saved_gen_bytes`) holds the same levels
+        let mut r = GenSettings::new();
+        r.set_high_z(true);
+        assert!(r.restore(&h.saved_bytes()));
+        assert_eq!((r.get(Field::Ampl), r.get(Field::Offset)), (1000, 2000), "saved");
     }
 
     /// A frequency the user set (the sweep ends there) lowers the peak: it cuts the levels as it

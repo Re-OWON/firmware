@@ -231,7 +231,7 @@ def asks_for_one_image_of_each_board(f):
     f.bundles = every
     with open(f.path("hds2102_ls", "stamp.txt"), "w") as stamp:
         stamp.write("DEVIATIONS: fork=8520994n3 image=product board=other\n")
-    ok.append(f.refused("for the board other, which BOARDS"))
+    ok.append(f.refused("for the board other, which boards.json"))
     f.bundle("hds2102_ls")
     return all(ok) and f.builds == built
 

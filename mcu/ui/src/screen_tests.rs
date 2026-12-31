@@ -326,6 +326,25 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     assert_eq!(run.trig_mean_px, [7, 9][s.trig_source.index()]);
 }
 
+/// The record bar of a roll says where its picture is: the newest samples while it runs, moved by
+/// the position once it is stopped.
+#[test]
+fn the_record_bar_of_a_roll_is_its_picture() {
+    let m = crate::menu_harness::Menu::default();
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
+    let tb = scope_core::acq::ROLL_FROM_TB;
+    let mut s = Setup { tb, ..Setup::default() };
+    let end = |s: &Setup, held| {
+        let run = RunMarks { held, ..RUN };
+        let bar = screen::live_input(&m, &m.user, (s, 0, tb), run, p, [0; 2]).record;
+        i64::from(bar.first) + i64::from(bar.shown)
+    };
+    let depth = i64::from(s.depth.samples());
+    s.h_pos_ps = 100 * s.acq().derive().sample_ps() as i64;
+    assert!(s.roll());
+    assert_eq!((end(&s, false), end(&s, true)), (depth, depth - 100));
+}
+
 /// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane
 /// (I2C: the data lane CH2) although the edge Source item says CH1; the lane swap bit moves it to
 /// CH1; Edge keeps the Source item.

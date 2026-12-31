@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hot-path slow-flash check: FAIL on a function that the per-band and per-pass code reaches at or above HOT_END (flashmap.py: slow flash).
+"""Hot-path slow-flash check: FAIL on a function that the per-band and per-pass code reaches behind the fast block of memory.x or in slow flash.
 Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]
          --reachable: every reachable hot-path function, for #[optimize(speed)] picks; --inline: MUST_INLINE helpers called out of line;
          --memx: the allow-list block of memory.x equals the walk (memx_list), --write writes the block
@@ -174,6 +174,10 @@ class Elf:
     the linker fill in the word or instruction there (link_sites.py); a number that equals the
     address of a function is no pointer. Without a link record every such number counts as one."""
 
+    def slow_from(self):
+        """Code from here on has no place in the fast block: slow, or fast only while the block is short."""
+        return min(SLOW, self.stext or SLOW)
+
     def __init__(self, elf, texts=None, linked=None):
         self.starts, self.sizes, self.objects, self.cut = {}, {}, {}, {}
         if texts is None:
@@ -187,8 +191,12 @@ class Elf:
         else:
             nm, dis, dumps = texts
         self.linked = linked or (lambda a: True)
+        self.stext = None   # the end of the fast block of mcu/fw/memory.x
         for line in nm.splitlines():
             p = line.split()
+            if p[-1:] == ['_stext']:
+                self.stext = int(p[0], 16)
+                continue
             if len(p) in (3, 4) and p[-2] in 'tT' and not p[-1].startswith('.L') and not p[-1].startswith('$'):
                 self.starts[int(p[0], 16) & ~1] = p[-1]
                 self.sizes[int(p[0], 16) & ~1] = int(p[1], 16) if len(p) == 4 else 0
@@ -339,6 +347,11 @@ def cut_lines(e):
             % (n[:60] or '?', w, k) for w, (n, k) in sorted(e.cut.items())]
 
 
+def place(a):
+    """The word of a finding: what is wrong with the address of a function that has to be fast."""
+    return 'SLOW' if a >= SLOW else 'NO PLACE (name it in .rodata_fast of memory.x)'
+
+
 def walk_plain(e, roots):
     """(seen, via) of the plain walk (no mode flag, --list, --reachable, --memx): reach over the
     pointer edges, the same as the hot set's.
@@ -476,7 +489,8 @@ def main():
             print('  reach 0x%08x %s' % (a, dem.get(starts[a], starts[a])[:140]))
     bad = allowed = 0
     allowed_names = []
-    for a in sorted(x for x in seen if x >= SLOW):
+    slow_from = e.slow_from()
+    for a in sorted(x for x in seen if x >= slow_from):
         n = dem.get(starts[a], starts[a])
         why = next((w for r, w in ALLOW.items() if re.search(r, n)), None)
         if why:
@@ -489,8 +503,8 @@ def main():
         # Every reachable fast caller, not only the first found: one fix pass per gate run.
         callers = sorted(dem.get(starts[c], starts[c])[:80]
                          + ('' if a in calls.get(c, ()) else ' (pointer)')
-                         for c in seen if c < SLOW and a in edges(c))
-        print('  SLOW 0x%08x %s <- %s' % (a, n[:110], ' | '.join(callers) or '?'))
+                         for c in seen if c < slow_from and a in edges(c))
+        print('  %s 0x%08x %s <- %s' % (place(a), a, n[:110], ' | '.join(callers) or '?'))
     print('%s hot-path calls: %d reachable from %d root(s), %d slow (%d allowed)' % ('FAIL' if bad else 'PASS', len(seen), len(roots), bad + allowed, allowed))
     rc, lines = hot_pass.pass_check(e, '--list' in sys.argv)
     for l in lines:

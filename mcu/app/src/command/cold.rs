@@ -2,6 +2,7 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 use scope_core::fft::Fft;
+use scope_core::window::Window;
 
 impl App {
     /// The held record the horizontal position moves (`HeldRecord`); None = running, or nothing
@@ -30,12 +31,12 @@ impl App {
     #[inline(never)]
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
-        let acq = shown.record_acq(ports.record().split).derive();
-        self.user.h_pos_ps = scope_core::decode::table::centre_h_pos_ps(
-            sample,
-            acq.trig_sample,
-            acq.rate_milli_sps(),
-        );
+        let acq = shown.record_acq(ports.record().split);
+        let derived = acq.derive();
+        // the window that `display_window` moves by the horizontal position
+        let centre = if shown.roll() { Window::roll(&acq).centre() } else { derived.trig_sample };
+        self.user.h_pos_ps =
+            scope_core::decode::table::centre_h_pos_ps(sample, centre, derived.rate_milli_sps());
         let held = self.held_record(ports);
         controls::clamp_h_pos(&mut self.user, held.as_ref());
         self.restart_with(ports);

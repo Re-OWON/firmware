@@ -2,8 +2,8 @@
 //! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain
 //! numbers in the header's unit (no value = empty field); DMM mode: elapsed seconds, the reading
 //! text, its unit and the range text; decode log: one row per decoded frame. Host-tested
-//! (tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass files.rs) and
-//! starts / stops it (keys.rs, power.rs).
+//! (src/tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass files.rs)
+//! and starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileName, FileResult, Lend, SECTOR};
 use core::fmt::Write as _;

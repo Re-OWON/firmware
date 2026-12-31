@@ -241,9 +241,12 @@ pub(super) fn noise_text(q: &mut QuantityBuf, s: &GenSettings) {
     let _ = q.text().write_str(" mVpp");
 }
 
-/// `v` (10^base units) with the digits from the leading one (or the cursor's) down to at most 8
-/// significant ones (never above the cursor or below `lo_e`); returns the cursor digit's char
-/// index.
+/// `v` (10^base units) with the digits from the leading one (or the cursor's) down to the 8th
+/// significant one (never above the cursor or below `lo_e`); the zeros a cursor above the value
+/// puts in front do not count. `lo_e` is the lowest cursor digit of this value: with digits below
+/// it (a frequency set by its period or by a host, a pulse width set by its duty) the value shows
+/// at least 4 significant ones, so the row is within 0.05 % of the output. Returns the cursor
+/// digit's char index.
 pub(super) fn format(buf: &mut QuantityBuf, v: i64, s: &Spec, cur: i32, lo_e: i32) -> usize {
     let t = buf.text();
     let a = v.unsigned_abs();
@@ -256,7 +259,10 @@ pub(super) fn format(buf: &mut QuantityBuf, v: i64, s: &Spec, cur: i32, lo_e: i3
     } else {
         0
     };
-    let lowest = cur.min((top - 7).max(lo_e));
+    let mut lowest = cur.min((lead - 7).max(lo_e));
+    if !a.is_multiple_of(pow10(lo_e - s.base) as u64) {
+        lowest = lowest.min((lead - 3).max(s.base));
+    }
     let q = div_round_u(a, pow10(lowest - s.base) as u64);
     // Rounding carried into a new leading digit.
     top = top.max(lead_e(q, lowest));

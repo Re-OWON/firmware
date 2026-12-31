@@ -11,6 +11,7 @@ use crate::{Bus, image, regs};
 use scope_core::acq::{Height, Hyst};
 use scope_core::channel::ChannelId;
 use scope_core::fe::{Cal, Fe};
+use scope_core::meas_stream::Rail;
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;
@@ -205,6 +206,7 @@ impl Acquire {
             stopped: self.run.stopped(),
             gen: self.record_gen,
             gain: self.ets_gain(),
+            rail: self.last_fe.as_ref().map_or(Rail::HIGHEST, Rail::of),
             split: self.split,
             view: self.view,
             view_steps: self.view_steps,
@@ -628,4 +630,4 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
 mod deep_stop_tests;
 #[cfg(test)]
 #[path = "acquire_tests.rs"]
-mod tests;
+pub(crate) mod tests;

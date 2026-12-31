@@ -94,8 +94,8 @@ Peak tb 19 LPF1
 Peak tb 19 LPF2
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
   lanes 70388983 meas b960ec5b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
-  pops 25176 bursts 215 bus 67f19ebf decode 33925304
-  lanes 9a440261 meas d1ddf675 clocks 7cc86127 fft d7b6f58b arena f24dd5fa
+  pops 16984 bursts 151 bus fa7bc995 decode 33925304
+  lanes 9a440261 meas 858161bf clocks e0e23c23 fft 304ff7fb arena 8993ccb6
   pops 9866 bursts 73 bus 5267e0c8 decode 97667e96
   lanes 46df14cb meas af24e146 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
   pops 9866 bursts 73 bus 5267e0c8 decode e3efabbd

@@ -2,8 +2,9 @@
 //! through the whole record, Run goes back to the ranges of the user's own Setup.
 use super::*;
 use crate::controls::{HeldRecord, arrow};
-use scope_core::acq::Acq;
+use scope_core::acq::{Acq, AcqMode, ROLL_FROM_TB};
 use scope_core::focus::{Arrow, Focus};
+use scope_core::setup::display_window;
 use scope_core::window::Window;
 
 /// 32K at 2 ms/div (1.25 MSa/s), stopped and looked at with 10 us/div.
@@ -76,4 +77,52 @@ fn the_offset_command_and_the_screen_head_have_the_divisions_of_the_picture() {
     };
     position("10us", "10us");
     position("5ns", "5.0ns");
+}
+
+/// A stopped roll at each end of its record: a press beyond the end leaves the position there, and
+/// the first press back moves the picture. Else the user presses Left or Right many times and the
+/// picture stands still. The end is reached by the keys, the offset command, the jump of the event
+/// list and a stop with a position that only a running roll takes.
+#[test]
+fn a_stopped_roll_moves_with_the_first_press_back_from_each_end() {
+    for mode in [AcqMode::Sample, AcqMode::Peak] {
+        let mut u = Unit::boot();
+        (u.app.user.tb, u.app.user.mode) = (ROLL_FROM_TB, mode);
+        let acq = u.app.user.acq();
+        let (_, far) = Window::h_range_ps(&acq);
+        let sample_ps = acq.derive().sample_ps() as i64;
+        let last = acq.depth.samples() - 1;
+        for (out, back, stop_at, offset, sample) in [
+            (Arrow::Right, Arrow::Left, far, "100000", 0),
+            (Arrow::Left, Arrow::Right, -far, "-100000", last),
+        ] {
+            for way in ["stop", "keys", "offset", "jump"] {
+                u.app.user.h_pos_ps = if way == "stop" { stop_at } else { 0 };
+                u.app.restart_user(&mut u.engine);
+                u.key(Key::RunStop);
+                let shown = u.app.acq_setup.unwrap();
+                assert!(shown.roll() && u.engine.stopped);
+                let held = HeldRecord { shown, rec: u.engine.record() };
+                let press = |u: &mut Unit, key| {
+                    arrow(&mut u.app.user, Focus::Horizontal, key, NO_MEANS, Some(&held), 0);
+                    u.app.restart_with(&mut u.engine);
+                    let first = display_window(&u.app.acq_setup.unwrap(), &held.rec).first();
+                    (u.app.user.h_pos_ps / sample_ps, first)
+                };
+                match way {
+                    "keys" => (0..200).for_each(|_| _ = press(&mut u, out)),
+                    "offset" => _ = u.scpi(&format!(":HORizontal:OFFSet {offset}")),
+                    "jump" => assert!(u.app.list_jump(&mut u.engine, sample)),
+                    _ => {}
+                }
+                let picture = display_window(&u.app.acq_setup.unwrap(), &held.rec).first();
+                let (end, still) = (press(&mut u, out), press(&mut u, out));
+                let moved = press(&mut u, back);
+                let ctx = format!("{mode:?} {out:?} {way}: end {end:?}, {still:?}, back {moved:?}");
+                assert!(end == still && end.1 == picture, "{ctx}");
+                assert_eq!((moved.0 - end.0).abs(), i64::from((moved.1 - end.1).abs()), "{ctx}");
+                assert_ne!(moved.1, end.1, "{ctx}");
+            }
+        }
+    }
 }

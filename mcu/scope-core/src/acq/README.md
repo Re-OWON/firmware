@@ -98,6 +98,7 @@ filled neighbours (through the caller's `ColumnSpans`). Otherwise the real-time 
 pixel for pixel the Sample trace. The bins clear on a setup change, a change of the bin ratio, RUN
 after STOP, a running frame ETS did not read (Math, XY, Single), and after `ETS_AGE` records
 without a lock (the timeout, shown as "ETS?"). STOP freezes the bins and keeps the shown state.
+Over a record ETS did not take the state shown is `Fill`, also after a lock or a timeout.
 
 ## trig_align
 

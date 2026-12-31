@@ -18,6 +18,7 @@ fn levels(n: u32) -> SignalLevels {
         sum: 5 * i64::from(n),
         sq: 100 * u64::from(n),
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     }
 }
 fn update(n: u32, events: u32) -> Option<Update> {
@@ -323,6 +324,22 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
         false,
     );
     assert_eq!(h.trend_points().count(), 2, "no fresh run: no point");
+}
+
+/// The Trend of a Phase that reads +179.9 and -179.9 degrees in turn is a trace of 0.2 degrees, not
+/// one of full height.
+#[test]
+fn trend_of_a_phase_goes_on_past_180_degrees() {
+    let (mut tr, mut h) = (settings(mask(&[Kind::Phase]), 0, 0), trend_hold());
+    tr.set_trend(true);
+    let mut stats = Stats::new();
+    for phase in [179_900, -179_900, 179_900] {
+        let mut all = [None; Kind::COUNT];
+        all[Kind::Phase.index()] = Some(Value::MilliDeg(phase));
+        stats.push(&all, None);
+        trend(&mut h, &stats, &tr, &setup(true, true), true);
+    }
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [179_900, 180_100, 179_900]);
 }
 
 #[test]
@@ -746,20 +763,48 @@ fn a_probe_change_restarts_the_math_values() {
     assert_eq!(shown.stats().kind(Kind::Max.index()).count, 0);
 }
 
-/// Two channel updates whose tones give Gain / Phase / Delay (as in `pair_value_from_two_updates`).
-fn tone_pair() -> [Option<Update>; 2] {
+/// Two channel updates whose tones at `f_uhz` give Gain / Phase / Delay, `ch2` = the bin of CH2
+/// (real and imaginary part) against a CH1 of phase 0.
+fn tone_pair(f_uhz: u64, ch2: (i32, i32)) -> [Option<Update>; 2] {
     let rate = Setup::default().acq().derive().rate_milli_sps();
-    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(1_000_000_000, rate)).unwrap();
+    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(f_uhz, rate)).unwrap();
     let upd = |re, im| {
         let tone = Some(scope_core::tone::Bin { re, im, step });
         Update::of(Some(SignalLevels { tone, ..levels(10) }), None, Some(2), StatsRaw::default())
     };
-    [upd(16384, 0), upd(0, 8192)]
+    [upd(16384, 0), upd(ch2.0, ch2.1)]
+}
+
+/// An inverting amplifier at 1 kHz: the phase goes to and fro between 179.9 and -179.9 degrees and
+/// the delay between -499.7 and 499.7 us. The average is half a period, not 0, and the Trend has no
+/// jump of a period. A new generator frequency starts the statistics and the Trend again.
+#[test]
+fn delay_statistics_count_around_half_a_period_of_one_tone() {
+    let s = setup(true, true);
+    let (mut st, mut sh, mut h) = (settings(mask(&[Kind::Delay]), 0, 0), shown(), trend_hold());
+    st.set_trend(true);
+    let mut run = |f_uhz, ch2| {
+        sh.readout(&st, &tone_pair(f_uhz, ch2), None, &s, 0, true);
+        trend(&mut h, &sh.stats, &st, &s, true);
+        let k = sh.stats.kind(Kind::Delay.index());
+        // the shown times in units of 0.1 us
+        let shown = [k.cur(), k.mean(), k.min(), k.max()]
+            .map(|x| (x.unwrap() + 50_000).div_euclid(100_000));
+        (k.count, shown, h.trend_points().collect::<std::vec::Vec<_>>())
+    };
+    let (ahead, behind) = ((-8192, 16), (-8192, -16));
+    run(1_000_000_000, ahead);
+    run(1_000_000_000, behind);
+    let (count, shown, trend) = run(1_000_000_000, ahead);
+    assert_eq!((count, shown), (3, [-4997, -4999, 4997, -4997]), "trend {trend:?}");
+    assert!(trend.iter().all(|&ns| (ns + 500_000).abs() < 1000), "{trend:?}");
+    let (count, shown, trend) = run(2_000_000_000, behind);
+    assert_eq!((count, shown, trend.len()), (1, [2498; 4], 1), "another tone: {trend:?}");
 }
 
 #[test]
 fn a_probe_change_restarts_the_gain_statistics() {
-    let (s, ml) = (setup(true, true), tone_pair());
+    let (s, ml) = (setup(true, true), tone_pair(1_000_000_000, (0, 8192)));
     let gain = mask(&[Kind::Gain]);
     let mut st = settings(gain, 0, 0);
     let mut sh = shown();
@@ -838,6 +883,72 @@ fn power_kinds_need_the_product_of_a_voltage_and_a_current() {
     assert_eq!(changed(&|s| s.set(Setting::MeasureSource, 0)), [false; 2], "Source CH1");
 }
 
+/// A+B of a channel at the rail and a small one stays inside the code range (its Max looks
+/// measured): no value of Source Math then, while a trace off the screen below the rail keeps them.
+#[test]
+fn math_source_has_no_value_with_a_channel_at_the_rail() {
+    let kinds = [Kind::Max, Kind::Mean, Kind::Rms];
+    let read = |c: usize, min: i8, max: i8| {
+        let mut ml = [update(10, 0), update(10, 0)];
+        let u = ml[c].as_mut().unwrap();
+        (u.levels.min, u.levels.max) = (min, max);
+        let mut sh = shown();
+        let s = settings(mask(&kinds), 2, 1);
+        sh.readout(&s, &ml, Some(&math_take(10)), &setup(true, true), 500, true);
+        kinds.map(|k| sh.meas.values[k.index()])
+    };
+    for c in 0..2 {
+        assert_eq!(read(c, -10, 119), [None; 3], "CH{} at the top", c + 1);
+        assert_eq!(read(c, -118, 30), [None; 3], "CH{} at the bottom", c + 1);
+        assert!(read(c, -110, 110).iter().all(Option::is_some), "CH{} off the screen", c + 1);
+    }
+}
+
+/// A channel cut at the rail has a tone of the right frequency and a wrong amplitude: Gain, Phase
+/// and Delay read '-' and are not counted, and a Bode point gets no gain (`pair_gain`).
+#[test]
+fn pair_kinds_have_no_value_with_a_channel_at_the_rail() {
+    let kinds = [Kind::Gain, Kind::Phase, Kind::Delay];
+    let (s, st) = (setup(true, true), settings(mask(&kinds), 0, 0));
+    let good = tone_pair(1_000_000_000, (0, 8192));
+    for c in 0..2 {
+        let mut cut = good;
+        cut[c].as_mut().unwrap().levels.max = 119;
+        let mut sh = shown();
+        sh.readout(&st, &good, None, &s, MEAS_SHOW_MS, true);
+        assert!(kinds.iter().all(|k| sh.meas.values[k.index()].is_some()));
+        sh.readout(&st, &cut, None, &s, 2 * MEAS_SHOW_MS, true);
+        assert_eq!(kinds.map(|k| sh.meas.values[k.index()]), [None; 3], "CH{} cut", c + 1);
+        assert_eq!(kinds.map(|k| sh.stats.kind(k.index()).count), [1; 3], "CH{} cut", c + 1);
+        assert_eq!(measure::pair_gain(&cut, &s, ChannelId::each(|c| st.probe(c))), None);
+    }
+}
+
+/// A-B of two signals too fast for the time base shows the edges of their aliases: Source Math has
+/// no frequency and no times then, and keeps its levels.
+#[test]
+fn math_source_has_no_times_of_an_aliased_channel() {
+    let kinds = [Kind::Freq, Kind::Period, Kind::PosWidth];
+    let (s, st) = (setup(true, true), settings(MAX | mask(&kinds), 2, 1));
+    let mut t = math_take(1000);
+    t.run.timing = Some(scope_core::meas_stream::TimingResult {
+        rising: 11,
+        last_rise: 10 * 100 * 256,
+        high: scope_core::meas_stream::Sums { sum: 50 * 256, count: 1 },
+        ..Default::default()
+    });
+    let mut ml = [update(1000, 0), update(1000, 0)];
+    let read = |ml: &[Option<Update>; 2]| {
+        let mut sh = shown();
+        sh.readout(&st, ml, Some(&t), &s, MEAS_SHOW_MS, true);
+        assert!(sh.meas.values[Kind::Max.index()].is_some());
+        kinds.map(|k| sh.meas.values[k.index()].is_some())
+    };
+    assert_eq!(read(&ml), [true; 3]);
+    ml[1].as_mut().unwrap().aliased = true;
+    assert_eq!(read(&ml), [false; 3]);
+}
+
 /// A change of a probe or of the Math choice starts the statistics of the power kinds over.
 #[test]
 fn a_probe_or_math_change_restarts_the_power_statistics() {
@@ -887,7 +998,7 @@ fn power_kinds_count_each_measurement_once() {
     let mut tick = |t: &MathMeas, ms, fresh| {
         sh.readout(&s, &ml, Some(t), &st, ms, fresh);
         trend(&mut h, sh.stats(), &pf, &st, fresh);
-        let k = POWER.map(|k| *sh.stats().kind(k));
+        let k = POWER.map(|k| sh.stats().kind(k));
         let mean = sh.stats().kind(Kind::Mean.index()).count;
         (POWER.map(|k| sh.meas.values[k]), k, mean, h.trend_points().count())
     };
@@ -907,4 +1018,18 @@ fn power_kinds_count_each_measurement_once() {
     assert_eq!(whole.3, first.3 + 1);
     let gone = tick(&MathMeas { power: None, ..later }, 2000, false);
     assert_eq!((gone.0, gone.1[1].count, gone.3), ([None; 2], 2, whole.3));
+}
+
+/// A held record keeps the counter of its own time when another signal comes to the input after the
+/// STOP, also when it is measured again; a new record takes the new counter.
+#[test]
+fn a_held_record_keeps_the_counter_of_its_signal() {
+    let mut hold = CounterHold::NEW;
+    let read = |events| StatsRaw { events, ticks: 8_000_000, extremes: None };
+    hold.last = [read(64); 2];
+    assert_eq!(hold.of_record(7, 1, false), [read(64); 2]);
+    hold.last = [read(64_000); 2];
+    assert_eq!(hold.of_record(7, 1, true), [read(64); 2]);
+    assert_eq!(hold.of_record(7, 2, true), [read(64); 2], "measured again");
+    assert_eq!(hold.of_record(8, 3, false), [read(64_000); 2]);
 }

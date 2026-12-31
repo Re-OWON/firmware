@@ -13,7 +13,8 @@ use scope_core::fft::{Peak, RunPeak, Unit};
 use scope_core::fft_peaks::ShownPeaks;
 use scope_core::hold::MaskCounts;
 use scope_core::measure::{Kind, Source, Value};
-use scope_core::setup::Setup;
+use scope_core::record_view::RecordView;
+use scope_core::setup::{Setup, display_window};
 use scope_core::timebase::Tb;
 use scope_core::user::Probe;
 
@@ -226,14 +227,15 @@ pub struct FftShown {
 }
 
 /// The peak table of the label (Peaks item On) and what the cursor lines read (Cursor Type FFT),
-/// with the FFT view on; `peaks` = those of the spectrum on the screen.
+/// with the FFT view on; `traces` and `peaks` = those of the spectrum on the screen (None and no
+/// row = there is none).
 #[inline(never)] // its own frame in the pass
 pub fn fft_read(
     user: &menu::UserSettings,
     cursors: &cursor::Cursors,
     shown: &Setup,
     cfg: Option<scope_core::fft::Fft>,
-    traces: &[scope_core::fft_view::Trace; 2],
+    traces: Option<&[scope_core::fft_view::Trace; 2]>,
     peaks: &ShownPeaks,
 ) -> (Option<ShownPeaks>, Option<[cursor::Reading; 2]>) {
     let Some(f) = cfg.filter(|f| f.on) else { return (None, None) };
@@ -574,7 +576,9 @@ pub fn live_input(
     use main_screen::LiveChannel;
     let acq = s.record_acq(split);
     let roll = acq.roll(s.sweep, s.xy);
-    let win = scope_core::window::Window::viewed(&acq, tb, s.h_pos_ps);
+    let stopped = run.started && run.held;
+    let rec = RecordView { stopped, split, view: Some(tb), ..RecordView::RUNNING };
+    let win = display_window(s, &rec);
     let channel = |c: ChannelId| {
         let front = &s.ch[c.index()];
         LiveChannel {
@@ -595,7 +599,7 @@ pub fn live_input(
         },
         running: run.running(),
         status: crate::main_screen::Status::of(scope_core::instrument::StatusFacts {
-            stopped: run.started && run.held,
+            stopped,
             single: s.sweep == scope_core::acq::Sweep::Single,
             auto_sweep: s.sweep == scope_core::acq::Sweep::Auto,
             triggered: run.triggered,

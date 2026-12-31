@@ -109,6 +109,7 @@ fn decode(s: &Setup, lanes: &[Vec<u16>], th: &[Threshold], list: &mut EntryList)
         Protocol::Lin => {
             let mut d = Lin::new(options(s, &BAUDS[..8]), s.rate, th[0]).expect(bad);
             parts().for_each(|p| d.feed_pops(list, p));
+            d.finish(list);
         }
         Protocol::Dmx => {
             let mut d = Dmx::new(s.rate, th[0]).expect(bad);

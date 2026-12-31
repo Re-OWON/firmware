@@ -34,6 +34,25 @@ fn csv_save_writes_the_fpgamap_text() {
     assert_eq!(io.percent(), None);
 }
 
+/// A channel that is cut at the end of its range has no Pk-pk and no average, on the screen and in
+/// the header of the file.
+#[test]
+fn a_cut_channel_has_no_levels_in_the_header() {
+    use scope_core::meas_stream::{Rail, SignalLevels};
+    let setup = Setup::default();
+    let header = |max: i8| {
+        let (n, min, top, base) = (1000, -10, 8, -8);
+        let levels =
+            SignalLevels { n, min, max, top, base, sum: 0, sq: 0, tone: None, rail: Rail::HIGHEST };
+        let meas = scope_core::measure::Update::of(Some(levels), None, None, Default::default());
+        let mut io = CsvIo::new();
+        let of = Wanted { meas, ..wanted(1, 0, Some(&setup)) };
+        assert!(io.request(&mut bus(), readout(), &of, &REC, 100).is_none());
+        (io.text().pkpk_uv.is_some(), io.text().mean_uv.is_some())
+    };
+    assert_eq!((header(114), header(115)), ((true, true), (false, false)));
+}
+
 #[test]
 fn csv_save_replaces_an_old_export() {
     let setup = Setup::default();
@@ -152,8 +171,7 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
     v
 }
 
-const STOPPED_REC: RecordView =
-    RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+const STOPPED_REC: RecordView = RecordView::STOPPED;
 
 /// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file =
 /// crate::csv_text text of the whole source lane over the save's own header, many clusters.

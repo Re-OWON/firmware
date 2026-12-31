@@ -38,7 +38,7 @@ pub(crate) fn fft_shown<'a>(
 ) -> (&'a scope_core::setup::Setup, ui::screen::FftShown) {
     let run = &acq.take_run;
     let (cfg, shown) = run.drawn_view(live);
-    let traces = run.fft_traces();
+    let traces = run.has_spectrum().then(|| run.fft_traces());
     let (table, cursors) = ui::screen::fft_read(
         acq.app.settings(),
         cursors,

@@ -4,7 +4,7 @@
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
 use core::num::NonZeroU16;
-use scope_core::autoset::{Autoset, DEADLINE_MS, Found, Seen, Step, shrinks_partial};
+use scope_core::autoset::{Autoset, DEADLINE_MS, Found, Seen, Step, needs_two_blocks};
 use scope_core::channel::ChannelId;
 use scope_core::measure::{COUNTER_EMPTY_MS, Extremes, LEVEL_BLOCK_MS, StatsRaw, counter_milli_hz};
 use scope_core::setup::Setup;
@@ -159,11 +159,11 @@ impl App {
         });
         let wait_ms = elapsed_ms.saturating_sub(u32::from(run.applied_after_ms));
         let mut model = run.model;
-        let step = model.step(&setup, seen, elapsed_ms);
+        let step = model.step(&setup, ports.record().rail, seen, elapsed_ms);
         let waits = match &step {
             Step::Again(next) => {
                 run.read_after_ms.is_some_and(|t| elapsed_ms < u32::from(t.get()) + LEVEL_BLOCK_MS)
-                    && shrinks_partial(next, &setup, &seen)
+                    && needs_two_blocks(next, &setup, &seen)
             }
             Step::Done(..) => awaits_counter(&setup, &seen, stats, changed_ms, ms),
         };

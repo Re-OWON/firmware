@@ -1,5 +1,5 @@
-//! Host test (FWHOST harness + the fpga-model FIFO): Average and Max hold over a change of zoom, on
-//! the runs the loop's own start builds (`loop_run`).
+//! Host test (FWHOST harness + the fpga-model FIFO): Average and Max hold over a change of zoom or
+//! of the setup, on the runs the loop's own start builds (`loop_run`).
 use super::held_short_tests::{loop_run, model_of};
 use crate::console_cmd::host_harness::Harness;
 use scope_core::fft_mcu::COLUMNS;
@@ -49,6 +49,16 @@ fn over_the_rest(h: &Harness, period: usize, tones: &[usize]) -> (u8, i32) {
     (view.zoom, strongest(&|c| near(c, period, 1)) - rest)
 }
 
+/// Both tones stand in the held trace: 5 steps of the average (1/8 each) bring the tone of `BEFORE`
+/// up to where that of `NOW`, which ran before, has come down to.
+fn hold_both(h: &mut Harness, ms: &mut u32, what: &str) {
+    spectra(h, ms, BEFORE, 5);
+    for period in [BEFORE, NOW] {
+        let (_, level) = over_the_rest(h, period, &[BEFORE, NOW]);
+        assert!(level > DB20, "{what}: the hold of 1 / {period} {level}");
+    }
+}
+
 /// Average and Max hold start afresh with a change of zoom: the next spectrum draws only the signal
 /// of now, in the column of its frequency. A held trace kept over the change would show lines at
 /// frequencies that are not in the signal.
@@ -60,15 +70,6 @@ fn average_and_max_hold_start_afresh_with_a_change_of_zoom() {
         h.line(&format!(":FFT:MODE {mode}"));
         h.passes(300);
         let mut ms = 10_000;
-        // both tones stand in the held trace: 5 steps of the average (1/8 each) bring the new one
-        // up to where the old one has come down to
-        let hold_both = |h: &mut Harness, ms: &mut u32, what: &str| {
-            spectra(h, ms, BEFORE, 5);
-            for period in [BEFORE, NOW] {
-                let (_, level) = over_the_rest(h, period, &[BEFORE, NOW]);
-                assert!(level > DB20, "{what}: the hold of 1 / {period} {level}");
-            }
-        };
         spectra(&mut h, &mut ms, NOW, 1);
         hold_both(&mut h, &mut ms, mode);
         for (zoom, factor) in [(1, 2), (2, 5), (3, 10), (0, 1)] {
@@ -81,6 +82,55 @@ fn average_and_max_hold_start_afresh_with_a_change_of_zoom() {
             hold_both(&mut h, &mut ms, &what);
         }
     }
+}
+
+/// Average and Max hold start afresh with a change of what the spectrum of the source depends on
+/// and go on over any other. A line held over the change would read another frequency (sample
+/// rate) or level (range) than the signal had.
+#[test]
+fn average_and_max_hold_start_afresh_with_another_signal() {
+    let changes = [
+        ("CH1", ":HORizontal:SCALe 200us", true),
+        ("CH1", ":CH1:SCALe 5", true),
+        ("CH1", ":CH1:COUPling AC", true),
+        ("CH1", ":CH1:BANDwidth ON", true),
+        ("CH1", ":ACQuire:LPASs 2", true),
+        ("CH1", ":CH2:SCALe 5;:CH2:COUPling AC;:CH2:BANDwidth ON", false),
+        ("CH1", ":CH1:OFFSet 1", false),
+        ("CH1", ":HORizontal:OFFSet 1", false),
+        ("CH1", ":TRIGger:SINGle:EDGe FALL", false),
+        ("BOTH", ":CH2:SCALe 5", true),
+    ];
+    let mut wrong = Vec::new();
+    for mode in ["AVERage", "MAXHold"] {
+        for (source, change, afresh) in changes {
+            let what = format!("{mode} of {source}, {change}");
+            let mut h = Harness::boot(crate::test_drive::drive());
+            h.line(":HORizontal:SCALe 20us;:CH1:SCALe 1;:CH2:SCALe 1");
+            h.line(&format!(":FFT:DISP ON;:FFT:SOURce {source};:FFT:MODE {mode}"));
+            h.passes(300);
+            let mut ms = 10_000;
+            // with CH1+CH2 every other spectrum is of CH1
+            let both = source == "BOTH";
+            let one = if both { 2 } else { 1 };
+            spectra(&mut h, &mut ms, NOW, one);
+            if both {
+                spectra(&mut h, &mut ms, BEFORE, 5);
+            }
+            hold_both(&mut h, &mut ms, &what);
+            let setup = |h: &Harness| h.s.acq.app.acq_setup().expect("the running setup");
+            let before = setup(&h);
+            h.line(change);
+            h.passes(300);
+            assert_ne!(setup(&h), before, "{what}: no change");
+            spectra(&mut h, &mut ms, NOW, one);
+            let (_, level) = over_the_rest(&h, NOW, &[NOW]);
+            if (level > DB20) != afresh {
+                wrong.push(format!("{what}: the tone of now over the rest {level}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// What the user reads of the strongest line: its source, and its frequency in Hz on the axis of

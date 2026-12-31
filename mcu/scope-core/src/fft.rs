@@ -586,11 +586,11 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Op
 }
 
 /// The FFT view is on and its source channel is on, but the shown record has no FFT: a running roll
-/// (`setup::fft_allowed`), or `short` of the take's N: a held record whose written samples fell
-/// below what the take reads (take::Plan::fft_skipped_n). The FFT label then says why no spectrum
-/// shows; a view still waiting for its first spectrum, or whose source is off, is not this. Every
-/// `Depth` holds samples enough for a take (`take::fft_take_of`), so `view_take` gives None only
-/// for the view or its source.
+/// or a held PEAK record (`setup::fft_allowed`), or `short` of the take's N: a held record whose
+/// written samples fell below what the take reads (take::Plan::fft_skipped_n). The FFT label then
+/// says why no spectrum shows; a view still waiting for its first spectrum, or whose source is off,
+/// is not this. Every `Depth` holds samples enough for a take (`take::fft_take_of`), so `view_take`
+/// gives None only for the view or its source.
 pub fn view_lacks_fft(
     view: Option<Fft>,
     setup: &crate::setup::Setup,

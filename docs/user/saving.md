@@ -10,6 +10,9 @@
 3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
 4. Press Save: F4 for Wave csv, F3 for Image bmp. The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
 
+After Run/Stop at a depth of 32K or 64K, Wave csv holds every sample. Otherwise it holds the part on the screen: where one point of
+the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
+
 Wave csv and Image bmp replace a file with the same number.
 The scope does not save while its battery is low.
 
@@ -23,7 +26,9 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 4. Choose with F3 (Interval) how often the values are written: 1s, 10s or 60s.
 5. Press F4 (Start). The same key, now Stop, ends the log.
 
-The scope switches itself off after some time. For a long log set System > System > Shutdown to Unlimited.
+The log writes the values that are on the screen. While the scope is stopped, it goes on with the last ones.
+While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room: with
+four values every second about 6 hours. Then the log ends with the note `Log full`. For a night choose 10s or 60s.
 
 ## Write the decoded frames over hours
 
@@ -33,6 +38,8 @@ The scope switches itself off after some time. For a long log set System > Syste
 4. Press F3 (Start). The same key, now Stop, ends the log.
 
 The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. Frames between two records are missing in the file. The first record after a changed setting is not decoded.
+
+Two rows of the file are no frames; the column Type names them, the column Data holds a number. `Lost`: so many frames of a record were not written. `List full`: the record held 32 items or more, the rest is missing.
 
 A decode log fits a slow bus, for example a sensor that reports once a second. Times between two records are right to about 0.1 s.
 
@@ -52,12 +59,12 @@ The drive has been tested with Linux only, not with Windows or macOS.
 1. Press Save, F1 (Setting), and choose a place from S1 to S8 with F1 (Target).
 2. F2 (Save) stores the settings, F3 (Call) brings them back.
 
-These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats, Hold, Segments and the decode list.
+These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats and All of Show, Hold, Segments, the decode list and the generator, which keeps its settings when you call others.
 
 ## Compare with an earlier trace
 
-1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target).
-2. Press F4 (Save), then F3 (Display) for On.
+1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target). With the FFT on, Source CH2 saves the spectrum.
+2. Press F4 (Save): the trace is stored and shown. F3 (Display) hides it and shows it again.
 
 A saved spectrum is drawn only over a spectrum with the same start, frequency per division and level scale. Otherwise its line reads, for example, `R1 hidden 50.0kHz/div`; set the FFT as it was at the save to see it again.
 

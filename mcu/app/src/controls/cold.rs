@@ -38,9 +38,8 @@ impl HorScale {
         let HeldRecord { shown, rec } = record;
         let acq = shown.record_acq(rec.split);
         let tb = record.picture_tb(s);
-        // a held roll moves its end view (`display_window`), which clamps by itself
         let range_ps =
-            if shown.roll() { Window::h_range_ps(&acq) } else { Window::pan_range_ps(&acq, tb) };
+            if shown.roll() { Window::roll_range_ps(&acq) } else { Window::pan_range_ps(&acq, tb) };
         HorScale { acq, tb, range_ps }
     }
 }
@@ -155,12 +154,14 @@ pub fn arrow(
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
             // STEP_PX columns of the picture (one column = tb / (COLS / DIVS), 25 per division), at
             // least one sample (at 5 ns/div a 5-column step is 1/8 sample)
-            let HorScale { acq, tb, .. } = HorScale::of(s, held);
+            let HorScale { acq, tb, range_ps: (lo, hi) } = HorScale::of(s, held);
             let col_ps = tb.ns() as i64 * 1000 / i64::from(COLS / DIVS);
             let sample_ps = acq.derive().sample_ps() as i64;
             let step = div_round(i64::from(STEP_PX) * col_ps, sample_ps).max(1)
                 * i64::from(h_step_mult(repeat));
-            put_h_pos(s, s.h_pos_ps, if key == Arrow::Right { step } else { -step }, held);
+            // STOP keeps a position that only a running roll takes: the step starts at the picture
+            let from = s.h_pos_ps.clamp(lo, hi);
+            put_h_pos(s, from, if key == Arrow::Right { step } else { -step }, held);
         }
         // the cursor lines move in ui::cursor; the FFT view settings are not in the Setup:
         // `fft_arrow`

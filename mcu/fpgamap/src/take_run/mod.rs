@@ -18,7 +18,7 @@ use scope_core::fft_mcu;
 use scope_core::fft_peaks::ShownPeaks;
 use scope_core::fft_view::{self, Trace};
 use scope_core::hold::{self, Hold, HoldMode};
-use scope_core::meas_stream::{LevelHistogram, SignalLevels, Timing, TimingResult};
+use scope_core::meas_stream::{LevelHistogram, Rail, SignalLevels, Timing, TimingResult};
 use scope_core::measure::Power;
 use scope_core::setup::Setup;
 use scope_core::spans::LaneOwner;
@@ -575,7 +575,7 @@ impl<'a> TakeRunner<'a> {
     }
 
     /// The generator tone the next runs' measure reads bin (uHz; None = off; tone.rs,
-    /// meas_stream::LevelHistogram::with_tone).
+    /// meas_stream::LevelHistogram::of_channel).
     pub fn set_tone(&mut self, f_uhz: Option<u64>) {
         self.tone_uhz = f_uhz.and_then(NonZeroU64::new);
     }
@@ -772,8 +772,9 @@ impl<'a> TakeRunner<'a> {
     }
 
     /// The FFT view is on with its source channel on, and the shown record `rec` of `setup` has no
-    /// FFT (`fft::view_lacks_fft`: a running roll, a held record whose written samples fell below
-    /// what the take reads): the label's reason. The same inputs as `pace_fft`.
+    /// FFT (`fft::view_lacks_fft`: a running roll, a held PEAK record, a held record whose
+    /// written samples fell below what the take reads): the label's reason. The same inputs as
+    /// `pace_fft`.
     #[cfg_attr(target_os = "none", optimize(size))] // as `pace_fft`
     #[inline(never)]
     pub fn fft_lacks_record(&self, setup: &Setup, rec: &RecordView) -> bool {

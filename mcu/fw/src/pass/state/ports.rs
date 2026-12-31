@@ -104,6 +104,9 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         self.ac.gen_cal()
     }
+    fn gen_ready(&mut self) -> Result<(), app::command::GenError> {
+        self.ac.gen_ready(&mut *self.bus)
+    }
     fn set_gen(&mut self, g: Option<&scope_core::gen::Gen>) -> Result<(), app::command::GenError> {
         self.ac.set_gen(&mut *self.bus, g)
     }

@@ -171,11 +171,21 @@ SECTIONS
     *(.text.*4pass6screen10sweep_step*);
     *(.text._RNvCs*_10hds307s_fw* .text.*4pass*pass_* .text.*4pass7measure*
       .text._RN*_10hds307s_fw3dma*);
+    /* fw: the keypad, the multimeter link, the USB classes, the clock, the ports of the passes. A
+       pass function that no line here names lies behind this block and turns slow when the block
+       grows: toolchain/flash/hot_pass.py fails on it. */
+    *(.text.*_10hds307s_fw6keypad* .text.*_10hds307s_fw8dmm_link* .text.*_10hds307s_fw3tmc*
+      .text.*_10hds307s_fw6cdc_tx* .text.*_10hds307s_fw6uptime* .text.*4pass7battery*
+      .text.*4pass6timers8key_acts* .text.*4pass5state6kicker* .text.*4pass5state*5Store5drive*
+      .text.*4pass5state*8AcqState9math_take* .text.*_fw11settings_io10saved_form*
+      .text.*_3dmm*4Plan3new* .text.*_3app4bode*10bode_label*);
+    *(.text.*_7drivers5ports* .text.*_7drivers11drive_flash* .text.*_7drivers3nor*8deselect*);
     /* USB: the stack, its bus driver (`[!6]`: not each function with the bus as a type argument),
        the serial port, the poll of the USB drive, the interrupt entries (vector names carry no
        module) */
     *(.text.*10usb_device* .text.*_4usbd3bus[!6]* .text.*_11usbd_serial11serial_port* .text.USBD_*
-      .text.*_6usbmsc9transport3bbb*4poll*);
+      .text.*_6usbmsc9transport* .text.*_6usbmsc6buffer* .text.*_6usbmsc8subclass* .text.*_6usbtmc*
+      .text.*_8usb_disk* .text.*_4usbd*10Peripheral* .text.*_11usbd_serial6buffer*);
     /* outlined code that link_cold.py leaves here because hot code uses it */
     *(.text.OUTLINED_FUNCTION_*);
     . = ALIGN(8); /* .text needs 8 */
@@ -188,6 +198,7 @@ SECTIONS
    <dmm::stats::Stats>::shown
    <scope_core::decode::job::DecodeJob>::page
    <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
+   hds307s_fw::pass::screen::seg_sync::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    scope_core::decode::text::cold::entry_text_cold::<scope_core::text::Text<24: usize>>
    ui::about::cold::draw
    ui::event_list::draw::<ui::band_work::Direct>

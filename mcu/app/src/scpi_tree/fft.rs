@@ -4,8 +4,7 @@ use super::{Instrument, OFF_ON, Op, Remote, TreeItem, fixed, sci, word};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{self, MenuItem, Source, Unit};
-use scope_core::fft_peaks::{self, PeakTable};
-use scope_core::fft_view;
+use scope_core::{fft_peaks, fft_view};
 use scpi::{Call, Error, Node, Response};
 
 /// A set of a view option: ON / OFF as a boolean, else a word of `vocab` (the option order of the
@@ -41,22 +40,25 @@ pub(super) fn fft_query(
     Ok(())
 }
 
+/// The reply of `:FFT:PEAK?` without a peak: a frequency and a level that are no number.
+const NO_PEAK: &str = "9.91e37,9.91e37";
+
 /// `:FFT:PEAK?`: the peak table of the spectrum the screen's table is of, whether the table is
-/// shown or not. A view this message changed has no spectrum yet.
+/// shown or not. A view this message changed and a record without an FFT have no spectrum.
 fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     if !i.fft().on {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    let (view, shown) = i.facts().fft_drawn;
+    let drawn = i.facts().fft_drawn.filter(|_| !i.pending.has(Op::Fft));
+    let Some((view, shown)) = drawn else {
+        out.write_str(NO_PEAK)?;
+        return Ok(());
+    };
     let rate_milli_sps = shown.acq().derive().rate_milli_sps();
     let traces = i.facts().fft_traces;
     let lane = fft_view::first_shown(traces, &view, [shown.ch[0].on, shown.ch[1].on]);
-    let table = if i.pending.has(Op::Fft) {
-        PeakTable::EMPTY
-    } else {
-        fft_peaks::build(&traces[lane], &view, rate_milli_sps)
-    };
+    let table = fft_peaks::build(&traces[lane], &view, rate_milli_sps);
     let channel = match view.source {
         Source::Math => None, // no volt scale: dBFS
         Source::Both { .. } => Some(ChannelId::of(lane == 1)),
@@ -68,7 +70,7 @@ fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
         .map_or(0, |c| fft::level_offset_tenths(shown.ch[c.index()].range, i.probe(c).factor()));
     let mut rows = (0..fft_peaks::ROWS).map_while(|n| table.row(n)).peekable();
     if rows.peek().is_none() {
-        out.write_str("9.91e37,9.91e37")?;
+        out.write_str(NO_PEAK)?;
     }
     for (n, peak) in rows.enumerate() {
         if n > 0 {

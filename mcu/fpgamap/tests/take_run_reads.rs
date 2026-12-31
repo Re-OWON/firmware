@@ -13,8 +13,7 @@ use scope_core::spans::EMPTY;
 use scope_core::take::{DecodeTake, FftSize, FftSource, FftTake, Lane};
 use scope_core::timebase::Tb;
 
-const REC: RecordView =
-    RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0, view: None, view_steps: 0 };
+const REC: RecordView = RecordView { stopped: true, gen: 7, ..RecordView::RUNNING };
 
 /// The board of this build is the HDS2202: 125 MSa/s at most, so one channel alone is a DUAL record
 /// too (no SINGLE, no 64K). Told by the board code, never by the constant the tested code reads.

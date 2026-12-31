@@ -338,6 +338,11 @@ mod tests {
         assert!(!l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP, "{} B", l.as_bytes().len());
     }
 
+    fn sample(mean_milli_code: i32, p2p: u8, base: i8, top: i8) -> Sample {
+        let rail = scope_core::meas_stream::Rail::HIGHEST;
+        Sample { mean_milli_code, p2p, top, base, rail }
+    }
+
     // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn scal_records() {
@@ -358,7 +363,7 @@ mod tests {
             pos,
             fail_ch: Some(ChannelId::Ch2),
             corr: [10, -11],
-            m: [Some(Sample { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None],
+            m: [Some(sample(-5, 3, -4, 6)), None],
         };
         assert_eq!(
             text(query(None, "-", false, Some(&end), (30, 30), core::iter::empty())),
@@ -373,10 +378,7 @@ mod tests {
             pos: Pos { range: 4, point: Point::Lo, iter: [1, 1] },
             fail_ch: Some(ChannelId::Ch1),
             corr: [5, 4],
-            m: [
-                Some(Sample { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }),
-                Some(Sample { mean_milli_code: -75068, p2p: 2, base: -3, top: 5 }),
-            ],
+            m: [Some(sample(-75273, 3, -2, 4)), Some(sample(-75068, 2, -3, 5))],
         };
         let rec_step = Trace {
             range: 4,
@@ -426,8 +428,7 @@ mod tests {
             [6, 7, 8, 9, 10, 11, 12, 13].map(big).iter(),
         ));
         // the end block of a failed run with the widest values
-        let wm =
-            Some(Sample { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
+        let wm = Some(sample(i32::MIN, u8::MAX, i8::MIN, i8::MIN));
         let we = End {
             pos: Pos { range: 13, point: Point::Hi, iter: [u8::MAX; 2] },
             fail_ch: Some(ChannelId::Ch2),

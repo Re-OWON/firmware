@@ -74,7 +74,10 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             },
         means: engine.trig_means(),
         fft: acq.take_run.fft_view_cfg().unwrap_or_default(),
-        fft_drawn: acq.take_run.drawn_view(app.acq_setup().as_ref().unwrap_or(app.user())),
+        fft_drawn: acq
+            .take_run
+            .has_spectrum()
+            .then(|| acq.take_run.drawn_view(app.acq_setup().as_ref().unwrap_or(app.user()))),
         fft_traces: acq.take_run.fft_traces(),
         depth_override: acq.take_run.depth(),
         seg: {

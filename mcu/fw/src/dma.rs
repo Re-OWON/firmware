@@ -156,22 +156,6 @@ impl Dma {
         (Dma { dma }, ReceiveChannel { block: dma })
     }
 
-    /// Raw form (RAM and reserved-address probes only, the fault probe of console `XE`): halfwords
-    /// from the fixed address `register` into `buffer` (incrementing).
-    ///
-    /// # Safety
-    /// `register` must be a 2-byte aligned address that the DMA may read `buffer.len()` times
-    /// without a side effect the caller does not want (a RAM word, a device register, or an
-    /// unmapped address whose bus error is the point); the destination `buffer` is a valid slice.
-    /// The transfer has ended when this returns.
-    pub unsafe fn read_fixed16(
-        &mut self,
-        register: *const u16,
-        buffer: &mut [u16],
-    ) -> Result<(), DmaError> {
-        self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
-    }
-
     /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the overlay data
     /// register and runs `during` (which gets the bus the burst holds for its duration) while the
     /// DMA reads them, then waits for the end (bounded). `bytes` is borrowed until the transfer has
@@ -232,18 +216,6 @@ impl Dma {
         Ok(result)
     }
 
-    /// Bus error test (console XE): one halfword from a reserved address (0x3000_0000: no slave on
-    /// the GD32F303 bus matrix; checked on the device: LOOP? 'last bus' after XE) into RAM = a real
-    /// bus error (ERRIF0) through the normal wait path; nothing reaches the FPGA.
-    #[cfg(any(test, feature = "debug-cmds"))]
-    pub fn fault_probe(&mut self) -> Result<(), DmaError> {
-        let mut sink = [0u16; 1];
-        // SAFETY: 0x3000_0000 has no slave on the GD32F303 bus matrix, so the read reaches no
-        // memory and no register; it ends in the bus error this probe tests; `sink` is a local
-        // halfword.
-        unsafe { self.read_fixed16(0x3000_0000 as *const u16, &mut sink) }
-    }
-
     /// The hardware's part of a started transfer: `halfword` once per CNT, then CNT 0 and FTFIF0.
     #[cfg(test)]
     fn host_transfer(&self, to_fixed: bool, halfword: impl FnMut(usize)) {
@@ -256,11 +228,6 @@ impl Dma {
 
     /// PADDR = the fixed register (PNAGA 0), MADDR = the buffer (MNAGA 1); DIR 0 = PADDR -> MADDR,
     /// 1 = MADDR -> PADDR.
-    fn run(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
-        self.start(fixed, memory, len, to_fixed)?;
-        self.wait()
-    }
-
     fn start(
         &mut self,
         fixed: u32,
@@ -366,7 +333,9 @@ mod tests {
     fn a_transfer_without_an_end_is_a_timeout() {
         let (mut dma, _) = Dma::host();
         drivers::host::set(&dma.dma.intf, FTFIF0);
-        assert_eq!(dma.fault_probe(), Err(DmaError::Timeout));
+        let register = FpgaBus::address(OVERLAY_DATA_ADDR) as u32;
+        assert_eq!(dma.start(register, 0, 1, false), Ok(()));
+        assert_eq!(dma.wait(), Err(DmaError::Timeout));
         assert!(!dma.dma.ch0ctl.read().chen().bit_is_set(), "the channel is off after the wait");
     }
 

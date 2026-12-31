@@ -555,6 +555,20 @@ fn stats_ohm_range_4_then_range_0_shows_the_maximum_in_the_larger_unit() {
     assert_eq!(lines, ["Min 100.0 Ω", "Max 1.000 MΩ", "Avg 500.05 kΩ"]);
 }
 
+/// 150.0 Ohm, then 4.700 MOhm: the minimum in MOhm would be 0.000, which reads as a short.
+#[test]
+fn stats_minimum_too_small_for_the_latest_unit_is_not_shown_as_zero() {
+    let lines = stats_lines(&[
+        pl(0xB, 0, 1500, 0x00, 0x01, 0x20, 0), // 150.0 Ohm
+        pl(0xB, 5, 4700, 0x10, 0x01, 0x20, 0), // 4.700 MOhm
+    ]);
+    assert_eq!(lines, ["Min 150.0 Ω", "Max 4.700 MΩ", "Avg 2.350 MΩ"]);
+    // shorted leads, the last digit jumps: the mean is no reading of its own
+    let volts = |count| pl(0x3, 1, count, 0x0C, 0x01, 0x20, 0);
+    let lines = stats_lines(&[volts(0), volts(0), volts(1)]);
+    assert_eq!(lines, ["Min 0.0000 V", "Max 0.0001 V", "Avg 0.0000 V"]);
+}
+
 /// The average alone cut: three readings of 1 MOhm and one of 100 Ohm average to 750.025 kOhm.
 #[test]
 fn stats_average_above_the_i32_range_of_the_latest_unit_is_not_cut() {

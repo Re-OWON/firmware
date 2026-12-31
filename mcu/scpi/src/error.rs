@@ -42,6 +42,8 @@ errors! {
     ILLEGAL_PARAMETER_VALUE = -224 "Illegal parameter value";
     DATA_STALE = -230 "Data corrupt or stale";
     HARDWARE_MISSING = -241 "Hardware missing";
+    MASS_STORAGE = -250 "Mass storage error";
+    FILE_NAME_NOT_FOUND = -256 "File name not found";
     POWER_CYCLE_NEEDED = -300 "Device-specific error;FPGA image not loaded, switch off and on";
     RESTORE_IMAGE = -310 "System error;FPGA image restore, build";
     QUEUE_OVERFLOW = -350 "Queue overflow";

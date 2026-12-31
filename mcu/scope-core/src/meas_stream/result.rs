@@ -15,7 +15,17 @@ pub struct TimingResult {
     pub no_period: Option<NoPeriod>,
 }
 
+/// Fewest steps per period, in tenths, of a record without pairs that has an edge for every cycle:
+/// near two some cycles stay inside the hysteresis band (a sine of 2.08 steps reads 2.27).
+const MIN_PERIOD_TENTHS: u64 = 23;
+
 impl TimingResult {
+    /// A record without pairs at `rate_milli_sps` has enough steps per period of a signal of
+    /// `milli_hz` to show it.
+    pub fn shows_periods_of(milli_hz: u64, rate_milli_sps: u64) -> bool {
+        rate_milli_sps * 10 >= milli_hz * MIN_PERIOD_TENTHS
+    }
+
     /// Time from the first to the last rising edge (1/256 steps) and the number of periods in it.
     pub(super) fn rise_span(&self) -> (u64, u64) {
         ((self.last_rise - self.first_rise).max(0) as u64, u64::from(self.rising).saturating_sub(1))
@@ -30,14 +40,13 @@ impl TimingResult {
     }
 
     /// Whole cycles are missing between the edges, so the count is too low and the widths are too
-    /// long. The pairs of a PEAK record tell it (`missed`). Without pairs it is so below 2.3 steps
-    /// per period: near two some cycles stay inside the hysteresis band (a sine of 2.08 steps reads
-    /// 2.27). False with fewer than two rising edges in a record without pairs: there is no period
-    /// to judge, and the width of a single pulse is right.
+    /// long. The pairs of a PEAK record tell it (`missed`). Without pairs it is so below
+    /// `MIN_PERIOD_TENTHS`. False with fewer than two rising edges in a record without pairs: there
+    /// is no period to judge, and the width of a single pulse is right.
     #[inline(never)]
     fn misses_cycles(&self) -> bool {
         let (span, periods) = self.rise_span();
-        self.missed().is_some() || span * 10 < periods * 23 * SUB as u64
+        self.missed().is_some() || span * 10 < periods * MIN_PERIOD_TENTHS * SUB as u64
     }
 
     /// Time from the first to the last rising edge (1/256 steps) and the periods in it (>= 1): at

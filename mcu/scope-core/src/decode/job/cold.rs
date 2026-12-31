@@ -83,6 +83,7 @@ impl DecodeJob {
     }
 
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn end_find(&mut self, outcome: Outcome) {
         let end = match (outcome, &self.dec) {
             (Outcome::List, Decoder::BaudFind(d)) => d.found(),

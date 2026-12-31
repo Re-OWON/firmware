@@ -672,6 +672,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 10,
+            other_level: 10,
             hyst: [crate::acq::Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: crate::decode::menu::PackedOptions::ZERO,

@@ -234,7 +234,8 @@ mod tests {
             self.held && scope_core::window::Window::view_fits(&shown.record_acq(0), tb)
         }
         fn record(&self) -> scope_core::record_view::RecordView {
-            unimplemented!()
+            use scope_core::record_view::RecordView;
+            RecordView { stopped: self.held, ..RecordView::RUNNING }
         }
         fn peak_table(&self) -> scope_core::fft_peaks::PeakTable {
             unimplemented!()
@@ -261,6 +262,9 @@ mod tests {
             unimplemented!()
         }
         fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
+            unimplemented!()
+        }
+        fn gen_ready(&mut self) -> Result<(), crate::command::GenError> {
             unimplemented!()
         }
         fn set_gen(
@@ -317,6 +321,35 @@ mod tests {
         app.acq_setup = None;
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup), (2, Some(user)));
+    }
+
+    /// The jump of the event list on a stopped roll record: the user would find the chosen frame
+    /// beside the screen centre.
+    #[test]
+    fn the_list_jump_centres_the_frame_on_a_stopped_roll() {
+        use scope_core::acq::{AcqMode, ROLL_FROM_TB};
+        for mode in [AcqMode::Sample, AcqMode::Peak] {
+            let shown = Setup { tb: ROLL_FROM_TB, mode, ..Setup::default() };
+            assert!(shown.roll());
+            let depth = shown.acq().depth.samples();
+            for sample in [0, depth / 4, depth / 2, 3 * depth / 4, depth - 1] {
+                let mut app = App::new(shown, UserSettings::new());
+                app.acq_setup = Some(shown);
+                let mut ac = EngineModel::new(true, true);
+                assert!(app.list_jump(&mut ac, sample));
+                let win = scope_core::setup::display_window(&app.acq_setup.unwrap(), &ac.record());
+                let (first, half) = (win.first(), win.half_span() as i32);
+                // a frame less than half a screen from an end of the record: the pan limit
+                let last = depth as i32 - win.span() as i32;
+                let wanted = (sample as i32 - half).clamp(0, last);
+                assert!(
+                    (first - wanted).abs() <= 1, // Peak: whole pairs
+                    "{mode:?}, sample {sample} of {depth}: centre {}, wanted {}",
+                    win.centre(),
+                    wanted + half
+                );
+            }
+        }
     }
 
     /// Up / Down on a stopped record: a time base the picture takes at once brings no "applies at

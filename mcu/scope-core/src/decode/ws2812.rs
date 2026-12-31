@@ -6,7 +6,7 @@
 //! Full rules: `mcu/scope-core/src/decode/README.md`, section "ws2812".
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
-use crate::decode::list::{EntryList, Fault, Kind};
+use crate::decode::list::{EntryList, Fault, Kind, led_value};
 use crate::decode::menu::LedType;
 
 /// Before a pause a high pulse shorter than this is a 0, ns.
@@ -34,7 +34,7 @@ pub struct Ws2812 {
     word: u32,
     /// Bits read of it.
     n: u8,
-    /// Number of that LED in the frame, modulo 256.
+    /// The LEDs of the frame before it; stays at 255, from where on an LED has no number.
     led: u8,
     /// In a frame (else waiting for a reset).
     in_frame: bool,
@@ -70,10 +70,13 @@ impl Ws2812 {
         }
     }
 
-    /// The read is over: the pulse before its last low is a bit.
+    /// The read is over: the pulse before its last low is a bit if that low is a pause already.
+    /// A shorter one can still grow, so it tells no bit and the LED stays unlisted.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn finish(&mut self, list: &mut EntryList) {
-        if self.in_frame && self.e.level() == Some(false) {
-            self.bit(list, self.e.since(), self.e.run());
+        let low = self.e.run();
+        if self.in_frame && self.e.level() == Some(false) && self.e.ns(low) > PAUSE_NS {
+            self.bit(list, self.e.since(), low);
         }
     }
 
@@ -118,11 +121,14 @@ impl Ws2812 {
             // wire order G, R, B, W -> R, G, B, W; the bits of an RGB LED start at bit 23
             let [w, b, r, g] = (self.word << (32 - led_bits)).to_le_bytes();
             let (kind, value) = match self.led_type {
-                LedType::Rgb => (Kind::Led, u32::from_be_bytes([self.led, r, g, b])),
+                LedType::Rgb => {
+                    let number = (self.led < u8::MAX).then_some(self.led);
+                    (Kind::Led, led_value(number, u32::from_be_bytes([0, r, g, b])))
+                }
                 LedType::Rgbw => (Kind::LedRgbw, u32::from_be_bytes([r, g, b, w])),
             };
             list.add(kind, self.led_at, at - 1, value, Fault::None);
-            self.led = self.led.wrapping_add(1);
+            self.led = self.led.saturating_add(1);
             self.n = 0;
         }
     }
@@ -155,7 +161,9 @@ mod tests {
     use super::*;
     use crate::decode::level::Range;
     use crate::decode::list::Entry;
+    use crate::decode::menu::Format;
     use crate::decode::test_support::pops;
+    use crate::decode::text::entry_text;
 
     /// The LEDs' colours as 0xRRGGBB, sent as G, R, B MSB first; then a reset low of `reset_us`.
     fn frame(out: &mut Vec<(bool, u32)>, leds: &[u32], reset_us: u32) {
@@ -264,6 +272,50 @@ mod tests {
                 "{n} bits"
             );
         }
+    }
+
+    /// A low that the end of the read cuts short does not tell a 0 from a 1: its LED would show
+    /// a wrong colour (blue off by one) and no fault. After a low over `PAUSE_NS` it is listed.
+    #[test]
+    fn an_led_whose_last_low_the_read_cuts_short_is_not_listed() {
+        for last in [0x123456, 0x123457] {
+            for (low, listed) in [(300, 1), (1200, 1), (1300, 2)] {
+                let mut r = vec![(false, 60_000)];
+                frame(&mut r, &[0xABCDEF, last], 0);
+                r.truncate(r.len() - 2);
+                r.push((false, low));
+                let want = [0xABCDEF, 1 << 24 | last];
+                let got: Vec<u32> = run(&r, 100).iter().map(|e| e.value).collect();
+                assert_eq!(got, want[..listed], "{last:06X}, last low {low} ns");
+            }
+        }
+    }
+
+    /// The number of an LED has 8 bits: past them the text would name another LED of the strip. The
+    /// bus row, the event list and DECODE.CSV all show `entry_text`.
+    #[test]
+    fn leds_from_255_on_show_their_colour_without_a_number() {
+        let mut r = vec![(false, 60_000)];
+        frame(&mut r, &[0x00FF80; 258], 60);
+        let p = pops(&r, 100);
+        let mut range = Range::new();
+        range.add_pops(&p);
+        let mut d = Ws2812::new(10_000_000, range.threshold().unwrap()).unwrap();
+        // a list holds 64 entries: the last LEDs go to one of their own
+        let (first, last) = p.split_at(p.len() - 600 - 5 * 288);
+        d.feed_pops(&mut EntryList::new(), first);
+        let mut l = EntryList::new();
+        d.feed_pops(&mut l, last);
+        d.finish(&mut l);
+        let texts: Vec<String> = l.entries().iter().map(text).collect();
+        let want = ["253:00FF80", "254:00FF80", "00FF80", "00FF80", "00FF80"];
+        assert_eq!(texts[texts.len() - 5..], want);
+    }
+
+    fn text(e: &Entry) -> String {
+        let mut s = String::new();
+        entry_text(&mut s, e, Format::Hex).unwrap();
+        s
     }
 
     #[test]

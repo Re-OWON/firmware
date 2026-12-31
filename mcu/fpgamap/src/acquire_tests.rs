@@ -12,9 +12,9 @@ use crate::test_record::TABLE;
 
 /// Register model: the v3 image of this map answers (image::scope_image), STATUS as set (`answer`);
 /// every access logged.
-type Fpga = RegFile<Answers>;
+pub(crate) type Fpga = RegFile<Answers>;
 
-fn fpga() -> Fpga {
+pub(crate) fn fpga() -> Fpga {
     RegFile::with(Answers::new(&[
         (regs::addr::FPGA_READY, 1),
         (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3),
@@ -50,8 +50,8 @@ impl ScanHost for NoHost {
     fn log(&self, _n: u32, _entry: u32, _ms: u32) {}
 }
 
-struct Port {
-    cal: Option<Cal>,
+pub(crate) struct Port {
+    pub(crate) cal: Option<Cal>,
     readout: ReadOut,
 }
 
@@ -73,7 +73,7 @@ impl StartPort for Port {
     }
 }
 
-fn port() -> Port {
+pub(crate) fn port() -> Port {
     Port { cal: Cal::parse(TABLE), readout: ReadOut::new() }
 }
 
@@ -122,6 +122,7 @@ fn acquire_start_writes_the_start_sequence() {
                 stopped: false,
                 gen: 1,
                 gain: a.ets_gain(),
+                rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
                 view_steps: 0
@@ -195,6 +196,7 @@ fn acquire_run_stop_stops_and_resumes() {
                 stopped: true,
                 gen: 2,
                 gain: a.ets_gain(),
+                rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
                 view_steps: 0
@@ -212,6 +214,7 @@ fn acquire_run_stop_stops_and_resumes() {
                 stopped: false,
                 gen: 3,
                 gain: a.ets_gain(),
+                rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
                 view_steps: 0
@@ -369,6 +372,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
             stopped: false,
             gen: gen + 1,
             gain: a.ets_gain(),
+            rail: scope_core::meas_stream::Rail::HIGHEST,
             split: 0,
             view: None,
             view_steps: 0
@@ -962,6 +966,7 @@ fn the_hysteresis_follows_the_records() {
         sum: 0,
         sq: 0,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     // counts per 1 s: a period longer (10 Hz) or shorter (10 kHz) than the record of 10 ms
     let seen = |hz| {
@@ -1066,6 +1071,7 @@ fn seen_record(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
         sum: 0,
         sq: 0,
         tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
     };
     [Update::of(Some(levels), None, None, StatsRaw { events: 0, ticks: 0, extremes: None }); 2]
 }

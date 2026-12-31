@@ -300,12 +300,6 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
         display::begin_band(&mut *self.fpga, band);
         self.dma.push_while(&mut *self.fpga, bytes, |_, _| during())
     }
-
-    /// Bus error test (console XE): a DMA read of a reserved address instead of the band push.
-    #[cfg(feature = "debug-cmds")]
-    fn bus_fault(&mut self) -> Result<(), dma::DmaError> {
-        self.dma.fault_probe()
-    }
 }
 
 /// The hardware a sweep call works with: the pass's bus and DMA (the `BandPush` sink) and the cycle

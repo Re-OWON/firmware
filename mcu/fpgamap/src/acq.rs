@@ -39,7 +39,7 @@ impl crate::WriteRegs for TrigRegs {
     /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN
     /// with its stuff-bit framing): the source is the decode input (the data lane for I2C / SPI),
     /// the slope the start edge, `trig_time` the bit period; I2C / SPI take the other channel as
-    /// the clock with the same thresholds (DECISION: one trigger level; the clock channel has its
+    /// the clock at the same voltage (DECISION: one trigger level; the clock channel has its
     /// own rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = serial_rows_of(self);
@@ -65,23 +65,12 @@ fn serial_rows_of(t: &TrigRegs) -> Option<scope_core::serial_rows::SerialRows> {
         .then(|| scope_core::serial_rows::trigger_rows(t.decode.get(), t.serial.value()))
 }
 
-/// I2C / SPI have a clock lane (the other channel); async serial types and others have none.
-fn has_clock_lane(serial: Option<&scope_core::serial_rows::SerialRows>) -> bool {
-    serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != scope_core::serial_rows::MODE_ASYNC)
-}
-
-/// The trigger `t` reads the other channel against its thresholds: as the clock lane of I2C / SPI
-/// or for the level qualifier of the edge type.
-fn uses_other_channel(t: &TrigRegs, serial: Option<&scope_core::serial_rows::SerialRows>) -> bool {
-    has_clock_lane(serial) || regs::trig_type::QUAL_ON.get(t.kind) != 0
-}
-
 /// The threshold rows of the trigger `t` (`serial`: its `serial_rows_of`), returning the source row
 /// value: the one home of the channel rule, for the start (`TrigRegs::write`) and the mean follow
 /// (`write_trig_levels`). The words go to the source channel (with the serial type the decode
-/// input, for I2C / SPI the data lane); a used other channel (`uses_other_channel`) gets the same
-/// level in words placed for its own mean (`clock_hi` / `clock_lo`), because the FPGA offsets each
-/// lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
+/// input, for I2C / SPI the data lane); a used other channel (`TrigRegs::uses_other`) gets its
+/// own level in words placed for its own mean (`clock_hi` / `clock_lo`), because the FPGA offsets
+/// each lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
 fn write_thresholds<B: Bus>(
     bus: &mut B,
     t: &TrigRegs,
@@ -90,7 +79,7 @@ fn write_thresholds<B: Bus>(
     let source = serial.map_or(t.source, |r| u16::from(r.source_ch2));
     let ch = ChannelId::of(source == 1);
     write_levels(bus, ch, [t.hi, t.lo]);
-    if uses_other_channel(t, serial) {
+    if t.uses_other {
         write_levels(bus, ch.other(), [t.clock_hi, t.clock_lo]);
     }
     source
@@ -110,7 +99,7 @@ pub(crate) fn write_trig_levels<B: Bus>(
 
 /// Whether the words `write_trig_levels` writes for `means` differ by more than `MEAN_DEAD_BAND`
 /// from those for the `placed` means: on the source channel, and on the other channel's words where
-/// the trigger uses them (`uses_other_channel`).
+/// the trigger uses them (`TrigRegs::uses_other`).
 pub(crate) fn trig_levels_moved(
     trig: &scope_core::acq::Trig,
     top_code: i16,
@@ -124,8 +113,7 @@ pub(crate) fn trig_levels_moved(
         })
     };
     far([p.hi, p.lo], [n.hi, n.lo])
-        || (uses_other_channel(&n, serial_rows_of(&n).as_ref())
-            && far([p.clock_hi, p.clock_lo], [n.clock_hi, n.clock_lo]))
+        || (n.uses_other && far([p.clock_hi, p.clock_lo], [n.clock_hi, n.clock_lo]))
 }
 
 /// The upper and lower threshold of source channel `ch`.
@@ -457,6 +445,7 @@ mod tests {
                 sweep,
                 relative: false,
                 level: 0,
+                other_level: 0,
                 hyst: [scope_core::acq::Hyst::full(10, false); 2],
                 qual: TrigQual::EDGE,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,
@@ -476,6 +465,7 @@ mod tests {
             sweep: Sweep::Auto,
             relative: false,
             level: 0,
+            other_level: 0,
             hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual: TrigQual::EDGE,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
@@ -515,6 +505,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            other_level: 0,
             hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::ZERO,
@@ -549,18 +540,18 @@ mod tests {
         let qual =
             TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(sv(0xA7));
         let mut bus = Rec::default();
-        Trig {
+        let first = Trig {
             source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            other_level: 0,
             hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(uart),
-        }
-        .regs()
-        .write(&mut bus);
+        };
+        first.regs().write(&mut bus);
         let r = serial_rows(uart, 0xA7);
         let w = &bus.0;
         // a one-frame value: pattern / mask [63:16] are written as 0; the type word follows
@@ -578,18 +569,8 @@ mod tests {
             ..Default::default()
         });
         let mut bus = Rec::default();
-        Trig {
-            source: scope_core::channel::ChannelId::Ch1,
-            slope: Slope::Rising,
-            sweep: Sweep::Normal,
-            relative: false,
-            level: 0,
-            hyst: [scope_core::acq::Hyst::full(10, false); 2],
-            qual,
-            decode: scope_core::decode::menu::PackedOptions::new(i2c),
-        }
-        .regs()
-        .write(&mut bus);
+        let decode = scope_core::decode::menu::PackedOptions::new(i2c);
+        Trig { qual, decode, ..first }.regs().write(&mut bus);
         assert_eq!(
             bus.0.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(),
             6,
@@ -598,18 +579,8 @@ mod tests {
         );
         // every other type writes none of the serial rows
         let mut bus = Rec::default();
-        Trig {
-            source: scope_core::channel::ChannelId::Ch1,
-            slope: Slope::Rising,
-            sweep: Sweep::Normal,
-            relative: false,
-            level: 0,
-            hyst: [scope_core::acq::Hyst::full(10, false); 2],
-            qual: TrigQual::EDGE,
-            decode: scope_core::decode::menu::PackedOptions::ZERO,
-        }
-        .regs()
-        .write(&mut bus);
+        let decode = scope_core::decode::menu::PackedOptions::ZERO;
+        Trig { qual: TrigQual::EDGE, decode, ..first }.regs().write(&mut bus);
         assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN_0..=addr::SER_CFG)));
         // a long frame: every word carries bits
         let can = dm::with_protocol(uart, Protocol::Can);
@@ -653,6 +624,7 @@ mod tests {
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
+            other_level: 0,
             hyst: [scope_core::acq::Hyst::full(10, false); 2],
             qual,
             decode: scope_core::decode::menu::PackedOptions::new(can),
@@ -686,6 +658,7 @@ mod tests {
                 sweep: Sweep::Normal,
                 relative: false,
                 level: 0,
+                other_level: 0,
                 hyst: [scope_core::acq::Hyst::full(10, false); 2],
                 qual,
                 decode: scope_core::decode::menu::PackedOptions::ZERO,

@@ -1,6 +1,6 @@
 //! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a
 //! direct correlation) of a record lane at a known frequency, the generator's. It runs inside the
-//! measure take's read 0 (`meas_stream::LevelHistogram::with_tone`: the same pops, no sample copy,
+//! measure take's read 0 (`meas_stream::LevelHistogram::of_channel`: the same pops, no sample copy,
 //! no new buffer), so CH1 and CH2 of one shown record each give one complex bin; gain, phase and
 //! delay are ratios of the two bins. Integer-only arithmetic with the FFT's Q15 sine table, so host
 //! and target sums are bit-identical. The correlation, the whole-period rule and the limits
@@ -23,6 +23,7 @@ const INNER: usize = 256;
 /// step LSB). u64::MAX = above 0.4 cycles per sample (more than MAX_STEP; the shifted numerator
 /// would overflow) or no rate.
 #[inline(never)] // once per measured record with a tone and per sweep point: one copy
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
     if rate_uhz == 0 || f_uhz.saturating_mul(5) > rate_uhz.saturating_mul(2) {
         return u64::MAX;

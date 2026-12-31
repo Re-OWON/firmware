@@ -73,8 +73,9 @@ acts! {
     /// shown by `Menu::segments` finished); the fw routes it to `Acquire::select_segment` and sets
     /// `MenuInputs::segments` again.
     SegmentNext,
-    /// Measure > Bode "Go": the menu set `UserSettings::bode_running` and took the Trend lane; the
-    /// app starts the sweep on its next measure tick (app::bode). No fw action.
+    /// Measure > Bode "Go": the app refuses it with a note, or `Menu::bode_go` sets
+    /// `UserSettings::bode_running` and takes the Trend lane; the sweep starts on the next measure
+    /// tick (app::bode). No fw action.
     BodeGo,
     /// F4 while the sweep runs: clears the run bit (the app stops it and restores the generator
     /// frequency).
@@ -957,7 +958,7 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Choice { title: "Time", setting: Setting::TriggerTime, options: TRIG_TIME_TEXT },
             Item::Next,
         ],
-        // Page 4 = Band or Qualifier, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it
+        // Page 4 = Band, Holdoff, Qualifier; page 5 (Mode Serial only, `visible`; Next skips it
         // for every other mode) = the "Serial" sub menu (the value needs up to 5 pages of its own).
         [
             Item::Choice { title: "Band", setting: Setting::TriggerBand, options: TRIG_BAND_TEXT },

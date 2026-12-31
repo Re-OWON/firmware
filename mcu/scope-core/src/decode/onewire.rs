@@ -2,7 +2,7 @@
 //! `Input` channel, the open-drain bus as a level: idle high). Read from the low pulses: >=
 //! `RESET_MIN_US` is the master's reset (followed by the device's presence pulse), shorter ones up
 //! to `SLOT_MAX_US` are bit slots (low under `ONE_MAX_US` = 1), bits LSB first, 8 per byte.
-//! Entries: `Reset`, `Control` (ROM command), `Data`, `Check` (CRC of a ROM code); no function
+//! Entries: `Reset`, `RomCommand`, `Data`, `Check` (CRC of a ROM code); no function
 //! commands. Least sample rate `MIN_RATE`. Full rules: `mcu/scope-core/src/decode/README.md`,
 //! section "onewire".
 use crate::decode::edges::{Edge, Edges};
@@ -200,7 +200,7 @@ impl OneWire {
             Next::Command if rom_command(self.bits).is_some() => {
                 let code = matches!(self.bits, READ_ROM | MATCH_ROM);
                 let next = if code { Next::Code { left: 8, crc: 0 } } else { Next::Data };
-                (Kind::Control, Fault::None, next)
+                (Kind::RomCommand, Fault::None, next)
             }
             Next::Code { left, crc } => match (left, crc8(crc, self.bits)) {
                 (1, 0) => (Kind::Check, Fault::None, Next::Data),
@@ -300,7 +300,7 @@ mod tests {
             vals(&e),
             vec![
                 (Kind::Reset, 1, Fault::None),
-                (Kind::Control, 0xCC, Fault::None),
+                (Kind::RomCommand, 0xCC, Fault::None),
                 (Kind::Data, 0x44, Fault::None)
             ]
         );
@@ -318,7 +318,7 @@ mod tests {
         let e = run(&r, 100);
         assert_eq!(
             vals(&e),
-            vec![(Kind::Reset, 0, Fault::NoAck), (Kind::Control, 0x33, Fault::None)]
+            vec![(Kind::Reset, 0, Fault::NoAck), (Kind::RomCommand, 0x33, Fault::None)]
         );
         // a presence pulse starting later than the window is no presence either
         let mut r = vec![(true, 50)];
@@ -375,7 +375,7 @@ mod tests {
     /// one sample into the record is one.
     #[test]
     fn a_low_cut_by_the_record_start_is_no_bit() {
-        let good = [(Kind::Reset, 1, Fault::None), (Kind::Control, 0xCC, Fault::None)];
+        let good = [(Kind::Reset, 1, Fault::None), (Kind::RomCommand, 0xCC, Fault::None)];
         for low in [1, 14, 60, 200, 399] {
             let mut r = vec![(false, low), (true, 400)];
             reset(&mut r, Some(30));
@@ -410,8 +410,10 @@ mod tests {
     /// A reset, the ROM command `command`, `ROM` with its last byte `crc` marked `fault`, and the
     /// byte 0x44.
     fn rom_entries(command: u8, crc: u8, fault: Fault) -> Vec<(Kind, u32, Fault)> {
-        let mut want =
-            vec![(Kind::Reset, 1, Fault::None), (Kind::Control, u32::from(command), Fault::None)];
+        let mut want = vec![
+            (Kind::Reset, 1, Fault::None),
+            (Kind::RomCommand, u32::from(command), Fault::None),
+        ];
         want.extend(ROM[..7].iter().map(|&b| (Kind::Data, u32::from(b), Fault::None)));
         want.extend([(Kind::Check, u32::from(crc), fault), (Kind::Data, 0x44, Fault::None)]);
         want
@@ -485,7 +487,7 @@ mod tests {
             byte(&mut r, 0x44);
             r.push((true, 50));
             let got = vals(&run(&r, 64));
-            assert_eq!(got[1], (Kind::Control, u32::from(command), Fault::None));
+            assert_eq!(got[1], (Kind::RomCommand, u32::from(command), Fault::None));
             assert!(got[2..].iter().all(|e| (e.0, e.2) == (Kind::Data, Fault::None)), "{got:?}");
             // 192 slots are 24 entries
             assert_eq!((got.len(), got[26].1), (27, 0x44));

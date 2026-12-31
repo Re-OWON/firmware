@@ -3,6 +3,7 @@
 //! hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the composite FFT
 //! trace + the peak marker tick.
 
+use crate::fe::Channel;
 use crate::fft::{
     Fft, Mode, Peak, Source, Unit, ZERO_DBFS_CODE, dbv_top_tenths, level_offset_tenths,
 };
@@ -10,6 +11,7 @@ use crate::fft_mcu::{COLUMNS, Columns, LEVELS, Lines, Run, dc_bins};
 use crate::fft_peaks::{self, ROWS, ROWS_OF_TWO};
 use crate::setup::Setup;
 use crate::spans::{EMPTY, Span};
+use crate::take::FftSource;
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
 /// 0..CODE_MAX.
@@ -291,6 +293,27 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
         )
     };
     key(a) != key(b)
+}
+
+/// The spectrum of `source` depends on nothing in which the setups `a` and `b` differ: neither the
+/// sample rate nor the acquisition low-pass, nor the range, coupling, invert and bandwidth limit of
+/// its channels. The trigger, the positions and the other channel may differ. The probe factor is
+/// not asked: a level is held in dBFS and drawn with the factor of now (`lanes_lower`).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
+pub fn same_signal(source: Source, a: &Setup, b: &Setup) -> bool {
+    let rate = |s: &Setup| s.record_acq(0).derive().rate_index;
+    let channel = |s: &Setup, c: usize| {
+        let Channel { on: _, coupling, range, pos: _, invert } = s.ch[c];
+        (coupling, range, invert, s.bw_limit[c])
+    };
+    let same =
+        |c, take| !(source.draws(take) || source == Source::Math) || channel(a, c) == channel(b, c);
+    a == b
+        || (rate(a) == rate(b)
+            && a.seg_lp.lp() == b.seg_lp.lp()
+            && same(0, FftSource::Ch1)
+            && same(1, FftSource::Ch2))
 }
 
 /// The composite's CH2 spans while the FFT is on (the FFT replaces the CH2 trace): the plot columns
@@ -746,6 +769,17 @@ mod tests {
             }
         }
         assert_eq!(quiet, 5 + 2, "5 identical pairs plus the two CH1+CH2 turns");
+    }
+
+    /// A held spectrum of Math is of both channels, and Invert changes the signal: held over either
+    /// change, Average and Max hold would show levels that signal never had.
+    #[test]
+    fn the_signal_of_math_is_of_both_channels() {
+        let a = Setup::default();
+        let mut b = a;
+        b.ch[1].invert = true;
+        let same = [Source::Ch1, Source::Ch2, Source::Math].map(|s| same_signal(s, &a, &b));
+        assert_eq!(same, [true, false, false]);
     }
 
     /// Max hold keeps the column maximum; normal follows; negative / over-range codes clamp to 0 /

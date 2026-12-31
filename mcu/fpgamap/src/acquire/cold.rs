@@ -130,6 +130,7 @@ impl Acquire {
     /// height with the next `follow_trig`, at once after a Trigger Force. Without records (Normal,
     /// no trigger) it stays.
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn see_heights(&mut self, setup: &Setup, meas: &[Option<Update>; 2]) {
         let Some(top) = self.last_fe.as_ref().map(Fe::top_code) else { return };
         let forced = core::mem::take(&mut self.forced);

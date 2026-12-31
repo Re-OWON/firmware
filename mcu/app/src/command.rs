@@ -91,7 +91,7 @@ pub enum Command<'a> {
     /// goes back to the one before the selection (`type_fallback`; built-in 0 when there is none);
     /// the fw re-renders the settings. The next Type key steps from the failed slot
     /// (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a selection by a
-    /// generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change
+    /// generator key arms that (`arb_by`); it ends on a GEN page entry and on a drive change
     /// (`drive_changed`).
     GenArbRevert,
     /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup and the
@@ -158,9 +158,12 @@ pub struct App {
     pub(crate) arb_prev: scope_core::gen_settings::TypePair,
     /// The frequency and sweep stop / FM deviation before that change (`TypeCut`).
     pub(crate) arb_cut: generator::TypeCut,
-    /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console):
-    /// only then does a failed file selection steer the next Type key (`GenUi::type_failed`).
-    pub(crate) arb_by_key: bool,
+    /// Who made the last change of the (kind, Type) pair: a failed file selection of a generator
+    /// key steers the next Type key (`GenUi::type_failed`), one of a message leaves `arb_error`.
+    pub(crate) arb_by: generator::TypeBy,
+    /// The error of a message's file selection that failed, until the fw queues it
+    /// (`take_file_error`).
+    pub(crate) arb_error: Option<scpi::Error>,
     /// What the SCPI message of the `Command::Gen` being applied set itself (`TypeCut`).
     pub(crate) gen_set_by: generator::SetByMessage,
     /// The Self-cal run / its last end (crate::selfcal).
@@ -226,7 +229,8 @@ impl App {
             gen_ui: GenUi::new(),
             arb_prev,
             arb_cut,
-            arb_by_key: false,
+            arb_by: generator::TypeBy::Nobody,
+            arb_error: None,
             gen_set_by: generator::SetByMessage::default(),
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: scope_core::bode::Sweep::new(),
@@ -331,7 +335,10 @@ impl App {
     /// load, before the acquisition starts on it).
     pub fn set_image_qualifier(&mut self, has: bool) {
         self.settings.set_image_qualifier(has);
-        self.user.trig_qual = self.settings.choices().trig_qual;
+        // `put_choices` of the settings alone would end the record depth and mode of an FFT view
+        let choices = self.settings.choices();
+        self.user.trig_qual = choices.trig_qual;
+        self.user.trig_other_probe = self.user.other_probe(choices.probes);
     }
 
     /// The menu's Hold value (fw: a Setup change left Mask -> Normal).

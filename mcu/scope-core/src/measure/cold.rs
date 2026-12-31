@@ -2,14 +2,40 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 use crate::num::cold::limit;
+use core::num::NonZeroI64;
 
-/// The tone bin of channel `c` in its update `meas`; None = the channel is off or without a bin.
+/// The tone bin of channel `c` in its update `meas`; None = the channel is off, without a bin or at
+/// its rail: the amplitude and the phase of a cut signal are not those of the input.
 fn tone_bin(
     meas: &[Option<Update>; 2],
     setup: &crate::setup::Setup,
     c: usize,
 ) -> Option<crate::tone::Bin> {
-    meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone)
+    meas[c].filter(|u| setup.ch[c].on && !u.levels.at_rail()).and_then(|u| u.levels.tone)
+}
+
+/// The frequency (uHz) of the tone both channels' bins are of, back from their phase step: f =
+/// step x rate / 2^32. A channel at its rail has it too: a new generator frequency starts the
+/// statistics of its Freq again. None = a channel off or without a bin, or bins of two tones.
+fn pair_tone_uhz(meas: &[Option<Update>; 2], setup: &crate::setup::Setup) -> Option<u64> {
+    let step_of = |c: usize| Some(meas[c].filter(|_| setup.ch[c].on)?.levels.tone?.step);
+    let (a, b) = (step_of(0)?, step_of(1)?);
+    let step = u64::from((a == b).then_some(a.get())?);
+    let rate_uhz = setup.acq().derive().rate_milli_sps() * 1000;
+    Some(((step * (rate_uhz >> 20)) >> 12) + ((step * (rate_uhz & 0xF_FFFF)) >> 32))
+}
+
+/// The period (ps) of the tone of the two-channel kinds, for `Stats::follow_tone`; None = no tone
+/// (`pair_tone_uhz`).
+// Use: once per measured run.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn pair_period_ps(
+    meas: &[Option<Update>; 2],
+    setup: &crate::setup::Setup,
+) -> Option<NonZeroI64> {
+    let f_uhz = i64::try_from(pair_tone_uhz(meas, setup)?).ok()?;
+    NonZeroI64::new(1_000_000_000_000_000_000i64.checked_div(f_uhz)?)
 }
 
 /// Gain CH2 / CH1 from both channels' updates of one record, each with its V/div x `probe`, or its
@@ -29,7 +55,7 @@ pub fn pair_gain(
 
 /// The value of a two-channel kind (`Kind::is_pair`) from both channels' updates of one record
 /// (their tone bins, tone.rs): Gain = CH2 / CH1 with each channel's V/div x `probe`, Phase, Delay
-/// at the bins' tone. None = a channel off or without a bin, or not a pair kind.
+/// at the bins' tone. None = a channel without a `tone_bin`, or not a pair kind.
 // Use: once per readout refresh.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -44,10 +70,7 @@ pub fn pair_value(
         Kind::Gain => Some(Value::MilliDb(i64::from(pair_gain(meas, setup, probe)?.measured()?))),
         Kind::Phase => Some(Value::MilliDeg(i64::from(crate::tone::phase_mdeg(a, b)?))),
         Kind::Delay => {
-            // the tone back from the bin's phase step: f = step rate / 2^32 (uHz)
-            let (step, rate_uhz) =
-                (u64::from(a?.step.get()), setup.acq().derive().rate_milli_sps() * 1000);
-            let f_uhz = ((step * (rate_uhz >> 20)) >> 12) + ((step * (rate_uhz & 0xF_FFFF)) >> 32);
+            let f_uhz = pair_tone_uhz(meas, setup)?;
             Some(Value::SignedPs(crate::tone::delay_ps(a, b, f_uhz)?))
         }
         _ => None,
@@ -96,13 +119,37 @@ impl Power {
 }
 
 impl Update {
-    /// The RMS of channel `ch` for `Power`; None = the channel is off, clipped or without a full
-    /// period (a DC or flat input), or a PEAK record (`math_value`).
+    /// Sets `aliased` from `counter`, the reading of the time of the record: steady, with too few
+    /// samples per period (`TimingResult::shows_periods_of`), and of the signal in the record. The
+    /// counter also counts noise or spikes on a slow signal, whose edges are right: its edge levels
+    /// are half the height of a level block apart, so what is slow under them has at most the other
+    /// half, and a variance of height^2 / 16 at most. An alias keeps the height: height^2 / 12 for
+    /// a triangle, / 8 for a sine. The limit between them is / 14.
+    ///
+    /// False in a PEAK record, whose pairs tell it (`TimingResult::missed`), and in a HiRes one: it
+    /// shows the mean of a fast signal, for example the slow one that a PWM carries.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn judge_alias(&mut self, counter: &StatsRaw, acq: &crate::acq::AcqDerived) {
+        let (Some(f), Some(block)) = (counter_milli_hz(counter), counter.extremes) else {
+            return;
+        };
+        let height = u32::from(block.max.abs_diff(block.min));
+        let averaged = acq.regs.hires_log2() != 0;
+        self.aliased = counter.counter_steady()
+            && !acq.peak_active()
+            && !averaged
+            && !TimingResult::shows_periods_of(f, acq.rate_milli_sps())
+            && self.levels.variance() * 14 >= height * height;
+    }
+
+    /// The RMS of channel `ch` for `Power`; None = the channel is off, at its rail or without a
+    /// full period (a DC or flat input), or a PEAK record (`math_value`).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn power_rms(&self, setup: &crate::setup::Setup, ch: ChannelId) -> Option<u32> {
         let (ch, acq) = (&setup.ch[ch.index()], setup.acq().derive());
-        if !ch.on || acq.peak_active() || self.levels.clipped() {
+        if !ch.on || acq.peak_active() || self.levels.at_rail() {
             return None;
         }
         self.timing.as_ref()?.periods()?;

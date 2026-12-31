@@ -1458,10 +1458,16 @@ mod tests {
                 sum: 0,
                 sq: 0,
                 tone: None,
+                rail: scope_core::meas_stream::Rail::HIGHEST,
             };
             let stats = Default::default();
-            let record =
-                scope_core::measure::Update { levels, timing: None, run_mean: None, stats };
+            let record = scope_core::measure::Update {
+                aliased: false,
+                levels,
+                timing: None,
+                run_mean: None,
+                stats,
+            };
             work.acq.app.set_meas(scope_core::channel::ChannelId::Ch1, Some(record));
             assert!(work.acq.acquire.engine.phase().state().is_none(), "no start so far");
             crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });

@@ -155,6 +155,7 @@ fn garbage_decoders() {
                     if let Ok(mut d) = Lin::new(o, rate, th[0]) {
                         built[4] += 1;
                         one_lane(rng, n, scale, |c| d.feed_pops(&mut list, c));
+                        d.finish(&mut list);
                     }
                 }
                 Protocol::Dmx => {

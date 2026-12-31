@@ -7,7 +7,7 @@ Format:
   - 0x04  version string, e.g. "V8.8.2"
   - 0x14  "UpgradePack"
   - 0x20  section table, 0x40 bytes per entry: u32 type, u32 offset, u32 size, u32 crc32
-  - 0xa0  model tag, e.g. "HDS272S_1" or "HDS272SE_1" (HDS307S); BOARDS has all
+  - 0xa0  model tag, e.g. "HDS272S_1" or "HDS272SE_1" (HDS307S); toolchain/flash/boards.json has all
   - 0xc8  section data (FPGA bitstream, then MCU app)
 
 Usage:
@@ -32,11 +32,8 @@ MODEL = 0xA0
 MODEL_LEN = 0x28  # up to the first section at 0xc8
 NAMES = ["fpga.bin", "mcu_app.bin"]
 STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the app region of its layout whatever the size
-# Board of BOARDS -> the version text of its Scope.upp. The original bootloader takes a file whose first number is that of the scope and whose other
-# two are not lower than those of the scope: the last version the vendor gave out for the board.
-UPDATE_VERSIONS = {"parallel": "V8.8.2", "hds2102_ls": "V4.7.1", "hds2202_ls": "V2.5.1"}
-# The boards of BOARDS for which a release holds a Scope.upp of ours, one for each model. The original firmware is gone behind that update, so a board
-# comes in only when the pinned RAM loader ran on a scope of it: `tried: true` in MODELS of installer/common/rl_stock.js, which scope_upp_boards asks for.
+# The boards of boards.json for which a release holds a Scope.upp of ours, one for each model. The original firmware is gone behind that update, so a board
+# comes in only when the pinned RAM loader ran on a scope of it: `tried` in boards.json, which scope_upp_boards asks for.
 SCOPE_UPP_BOARDS = ("parallel",)
 
 
@@ -73,45 +70,41 @@ def parse(plain):
     return hdr
 
 
-def update_version(tag, table=None):
-    """The version text of the Scope.upp for the scopes with the model tag `tag`. `table`: BOARDS (board_tags.py). ValueError: a tag that no board
-    has, or a version whose first number is not the one of the tag (each scope with it would refuse the file)."""
-    table = board_tags.boards() if table is None else table
-    board = next((name for name, tags in table.items() if tag in tags), None)
-    if board not in UPDATE_VERSIONS:
-        raise ValueError(f"model tag {tag!r}: no board with a Scope.upp has it")
-    version = UPDATE_VERSIONS[board]
-    if not version.startswith(f"V{table[board][tag]}."):
-        raise ValueError(f"version {version} for the model tag {tag}: its scopes take V{table[board][tag]} only")
-    return version
+def update_version(tag):
+    """The version text of the Scope.upp for the scopes with the model tag `tag`; ValueError: a tag that no board has. The original bootloader takes a
+    file whose first number is that of the scope and whose other two are not lower than those of the scope."""
+    board = next((name for name, tags in board_tags.boards().items() if tag in tags), None)
+    if board is None:
+        raise ValueError(f"model tag {tag!r}: no board has it")
+    return board_tags.update_versions()[board]
 
 
 def scope_upp_boards():
     """SCOPE_UPP_BOARDS; ValueError for a board there on whose scopes the loader never ran: the update would leave them with a loader that may not start."""
     for board in SCOPE_UPP_BOARDS:
         if not board_tags.tried_tags().intersection(board_tags.boards().get(board, ())):
-            raise ValueError(f"SCOPE_UPP_BOARDS names the board {board}, and no model of it is `tried` in rl_stock.js")
+            raise ValueError(f"SCOPE_UPP_BOARDS names the board {board}, and no model of it is `tried` in boards.json")
     return SCOPE_UPP_BOARDS
 
 
 def board_packages(app, board):
-    """Model tag -> plain Scope.upp with `app`, one for each tag of a board of BOARDS: the original bootloader takes the file with its own tag only."""
+    """Model tag -> plain Scope.upp with `app`, one for each tag of a board of boards.json: the original bootloader takes the file with its own tag only."""
     table = board_tags.boards()
     if board not in table:
-        raise ValueError(f"board {board!r}: not in BOARDS")
+        raise ValueError(f"board {board!r}: not in boards.json")
     return {tag: stock_package(app, tag) for tag in table[board]}
 
 
-def stock_package(app, tag="HDS272SE_1", table=None):
+def stock_package(app, tag="HDS272SE_1"):
     """Plain Scope.upp (before encode()) for the stock bootloader of the scopes with the model tag `tag` (default: the HDS307S): no FPGA section,
-    `app` as the app section. `table`, and the refusals of a tag: update_version.
+    `app` as the app section. The refusals of a tag: update_version.
     Refused: an empty app (the stock flasher erases the whole app region and writes nothing) and one larger than
     STOCK_APP_MAX (the flasher has no size check: it would write past the app region into the status page)."""
     if not app:
         raise ValueError("empty app section: the stock flasher would erase the whole app region and write nothing")
     if len(app) > STOCK_APP_MAX:
         raise ValueError(f"app section of {len(app)} B > {STOCK_APP_MAX} B: the stock flasher has no size check")
-    version = update_version(tag, table).encode("ascii")
+    version = update_version(tag).encode("ascii")
     data = MODEL + MODEL_LEN
     head = bytearray(data)
     struct.pack_into(f"{len(version)}s", head, 0x04, version)

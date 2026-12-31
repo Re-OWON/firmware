@@ -33,7 +33,7 @@ impl MathLevel {
 }
 
 /// The power values of the results as they stand, `math` = the Math stream's; None = a channel is
-/// not measured, clipped, or has no full period.
+/// not measured, at its rail, or has no full period.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn measured_power(l: &LatestMeas, math: MathLevel) -> Option<Power> {
