@@ -11,7 +11,8 @@ use scpi::{Call, Error, Node, Response};
 use ui::menu::Setting;
 
 /// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<level or power item>?` (the applied Math
-/// choice in its unit; no value unless the Measure Source is Math).
+/// choice in its unit; no value unless the Measure Source is Math). A Rise or Fall
+/// `below_edge_limit` answers the limit.
 #[inline(never)]
 pub(super) fn meas_query(
     source: Source,
@@ -41,7 +42,11 @@ pub(super) fn meas_query(
         Source::Channel(ch) => i.probe(ch).factor(),
         Source::Math => 1, // at the probe tip already
     };
+    let limit_ps = measure::edge_limit_ps(&setup);
     match v {
+        Some(v) if measure::below_edge_limit(kind, v, limit_ps) => {
+            sci(out, limit_ps as i64, -12, 4)?;
+        }
         Some(Value::Uv(uv)) => sci(out, scope_core::num::cold::mul_sat(uv, factor.into()), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
         Some(Value::MilliHz(mhz)) => sci(out, mhz.min(i64::MAX as u64) as i64, -3, 4)?,

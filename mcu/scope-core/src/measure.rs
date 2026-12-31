@@ -91,10 +91,16 @@ pub fn interval_ps(s: Sums, rate_milli_sps: u64) -> Option<u64> {
 }
 
 /// Rise and Fall are times of an edge from this one on (ps): two sample intervals of a record of
-/// `setup`. A shorter one tells where the samples lie on the edge, not how long the edge is; the
-/// screen shows it as "<" and this limit.
+/// `setup`. A shorter one tells where the samples lie on the edge, not how long the edge is
+/// (`below_edge_limit`).
 pub fn edge_limit_ps(setup: &crate::setup::Setup) -> u64 {
     2 * setup.acq().derive().sample_ps()
+}
+
+/// True for a Rise or Fall below `limit_ps` (`edge_limit_ps`): only the limit is known of it, which
+/// the screen shows with "<" before it and SCPI answers as the number.
+pub fn below_edge_limit(k: Kind, v: Value, limit_ps: u64) -> bool {
+    matches!((k, v), (Kind::Rise | Kind::Fall, Value::Ps(ps)) if ps < limit_ps)
 }
 
 /// Milli-codes relative to the trace position -> uV at `vdiv_uv` per division.

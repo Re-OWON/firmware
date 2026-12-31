@@ -538,6 +538,49 @@ fn measurement_pair_and_duty_nodes() {
     b.no_error();
 }
 
+/// An edge shorter than two sample intervals answers them, the limit the screen shows with "<": its
+/// own time would read as a measured rise time. A longer edge answers its time, and so does a short
+/// pulse.
+#[test]
+fn an_edge_too_short_for_the_record_answers_the_limit() {
+    use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    setup.ch[0].on = true;
+    b.app.acq_setup = Some(setup);
+    let sample_s = setup.acq().derive().sample_ps() as f64 / 1e12;
+    let levels = SignalLevels {
+        n: 1000,
+        min: -50,
+        max: 50,
+        top: 50,
+        base: -50,
+        sum: 0,
+        sq: 400_000,
+        tone: None,
+        rail: scope_core::meas_stream::Rail::HIGHEST,
+    };
+    // in 1/256 sample intervals
+    let one = |sum: i64| Sums { sum, count: 1 };
+    let t = TimingResult {
+        rising: 2,
+        first_rise: 0,
+        last_rise: 40 * 256,
+        high: one(256),
+        low: one(39 * 256),
+        rise: one(128),
+        fall: one(3 * 256),
+        no_period: None,
+    };
+    b.app.meas_last = [Update::of(Some(levels), Some(t), None, StatsRaw::default()), None];
+    for (item, samples) in [("RTime", 2.0), ("FTime", 3.0), ("PWIDth", 1.0)] {
+        let got: f64 = b.run(&std::format!(":MEAS:CH1:{item}?")).parse().unwrap();
+        assert!((got / (samples * sample_s) - 1.0).abs() < 1e-3, "{item} = {got}");
+    }
+    b.no_error();
+}
+
 /// `:FUNCtion FILE1..FILE8` select the file slots (Type ARB1..ARB8 = 16..23) and `:FUNCtion?`
 /// prints FILE<n>; the built-in arbs keep their names.
 #[test]

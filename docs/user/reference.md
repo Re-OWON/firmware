@@ -239,7 +239,7 @@ print(os.read(scope, 4096).decode())
 | `:CH1:SCALe 5e-1` | 500 mV per division, for another value the nearest step; with `?` it reads the setting, as most commands do |
 | `:HORizontal:SCALe 2e-4` | 200 μs per division, for another value the nearest step |
 | `:TRIGger:STATus?` | the text at the top left |
-| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy`. `9.91e37` = no value; after a change wait for the next record |
+| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy`. `9.91e37` = no value; after a change wait for the next record. `RTime` and `FTime` answer an upper bound where the screen shows `<` |
 | `:MEASurement:ITEMs FREQuency,PKPK` | the values on the screen, at most six, or `NONE`; `:MEASurement:DISPlay ON` shows them, `:MEASurement:SOURce` takes `CH1`, `CH2`, `MATH`. The words: `FREQuency`, `PERiod`, `VAMP`, `MIN`, `MAX`, `PKPK`, `AVERage`, `RMS`, `RTime`, `FTime`, `PWIDth`, `NWIDth`, `GAIN`, `PHASe`, `DELay`, `PDUTy`, `APParent`, `PFACtor` |
 | `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `5`, `10`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
 | `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; the level is dB as on the screen, with `:FFT:UNIT DBV` dBV (dBA with a current probe), except for `MATH`; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |

@@ -13,7 +13,7 @@ use crate::text::{eng, eng_short};
 use crate::{Frame, carbon};
 use core::fmt::Write as _;
 use scope_core::channel::ChannelId;
-use scope_core::measure::{Kind, LevelUnit, Source, Value};
+use scope_core::measure::{self, Kind, LevelUnit, Source, Value};
 use scope_core::num::pow10;
 use scope_core::user::Probe;
 
@@ -239,12 +239,15 @@ fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Re
     t.write_str(unit)
 }
 
-/// The value of type `k` as text: `put_value`, but a Rise or Fall below `view.edge_limit_ps` reads
-/// "<" and the limit ("<1.6μs").
+/// The value of type `k` as text: `put_value`, but one `below_edge_limit` reads "<" and the limit
+/// ("<1.6μs").
 fn put_kind(t: &mut Text24, k: usize, v: Option<Value>, view: &MeasureView) {
-    let is_edge = k == Kind::Rise.index() || k == Kind::Fall.index();
+    let below = |v| {
+        let limit_ps = view.edge_limit_ps;
+        Kind::ALL.get(k).is_some_and(|&k| measure::below_edge_limit(k, v, limit_ps))
+    };
     match v {
-        Some(Value::Ps(p)) if is_edge && p < view.edge_limit_ps => {
+        Some(v) if below(v) => {
             let _ = t.write_char('<');
             let _ = eng_short(t, view.edge_limit_ps, -12, "s");
         }
