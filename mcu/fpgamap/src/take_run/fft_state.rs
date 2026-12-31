@@ -92,8 +92,8 @@ impl FftState {
     }
 
     /// The result of a take as `asked` (its window, RAW) on record `gen` of `setup`; a RAW run is
-    /// taken anew each time. The whole setup counts: a pan of a held record changes its h_pos without
-    /// a new generation, and the take is then of another part.
+    /// taken anew each time. The whole setup counts: a pan of a held record changes its h_pos
+    /// without a new generation, and the take is then of another part.
     #[inline(never)] // two calls in `TakeRunner::start`
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn is_of(&self, setup: Option<&Setup>, gen: u32, asked: fft::FftRequest) -> bool {
