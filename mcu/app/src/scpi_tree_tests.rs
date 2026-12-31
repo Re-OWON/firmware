@@ -304,6 +304,79 @@ fn math_level_items_answer_only_with_measure_source_math() {
     assert_eq!(b.run("*RST;:MEASurement:MATH:MAX?"), "9.91e37");
 }
 
+/// With Measure Source Math the time items answer what the screen shows for them.
+#[test]
+fn math_time_items_answer_the_shown_values() {
+    use crate::readout_view::{MEAS_SHOW_MS, ReadoutShown};
+    use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
+    use scope_core::measure::{Kind, Value};
+    const fn steps(n: i64) -> Sums {
+        Sums { sum: n * 256, count: 1 }
+    }
+    // period 40 steps, high 13, low 27, rise 4, fall 6, three rising edges
+    static RUN: fpgamap::take_run::MathMeas = fpgamap::take_run::MathMeas {
+        run: fpgamap::take_run::RunMeas {
+            levels: Some(SignalLevels {
+                n: 1000,
+                min: -50,
+                max: 75,
+                top: 50,
+                base: -25,
+                rest: None,
+                sum: 10_000,
+                sq: 400_000,
+                tone: None,
+                rail: scope_core::meas_stream::Rail::HIGHEST,
+            }),
+            timing: Some(TimingResult {
+                rising: 3,
+                first_rise: 0,
+                last_rise: 2 * 40 * 256,
+                high: steps(13),
+                low: steps(27),
+                rise: steps(4),
+                fall: steps(6),
+                no_period: None,
+            }),
+            run_mean: None,
+        },
+        power: None,
+    };
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for ch in &mut setup.ch {
+        (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    b.facts.math = Some(&RUN);
+    b.app.settings.set_math(1);
+    b.run(":MEASurement:DISPlay ON;:MEASurement:SOURce MATH");
+    for (item, kind) in [
+        ("FREQuency", Kind::Freq),
+        ("PERiod", Kind::Period),
+        ("RTime", Kind::Rise),
+        ("FTime", Kind::Fall),
+        ("PWIDth", Kind::PosWidth),
+        ("NWIDth", Kind::NegWidth),
+        ("PDUTy", Kind::Duty),
+    ] {
+        b.app.settings.choose_measures(1 << kind.index());
+        let mut screen = ReadoutShown::new();
+        let s = &b.app.settings;
+        screen.readout(s, &b.app.meas_last, Some(&RUN), &setup, MEAS_SHOW_MS, true);
+        let shown = match screen.meas().values[kind.index()] {
+            Some(Value::MilliHz(n)) => n as f64 / 1e3,
+            Some(Value::Ps(n)) => n as f64 / 1e12,
+            Some(Value::Permille(n)) => n as f64 / 10.0,
+            v => panic!("{item}: the screen shows {v:?}"),
+        };
+        let text = b.run(&std::format!(":MEASurement:MATH:{item}?"));
+        let got = text.parse::<f64>().unwrap_or_else(|_| panic!("{item} answers {text:?}"));
+        assert!((got - shown).abs() <= shown * 1e-4, "{item} {got}, the screen {shown}");
+    }
+    b.no_error();
+}
+
 /// The apparent power and the power factor of 1 V RMS in CH1 and 1 V RMS of a current probe in CH2:
 /// numbers in VA and as a plain ratio, no value with two voltages, and no node under a channel.
 #[test]

@@ -10,9 +10,9 @@ use scope_core::user::SHOWN_MAX;
 use scpi::{Call, Error, Node, Response};
 use ui::menu::Setting;
 
-/// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<level or power item>?` (the applied Math
-/// choice in its unit; no value unless the Measure Source is Math). A Rise or Fall
-/// `below_edge_limit` answers the limit.
+/// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<item>?` (the applied Math choice, levels in
+/// its unit; no value unless the Measure Source is Math). A Rise or Fall `below_edge_limit` answers
+/// the limit.
 #[inline(never)]
 pub(super) fn meas_query(
     source: Source,
@@ -122,21 +122,21 @@ pub(super) fn items_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Re
     Ok(())
 }
 
+/// The nodes of one source: the kinds of every source and the ones named in the call.
 macro_rules! meas_nodes {
-    ($source:expr, $($kind:ident)*) => {
+    (@ $source:expr, $($kind:ident)*) => {
         [$(item!(TYPE_WORDS[Kind::$kind.index()], TreeItem::Measure($source, Kind::$kind))),*]
     };
-    ($channel:expr) => {
+    ($source:expr, $($own:ident)*) => {
         meas_nodes!(
-            $channel,
-            Max Min PkPk Amp Mean Period Freq Rise Fall PosWidth NegWidth Rms Gain Phase Delay Duty
+            @ $source,
+            Max Min PkPk Amp Mean Period Freq Rise Fall PosWidth NegWidth Rms Duty $($own)*
         )
     };
 }
-static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(Source::CH1);
-static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(Source::CH2);
-static MEAS_MATH: [Node<Instrument>; 8] =
-    meas_nodes!(Source::Math, Max Min PkPk Amp Mean Rms Apparent PowerFactor);
+static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(Source::CH1, Gain Phase Delay);
+static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(Source::CH2, Gain Phase Delay);
+static MEAS_MATH: [Node<Instrument>; 15] = meas_nodes!(Source::Math, Apparent PowerFactor);
 pub(super) static MEASUREMENT: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", MeasureOn, OFF_ON),
     menu_node!("SOURce", MeasureSource, MEASURE_SOURCE),
