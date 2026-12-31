@@ -1782,7 +1782,8 @@ mod lane2_tests {
                 ..scope_core::setup::Setup::default().trig()
             };
             let [edge, other] = trig_align::Edge::of(&trig, 115, None);
-            // 20 columns per sample: a quarter is a whole number of columns
+            // 20 columns per sample, 40 on the HDS2202: there a step of the 16-phase interpolation
+            // is 2.5 columns wide, so the drawn edge is up to a column off
             for quarter in 0..4 {
                 let at = ti - f64::from(quarter) / 4.0;
                 let step = if falling { -8.0 } else { 8.0 };
@@ -1795,7 +1796,7 @@ mod lane2_tests {
                 let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], &mut al);
                 let column = drawn_edge_column(&out[0], f64::from(threshold)).unwrap_or(f64::NAN);
                 assert!(
-                    (column - 150.0).abs() <= 0.5,
+                    (column - 150.0).abs() <= 1.0,
                     "{kind:?} {slope:?} at {threshold}, {quarter}/4 sample: column {column:.2}"
                 );
             }
