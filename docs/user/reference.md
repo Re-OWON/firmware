@@ -112,7 +112,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 3 | Time | 20 ns to 20 s (Pulse, Timeout, Slope), in steps of 8 ns: 20 ns acts as 24 ns. For Timeout, Slope chooses the silent level: Rising = low, Falling = high |
 | 4 | Band | 0.5div, 1div, 2div, 4div (Runt, Slope, Window): the mark T is its middle, so a wide band keeps the level away from the screen edge |
 | 4 | Holdoff | Off, 20 ns to 20 s: the time after a trigger in which the next one is ignored |
-| 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger. High is above the voltage of the trigger level (Coupling AC: counted from its own mean) |
+| 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger. High is above the voltage of the trigger level (Coupling AC: the same distance on the screen from its own mean) |
 | 5 | Serial | the value to trigger on: Protocol, ID or R/W, Data and its digits (Mode Serial) |
 
 ### Measure

@@ -15,7 +15,7 @@ Start with the sine of [a first signal](first-signal.md#5-why-2-v).
 
 ![Trig, level 0.00 V: a rising edge stands at the trigger point, the mark at the top](img/trigger-on.png)
 
-To start at the falling edge, press Trigger, F4 for page 2, then F1 (Slope).
+To start at the falling edge, press Trigger, F4 for page 2, then F1 (Slope), then Return.
 
 With two unrelated signals only one stands still. Trigger > Source chooses which.
 
