@@ -1,14 +1,14 @@
 //! Data log of the app: the row text, the interval and the flush policy on the `log::LogWriter`.
 //! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain
 //! numbers in the header's unit (no value = empty field); DMM mode: elapsed seconds, the reading
-//! text, its unit and the range text; decode log: one row per decoded frame. Host-tested
-//! (src/tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass files.rs)
-//! and starts / stops it (keys.rs, power.rs).
+//! text, its unit, the range text and the function; decode log: one row per decoded frame.
+//! Host-tested (src/tests/logger.rs); the fw feeds it the clock, the values and the drive (fw pass
+//! files.rs) and starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileName, FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::Reading;
-use dmm::text::{range_text, unit_text, value_text};
+use dmm::text::{func_name, range_text, unit_text, value_text};
 use scope_core::measure::{Kind, LevelUnit, Source, TYPE_NAMES, Value, chosen};
 use scope_core::text::{Text24, rounded};
 use scope_core::user::{SHOWN_MAX, SINGLE_KINDS};
@@ -33,8 +33,8 @@ const LINE_END: &str = "\r\n";
 const fn scope_row_max(types: usize) -> usize {
     ELAPSED_MAX + types * (1 + VALUE_MAX) + LINE_END.len()
 }
-/// Longest DMM row (bytes): three texts of the DMM screen.
-const DMM_ROW_MAX: usize = ELAPSED_MAX + 3 * (1 + size_of::<Text24>()) + LINE_END.len();
+/// Longest DMM row (bytes): four texts of the DMM screen, the last with ` REL`.
+const DMM_ROW_MAX: usize = ELAPSED_MAX + 4 * (1 + size_of::<Text24>()) + LINE_END.len();
 /// Longest row of the decode log (bytes): the time with 6 decimals, the bus, type, data and error.
 const DECODE_ROW_MAX: usize = ELAPSED_MAX + 4 + 4 * (1 + size_of::<Text24>()) + LINE_END.len();
 /// Rows the decode log makes in one pass: their text is at most that of the data log's longest row.
@@ -149,7 +149,7 @@ pub fn header(src: LogSource, interval: usize) -> Row {
             }
         }
         LogSource::Dmm => {
-            let _ = r.write_str(",Reading,Unit,Range");
+            let _ = r.write_str(",Reading,Unit,Range,Function");
         }
         LogSource::Decode => {
             let _ = r.write_str(",Bus,Type,Data,Error");
@@ -223,8 +223,8 @@ fn log_text(r: &mut Row, screen: &str) {
     }
 }
 
-/// One DMM row: the texts the DMM screen shows (overload = "OL") through `log_text`; no reading yet
-/// = empty fields.
+/// One DMM row: the texts the DMM screen shows (overload = "OL") through `log_text`, the function
+/// with ` REL` while the frame has REL; no reading yet = empty fields.
 pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
@@ -235,8 +235,13 @@ pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
         log_text(&mut r, unit_text(x).as_str());
         let _ = r.write_char(',');
         log_text(&mut r, range_text(x).as_str());
+        let _ = r.write_char(',');
+        log_text(&mut r, x.func.map_or("", |func| func_name(func, x.input)));
+        if x.rel {
+            let _ = r.write_str(" REL");
+        }
     } else {
-        let _ = r.write_str(",,");
+        let _ = r.write_str(",,,");
     }
     let _ = r.write_str(LINE_END);
     r

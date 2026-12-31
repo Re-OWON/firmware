@@ -52,7 +52,7 @@ fn header_names_the_interval_and_the_shown_types_with_units() {
     );
     assert_eq!(
         header(LogSource::Dmm, 2).as_str(),
-        "Elapsed s (interval 60 s),Reading,Unit,Range\r\n"
+        "Elapsed s (interval 60 s),Reading,Unit,Range,Function\r\n"
     );
 }
 
@@ -222,7 +222,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
     assert_eq!(
         row.as_str(),
         std::format!(
-            "5.000,{},{},{}\r\n",
+            "5.000,{},{},{},DC V\r\n",
             dmm::text::value_text(&ok).as_str(),
             dmm::text::unit_text(&ok).as_str(),
             dmm::text::range_text(&ok).as_str()
@@ -238,7 +238,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
         "{}",
         dmm_row(0, Some(&over)).as_str()
     );
-    assert_eq!(dmm_row(1_500, None).as_str(), "1.500,,,\r\n");
+    assert_eq!(dmm_row(1_500, None).as_str(), "1.500,,,,\r\n");
 }
 
 #[test]
@@ -246,12 +246,29 @@ fn a_dmm_row_writes_the_micro_and_the_ohm_sign_in_ascii() {
     let row = |unit, func, range| {
         String::from(dmm_row(0, Some(&reading(1234, 3, unit, func, range, true))).as_str())
     };
-    assert_eq!(row(Unit::MicroF, Func::Cap, 3), "0.000,1.234,uF,Auto 2uF\r\n");
-    assert_eq!(row(Unit::MicroF, Func::Cap, 4), "0.000,1.234,uF,Auto 20uF\r\n");
-    assert_eq!(row(Unit::MicroF, Func::Cap, 5), "0.000,1.234,uF,Auto 200uF\r\n");
-    assert_eq!(row(Unit::MicroA, Func::Dca, 0), "0.000,1.234,uA,Auto 200mA\r\n");
-    assert_eq!(row(Unit::MicroV, Func::Diode, 0), "0.000,1.234,uV,Auto \r\n");
-    assert_eq!(row(Unit::KOhm, Func::Ohm, 1), "0.000,1.234,kOhm,Auto 2kOhm\r\n");
+    assert_eq!(row(Unit::MicroF, Func::Cap, 3), "0.000,1.234,uF,Auto 2uF,Capacitance\r\n");
+    assert_eq!(row(Unit::MicroF, Func::Cap, 4), "0.000,1.234,uF,Auto 20uF,Capacitance\r\n");
+    assert_eq!(row(Unit::MicroF, Func::Cap, 5), "0.000,1.234,uF,Auto 200uF,Capacitance\r\n");
+    let micro = Reading {
+        input: Some(Input::MicroA),
+        ..reading(1234, 3, Unit::MicroA, Func::Dca, 0, true)
+    };
+    assert_eq!(dmm_row(0, Some(&micro)).as_str(), "0.000,1.234,uA,Auto 200mA,DC uA\r\n");
+    assert_eq!(row(Unit::MicroV, Func::Diode, 0), "0.000,1.234,uV,Auto,Diode\r\n");
+    assert_eq!(row(Unit::KOhm, Func::Ohm, 1), "0.000,1.234,kOhm,Auto 2kOhm,Resistance\r\n");
+}
+
+/// F1 or Trigger while the log runs: unit and range text can stay the same, so only the function
+/// tells the rows before the key from those after it.
+#[test]
+fn a_dmm_row_tells_dc_from_ac_and_a_rel_reading() {
+    let row = |func, rel| {
+        let r = Reading { rel, ..reading(1234, 3, Unit::V, func, 1, true) };
+        String::from(dmm_row(0, Some(&r)).as_str())
+    };
+    assert_eq!(row(Func::Dcv, false), "0.000,1.234,V,Auto 2V,DC V\r\n");
+    assert_eq!(row(Func::Acv, false), "0.000,1.234,V,Auto 2V,AC V\r\n");
+    assert_eq!(row(Func::Dcv, true), "0.000,1.234,V,Auto 2V,DC V REL\r\n");
 }
 
 /// Run `n` interval ticks of a scope log (one pass per ms step) and stop it; the file text.
@@ -381,7 +398,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
         l.push_row(&dmm_row(1_000, None), 1_000);
         let end = l.finish(&mut d, 2_000);
         let t = text(file(&mut d, "LOG4.CSV").unwrap());
-        assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n1.000,,,\r\n");
+        assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range,Function\r\n1.000,,,,\r\n");
         assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
     }
     let mut d = ram();
@@ -422,7 +439,7 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     assert!(l.active() && !l.logging() && !l.due(9_000), "stopping: no rows");
     let end = l.finish(&mut d, 2_000);
     let t = text(file(&mut d, "LOG6.CSV").unwrap());
-    assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n0.000,,,\r\n");
+    assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range,Function\r\n0.000,,,,\r\n");
     assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
 }
 
@@ -568,4 +585,21 @@ fn a_decode_log_at_its_full_length_is_cut_to_its_rows_at_the_next_start() {
     assert!(left.ends_with("\r\n"));
     assert_eq!(rows, decode_log(&[list], 40));
     assert_eq!(rows.len(), 1 + f.len());
+}
+
+/// A power cut leaves a multimeter log at its full length: the next start cuts it to its rows.
+#[test]
+fn a_dmm_log_at_its_full_length_is_cut_to_its_rows_at_the_next_start() {
+    let mut d = ram();
+    let mut l = Logger::new();
+    l.start("LOG1.CSV", 0, LogSource::Dmm, 0).unwrap();
+    let row = dmm_row(0, Some(&reading(1234, 3, Unit::V, Func::Dcv, 1, true)));
+    l.push_row(&row, 0);
+    for ms in [0, FLUSH_MS] {
+        assert_eq!(l.poll(&mut d, ms), None);
+    }
+    assert_eq!(file(&mut d, "LOG1.CSV").unwrap().len(), 256 * 4096, "the reserved length");
+    crate::logger::recover(&mut d, &mut [0; fat::SECTOR]);
+    let left = text(file(&mut d, "LOG1.CSV").unwrap());
+    assert_eq!(left, String::from(header(LogSource::Dmm, 0).as_str()) + row.as_str());
 }

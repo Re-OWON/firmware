@@ -43,4 +43,12 @@ later readings are the difference to this one.
 
 Minimum, maximum and average go on while the reading is held.
 
+The log is the file `LOG<n>.CSV`. The number and the time between two rows are File no. and Interval of the scope screen:
+there press Save, F3 (File), F1 (Type) until it reads Log csv, and set them before you start.
+
+Each row has five columns: elapsed seconds, reading, unit, range and function, for example `12.000,1.234,V,Auto 2V,DC V`.
+While the screen shows REL, the function ends in ` REL`. While the reading is held, each row repeats it.
+
+The log ends by itself at 1 MB, at 1s after about 6 to 9 hours, or earlier when the drive has less room. For a night choose 10s or 60s.
+
 How the log reaches your PC: [Saving and the PC](saving.md).

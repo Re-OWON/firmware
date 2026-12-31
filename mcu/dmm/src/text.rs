@@ -1,7 +1,7 @@
 //! The texts of a reading as the DMM screen shows them; the data log writes them with an ASCII
 //! micro.
 use crate::stats::StatValue;
-use crate::{Reading, Unit, range_name};
+use crate::{Func, Input, Reading, Unit, range_name};
 use core::fmt::Write;
 use scope_core::text::{Text24, fixed};
 
@@ -25,14 +25,35 @@ pub fn unit_text(r: &Reading) -> Text24 {
     t
 }
 
-/// Range text: "Auto 20V" / "Manual 20V".
+/// Range text: "Auto 20V" / "Manual 20V", without a range name "Auto" / "Manual".
 pub fn range_text(r: &Reading) -> Text24 {
     let mut t = Text24::new();
-    let _ = t.write_str(if r.auto { "Auto " } else { "Manual " });
-    if let Some(func) = r.func {
-        let _ = t.write_str(range_name(func, r.range_index()));
+    let _ = t.write_str(if r.auto { "Auto" } else { "Manual" });
+    let range = r.func.map_or("", |func| range_name(func, r.range_index()));
+    if !range.is_empty() {
+        let _ = write!(t, " {range}");
     }
     t
+}
+
+/// Function name of the top bar.
+pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
+    match (func, input) {
+        (Func::Dcv, Some(Input::MilliV)) => "DC mV",
+        (Func::Acv, Some(Input::MilliV)) => "AC mV",
+        (Func::Dcv, _) => "DC V",
+        (Func::Acv, _) => "AC V",
+        (Func::Dca, Some(Input::MilliA)) => "DC mA",
+        (Func::Aca, Some(Input::MilliA)) => "AC mA",
+        (Func::Dca, Some(Input::MicroA)) => "DC μA",
+        (Func::Aca, Some(Input::MicroA)) => "AC μA",
+        (Func::Dca, _) => "DC A",
+        (Func::Aca, _) => "AC A",
+        (Func::Ohm, _) => "Resistance",
+        (Func::Cont, _) => "Continuity",
+        (Func::Diode, _) => "Diode",
+        (Func::Cap, _) => "Capacitance",
+    }
 }
 
 /// One statistics line: `label`, then the value with its decimals and its unit ("Max 1.000 MΩ"; a

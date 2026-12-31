@@ -9,7 +9,7 @@ use crate::main_screen::PowerShown;
 use crate::menu::Key;
 use crate::text::Text24;
 use dmm::stats::StatValue;
-pub use dmm::text::{range_text, stat_text, unit_text, value_text};
+pub use dmm::text::{func_name, range_text, stat_text, unit_text, value_text};
 use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (cold: mcu/README.md,
@@ -134,26 +134,6 @@ pub fn note_text(note: Option<Note>) -> &'static str {
         Some(Note::Stopped) => "Scope stopped",
         Some(Note::Rolls) => "Roll mode",
         Some(Note::File(r)) => crate::note::Message::nameless_file_text(r),
-    }
-}
-
-/// Function name of the top bar.
-pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
-    match (func, input) {
-        (Func::Dcv, Some(Input::MilliV)) => "DC mV",
-        (Func::Acv, Some(Input::MilliV)) => "AC mV",
-        (Func::Dcv, _) => "DC V",
-        (Func::Acv, _) => "AC V",
-        (Func::Dca, Some(Input::MilliA)) => "DC mA",
-        (Func::Aca, Some(Input::MilliA)) => "AC mA",
-        (Func::Dca, Some(Input::MicroA)) => "DC μA",
-        (Func::Aca, Some(Input::MicroA)) => "AC μA",
-        (Func::Dca, _) => "DC A",
-        (Func::Aca, _) => "AC A",
-        (Func::Ohm, _) => "Resistance",
-        (Func::Cont, _) => "Continuity",
-        (Func::Diode, _) => "Diode",
-        (Func::Cap, _) => "Capacitance",
     }
 }
 
