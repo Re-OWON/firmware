@@ -450,3 +450,27 @@ fn a_cut_signal_has_no_peaks_and_the_label_names_it() {
         assert_eq!(b.has_tips(), math == 0, "{at}: tips in range again");
     }
 }
+
+/// The signal goes away after a record: the spectrum of that record is on the screen, though no
+/// further trigger comes. Else the trace stays that of the record before, under a label that names
+/// the frequency of the last one.
+#[test]
+fn the_spectrum_of_the_last_record_is_drawn_without_a_further_trigger() {
+    for size in [3, 4] {
+        let mut b = Bench::new(&MSPS_1, 160e3);
+        b.h.line(":TRIGger:SWEep NORMal");
+        b.h.line(&view_line(0, 0).replacen("1 4", &std::format!("1 {size}"), 1));
+        b.records();
+        assert!((79..=80).contains(&b.drawn()), "size {size}: the first tone");
+        b.tone_hz = 320e3;
+        b.record();
+        b.h.passes(60);
+        let scpi = b.h.line(":FFT:PEAK?");
+        let hz: f64 = scpi.split(',').next().unwrap().trim().parse().unwrap();
+        let csv = b.csv().into_iter().max_by(|x, y| x.1.total_cmp(&y.1)).unwrap().0;
+        for (reader, hz) in [("label", label_hz(&b.label_line(0))), ("SCPI", hz), ("CSV", csv)] {
+            assert!((hz - 320e3).abs() < 2e3, "size {size}: {reader} {hz}");
+        }
+        assert!((159..=160).contains(&b.drawn()), "size {size}: column {}", b.drawn());
+    }
+}

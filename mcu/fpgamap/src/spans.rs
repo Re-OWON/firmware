@@ -71,11 +71,14 @@ struct Owed {
 /// - `shown` = the buffer last written to the span port (FRAME? S lines, `shown_valid`); `owed` =
 ///   the buffer of a finished frame not uploaded yet. A finished frame stays owed and unchanged
 ///   while the next run fills the other buffer (`start`: cur = the buffer not owed, else the one
-///   not shown); only a newer finished frame drops it.
+///   not shown); only a newer finished frame drops it. So the last finished frame is always whole
+///   in one buffer that no run writes (`last`).
 ///
 /// Operations:
-/// - `finished(draw)`: the frame in `cur` is final (a run ended with spans, or `redraw` changed
-///   lane 1); `draw` false = XY, the frame goes up as all lanes EMPTY;
+/// - `finished(draw)`: the frame in `cur` is final (a run ended with spans); `draw` false = XY, the
+///   frame goes up as all lanes EMPTY;
+/// - `redraw(draw)`: the last finished frame is changed and goes up again, also while a run is
+///   active;
 /// - `pass`, once per main-loop pass: the owed frame is uploaded; while a swap is pending it stays
 ///   owed and is retried on every later pass (no wait), so the last frame reaches the screen also
 ///   when no run follows;
@@ -83,9 +86,9 @@ struct Owed {
 ///   one clear upload (both lanes EMPTY) is owed until it succeeds: the clear is the last upload.
 ///
 /// Every finished frame ends as exactly one of: uploaded (`PassResult::uploaded`), dropped
-/// (`take_dropped`) or still owed (`owed`); a failed attempt is not counted. Only a run whose first
-/// write comes while a frame is still owed fills the shown buffer: `shown_valid` is false until the
-/// next upload (the S lines are then partial).
+/// (`take_dropped`) or still owed (`owed`); a failed attempt is not counted. A run whose first
+/// write comes while a frame is still owed fills the shown buffer, and `redraw` changes it:
+/// `shown_valid` is false until the next upload (the S lines are then not those of the port).
 ///
 /// Span lane 2: ONE more lane buffer `lane2` (600 B; a ping-pong pair would cost 1200 B, over the
 /// stack-margin gate), owned by Math, Trend or the peaks of the FFT view (`mark`), EMPTY else;
@@ -98,6 +101,9 @@ struct Owed {
 /// - at the run's end (Trend's `lane2_mut` right before `finished`, or `finished` itself): an owed
 ///   frame is then superseded by this run's frame anyway (dropped and counted by `finished`) and
 ///   no upload comes between the claim and `finished`.
+///
+/// So it is the last finished frame's while that one is owed, and after its upload until the next
+/// claim (`lane2_shown_ok`).
 ///
 /// FRAME? S 3 lines (`shown_lane2`) are valid from the next upload on (`shown_lane2_valid`).
 pub struct FrameUpload {
@@ -252,12 +258,11 @@ impl FrameUpload {
         Some((&mut self.bufs[self.cur as usize], &mut self.lane2))
     }
 
-    /// Lane 2 without a column, for `mark`: what a run had in it goes. Only right before
-    /// `finished`, as `lane2_mut`.
+    /// The last finished frame has lane 2 without a column, for `mark`: what its run had in it
+    /// goes. Only right after `finished` or `redraw`.
     pub fn unmark(&mut self) {
-        self.claim();
-        self.lane2_claimed = false;
-        self.claim_lane2();
+        self.lane2_shown_ok = false;
+        self.lane2 = [EMPTY; SPAN_COLS];
         self.lane2_tips = true;
     }
 
@@ -269,7 +274,7 @@ impl FrameUpload {
     #[inline(never)] // once per finished run and spike
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn mark(&mut self, of: ChannelId, col: usize) {
-        let [ch1, ch2] = &mut self.bufs[self.cur as usize];
+        let [ch1, ch2] = &mut self.bufs[self.last() as usize];
         let (own, other) = if of == ChannelId::Ch1 { (ch1, ch2) } else { (ch2, ch1) };
         let top = own[col].top;
         let low = top.saturating_sub(TIP_ROWS - 1);
@@ -330,19 +335,22 @@ impl FrameUpload {
         self.shown_ok && self.lane2_shown_ok
     }
 
-    /// The finished frame is changed again (deferred FFT publish: lane 1): if `cur` is the shown
-    /// buffer it moves to the other one (copy), so the S lines keep the uploaded frame. Returns the
-    /// buffer to change; `finished` follows. Only with no run between its `start` and its first
-    /// write: `claim` clears the frame of a run that has not written yet (the deferred FFT publish
-    /// runs with no run active).
-    pub fn redraw(&mut self) -> &mut Frame {
-        self.claim();
-        if self.cur == self.shown {
-            let other = 1 - self.cur as usize;
-            self.bufs[other] = self.bufs[self.cur as usize];
-            self.cur = other as u8;
+    /// The buffer of the last finished frame: a run writes the other one (`claim`).
+    fn last(&self) -> u8 {
+        self.owed.map_or(self.shown, |o| o.buf)
+    }
+
+    /// The last finished frame, to be changed now (deferred FFT publish: its spectrum); the next
+    /// `pass` uploads it. The active run is not touched. None while lane 2 is that run's (the Math
+    /// read, see the type doc): its record is there, so its own frame follows.
+    pub fn redraw(&mut self, draw: bool) -> Option<&mut Frame> {
+        if self.owed.is_none() && !self.lane2_shown_ok {
+            return None;
         }
-        self.cur_mut()
+        let buf = self.last();
+        self.shown_ok &= buf != self.shown;
+        self.owed = Some(Owed { buf, draw });
+        Some(&mut self.bufs[buf as usize])
     }
 
     /// The frame in `cur` is final (uploaded by the next `pass`); a frame owed in the other buffer
@@ -1156,21 +1164,19 @@ mod tests {
 
         /// Retry rule (d): the deferred FFT publish (fw take_run.rs: a finished frame's lane 1
         /// redrawn) while the frame's swap is still pending: the redrawn lane 1 reaches the front
-        /// after `frame()` and the next pass; the S lines keep the uploaded frame until then.
+        /// after `frame()` and the next pass; the S lines are not valid until then.
         #[test]
         fn redrawn_lane_1_reaches_front_under_pending() {
             let mut s = random_spans(27);
-            let first = s;
             let (mut p, mut f) = pending_port(&s);
             s[1] = random_spans(28)[1];
-            f.redraw()[1] = s[1];
-            f.finished(true);
+            f.redraw(true).unwrap()[1] = s[1];
             assert!(!f.pass(&mut p, true).uploaded);
-            assert_eq!(f.shown(), &first, "pending: S lines = the uploaded frame");
+            assert!(!f.shown_valid(), "pending: S lines = not the uploaded frame");
             assert_eq!(f.cur(), &s, "own spans = the redrawn frame");
             p.frame();
-            mirror_shown(f.shown(), &p, "before the retry");
             assert!(f.pass(&mut p, true).uploaded);
+            assert!(f.shown_valid());
             p.frame();
             assert_eq!(p.front(0), &words(&s[0])[..]);
             assert_eq!(p.front(1), &words(&s[1])[..], "redrawn lane 1 shown");
@@ -1339,11 +1345,11 @@ mod lane2_tests {
         let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
         f.start();
         *f.cur_mut() = whole;
+        f.finished(true);
         f.unmark();
         for (of, peaks) in ChannelId::BOTH.into_iter().zip(peaks) {
             peaks.iter().for_each(|&(c, _)| f.mark(of, c));
         }
-        f.finished(true);
         assert!(f.pass(&mut p, true).uploaded);
         p.frame();
         let lane2 = |c: usize| f.shown_lane2()[c];
@@ -1385,6 +1391,7 @@ mod lane2_tests {
         let mut f = FrameUpload::new();
         f.start();
         *f.cur_mut() = [lane; 2];
+        f.finished(true);
         f.unmark();
         [102, 200, 100].iter().for_each(|&c| f.mark(ChannelId::Ch2, c));
         let tip = |top: i8| Span { top, bottom: top - (TIP_ROWS - 1) };
@@ -1400,6 +1407,7 @@ mod lane2_tests {
         let mut f = FrameUpload::new();
         f.start();
         *f.cur_mut() = [flat(60), flat(20)];
+        f.finished(true);
         f.unmark();
         [ChannelId::Ch2, ChannelId::Ch1].iter().for_each(|&of| f.mark(of, 100));
         assert_eq!(f.tips()[100..102], [flat(60)[0], flat(20)[0]]);

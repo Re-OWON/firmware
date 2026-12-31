@@ -75,11 +75,12 @@ pub(super) fn poll_done(
         }
         // The Hold mode over the displayed spans (lane 1 as drawn: CH2, Math or the FFT trace)
         hold_frame(bufs, run, res, rec, ms);
+        // the frame is final but for its tips (lane 1 = the FFT trace when the view is on): upload
+        // it
+        bufs.frame.finished(!s.xy);
         if let Some(cfg) = res.fft.as_ref().and_then(|f| f.view.as_ref()) {
             colour_peaks(res, bufs, cfg, s);
         }
-        // the frame is final (lane 1 = the FFT trace when the view is on): upload it
-        bufs.frame.finished(!s.xy);
         publish_latest_fft(res, bufs);
     }
 }
@@ -244,7 +245,7 @@ pub(super) fn hold_frame(
 /// The peaks of the FFT view `cfg` as drawn over `s`: their table, and with the Peaks item on their
 /// tips in the frame go to span lane 2, unless the Math trace is on it or the signal is too large
 /// (the label then gives no peaks). After the hold, so that a held picture keeps every column;
-/// right before `finished`.
+/// right after `finished` or `redraw`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {

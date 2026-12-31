@@ -358,17 +358,16 @@ impl<'a> TakeRunner<'a> {
 
     /// Deferred FFT compute: one compute step of the loaded deferred FFT (no FPGA access: arena +
     /// Run only, so it runs while another run holds the readout). The last step publishes it: the
-    /// FFT view trace update (the same as a fresh result at Done), then FFT = it with kept set (no
-    /// further trace update; the next run's Done draws its view spans + marker from the trace). A
-    /// view restart meanwhile drops it (the old result stays until `start` drops that too). Not
-    /// inlined: its caller (fw pass `timed_step`) is placed apart from fpgamap by memory.x; this
-    /// dispatcher calls fpgamap's (fast) compute.
+    /// FFT view trace update (the same as a fresh result at Done) and the last finished frame with
+    /// it, then FFT = it with kept set (no further trace update; the next run's Done draws its view
+    /// spans + marker from the trace). A view restart meanwhile drops it (the old result stays
+    /// until `start` drops that too). Not inlined: its caller (fw pass `timed_step`) is placed
+    /// apart from fpgamap by memory.x; this dispatcher calls fpgamap's (fast) compute.
     #[inline(never)]
     pub fn compute_step(&mut self, setup: Option<&Setup>) {
         if !self.compute_pending() {
             return;
         }
-        let active = self.active();
         // fft_next owns the arena (a run's FFT pops wait while it is pending: FftWait; no kept
         // codes: arena_busy)
         let (res, bufs) = (&mut self.res, &mut *self.bufs);
@@ -391,20 +390,17 @@ impl<'a> TakeRunner<'a> {
             // no restart is pending here (it dropped the deferred FFT above)
             res.view.update(&mut bufs.view_trace, &bufs.fft_lines, &cfg, f);
             bufs.hold.new_spectrum();
-            // no run follows yet (loop gated): the CH2 spans + marker of the new result now, as the
-            // kept Done path does; a running run draws them at its Done
-            if let (false, Outcome::Spans { setup, .. }) = (active, self.outcome) {
+            // The last finished frame gets the new spectrum now, as the kept Done path draws it: an
+            // active run may wait for a trigger that never comes
+            let of = res.latest_meas.as_ref().filter(|_| res.view.in_frame).map(|l| &l.setup);
+            if let Some((setup, frame)) = of.and_then(|s| Some((s, bufs.frame.redraw(!s.xy)?))) {
                 let probe = res.math.probe;
-                let frame = bufs.frame.redraw();
-                f.view_marker = res.view.draw(&bufs.view_trace, frame, &cfg, &setup, probe);
+                f.view_marker = res.view.draw(&bufs.view_trace, frame, &cfg, setup, probe);
                 // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
                 if !setup.xy && !cfg.source.is_both() {
-                    let fft = res.view.drawn_key(&cfg);
-                    bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1], fft);
+                    bufs.hold.redraw_lane1(&mut frame[1], res.view.drawn_key(&cfg));
                 }
-                done::colour_peaks(res, bufs, &cfg, &setup);
-                // lane 1 of the finished frame changed: upload it again
-                bufs.frame.finished(!setup.xy);
+                done::colour_peaks(res, bufs, &cfg, setup);
             }
         }
         res.publish_next();
