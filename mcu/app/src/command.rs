@@ -617,8 +617,12 @@ impl App {
     }
 
     /// Enter `next`; the DMM link follows (`dmm_request`), the GEN screen takes the generator
-    /// calibration's open-circuit limit. Shared by the Mode key and SCPI `:MODe`.
-    fn set_mode<P: Ports>(&mut self, ports: &P, next: Mode) {
+    /// calibration's open-circuit limit. Leaving the oscilloscope ends a frequency sweep: its take
+    /// loop is held on the other screens. Shared by the Mode key and SCPI `:MODe`.
+    fn set_mode<P: Ports>(&mut self, ports: &mut P, next: Mode) {
+        if next != Mode::Osc {
+            self.bode_end(ports);
+        }
         let before = self.mode;
         self.mode = next;
         if (next == Mode::Dmm) != (before == Mode::Dmm) {

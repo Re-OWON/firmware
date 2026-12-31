@@ -50,6 +50,8 @@ pub fn apply_ops<P: Ports>(
     if p.choices_reset() {
         let _ = app.apply(Command::ResetChoices, ports);
     }
+    // the message staged its generator edit on this one, the point of a running sweep
+    let swept = app.bode.active().then_some(*app.gen);
     let mut setup_change_sent = false;
     let mut fft_restarted = false;
     for (k, &op) in p.ops().iter().enumerate() {
@@ -103,7 +105,11 @@ pub fn apply_ops<P: Ports>(
             }
             Op::Gen => {
                 app.gen_set_by = p.set_by();
-                let e = app.apply(Command::Gen(*p.gen()), ports).err();
+                let mut gen = *p.gen();
+                if let Some(before) = swept.filter(|_| !app.bode.active()) {
+                    app.bode.edited_after_end(&before, &mut gen);
+                }
+                let e = app.apply(Command::Gen(gen), ports).err();
                 done.failed = done.failed.or(e);
             }
         }

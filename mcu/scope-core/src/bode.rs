@@ -330,6 +330,14 @@ impl Sweep {
         gen.give_back(&self.kept);
     }
 
+    /// `gen` is an edit of `before`, the generator at a point, that comes after the end of the
+    /// sweep (one remote message ends it and edits): only what the edit set differs from the values
+    /// the end gave back.
+    pub fn edited_after_end(&mut self, before: &GenSettings, gen: &mut GenSettings) {
+        gen.keep_edit(&mut self.kept, &before.freq_dependent());
+        self.give_back(gen);
+    }
+
     /// The time base the acquisition is to be started with (`setup`) for the current point, `user`
     /// = the user's; None = the sweep's own acquisition already runs with it.
     pub fn restart_at(&mut self, user: Tb) -> Option<Tb> {

@@ -84,6 +84,7 @@ First check without a circuit. You need a BNC T-piece and a second cable.
    shows Start and Stop there.
    While the generator plays DC or its Mod is not Off, Go starts no sweep and a note says why.
    Choosing DC or a Mod during a sweep ends it with the same note; the points stay.
+   The Mode key also ends the sweep; the points stay.
 
 ![The orange line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
 

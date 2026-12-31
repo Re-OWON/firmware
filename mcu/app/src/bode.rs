@@ -110,11 +110,11 @@ impl App {
     }
 
     /// Ends a running sweep (Stop, output found off, a refused point, a frequency the user set,
-    /// RUN, `App::idle_for_selfcal`; `bode_leave` for what starts or holds a record itself): run
-    /// bit cleared, the generator back to the values from before Go (a value the user changed
-    /// stays, a frequency too: then the values given back are clamped to it). Output off: the
-    /// values go into the settings only (the next output-on writes it all); output on: through the
-    /// generator write, which a file load refuses: then the generator stays the sweep's and the
+    /// RUN, another mode, `App::idle_for_selfcal`; `bode_leave` for what starts or holds a record
+    /// itself): run bit cleared, the generator back to the values from before Go (a value the user
+    /// changed stays, a frequency too: then the values given back are clamped to it). Output off:
+    /// the values go into the settings only (the next output-on writes it all); output on: through
+    /// the generator write, which a file load refuses: then the generator stays the sweep's and the
     /// first tick after the load ends it. Never switches the output on. The acquisition is the
     /// user's again in every case.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
@@ -1091,6 +1091,65 @@ mod tests {
             off.on = false;
             assert!(u.app.apply(Command::Gen(off), &mut u.engine).is_ok());
         });
+    }
+
+    /// The Mode key or `:MODe` leaves the oscilloscope mid-sweep, where the take loop is held: the
+    /// generator screen shows the owner's frequency, not that of a point, the plot stays and the
+    /// owner's Setup runs. While a file shape loads the generator follows with the first tick after
+    /// the load.
+    #[test]
+    fn leaving_the_oscilloscope_mode_ends_the_sweep() {
+        use crate::scpi_tree::Mode;
+        use ui::menu::Key;
+        type Leave = fn(&mut Unit);
+        let leave: [(&str, Leave); 2] =
+            [("key", |u| _ = u.key(Key::Mode)), (":MODe", |u| drop(u.scpi(":MODe AG")))];
+        for ((by, leave), loading) in leave.into_iter().flat_map(|l| [(l, false), (l, true)]) {
+            let mut u = go_with_a_user_setup();
+            let user = *u.app.user;
+            tick(&mut u, false);
+            for _ in 0..3 {
+                assert!(point(&mut u).is_some());
+            }
+            u.engine.arb.loading = loading;
+            leave(&mut u);
+            assert_ne!(u.app.mode(), Mode::Osc, "{by}");
+            assert!(!u.app.settings.bode_running(), "{by}: F1 reads Go");
+            assert_eq!(u.app.acq_setup, Some(user), "{by}: the owner's Setup runs");
+            if loading {
+                tick(&mut u, false);
+                u.engine.arb.loading = false;
+                tick(&mut u, false);
+            }
+            sweep_ended_at_the_user_frequency(&u);
+            assert!(u.app.gen.on && u.app.bode_plot(), "{by}: output and plot stay");
+            assert_eq!(u.app.bode.done_points(), 3, "{by}: the points stay");
+        }
+    }
+
+    /// One message ends the sweep and sets the amplitude or the frequency: the owner finds what the
+    /// message set and else the generator from before Go, not the frequency and the cut Rise of the
+    /// point.
+    #[test]
+    fn a_message_that_ends_the_sweep_and_edits_the_generator_keeps_only_its_edit() {
+        let before = pulse_before();
+        for end in [":MODe AG", ":RUNN RUN", ":HOR:SCAL 1ms"] {
+            for (edit, field, value) in [
+                (":FUNCtion:AMPLitude 2", Field::Ampl, 2_000),
+                (":FUNCtion:FREQuency 3000", Field::Freq, 3_000_000_000),
+            ] {
+                let mut want = before;
+                want.set(field, value);
+                for message in [[end, edit], [edit, end]] {
+                    let mut u = go_from(before, 1, 3);
+                    run_above_100_khz(&mut u);
+                    u.scpi(&message.join(";"));
+                    tick(&mut u, false);
+                    assert!(!u.app.bode.active(), "{message:?}");
+                    assert_eq!(*u.app.gen, want, "{message:?}");
+                }
+            }
+        }
     }
 
     /// Self-cal starts mid-sweep: the sweep ends in the command, before any further tick.
