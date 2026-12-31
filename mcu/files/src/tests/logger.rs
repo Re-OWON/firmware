@@ -242,7 +242,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
 }
 
 #[test]
-fn the_micro_sign_of_a_dmm_row_is_an_ascii_u() {
+fn a_dmm_row_writes_the_micro_and_the_ohm_sign_in_ascii() {
     let row = |unit, func, range| {
         String::from(dmm_row(0, Some(&reading(1234, 3, unit, func, range, true))).as_str())
     };
@@ -251,8 +251,7 @@ fn the_micro_sign_of_a_dmm_row_is_an_ascii_u() {
     assert_eq!(row(Unit::MicroF, Func::Cap, 5), "0.000,1.234,uF,Auto 200uF\r\n");
     assert_eq!(row(Unit::MicroA, Func::Dca, 0), "0.000,1.234,uA,Auto 200mA\r\n");
     assert_eq!(row(Unit::MicroV, Func::Diode, 0), "0.000,1.234,uV,Auto \r\n");
-    // the ohm sign stays
-    assert_eq!(row(Unit::KOhm, Func::Ohm, 1), "0.000,1.234,kΩ,Auto 2kΩ\r\n");
+    assert_eq!(row(Unit::KOhm, Func::Ohm, 1), "0.000,1.234,kOhm,Auto 2kOhm\r\n");
 }
 
 /// Run `n` interval ticks of a scope log (one pass per ms step) and stop it; the file text.

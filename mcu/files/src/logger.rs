@@ -211,10 +211,15 @@ pub fn scope_row(
     r
 }
 
-/// A text of the screen in the log: its micro sign (U+03BC) is an ASCII `u`.
+/// A text of the screen in ASCII, which every spreadsheet reads right: the micro sign (U+03BC) is
+/// `u`, the ohm sign `Ohm`.
 fn log_text(r: &mut Row, screen: &str) {
     for c in screen.chars() {
-        let _ = r.write_char(if c == '\u{3bc}' { 'u' } else { c });
+        let _ = match c {
+            '\u{3bc}' => r.write_char('u'),
+            'Ω' => r.write_str("Ohm"),
+            c => r.write_char(c),
+        };
     }
 }
 
