@@ -92,7 +92,7 @@ fn init_tmc_state(slot: &'static mut MaybeUninit<tmc::State>) -> &'static mut tm
 pub(crate) fn init_decode(
     slot: &'static mut MaybeUninit<scope_core::decode::job::DecodeJob>,
 ) -> &'static mut scope_core::decode::job::DecodeJob {
-    slot.write(scope_core::decode::job::DecodeJob::new())
+    slot.write(const { scope_core::decode::job::DecodeJob::new() })
 }
 
 /// The line editor of the CDC console, written in place into its slot of the owners.
