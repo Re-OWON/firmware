@@ -64,8 +64,10 @@ Segments divide the memory into 2 to 16 captures, each with its own trigger. The
 1. On the generator choose Arb and Type UART, as in [reading a bus](decoding.md). Press HOR, F1 for Sample and F2 for 4K,
    and set 1 ms per division. Longer records allow fewer segments.
 2. Press F4 twice for page 3, then F1 (Segments) until it reads 4.
-3. Press Run/Stop to stop. F2 (Segment) steps through the captures. "2/4" at the top right is the
-   second of four, and the time after it counts from the first.
+3. After the last capture the scope stops by itself: the box at the top left reads Stop. Do not press Run/Stop then, it starts
+   new captures and the old ones are gone. Press it before that to stop with the captures taken so far.
+4. F2 (Segment) steps through the captures. "2/4" at the top right is the second of four, and the time after it counts
+   from the first. A capture keeps its time per division; another one applies at the next Run.
 
 ## A fault that shows only now and then
 
