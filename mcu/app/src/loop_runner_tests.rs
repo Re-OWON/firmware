@@ -973,17 +973,7 @@ mod console_take_run {
         // RUN (a new record generation): the result is not the shown record's, the loop runs again
         let (ok, run) = (
             l.counts.ok,
-            RecordView {
-                stopped: false,
-                shot_hold: false,
-                gen: 92,
-                gain: [1024; 2],
-                rail: scope_core::meas_stream::Rail::HIGHEST,
-                split: 0,
-                view: None,
-                view_steps: 0,
-                other_setup: false,
-            },
+            RecordView { gen: 92, ..RecordView::RUNNING },
         );
         for ms in 4001..6001 {
             pass(&mut sh, ro, &mut l, &mut m, &s, run, ms);
