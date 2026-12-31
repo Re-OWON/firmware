@@ -238,8 +238,8 @@ print(os.read(scope, 4096).decode())
 | `:RUNNing STOP`, `:RUNNing RUN` | stops, starts |
 | `:CH1:SCALe 5e-1` | 500 mV per division, for another value the nearest step; with `?` it reads the setting, as most commands do |
 | `:HORizontal:SCALe 2e-4` | 200 μs per division, for another value the nearest step |
-| `:TRIGger:STATus?` | the text at the top left |
-| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy`. `9.91e37` = no value; after a change wait for the next record. `RTime` and `FTime` answer an upper bound where the screen shows `<` |
+| `:TRIGger:STATus?` | `AUTO`, `READy`, `TRIG`, `SCAN` or `STOP`: [the box at the top left](trigger.md#what-the-box-at-the-top-left-says) |
+| `:MEASurement:CH1:PKPK?` | a value; also `FREQuency`, `PERiod`, `AVERage`, `RMS`, `RTime`, `PDUTy`. `9.91e37` = no value; after a change wait for the next record. `RTime` and `FTime` answer an upper bound where the screen shows `<`. In V (A with a current probe), s, Hz, percent, dB or degrees. `GAIN`, `PHASe`, `DELay` are channel 2 against channel 1. `APParent` and `PFACtor` are only under `:MEASurement:MATH:`, which gives values while `:MEASurement:SOURce` is `MATH` |
 | `:MEASurement:ITEMs FREQuency,PKPK` | the values on the screen, at most six, or `NONE`; `:MEASurement:DISPlay ON` shows them, `:MEASurement:SOURce` takes `CH1`, `CH2`, `MATH`. The words: `FREQuency`, `PERiod`, `VAMP`, `MIN`, `MAX`, `PKPK`, `AVERage`, `RMS`, `RTime`, `FTime`, `PWIDth`, `NWIDth`, `GAIN`, `PHASe`, `DELay`, `PDUTy`, `APParent`, `PFACtor` |
 | `:FFT:DISPlay ON` | the FFT view; `:FFT:SOURce` takes `CH1`, `CH2`, `MATH`, `BOTH`, `:FFT:WINDow` `HANN`, `RECTangle`, `FLATtop`, `:FFT:MODE` `NORMal`, `AVERage`, `MAXHold`, `:FFT:ZOOM` `1`, `2`, `5`, `10`, `:FFT:UNIT` `DB`, `LINear`, `DBV` |
 | `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; the level is dB as on the screen, with `:FFT:UNIT DBV` dBV (dBA with a current probe), except for `MATH`; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
@@ -250,6 +250,39 @@ print(os.read(scope, 4096).decode())
 | `:MODe DMM` | the multimeter; `OSC` the scope, `AG` the generator |
 | `:DMM:CONFigure RESistance` | the function; also `DIODe`, `CONTinuity`, `CAPacitance`, and `:DMM:CONFigure:VOLTage DC`, `:DMM:CONFigure:CURRent AC` |
 | `:DMM:MEAS?` | the reading in V, A, Ω or F; `9.91e37` = no value; after a new function or `:DMM:REL` wait for the next reading |
+
+Record, trigger, samples and decoding:
+
+| command | does |
+|---|---|
+| `:ACQuire:DEPMem 8K` | the record length: `4K`, `8K`, `32K`, `64K`; `64K` is refused where [HOR > Length](#hor) does not offer it |
+| `:ACQuire:MODe PEAK` | the acquisition: `SAMPle`, `PEAK`, `HRES`, `ETS`. `:ACQuire:LPASs` takes `OFF`, `1`, `2`, `3`, `4`: the low-pass, in the order of [HOR > Low-pass](#hor) |
+| `:ACQuire:SEGMents 4` | segments: `OFF`, `2`, `4`, `8`, `16`; a long record holds fewer. `:ACQuire:SEGMents:COUNt?` says how many are finished. When stopped, `:ACQuire:SEGMents:INDex 0` shows the first and `:ACQuire:SEGMents:TIME?` gives the seconds from the first to the shown one |
+| `:HORizontal:OFFSet 2` | the trigger point 2 divisions right of the centre, negative = left; it stays inside the record |
+| `:TRIGger:SWEep SINGle` | takes one record and stops, also when the scope was stopped; `AUTo`, `NORMal` |
+| `:TRIGger:TYPE PULSe` | `EDGE`, `PULSe`, `TIMeout`, `RUNT`, `SLOPe`, `WINDow`, `SERial`. Set Cond, Time, Band and Holdoff with the keys. `:TRIGger:QUALifier` takes `OFF`, `HIGH`, `LOW`: the level of the other channel for `EDGE`; both channels must be on |
+| `:TRIGger:EDGe RISe` | the slope, or `FALL`; `:TRIGger:SOURce` takes `CH1`, `CH2`, `:TRIGger:COUPling` `DC`, `AC` |
+| `:TRIGger:EDGe:LEVel 0.5` | the level in V, at most to the edge of the screen. The answer to `:TRIGger:EDGe:LEVel?` has a unit: `500mV` |
+| `:TRIGger:SERial:DATA 65` | the value for `:TRIGger:TYPE SERial`, for the protocol of `:DECode:TYPE`: a byte, an address or an ID. `:TRIGger:SERial:EXTended ON` for long CAN IDs, `:TRIGger:SERial:RW` takes `EITHer`, `WRITe`, `READ`. `:TRIGger:SERial:DATA2 66` with `:TRIGger:SERial:DATA2:STATe ON` adds a data byte |
+| `:DATa:WAVe:SCReen:CH1?` | the trace on the screen, also `CH2`: 4 bytes with the number of points, low byte first, then one signed byte per point, 25 per division, 0 = the centre of the screen. 600 points for 12 divisions, fewer while the trace rolls. At a slow time base two points in a row are the highest and the lowest value of a piece. `:DATa:WAVe:SCReen:HEAD?` gives the settings, after the same 4 bytes, as JSON |
+| `:DECode:TYPE UART` | `OFF`, `UART`, `I2C`, `SPI`, `CAN`, `LIN`, `DMX`, `ONEWire`, `NEC`, `MODBus`, `WS2812`, `DALI`. `:DECode:BAUD 9600` takes the rates of the menu only, `:DECode:INPut` `CH1`, `CH2` |
+| `:DECode:DATA? 0` | when stopped, the first 64 items, `1` the next 64: number, seconds from the trigger, type, data, error. `:DECode:COUNt?` says how many there are; without an answer right after a stop ask again. With [Measure > Decode > List](#measure) Off only the items on the screen |
+
+The samples of channel 1 in volts, after the lines above, as long as the scale and the offset are those of the record:
+
+```python
+def ask(line):
+    os.write(scope, line + b"\n")
+    return os.read(scope, 4096)
+
+scale = float(ask(b":CH1:SCALe?"))
+offset = float(ask(b":CH1:OFFSet?"))
+points = memoryview(ask(b":DATa:WAVe:SCReen:CH1?"))[4:].cast("b")
+print([(p / 25 - offset) * scale for p in points])
+```
+
+A generator value or a channel offset past its limit sets the limit, without an error: read it back with a `?`. A unit may follow such a value:
+`2kHz`, `5MHZ`, `500mV`; a bare `M` is milli.
 
 The words for `:FUNCtion`; it also takes the capitals alone, as in `SQU`. Write the `STair..` and `BESSel..` words in full: their capitals are the same.
 
