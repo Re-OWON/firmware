@@ -43,7 +43,12 @@ mod low_battery_warn_tests {
             focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 1_000_000_000,
-            record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
+            record: crate::main_screen::RecordWindow {
+                samples: 4000,
+                first: 499,
+                shown: 3000,
+                trig: 2000,
+            },
             power,
         };
         live(&inp, text, TextBlocks::ALL)

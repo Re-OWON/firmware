@@ -174,7 +174,12 @@ pub fn focus_demo(f: &mut Frame, focus: scope_core::focus::Focus) {
         focus,
         h_pos_ps: 0,
         tb_ps: 500_000_000,
-        record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
+        record: crate::main_screen::RecordWindow {
+            samples: 4000,
+            first: 499,
+            shown: 3000,
+            trig: 2000,
+        },
         power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();

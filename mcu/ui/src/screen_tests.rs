@@ -352,6 +352,28 @@ fn the_record_bar_of_a_roll_is_its_picture() {
     assert_eq!((end(&s, false), end(&s, true)), (depth, depth - 100));
 }
 
+/// A position beyond the pan range of a centred record puts the trigger off the middle of the
+/// record: the trigger mark of the record bar goes with it.
+#[test]
+fn the_trigger_mark_of_the_record_bar_is_at_the_trigger_sample() {
+    let m = crate::menu_harness::Menu::default();
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
+    let mut s = Setup { depth: scope_core::acq::Depth::S8K, tb: Tb::Ms1, ..Setup::default() };
+    let len = s.depth.samples() as i32;
+    let (c0, c1) = crate::main_chrome::MEMORY_LINE;
+    let (lo, hi) = scope_core::window::Window::h_range_ps(&s.acq());
+    for h_pos_ps in [lo, hi] {
+        s.h_pos_ps = h_pos_ps;
+        let split = scope_core::window::Window::split_for(&s.acq(), h_pos_ps) as i16;
+        let trig = s.record_acq(split).derive().trig_sample;
+        assert!((trig - len / 2).abs() > len / 4, "trigger sample {trig} of {len}");
+        let inp = screen::live_input(&m, &m.user, (&s, split, s.tb), RUN, p, [0; 2]);
+        let mut t = main_screen::LiveText::new();
+        let mark = main_screen::live(&inp, &mut t, main_screen::TextBlocks::ALL).trig_col_bar;
+        assert_eq!(mark, c0 + ((c1 - c0) * trig + len / 2) / len, "trigger sample {trig}");
+    }
+}
+
 /// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane
 /// (I2C: the data lane CH2) although the edge Source item says CH1; the lane swap bit moves it to
 /// CH1; Edge keeps the Source item.

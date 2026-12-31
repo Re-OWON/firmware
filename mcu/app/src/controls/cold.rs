@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use scope_core::window::Mode;
 
 /// The held record on the screen: the horizontal position of the user's Setup moves its picture.
 /// Where one is asked for, None = the position belongs to the record the user's Setup starts.
@@ -70,8 +71,14 @@ pub fn clamp_ranges(s: &mut Setup, means: Means, held: Option<&HeldRecord>) {
     clamp_level(s, means);
 }
 
-/// The horizontal position of `clamp_ranges`.
+/// The horizontal position of `clamp_ranges`. Where the record that `s` starts has several columns
+/// per sample, it goes to a whole sample first (`put_h_pos`): a change of the channels or the time
+/// base changes the sample time. Elsewhere it is kept in time (the rest is below a column), so that
+/// a visit to a slow time base does not lose it. A held record keeps its samples.
 pub fn clamp_h_pos(s: &mut Setup, held: Option<&HeldRecord>) {
+    if held.is_none() && matches!(Window::of(&s.acq()).mode, Mode::Interp(_)) {
+        put_h_pos(s, s.h_pos_ps, 0, None);
+    }
     let (lo, hi) = HorScale::of(s, held).range_ps;
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);
 }

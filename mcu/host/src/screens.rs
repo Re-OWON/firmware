@@ -125,7 +125,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 500_000_000,
-            record: ui::main_screen::RecordWindow { samples: 8000, first: 0, shown: 8000 },
+            record: ui::main_screen::RecordWindow { samples: 8000, first: 0, shown: 8000, trig: 4000 },
             power: PowerInput { battery_bars: Some(2), external: true, low_battery_off: false },
         };
         let mut text = LiveText::new();

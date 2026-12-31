@@ -286,7 +286,12 @@ fn live_zero_level_and_offset_follow_the_look() {
         focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
-        record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
+        record: crate::main_screen::RecordWindow {
+            samples: 4000,
+            first: 499,
+            shown: 3000,
+            trig: 2000,
+        },
         power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
@@ -376,7 +381,12 @@ fn live_input() -> crate::main_screen::LiveInput {
         focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
-        record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
+        record: crate::main_screen::RecordWindow {
+            samples: 4000,
+            first: 499,
+            shown: 3000,
+            trig: 2000,
+        },
         power: crate::main_screen::PowerInput {
             battery_bars: Some(2),
             external: false,
@@ -519,7 +529,8 @@ fn live_view_trigger_time_follows_the_h_position() {
     inp.status = Status::Ready;
     // horizontal position: trigger 40 us right = window 20 samples earlier (500 kSa/s).
     inp.h_pos_ps = 40_000_000;
-    inp.record = crate::main_screen::RecordWindow { samples: 4000, first: 479, shown: 3000 };
+    inp.record =
+        crate::main_screen::RecordWindow { samples: 4000, first: 479, shown: 3000, trig: 2000 };
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(
         (v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window),

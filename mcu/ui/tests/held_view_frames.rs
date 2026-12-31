@@ -162,7 +162,7 @@ fn check_chrome(s: &Setup, engine: &Acquire, tb: Tb, what: &str) {
     assert_eq!((inp.tb_label, inp.tb_ps), (tb.label(), tb.ns() * 1000), "{what}: H box");
     let (mut text, n) = (LiveText::default(), s.depth.samples());
     let bar = live(&inp, &mut text, TextBlocks::ALL).window;
-    inp.record = RecordWindow { samples: n, first: 0, shown: n };
+    inp.record = RecordWindow { first: 0, shown: n, ..inp.record };
     let whole = live(&inp, &mut text, TextBlocks::ALL).window;
     let sample = s.acq().derive().sample_ps() as f64;
     let middle = f64::from(n) / 2.0 - s.h_pos_ps as f64 / sample;

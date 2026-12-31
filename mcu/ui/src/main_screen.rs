@@ -279,8 +279,7 @@ pub struct LiveChannel {
     pub pos_px: i32,
 }
 
-/// The record and its displayed window in samples; the trigger sits at half the record
-/// (`fpgamap::acq` pre / post lengths).
+/// The record, its displayed window and its trigger in samples.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordWindow {
     /// The record length.
@@ -289,6 +288,9 @@ pub struct RecordWindow {
     pub first: i32,
     /// The number of shown samples.
     pub shown: u32,
+    /// The trigger sample (`AcqDerived::trig_sample`): off the middle with a split
+    /// (`scope_core::acq::Acq::split`).
+    pub trig: i32,
 }
 
 /// The live main-screen state that the app derives from its acquisition setup and menu (fw fills
@@ -554,7 +556,7 @@ pub(crate) fn live_through<'a>(
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
     let level_px = inp.trig_level_above_centre();
-    let RecordWindow { samples: len, first, shown: span } = inp.record;
+    let RecordWindow { samples: len, first, shown: span, trig } = inp.record;
     let t: &'a LiveText = t;
     let channel = |c: usize, scale: Quantity<'a>| ChannelView {
         on: inp.ch[c].on,
@@ -600,7 +602,7 @@ pub(crate) fn live_through<'a>(
         trig_delay: t.delay.as_str(),
         trig_time_col,
         window: (bar_col(i64::from(first), len), bar_col(i64::from(first) + i64::from(span), len)),
-        trig_col_bar: bar_col(i64::from(len) / 2, len),
+        trig_col_bar: bar_col(i64::from(trig), len),
         trig_pos_shown: !inp.roll,
         menu_open: false,
         power: PowerShown::of(inp.power),

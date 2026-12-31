@@ -609,6 +609,25 @@ fn timebase_change_reclamps_to_the_h_range() {
     assert_eq!(s.h_pos_ps, hi2);
 }
 
+/// A second channel doubles the sample time: the T mark stays on the trigger sample.
+#[test]
+fn the_trigger_mark_is_at_the_trigger_sample_after_a_channel_is_switched_on() {
+    let mut s = Setup { tb: Tb::Ns5, ..Setup::default() };
+    let mut m = menu_of(&s);
+    m.menu.on = [true, false];
+    apply_menu(&mut s, &m, NO_MEANS, None);
+    assert!(arrow(&mut s, Focus::Horizontal, Arrow::Right, NO_MEANS, 0));
+    assert_eq!(s.h_pos_ps, 4_000);
+    m.menu.on = [true, true];
+    assert!(apply_menu(&mut s, &m, NO_MEANS, None));
+    let (acq, win) = (s.acq(), Window::at(&s.acq(), s.h_pos_ps));
+    let off_centre = acq.derive().trig_sample - win.centre();
+    assert_eq!(
+        ui::main_screen::trig_time_col(s.h_pos_ps, s.tb.ns() * 1000),
+        ui::cursor::TRIG_COL + off_centre * i32::from(win.ratios().1)
+    );
+}
+
 #[test]
 #[expect(
     clippy::field_reassign_with_default,

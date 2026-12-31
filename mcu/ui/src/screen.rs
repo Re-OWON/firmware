@@ -576,6 +576,7 @@ pub fn live_input(
 ) -> main_screen::LiveInput {
     use main_screen::LiveChannel;
     let acq = s.record_acq(split);
+    let derived = acq.derive();
     let roll = acq.roll(s.sweep, s.xy);
     let stopped = run.started && run.held;
     let rec = RecordView { stopped, split, view: Some(tb), ..RecordView::RUNNING };
@@ -609,7 +610,7 @@ pub fn live_input(
         roll,
         tb_label: tb.label(),
         ch: ChannelId::each(channel),
-        rate_milli_sps: acq.derive().rate_milli_sps(),
+        rate_milli_sps: derived.rate_milli_sps(),
         trig_source: s.trig_channel(),
         rising: s.slope == scope_core::acq::Slope::Rising,
         trig_level_px: s.trig_level_px,
@@ -622,6 +623,7 @@ pub fn live_input(
             samples: s.depth.samples(),
             first: win.first(),
             shown: win.span(),
+            trig: derived.trig_sample,
         },
         power,
     }
