@@ -132,7 +132,8 @@ class Fixture:
         assert args[0] == "rev-parse", args
         return HEAD[:9] if "--short=9" in args else self.heads.pop(0) if self.heads else HEAD
 
-    def cargo(self, *_args, board=None):
+    def cargo(self, *_args, board=None, cwd=None):
+        """Builds nothing; `cwd` (mcu/fw for the app) has no part in the stand-in images."""
         self.board = board
 
     def raw_binary(self, elf, out, name):
