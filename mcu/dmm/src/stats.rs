@@ -181,7 +181,7 @@ enum Side {
 /// (`Reading::range_kick`).
 /// HYPOTHESIS: b4 bit 0 is the sign of a count 0xFFFF too; a recorded DC V frame beyond the range
 /// with swapped leads would prove it. A chip that leaves it 0 gives `Above`.
-#[inline(never)] // rare, in slow flash: out of the pass (toolchain/flash/hot_pass.py)
+#[inline(never)] // rare, in slow flash: not inlined into the main-loop pass
 fn beyond_range(r: &Reading) -> Option<Side> {
     let func = r.func.filter(|f| matches!(f.group(), Group::Volt | Group::Curr))?;
     let one_range = matches!(r.input, Some(Input::MilliV | Input::MilliA));
