@@ -596,6 +596,68 @@ fn the_trigger_source_is_a_channel_that_is_on() {
     assert_eq!(source(&u), CH2, "Math acquires CH2");
 }
 
+/// Mode Serial of a one-lane protocol needs the channel of Decode > Input on every way in: with it
+/// off the trigger would wait for the byte on a channel nobody measures. Math acquires both.
+#[test]
+fn mode_serial_needs_its_input_channel() {
+    const SERIAL: u8 = TrigKind::Serial as u8;
+    let mode = |u: &Unit| {
+        let ran = u.app.acq_setup.map(|s| s.trig_qual.kind);
+        assert_eq!(ran, Some(u.app.user.trig_qual.kind), "the acquisition runs it");
+        assert_eq!(u.app.settings.get(Setting::TriggerType), u.app.user.trig_qual.kind as u8);
+        u.app.user.trig_qual.kind
+    };
+    let uart_on_ch2 = |ch2: &str| {
+        let mut u = Unit::boot();
+        u.scpi(&format!(":DECode:TYPE UART;:DECode:INPut CH2;:CH2:DISPlay {ch2}"));
+        assert_eq!(u.scpi(":SYSTem:ERRor?"), "0,\"No error\"");
+        u
+    };
+    // TRIG page 3, Mode: Serial is the last option
+    let press_mode_to_the_last = |u: &mut Unit| {
+        for key in [Key::Trigger, Key::F4, Key::F4] {
+            u.key(key);
+        }
+        for _ in 0..SERIAL {
+            u.key(Key::F1);
+        }
+    };
+
+    let mut u = uart_on_ch2("OFF");
+    press_mode_to_the_last(&mut u);
+    assert_eq!(mode(&u), TrigKind::Edge, "Mode key: Serial is skipped");
+    u.scpi(":TRIGger:TYPE SERial");
+    assert_eq!(u.scpi(":SYSTem:ERRor?"), "-221,\"Settings conflict\"");
+    assert_eq!((mode(&u), u.scpi(":TRIGger:TYPE?")), (TrigKind::Edge, "EDGE".into()), "SCPI");
+    u.scpi(":DECode:INPut CH1;:TRIGger:TYPE SERial");
+    assert_eq!(mode(&u), TrigKind::Serial, "Input CH1 is on");
+    u.scpi(":DECode:INPut CH2");
+    assert_eq!(mode(&u), TrigKind::Edge, "the input moves to the channel that is off");
+
+    let mut u = uart_on_ch2("ON");
+    press_mode_to_the_last(&mut u);
+    assert_eq!(mode(&u), TrigKind::Serial, "Mode key with CH2 on");
+    u.scpi(":TRIGger:TYPE EDGE;:TRIGger:TYPE SERial;:CH1:DISPlay OFF");
+    assert_eq!(mode(&u), TrigKind::Serial, "SCPI, only CH2 on");
+
+    let mut st = u.app.saved_state();
+    let mut u = Unit::boot();
+    recall(&mut u, &st);
+    assert_eq!(mode(&u), TrigKind::Serial, "a loaded record with CH2 on");
+    st.menu[Setting::Ch1Switch as usize] = 0;
+    st.menu[Setting::Ch2Switch as usize] = 1;
+    recall(&mut u, &st);
+    assert_eq!(mode(&u), TrigKind::Edge, "a loaded record with CH2 off");
+
+    let mut u = uart_on_ch2("OFF");
+    for key in [Key::Ch1, Key::F4, Key::F2] {
+        u.key(key);
+    }
+    assert_ne!(u.app.settings.math(), 0);
+    u.scpi(":TRIGger:TYPE SERial");
+    assert_eq!(mode(&u), TrigKind::Serial, "Math acquires CH2");
+}
+
 /// `*RST` sets the qualifier Off and keeps what the loaded image has.
 #[test]
 fn rst_ends_the_qualifier_and_keeps_the_image_flag() {

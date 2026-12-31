@@ -169,13 +169,15 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 
 /// The serial trigger can run for `decode`: a protocol without a trigger byte (1-Wire, NEC, ..) not
 /// while it is decoded (with decode off the trigger's Protocol item shows UART for it, and UART it
-/// is). The one-lane protocols need no second channel; I2C / SPI take the other channel as the
-/// clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
+/// is). The channel the engine reads (`serial_rows::source_ch2`) has to be acquired, else it
+/// compares with the levels of a channel that is off; I2C / SPI take the other channel as the
+/// clock, so they need both (`acq_on`: Math acquires a channel whose Switch is Off).
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     if decode.on && !decode.protocol.has_trigger_byte() {
         return false;
     }
-    !decode.protocol.two_lanes() || acq_on == [true; 2]
+    let source = usize::from(crate::serial_rows::source_ch2(decode));
+    acq_on[source] && (acq_on[1 - source] || !decode.protocol.two_lanes())
 }
 
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K is
