@@ -286,7 +286,11 @@ fn every_row_is_tested() {
         );
         assert!(
             err.is_empty()
-                || REFUSED.iter().copied().flatten().any(|r| r.0.starts_with(key) && r.1 == err),
+                || REFUSED
+                    .iter()
+                    .copied()
+                    .flatten()
+                    .any(|r| r.0.starts_with(key) && r.1.strip_prefix(b"ERR ") == Some(err)),
             "no refused line for {}",
             text(key)
         );

@@ -3,9 +3,8 @@
 //! `GRAMMAR` (which `rows` reads back) and `action`, the match over the row names: a row without an
 //! action, or an action without a row, does not compile. The two groups are the builds: `rescue` in
 //! every image, `debug` with the feature `debug-cmds` (mcu/console/Cargo.toml). `GRAMMAR` is a
-//! named static of `console::parse`, so mcu/fw/memory.x places it in the cold block. Packed row:
-//! `kind (2 bits) and key length (6 bits), key`; a non-EXACT row adds `error length, error
-//! text`; a NUMBER row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
+//! named static of `console::parse`, so mcu/fw/memory.x places it in the cold block. The packed
+//! row is described at `pack`.
 
 use super::*;
 use fpgamap::image::Target;
@@ -30,27 +29,37 @@ pub(super) enum Kind {
 
 /// The kind sits above the key length in the first byte of a packed row.
 const KIND_SHIFT: u8 = 6;
+/// Set in the error length of a packed row: the error text starts with the key, and only the text
+/// behind the key is stored.
+const ERR_NAMES_KEY: u8 = 0x80;
 
 /// The matching part of one grammar row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Row {
     pub(super) kind: Kind,
     pub(super) key: &'static [u8],
-    /// The error reply (empty for an EXACT row).
+    /// The text of `Reply::Err` (empty for an EXACT row).
     pub(super) err: &'static [u8],
     pub(super) lo: u32,
     pub(super) hi: u32,
+}
+
+/// The text of `Reply::Err` in a row's whole error reply; a reply without `ERR ` fails the build.
+const fn behind_err(reply: &'static [u8]) -> &'static [u8] {
+    let (head, text) = reply.split_at(4);
+    assert!(starts_with(head, b"ERR "));
+    text
 }
 
 const fn exact(key: &'static [u8]) -> Row {
     Row { kind: Kind::Exact, key, err: b"", lo: 0, hi: 0 }
 }
 const fn rest(key: &'static [u8], err: &'static [u8]) -> Row {
-    Row { kind: Kind::Rest, key, err, lo: 0, hi: 0 }
+    Row { kind: Kind::Rest, key, err: behind_err(err), lo: 0, hi: 0 }
 }
 #[cfg(feature = "debug-cmds")]
 const fn number(key: &'static [u8], lo: u32, hi: u32, err: &'static [u8]) -> Row {
-    Row { kind: Kind::Number, key, err, lo, hi }
+    Row { kind: Kind::Number, key, err: behind_err(err), lo, hi }
 }
 /// A `number` row whose action takes `n as u8`.
 #[cfg(feature = "debug-cmds")]
@@ -286,17 +295,39 @@ grammar! {
     }
 }
 
-/// Packed size of `rows`; a key over 63 or an error over 255 bytes fails the build.
+const fn starts_with(s: &[u8], head: &[u8]) -> bool {
+    let mut i = 0;
+    while i < head.len() {
+        if i == s.len() || s[i] != head[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The part of the row's error text that is stored behind its key, and the mark in its length.
+const fn stored_err(r: &Row) -> (&'static [u8], u8) {
+    if starts_with(r.err, r.key) {
+        (r.err.split_at(r.key.len()).1, ERR_NAMES_KEY)
+    } else {
+        (r.err, 0)
+    }
+}
+
+/// Packed size of `rows`; a key over 63 or a stored error over 127 bytes fails the build.
 const fn packed_len(rows: &[Row]) -> usize {
     let mut n = 0;
     let mut i = 0;
     while i < rows.len() {
         let r = &rows[i];
         assert!(r.key.len() < 1 << KIND_SHIFT);
-        assert!(r.err.len() < 256 && r.lo < 1 << 16 && r.hi < 1 << 24);
+        assert!(r.lo < 1 << 16 && r.hi < 1 << 24);
         n += 1 + r.key.len();
         if !matches!(r.kind, Kind::Exact) {
-            n += 1 + r.err.len();
+            let err = stored_err(r).0;
+            assert!(err.len() < ERR_NAMES_KEY as usize);
+            n += 1 + err.len();
         }
         if matches!(r.kind, Kind::Number) {
             n += 5;
@@ -315,6 +346,9 @@ const fn put(out: &mut [u8], at: usize, s: &[u8]) -> usize {
     at + s.len()
 }
 
+/// Packed row: `kind (2 bits) and key length (6 bits)`; of a non-EXACT row `ERR_NAMES_KEY and error
+/// length`; `key, error text` (one piece, so key and text are read as one slice); of a NUMBER row
+/// the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
 const fn pack<const N: usize>(rows: &[Row]) -> [u8; N] {
     let mut out = [0u8; N];
     let mut at = 0;
@@ -322,10 +356,13 @@ const fn pack<const N: usize>(rows: &[Row]) -> [u8; N] {
     while i < rows.len() {
         let r = &rows[i];
         at = put(&mut out, at, &[(r.kind as u8) << KIND_SHIFT | r.key.len() as u8]);
-        at = put(&mut out, at, r.key);
-        if !matches!(r.kind, Kind::Exact) {
-            at = put(&mut out, at, &[r.err.len() as u8]);
-            at = put(&mut out, at, r.err);
+        if matches!(r.kind, Kind::Exact) {
+            at = put(&mut out, at, r.key);
+        } else {
+            let (err, names_key) = stored_err(r);
+            at = put(&mut out, at, &[names_key | err.len() as u8]);
+            at = put(&mut out, at, r.key);
+            at = put(&mut out, at, err);
         }
         if matches!(r.kind, Kind::Number) {
             let (lo, hi) = (r.lo.to_le_bytes(), r.hi.to_le_bytes());
@@ -337,7 +374,7 @@ const fn pack<const N: usize>(rows: &[Row]) -> [u8; N] {
     out
 }
 
-/// The packed grammar (format: module doc).
+/// The packed grammar (format: `pack`).
 static GRAMMAR: [u8; packed_len(ROWS)] = pack(ROWS);
 
 /// Reads the rows of `GRAMMAR` back, each with its name: the inverse of `pack`.
@@ -374,12 +411,12 @@ impl Iterator for Rows {
             1 => Kind::Rest,
             _ => Kind::Number,
         };
-        let key = self.take(usize::from(head & ((1 << KIND_SHIFT) - 1)));
-        let mut row = Row { kind, key, err: &[], lo: 0, hi: 0 };
-        if kind != Kind::Exact {
-            let len = usize::from(self.take(1)[0]);
-            row.err = self.take(len);
-        }
+        let key_len = usize::from(head & ((1 << KIND_SHIFT) - 1));
+        let err_head = if kind == Kind::Exact { 0 } else { self.take(1)[0] };
+        let key_and_err = self.take(key_len + usize::from(err_head & !ERR_NAMES_KEY));
+        let (key, behind_key) = key_and_err.split_at(key_len);
+        let err = if err_head & ERR_NAMES_KEY != 0 { key_and_err } else { behind_key };
+        let mut row = Row { kind, key, err, lo: 0, hi: 0 };
         if kind == Kind::Number {
             let r = self.take(5);
             row.lo = u32::from_le_bytes([r[0], r[1], 0, 0]);
@@ -389,7 +426,8 @@ impl Iterator for Rows {
     }
 }
 
-/// Every row of this build as (key, the key is the whole line, error text), for the tests.
+/// Every row of this build as (key, the key is the whole line, text of its `Reply::Err`), for the
+/// tests.
 #[cfg(test)]
 pub(crate) fn grammar_rows() -> impl Iterator<Item = (&'static [u8], bool, &'static [u8])> {
     ROWS.iter().map(|r| (r.key, r.kind == Kind::Exact, r.err))
@@ -458,7 +496,7 @@ mod tests {
             let named: Vec<u32> =
                 err.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
             if named.is_empty() {
-                assert_eq!(err, "ERR screen number", "{key:?} names no limit");
+                assert_eq!(err, "screen number", "{key:?} names no limit");
                 continue;
             }
             assert!(named.contains(&r.lo) && named.contains(&r.hi), "{err}: {}..{}", r.lo, r.hi);

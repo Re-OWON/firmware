@@ -27,13 +27,13 @@ pub(crate) fn parse_line(line: &[u8]) -> Action<'_> {
         if row.kind == Kind::Number {
             match dec(rest) {
                 Some(v) if v >= row.lo && v <= row.hi => n = v,
-                _ => return Action::Reply(Reply::Text(row.err)),
+                _ => return Action::Reply(Reply::Err(row.err)),
             }
         }
         let mut out = Action::None;
         return match action(name, rest, n, &mut out) {
             Some(()) => out,
-            None => Action::Reply(Reply::Text(row.err)),
+            None => Action::Reply(Reply::Err(row.err)),
         };
     }
     err_unknown_command()
@@ -42,10 +42,10 @@ pub(crate) fn parse_line(line: &[u8]) -> Action<'_> {
 /// `ERR line too long` (the line overflowed the buffer); here so its literal is a `parse` named
 /// static (cold).
 pub(crate) fn err_line_too_long() -> Action<'static> {
-    Action::Reply(Reply::Text(lit!(b"ERR line too long")))
+    Action::Reply(Reply::Err(lit!(b"line too long")))
 }
 
 /// `ERR unknown command` (no grammar row took the line).
 pub(crate) fn err_unknown_command() -> Action<'static> {
-    Action::Reply(Reply::Text(lit!(b"ERR unknown command")))
+    Action::Reply(Reply::Err(lit!(b"unknown command")))
 }

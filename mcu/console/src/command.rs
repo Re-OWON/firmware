@@ -14,7 +14,7 @@ use scope_core::timebase::Tb;
 pub enum Action<'a> {
     None,
     /// A reply the parser gives itself: `ID?` and every refused line.
-    Reply(Reply<'static>),
+    Reply(Reply),
     /// Device, power and generator (`device.rs`).
     Device(DeviceCmd),
     /// FPGA image state, DMA path, register access and bus timing (`probe.rs`).

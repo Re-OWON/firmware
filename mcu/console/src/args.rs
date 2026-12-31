@@ -355,7 +355,7 @@ mod word_tests {
     #[test]
     fn an_argument_word_matches_in_either_case() {
         use crate::{Action, Reply, parse::parse_line};
-        let taken = |l: &[u8]| !matches!(parse_line(l), Action::Reply(Reply::Text(_)));
+        let taken = |l: &[u8]| !matches!(parse_line(l), Action::Reply(Reply::Err(_)));
         let lines = [
             lit!(b"SHADOWM? 1 STATS 0"),
             lit!(b"SHADOW FFT 8 1 HANN RAW"),

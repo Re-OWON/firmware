@@ -1,5 +1,5 @@
 //! The reply line: its fixed buffer (`Line`), the values that write themselves into it
-//! (`ReplyText`) and the fixed texts (`Reply`).
+//! (`ReplyText`), the fixed texts (`FixedText`) and the answers of the parser (`Reply`).
 
 use crate::VERSION;
 use core::fmt::Write;
@@ -92,13 +92,13 @@ impl Write for Line {
 }
 
 /// The reply line `text` (the text, then "\r\n").
-pub fn reply(text: &str) -> Reply<'_> {
+pub fn reply(text: &str) -> FixedText<'_> {
     reply_lit(text.as_bytes())
 }
 
 /// `reply` for a `lit!` byte literal.
-pub fn reply_lit(text: &[u8]) -> Reply<'_> {
-    Reply::Text(text)
+pub fn reply_lit(text: &[u8]) -> FixedText<'_> {
+    FixedText(text)
 }
 
 /// A reply not written yet: the values it prints, no text. A reply builder returns one, only the
@@ -114,27 +114,38 @@ impl<F: FnOnce(&mut Line)> ReplyText for F {
     }
 }
 
-/// The reply of a line the parser answers itself, or of a fixed text.
+/// The reply of a fixed text: the text, then "\r\n".
 #[derive(Clone, Copy)]
-pub enum Reply<'a> {
-    /// This text, then "\r\n".
-    Text(&'a [u8]),
+pub struct FixedText<'a>(&'a [u8]);
+
+impl ReplyText for FixedText<'_> {
+    fn write(self, out: &mut Line) {
+        let _ = out.put(self.0).and_then(|()| out.put(lit!(b"\r\n")));
+    }
+}
+
+/// The reply of a line the parser answers itself.
+#[derive(Clone, Copy)]
+pub enum Reply {
+    /// `ERR `, this text, then "\r\n".
+    Err(&'static [u8]),
     /// `ID?`
     Id,
 }
 
-impl ReplyText for Reply<'_> {
+impl ReplyText for Reply {
     fn write(self, out: &mut Line) {
-        let _ = match self {
-            Reply::Text(text) => out.put(text),
-            Reply::Id => out.put(lit!(b"ID Re:OWON ")).and_then(|()| out.write_str(VERSION)),
-        }
-        .and_then(|()| out.put(lit!(b"\r\n")));
+        let (head, text) = match self {
+            Reply::Err(text) => (lit!(b"ERR "), text),
+            Reply::Id => (lit!(b"ID Re:OWON "), VERSION.as_bytes()),
+        };
+        let _ = out.put(head);
+        out.say(FixedText(text));
     }
 }
 
 #[cfg(test)]
-impl Reply<'_> {
+impl Reply {
     /// The bytes sent.
     pub(crate) fn as_bytes(&self) -> crate::reply::std::vec::Vec<u8> {
         let mut l = Line::new();
