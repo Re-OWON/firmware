@@ -137,8 +137,8 @@ unsafe fn DefaultHandler(irqn: i16) {
     stop_here()
 }
 
-// The firmware image is built so that every panic is the trap instruction itself and nothing calls
-// this. In a build without those settings (mcu/fw/.cargo/config.toml) the calls of a panic start here.
+// In the firmware image every panic is the trap instruction itself and nothing calls this. In a
+// build without the settings of mcu/fw/.cargo/config.toml the calls of a panic start here.
 #[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
