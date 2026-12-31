@@ -300,6 +300,7 @@ impl Timing {
         };
         let mut t = Timing::new(lv);
         t.pairs = pairs;
+        t.white = if pairs { None } else { WhiteNoise::of(levels) };
         t.pair_mid = PairMid {
             offset,
             shift: u8::from(!half_codes),

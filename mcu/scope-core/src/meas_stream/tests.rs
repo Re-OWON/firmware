@@ -1548,6 +1548,72 @@ fn noise_of_a_few_codes_has_no_period() {
     assert!(timed <= 5, "{timed} of 50 records with a period");
 }
 
+/// The levels and the timing of a record as the product reads it (`Timing::of`).
+fn read(mut levels: LevelHistogram, pops: &[u16]) -> (SignalLevels, Option<TimingResult>) {
+    levels.add(pops);
+    let levels = levels.finish().unwrap();
+    let timing = Timing::of(&levels, false).map(|mut t| {
+        pops.chunks(63).for_each(|c| t.add(&kept_codes(c)));
+        t.finish()
+    });
+    (levels, timing)
+}
+
+/// CH1 + CH2 of two inputs at rest, 3 to 4 and 2 to 3 codes of noise in 4000 samples: the noise of
+/// both together is no signal, else Math shows a frequency, widths and edge times that change from
+/// read to read with nothing connected.
+#[test]
+fn sum_of_two_flat_channels_has_no_times() {
+    use crate::chan_math::{Lane, Math, Op, PairStream, STAGE_POPS};
+    let lane = Lane { pos: 0, vdiv_uv: 500_000 };
+    let mut r = Lcg(9);
+    let mut noise = |sigma: f64, offset: usize| -> Vec<u16> {
+        // three of its values together: closer to normal noise, which has farther extremes
+        let mut g = || (r.g() + r.g() + r.g()) / 3f64.sqrt();
+        let offset = offset as f64 / 8.0;
+        (0..4000).map(|_| (offset + sigma * g()).round() as i16 as u16).collect()
+    };
+    let mut spans = [0; 256];
+    for i in 0..256 {
+        let (ch1, mut sum) = (noise(0.55, i % 8), noise(0.4, i / 8 % 8));
+        let mut stream = PairStream::new(Math::new(Op::Add, lane, lane), false);
+        for (a, b) in ch1.chunks(STAGE_POPS).zip(sum.chunks_mut(STAGE_POPS)) {
+            stream.lane_a(a);
+            stream.lane_b_pops(b);
+        }
+        let (l, t) = read(LevelHistogram::of_math(), &sum);
+        spans[usize::from(l.pkpk())] += 1;
+        assert_eq!(t.unwrap_or_default(), TimingResult::default(), "record {i}: {l:?}");
+    }
+    assert!(spans[4..=6].iter().sum::<u32>() > 240, "the noise of the two inputs: {spans:?}");
+}
+
+/// A signal of a few codes in the same noise is timed, also one of pulses of one sample: else
+/// Freq is lost where the trace still shows the signal.
+#[test]
+fn small_signals_in_noise_keep_their_period() {
+    let mut r = Lcg(9);
+    for (name, period, sigma) in
+        [("sine", 101.7, 0.5), ("triangle", 333.3, 0.5), ("pulse", 23.7, 0.1)]
+    {
+        let pops: Vec<u16> = (0..4000)
+            .map(|n| {
+                let phase = (f64::from(n) / period).fract();
+                let v = match name {
+                    "sine" => 2.0 * (2.0 * PI * phase).sin(),
+                    "triangle" => 4.0 * (2.0 * phase - 1.0).abs(),
+                    _ => f64::from(u8::from(phase * period < 1.0)) * 5.0,
+                };
+                (v + sigma * r.g()).round() as i16 as u16
+            })
+            .collect();
+        let (l, t) = read(LevelHistogram::default(), &pops);
+        assert!(usize::from(l.pkpk()) < LEVEL_SPAN_CODES, "{name}: {l:?}");
+        let got = shown(&t.expect("edges")).expect(name);
+        assert!((got - period).abs() < 0.02 * period, "{name}: {got}");
+    }
+}
+
 /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels
 /// are the rail and the pulse top, and the pulses are timed.
 #[test]

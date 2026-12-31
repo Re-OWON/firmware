@@ -25,6 +25,9 @@ pub use result::{MissedCycles, NoPeriod, TimingResult};
 /// The band samples of the line fits.
 mod episode;
 use episode::{Acc, Episode};
+/// Noise without a signal in a small record.
+mod white;
+use white::WhiteNoise;
 
 /// Band samples of one edge for a least-squares line fit (the last mid crossing alone jitters by
 /// noise / slope, +-2..8 steps per period on a 1250-step sine / ramp). The episode starts at the
@@ -194,6 +197,8 @@ pub struct Timing {
     squares: u64,
     /// `zone_thresholds(lv)`: the zone fast path of `add_samples`.
     th: [i16; 7],
+    /// For a record of a few codes: is it noise alone? (`Timing::of`)
+    white: Option<WhiteNoise>,
 }
 
 /// Codes per `add_pairs` stage (stack, u8 codes; Timing::add of a PEAK record).
@@ -273,6 +278,7 @@ impl Timing {
             long_highs: LongHighs { shortest: [i32::MAX; 2], ..LongHighs::default() },
             squares: 0,
             th: zone_thresholds(&lv),
+            white: None,
         }
     }
 
@@ -288,6 +294,9 @@ impl Timing {
     }
 
     pub fn add(&mut self, pops: &[u8]) {
+        if let Some(white) = &mut self.white {
+            white.add(pops);
+        }
         if self.pairs {
             self.add_pairs(pops);
         } else {
@@ -564,8 +573,11 @@ impl Timing {
     }
 
     /// Result so far; an edge still pending at the record end is timed from its partial fit
-    /// episode.
+    /// episode. Noise alone has no edges.
     pub fn finish(mut self) -> TimingResult {
+        if self.white.is_some_and(|white| white.is_all()) {
+            return TimingResult::default();
+        }
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
