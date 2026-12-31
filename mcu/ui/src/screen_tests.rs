@@ -2033,6 +2033,56 @@ fn dirty_fft_label_change_marks_its_rows() {
     }
 }
 
+/// The levels of the peak table change with every run: a cursor readout drawn again with each of
+/// them slows the spectrum down. A readout that changes, comes, goes or moves with the label is
+/// drawn.
+#[test]
+fn the_cursor_readout_is_drawn_only_when_it_changes() {
+    use scope_core::{fft, fft_mcu, fft_peaks, fft_view::Trace};
+    let mut o = own();
+    o.menu.set(menu::Setting::CursorType, 4);
+    let cfg = fft::Fft { on: true, peaks: true, ..Default::default() };
+    let at = |column: usize, code, level: Option<i32>| {
+        let mut cols = [0i16; fft_mcu::COLUMNS];
+        cols[column] = code;
+        let mut t = Trace::new();
+        let peak = fft::Peak { bin: 0, code: fft_mcu::FLOOR_CODE, fine: 0 };
+        t.update(&cols, fft::Mode::Normal, 0, peak);
+        let table = Some(fft_peaks::ShownPeaks::of(&[t, Trace::new()], &cfg, &o.shown, [0; 2]));
+        let line = |tenth_db| cursor::Reading {
+            milli_hz: 1_000_000,
+            level: cursor::Level::Db(tenth_db),
+            channel: None,
+            ink: carbon::CH1,
+            scale: None,
+        };
+        let cursors = level.map(|l| [line(l); 2]);
+        let fft = FftShown { cfg: Some(cfg), table, cursors, ..FftShown::default() };
+        Screen { fft: fft_texts(&o.shown, &fft), ..view(&o, Page::Scope, Overlay::None) }
+    };
+    let old = at(40, 3000, Some(-60));
+    let block = old.fft.label().block().unwrap();
+    let readout = rows(block.readout_rows());
+    // the number at the peak is placed with every run
+    let number = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + crate::draw::CELL_H - 1));
+    for (what, new, want) in [
+        (
+            "a level of the table",
+            at(40, 2995, Some(-60)),
+            rows((block.body_row(), block.last_row())),
+        ),
+        ("a level of a line", at(40, 3000, Some(-61)), readout),
+        ("no lines", at(40, 3000, None), readout),
+        ("a peak under the label", at(280, 3000, Some(-60)), ALL_BANDS),
+    ] {
+        let (dirty, differ) = assert_dirty_covers(what, &old, false, &new, false);
+        assert_eq!(dirty & !number, want & !number, "{what}");
+        assert_ne!(differ, 0, "{what}: the change shows");
+    }
+    let (dirty, _) = assert_dirty_covers("lines", &at(40, 3000, None), false, &old, false);
+    assert_eq!(dirty & !number, readout, "lines");
+}
+
 /// The number of a peak that moves to another height leaves its old one on the screen; of two peaks
 /// a few columns apart one number covers the other.
 #[test]

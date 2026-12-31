@@ -14,6 +14,8 @@ pub struct SpectrumTexts {
     inputs: Option<LabelInputs>,
     label: LabelText,
     readout: [Line; 3],
+    /// The inks of the cursor lines A and B; None = no lines on the spectrum, no readout.
+    readout_inks: Option<[Code; 2]>,
     changes: Changes,
 }
 
@@ -38,7 +40,7 @@ pub(super) struct Changes {
     pub(super) label: u16,
     /// `LabelPart::Body`.
     pub(super) body: u16,
-    /// The readout of the cursor lines: made anew.
+    /// The readout of the cursor lines: its texts or inks, or whether there is one.
     pub(super) readout: u16,
     /// The numbers at the peaks and at the left edge: placed anew.
     pub(super) ranks: u16,
@@ -68,6 +70,8 @@ impl SpectrumTexts {
         t
     }
 
+    #[inline(never)] // its own frame, only with changed inputs
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn renew(&mut self, inputs: Option<LabelInputs>) {
         self.inputs = inputs;
         let label = self.inputs.as_ref().and_then(fft_label_of);
@@ -79,13 +83,20 @@ impl SpectrumTexts {
         if let Some(count) = count {
             *count = count.wrapping_add(1);
         }
-        let mut width = 0;
+        let (mut width, mut inks, mut changed) = (0, None, false);
         if let Some(lines) = self.inputs.as_ref().and_then(|i| i.cursors.as_ref()) {
-            self.readout = cursor::spectrum_readouts(lines);
+            for (slot, line) in self.readout.iter_mut().zip(cursor::spectrum_readouts(lines)) {
+                width = width.max(text_width(line.as_str()));
+                changed |= fft_label::renew(slot, line);
+            }
+            inks = Some([lines[0].ink, lines[1].ink]);
+        }
+        if changed || self.readout_inks != inks {
+            self.readout_inks = inks;
             self.changes.readout = self.changes.readout.wrapping_add(1);
-            width = self.readout.iter().map(|l| text_width(l.as_str())).max().unwrap_or(0);
         }
         self.place(width);
+        self.changes.ranks = self.changes.ranks.wrapping_add(1);
     }
 
     /// The column and the row of the tip of each line of the table; None = no tip in the plot. A
@@ -110,7 +121,6 @@ impl SpectrumTexts {
     #[cfg_attr(target_os = "none", optimize(size))]
     fn place(&mut self, readout: i32) {
         self.label.ranks = Default::default();
-        self.changes.ranks = self.changes.ranks.wrapping_add(1);
         self.changes.rank_bands = 0;
         let Some(block) = self.label.block() else { return };
         let tips = self.tips();
@@ -279,8 +289,7 @@ impl SpectrumTexts {
 
     /// The readout of the cursor lines and the inks of A and B; None = no lines on the spectrum.
     pub(crate) fn readout(&self) -> Option<(&[Line; 3], [Code; 2])> {
-        let [a, b] = self.inputs.as_ref()?.cursors.as_ref()?;
-        Some((&self.readout, [a.ink, b.ink]))
+        Some((&self.readout, self.readout_inks?))
     }
 
     pub(super) fn changes(&self) -> Changes {
