@@ -2031,6 +2031,31 @@ mod tests {
         assert!(h.ms - off_at >= u32::from(dmm::POWER_OFF_MS) - PASS_MS, "real off time");
     }
 
+    /// Keys pressed in the wait behind AUTO reach the chip after it, all of them. The Mode key does
+    /// not wait.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_dmm_keys_behind_auto_are_sent_after_its_wait() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("KEY MODE");
+        h.passes(1000 / PASS_MS);
+        h.s.ui.dmm_ui.frame_in(&[0x31, 0x3e, 0x9f, 0x0c, 0x01, 0x20, 0x00, 0xaa, 0x55]);
+        let sent = |h: &Harness| h.s.hw.dmm.diag.tx_bytes;
+        let before = sent(&h);
+        // two lines and their passes end inside the wait, the third key comes in it too
+        const { assert!(2 * PASSES_PER_LINE * PASS_MS + 50 < dmm::AUTO_WAIT_MS as u32) };
+        h.line("KEY AUTO");
+        assert_eq!(sent(&h), before + 1, "AUTO goes out at once");
+        h.line("KEY MEASURE");
+        assert_eq!(sent(&h), before + 1, "RANGE waits");
+        h.line("KEY MEASURE");
+        h.passes(200 / PASS_MS);
+        assert_eq!(sent(&h), before + 3, "both RANGE presses");
+        h.line("KEY AUTO");
+        h.line("KEY MODE");
+        assert_eq!(h.s.hw.dmm.running_plan(), dmm::leave_plan());
+    }
+
     /// Three rounds through the modes without a wait, then an entry: the chip keeps its power
     /// throughout, no leave switches it off later, and the meter measures.
     #[cfg(feature = "debug-cmds")]

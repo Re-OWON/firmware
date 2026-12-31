@@ -34,7 +34,7 @@ pub const TX_START: u8 = 0xCC;
 pub const TX_MODE: u8 = 0xEE;
 /// Gap between two actions of a plan (50 ms).
 pub const STEP_GAP_MS: u16 = 50;
-/// Wait after AUTO before more keys (600 ms).
+/// Wait after AUTO before more keys (600 ms); a leave or an entry does not keep to it.
 pub const AUTO_WAIT_MS: u16 = 600;
 /// Wait after the automatic RANGE press on the mV / mA input at range 0 (500 ms; `range_kick`).
 pub const KICK_WAIT_MS: u16 = 500;

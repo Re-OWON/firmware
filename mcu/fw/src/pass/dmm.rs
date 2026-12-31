@@ -37,7 +37,7 @@ pub(crate) fn pass_dmm(
         // Leave plan done, the chip is off: receive ring off, TX low (dmm_link::close).
         link.close(port_a);
     }
-    if let Some(p) = d.next_plan(link.busy()) {
+    if let Some(p) = d.next_plan(link.plan_waits(ms)) {
         // closed link = DMM mode left: a queued key / frame plan has no chip to steer and is
         // dropped (the next entry plan restarts the chip; dmm_link::tests
         // run_is_taken_after_open_only)

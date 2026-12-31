@@ -186,13 +186,14 @@ impl DmmLink {
         self.receive.priority()
     }
 
-    /// A plan is still running.
+    /// A plan has steps left; the wait at its end does not count (`plan_waits`).
     pub fn busy(&self) -> bool {
         self.step < self.plan.steps().len()
     }
 
-    /// A plan runs, or the wait at its end does (`due` is at most one step's wait ahead).
-    fn plan_waits(&self, ms: u32) -> bool {
+    /// A plan runs, or the wait at its end does (`due` is at most one step's wait ahead): the next
+    /// key plan starts after it.
+    pub fn plan_waits(&self, ms: u32) -> bool {
         self.busy() || (1..=u32::from(u16::MAX)).contains(&self.due.wrapping_sub(ms))
     }
 
@@ -263,9 +264,11 @@ impl DmmLink {
         self.step = 0;
     }
 
-    /// Starts `p` (false = a plan is still running; the caller drops or retries the request). A
-    /// plan with TX_MODE arms the START_TIMEOUT_MS frame wait. With the chip just switched off the
-    /// plan waits for the rest of the off time (`due` after the last step of the leave plan).
+    /// Starts `p` (false = a plan is still running; the caller drops or retries the request), also
+    /// in the wait at the end of the plan before it: a leave or an entry does not keep to that one,
+    /// a key plan is held back by the caller (`plan_waits`). A plan with TX_MODE arms the
+    /// START_TIMEOUT_MS frame wait. With the chip just switched off the plan waits for the rest of
+    /// the off time (`due` after the last step of the leave plan).
     pub fn run(&mut self, p: Plan, ms: u32) -> bool {
         if !self.open || self.busy() {
             return false;
@@ -647,7 +650,7 @@ mod tests {
         }
 
         fn pass(&mut self, ms: u32) {
-            if let Some(p) = self.session.next_plan(self.link.busy()) {
+            if let Some(p) = self.session.next_plan(self.link.plan_waits(ms)) {
                 assert!(self.link.run(p, ms));
             }
             while self.link.poll(ms, &self.gpiob, &self.gpiod, &mut NullBus) {

@@ -1,9 +1,9 @@
 //! The DMM session: chip link state, the last frame, local hold, the SCPI range goal and the
 //! sequencing that drives them (`enter` / `leave` / `chip_silent` / `frame` / `goal_step`), and
 //! the chip plan slot (`queue` / `next_plan`: one queued plan, held back while the leave plan runs;
-//! the sets of `:DMM` join theirs, `queue_set`). The firmware owns the chip link (USART, switch
-//! lines, plan timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session`
-//! and maps keys to plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
+//! panel keys join theirs, the sets of `:DMM` theirs, `queue_set`). The firmware owns the chip link
+//! (USART, switch lines, plan timing) and runs the plans these calls return; `ui::dmm_screen` draws
+//! a `Session` and maps keys to plans; the SCPI model (`:DMM:...`) steers the same `Session`.
 
 use crate::{Plan, Reading, State, Stats, Step, Target};
 use scope_core::file_result::FileResult;
@@ -198,6 +198,16 @@ impl<T: Copy + PartialEq> SetAsk<T> {
             keys => keys,
         };
         Some(SetAsk { keys, left: self.left.min(SET_LAG_FRAMES), ..self })
+    }
+}
+
+/// `p` behind the steps that wait; an input switch replaces them: it resets all they set. None = no
+/// room for both.
+fn joined(waiting: Option<Plan>, p: Plan) -> Option<Plan> {
+    let restarts = matches!(p.steps().first(), Some(Step::Pattern(_)));
+    match waiting.filter(|_| !restarts) {
+        Some(waiting) => waiting.then(&p),
+        None => Some(p),
     }
 }
 
@@ -432,6 +442,11 @@ impl Session {
         self.plan.filter(|_| self.asked.is_some_and(|a| !a.key_waits))
     }
 
+    /// The waiting plan when it is not that of the `:DMM` sets.
+    fn plan_of_keys(&self) -> Option<Plan> {
+        self.plan.filter(|_| self.plan_of_sets().is_none())
+    }
+
     /// The last frame against what the sets asked for.
     fn asks_see_last(&mut self) {
         if let (Some(a), Some(r)) = (&mut self.asked, &self.last) {
@@ -580,25 +595,22 @@ impl Session {
         due
     }
 
-    /// A DMM key asks for chip steps: the plan replaces a queued one, also that of the sets. Keys
-    /// of the sets that are on the link or sent still count (`SetAsk::behind_a_key`).
+    /// A DMM key asks for chip steps: they go behind those of the keys before it that still wait (a
+    /// press there is no room for is ignored) and replace those of the sets. Keys of the sets that
+    /// are on the link or sent still count (`SetAsk::behind_a_key`).
     pub fn queue(&mut self, p: Plan) {
-        // the key is newer than the resume after a reload
+        let of_keys = self.plan_of_keys();
         self.asked = self.asked.and_then(Asked::behind_a_key);
-        (self.plan, self.resume) = (Some(p), None);
+        // the key is newer than the resume after a reload
+        (self.plan, self.resume) = (joined(of_keys, p).or(of_keys), None);
     }
 
-    /// The chip steps of a `:DMM` set, behind those of the sets before it that still wait; `to` =
-    /// the function and input they switch to (None: they switch none). An input switch replaces the
-    /// waiting steps: it resets all they set. A switch leaves the chip with REL off and auto range.
-    /// False = no room: nothing changed.
+    /// The chip steps of a `:DMM` set, behind those of the sets before it that still wait
+    /// (`joined`); `to` = the function and input they switch to (None: they switch none). A switch
+    /// leaves the chip with REL off and auto range. False = no room: nothing changed.
     pub fn queue_set(&mut self, p: Plan, to: Option<State>) -> bool {
         let before = self.asked_state();
-        let restarts = matches!(p.steps().first(), Some(Step::Pattern(_)));
-        let plan = match self.plan_of_sets().filter(|_| !restarts) {
-            Some(waiting) => waiting.then(&p),
-            None => Some(p),
-        };
+        let plan = joined(self.plan_of_sets(), p);
         if plan.is_some() {
             let sending = self.asked.is_some_and(|a| a.sending);
             let (rel, auto) = match to {
@@ -635,8 +647,8 @@ impl Session {
         self.plan.take().is_some() || goal.is_some()
     }
 
-    /// The plan the idle link runs now (taken from the slot); none while the link is busy or the
-    /// leave plan runs.
+    /// The plan the idle link runs now (taken from the slot); none while the link is busy (it runs
+    /// a plan or keeps to the wait at its end) or the leave plan runs.
     pub fn next_plan(&mut self, link_busy: bool) -> Option<Plan> {
         if self.leaving || link_busy {
             return None;
@@ -665,11 +677,11 @@ impl Session {
     }
 
     /// The SCPI copy back after a message that changed the DMM: its state, and its plan replaces a
-    /// queued one (as a DMM key does); without a plan that of a key stays, that of the sets, which
+    /// queued one; without a plan that of a key stays, that of the sets, which
     /// the copy held, was dropped. The leave state stays the link's.
     pub fn remote_apply(&mut self, remote: Session) {
-        let of_a_key = self.plan.filter(|_| self.plan_of_sets().is_none());
-        *self = Session { plan: remote.plan.or(of_a_key), leaving: self.leaving, ..remote };
+        let of_keys = self.plan_of_keys();
+        *self = Session { plan: remote.plan.or(of_keys), leaving: self.leaving, ..remote };
     }
 
     /// No frame in time after the entry plan, or since the last frame (the fw link judges the

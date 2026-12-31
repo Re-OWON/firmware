@@ -328,15 +328,27 @@ fn leave_holds_queued_plans_until_the_leave_plan_is_done() {
 }
 
 #[test]
-fn range_key_plan_replaces_a_queued_one_and_waits_for_an_idle_link() {
+fn panel_keys_wait_for_an_idle_link_in_their_order() {
+    let state = crate::decode(&DCV).unwrap().state();
+    let range = crate::range_plan(state).unwrap();
     let mut d = running();
     d.queue(crate::auto_plan());
-    let range = crate::range_plan(crate::decode(&DCV).unwrap().state()).unwrap();
     d.queue(range);
     assert_eq!(d.next_plan(true), None, "link busy: stays queued");
-    assert_eq!(d.queued(), Some(range));
-    assert_eq!(d.next_plan(false), Some(range));
+    let both = d.next_plan(false).unwrap();
+    assert_eq!(both.steps(), [crate::auto_plan().steps(), range.steps()].concat());
     assert_eq!(d.next_plan(false), None, "taken once");
+    // a new input resets what the keys before it set: only its own steps go out
+    let amps = crate::plan_to(state, crate::fkey_target(2, state).unwrap());
+    d.queue(range);
+    d.queue(amps);
+    assert_eq!(d.next_plan(false), Some(amps));
+    // more presses than a plan holds: those that wait stay
+    for _ in 0..=crate::PLAN_MAX {
+        d.queue(range);
+    }
+    let presses = d.queued().unwrap().steps().iter().filter(|s| **s == range.steps()[0]).count();
+    assert_eq!(presses, crate::PLAN_MAX / 2);
 }
 
 #[test]
@@ -365,7 +377,7 @@ fn scpi_link_plan_take() {
     assert!(d.hold);
     assert_eq!(d.queued(), Some(crate::auto_plan()));
     assert!(d.close_due(false), "the leave state stays the link's");
-    // a message plan replaces the queued one (as a DMM key does)
+    // a message plan replaces the queued one
     let mut r = d.remote_copy();
     r.queue(crate::kick_plan());
     d.remote_apply(r);
