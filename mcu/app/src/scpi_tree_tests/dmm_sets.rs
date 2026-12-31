@@ -268,6 +268,7 @@ fn a_manual_range_replaces_an_auto_range_asked_before() {
     let mut m = Meter::new();
     m.send(":DMM:AUTo ON;:DMM:RANG 20V");
     m.send_keys();
+    m.show(1); // the chip shows auto range: the range is looked for from here on
     m.range_reached();
     m.show(1);
     assert_eq!(m.send(":DMM:AUTo?"), "OFF");
@@ -302,6 +303,24 @@ fn rel_ended_off_the_sets_is_pressed_again() {
     assert_eq!(pressed, [("panel", true), ("entry", true)]);
 }
 
+/// REL ON, then a manual range: the frames from before the REL key still show auto range, a RANGE
+/// press on them would step a range the chip has already fixed.
+#[test]
+fn a_manual_range_behind_a_rel_press_waits_until_rel_is_shown() {
+    const AUTO_20V: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0x00];
+    const REL_20V: [u8; 7] = [0x32, 0x00, 0x00, 0x10, 0x01, 0x00, 0x40];
+    let mut m = Meter::new();
+    m.session.frame_in(&AUTO_20V);
+    m.send(":DMM:REL ON;:DMM:RANG 20V");
+    m.bench.no_error();
+    m.send_keys();
+    for payload in [[AUTO_20V; 7], [REL_20V; 7]].concat() {
+        m.session.frame_in(&payload);
+        assert_eq!(m.session.queued(), None, "no RANGE press");
+    }
+    assert_eq!(m.session.range_goal(), None, "the range is reached");
+}
+
 /// A REL press the chip did not take is given up after its own frames, whatever is set meanwhile.
 #[test]
 fn a_later_set_does_not_renew_a_refused_rel() {
@@ -309,9 +328,9 @@ fn a_later_set_does_not_renew_a_refused_rel() {
     m.send(":DMM:REL ON");
     m.send_keys();
     m.chip.rel = false;
-    m.show(2);
+    m.show(u32::from(dmm::SET_END_FRAMES) - 1);
     assert_eq!(m.send(":DMM:AUTo ON;:DMM:REL?"), "ON", "its frames still run");
-    m.show(2);
+    m.show(1);
     assert_eq!(m.send(":DMM:REL?"), "OFF");
 }
 
@@ -372,15 +391,18 @@ fn meas_has_no_value_until_the_frames_show_a_new_function_or_rel() {
         (":DMM:CONF:VOLT DC", OLD),
     ] {
         let mut m = Meter::new();
+        let before = m.chip;
         let same_message = m.send(&format!("{set};:DMM:MEAS?"));
         m.send_keys();
-        m.show(1); // this frame is still from before the keys
-        let one_frame = m.send(":DMM:MEAS?");
+        let after = std::mem::replace(&mut m.chip, before);
+        m.show(6); // these frames are still from before the keys
+        m.chip = after;
+        let old_frames = m.send(":DMM:MEAS?");
         m.chip.count = 4700;
-        m.show(u32::from(dmm::SWITCH_SETTLE_FRAMES));
+        m.show(1);
         let settled = m.send(":DMM:MEAS?");
         m.bench.no_error();
-        let got = [same_message.as_str(), &one_frame, &settled];
+        let got = [same_message.as_str(), &old_frames, &settled];
         assert_eq!(got, [meanwhile, meanwhile, "4.7000e+00"], "{set}");
     }
 }

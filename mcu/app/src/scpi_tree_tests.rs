@@ -3023,7 +3023,7 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     link_sends(&mut b);
     // the chip refused: frames pass with the old flag, the ask expires and the next set presses
     // again
-    for _ in 0..4 {
+    for _ in 0..dmm::SET_END_FRAMES {
         b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     }
     assert_eq!(b.run(":DMM:REL?"), "ON");

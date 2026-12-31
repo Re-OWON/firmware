@@ -919,24 +919,87 @@ fn restart_after_reload_resumes_the_function_a_set_asked_for() {
     assert_eq!(d.resume.map(|r| (r.target.func, r.range)), Some((Func::Dcv, Some(2))));
 }
 
-/// The function a `:DMM` set asked for counts until the frames after its own keys: the RANGE
-/// presses of a range goal that follow do not renew it, so a refused switch stops counting.
-#[test]
-fn a_range_goal_does_not_renew_the_function_asked_for() {
-    use crate::{Input, State};
-    let ohm = State { func: Func::Ohm, input: Input::Res };
-    let mut d = running();
-    d.frame(&dcv(1234, false));
-    assert!(d.queue_set(crate::mode_plan(), Some(ohm)));
+const OHM: crate::State = crate::State { func: Func::Ohm, input: crate::Input::Res };
+const DC_V: crate::State = crate::State { func: Func::Dcv, input: crate::Input::V };
+
+/// An Ohm frame in auto range.
+fn ohm() -> [u8; 7] {
+    pl(0xB, 1, 1500, 0x10, 0x01, 0x20, 0)
+}
+
+/// A set to `to` whose keys are sent.
+fn set_sent(d: &mut Session, to: crate::State) {
+    assert!(d.queue_set(crate::mode_plan(), Some(to)));
     assert!(d.next_plan(false).is_some(), "the switch keys run");
     assert!(d.next_plan(false).is_none(), "the link is idle again: the keys are sent");
-    d.set_range_goal(Some(RangeGoal { index: 3, presses: GOAL_PRESSES, wait: 0 }));
-    let mut presses = 0;
-    for _ in 0..=SWITCH_SETTLE_FRAMES {
-        // the chip refused the switch: the frames still show DC V
+}
+
+/// The value read after a set is of the new function: the old one is held back however many frames
+/// the chip needs, and the first frame of the new one is the answer.
+#[test]
+fn a_function_set_is_settled_by_the_first_frame_that_shows_it() {
+    let mut d = running();
+    d.frame_in(&dcv(1234, false));
+    set_sent(&mut d, OHM);
+    for _ in 0..SWITCH_SETTLE_FRAMES + 3 {
         d.frame_in(&dcv(1234, false));
-        presses += usize::from(d.next_plan(false).is_some());
+        assert!(d.reading_outdated(), "still DC V");
     }
-    assert_eq!(presses, 2, "range presses went out while the frames settled");
+    d.frame_in(&ohm());
+    assert!(!d.reading_outdated() && !d.sets_settling());
+}
+
+/// A switch the chip refused stops counting after `SET_END_FRAMES`; no RANGE press of a range goal
+/// goes out on the old function meanwhile.
+#[test]
+fn a_function_the_chip_never_shows_ends_after_its_frames() {
+    let mut d = running();
+    d.frame_in(&dcv(1234, false));
+    set_sent(&mut d, OHM);
+    d.set_range_goal(Some(RangeGoal { index: 3, presses: GOAL_PRESSES, wait: 0 }));
+    for _ in 1..SET_END_FRAMES {
+        d.frame_in(&dcv(1234, false));
+        assert_eq!((d.switching_to(), d.queued()), (Some(OHM), None));
+    }
+    d.frame_in(&dcv(1234, false));
     assert_eq!(d.switching_to(), None);
+}
+
+/// Ohm and back to DC V before a frame showed Ohm: the DC V frames from before the keys are not the
+/// answer, the chip may show Ohm after them. It settles without Ohm shown, long before the end.
+#[test]
+fn a_set_back_to_the_shown_function_waits_for_the_lag_of_the_chip() {
+    let mut d = running();
+    d.frame_in(&dcv(1234, false));
+    set_sent(&mut d, OHM);
+    set_sent(&mut d, DC_V);
+    for _ in 0..SET_LAG_FRAMES {
+        d.frame_in(&dcv(1234, false));
+        assert!(d.reading_outdated());
+    }
+    d.frame_in(&dcv(1234, false));
+    assert!(!d.reading_outdated());
+}
+
+/// A key on the panel behind the sent keys of a set: the old function is not the answer of the set,
+/// and a key that leads elsewhere holds the answer back for the lag of the chip only. Keys that
+/// never left the queue hold nothing back.
+#[test]
+fn a_panel_key_behind_a_sent_set_keeps_the_old_function_back_for_the_lag() {
+    let mut d = running();
+    d.frame_in(&dcv(1234, false));
+    set_sent(&mut d, OHM);
+    d.queue(crate::auto_plan());
+    for _ in 1..SET_LAG_FRAMES {
+        d.frame_in(&dcv(1234, false));
+        assert!(d.reading_outdated());
+    }
+    d.frame_in(&dcv(1234, false));
+    assert!(!d.reading_outdated());
+
+    let mut d = running();
+    d.frame_in(&dcv(1234, false));
+    assert!(d.queue_set(crate::mode_plan(), Some(OHM)));
+    d.queue(crate::auto_plan());
+    assert!(!d.reading_outdated(), "the key replaced the set");
 }
