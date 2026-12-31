@@ -22,7 +22,7 @@ If a value reads `-`, the record does not contain it. Freq, Period and Duty need
 per division. They can also read `-` for a burst of up to 8 periods that never returns to its rest level: measure its
 period with the cursors, see below. All values but Freq and Period read `-` when the signal is far too large for the
 screen: choose more volts per division. With Source Math those two read `-` as well. With HOR > Acquisition on Peak,
-Source Math shows no RMS. A signal too fast for the time per division gives `-` for Freq and for every time: choose a
+RMS of Source Math can read `-` too, and Mean of AxB. A signal too fast for the time per division gives `-` for Freq and for every time: choose a
 shorter one.
 
 Gain, Phase and Delay compare channel 2 with channel 1 at the frequency of the generator, so drive the circuit with it.
