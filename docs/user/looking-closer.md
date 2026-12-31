@@ -54,6 +54,9 @@ A record holds more than the screen shows.
 3. Press Up or Down to change the time per division of the picture, Left or Right to move through the record. At
    10 μs per division you see single periods.
 
+After Run/Stop the scope runs on with the time per division of the picture. Volts per division, position, coupling and trigger are
+those of the record: change one in Stop and the scope shows `Stopped: applies at Run`, and uses it from the next Run.
+
 ## Several events, long pauses: Segments
 
 Segments divide the memory into 2 to 16 captures, each with its own trigger. The pauses take no memory.

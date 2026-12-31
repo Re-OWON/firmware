@@ -46,6 +46,8 @@ The scope decodes at most 10 records a second, and of each record at most 32 ite
 
 Two rows of the file are no frames; the column Type names them, the column Data holds a number. `Lost`: so many frames of a record were not written. `List full`: the record held 32 items or more, the rest is missing.
 
+Data is in the Format of the Decode menu, with ASCII as hex. The file does not say which, so 41 can be hex or decimal; `DECODE.CSV` is the same.
+
 A decode log fits a slow bus, for example a sensor that reports once a second. Times between two records are right to about 0.1 s.
 
 The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room in one piece: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`.
