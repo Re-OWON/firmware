@@ -570,8 +570,8 @@ pub enum Step {
     WaitMs(u16),
 }
 
-/// Steps of a plan. One plan has at most 5 steps, but `Plan::then` joins the plans of several
-/// `:DMM` sets, so 12 are kept; every step added to the limit grows each inline `Plan` copy.
+/// Steps of a plan. One plan has at most 8 steps (`leave_plan`), but `Plan::then` joins those of
+/// several `:DMM` sets, so 12 are kept; every step added to the limit grows each inline `Plan` copy.
 pub const PLAN_MAX: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
