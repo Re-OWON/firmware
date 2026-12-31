@@ -56,7 +56,7 @@ fn invented_meter_state_texts() {
     }
 }
 
-/// A chip that stops sending: the page of a chip that did not start, no value left on it.
+/// A chip that stops sending: the page says so, no value is left on it.
 #[test]
 fn a_silent_chip_takes_the_value_off_the_page() {
     let mut d = running();
@@ -266,14 +266,14 @@ fn fill_state_and_note_texts(sl: &mut FitSlots) {
     for s in [NO_READING, HOLD_NO_READING, METER_STARTING, METER_OFF, METER_FAILED] {
         sl.put(1, s, &|| "meter state".into());
     }
-    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM did
-    // not start: `Note::StartFailed`), the log notes (fw keys.rs `log_act` + the log writer's end
+    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM does
+    // not answer: `Note::ChipSilent`), the log notes (fw keys.rs `log_act` + the log writer's end
     // notes, files log.rs `LogPass::End` / logger.rs `Log full`), the scope-key notes (note.rs).
     let notes = [
         ("No range steps on this input", "screen"),
         (crate::dmm_screen::note_text(Some(dmm::Note::RelRefused)), "screen"),
         ("Range not reached", "session"),
-        (crate::dmm_screen::note_text(Some(dmm::Note::StartFailed)), "session"),
+        (crate::dmm_screen::note_text(Some(dmm::Note::ChipSilent)), "session"),
         ("Logging", "log"),
         ("Stopping", "log"),
         ("No log here", "log"),

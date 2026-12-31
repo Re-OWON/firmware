@@ -1,6 +1,7 @@
 //! Host tests of the DMM session (dmm session.rs: enter / leave / chip_silent / frame / goal_step
 //! / hold / plan slot).
 extern crate std;
+use crate::session::asks::SET_LAG_FRAMES;
 use crate::session::*;
 use crate::stats::{Stat, StatValue};
 use crate::{Func, OVERLOAD_COUNT, Reading, Unit};
@@ -99,7 +100,7 @@ fn enter_resets_and_starts() {
     fresh.link = Link::Starting;
     assert_eq!(d, fresh);
     d.chip_silent();
-    assert_eq!((d.link, d.note, d.meter()), (Link::Failed, Some(Note::StartFailed), Meter::Failed));
+    assert_eq!((d.link, d.note, d.meter()), (Link::Failed, Some(Note::ChipSilent), Meter::Failed));
     let _ = d.frame(&DCV); // a late frame recovers
     assert_eq!((d.link, d.note), (Link::Running, None));
 }
@@ -114,7 +115,7 @@ fn a_silent_chip_shows_no_value_until_its_next_frame() {
     let _ = d.frame(&DCV);
     let taken = d.stats.n;
     d.chip_silent();
-    assert_eq!((d.meter(), d.shown(), d.note), (Meter::Failed, None, Some(Note::StartFailed)));
+    assert_eq!((d.meter(), d.shown(), d.note), (Meter::Failed, None, Some(Note::ChipSilent)));
     assert!(d.chip_up(), "keys and queries still work");
     d.set_hold(false); // an F key ends the hold
     d.key_pressed();
@@ -132,10 +133,7 @@ fn a_held_reading_stays_while_the_chip_is_silent() {
     d.set_hold(true);
     d.chip_silent();
     assert_eq!(d.shown().map(|r| r.count), Some(1234));
-    assert_eq!(
-        (d.meter(), d.note),
-        (Meter::Measuring(d.shown().unwrap()), Some(Note::StartFailed))
-    );
+    assert_eq!((d.meter(), d.note), (Meter::Measuring(d.shown().unwrap()), Some(Note::ChipSilent)));
     d.set_hold(false);
     assert_eq!((d.meter(), d.shown()), (Meter::Failed, None));
 }
@@ -182,7 +180,7 @@ fn frame_keeps_link_counts_and_shows() {
     // an entry without frames in time: note, keys refused; the first frame clears the note
     let _ = d.enter();
     d.chip_silent();
-    assert_eq!((d.note, d.chip_up()), (Some(Note::StartFailed), false));
+    assert_eq!((d.note, d.chip_up()), (Some(Note::ChipSilent), false));
     let _ = d.frame(&DCV);
     assert_eq!(
         (d.note, d.meter(), d.chip_up()),
@@ -947,9 +945,9 @@ fn set_sent(d: &mut Session, to: crate::State) {
 }
 
 /// The value read after a set is of the new function: the old one is held back however many frames
-/// the chip needs, and the first frame of the new one is the answer.
+/// the chip needs, and so is the first frame of the new one, which may hold no measured value.
 #[test]
-fn a_function_set_is_settled_by_the_first_frame_that_shows_it() {
+fn a_function_set_is_settled_by_the_second_frame_that_shows_it() {
     let mut d = running();
     d.frame_in(&dcv(1234, false));
     set_sent(&mut d, OHM);
@@ -957,6 +955,8 @@ fn a_function_set_is_settled_by_the_first_frame_that_shows_it() {
         d.frame_in(&dcv(1234, false));
         assert!(d.reading_outdated(), "still DC V");
     }
+    d.frame_in(&ohm());
+    assert!(d.reading_outdated() && d.sets_settling());
     d.frame_in(&ohm());
     assert!(!d.reading_outdated() && !d.sets_settling());
 }
@@ -985,7 +985,7 @@ fn a_set_back_to_the_shown_function_waits_for_the_lag_of_the_chip() {
     d.frame_in(&dcv(1234, false));
     set_sent(&mut d, OHM);
     set_sent(&mut d, DC_V);
-    for _ in 0..SET_LAG_FRAMES {
+    for _ in 0..=SET_LAG_FRAMES {
         d.frame_in(&dcv(1234, false));
         assert!(d.reading_outdated());
     }

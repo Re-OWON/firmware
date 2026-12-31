@@ -6,7 +6,7 @@ use std::path::Path;
 /// The note whose text is `text`: every text the DMM page draws is one of the `Note`s.
 fn note_of_text(text: &str) -> Result<dmm::Note, String> {
     let fixed = [
-        dmm::Note::StartFailed,
+        dmm::Note::ChipSilent,
         dmm::Note::RangeNotReached,
         dmm::Note::NoRangeSteps,
         dmm::Note::RelRefused,

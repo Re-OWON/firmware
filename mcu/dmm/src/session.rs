@@ -5,6 +5,11 @@
 //! (USART, switch lines, plan timing) and runs the plans these calls return; `ui::dmm_screen` draws
 //! a `Session` and maps keys to plans; the SCPI model (`:DMM:...`) steers the same `Session`.
 
+mod asks;
+
+pub use asks::SET_END_FRAMES;
+use asks::{Asked, FlagAsk, SetAsk};
+
 use crate::{Plan, Reading, State, Stats, Step, Target};
 use scope_core::file_result::FileResult;
 use scope_core::model::CapTop;
@@ -46,7 +51,7 @@ pub enum Meter {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
     /// The chip sends no frames (`Session::chip_silent`).
-    StartFailed,
+    ChipSilent,
     /// A range goal that gave up (`Session::goal_step`).
     RangeNotReached,
     /// RANGE on an input without range steps.
@@ -115,92 +120,6 @@ pub struct Session {
     asked: Option<Asked>,
 }
 
-/// The chip keys of the `:DMM` sets on their way: queued, on the link, or sent with frames that may
-/// still show the state before them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Asked {
-    /// The function and input they lead to; None = no set switched them.
-    state: Option<SetAsk<State>>,
-    /// The link runs a plan.
-    sending: bool,
-    /// The waiting plan is that of a panel key, not of the sets.
-    key_waits: bool,
-    /// REL and auto range as the sets asked for them; None = no set did.
-    rel: Option<FlagAsk>,
-    auto: Option<FlagAsk>,
-}
-
-/// A chip state a `:DMM` set asked for (a function and input, a chip flag): it counts until a frame
-/// behind its own keys shows it. A press the chip refused is never shown: `SET_END_FRAMES` frames
-/// end it, then the frames tell again. REL is a toggle: a set sent again before a frame shows the
-/// first must not press twice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SetAsk<T> {
-    to: T,
-    keys: SetKeys,
-    /// Frames behind the keys that may show `to` from before them (`SET_LAG_FRAMES`, else 0).
-    lag: u8,
-    /// Frames behind the keys until the ask ends without being shown; 0 = settled.
-    left: u8,
-}
-
-type FlagAsk = SetAsk<bool>;
-
-/// How far the keys of one `SetAsk` are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SetKeys {
-    Queued,
-    OnLink,
-    Sent,
-}
-
-impl<T: Copy + PartialEq> SetAsk<T> {
-    fn queued(to: T) -> SetAsk<T> {
-        SetAsk { to, keys: SetKeys::Queued, lag: 0, left: SET_END_FRAMES }
-    }
-
-    /// An ask behind `before`. Where the chip shows `to` already and `before` leads away from it,
-    /// the frames show `to`, the state between and `to` again: the first ones do not settle it.
-    fn behind(to: T, before: Option<SetAsk<T>>, shown: Option<T>) -> SetAsk<T> {
-        let returns =
-            before.is_some_and(|b| b.counts() && (b.lag > 0 || (b.to != to && shown == Some(to))));
-        SetAsk { lag: if returns { SET_LAG_FRAMES } else { 0 }, ..SetAsk::queued(to) }
-    }
-
-    fn counts(&self) -> bool {
-        self.left > 0
-    }
-
-    /// The idle link takes the waiting plan (`starts`) or finds none.
-    fn link_idle(&mut self, starts: bool) {
-        self.keys = match self.keys {
-            SetKeys::Queued if starts => SetKeys::OnLink,
-            SetKeys::OnLink => SetKeys::Sent,
-            keys => keys,
-        };
-    }
-
-    /// A frame arrived; `shown` = it shows `to`.
-    fn frame_in(&mut self, shown: bool) {
-        if self.keys == SetKeys::Sent {
-            self.left = if shown && self.lag == 0 { 0 } else { self.left.saturating_sub(1) };
-            self.lag = self.lag.saturating_sub(1);
-        }
-    }
-
-    /// A panel key replaces the waiting plan: keys the link never took ask for nothing. Those it
-    /// took (`sending`: it runs a plan of the sets) still count, but the key may lead elsewhere:
-    /// only for the time the chip needs to show them.
-    fn behind_a_key(self, sending: bool) -> Option<SetAsk<T>> {
-        let keys = match self.keys {
-            SetKeys::Queued if sending => SetKeys::OnLink,
-            SetKeys::Queued => return None,
-            keys => keys,
-        };
-        Some(SetAsk { keys, left: self.left.min(SET_LAG_FRAMES), ..self })
-    }
-}
-
 /// `p` behind the steps that wait; an input switch replaces them: it resets all they set. None = no
 /// room for both.
 fn joined(waiting: Option<Plan>, p: Plan) -> Option<Plan> {
@@ -208,47 +127,6 @@ fn joined(waiting: Option<Plan>, p: Plan) -> Option<Plan> {
     match waiting.filter(|_| !restarts) {
         Some(waiting) => waiting.then(&p),
         None => Some(p),
-    }
-}
-
-/// The function has manual ranges on its input: not mV / mA, continuity and diode.
-fn has_ranges(s: State) -> bool {
-    !s.input.is_low() && !matches!(s.func, crate::Func::Cont | crate::Func::Diode)
-}
-
-impl Asked {
-    fn link_idle(&mut self, starts: bool) {
-        (self.sending, self.key_waits) = (starts, false);
-        if let Some(s) = &mut self.state {
-            s.link_idle(starts);
-        }
-        for flag in [&mut self.rel, &mut self.auto].into_iter().flatten() {
-            flag.link_idle(starts);
-        }
-    }
-
-    /// A frame arrived. Until it shows the function asked for, its flags are those of the old one.
-    fn frame_in(&mut self, r: &Reading) {
-        if let Some(s) = &mut self.state {
-            s.frame_in(r.state() == Some(s.to));
-        }
-        let tells = r.measuring() && !self.state.is_some_and(|s| s.counts());
-        if let Some(rel) = &mut self.rel {
-            rel.frame_in(tells && r.rel == rel.to);
-        }
-        if let Some(auto) = &mut self.auto {
-            // a function or input with one range need not show auto range
-            auto.frame_in(tells && (r.auto == auto.to || !r.state().is_some_and(has_ranges)));
-        }
-    }
-
-    /// What still counts once a panel key replaced the waiting plan.
-    fn behind_a_key(self) -> Option<Asked> {
-        let state = self.state.and_then(|s| s.behind_a_key(self.sending));
-        let [rel, auto] =
-            [self.rel, self.auto].map(|f| f.and_then(|f| f.behind_a_key(self.sending)));
-        let any = state.is_some() || rel.is_some() || auto.is_some();
-        any.then_some(Asked { state, sending: self.sending, key_waits: true, rel, auto })
     }
 }
 
@@ -277,12 +155,6 @@ pub const GOAL_SETTLE_FRAMES: u8 = 2;
 /// Frames before the first look of a range goal that follows an input or function switch (the
 /// switch pattern resets the chip's range: twice the settle of a key press).
 pub const SWITCH_SETTLE_FRAMES: u8 = 2 * GOAL_SETTLE_FRAMES;
-/// Frames behind the keys of a `:DMM` set that end an ask the chip never shows (a refused key):
-/// 0.66 s at a frame every 33 ms.
-pub const SET_END_FRAMES: u8 = 20;
-/// Frames behind its keys in which the chip may still show the state from before them: 0.26 s at a
-/// frame every 33 ms.
-const SET_LAG_FRAMES: u8 = 8;
 /// Presses before giving up: auto -> manual, then up to the 7 Ohm ranges once around.
 pub const GOAL_PRESSES: u8 = 10;
 
@@ -454,8 +326,7 @@ impl Session {
         }
     }
 
-    /// The function and input a `:DMM` set asked for, until a frame behind its own keys shows them
-    /// (`SetAsk`).
+    /// The function and input a `:DMM` set asked for, until the chip measures in them (`SetAsk`).
     pub fn switching_to(&self) -> Option<State> {
         self.asked_state().map(|s| s.to)
     }
@@ -473,9 +344,10 @@ impl Session {
         })
     }
 
-    /// The shown reading may still be another quantity than the sets asked for: a function or input
-    /// switch or a REL key waits or is not shown yet. A new range keeps the quantity; a held
-    /// reading is the one the user froze.
+    /// The shown reading may still be another quantity than the sets asked for, or none measured in
+    /// the new function: a function or input switch or a REL key waits, is not shown yet or has its
+    /// stale frames ahead. The page and the statistics take these frames. A new range keeps the
+    /// quantity; a held reading is the one the user froze.
     pub fn reading_outdated(&self) -> bool {
         let rel = self.asked.and_then(|a| a.rel).is_some_and(|a| a.counts());
         !self.hold && (self.asked_state().is_some() || rel)
@@ -690,7 +562,7 @@ impl Session {
     pub fn chip_silent(&mut self) {
         if matches!(self.link, Link::Starting | Link::Running) {
             self.link = Link::Failed;
-            self.note = Some(Note::StartFailed);
+            self.note = Some(Note::ChipSilent);
             self.shown = self.shown.filter(|_| self.hold);
         }
     }
@@ -706,7 +578,7 @@ impl Session {
         let r = crate::decode(payload)?.within(self.cap_top);
         self.frames = self.frames.wrapping_add(1);
         self.link = Link::Running;
-        if matches!(self.note, Some(Note::StartFailed)) {
+        if matches!(self.note, Some(Note::ChipSilent)) {
             self.note = None;
         }
         self.last = Some(r);

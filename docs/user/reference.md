@@ -249,10 +249,10 @@ print(os.read(scope, 4096).decode())
 | `:CHANnel ON` | generator output on |
 | `:MODe DMM` | the multimeter; `OSC` the scope, `AG` the generator |
 | `:DMM:CONFigure RESistance` | the function; also `DIODe`, `CONTinuity`, `CAPacitance`, and `:DMM:CONFigure:VOLTage DC`, `:DMM:CONFigure:CURRent AC` |
-| `:DMM:MEAS?` | the reading in V, A, Ω or F; `9.91e37` = no value; after a new function or `:DMM:REL` wait for the next reading |
 | `:DMM:REL ON` | later readings are the difference to this one, `OFF` ends it; `-221` on AC, while the reading is held, and while a range of `:DMM:RANGe` is not reached yet |
 | `:DMM:AUTO ON` | automatic range; `OFF` leaves it, `-221` on mV and mA |
 | `:DMM:RANGe 20V` | a fixed range, with its function; a voltage or current word keeps AC or DC. `200MV`, `2V`, `20V`, `200V`, `1000V` or `750V`; `200OHM`, `2KOHM`, `20KOHM`, `200KOHM`, `2MOHM`, `20MOHM`, `100MOHM`; `2.4V`, `24KOHM` and the like are the same ranges. `MV`, `V`, `MA` or `200MA`, `A` or `10A` choose the input, `ON` the automatic range. Write the words in full: there is no short form. `:DMM:RANGe?` answers the word, `-221` for diode and continuity |
+| `:DMM:MEAS?` | the reading in V, A, Ω or F; `9.91e37` = no value; after a new function or `:DMM:REL` there is none until the meter has measured (continuity and diode: 1 to 1.5 s) |
 
 Record, trigger, samples and decoding:
 

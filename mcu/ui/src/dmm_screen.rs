@@ -116,11 +116,11 @@ fn run_or(d: &mut Session, p: Option<Plan>, note: Note) -> DmmEvent {
     }
 }
 
-/// The text of the note line, "" for none (our wording; the start failure is also the meter text).
+/// The text of the note line, "" for none (our wording; a silent chip's is also the meter text).
 pub fn note_text(note: Option<Note>) -> &'static str {
     match note {
         None => "",
-        Some(Note::StartFailed) => page::METER_FAILED,
+        Some(Note::ChipSilent) => page::METER_FAILED,
         Some(Note::RangeNotReached) => "Range not reached",
         Some(Note::NoRangeSteps) => "No range steps on this input",
         Some(Note::RelRefused) => "REL: not on AC or while held",

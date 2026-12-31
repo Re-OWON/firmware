@@ -399,10 +399,38 @@ fn meas_has_no_value_until_the_frames_show_a_new_function_or_rel() {
         m.chip = after;
         let old_frames = m.send(":DMM:MEAS?");
         m.chip.count = 4700;
-        m.show(1);
+        m.show(2); // the first one of a new function may hold no measured value
         let settled = m.send(":DMM:MEAS?");
         m.bench.no_error();
         let got = [same_message.as_str(), &old_frames, &settled];
         assert_eq!(got, [meanwhile, meanwhile, "4.7000e+00"], "{set}");
+    }
+}
+
+/// `:DMM:CONFigure CONTinuity` with open leads must not read 0 ohm, a short: the chip shows the new
+/// function with count 0 for up to 0.7 s before its first measured frame, one frame a look.
+#[test]
+fn meas_skips_the_zero_frames_the_chip_sends_before_it_measures() {
+    // the chip's frames: continuity, diode, capacitance with the frames before a measured one
+    const CONT: [u8; 7] = [0xB0, 0x00, 0x00, 0x20, 0x00, 0x10, 0x18];
+    const DIODE: [u8; 7] = [0xB0, 0x00, 0x00, 0x0C, 0x00, 0x10, 0x02];
+    const CAP: [u8; 7] = [0xE0, 0x00, 0x00, 0x08, 0x00, 0xA0, 0x80];
+    for (set, stale, looks) in
+        [(":DMM:CONF CONT", CONT, 7), (":DMM:CONF DIOD", DIODE, 7), (":DMM:CONF CAP", CAP, 1)]
+    {
+        let mut m = Meter::new();
+        m.send(set);
+        m.send_keys();
+        for look in 0..looks {
+            m.session.frame_in(&stale);
+            assert_eq!(m.send(":DMM:MEAS?"), "9.91e37", "{set}, look {look}");
+        }
+        let measured = [stale[0], 0x04, 0xD2, stale[3], stale[4], stale[5], stale[6]];
+        for _ in 0..2 {
+            m.session.frame_in(&measured); // the firmware keeps one look back
+        }
+        let value = m.send(":DMM:MEAS?");
+        assert!(value.starts_with("1.2340e"), "{set}: {value}");
+        m.bench.no_error();
     }
 }

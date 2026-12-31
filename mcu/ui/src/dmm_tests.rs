@@ -33,7 +33,7 @@ fn start_and_fail() {
     // keys wait for the chip
     assert_eq!(key(&mut d, Key::F1), DmmEvent::Ignored);
     d.chip_silent();
-    assert_eq!((d.link(), d.note()), (Link::Failed, Some(dmm::Note::StartFailed)));
+    assert_eq!((d.link(), d.note()), (Link::Failed, Some(dmm::Note::ChipSilent)));
     assert_eq!(key(&mut d, Key::Auto), DmmEvent::Ignored);
     // a frame after the entry: Running, the chip takes keys
     let _ = d.enter();
