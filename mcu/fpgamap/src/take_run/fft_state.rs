@@ -161,8 +161,8 @@ pub(crate) fn fft_pace(keepable: bool, loaded_same: bool, defer: bool, may_keep:
 /// run before it is still computing (`fft_pace`: keep_next and defer_now). That FFT owns the arena
 /// and FFT_NEXT until its last compute step, so this take has no FftState yet: the run's display /
 /// measure takes run meanwhile (the fw runs the pending compute steps in their READY waits), its
-/// first FFT Pop step waits until FFT_NEXT is free (`TakeRunner::fft_pop_waits`; `poll` returns
-/// false, nothing is popped, the arena is not written) and then makes its FftState there
+/// first FFT Pop step waits until FFT_NEXT is free (`TakeRunner::pop_waits_for_compute`; `poll`
+/// returns false, nothing is popped, the arena is not written) and then makes its FftState there
 /// (`install_wait`). Dropped unused by the run's Done (a skipped FFT), an abort or the next start.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FftWait {
@@ -256,6 +256,15 @@ impl Results {
         }
     }
 
+    /// The Math read of a run waits: it takes span lane 2 from the last finished frame, which then
+    /// cannot be drawn again (`FrameUpload::redraw`) before the run is Done, and never if a host
+    /// read-out ends the run without a further trigger. A spectrum published meanwhile would have
+    /// its numbers beside the trace of the one before. A loaded FFT_NEXT is that of the run before:
+    /// a run loads its own take only behind its display read.
+    pub(super) fn math_read_waits(&self) -> bool {
+        self.next_loaded().is_some()
+    }
+
     /// The end of a run (`deferred` = it carried a deferred take): says whether FFT_NEXT is its own
     /// take. A take that never left FftWait popped nothing and is dropped here: FFT_NEXT is then
     /// still the pending FFT of the run before, whose compute goes on.
@@ -340,15 +349,20 @@ impl<'a> TakeRunner<'a> {
         self.res.fft_wait.is_none() && self.run.as_ref().is_some_and(|r| r.deferred)
     }
 
-    /// Compute overlap: the active run stands at its first FFT Pop step and its take still waits
-    /// for the pending deferred compute (`FftWait`): `poll` does nothing until the compute left
-    /// FFT_NEXT, so the fw runs a compute step every pass (as with no run active).
-    pub fn fft_pop_waits(&self) -> bool {
-        self.res.fft_wait.is_some()
-            && self.res.fft_next.is_some()
-            && self.run.as_ref().is_some_and(|r| {
-                matches!(r.plan.current(), Step::Pop { purpose: Purpose::Fft, .. })
-            })
+    /// Compute overlap: the active run stands at a Pop step that waits for the pending deferred FFT
+    /// of the run before: its first FFT Pop step for FFT_NEXT (`FftWait`), its Math read for span
+    /// lane 2 (`Results::math_read_waits`). `poll` does nothing until that compute has ended, so
+    /// the fw runs a compute step every pass (as with no run active).
+    pub fn pop_waits_for_compute(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| match r.plan.current() {
+            Step::Pop { purpose: Purpose::Fft, .. } => {
+                self.res.fft_wait.is_some() && self.res.fft_next.is_some()
+            }
+            Step::Pop { purpose: Purpose::Display, .. } => {
+                self.res.math_read_waits() && self.res.math.of_run(&r.setup).is_some()
+            }
+            _ => false,
+        })
     }
 
     /// The active run stands at a READY wait (the FPGA prepares the read; the fw may run a pending

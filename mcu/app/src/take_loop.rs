@@ -231,9 +231,9 @@ impl LoopRunner {
     /// Pass start: the loop's FFT take at the last pass / now (NB fft an off -> on edge restarts
     /// the pacing) and whether the pending deferred FFT compute runs first, as the only step of
     /// this pass: once `run_us` of run steps reached `spread_us`, when no run steps (`active`
-    /// false: no run, or the active run's FFT pops wait for this compute,
-    /// fpgamap::take_run::TakeRunner::fft_pop_waits), or when the pacer waits for it (an FFT take
-    /// on and `DeferMode::Wanted`; other modes: the FFT is overdue).
+    /// false: no run, or a pop of the active run waits for this compute,
+    /// fpgamap::take_run::TakeRunner::pop_waits_for_compute), or when the pacer waits for it (an
+    /// FFT take on and `DeferMode::Wanted`; other modes: the FFT is overdue).
     #[inline]
     pub fn begin(&mut self, p: PassStart) -> bool {
         self.pacer.take_switched(p.fft_was_on, p.fft_on);
@@ -297,7 +297,8 @@ impl LoopRunner {
             LoopAction::Nothing
         } else if retry && !i.held && !self.console_holds() {
             // Compute overlap: also over a pending deferred compute; the run's own FFT pops wait
-            // for it (fpgamap::take_run FftWait), its display / measure takes do not
+            // for it (fpgamap::take_run FftWait), its display / measure takes do not, but for a
+            // Math read
             LoopAction::Start
         } else {
             LoopAction::Nothing

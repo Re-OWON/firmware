@@ -536,3 +536,39 @@ fn the_label_keeps_the_peak_as_long_as_the_picture() {
         assert!(wrong.is_empty(), "{line}: (pass, label) {wrong:?}");
     }
 }
+
+/// The spectrum of the Math trace, records of changing tones, and the PC reads the screen out in
+/// the middle of the last run: in every pass the label names the tone of the picture. Else a
+/// frequency stands beside the trace of another record, without a further trigger for good.
+#[test]
+fn the_label_and_the_trace_of_a_math_spectrum_change_together() {
+    const ADD: u8 = 1;
+    /// Passes from record to record: the next one comes in while the FFT of the last one runs.
+    const APART: u32 = 6;
+    for asked in 0..APART {
+        let mut b = Bench::new(&MSPS_1, 160e3);
+        b.math(ADD);
+        b.h.line(":TRIGger:SWEep NORMal");
+        b.h.line(&view_line(0, 0).replacen("HANN 1", "HANN 3", 1));
+        b.records();
+        let (mut wrong, mut seen) = (Vec::new(), [false; 2]);
+        for pass in 0..200 {
+            if pass % APART == 0 && pass <= 5 * APART {
+                b.tone_hz = [320e3, 160e3][(pass / APART % 2) as usize];
+                b.record();
+            }
+            if pass == 5 * APART + asked {
+                b.h.type_unread(":DATA:WAVE:SCREEN:CH1?");
+            }
+            b.h.passes(1);
+            let (label, drawn) = (b.label_line(0), b.drawn());
+            // the view has a column for 2 kHz
+            if (label_hz(&label) / 2e3 - drawn as f64).abs() > 2.0 {
+                wrong.push((pass, label, drawn));
+            }
+            seen[usize::from(drawn > 120)] = true;
+        }
+        assert!(wrong.is_empty(), "asked {asked}: (pass, label, column) {wrong:?}");
+        assert_eq!(seen, [true; 2], "asked {asked}: both tones");
+    }
+}

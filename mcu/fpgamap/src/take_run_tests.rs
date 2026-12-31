@@ -1410,8 +1410,8 @@ fn overlap_direct(k: usize) -> Spectrum {
 }
 
 /// One fw pass of the compute overlap (fw pass/take_run.rs order): the pending deferred compute
-/// step first when no run is active, when the run's FFT pops wait for it (`fft_pop_waits`) or when
-/// `spread` says so; else the plan step, and a compute step after a READY wait that did not
+/// step first when no run is active, when the run's FFT pops wait for it (`pop_waits_for_compute`)
+/// or when `spread` says so; else the plan step, and a compute step after a READY wait that did not
 /// advance. While the FFT pops wait, `poll` pops nothing and leaves the arena as it is. Returns
 /// whether a compute step ran.
 fn overlap_pass(
@@ -1421,8 +1421,8 @@ fn overlap_pass(
     rec: RecordView,
     spread: bool,
 ) -> bool {
-    if sh.compute_pending() && (!sh.active() || sh.fft_pop_waits() || spread) {
-        if sh.fft_pop_waits() {
+    if sh.compute_pending() && (!sh.active() || sh.pop_waits_for_compute() || spread) {
+        if sh.pop_waits_for_compute() {
             let (pops, arena) = (m.pops, sh.arena.as_flattened().to_vec());
             assert!(
                 !sh.poll(m, Some(s), 0, rec, &mut ()),
@@ -1503,7 +1503,7 @@ fn overlap_fft_pops_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
             "every {every} run {k}: the start keeps the pending FFT"
         );
         while sh.active() {
-            waits += usize::from(sh.fft_pop_waits());
+            waits += usize::from(sh.pop_waits_for_compute());
             passes += 1;
             in_run += usize::from(overlap_pass(
                 &mut sh,
@@ -1591,13 +1591,13 @@ fn overlap_abort_keeps_the_pending_fft() {
                 // run 2 over the pending compute of run 1: up to its waiting FFT pop, or past its
                 // first FFT pop
                 let mut passes = 0;
-                while !sh.fft_pop_waits() {
+                while !sh.pop_waits_for_compute() {
                     assert!(
                         sh.poll(&mut m, Some(&s), 0, rec, &mut ()),
                         "run 2 ends before its FFT pops"
                     );
                 }
-                while own_pops && (sh.fft_pop_waits() || passes == 0) {
+                while own_pops && (sh.pop_waits_for_compute() || passes == 0) {
                     passes += usize::from(!overlap_pass(&mut sh, &mut m, &s, rec, false));
                 }
                 sh.abort(&mut m);
@@ -1677,9 +1677,9 @@ fn late_pass(
         NextPhase::Loaded { step } => step as u8,
         NextPhase::Taking => panic!("compute pending while Taking"),
     };
-    if sh.compute_pending() && (!sh.active() || sh.fft_pop_waits() || spread) {
+    if sh.compute_pending() && (!sh.active() || sh.pop_waits_for_compute() || spread) {
         let (k, own) = (step(sh), sh.carries_next());
-        if sh.fft_pop_waits() {
+        if sh.pop_waits_for_compute() {
             let (pops, arena) = (io.m.pops, sh.arena.as_flattened().to_vec());
             assert!(
                 !sh.poll(io, Some(s), 0, rec, &mut ()),
@@ -1965,7 +1965,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
         );
         assert!(!sh.compute_pending(), "the pending 8K FFT is dropped");
         while sh.active() {
-            assert!(!sh.fft_pop_waits());
+            assert!(!sh.pop_waits_for_compute());
             assert!(
                 !overlap_pass(sh, &mut m, &s, REC, false),
                 "no deferred compute step in a 16K run"
@@ -2095,7 +2095,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
                     );
                     takes_over_pending += usize::from(sh.compute_pending());
                 }
-                waits += usize::from(sh.fft_pop_waits());
+                waits += usize::from(sh.pop_waits_for_compute());
                 overlap_pass(&mut sh, &mut m, &s, rec, false);
                 passes += 1;
                 assert!(passes < 1_000_000, "run does not end");
@@ -3071,7 +3071,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
         while sh.active() {
             // The run before's deferred read-1 compute runs while this run's FFT pops wait (fw
             // loop)
-            if sh.fft_pop_waits() {
+            if sh.pop_waits_for_compute() {
                 sh.compute_step(Some(s));
             } else {
                 sh.poll(&mut m, Some(s), ms, rec, &mut ());

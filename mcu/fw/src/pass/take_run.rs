@@ -122,7 +122,7 @@ pub(crate) fn pass_take_run(
         fft_on,
         mode: tuning.defer_mode,
         compute_pending: acq.take_run.compute_pending(),
-        active: acq.take_run.active() && !acq.take_run.fft_pop_waits(),
+        active: acq.take_run.active() && !acq.take_run.pop_waits_for_compute(),
         run_us: diag.defer_run_us,
         spread_us: tuning.defer_spread_us,
     });
@@ -153,9 +153,9 @@ pub(crate) fn pass_take_run(
 /// The deferred FFT compute steps of a pass: one, and a further one when the pass fits it
 /// (`app::take_loop::defer_again`). They have the pass when no run is active, when the FFT pops of
 /// the active run wait for the pending compute (its display and measure takes go on over it, its
-/// first FFT Pop step waits until the arena is free), and inside a stepping run once per
-/// `defer_spread_us` of run-step time or when the pacer waits for the next FFT
-/// (`LoopRunner::begin`).
+/// first FFT Pop step waits until the arena is free; a Math read waits too), and inside a
+/// stepping run once per `defer_spread_us` of run-step time or when the pacer waits for the next
+/// FFT (`LoopRunner::begin`).
 #[inline]
 fn pass_deferred_steps(p: &mut TakeRunPass<'_>) {
     let mut ran = 0u8;

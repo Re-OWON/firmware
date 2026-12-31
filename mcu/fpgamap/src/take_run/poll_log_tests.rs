@@ -153,7 +153,7 @@ impl Log {
                 _ => (*case.s, case.rec),
             };
             let tag = sh.step_tag() as u8;
-            let step = if sh.compute_pending() && sh.fft_pop_waits() {
+            let step = if sh.compute_pending() && sh.pop_waits_for_compute() {
                 assert!(!sh.poll(m, Some(&s), 100, rec, &mut spy), "a waiting FFT pop advanced");
                 sh.compute_step(Some(&s));
                 (tag, 'c')

@@ -255,6 +255,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         if !self.display_goes_on(points, &acq, math.as_ref()) {
             return StepEnd::Failed(Fail::Step);
         }
+        if math.is_some() && self.res.math_read_waits() {
+            return StepEnd::Waits;
+        }
         let Points { first, count, .. } = points;
         let r = Render::default();
         let run = &mut *self.run;

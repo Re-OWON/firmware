@@ -234,8 +234,8 @@ fn every_run_of_an_fft_view_carries_the_take() {
     let (mut was_on, mut starts, mut defer_passes, mut idle) = (false, 0u32, 0u32, 0u32);
     for pass in 0..2_000u32 {
         let ms = pass * 2;
-        // fpgamap TakeRunner::fft_pop_waits: the run stands at its first FFT pop, the compute of
-        // the run before pending
+        // fpgamap TakeRunner::pop_waits_for_compute: the run stands at its first FFT pop, the
+        // compute of the run before pending
         let pop_waits =
             left > 0 && run.is_some_and(|(done, carries)| carries && done == FFT_POP_AT);
         // defer mode 2, the spread of boot (4500 us) never reached in this model: only the waiting

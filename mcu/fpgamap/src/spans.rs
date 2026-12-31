@@ -97,7 +97,8 @@ struct Owed {
 /// belongs to can still go up:
 /// - mid-run (the Math read, `cur_with_lane2`): refused (None) while a frame is owed; the read
 ///   waits for the upload (`pass` retries every main-loop pass, the swap clears within one LCD
-///   frame), so Math on drops no more frames than Math off;
+///   frame), so Math on drops no more frames than Math off. Before that it waits for a pending FFT
+///   of the run before, which is drawn into the last finished frame (`redraw`);
 /// - at the run's end (Trend's `lane2_mut` right before `finished`, or `finished` itself): an owed
 ///   frame is then superseded by this run's frame anyway (dropped and counted by `finished`) and
 ///   no upload comes between the claim and `finished`.

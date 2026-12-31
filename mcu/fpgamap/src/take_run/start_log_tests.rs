@@ -71,7 +71,7 @@ fn starts_over_a_run(s: &Setup, before: usize, reads: RunReads) -> String {
         let mut m = model(s);
         log.sh.start(&mut m, record, reads, 100, Holder::TakeLoop).unwrap();
         for _ in 0..polls {
-            if log.sh.compute_pending() && log.sh.fft_pop_waits() {
+            if log.sh.compute_pending() && log.sh.pop_waits_for_compute() {
                 log.sh.compute_step(Some(s));
             } else {
                 log.sh.poll(&mut m, Some(s), 100, record.view, &mut ());
