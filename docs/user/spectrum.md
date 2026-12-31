@@ -83,14 +83,15 @@ First check without a circuit. You need a BNC T-piece and a second cable.
    The field Go reads Stop until the sweep is done. At the top right the scope counts the points; after the end it
    shows Start and Stop there.
    While the generator plays DC or its Mod is not Off, Go starts no sweep and a note says why.
-   Choosing DC or a Mod during a sweep ends it with the same note; the points stay.
-   The Mode key also ends the sweep; the points stay.
+   Go switches Trend on, and Math and the spectrum off; they stay so after the sweep.
+   The Mode key ends the sweep, and so does choosing DC or a Mod by remote control; the points stay.
 
 ![The orange line is the plot: flat at 0 dB, because both inputs get the same signal](img/bode.png)
 
 The left edge is Start, the right edge Stop, also after an early stop.
 Here, 4 divisions to the right the frequency is ten times higher.
 One division up or down is 10 dB. The plot ends at +16 dB and at -56 dB, a little inside the grid.
+A gain above +16 dB is drawn at the top edge; `BODE.CSV` has its number.
 
 Then the filter: a resistor of 1 kΩ, and behind it a capacitor of 100 nF to ground. You need a cable with clips for
 GEN Out, and two probes; set Probe to match.
