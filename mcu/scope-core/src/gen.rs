@@ -454,22 +454,6 @@ impl Shape {
         }
     }
 
-    /// No point 1..=1023 of the table has a clean jump (`points::point`): such a point is its own
-    /// sample with a jump value of 0. Point 0 is not covered: the step from the end of the period
-    /// to its start may be a jump (ExpRise).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn smooth(self) -> bool {
-        match self {
-            Shape::Sine | Shape::Dc => true,
-            Shape::Arb(a) => !matches!(a, Arb::StairDn | Arb::StairUd | Arb::StairUp),
-            Shape::Square { .. }
-            | Shape::Ramp { .. }
-            | Shape::Pulse { .. }
-            | Shape::Bits(_)
-            | Shape::File(_) => false,
-        }
-    }
-
     /// Highest frequency of the shape (uHz; spec: sine 30 MHz, square 6, ramp 1, pulse 5).
     pub fn max_uhz(self) -> u64 {
         match self {
@@ -604,6 +588,45 @@ impl Sampler {
         Sampler { shape, rise, fall, fall_start }
     }
 
+    /// The end of the run of segments without a clean jump (`points::point`) from sample `start`, a
+    /// multiple of `POINT_SAMPLES`: a point after `start` up to it is its own sample with a jump
+    /// value of 0. `start` itself = the next segment may have one; at most the start of the last
+    /// segment. Such a segment lies on one piece: the steps of a level or a straight edge differ by
+    /// one code at most, so never one alone is big, and no curve has a step like that inside the
+    /// period.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn straight_to(&self, start: usize) -> usize {
+        (self.piece_end(start as u32) as usize - 1) / POINT_SAMPLES * POINT_SAMPLES
+    }
+
+    /// The first sample after the piece (level, edge or whole curve) that sample i < TABLE_LEN lies
+    /// on; TABLE_LEN = the last piece.
+    fn piece_end(&self, i: u32) -> u32 {
+        const N: u32 = TABLE_LEN as u32;
+        let first_after = |starts: &[u32]| starts.iter().copied().find(|&s| s > i).unwrap_or(N);
+        let level_end = |levels: u32| (i / (N / levels) + 1) * (N / levels);
+        match self.shape {
+            Shape::Square { duty: first } | Shape::Ramp { symmetry: first } => {
+                first_after(&[share(first)])
+            }
+            Shape::Pulse { .. } => {
+                let (rise, fall) = (self.pulse_late(), self.pulse_late() + self.fall_start);
+                first_after(&[rise, rise + self.rise, fall, fall + self.fall]).min(N)
+            }
+            Shape::Arb(Arb::StairDn | Arb::StairUp) => level_end(8),
+            Shape::Arb(Arb::StairUd) => level_end(16),
+            Shape::Bits(p) => pattern(p).table_bit_end(i as usize) as u32,
+            Shape::Sine | Shape::Arb(_) | Shape::File(_) | Shape::Dc => N,
+        }
+    }
+
+    /// Samples the whole Pulse is late. Point 0 is the level between the bursts, Low also without a
+    /// rise edge: that pulse starts one whole point later. One sample later, point 1 would already
+    /// lie on a long fall, below High. A fall up to the end of the period loses its last point.
+    fn pulse_late(&self) -> u32 {
+        if self.rise == 0 { POINT_SAMPLES as u32 } else { 0 }
+    }
+
     /// Table sample i (wraps at TABLE_LEN).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn at(&self, i: usize) -> u16 {
@@ -639,11 +662,7 @@ impl Sampler {
             }
             Shape::Pulse { .. } => {
                 let (er, ef, fall_start) = (self.rise, self.fall, self.fall_start);
-                // Point 0 is the level between the bursts, Low also without a rise edge: that pulse
-                // starts one whole point later. One sample later, point 1 would already lie on a
-                // long fall, below High. A fall up to the end of the period loses its last point.
-                let late = if er == 0 { POINT_SAMPLES as u32 } else { 0 };
-                let Some(i) = i.checked_sub(late) else { return 0 };
+                let Some(i) = i.checked_sub(self.pulse_late()) else { return 0 };
                 // only called with k < len (the branch below tests it), so len > 0
                 let ramp = |k: u32, len: u32| (k * u32::from(FULL) / len).min(u32::from(FULL));
                 (if i < er {
@@ -663,13 +682,19 @@ impl Sampler {
             Shape::File(_) => 0,
             Shape::Dc => MID,
             Shape::Bits(p) => {
-                // an index past the table wraps around
-                let pat =
-                    &decode::patterns::PATTERNS[usize::from(p) % decode::patterns::PATTERNS.len()];
-                if pat.table_level(i as usize) { FULL } else { 0 }
+                if pattern(p).table_level(i as usize) {
+                    FULL
+                } else {
+                    0
+                }
             }
         }
     }
+}
+
+/// The pattern of `Shape::Bits(p)`; an index past the table wraps around.
+fn pattern(p: u8) -> &'static decode::patterns::Pattern {
+    &decode::patterns::PATTERNS[usize::from(p) % decode::patterns::PATTERNS.len()]
 }
 
 /// `permille` (clamped to 1000) of the table length in samples (duty / symmetry / width).

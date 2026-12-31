@@ -64,9 +64,19 @@ impl Pattern {
         self.levels[i / 8] >> (i % 8) & 1 != 0
     }
 
-    /// Level at generator table word i (0..8192): bit floor(i x nbits / 8192).
+    /// The bit that generator table word i (0..8192) plays: floor(i x nbits / 8192).
+    const fn table_bit(&self, i: usize) -> usize {
+        i % 8192 * self.nbits as usize / 8192
+    }
+
+    /// Level at generator table word i (0..8192).
     pub const fn table_level(&self, i: usize) -> bool {
-        self.level(i % 8192 * self.nbits as usize / 8192)
+        self.level(self.table_bit(i))
+    }
+
+    /// The first table word after the bit that word i plays (8192 = the last bit).
+    pub const fn table_bit_end(&self, i: usize) -> usize {
+        ((self.table_bit(i) + 1) * 8192).div_ceil(self.nbits as usize)
     }
 
     /// Table repeat rate (Hz) that plays the pattern at its bit rate.

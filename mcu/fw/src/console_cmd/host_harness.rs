@@ -589,9 +589,10 @@ const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
 /// The generator on: sine, 100 Hz, 2 Vpp, offset 0.
 const GEN_SINE: &str = ":FUNC SIN;:FUNC:FREQ 100;AMPL 2;OFFS 0;:CHAN ON";
-/// Its table takes several passes also when a sample takes 1 us (`clock::host`).
+/// The CAN pattern: its table has the most corners, so it takes more than one pass also when a
+/// sample takes 1 us (`clock::host`).
 #[cfg(feature = "debug-cmds")]
-const GEN_SQUARE: &str = ":FUNC SQU;:FUNC:FREQ 100;AMPL 2;OFFS 0;:CHAN ON";
+const GEN_CAN: &str = ":FUNC CAN;:FUNC:AMPL 2;OFFS 0;:CHAN ON";
 
 /// The shape the generator is set to.
 fn gen_shape(h: &Harness) -> Shape {
@@ -1045,7 +1046,7 @@ mod tests {
     fn fwhost_reload_during_a_table_render_ends_it_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
             assert!(
-                line_until(h, GEN_SQUARE, 30, |h| h.s.files.arb.rendering()),
+                line_until(h, GEN_CAN, 30, |h| h.s.files.arb.rendering()),
                 "the render did not start"
             );
         });

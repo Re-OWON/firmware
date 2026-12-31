@@ -348,11 +348,11 @@ mod tests {
         static SAMPLE_NS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
     }
 
-    /// The output is on within 40 passes of On for every built-in shape: a user who switches the
-    /// generator on does not wait a second for the signal.
-    /// The sample times come from whole tables written in one call, 9 samples a point: AmpAlt took
-    /// 303 ms, Ramp 11.7 ms (doubled here for the longer ones of its kind).
-    /// HYPOTHESIS: a sample of a curve takes 33 us, any other 2.6 us; proof: On to output, timed.
+    /// The output is on within 85 passes (0.5 s at 5.9 ms) of On for every built-in shape: a user
+    /// who switches the generator on does not wait a second for the signal.
+    /// The sample times are the longest of their kind, counted from the machine code.
+    /// HYPOTHESIS: slow flash costs 1.9 us for each 32 bytes not among the last six such blocks, so
+    /// a sample takes up to 94 us (curves), 43 us (stairs) or 28 us; proof: On to output, timed.
     #[test]
     fn the_output_is_on_a_few_passes_after_on_for_every_built_in_shape() {
         use crate::console_cmd::host_harness::{Harness, drive_with};
@@ -375,7 +375,11 @@ mod tests {
         for shape in shapes {
             let curve = matches!(shape, Shape::Sine | Shape::Arb(_));
             let stairs = matches!(shape, Shape::Arb(Arb::StairDn | Arb::StairUd | Arb::StairUp));
-            SAMPLE_NS.set(if curve && !stairs { 33_000 } else { 2_600 });
+            SAMPLE_NS.set(match (curve, stairs) {
+                (_, true) => 43_000,
+                (true, false) => 94_000,
+                (false, false) => 28_000,
+            });
             h.s.hw.fpga.ungated().0.clear_log();
             let g = Gen { shape, ..Gen::default() };
             assert!(h.s.acq.acquire.set_gen(&mut h.s.hw.fpga, Some(&g)).is_ok());
@@ -383,7 +387,7 @@ mod tests {
             while last_write(&mut h, fpgamap::regs::addr::GEN_ON) != Some(1) {
                 h.passes(1);
                 passes += 1;
-                assert!(passes <= 40, "{shape:?}: no output after {passes} passes");
+                assert!(passes <= 85, "{shape:?}: no output after {passes} passes");
             }
             std::println!("{shape:?}: {passes} passes");
         }

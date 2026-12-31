@@ -892,12 +892,12 @@ fn arb_render_over_passes_equals_the_upload_in_one_go() {
     let mut b = Bus::default();
     let mut job = ArbLoad::new();
     assert_eq!(job.render_poll(&mut b, &g, || false), ArbPass::Pending, "idle: nothing");
-    // the time of a slice is up after 32 samples
+    // the time of a slice is up after 4 samples
     let slice = || {
         let mut samples = 0;
         move || {
             samples += 1;
-            samples == 32
+            samples == 4
         }
     };
     job.render_start(&mut b);
@@ -920,7 +920,7 @@ fn arb_render_over_passes_equals_the_upload_in_one_go() {
         }
         assert_eq!(r, ArbPass::Pending);
     }
-    assert_eq!(passes, TABLE_LEN / 32);
+    assert!(passes >= TABLE_LEN / 8 / 4, "every point is a sample of its own: {passes}");
     assert!(worst <= 2 * 4, "a pass wrote {worst} words");
     assert_eq!(job.finish(&mut b, &cal, &g, true, &mut gen::Applied::default()), Some(regs));
     assert!(!job.active());

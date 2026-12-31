@@ -17,8 +17,6 @@ const _: () = assert!(POINTS * SAMPLES_PER_POINT == TABLE_LEN);
 /// longer by this, one more sample and, at the end of the table, `Upload::finish`; a larger value
 /// makes keys and screen wait visibly longer while a table goes up.
 pub const RENDER_SLICE_US: u32 = 1_200;
-/// The first sample of the segment that ends in point 0.
-const LAST_SEGMENT: usize = TABLE_LEN - SAMPLES_PER_POINT;
 
 /// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in
 /// RAM: only the window of `SAMPLES_PER_POINT` + 1 samples `point` needs. Per point gen_jump just
@@ -64,9 +62,9 @@ impl Upload {
 
     /// The next slice of a built-in table: samples `at..` of `g`'s shape in order until `late`
     /// (asked after each sample) is true; returns the next `at` (TABLE_LEN = all fed: `finish`
-    /// follows). Of a smooth shape only the samples that are points are computed, and the whole
-    /// last segment for point 0. The first slice follows `start`. `g` must be the same table for
-    /// every slice of one render.
+    /// follows). Of a segment without a clean jump (`Sampler::straight_to`) only the sample that is its
+    /// point is computed; the last segment is fed whole, for point 0. The first slice follows
+    /// `start`. `g` must be the same table for every slice of one render.
     pub fn render<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -79,16 +77,23 @@ impl Upload {
             "a file slot is loaded (files::arb), not rendered"
         );
         let sampler = Sampler::new(g.shape, g.f_clamped());
-        let smooth = g.shape.smooth();
+        // the points up to this sample are their own samples; a slice may start on one of them
+        let mut straight_to = match at.checked_sub(SAMPLES_PER_POINT) {
+            Some(start) if start.is_multiple_of(SAMPLES_PER_POINT) => sampler.straight_to(start),
+            _ => 0,
+        };
         while at < TABLE_LEN {
             let v = sampler.at(at);
-            if smooth && at != 0 && at <= LAST_SEGMENT {
+            if at != 0 && at <= straight_to {
                 write_point(bus, v, 0);
                 self.win[0] = v;
             } else {
                 self.sample(bus, at, v);
             }
-            at += if smooth && at < LAST_SEGMENT { SAMPLES_PER_POINT } else { 1 };
+            if at >= straight_to && at.is_multiple_of(SAMPLES_PER_POINT) {
+                straight_to = sampler.straight_to(at);
+            }
+            at += if at < straight_to { SAMPLES_PER_POINT } else { 1 };
             if late() {
                 break;
             }
@@ -726,17 +731,28 @@ mod tests {
     }
 
     /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
-    /// `apply` leaves, wherever the slices end; a slice ends with the sample after which its
-    /// time is up.
+    /// `apply` leaves, wherever the slices end and wherever a duty, symmetry, width or edge time puts
+    /// the corners; a slice ends with the sample after which its time is up. Beside the points only
+    /// the segments with a corner are computed whole: a shape that needs all TABLE_LEN samples comes
+    /// on about 1 s after the On key.
     #[test]
     fn rendered_upload_equals_apply() {
         let c = cal();
-        let mut shapes = std::vec![
-            Shape::Sine,
-            Shape::Square { duty: 300 },
-            Shape::Ramp { symmetry: 250 },
-            Shape::Pulse { duty: 500, rise_ns: 40, fall_ns: 100 }
-        ];
+        const PERMILLE: [u16; 8] = [0, 1, 2, 250, 333, 500, 999, 1000];
+        // samples of 122 ns at 1 kHz: no edge, one sample, a few, many, half the period
+        const EDGES_NS: [u32; 6] = [0, 130, 1_000, 1_234, 100_000, 700_000];
+        let mut shapes = std::vec![Shape::Sine];
+        for share in PERMILLE {
+            shapes.push(Shape::Square { duty: share });
+            shapes.push(Shape::Ramp { symmetry: share });
+            for rise_ns in EDGES_NS {
+                shapes.extend(EDGES_NS.map(|fall_ns| Shape::Pulse {
+                    duty: share,
+                    rise_ns,
+                    fall_ns,
+                }));
+            }
+        }
         shapes.extend(Arb::ALL.map(Shape::Arb));
         shapes.extend((0..5).map(Shape::Bits));
         shapes.push(Shape::Dc);
@@ -755,7 +771,7 @@ mod tests {
             m
         };
         for shape in shapes {
-            let g = Gen { shape, f_uhz: 1_000_000, load: Load::HighZ, ..Gen::default() };
+            let g = Gen { shape, f_uhz: 1_000_000_000, load: Load::HighZ, ..Gen::default() };
             let mut a = RegFile::default();
             let ra = apply(&mut a, &c, &g, &mut Applied::default());
             let mut b = RegFile::default();
@@ -771,8 +787,17 @@ mod tests {
                 assert!(slice == 13 || at == TABLE_LEN && slice < 13, "{shape:?}: {slice}");
                 samples += slice;
             }
-            let all = if shape.smooth() { POINTS + SAMPLES_PER_POINT - 1 } else { TABLE_LEN };
-            assert_eq!(samples, all, "{shape:?}");
+            let corners = match shape {
+                Shape::Square { .. } | Shape::Ramp { .. } => 1,
+                Shape::Pulse { .. } => 4,
+                Shape::Arb(Arb::StairDn | Arb::StairUp) => 7,
+                Shape::Arb(Arb::StairUd) => 15,
+                Shape::Bits(_) => 124, // CAN, the longest pattern: 125 bits
+                _ => 0,
+            };
+            // the last segment is fed whole, a corner adds the 7 samples between two points
+            let most = POINTS + (corners + 1) * (SAMPLES_PER_POINT - 1);
+            assert!(samples <= most, "{shape:?}: {samples} > {most}");
             assert_eq!(u.finish(&mut b, &c, &g, true, &mut Applied::default()), ra, "{shape:?}");
             assert_eq!(table_of(&a.writes()), table_of(&b.writes()), "{shape:?} table");
             assert_eq!(regs_of(&a.writes()), regs_of(&b.writes()), "{shape:?} registers");
