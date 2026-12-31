@@ -8,7 +8,7 @@
 #                    -> image (synthesis, place and route, bitstream) -+
 # `tools` names the container that holds every tool of the other jobs, and builds it only if a pin changed. It also lists the
 # boards of a release: `firmware`, `firmware-checks` and `image` run once for each of them, side by side, and `pack` puts all of
-# them into one release, an update file for each board. A new board needs a row in RELEASE_FILES (installer/common/rl_session.js)
+# them into one release, an update file for each board. A new board needs a row in toolchain/flash/boards.json
 # and a recipe in toolchain/package/image.pin, and no change here.
 # A pull request and a push to main publish nothing. A release is a run by hand on main with the input `release` set: only then
 # does `publish` run. It releases the `version` of mcu/Cargo.toml if that has no tag yet.
