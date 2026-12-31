@@ -339,6 +339,7 @@ fn arb_decimal_comma_without_a_semicolon() {
             (b"0\t0,5\n1\t-0,3", b"0.5\n-0.3\n"),
             (b"0,5\t \t0,7\n0 s\t1,25\r\n", b"0.7\n1.25\n"),
             (b"0\t1\n0\t0.5\n", b"1\n0.5\n"),
+            (b"1,5E-3\n-1,5e3 \r\n0\t2,5E+2\n1,5E1 7", b"1.5e-3\n-1.5e3\n2.5e2\n7\n"),
         ],
     );
     for (text, vals) in [
@@ -359,6 +360,9 @@ fn arb_decimal_comma_without_a_semicolon() {
         (b"0\t0,5\n1\t-0,3\n2\t1\n", &[5, -3, 10]),
         (b"0\t0,5\n1\t1,5\n2\t2,5\n", &[5, 15, 25]),
         (b"0\t0.5\n1\t-0.3\n", &[5, -3]),
+        // with an exponent, and then no index line
+        (b"0,5\n1,5\n2,5E-1\n", &[50, 150, 25]),
+        (b"0,5E-1 \r\n1,7e-1\r\n2,3E-1\r\n", &[5, 17, 23]),
         // a `,` before a blank separates, and with it every `,` of the file
         (b"0, 0.5\n1, -0.3\n", &[5, -3]),
         (b"0, 0,5\n1, 0,7\n", &[5, 7]),
@@ -366,6 +370,8 @@ fn arb_decimal_comma_without_a_semicolon() {
         (b"4,5\n4,7\n4,-3\n", &[5, 7, -3]),
         (b"4,5\n4,7\n4, 3\n", &[5, 7, 3]),
         (b"4,5\n4,7\n4,3 V\n", &[5, 7, 3]),
+        (b"4,5\n4,7\n4,3E0 V\n", &[5, 7, 3]),
+        (b"4,5\n4,7\n4,3E-\n", &[5, 7, 3]),
         (b"0.1,5\n4,7\n4,3\n", &[5, 7, 3]),
         (b"4,5\n4,7\n4,9,3\n", &[5, 7, 3]),
         (b"4,5\n4,7\n4,3\nend;\n", &[5, 7, 3]), // a `;` in the file
@@ -393,6 +399,42 @@ fn arb_decimal_comma_without_a_semicolon() {
     let whole: Vec<i64> = vals.iter().map(|v| v.abs()).collect();
     let text: String = whole.iter().enumerate().map(|(i, v)| format!("{},{v}\n", i + 7)).collect();
     loads_to(text.as_bytes(), &reference(&whole));
+}
+
+/// A sine computed in a spreadsheet with decimal commas plays like the file with decimal points:
+/// its zero crossing is written `1,22464679914735E-16`. In one column and beside a time column.
+#[test]
+fn arb_sine_of_a_spreadsheet_with_decimal_commas() {
+    // 15 digits, no zeros at the end, small values with an exponent
+    let cell = |v: f64| {
+        let sci = format!("{v:.14e}");
+        let (digits, exp) = sci.split_once('e').unwrap();
+        let exp: i32 = exp.parse().unwrap();
+        let trim = |s: &str| String::from(s.trim_end_matches('0').trim_end_matches('.'));
+        if v == 0.0 {
+            String::from("0")
+        } else if exp < -4 {
+            format!("{}E{exp:03}", trim(digits))
+        } else {
+            trim(&format!("{v:.*}", (14 - exp) as usize))
+        }
+    };
+    for time in [false, true] {
+        let row = |i: u32| {
+            let v = cell((f64::from(i) / 500.0 * std::f64::consts::PI).sin());
+            if time { format!("{}\t{v}\r\n", cell(f64::from(i) / 1000.0)) } else { v + "\r\n" }
+        };
+        let points: String = (0..1000).map(row).collect();
+        let commas = points.replace('.', ",");
+        assert!(commas.contains("1,22464679914735E-16\r\n"));
+        loads_to(commas.as_bytes(), &mem_samples(points.as_bytes()).unwrap());
+        // the lines around the zero crossing, cut everywhere
+        let part = |text: &str| text.lines().skip(498).take(5).collect::<Vec<_>>().join("\r\n");
+        lines_read_by(
+            Parser::with_decimal_comma(true),
+            &[(part(&commas).as_bytes(), part(&points).as_bytes())],
+        );
+    }
 }
 
 #[test]

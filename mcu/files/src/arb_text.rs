@@ -280,7 +280,8 @@ impl Fields {
 }
 
 /// Whether every `,` of the running line can be a decimal point: each stands in a column of the
-/// form `<integer>,<digits>`. Columns are separated by blanks before a number.
+/// form `<integer>,<digits>`, maybe with an exponent. Columns are separated by blanks before a
+/// number.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Form {
     /// Up to the `,` of the running column.
@@ -291,6 +292,11 @@ enum Form {
     Digits,
     /// Blanks after it: the form holds, a number starts the next column.
     Blanks,
+    /// `e` / `E` after the digits.
+    ExpE,
+    ExpSign,
+    /// The form holds with an exponent, also with blanks after it.
+    ExpDig,
     /// A `,` of the line is a separator.
     Other,
     /// The file holds a `;`: its lines without one are comma lines.
@@ -367,13 +373,26 @@ impl Parser {
         if b != b'\n' {
             self.form = match (self.form, b) {
                 (Form::Semicolon, _) | (_, b';') => Form::Semicolon,
-                (Form::Blanks, _) if column => Form::Whole,
+                (Form::Blanks | Form::ExpDig, _) if column => Form::Whole,
                 (Form::Whole, b',') if self.semi.is_integer() => Form::Comma,
                 (Form::Whole, b',') => Form::Other,
                 (Form::Whole, _) => Form::Whole,
                 (Form::Comma | Form::Digits, b'0'..=b'9') => Form::Digits,
                 (Form::Digits | Form::Blanks, b' ' | b'\t' | b'\r') => Form::Blanks,
-                (Form::Comma | Form::Digits | Form::Blanks | Form::Other, _) => Form::Other,
+                (Form::Digits, b'e' | b'E') => Form::ExpE,
+                (Form::ExpE, b'+' | b'-') => Form::ExpSign,
+                (Form::ExpE | Form::ExpSign | Form::ExpDig, b'0'..=b'9')
+                | (Form::ExpDig, b' ' | b'\t' | b'\r') => Form::ExpDig,
+                (
+                    Form::Comma
+                    | Form::Digits
+                    | Form::Blanks
+                    | Form::ExpE
+                    | Form::ExpSign
+                    | Form::ExpDig
+                    | Form::Other,
+                    _,
+                ) => Form::Other,
             };
         }
         let one_column = self.semi.is_first();
@@ -386,10 +405,11 @@ impl Parser {
         if b != b'\n' {
             return None;
         }
-        let holds = matches!(self.form, Form::Digits | Form::Blanks);
-        let decimal = if holds || self.form == Form::Whole { semi } else { None };
+        let plain = matches!(self.form, Form::Digits | Form::Blanks);
+        let holds = plain || matches!(self.form, Form::Whole | Form::ExpDig);
+        let decimal = if holds { semi } else { None };
         // at most 9 digits (`Fields::is_integer`)
-        let index = decimal.filter(|_| holds && one_column).map(|v| whole(&v) as i32);
+        let index = decimal.filter(|_| plain && one_column).map(|v| whole(&v) as i32);
         let value = if self.has_semi {
             semi
         } else if self.decimal_comma {
