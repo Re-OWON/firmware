@@ -41,4 +41,6 @@ later readings are the difference to this one.
 | Measure | choose the next range yourself, when Auto goes to and fro between two |
 | Save | write the readings to a log on the drive; press it again to stop. Leaving the multimeter ends the log too |
 
+Minimum, maximum and average go on while the reading is held.
+
 How the log reaches your PC: [Saving and the PC](saving.md).
