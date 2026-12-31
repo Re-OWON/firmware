@@ -5,12 +5,12 @@
 chipdata=e2b0ed3a72a408d9021d6ce42975c1342e2f32ce5620566dd5dea640633c5337
 # hds307s, the board that is built without HDS_BOARD
 image_kind=product
-build=3cc8
-seed=6
+build=4931
+seed=5
 # every other board: BOARD.KEY, BOARD as in fpga/boards/. nextpnr = a row of forks.tsv; without this key it is the default row.
 hds2102_ls.image_kind=product
-hds2102_ls.build=bf2c
+hds2102_ls.build=4931
 hds2102_ls.seed=7
 hds2202_ls.image_kind=product
-hds2202_ls.build=7866
-hds2202_ls.seed=6
+hds2202_ls.build=4931
+hds2202_ls.seed=5
