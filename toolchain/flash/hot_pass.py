@@ -87,7 +87,8 @@ PASS_EVENT = {
     r'^scope_core::trig_align::cold::': 'the display read of a run with ETS',
     r'^<scope_core::trig_align::HeldTrace>::(known_)?skip$': 'a picture of a stopped record',
     # generator, DMM
-    r'^<dmm::(session::Session>::goal_step|Plan>::(key|push)|Reading>::overload)':
+    r'^<dmm::(session::(Session>::(goal_step|plan_of_sets|sets_settling)|SetAsk<bool>>::frame_in)|'
+    r'Plan>::(key|push)|Reading>::overload)':
         'a meter frame, a plan of the meter',
     r'^dmm::(plan_to|mode_plan|stats::)': 'a meter frame, a plan of the meter',
 }
@@ -121,7 +122,6 @@ PASS_SLOW = {
         'while a record is held with the event list on',
     r'^<fpgamap::gen::ModRun>::service::':
         'while the slope table is written or a changed modulation waits for a file load',
-    r'^<dmm::session::Asked>::keys$': 'while a :DMM set waits for its frames, with the link idle',
 }
 
 
