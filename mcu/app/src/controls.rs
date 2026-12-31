@@ -4,14 +4,16 @@
 //!
 //! The key table (which arrow or chord moves what in each menu focus) is in the README of this
 //! crate, section "Key use"; the code of it is `focus`, `arrow_of`, `chord` and `h_step_mult`.
+use crate::autoset::envelope;
 use crate::command::FftView;
 use crate::timers::reached;
 use scope_core::acq::{Acq, BAND_END, band_levels};
+use scope_core::autoset::Seen;
 use scope_core::channel::ChannelId;
 use scope_core::fe::{POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
 use scope_core::focus::*;
-use scope_core::measure::Update;
+use scope_core::measure::{Extremes, LEVEL_BLOCK_MS, Update};
 use scope_core::num::{cold::div_round, div_round_i128};
 use scope_core::record_view::RecordView;
 use scope_core::setup::{LEVEL_SPAN_PX, Setup, view_allowed};
@@ -62,12 +64,17 @@ pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     s.trig_level_px != was
 }
 
-/// The Trigger Center wait: the chord (or menu item) centres on the source's next record, given up
-/// at the deadline. One state, `tick` decides both at the chord and in every pass while it waits.
+/// The Trigger Center wait: the chord (or menu item) centres on the source's next record. When none
+/// comes by the deadline (Normal or Single without a trigger) it centres on the extremes of the
+/// FPGA stats block, given up if they show no signal. One state, `tick` decides both at the chord
+/// and in every pass while it waits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CentreWait {
     /// None = nothing waits.
     deadline_ms: Option<u32>,
+    begun_ms: u32,
+    /// The envelope of the source's level blocks since `begun_ms` (`see`), None = none yet.
+    blocks: Option<Extremes>,
 }
 
 /// What `CentreWait::tick` found.
@@ -75,9 +82,10 @@ pub struct CentreWait {
 pub enum CentreTick {
     /// Nothing waits, or no record yet and the deadline is ahead.
     Idle,
-    /// A record of the source: the level centred (true = it changed), the wait is over.
+    /// A record or a signal of the source: the level centred (true = it changed), the wait is over.
     Centred(bool),
-    /// No record of the source by the deadline: the "No signal" note, the wait is over.
+    /// No record and no signal of the source by the deadline: the "No signal" note, the wait is
+    /// over.
     NoSignal,
 }
 

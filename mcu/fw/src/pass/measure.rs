@@ -135,6 +135,9 @@ fn pass_measure_update(
     {
         acq.app.autoset_stats(hold.last());
     }
+    if acq.app.centre().pending() {
+        acq.app.centre_stats(hold.last(), ms);
+    }
     let rec = acq.acquire.engine.record();
     let held = fpgamap::start::held(&rec, setup, fpga.read_row(fpgamap::regs::STATUS));
     let record_stats = latest.map(|l| hold.of_record(rec.record_gen(), l.seq, held));

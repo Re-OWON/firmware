@@ -89,7 +89,8 @@ impl App {
     /// Trigger Center, the menu item and the Up+Down chord in the Trigger focus alike: the level to
     /// the middle of the source's record now; none yet while the acquisition runs (a level step
     /// before the chord, or a setting before the item, restarted it) = centre on the next record
-    /// (`CentreWait`); source off / nothing running = red "No signal" on the note line.
+    /// (`CentreWait`), or without a trigger on the FPGA's level blocks; source off / nothing
+    /// running = red "No signal" on the note line.
     pub(crate) fn trigger_centre_chord<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -102,15 +103,14 @@ impl App {
         self.centre_level(ports, note, ms)
     }
 
-    /// `CentreWait::tick` on the source's last record, with its note; true = the level changed.
+    /// `CentreWait::tick` on the source's last record or its level blocks, with its note; true =
+    /// the level changed.
     fn centre_level<P: Ports>(&mut self, ports: &P, note: &mut Note, ms: u32) -> bool {
         let means = ports.trig_means();
-        let ext = source_extremes(
-            &self.user,
-            &self.acq_setup.unwrap_or(*self.user),
-            &self.meas_last,
-            means,
-        );
+        let shown = self.acq_setup.unwrap_or(*self.user);
+        let range = shown.ch[self.user.trig_channel().index()].range;
+        let blocks = self.centre.due_blocks(range, ms);
+        let ext = source_extremes(&self.user, &shown, &self.meas_last, blocks, means);
         let tick = self.centre.tick(&mut self.user, ext, ms, means);
         if tick == CentreTick::NoSignal {
             note.show(ms, Message::NoSignal);
@@ -118,8 +118,9 @@ impl App {
         tick == CentreTick::Centred(true)
     }
 
-    /// Main loop, while the Trigger Center wait is pending: the source's record arrived -> the
-    /// level centred now; none by the deadline -> red "No signal" note. true = restarted (redraw).
+    /// Main loop, while the Trigger Center wait is pending: the source's record arrived, or its
+    /// level blocks are due -> the level centred now; no signal by the deadline -> red "No signal"
+    /// note. true = restarted (redraw).
     pub fn centre_tick<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
         let changed = self.centre_level(ports, note, ms);
         if changed {

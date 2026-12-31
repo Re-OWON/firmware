@@ -163,7 +163,7 @@ fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
 }
 
 fn waiting(deadline_ms: u32) -> CentreWait {
-    CentreWait { deadline_ms: Some(deadline_ms) }
+    CentreWait { deadline_ms: Some(deadline_ms), ..CentreWait::default() }
 }
 
 /// A pending chord with no record of the source until its deadline gives up with the "No signal"
@@ -229,7 +229,7 @@ fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let mut wait = CentreWait::default();
     wait.start(&s, true, chord);
     let deadline = chord + CentreWait::wait_ms(&s);
-    assert_eq!(wait, waiting(deadline));
+    assert_eq!(wait.deadline_ms, Some(deadline));
     assert_eq!(wait.tick(&mut s, None, chord + 1000, NO_MEANS), CentreTick::Idle);
     assert_eq!(
         { wait }.tick(&mut s, Some((-30, 70)), chord + 1400, NO_MEANS),
@@ -754,10 +754,10 @@ fn serial_level_reference_is_the_engine_lane() {
     };
     meas[0] = ext(1, 2);
     meas[1] = ext(-20, 30);
-    assert_eq!(source_extremes(&s, &s, &meas, NO_MEANS), Some((-20, 30)));
+    assert_eq!(source_extremes(&s, &s, &meas, None, NO_MEANS), Some((-20, 30)));
     s.trig_qual.kind = TrigKind::Edge;
     assert_eq!(level_ref(&s, [50, -7]), 50, "Edge: the Source item");
-    assert_eq!(source_extremes(&s, &s, &meas, NO_MEANS), Some((1, 2)));
+    assert_eq!(source_extremes(&s, &s, &meas, None, NO_MEANS), Some((1, 2)));
 }
 
 #[test]

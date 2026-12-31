@@ -216,26 +216,28 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The source's last record extremes (the take's min / max) as rows of the user's Setup, None = no
-/// record of it. The record belongs to `shown` (the Setup it is taken with): its rows count from
-/// the shown reference (DC: GND marker, AC: running mean) and scale with the shown V/div, so they
-/// are moved to the user's reference and V/div.
+/// The source's last record extremes (the take's min / max) as rows of the user's Setup, without a
+/// record of it those of `blocks` (`CentreWait::due_blocks`). They belong to `shown` (the Setup
+/// they are taken with): the rows count from the shown reference (DC: GND marker, AC: running mean)
+/// and scale with the shown V/div, so they are moved to the user's reference and V/div.
 #[inline(never)] // never a part of a hot caller
 pub fn source_extremes(
     user: &Setup,
     shown: &Setup,
     meas_last: &[Option<Update>; 2],
+    blocks: Option<Extremes>,
     means: Means,
 ) -> Option<(i32, i32)> {
     let src = user.trig_channel().index();
-    let u = meas_last[src]?.levels;
+    let record = meas_last[src].map(|u| Extremes { min: u.levels.min, max: u.levels.max });
+    let Extremes { min, max } = record.or(blocks)?;
     let from = if user.trig_ac { means[src] } else { shown.ch[src].pos };
     let (a, b) =
         (i128::from(vdiv_uv(shown.ch[src].range)), i128::from(vdiv_uv(user.ch[src].range)));
     let row = |e: i8| {
         div_round_i128(i128::from(i32::from(e) - from) * a, b) as i32 + level_ref(user, means)
     };
-    Some((row(u.min), row(u.max)))
+    Some((row(min), row(max)))
 }
 
 impl CentreWait {
@@ -245,11 +247,38 @@ impl CentreWait {
     #[inline(never)] // never a part of a hot caller
     pub fn start(&mut self, s: &Setup, live: bool, now_ms: u32) {
         let wait = if live { Self::wait_ms(s) } else { 0 };
-        self.deadline_ms = Some(now_ms.wrapping_add(wait));
+        *self = CentreWait {
+            deadline_ms: Some(now_ms.wrapping_add(wait)),
+            begun_ms: now_ms,
+            blocks: None,
+        };
     }
 
-    /// `extremes` = (min, max) of the source's last record (None = none yet), `now_ms` wraps. A
-    /// record at hand centres even past the deadline.
+    /// A reading of the source's level block at `now_ms`, taken with V/div `range`. It counts from
+    /// two blocks after the start on: an earlier one can have begun before it. A signal that one
+    /// block shows whole ends the wait for the record; any other can still grow until the deadline.
+    #[inline(never)] // never a part of a hot caller
+    pub fn see(&mut self, seen: Seen, range: u8, now_ms: u32) {
+        if !self.pending() || now_ms.wrapping_sub(self.begun_ms) < 2 * LEVEL_BLOCK_MS {
+            return;
+        }
+        let block = Extremes { min: seen.min, max: seen.max };
+        self.blocks = Some(self.blocks.map_or(block, |b| envelope(b, block)));
+        if seen.is_whole(range) {
+            self.deadline_ms = Some(now_ms);
+        }
+    }
+
+    /// The level blocks to centre on without a record: at the deadline, if they show a signal.
+    pub fn due_blocks(&self, range: u8, now_ms: u32) -> Option<Extremes> {
+        self.blocks.filter(|b| {
+            self.deadline_ms.is_some_and(|d| reached(now_ms, d))
+                && Seen { max: b.max, min: b.min, milli_hz: None }.is_signal(range)
+        })
+    }
+
+    /// `extremes` = `source_extremes` (None = none yet), `now_ms` wraps. A record at hand
+    /// centres even past the deadline.
     #[inline(never)] // never a part of a hot caller
     pub fn tick(
         &mut self,

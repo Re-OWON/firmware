@@ -65,7 +65,17 @@ impl Seen {
     /// The counter reading, of a height above the noise floor of `range`: the counter also reads
     /// the noise of an open input.
     fn counted(&self, range: u8) -> Option<u64> {
-        self.milli_hz.filter(|f| *f != 0 && self.height() >= floor_codes(range))
+        self.milli_hz.filter(|f| *f != 0 && self.is_signal(range))
+    }
+
+    /// Above the noise floor of `range`.
+    pub fn is_signal(&self, range: u8) -> bool {
+        self.height() >= floor_codes(range)
+    }
+
+    /// A signal of which one level block shows the full height.
+    pub fn is_whole(&self, range: u8) -> bool {
+        self.counted(range).is_some() && !self.partial(range)
     }
 
     /// Tall enough for the counter at `range`, but without a reading: it can still come.

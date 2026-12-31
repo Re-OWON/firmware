@@ -79,11 +79,11 @@ fn awaits_counter(
     })
 }
 
-fn envelope(a: Extremes, b: Extremes) -> Extremes {
+pub(crate) fn envelope(a: Extremes, b: Extremes) -> Extremes {
     Extremes { min: a.min.min(b.min), max: a.max.max(b.max) }
 }
 
-fn seen_of(extremes: Option<Extremes>, stats: &StatsRaw) -> Option<Seen> {
+pub(crate) fn seen_of(extremes: Option<Extremes>, stats: &StatsRaw) -> Option<Seen> {
     let Extremes { min, max } = extremes?;
     Some(Seen { max, min, milli_hz: counter_milli_hz(stats) })
 }

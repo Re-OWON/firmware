@@ -1,7 +1,9 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::autoset::seen_of;
 use scope_core::fft::Fft;
+use scope_core::measure::StatsRaw;
 use scope_core::window::Window;
 
 impl App {
@@ -23,6 +25,18 @@ impl App {
             *self.user = user;
         }
         user
+    }
+
+    /// A new reading of the stats block for a pending Trigger Center wait (`CentreWait::see`). It
+    /// has no extremes while the hold of a channel runs (`CounterHold`): they can be of the V/div
+    /// or position before. A level step changes neither, so it starts no hold.
+    #[inline(never)]
+    pub fn centre_stats(&mut self, stats: &[StatsRaw; 2], ms: u32) {
+        let Some(shown) = &self.acq_setup else { return };
+        let src = self.user.trig_channel().index();
+        if let Some(seen) = seen_of(stats[src].extremes, &stats[src]) {
+            self.centre.see(seen, shown.ch[src].range, ms);
+        }
     }
 
     /// Event list jump: the horizontal position that puts record sample `sample` of the shown

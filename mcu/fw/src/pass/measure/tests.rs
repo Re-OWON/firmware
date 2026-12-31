@@ -335,6 +335,76 @@ fn the_counter_reads_without_a_record() {
     assert_eq!(shown(&mut h, 25_000, 132), Some(2_000_000));
 }
 
+/// Normal with the level above the signal finishes no record. The fault: Trigger Center says "No
+/// signal" beside a signal and leaves the level, or takes the height of the V/div before, or half a
+/// slow signal. A flat input still has no signal.
+#[test]
+fn trigger_centre_without_a_trigger_centres_on_the_signal() {
+    use scope_core::{acq::Sweep, setup::Setup};
+    const BEGUN: u32 = 20_000;
+    const ABOVE: i32 = 90;
+    // the level blocks at `ms` after Center and the events in 66 x 125000 clocks
+    type Rows = fn(u32) -> ([i8; 2], u16);
+    let sine: Rows = |_| ([-20, 60], 66);
+    let old_range: Rows = |ms| if ms < 805 { ([-100, 100], 66) } else { ([-20, 60], 66) };
+    let old_signal: Rows = |ms| if ms < 537 { ([-100, 100], 66) } else { ([-20, 60], 66) };
+    let slow_square: Rows = |ms| if ms < 800 { ([-21, -20], 0) } else { ([59, 60], 0) };
+    let flat: Rows = |_| ([-20, -18], 0);
+    for (name, rows, new_range, ends_ms, level) in [
+        ("a sine", sine, false, 600, Some(20)),
+        ("the signal changed before", old_signal, false, 600, Some(20)),
+        ("a V/div step before", old_range, true, 900, Some(20)),
+        ("a slow square", slow_square, false, 1100, Some(20)),
+        ("a flat input", flat, false, 1100, None),
+    ] {
+        let mut h = Harness::boot(crate::test_drive::drive());
+        let mut user = Setup { sweep: Sweep::Normal, ..*h.s.acq.app.user() };
+        (user.trig_level_px, user.trig_ac, user.ch[0].pos) = (ABOVE, false, 0);
+        let apply = |h: &mut Harness, user: Setup| {
+            let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+            app.apply(Command::SetUser(user), &mut ports).expect("applied");
+        };
+        apply(&mut h, user);
+        let tick = |h: &mut Harness, ms: u32| {
+            let ([min, max], events) = rows(ms.saturating_sub(BEGUN));
+            let ticks = 66 * 125_000_u32;
+            let answers = &mut h.s.hw.fpga.ungated().0.rows;
+            let count = (ms / 100 % 16) as u16;
+            for (addr, value) in [
+                (regs::addr::EXTREMES_CH1, u16::from_be_bytes([max, min].map(i8::cast_unsigned))),
+                (regs::addr::EVENTS_LO_CH1, events),
+                (regs::addr::TICKS_HI_CH1, (ticks >> 16) as u16 | count << 11),
+                (regs::addr::TICKS_LO_CH1, ticks as u16),
+            ] {
+                answers.answer(addr, value);
+            }
+            pass_measure(&mut h.s.hw.fpga, h.s.acq, h.s.ui, ms);
+            assert!(h.s.acq.app.meas_last()[0].is_none(), "{name}: no record is finished");
+        };
+        for ms in [10_000, 15_000, 15_100] {
+            tick(&mut h, ms);
+        }
+        if new_range {
+            user.ch[0].range ^= 1;
+            apply(&mut h, user);
+        }
+        after(&mut h, Key::F4, Event::Do(Act::TriggerCenter), BEGUN);
+        let mut ms = BEGUN;
+        while h.s.acq.app.centre().pending() {
+            assert!(ms < BEGUN + 2000, "{name}: the wait ends");
+            tick(&mut h, ms);
+            let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+            app.centre_tick(&mut ports, &mut h.s.ui.note, ms);
+            ms += MEAS_PERIOD_MS;
+        }
+        assert_eq!(h.s.acq.app.user().trig_level_px, level.unwrap_or(ABOVE), "{name}");
+        let end = ms - MEAS_PERIOD_MS;
+        let note = if level.is_none() { "NoSig" } else { "" };
+        assert_eq!(h.s.ui.note.tag(), note, "{name}");
+        assert_eq!(end - BEGUN, ends_ms, "{name}");
+    }
+}
+
 /// A stopped record looked at closer, then moved: it is measured again for each picture, and that
 /// is one measurement, not three. The fault: turning the time base in Stop fills the statistics and
 /// the Trend with copies of one record, and the readouts blink to '-' at each step.
