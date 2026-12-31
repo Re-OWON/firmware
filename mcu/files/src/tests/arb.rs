@@ -5,7 +5,7 @@
 extern crate std;
 use super::{Ram, file, ram, without};
 use crate::arb::{ArbLoad, ArbPass, Link, Start, Take, samples_of};
-use crate::arb_text::Parser;
+use crate::arb_text::{Dec, Parser};
 use crate::{FileName, FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
 use fpgamap::gen;
@@ -240,21 +240,39 @@ fn arb_number_forms_lines_and_fields() {
     assert_eq!(mem_samples(b"1.5e300\n-2.5e-300\n").unwrap(), reference(&[1, 0]));
 }
 
+/// The values of `text` in pass 1, read in chunks of `cut` bytes.
+fn values(text: &[u8], cut: usize) -> Vec<Dec> {
+    let (mut p, mut v) = (Parser::new(), Vec::new());
+    for (i, part) in text.chunks(cut).enumerate() {
+        p.run(part, (i + 1) * cut >= text.len(), |line| {
+            v.push(line.value);
+            true
+        });
+    }
+    v
+}
+
+/// Each `text` has the values of its `same_as`, cut into chunks of every length.
+fn lines_read_as(cases: &[(&[u8], &[u8])]) {
+    for (text, same_as) in cases {
+        let want = values(same_as, same_as.len());
+        for cut in 1..=text.len() {
+            assert_eq!(
+                values(text, cut),
+                want,
+                "{}, chunks of {cut}",
+                String::from_utf8_lossy(text)
+            );
+        }
+    }
+}
+
 /// A line that holds a `;` is a `;`-separated one: `,` and `.` are both the decimal point, the last
 /// numeric field counts; a line without `;` is read as a comma line. Every chunk cut (the `;` may
 /// come after a `,`) gives the same values.
 #[test]
 fn arb_semicolon_lines_use_the_decimal_comma() {
-    let values = |text: &[u8], cut: usize| {
-        let mut p = Parser::new();
-        let mut v = Vec::new();
-        for part in text.chunks(cut) {
-            v.extend(part.iter().filter_map(|&b| p.byte(b)));
-        }
-        v.extend(p.end());
-        v
-    };
-    for (text, same_as) in [
+    lines_read_as(&[
         (&b"0;0.5\n"[..], &b"0.5\n"[..]),
         (b"0;0,5\n", b"0.5\n"),
         (b"1;-1,5e-3\n", b"-1.5e-3\n"),
@@ -266,21 +284,74 @@ fn arb_semicolon_lines_use_the_decimal_comma() {
         (b"0,5\n", b"5\n"), // no `;`: the last comma field
         (b"1,2,3\n", b"3\n"),
         (b"0.5\n1,0.25\n", b"0.5\n0.25\n"),
-    ] {
-        let want = values(same_as, same_as.len());
-        for cut in 1..=text.len() {
-            assert_eq!(
-                values(text, cut),
-                want,
-                "{}, chunks of {cut}",
-                String::from_utf8_lossy(text)
-            );
-        }
-    }
+        (b"0;0,5 3\n", b"0.5\n"), // blanks do not end a field of a `;` line
+    ]);
     // through the drive: a German spreadsheet's staircase (index; value with a decimal comma)
     let vals: Vec<i64> = (0..1000).map(|i| (i / 100) * 10).collect();
     let text: String = vals.iter().enumerate().map(|(i, v)| format!("{i};{v},0\n")).collect();
     loads_to(text.as_bytes(), &reference(&vals));
+}
+
+/// A file with a tab or spaces between its columns plays the value, not the index (a ramp).
+#[test]
+fn arb_blanks_before_a_number_separate_fields() {
+    lines_read_as(&[
+        (&b"0\t0.5\n"[..], &b"0.5\n"[..]),
+        (b"0 0.5\n", b"0.5\n"),
+        (b"  0 \t  -.5e1  \r\n", b"-5\n"),
+        (b"0\t+3\t-2", b"-2\n"), // the file ends inside the line
+        (b"\xEF\xBB\xBF0\t0.5\n", b"0.5\n"),
+        (b"0, 0.5\n1 , 0.7\n", b"0.5\n0.7\n"),
+        (b"0\tabc\t0.5\n", b"0.5\n"),
+        (b"Time 1\tCH 2\n0\t0.5\n", b"0.5\n"), // a header line with numbers is skipped
+        // text after a number is no field
+        (b"0,-1.23 V\n", b"-1.23\n"),
+        (b"0,-1.23V\n", b"-1.23\n"),
+        (b"0 s\t-1.23 V\n", b"-1.23\n"),
+        (b"0.5 -\n0.7 .\n", b"0.5\n0.7\n"),
+    ]);
+    let vals: Vec<i64> = (0..1000).map(|i| (i * 7919) % 1007 - 500).collect();
+    for sep in ["\t", "  "] {
+        let text: String =
+            vals.iter().enumerate().map(|(i, v)| format!("{i}{sep}{v}e-3\r\n")).collect();
+        loads_to(text.as_bytes(), &reference(&vals));
+    }
+}
+
+/// A one-column file with decimal commas plays its values, not the digits after the comma; an index
+/// column before whole values stays an index.
+#[test]
+fn arb_decimal_comma_without_a_semicolon() {
+    for (text, vals) in [
+        (&b"0,5\n0,7\n-0,3\n"[..], &[5i64, 7, -3][..]),
+        (b"-0,3\r\n0,5 \r\n1,25", &[-30, 50, 125]),
+        (b"\xEF\xBB\xBFVolt\n,5\n1,5\n\n-2,5\n", &[15, -25]), // skipped lines do not count
+        (b"3,5\n2,5\n1,5\n", &[35, 25, 15]),
+        // the integers are an index, whatever its start
+        (b"0,5\n1,7\n2,3\n", &[5, 7, 3]),
+        (b"-1,5\n0,7\n1,3\n", &[5, 7, 3]),
+        (b"999998,5\n999999,7\n1000000,3\n", &[5, 7, 3]),
+        // one value line of another form, also the last one: the `,` separates
+        (b"4,5\n4,7\n4,-3\n", &[5, 7, -3]),
+        (b"4,5\n4,7\n4, 3\n", &[5, 7, 3]),
+        (b"4,5\n4,7\n4,3 V\n", &[5, 7, 3]),
+        (b"0.1,5\n4,7\n4,3\n", &[5, 7, 3]),
+        (b"4,5\n4,7\n4,9,3\n", &[5, 7, 3]),
+        (b"4,5\n4,7\n4,3\nend;\n", &[5, 7, 3]), // a `;` in the file
+    ] {
+        let name = String::from_utf8_lossy(text);
+        assert_eq!(mem_samples(text).unwrap(), reference(vals), "{name}");
+    }
+    // through the drive, the lines cut at the cluster ends
+    let vals: Vec<i64> = (0..3000).map(|i| (i * 7919) % 3999 - 1999).collect();
+    let decimal = |v: &i64| {
+        let sign = if *v < 0 { "-" } else { "" };
+        format!("{sign}{},{:03}\r\n", v.abs() / 1000, v.abs() % 1000)
+    };
+    loads_to(vals.iter().map(decimal).collect::<String>().as_bytes(), &reference(&vals));
+    let whole: Vec<i64> = vals.iter().map(|v| v.abs()).collect();
+    let text: String = whole.iter().enumerate().map(|(i, v)| format!("{},{v}\n", i + 7)).collect();
+    loads_to(text.as_bytes(), &reference(&whole));
 }
 
 #[test]
@@ -342,15 +413,7 @@ fn arb_table_lost_only_after_a_table_write() {
 fn arb_leading_byte_order_mark_is_ignored() {
     const BOM: &[u8] = b"\xEF\xBB\xBF";
     let cat = |parts: &[&[u8]]| parts.concat();
-    let count = |text: &[u8], cut: usize| {
-        let mut p = Parser::new();
-        let mut v = Vec::new();
-        for part in text.chunks(cut) {
-            v.extend(part.iter().filter_map(|&b| p.byte(b)));
-        }
-        v.extend(p.end());
-        v.len()
-    };
+    let count = |text: &[u8], cut: usize| values(text, cut).len();
     let with = cat(&[BOM, b"1.5\n2\n"]);
     for cut in 1..=with.len() {
         assert_eq!(count(&with, cut), 2, "BOM + two lines, chunks of {cut}");
@@ -379,21 +442,10 @@ fn arb_leading_byte_order_mark_is_ignored() {
 fn arb_line_cut_at_every_cluster_boundary() {
     let text: &[u8] =
         b"Time,CH1\r\n0.001,-1.25e-3V\r\n0.002,+.5\r\n3,7,abc\r\n12345.678e-2\n-0\r\n";
-    let whole: Vec<_> = {
-        let mut p = Parser::new();
-        let mut v: Vec<_> = text.iter().filter_map(|&b| p.byte(b)).collect();
-        v.extend(p.end());
-        v
-    };
+    let whole = values(text, text.len());
     assert_eq!(whole.len(), 5);
     for cut in 1..text.len() {
-        let mut p = Parser::new();
-        let mut v = Vec::new();
-        for part in text.chunks(cut) {
-            v.extend(part.iter().filter_map(|&b| p.byte(b)));
-        }
-        v.extend(p.end());
-        assert_eq!(v, whole, "chunks of {cut}");
+        assert_eq!(values(text, cut), whole, "chunks of {cut}");
     }
     // through the drive: a header that shifts every line across the 4096 B cluster ends
     let mut vals = vec![0i64; 500];

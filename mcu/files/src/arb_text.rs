@@ -87,6 +87,11 @@ pub(crate) fn scaling(min: &Dec, max: &Dec) -> Option<(i32, i64, i64)> {
     (den > 0).then_some((t, lo, den))
 }
 
+/// The integer before the decimal point of a value with at most `DIGITS` digits there.
+pub(crate) fn whole(v: &Dec) -> i64 {
+    v.fixed(0)
+}
+
 /// Sample code 0..=FULL of `v` under `scaling`.
 pub(crate) fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
     ((v.fixed(t) - lo).clamp(0, den) * i64::from(FULL) / den) as u16
@@ -127,7 +132,7 @@ const LATER: u8 = 8;
 /// `cand` holds the line's last numeric field.
 const HAVE: u8 = 16;
 
-/// Byte-by-byte parser of one line's comma-separated fields (state kept across clusters).
+/// Byte-by-byte parser of one line's fields, ended by `,` (state kept across clusters).
 #[derive(Clone, Copy, Debug)]
 struct Fields {
     m: u32,
@@ -160,7 +165,7 @@ impl Fields {
         }
     }
 
-    /// The field ends (`,`, line end, file end).
+    /// The field ends (`,`, a blank before a number, line end, file end).
     fn field_end(&mut self) {
         let num = match self.num {
             Num::Int | Num::Frac | Num::ExpE | Num::ExpSign | Num::ExpDig | Num::Done => true,
@@ -180,6 +185,18 @@ impl Fields {
         self.flags = (self.flags & (SKIP | HAVE)) | LATER;
         // the file start only is `Start`
         (self.m, self.e, self.exp, self.digits, self.num) = (0, 0, 0, 0, Num::Lead);
+    }
+
+    /// A blank ends the field before a byte that starts a number (blanks before the field do not).
+    fn end_at_blank(&mut self) {
+        if !matches!(self.num, Num::Start | Num::Lead) {
+            self.field_end();
+        }
+    }
+
+    /// The line so far is one integer of at most `DIGITS` digits.
+    fn is_first_integer(&self) -> bool {
+        self.flags & LATER == 0 && self.num == Num::Int && self.e == 0
     }
 
     /// The line ends: its value (None: skipped / no numeric field).
@@ -257,16 +274,47 @@ impl Fields {
     }
 }
 
-/// Byte-by-byte line parser (state kept across clusters). Two readings of every line run side by
-/// side: `comma` takes the bytes as they are, `semi` reads a `;`-separated line (`;` ends a field,
-/// `,` is a decimal point). The line's value is the `semi` one when the line holds a `;`, else the
-/// `comma` one.
+/// The running line against the form `<integer>,<digits>`, which is either an index with its value
+/// or one value with a decimal comma.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Form {
+    /// Up to the first `,`.
+    Whole,
+    /// The `,` after an integer of at most `DIGITS` digits.
+    Comma,
+    /// The form holds.
+    Digits,
+    /// Blanks after it: the form holds.
+    Blanks,
+    /// Another line.
+    Other,
+    /// The file holds a `;`: no line of it has the form.
+    Semicolon,
+}
+
+/// A line that has a value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Line {
+    pub value: Dec,
+    /// The value with the `,` as the decimal point, when the line has the form `<integer>,<digits>`
+    /// and the file held no `;` so far.
+    pub decimal: Option<Dec>,
+}
+
+/// Byte-by-byte line parser of one file (state kept across clusters). Two readings of every line
+/// run side by side: `comma` ends a field at `,` and at blanks before a number, `semi` ends it at
+/// `;` and takes `,` as a decimal point. The line's value is the `semi` one when the line holds a
+/// `;` or the file has decimal commas (`with_decimal_comma`), else the `comma` one.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parser {
     comma: Fields,
     semi: Fields,
     /// The running line holds a `;`.
     has_semi: bool,
+    /// The last byte was a space or a tab.
+    blank: bool,
+    form: Form,
+    decimal_comma: bool,
 }
 
 impl Default for Parser {
@@ -277,12 +325,44 @@ impl Default for Parser {
 
 impl Parser {
     pub const fn new() -> Parser {
-        Parser { comma: Fields::new(), semi: Fields::new(), has_semi: false }
+        Parser::with_decimal_comma(false)
     }
 
-    /// One byte; Some = the value of the line it ended.
-    pub fn byte(&mut self, b: u8) -> Option<Dec> {
+    /// `decimal_comma`: what the count of the whole file found (`arb`, `Commas::settle`).
+    pub const fn with_decimal_comma(decimal_comma: bool) -> Parser {
+        Parser {
+            comma: Fields::new(),
+            semi: Fields::new(),
+            has_semi: false,
+            blank: false,
+            form: Form::Whole,
+            decimal_comma,
+        }
+    }
+
+    /// The file held a `;` so far, in any line.
+    pub fn has_semicolon(&self) -> bool {
+        self.form == Form::Semicolon
+    }
+
+    /// One byte; Some = the line it ended, when that has a value.
+    pub fn byte(&mut self, b: u8) -> Option<Line> {
         self.has_semi |= b == b';';
+        if self.blank && matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.') {
+            self.comma.end_at_blank();
+        }
+        self.blank = matches!(b, b' ' | b'\t');
+        if b != b'\n' {
+            self.form = match (self.form, b) {
+                (Form::Semicolon, _) | (_, b';') => Form::Semicolon,
+                (Form::Whole, b',') if self.comma.is_first_integer() => Form::Comma,
+                (Form::Whole, b',') => Form::Other,
+                (Form::Whole, _) => Form::Whole,
+                (Form::Comma | Form::Digits, b'0'..=b'9') => Form::Digits,
+                (Form::Digits | Form::Blanks, b' ' | b'\t' | b'\r') => Form::Blanks,
+                (Form::Comma | Form::Digits | Form::Blanks | Form::Other, _) => Form::Other,
+            };
+        }
         let semi = self.semi.byte(match b {
             b',' => b'.',
             b';' => b',',
@@ -292,21 +372,25 @@ impl Parser {
         if b != b'\n' {
             return None;
         }
-        let v = if self.has_semi { semi } else { comma };
+        let decimal = if matches!(self.form, Form::Digits | Form::Blanks) { semi } else { None };
+        let value = if self.has_semi {
+            semi
+        } else if self.decimal_comma {
+            decimal
+        } else {
+            comma
+        };
         self.has_semi = false;
-        v
+        if self.form != Form::Semicolon {
+            self.form = Form::Whole;
+        }
+        value.map(|value| Line { value, decimal })
     }
 
-    /// The file ends (a last line without its line end).
-    pub fn end(&mut self) -> Option<Dec> {
-        let v = self.byte(b'\n');
-        *self = Parser::new();
-        v
-    }
-
-    /// The values of `data` to `each` in order, then the `end` value when `data` is the file's last
-    /// part; false = `each` refused a value (the rest is not parsed).
-    pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Dec) -> bool) -> bool {
+    /// The lines of `data` that have a value to `each` in order, then a last line without its line
+    /// end when `data` is the file's last part; false = `each` refused a line (the rest is not
+    /// parsed).
+    pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Line) -> bool) -> bool {
         for &b in data {
             if let Some(v) = self.byte(b) {
                 if !each(v) {
@@ -314,6 +398,6 @@ impl Parser {
                 }
             }
         }
-        !last || self.end().is_none_or(each)
+        !last || self.byte(b'\n').is_none_or(each)
     }
 }

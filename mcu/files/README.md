@@ -61,13 +61,25 @@ arithmetic only.
 
 Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`);
 text after the number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A
+field ends at a `,`, and at a tab or spaces before a byte that starts a number (a digit, `+`, `-`,
+`.`; so `0<TAB>0.5` and `0 0.5` are two fields, `0,-1.23 V` too, but `1.5 V 2` ends in a field 2). A
 line whose first field does not start with a number is skipped (headers, blank lines); of several
-comma-separated fields the last one that starts with a number counts. A line that holds a `;` is
-read as a `;`-separated one instead (a German spreadsheet's `0;0,5`): fields end at `;` only, `,`
-and `.` are both the decimal point, the last field that starts with a number counts; a line without
-`;` is read as above. A UTF8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF
-lines; the last line may lack its end. 2..=65536 values. Mapping: virtual sample i (0..TABLE_LEN) =
-value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor). Values keep 9 significant
+fields the last one that starts with a number counts.
+
+Decimal comma, two cases. A line that holds a `;` is read as a `;`-separated one instead (a German
+spreadsheet's `0;0,5`): fields end at `;` only, `,` and `.` are both the decimal point, the last
+field that starts with a number counts. A file without `;` in which every line with a value is
+`<integer>,<digits>` (a sign before the integer, blanks before and after are allowed) and the
+integers do not rise by 1 from line to line has the comma as the decimal point: `0,5` = 0.5, `-0,3`
+= -0.3; if they rise by 1, from any start, they are an index before the value. Pass 1 decides
+(`Commas`), pass 2 reads the same way. Ambiguous files: decimal commas whose integers happen to rise
+by 1 per line (`0,5` `1,5` `2,5`) are read as index and value, whole values without a sign behind an
+integer column that does not rise by 1 (`0,5` `10,7` `20,9`) as decimal commas, and one line of
+another form (a bare `1` between `0,5` and `0,7`) makes every `,` a separator.
+
+A UTF8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line
+may lack its end. 2..=65536 values. Mapping: virtual sample i (0..TABLE_LEN) = value
+floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor). Values keep 9 significant
 digits (more are cut); the scaling works in fixed point with 14 digits relative to the larger of
 |min| and |max| (exact for every file whose values need fewer digits).
 
