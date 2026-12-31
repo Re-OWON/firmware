@@ -90,6 +90,27 @@ impl Rail {
     pub fn reached(self, min: i8, max: i8) -> bool {
         max >= self.0 || min <= -self.0
     }
+
+    /// `reached` by the codes in the low bytes and by those in the high bytes of `words`. The rail
+    /// is above 0.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
+    pub fn reached_in(self, words: &[u16]) -> [bool; 2] {
+        const ONE: u32 = 0x0101_0101;
+        let to_bit7 = (128 - i32::from(self.0)) as u32 * ONE;
+        // four codes at once: bit 7 of a byte = its magnitude is the rail or more; no byte carries
+        // into the next one (at most 128 + 127)
+        let reach = |codes: u32| {
+            let negative = codes >> 7 & ONE;
+            (codes ^ (negative * 0xFF)) + negative + to_bit7
+        };
+        let (pairs, last) = words.as_chunks::<2>();
+        let mut bits = last.iter().fold(0, |bits, &w| bits | reach(w.into()));
+        for &[a, b] in pairs {
+            bits |= reach(u32::from(a) | u32::from(b) << 16);
+        }
+        [bits & 0x0080_0080 != 0, bits & 0x8000_8000 != 0]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -252,7 +252,7 @@ pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft
     bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
     if res.math.of_run(s).is_none() {
         bufs.frame.unmark();
-        let marked = drawn.peaks && res.fft_too_large(cfg.source).is_none();
+        let marked = drawn.peaks && res.view.too_large(s).is_none();
         // the weakest first: the tip of a lower spike does not go on into the cut one beside it
         for n in (0..MAX_ROWS).rev().filter(|_| marked) {
             let Some(col) = bufs.peaks.table.column(n) else { continue };

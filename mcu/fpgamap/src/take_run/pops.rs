@@ -157,7 +157,11 @@ pub(crate) fn pop_burst<const N: usize, T: Burst>(
 /// Takes the pieces of `pop_each`: `piece(lane, offset, points)` . The reads share one body of
 /// `pop_each_to` and call the taker through its table, once per piece and never per point (an own
 /// trait and not `dyn FnMut`: that table holds a second body of each closure, fast flash).
-trait LaneTake {
+pub(super) trait LaneTake {
+    /// The FIFO words of the next pieces as read, before those.
+    #[inline(always)]
+    fn words(&mut self, _: &[u16]) {}
+
     fn piece(&mut self, lane: Lane, off: usize, points: &[u16]);
 }
 
@@ -165,6 +169,29 @@ impl<F: FnMut(Lane, usize, &[u16])> LaneTake for F {
     #[inline(always)]
     fn piece(&mut self, lane: Lane, off: usize, points: &[u16]) {
         self(lane, off, points);
+    }
+}
+
+/// A taker of pieces that looks for a rail in the FIFO words on the way.
+pub(super) struct RailWatch<F> {
+    pub(super) take: F,
+    /// None = not looked for.
+    pub(super) rail: Option<Rail>,
+    /// `Rail::reached_in` of the words so far.
+    pub(super) reached: [bool; 2],
+}
+
+impl<F: FnMut(Lane, usize, &[u16])> LaneTake for RailWatch<F> {
+    fn words(&mut self, words: &[u16]) {
+        if let Some(rail) = self.rail {
+            let [low, high] = rail.reached_in(words);
+            self.reached = [self.reached[0] | low, self.reached[1] | high];
+        }
+    }
+
+    #[inline(always)]
+    fn piece(&mut self, lane: Lane, off: usize, points: &[u16]) {
+        (self.take)(lane, off, points);
     }
 }
 
@@ -251,7 +278,7 @@ pub(super) fn pop_each<T: Burst>(
 #[inline(never)]
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn pop_each_to<T: Burst>(
+pub(super) fn pop_each_to<T: Burst>(
     io: &mut T,
     clock: StepClock,
     single: bool,
@@ -277,6 +304,7 @@ fn pop_each_to<T: Burst>(
         regs::RECORD_FIFO,
         count.div_ceil(per_word),
         |off, words| {
+            take.words(words);
             if let Layout::Words(lane) = layout {
                 return take.piece(lane, off, words);
             }

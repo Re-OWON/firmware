@@ -58,7 +58,7 @@ pub(crate) fn fft_shown<'a>(
         notice: if lacks_record {
             Some(Notice::NoFft)
         } else {
-            run.fft_too_large(cfg.source).map(Notice::TooLarge)
+            run.fft_too_large().map(Notice::TooLarge)
         },
     };
     (shown, fft)

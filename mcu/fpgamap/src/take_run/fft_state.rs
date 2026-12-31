@@ -53,9 +53,8 @@ pub(super) struct FftState {
     /// FFT pacing: the result of an earlier loop run kept through a run without the FFT take (no
     /// trace update; Done re-draws its view spans).
     pub(super) kept: bool,
-    /// The take read Math points at an end of the code span (`Popped::math_clipped`): the result
-    /// is of a cut product or sum.
-    pub(super) math_clipped: bool,
+    /// The signal the samples of the take are cut in.
+    too_large: Option<TooLarge>,
 }
 
 impl FftState {
@@ -63,6 +62,15 @@ impl FftState {
     #[inline(always)] // on the hot path of `TakeRunner::poll`
     pub(super) fn is_raw(&self) -> bool {
         cfg!(feature = "debug-cmds") && self.asked.raw
+    }
+
+    /// The samples of a pop step of the take have [CH1, CH2] of the source at the rail, the Math
+    /// points of it at an end of the code span (`Popped::math_clipped`).
+    #[inline(always)] // on the hot path of `TakeRunner::poll`
+    pub(super) fn found_too_large(&mut self, found: [bool; 3]) {
+        for (signal, _) in TooLarge::ALL.into_iter().zip(found).filter(|(_, cut)| *cut) {
+            self.too_large = Some(self.too_large.map_or(signal, |before| before.min(signal)));
+        }
     }
 
     /// The summary of a finished run, its view config as captured; None = not done, or RAW.
@@ -192,7 +200,7 @@ pub(super) fn fft_state(
         setup: *s,
         gen,
         kept: false,
-        math_clipped: false,
+        too_large: None,
     }
 }
 
@@ -303,37 +311,17 @@ impl LatestFft {
     }
 }
 
-/// The signal of a spectrum that goes past the end of its range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The signal of a spectrum that goes past the end of its range, so that its peaks are not those of
+/// the signal. Of several the first one is named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TooLarge {
     Ch1,
     Ch2,
     Math,
 }
 
-impl Results {
-    /// The signal the spectrum of `source` in the finished frame is of goes past the end of its
-    /// range, so its peaks are not those of the signal: a channel the source reads is at its rail,
-    /// else the Math points were cut. A channel not measured yet counts as whole.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
-    pub(super) fn fft_too_large(&self, source: fft::Source) -> Option<TooLarge> {
-        let latest = self.latest_meas.as_ref().filter(|_| self.view.in_frame)?;
-        let [ch1, ch2] = match source {
-            fft::Source::Ch1 => [true, false],
-            fft::Source::Ch2 => [false, true],
-            fft::Source::Math => self.math.op.map_or([false; 2], |choice| choice.op().reads()),
-            fft::Source::Both { .. } => latest.setup.ch.map(|ch| ch.on),
-        };
-        let at_rail = |c: usize| latest.ch[c].levels.as_ref().is_some_and(SignalLevels::at_rail);
-        if ch1 && at_rail(0) {
-            Some(TooLarge::Ch1)
-        } else if ch2 && at_rail(1) {
-            Some(TooLarge::Ch2)
-        } else {
-            (source == fft::Source::Math && self.view.math_clipped).then_some(TooLarge::Math)
-        }
-    }
+impl TooLarge {
+    const ALL: [TooLarge; 3] = [TooLarge::Ch1, TooLarge::Ch2, TooLarge::Math];
 }
 
 impl<'a> TakeRunner<'a> {
@@ -429,9 +417,9 @@ impl<'a> TakeRunner<'a> {
         self.res.view.in_frame
     }
 
-    /// `Results::fft_too_large` of the spectrum on the screen.
-    pub fn fft_too_large(&self, source: fft::Source) -> Option<TooLarge> {
-        self.res.fft_too_large(source)
+    /// The signal the spectrum on the screen is cut in.
+    pub fn fft_too_large(&self) -> Option<TooLarge> {
+        self.shown_setup().filter(|_| self.has_spectrum()).and_then(|s| self.res.view.too_large(s))
     }
 
     /// The peaks of the spectrum on the screen.
@@ -485,8 +473,8 @@ pub(super) struct ViewState {
     cfg: Option<fft::Fft>,
     /// The finished frame has the lanes of `draw`.
     pub(super) in_frame: bool,
-    /// `FftState::math_clipped` of the last trace update.
-    math_clipped: bool,
+    /// `FftState::too_large` of the last update of each trace.
+    too_large: [Option<TooLarge>; 2],
     /// `fft_view::lanes_lower` of the last `draw`.
     pub(super) lower: [u16; 2],
 }
@@ -499,7 +487,7 @@ impl ViewState {
             first_sample: 0,
             cfg: None,
             in_frame: false,
-            math_clipped: false,
+            too_large: [None; 2],
             lower: [0; 2],
         }
     }
@@ -562,15 +550,26 @@ impl ViewState {
     ) {
         if self.restart || self.last.is_none_or(|l| fft_view::restarts(&l, cfg)) {
             traces.iter_mut().for_each(Trace::restart);
+            self.too_large = [None; 2];
         }
         self.restart &= self.cfg.is_some_and(|live| fft_view::restarts(&live, cfg));
-        let trace = &mut traces[view_index(cfg, &f.asked.take)];
-        trace.update_from(&f.run, lines, cfg);
+        let i = view_index(cfg, &f.asked.take);
+        traces[i].update_from(&f.run, lines, cfg);
+        self.too_large[i] = f.too_large;
         self.last = Some(*cfg);
-        self.math_clipped = f.math_clipped;
         if let Some(v) = self.cfg.as_mut().filter(|v| cfg.source.is_both() && v.source.is_both()) {
             *v = v.next_turn();
         }
+    }
+
+    /// The signal a trace drawn over `s` is cut in. The two traces of a CH1+CH2 view are of two
+    /// takes, each has its own; that of a channel turned off is not drawn.
+    pub(super) fn too_large(&self, s: &Setup) -> Option<TooLarge> {
+        self.too_large.into_iter().flatten().find(|signal| match signal {
+            TooLarge::Ch1 => s.ch[0].on,
+            TooLarge::Ch2 => s.ch[1].on,
+            TooLarge::Math => true,
+        })
     }
 
     /// The view `cfg` as drawn now into the finished frame: lane 1 = the trace; with CH1+CH2 lane 0

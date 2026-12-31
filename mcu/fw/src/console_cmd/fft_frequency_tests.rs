@@ -64,18 +64,35 @@ impl Bench {
 
     /// Records until the spectrum on the screen is one of the present view.
     fn records(&mut self) {
-        let (tone_hz, peaks) = (self.tone_hz, self.peaks);
         if self.held {
             return self.h.passes(200);
         }
         for _ in 0..4 {
-            let fpga = self.h.s.hw.fpga.ungated();
-            fpga.2.as_mut().unwrap().finish(&fpga.0, |t| {
-                let sine = (core::f64::consts::TAU * tone_hz * t).sin();
-                peaks.map(|peak| (peak * sine).round() as i8)
-            });
+            self.record();
             self.h.passes(60);
         }
+    }
+
+    /// One more record comes in.
+    fn record(&mut self) {
+        let (tone_hz, peaks) = (self.tone_hz, self.peaks);
+        let fpga = self.h.s.hw.fpga.ungated();
+        fpga.2.as_mut().unwrap().finish(&fpga.0, |t| {
+            let sine = (core::f64::consts::TAU * tone_hz * t).sin();
+            peaks.map(|peak| (peak * sine).round() as i8)
+        });
+    }
+
+    /// A spectrum the label, SCPI and FFT.CSV read is of a cut tone (columns of the tone and of
+    /// its third harmonic, which is then less than 30 dB below it), and the notice over it.
+    fn cut_and_notice(&self, tone: usize, third: usize) -> (bool, Option<ui::fft_label::Notice>) {
+        let (acq, ui) = (&*self.h.s.acq, &*self.h.s.ui);
+        let live = acq.app.acq_setup().expect("set up");
+        let (_, fft) = crate::pass::screen::fft_shown(acq, &live, &ui.cursors);
+        // 30 dB in 1/64 octave of power
+        let cut = |t: &scope_core::fft_view::Trace| t.code(tone) - t.code(third) < 640;
+        let mut drawn = acq.take_run.fft_traces().iter().filter(|t| t.peak().is_some());
+        (drawn.any(cut), fft.notice)
     }
 
     /// The text of body line `i` of the FFT label: the peak line or row `i` of the peak table.
@@ -376,7 +393,9 @@ fn no_reader_names_a_tone_of_an_earlier_spectrum() {
 
 /// A signal past the end of its range has peaks that are not its own: no reader gives them, and the
 /// label says which signal is cut. A channel the spectrum is not made of does not count. With Peaks
-/// on the orange tips go too, and come back with a signal in range; the Math trace leaves none.
+/// on the orange tips go too, and come back with a signal in range; the Math trace leaves none. The
+/// first records in range come in while the spectrum of the cut signal is still kept: in every pass
+/// the label is of the spectrum its readers have, not of the newest measurement.
 #[test]
 fn a_cut_signal_has_no_peaks_and_the_label_names_it() {
     const ADD: u8 = 1;
@@ -416,7 +435,18 @@ fn a_cut_signal_has_no_peaks_and_the_label_names_it() {
         b.records();
         assert_eq!(b.has_tips(), text == whole && math == 0, "{at}: tips");
         b.peaks = [40.0; 2];
-        b.records();
+        let mut wrong = Vec::new();
+        for pass in 0..240 {
+            if pass % 60 == 0 {
+                b.record();
+            }
+            b.h.passes(1);
+            let (cut, notice) = b.cut_and_notice(80, 240);
+            if cut != notice.is_some() {
+                wrong.push((pass, cut, notice));
+            }
+        }
+        assert!(wrong.is_empty(), "{at}: (pass, cut, notice) {wrong:?}");
         assert_eq!(b.has_tips(), math == 0, "{at}: tips in range again");
     }
 }

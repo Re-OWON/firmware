@@ -229,7 +229,7 @@ fn fft_export(
         rate_milli_sps: rate,
         ch_on,
         scale,
-        too_large: acq.take_run.fft_too_large(view.source).is_some(),
+        too_large: acq.take_run.fft_too_large().is_some(),
     };
     let traces = acq.take_run.fft_traces();
     if let Some(o) = files.exports.fft_csv.request(&shown, traces, ms) {

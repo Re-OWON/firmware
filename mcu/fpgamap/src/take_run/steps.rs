@@ -484,33 +484,38 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         }
         let first = first as usize;
         let end = first + count as usize;
-        let popped = pop_each(
-            self.bus,
-            self.clock,
-            at.single(),
-            lanes,
-            math,
-            count as usize,
-            |_, off, piece| {
-                let at = first + off;
-                if levels && at < total {
-                    let m = piece.len().min(total - at);
-                    if let MeasState::LevelHistogram(l) = state {
-                        l.add(&piece[..m]);
-                    }
+        let take = |_: Lane, off: usize, piece: &[u16]| {
+            let at = first + off;
+            if levels && at < total {
+                let m = piece.len().min(total - at);
+                if let MeasState::LevelHistogram(l) = state {
+                    l.add(&piece[..m]);
                 }
-                #[cfg(feature = "debug-cmds")]
-                if f.is_raw() {
-                    if read == 0 {
-                        debug_reads::raw_store(f.asked.take.size, at, piece, arena);
-                    }
-                    return;
+            }
+            #[cfg(feature = "debug-cmds")]
+            if f.is_raw() {
+                if read == 0 {
+                    debug_reads::raw_store(f.asked.take.size, at, piece, arena);
                 }
-                f.run.load(read, at, piece, arena);
-            },
-        );
+                return;
+            }
+            f.run.load(read, at, piece, arena);
+        };
+        // read 1 pops the samples of read 0 again
+        let rail = (read == 0).then_some(self.rec.rail);
+        let mut watch = RailWatch { take, rail, reached: [false; 2] };
+        let single = at.single();
+        let (io, points) = (&mut *self.bus, count as usize);
+        let popped = pop_each_to(io, self.clock, single, lanes, math, points, &mut watch);
+        let reached = watch.reached;
         let Ok(popped) = popped else { return StepEnd::Failed(Fail::FftPop) };
-        f.math_clipped |= popped.math_clipped;
+        // both bytes of a SINGLE word are of the one channel
+        let at_rail = if single { [reached[0] | reached[1]; 2] } else { reached };
+        let reads = match (lane, math) {
+            (Lane::Math, Some(m)) => m.op().reads(),
+            _ => [lane == Lane::Ch1, lane == Lane::Ch2],
+        };
+        f.found_too_large([reads[0] && at_rail[0], reads[1] && at_rail[1], popped.math_clipped]);
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
             finish_state(state, lane, &mut self.res.math_result);
