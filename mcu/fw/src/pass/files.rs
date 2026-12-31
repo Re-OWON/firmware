@@ -1,7 +1,7 @@
 //! Main-loop pass of the files owner.
 use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
-use crate::pass::notes::{file_result_note, note_expire, shot_advance};
+use crate::pass::notes::{file_result_note, note_expire};
 use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
 use crate::settings_io::SlotEnd;
 use files::refs::RefIo;

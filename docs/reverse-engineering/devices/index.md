@@ -186,7 +186,7 @@ record holds the serial number and the calibration of your scope. Say that you h
 
 | gate | effect |
 |---|---|
-| the installer reads `*IDN?` | goes on only for a model and version of the table in `installer/common/rl_boards.js`: the five parallel models with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
+| the installer reads `*IDN?` | goes on only for a model and version of the table in `installer/common/rl_boards.js`: the five models of the board `hds307s` with V8.8.2, HDS2102(S) and HDS310S with V4.7.1, HDS2202(S) and HDS3202S with V2.5.1 |
 | the installer reads the model tag in the backup | each release file names its board, and the installer writes it only to a scope with a tag of that board: the five `_1` tags, the three of LS-4 or the three of LS-8 (`installer/common/rl_boards.js`) |
 | the installer reads the original FPGA image in the backup | an image that `ORIGINAL_IMAGES` in `installer/common/rl_session.js` does not list for the board: the install stops before the first write and goes on only with a yes of the owner |
 | the RAM loader ([what it is](../stock-ram-launch.md)) checks the bootloader | writes only when the check value of the bootloader is that of a known original (CRC-32 D859BAE6 or DD1252DB over 0x8004 bytes) or the bootloader is the one of Re:OWON; any other: every area stays read-only |
@@ -196,7 +196,7 @@ record holds the serial number and the calibration of your scope. Say that you h
 The rule for LS-4 is three marks together: the model tag (`HDS2102S_LS`, `HDS2102_LS` or `HDS2102SE_LS`), the original
 firmware V4.7.1 and the original FPGA image 6B9C037A. For LS-8 they are the tag `HDS2202S_LS`, `HDS2202_LS` or `HDS2202SE_LS`,
 V2.5.1 and 1A8279E0. A release has a file for each: `REOWON-HDS2102-HDS310S.UPP` for LS-4, `REOWON-HDS2202-HDS3202S.UPP` for LS-8, and
-`REOWON-HDS307S-HDS272-HDS242.UPP` for the parallel board.
+`REOWON-HDS307S-HDS272-HDS242.UPP` for the board `hds307s`.
 
 A scope of the LS-4 models with V2 or V3 has no way to our loader over USB: the loader starts only from V4.7.1, and OWON's
 update takes only a file with the same first number of the version. Such a scope needs a read-out by debug probe (section 5)

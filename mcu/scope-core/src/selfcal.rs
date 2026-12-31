@@ -10,6 +10,7 @@
 use crate::acq::Sweep;
 use crate::channel::ChannelId;
 use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN};
+use crate::meas_stream::Rail;
 use crate::num::cold::{div_round, limit};
 use crate::setup::Setup;
 
@@ -277,11 +278,11 @@ impl Default for SelfCal {
 }
 
 /// The sample when its peak-to-peak is at most `p2p_max` codes (else a signal is on the input) and
-/// no level clips.
-fn usable(s: Sample, p2p_max: i64) -> Result<Sample, Fail> {
+/// no level is at the rail.
+fn usable(s: Sample, rail: Rail, p2p_max: i64) -> Result<Sample, Fail> {
     if i64::from(s.p2p) > p2p_max {
         Err(Fail::Signal)
-    } else if s.clipped() {
+    } else if s.levels_at_rail(rail) {
         Err(Fail::Clipped)
     } else {
         Ok(s)
@@ -453,10 +454,10 @@ impl SelfCal {
     }
 
     /// A halves step: one position; after the channel's last one its match.
-    fn half_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
+    fn half_step(&mut self, master: &Cal, rail: Rail, m: [Option<Sample>; 2]) -> Progress {
         let c = self.half_channel();
         self.note_step(m, [0; 2], [0; 2]);
-        match self.half(master, c, m[c.index()]) {
+        match self.half(master, rail, c, m[c.index()]) {
             Err(f) => return Progress::Failed(f, c),
             Ok(Some(h)) => self.corr.halves[c.index()] = h,
             Ok(None) => return Progress::Again,
@@ -474,10 +475,11 @@ impl SelfCal {
     fn half(
         &mut self,
         master: &Cal,
+        rail: Rail,
         c: ChannelId,
         m: Option<Sample>,
     ) -> Result<Option<HalfMatch>, Fail> {
-        let Some(h) = self.half_measure(master, c, m)? else {
+        let Some(h) = self.half_measure(master, rail, c, m)? else {
             return Ok(None);
         };
         if (i64::from(h.gain) - i64::from(HalfMatch::ONE)).abs() > HALF_GAIN_MAX
@@ -493,10 +495,11 @@ impl SelfCal {
     fn half_measure(
         &mut self,
         master: &Cal,
+        rail: Rail,
         c: ChannelId,
         m: Option<Sample>,
     ) -> Result<Option<HalfReading>, Fail> {
-        let d_mc = self.sweep_read(master, c, m)?;
+        let d_mc = self.sweep_read(master, rail, m)?;
         let mut sums = self.half_sums();
         sums.add(self.half_pos(), d_mc);
         if self.half_spot() + 1 < HALF_SPOTS {
@@ -510,15 +513,15 @@ impl SelfCal {
     }
 
     /// The record's mean (milli-codes) of a halves step, or why it is no flat level.
-    fn sweep_read(&self, master: &Cal, c: ChannelId, m: Option<Sample>) -> Result<i64, Fail> {
+    fn sweep_read(&self, master: &Cal, rail: Rail, m: Option<Sample>) -> Result<i64, Fail> {
         let s = m.ok_or(Fail::NoData)?;
-        let g = i64::from(master.gain[c.index()][self.range as usize]);
+        let g = i64::from(master.gain[self.half_channel().index()][self.range as usize]);
         if g == 0 {
             return Err(Fail::Range);
         }
         let swing_codes = 2 * i64::from(self.half_pos().abs()) * 1024 / g;
         let p2p_max = swing_codes + swing_codes / 10 + 2 * i64::from(FLAT_CODES);
-        usable(s, p2p_max).map(|s| i64::from(s.mean_milli_code))
+        usable(s, rail, p2p_max).map(|s| i64::from(s.mean_milli_code))
     }
 
     /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
@@ -530,10 +533,10 @@ impl SelfCal {
         }
     }
 
-    /// Judges channel `c` at the current end point: done, or its correction moved by the error.
-    fn channel(&mut self, master: &Cal, c: ChannelId, m: Option<Sample>) -> Result<(), Fail> {
+    /// Judges channel `c` at the current end point from its flat level `s`: done, or its
+    /// correction moved by the error.
+    fn channel(&mut self, master: &Cal, c: ChannelId, s: Sample) -> Result<(), Fail> {
         let (r, p) = (self.range as usize, self.point.cell());
-        let s = usable(m.ok_or(Fail::NoData)?, i64::from(FLAT_CODES) - 1)?;
         let span = master.dac_span(c, r);
         if span == 0 {
             return Err(Fail::Range);
@@ -622,7 +625,6 @@ impl SelfCal {
 mod tests {
     use super::*;
     use crate::fe::front_end;
-    use crate::meas_stream::Rail;
 
     use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
@@ -747,7 +749,7 @@ mod tests {
         // Later steps at the same end point (the relay is already settled) wait the records only.
         let master = Cal::parse(TABLE).unwrap();
         let mut sc = SelfCal { range: 9, ..SelfCal::new() };
-        assert_eq!(sc.step(&master, [flat(-75959), flat(-75000)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(-75959), flat(-75000)]), Progress::Again);
         assert_eq!(sc.position(), (9, Point::Lo, [1, 0]));
         assert!(!waits(&sc));
     }
@@ -770,13 +772,7 @@ mod tests {
     fn equal_halves(s: &Setup) -> Option<[Option<Sample>; 2]> {
         (s.ch[0].on != s.ch[1].on).then(|| {
             [0, 1].map(|c| {
-                s.ch[c].on.then_some(Sample {
-                    mean_milli_code: 0,
-                    p2p: 2,
-                    top: 1,
-                    base: -1,
-                    rail: Rail::HIGHEST,
-                })
+                s.ch[c].on.then_some(Sample { mean_milli_code: 0, p2p: 2, top: 1, base: -1 })
             })
         })
     }
@@ -819,7 +815,6 @@ mod tests {
                     p2p: self.p2p,
                     top: code,
                     base: code,
-                    rail: Rail::HIGHEST,
                 })
             })
         }
@@ -831,7 +826,7 @@ mod tests {
         loop {
             steps += 1;
             let m = board.measure(&sc.setup(), sc.current());
-            match sc.step(&board.master, m) {
+            match sc.step(&board.master, Rail::HIGHEST, m) {
                 Progress::Again => {}
                 p => return (p, steps),
             }
@@ -878,7 +873,7 @@ mod tests {
         let (mut last, mut n) = (0, 0);
         loop {
             let m = b.measure(&sc.setup(), sc.current());
-            let end = !matches!(sc.step(&b.master, m), Progress::Again);
+            let end = !matches!(sc.step(&b.master, Rail::HIGHEST, m), Progress::Again);
             let (done, total) = sc.progress();
             assert_eq!(total, PROGRESS_TOTAL);
             assert!(done >= last && done <= total, "progress {done} after {last}");
@@ -988,7 +983,7 @@ mod tests {
 
     fn halves_run(master: &Cal, d: &Diff, seed: &mut u64) -> Progress {
         let mut sc = SelfCal { range: RANGE_MAX, point: Point::Bw, ..SelfCal::new() };
-        assert_eq!(sc.step(master, [flat(0), flat(0)]), Progress::Again);
+        assert_eq!(sc.step(master, Rail::HIGHEST, [flat(0), flat(0)]), Progress::Again);
         for n in 0.. {
             let s = sc.setup();
             assert_eq!(sc.progress().0, RANGE_STEPS + n);
@@ -1006,7 +1001,7 @@ mod tests {
             let c = s.trig_source.index();
             let mut m = [None; 2];
             m[c] = Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
-            match sc.step(master, m) {
+            match sc.step(master, Rail::HIGHEST, m) {
                 Progress::Again => {}
                 p => return p,
             }
@@ -1204,13 +1199,13 @@ mod tests {
             );
         }
         let sc = SelfCal { range: HALF_RANGE, point: Point::HalfCh2, ..SelfCal::new() };
-        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100, rail: Rail::HIGHEST };
+        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
         assert_eq!(
-            { sc }.step(&master, [None, Some(s)]),
+            { sc }.step(&master, Rail::HIGHEST, [None, Some(s)]),
             Progress::Failed(Fail::Signal, ChannelId::Ch2)
         );
         assert_eq!(
-            { sc }.step(&master, [Some(s), None]),
+            { sc }.step(&master, Rail::HIGHEST, [Some(s), None]),
             Progress::Failed(Fail::NoData, ChannelId::Ch2)
         );
     }
@@ -1329,7 +1324,7 @@ mod tests {
         assert!(matches!(run(&b).0, Progress::Failed(Fail::Range | Fail::Clipped, ChannelId::Ch2)));
         let mut sc = SelfCal::new();
         assert_eq!(
-            sc.step(&b.master, [None, None]),
+            sc.step(&b.master, Rail::HIGHEST, [None, None]),
             Progress::Failed(Fail::NoData, ChannelId::Ch1)
         );
     }
@@ -1461,7 +1456,6 @@ mod tests {
                             p2p: 2,
                             top: (mc / 1000) as i8,
                             base: (mc / 1000) as i8,
-                            rail: Rail::HIGHEST,
                         });
                     }
                     k += 1;
@@ -1471,7 +1465,11 @@ mod tests {
                 }
                 old = Some(target);
                 since_relay_ms += f64::from(t);
-                match sc.step(&self.master, equal_halves(&sc.setup()).unwrap_or(acc.result())) {
+                match sc.step(
+                    &self.master,
+                    Rail::HIGHEST,
+                    equal_halves(&sc.setup()).unwrap_or(acc.result()),
+                ) {
                     Progress::Again => {}
                     p => return (p, sc),
                 }
@@ -1611,13 +1609,7 @@ mod tests {
     /// An idle-input averaged sample with mean `mean_mc` (milli-codes).
     fn flat(mean_mc: i32) -> Option<Sample> {
         let code = (mean_mc / 1000) as i8;
-        Some(Sample {
-            mean_milli_code: mean_mc,
-            p2p: 2,
-            top: code,
-            base: code,
-            rail: Rail::HIGHEST,
-        })
+        Some(Sample { mean_milli_code: mean_mc, p2p: 2, top: code, base: code })
     }
 
     /// The first two steps of a recorded trace at range 9 end point 1 (marker +75 000 mc). CH1:
@@ -1640,12 +1632,15 @@ mod tests {
         let master = Cal::parse(table).unwrap();
         assert_eq!(i32::from(master.dac_hi[0][9]) - i32::from(master.dac_lo[0][9]), span);
         let mut sc = SelfCal { range: 9, point: Point::Hi, ..SelfCal::new() };
-        assert_eq!(sc.step(&master, [flat(ch1_first), flat(74504)]), Progress::Again);
+        assert_eq!(
+            sc.step(&master, Rail::HIGHEST, [flat(ch1_first), flat(74504)]),
+            Progress::Again
+        );
         assert_eq!(
             (sc.current()[ChannelId::Ch1][5][1], sc.current()[ChannelId::Ch2][5][1]),
             (-2, -1)
         );
-        assert_eq!(sc.step(&master, [flat(75928), flat(75744)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(75928), flat(75744)]), Progress::Again);
         assert_eq!(
             (sc.current()[ChannelId::Ch1][5][1], sc.current()[ChannelId::Ch2][5][1]),
             (-1, 0),
@@ -1668,7 +1663,7 @@ mod tests {
     }
 
     fn crossing_between_two_codes_converges((master, mut sc): (Cal, SelfCal)) {
-        assert_eq!(sc.step(&master, [flat(74778), flat(74700)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74778), flat(74700)]), Progress::Again);
         assert_eq!(
             sc.position(),
             (9, Point::Mid, [0, 0]),
@@ -1697,13 +1692,19 @@ mod tests {
         let master = Cal::parse(TABLE).unwrap();
         let start = || {
             let mut sc = SelfCal { range: 11, point: Point::Hi, ..SelfCal::new() };
-            assert_eq!(sc.step(&master, [flat(74121), flat(74340)]), Progress::Again);
+            assert_eq!(
+                sc.step(&master, Rail::HIGHEST, [flat(74121), flat(74340)]),
+                Progress::Again
+            );
             assert_eq!(
                 (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
                 (-7, -5),
                 "as recorded"
             );
-            assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
+            assert_eq!(
+                sc.step(&master, Rail::HIGHEST, [flat(75549), flat(75535)]),
+                Progress::Again
+            );
             assert_eq!(
                 (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
                 (-4, -3),
@@ -1713,7 +1714,7 @@ mod tests {
         };
         // on the line: CH1 at -4 -226 mc, CH2 at -3 +31 mc -> both done.
         let mut sc = start();
-        assert_eq!(sc.step(&master, [flat(74774), flat(75031)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74774), flat(75031)]), Progress::Again);
         assert_eq!(sc.position(), (11, Point::Mid, [0, 0]));
         assert_eq!(
             (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
@@ -1722,12 +1723,12 @@ mod tests {
         // staircase: the lower level again -> CH1 tries -5, CH2 -4; the upper level there -> 1-code
         // brackets end on the lower |error| (CH1 -4: 484 < 549, CH2 -3: 473 < 535).
         let mut sc = start();
-        assert_eq!(sc.step(&master, [flat(74516), flat(74527)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74516), flat(74527)]), Progress::Again);
         assert_eq!(
             (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
             (-5, -4)
         );
-        assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(75549), flat(75535)]), Progress::Again);
         assert_eq!(sc.position(), (11, Point::Mid, [0, 0]));
         assert_eq!(
             (sc.current()[ChannelId::Ch1][7][1], sc.current()[ChannelId::Ch2][7][1]),
@@ -1739,14 +1740,14 @@ mod tests {
         // Range 10 end point 1 of the same run: 0 -> -2 / -4, then CH1 is done; CH2 (+386 mc, more
         // than one code) goes on inside its bracket, the reading there is on the line of its ends.
         let mut sc = SelfCal { range: 10, point: Point::Hi, ..SelfCal::new() };
-        assert_eq!(sc.step(&master, [flat(74374), flat(73937)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74374), flat(73937)]), Progress::Again);
         assert_eq!(
             (sc.current()[ChannelId::Ch1][6][1], sc.current()[ChannelId::Ch2][6][1]),
             (-2, -4)
         );
-        assert_eq!(sc.step(&master, [flat(74853), flat(75386)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74853), flat(75386)]), Progress::Again);
         assert_eq!(sc.position(), (10, Point::Hi, [1, 2]));
-        assert_eq!(sc.step(&master, [flat(74853), flat(75024)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74853), flat(75024)]), Progress::Again);
         assert_eq!(sc.position(), (10, Point::Mid, [0, 0]));
         assert_eq!(
             (sc.current()[ChannelId::Ch1][6][1], sc.current()[ChannelId::Ch2][6][1]),
@@ -1763,20 +1764,20 @@ mod tests {
         let at = |range, point| SelfCal { range, point, ..SelfCal::new() };
         // range 7 dac_hi end: CH1 is done, CH2 is not.
         let mut sc = at(7, Point::Hi);
-        assert_eq!(sc.step(&master, [flat(74934), flat(75388)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(74934), flat(75388)]), Progress::Again);
         assert_eq!(sc.position(), (7, Point::Hi, [0, 1]));
         assert_ne!(sc.current().cell(ChannelId::Ch2, 7, Cell::Hi), 0);
         // range 4 dac_hi end: the second code is still off by most of a step, the third is not.
         let mut sc = at(4, Point::Hi);
         for (ch1, code) in [(75734, 1), (75397, 2), (75001, 2)] {
-            assert_eq!(sc.step(&master, [flat(ch1), flat(75000)]), Progress::Again);
+            assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(ch1), flat(75000)]), Progress::Again);
             assert_eq!(sc.current().cell(ChannelId::Ch1, 4, Cell::Hi), code, "{ch1}");
         }
         assert_eq!(sc.position(), (4, Point::Mid, [0, 0]));
         // range 6 centre, second reading.
         let mut sc = at(6, Point::Mid);
         for ch1 in [275, -424] {
-            assert_eq!(sc.step(&master, [flat(ch1), flat(0)]), Progress::Again);
+            assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(ch1), flat(0)]), Progress::Again);
         }
         assert_eq!(sc.position(), (6, Point::Mid, [2, 0]));
     }
@@ -1797,7 +1798,10 @@ mod tests {
     fn adjacent_bracket_ends_at_once(two_steps: fn() -> (Cal, SelfCal)) {
         for ch1_at_minus_1 in [74300, 75700] {
             let (master, mut sc) = two_steps();
-            assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
+            assert_eq!(
+                sc.step(&master, Rail::HIGHEST, [flat(ch1_at_minus_1), flat(74700)]),
+                Progress::Again
+            );
             assert_eq!(sc.position(), (9, Point::Mid, [0, 0]), "{ch1_at_minus_1}");
             assert_eq!(
                 (sc.current()[ChannelId::Ch1][5][1], sc.current()[ChannelId::Ch2][5][1]),
@@ -1895,7 +1899,7 @@ mod tests {
                     );
                     flat((pos * 1000.0 + rel).round() as i32)
                 });
-                match sc.step(&master, equal_halves(&sc.setup()).unwrap_or(m)) {
+                match sc.step(&master, Rail::HIGHEST, equal_halves(&sc.setup()).unwrap_or(m)) {
                     Progress::Again => {}
                     Progress::Done(c) => break c,
                     f => panic!(
@@ -1953,21 +1957,12 @@ mod tests {
         assert_eq!(a.result(), [None, None]);
         for (mean, top) in [(1000, 1i8), (2001, 3), (-30, -2)] {
             a.push([
-                Some(Sample {
-                    mean_milli_code: mean,
-                    p2p: top.unsigned_abs(),
-                    top,
-                    base: -top,
-                    rail: Rail::HIGHEST,
-                }),
+                Some(Sample { mean_milli_code: mean, p2p: top.unsigned_abs(), top, base: -top }),
                 None,
             ]);
         }
         assert!(!a.full());
-        assert_eq!(
-            a.result()[0],
-            Some(Sample { mean_milli_code: 990, p2p: 3, top: 3, base: -3, rail: Rail::HIGHEST })
-        );
+        assert_eq!(a.result()[0], Some(Sample { mean_milli_code: 990, p2p: 3, top: 3, base: -3 }));
         assert_eq!(a.result()[1], None);
     }
 
@@ -2070,7 +2065,7 @@ mod tests {
         let mut sc = SelfCal::new();
         for _ in 0..1000 {
             let m = bowed(b, bow_mc, &sc.setup(), sc.current());
-            match sc.step(&b.master, m) {
+            match sc.step(&b.master, Rail::HIGHEST, m) {
                 Progress::Again => {}
                 Progress::Done(c) => return c,
                 p => panic!("{p:?}"),
@@ -2178,12 +2173,12 @@ mod tests {
         assert_eq!(with_cell(&master, &ZERO, cell, 128), Err(CellRefusal::Code { limit: 127 }));
         assert_eq!(end_codes(&ZERO, ChannelId::Ch2, Cell::Mid), [0; 16]);
         let mut sc = SelfCal { range: 8, point: Point::Mid, ..SelfCal::new() };
-        assert_eq!(sc.step(&master, [flat(-400), flat(100)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(-400), flat(100)]), Progress::Again);
         assert_eq!(
             (sc.position(), sc.current().mid[0][4], sc.current().mid[1][4]),
             ((8, Point::Mid, [1, 0]), 12, 0)
         );
-        assert_eq!(sc.step(&master, [flat(-160), flat(100)]), Progress::Again);
+        assert_eq!(sc.step(&master, Rail::HIGHEST, [flat(-160), flat(100)]), Progress::Again);
         assert_eq!(sc.position(), (8, Point::Bw, [0, 0]), "a later reading ends at tolerance_mc");
     }
 

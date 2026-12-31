@@ -54,7 +54,6 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     }
     if let Some(o) = files.exports.shot.poll(fpga, ms, &mut time, &mut drive) {
         acq.acquire.engine.shot_release(fpga);
-        shot_advance(&mut files.shot_from_key, &mut acq.app, o.note);
         export_end(&o, ui, usb.cdc_tx, ms);
     }
     if let Some(o) = files.exports.csv.poll(
@@ -208,7 +207,7 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 
 /// The end of a data log is told: the menu offers Start again, and the note (menu item box in scope
 /// mode, the DMM note line in DMM mode) says how it ended. The end of the log poll (`log_step`) and
-/// of the log that `FileState::flush_now` ended before a power-off that left the unit on.
+/// of the log that `FileState::flush_now` ended before the PC got the unsafe drive.
 #[inline(never)]
 pub(crate) fn log_end(
     acq: &mut AcqState,

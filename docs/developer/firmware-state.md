@@ -5,7 +5,7 @@ a test command) reads the bytes from the running scope; the debug info in the EL
 its bytes mean. The structs are in `mcu/fw/src/pass/state.rs`.
 
 **Get the ELF.** Send `*IDN?`: the text after the `+` is the build id, the commit of the build. A
-[release](https://github.com/Re-OWON/firmware/releases) has one ELF for each board, named by the build id and the board: `<build id>-parallel`
+[release](https://github.com/Re-OWON/firmware/releases) has one ELF for each board, named by the build id and the board: `<build id>-hds307s`
 for the HDS307S, HDS272(S) and HDS242(S), `<build id>-hds2102_ls` for the HDS2102(S) and HDS310S,
 `<build id>-hds2202_ls` for the HDS2202(S) and HDS3202S. A release with a single update file names its
 ELF by the build id alone; v0.1.1 and older have none. Only the ELF of exactly this build and board fits.

@@ -1,5 +1,5 @@
 # The site of this repository on GitHub Pages: the documentation (docs/mkdocs.yml), and beside it the newest release, which the
-# installer page loads: manifest.json, the update file of each board and each Scope-<model>.upp that it lists. Without a release these
+# installer page loads: manifest.json, the update files and the starters that it lists. Without a release these
 # files are not there.
 # A pull request only builds the documentation, so that a broken link shows there.
 name: Pages

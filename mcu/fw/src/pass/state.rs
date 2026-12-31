@@ -367,9 +367,6 @@ pub(crate) struct FileState {
     pub(crate) log: files::logger::Logger,
     /// The arbitrary-wave file load (Gen > Type ARB<n>: pass files.rs `arb_start` / `arb_step`).
     pub(crate) arb: files::arb::ArbLoad,
-    /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no.
-    /// advances on Saved).
-    pub(in crate::pass) shot_from_key: bool,
     /// The ms of the last pass that switched the power off (`pass_power`); `POWER_OFF_MS` long no
     /// file step runs.
     pub(in crate::pass) power_off_ms: Option<u32>,
@@ -385,7 +382,7 @@ impl FileState {
     /// "flush before power loss", bounded (each step one lend, no wait). A half-done MSC transfer
     /// would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
     /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
-    ///   returned for a caller that goes on running to tell (`files::log_end`);
+    ///   returned for the unsafe drive, which runs on, to tell (`files::log_end`);
     /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished
     ///   instead: a whole-record CSV or a screenshot still needs many passes of FPGA read-out, a
     ///   removal a few sector writes;

@@ -20,22 +20,17 @@ pub(crate) fn pass_power(
     (hw.time().kick())();
     let now = hw.clock.now_cycles();
     loop_pass_top(w, diag, now);
-    // once: a power-off that came after the due time ended it (the unit may stay supplied by USB)
-    let low_battery_due = power.low_battery_off_at.is_some_and(|due_ms| {
-        app::timers::reached(hw.uptime.ms32(), due_ms)
-            && !w.files.power_off_ms.is_some_and(|at| app::timers::reached(at, due_ms))
-    });
+    let low_battery_due = power
+        .low_battery_off_at
+        .is_some_and(|due_ms| app::timers::reached(hw.uptime.ms32(), due_ms));
     let key = hw.power_key.poll(&hw.port_a, now);
     if low_battery_due || key || power.auto_off_due {
         // the log, a running save and the settings are ended before the power drops
         let Io { time, store, .. } = hw.io();
-        let log_end = w.files.flush_now(&mut store.drive(&mut time.kick(), &mut w.usb.disk));
-        // the unit can stay on (USB supply): the end of the log is told (the menu offers Start)
-        if let Some((note, source)) = log_end {
-            crate::pass::files::log_end(w.acq, w.ui, source, note, time.uptime.ms32());
-        }
+        let _ = w.files.flush_now(&mut store.drive(&mut time.kick(), &mut w.usb.disk));
         store.port_a.release_power_hold();
-        // the unit runs on while the key is held: no file step until the power is gone (pass_files)
+        // the held power key supplies the unit until it is let go (a USB cable does not): no file
+        // step until then (pass_files)
         w.files.power_off_ms = Some(time.uptime.ms32());
     }
     // the clock is read again: a power-off flush kicked the watchdog, and each kick extended the
@@ -111,19 +106,6 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
 #[cfg(test)]
 mod tests {
     use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
-
-    /// A low-battery power-off that does not cut the power (USB supply) runs once: the following
-    /// passes do not flush again (which would drop a running drive transfer) and the file steps
-    /// resume after `POWER_OFF_MS`.
-    #[test]
-    fn a_low_battery_power_off_runs_once() {
-        let mut h = Harness::boot(drive_with(&[]));
-        h.s.power.low_battery_off_at = Some(h.ms);
-        h.passes(1);
-        let first = h.s.files.power_off_ms.expect("the power-off ran");
-        h.passes(5);
-        assert_eq!(h.s.files.power_off_ms, Some(first), "the power-off ran again");
-    }
 
     /// A due auto power-off and the held power key both power off; neither restarts the scope.
     #[test]

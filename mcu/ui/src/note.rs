@@ -165,7 +165,8 @@ pub enum Message<'a> {
     BatteryLow,
     UsbHostWriting,
     /// The PC has the unsafe drive: said when it starts and for each save refused until the
-    /// restart.
+    /// restart. The menu closes while the owner works at the PC, so the text names the item that
+    /// restarts the scope.
     DriveUnprotected,
     /// Boot: the stored Self-cal comes from another FPGA build or fw arithmetic
     /// (settings::selfcal_check).
@@ -277,7 +278,6 @@ impl Message<'_> {
             | Message::Qualifier(_)
             | Message::Bode(BodeRefused::Range | BodeRefused::Dc | BodeRefused::Modulation)
             | Message::BaudFind(Err(_))
-            | Message::DriveUnprotected
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
             | Message::SettingsNotErased
@@ -290,6 +290,7 @@ impl Message<'_> {
             }
             // the format change is the planned reset after an update, the others are failures
             Message::Settings(SettingsFallback::OtherVersion)
+            | Message::DriveUnprotected
             | Message::TableChanged
             | Message::TableMissing => (Tone::Hint, Span::UntilKey),
             Message::CalibrationBad
@@ -340,7 +341,7 @@ impl fmt::Display for Message<'_> {
                     note_text!("FPGA clock fault: restarted")
                 }
             }
-            Message::DriveUnprotected => note_text!("Unsafe drive on: no save until a restart"),
+            Message::DriveUnprotected => note_text!("No save. Restart: System > System > Unsafe"),
             Message::SettingsNotErased => note_text!("Write error - S1-S8 not erased"),
             Message::BatteryLow => BATTERY_LOW,
             Message::UsbHostWriting => USB_HOST_WRITING,

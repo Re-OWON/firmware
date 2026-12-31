@@ -3,8 +3,9 @@
 use crate::console_cmd::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
 use crate::settings_io::{DEBOUNCE_MS, MIN_INTERVAL_MS, SlotOp, State, defaults};
+use app::command::Command;
 use settings::Slot;
-use ui::menu::Act;
+use ui::menu::{Act, Setting};
 
 /// Passes after which a slot change has been tried.
 const TRY_PASSES: u32 = 20;
@@ -29,6 +30,14 @@ fn note(h: &Harness) -> Option<&str> {
     h.s.ui.note.text()
 }
 
+/// File no. goes on by `steps`, as the owner's key presses take it.
+fn step_file_number(h: &mut Harness, steps: u8) {
+    let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+    let mut values = app.settings().values();
+    values[Setting::FileNumber as usize] += steps;
+    assert_eq!(app.apply(Command::MenuValues(&values), &mut ports), Ok(true));
+}
+
 /// A running scope whose S1 holds the returned state; one setting is another one since.
 fn with_s1() -> (Harness, State) {
     let mut h = Harness::boot(drive_with(&[]));
@@ -37,7 +46,7 @@ fn with_s1() -> (Harness, State) {
     h.passes(TRY_PASSES);
     assert_eq!(note(&h), Some("Saved to S1"));
     let saved = s1(&mut h).expect("S1 is saved");
-    h.s.acq.app.advance_file_number();
+    step_file_number(&mut h, 1);
     h.passes(SETTLE_PASSES);
     assert_ne!(h.s.files.saver.saved.current, saved);
     h.s.ui.note.clear();
@@ -54,9 +63,8 @@ fn change_a_setting(h: &mut Harness) {
     repair_flash();
     h.s.ui.note.clear();
     let writes = h.s.files.saver.writes;
-    // twice: another number than the drive holds, also from the defaults
-    h.s.acq.app.advance_file_number();
-    h.s.acq.app.advance_file_number();
+    // two steps: another number than the drive holds, also from the defaults
+    step_file_number(h, 2);
     for _ in 0..SETTLE_PASSES {
         h.passes(1);
         assert_eq!(note(h), None, "no key was pressed");

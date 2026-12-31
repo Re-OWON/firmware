@@ -1259,7 +1259,7 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     u.app.selfcal_measured(due);
     // the model on the same master and averaged samples decides the end
     let mut model = scope_core::selfcal::SelfCal::new();
-    let want = match model.step(&u.engine.cal, [None; 2]) {
+    let want = match model.step(&u.engine.cal, u.engine.record().rail, [None; 2]) {
         scope_core::selfcal::Progress::Failed(scope_core::selfcal::Fail::NoData, ch) => {
             (ui::selfcal_note::SelfCalNote::Failed(scope_core::selfcal::Fail::NoData), ch)
         }
@@ -2373,13 +2373,10 @@ fn settings_setters_match_the_direct_writes() {
     want.set_log_running(true);
     app.set_hold(scope_core::hold::HoldMode::Mask);
     want.set_hold(scope_core::hold::HoldMode::Mask as u8);
-    app.advance_file_number();
-    ui::menu::advance_file_number(&mut want);
     app.apply_ref_menu(ui::refs::RefMenuWrite { display: 1 });
     want.set(Setting::RefDisplay, 1);
     assert_eq!(app.settings().values(), want.values());
     assert_eq!(app.settings().log_running(), want.log_running());
-    assert_eq!(app.settings().get(Setting::FileNumber), want.get(Setting::FileNumber));
     assert_eq!((app.settings().hold(), want.hold()), (4, 4), "the Hold mode went in");
 
     // menu keys: App::menu_key / menu_overlay_key = Menu::key / overlay_key on the same choices
@@ -2911,7 +2908,7 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     assert_eq!((app.saved_state().setup, app.take_saved_change()), (*app.user(), false));
     app.user.h_pos_ps += 1;
     assert!(app.take_saved_change());
-    app.advance_file_number();
+    app.settings.set(ui::menu::Setting::FileNumber, 1);
     assert!(app.take_saved_change());
     let saved = app.gen_settings().saved_bytes();
     assert!(app.restore_gen(&saved, None) && app.take_saved_change());

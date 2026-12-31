@@ -41,7 +41,7 @@ struct Pc {
     flash: SpiFlash,
     port: PortA,
     tag: u32,
-    /// The scope flushes every pass (a low-battery power-off that does not cut the power).
+    /// The scope flushes every pass (after a power-off, while the power key is held).
     flushing: bool,
 }
 
@@ -656,7 +656,7 @@ fn a_flush_before_the_first_data_of_a_write_leaves_it_alone() {
     assert_only_written(&before, 1000, &data, data.len(), "flush before the data");
 }
 
-/// The flush every pass (low battery that does not cut the power): no hang, no shifted block, and
+/// The flush every pass (the power key held after a power-off): no hang, no shifted block, and
 /// an idle flush fails nothing.
 #[test]
 fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {

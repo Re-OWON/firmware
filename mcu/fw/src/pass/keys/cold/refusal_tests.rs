@@ -105,7 +105,7 @@ fn no_write_of_the_scope_reaches_the_unsafe_drive() {
         let due = h.s.files.saver.saved.half_gain;
         unsafe_drive(&mut h);
         assert!(h.s.usb.disk.is_unprotected(), "{name}");
-        assert_eq!(h.s.ui.note.text(), Some("Unsafe drive on: no save until a restart"));
+        assert_eq!(h.s.ui.note.text(), Some("No save. Restart: System > System > Unsafe"));
         assert_eq!(h.s.pending.reboot_at, None, "{name}: a mode of the running app");
         let given = drive_flash::host::image();
         let ms = h.ms;

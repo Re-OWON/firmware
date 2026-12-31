@@ -87,7 +87,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | page | field | options |
 |---|---|---|
 | 1 | Acquisition | Sample, Peak, HiRes, ETS |
-| 1 | Length | 4K, 8K, 32K, 64K |
+| 1 | Length | 4K, 8K, 32K, 64K; 64K with one channel on, without Math and Peak, and not on HDS2202(S) and HDS3202S |
 | 1 | XY mode | Off, On: channel 1 against channel 2 instead of time, to compare the phase of two signals |
 | 2 | Hor | Center: trigger position to the centre |
 | 2 | On fail | Count, Stop (in the place of Hor while Hold is Mask) |
@@ -95,7 +95,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 2 | Hold | Normal, Average, Persist, Envelope, Mask |
 | 3 | Segments | Off, 2, 4, 8, 16 |
 | 3 | Segment | the next capture, when stopped |
-| 3 | Low-pass | Off, 45MHz, 20MHz, 10MHz, 5MHz; with both channels on Off, 22MHz, 10MHz, 5MHz, 2.5MHz |
+| 3 | Low-pass | Off, 45MHz, 20MHz, 10MHz, 5MHz; with both channels on, and always on HDS2202(S) and HDS3202S, Off, 22MHz, 10MHz, 5MHz, 2.5MHz |
 
 ### Trigger
 
@@ -174,7 +174,7 @@ How the files reach the PC: [saving and the PC](saving.md).
 | System > Display, page | field | options |
 |---|---|---|
 | 1 | Brightness | 10% to 100% |
-| 1 | Backlight | 30s, 60s, 120s, Unlimited: the time until the light goes off |
+| 1 | Backlight | 30s, 60s, 120s, Unlimited: the time until the light goes off. The next key only switches it on |
 | 1 | Menu time | 5s, 10s, 20s, 30s, 60s |
 | 2 | Auto dim | Off, 15s, 30s, 60s: a darker light on battery |
 | 2 | Turned on | the time since the scope was switched on |

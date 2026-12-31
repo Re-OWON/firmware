@@ -94,10 +94,10 @@ def build_bootloader(out, board=None):
 
 
 def check_images(images, manifest):
-    """The files are the ones of manifest.json and fit their ranges."""
+    """The files are the ones of install.json and fit their ranges."""
     for name in FILES:
         entry = manifest["files"].get(name, {})
-        need(len(images[name]) == entry.get("length") and sha(images[name]) == entry.get("sha256"), "%s is not the file of manifest.json" % name)
+        need(len(images[name]) == entry.get("length") and sha(images[name]) == entry.get("sha256"), "%s is not the file of install.json" % name)
     need(manifest["variant"] == "R", "bootloader variant %r, only R has the USB rescue" % manifest["variant"])
     need(images[PIN].decode(errors="replace") == pin_text(manifest["variant"], images["bootloader.bin"]), "%s is not the pin of bootloader.bin" % PIN)
     need(0 < len(images["bootloader.bin"]) <= APP_BASE - FLASH_BASE, "bootloader of %d B does not fit" % len(images["bootloader.bin"]))
@@ -107,13 +107,13 @@ def check_images(images, manifest):
         need(APP_BASE + len(padded(app)) <= STATUS_PAGE - PAGE_BYTES, "app.bin of %d B reaches the record page" % len(app))
         check_vectors(app, APP_BASE)
         ids = sorted({match.decode() for match in BUILD_ID.findall(app)})   # whole ids: `<id>.dirty` contains `<id>`
-        need(ids == [build_id], "app.bin carries build id %s, manifest.json says %s" % (" ".join(ids) or "none", build_id))
+        need(ids == [build_id], "app.bin carries build id %s, install.json says %s" % (" ".join(ids) or "none", build_id))
     except AssertionError as e:
         raise Refused(str(e)) from None
 
 
 def build(out, board=None):
-    """The release app and the bootloader into the new directory `out`: bootloader.bin app.bin (+ the ELFs), manifest.json, the bootloader pin.
+    """The release app and the bootloader into the new directory `out`: bootloader.bin app.bin (+ the ELFs), install.json, the bootloader pin.
     `board` as in `cargo`.
     Returns (manifest, {file name: bytes})."""
     assert not git("status", "--porcelain", "--", "mcu", LINKER), (
@@ -127,7 +127,7 @@ def build(out, board=None):
                 "files": {name: {"length": len(images[name]), "sha256": sha(images[name])} for name in FILES}}
     images[PIN] = open(os.path.join(out, PIN), "rb").read()
     check_images(images, manifest)
-    json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"), indent=1)
+    json.dump(manifest, open(os.path.join(out, "install.json"), "w"), indent=1)
     print("INSTALL_BUILD PASS app %s %s out=%s" % (manifest["app_build"], " ".join("%s=%dB" % (n, len(images[n])) for n in FILES), out))
     return manifest, images
 

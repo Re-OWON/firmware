@@ -1,4 +1,4 @@
-//! The note line: show / clear / expire, the file-save result and the Shot-key File no. advance.
+//! The note line: show / clear / expire, and the file-save result.
 use crate::pass::state::{AcqState, UiState};
 use ui::note::Message;
 use ui::screen::Page;
@@ -21,26 +21,6 @@ pub(crate) fn file_result_note(
     let name = name.map_or("", |n| n.text(&mut text));
     if !ui.note.show(ms, Message::File(result, name)) {
         ui.menu.set_note(ui::menu::Act::SaveFile, result.word());
-    }
-}
-
-/// `FileState::shot_from_key`: the running screenshot came from the Shot key (set at the start,
-/// taken at its end).
-#[inline(never)]
-pub(crate) fn shot_mark(slot: &mut bool, from_key: bool) {
-    *slot = from_key;
-}
-
-/// A Shot-key image save that ended Saved advances File no. (8 wraps to 1); the settings saver
-/// writes it with the next debounced record.
-#[inline(never)]
-pub(crate) fn shot_advance(
-    slot: &mut bool,
-    app: &mut app::command::App,
-    result: files::FileResult,
-) {
-    if core::mem::take(slot) && result == files::FileResult::Saved {
-        app.advance_file_number();
     }
 }
 

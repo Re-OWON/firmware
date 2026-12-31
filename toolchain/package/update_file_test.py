@@ -54,14 +54,14 @@ def check():
     """All of the above; returns the length of the file."""
     app = bytes(i * 7 & 0xFF for i in range(600))
     fpga = update_file.Fpga(bytes(i ^ 0x5A for i in range(100)), 0x53C3, 0x0102)
-    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga, b'restore' * 13, 'parallel')
+    pack = update_file.Package(COMMIT, flashmap.APP_BASE, b'loader' * 9, b'boot' * 11, app, fpga, b'restore' * 13, 'hds307s')
     parts = (pack.loader, pack.bootloader, app, fpga.image, pack.restore)
     blob = update_file.build(pack)
     assert update_file.parse(blob) == pack
     assert (blob[:8], blob[12:32].hex(), update_file.HEADER) == (b'REOWONUP', COMMIT, 100)
     assert struct.unpack_from('<I', blob, 8) == (4,)
     assert struct.unpack_from('<10I', blob, 32) == tuple(n for part in parts for n in (len(part), zlib.crc32(part)))
-    assert struct.unpack_from('<IHH16sI', blob, 72) == (flashmap.APP_BASE, 0x53C3, 0x0102, b'parallel'.ljust(16, b'\0'), zlib.crc32(blob[:96]))
+    assert struct.unpack_from('<IHH16sI', blob, 72) == (flashmap.APP_BASE, 0x53C3, 0x0102, b'hds307s'.ljust(16, b'\0'), zlib.crc32(blob[:96]))
     assert blob[100:] == b''.join(parts)
 
     for at in range(len(blob)):

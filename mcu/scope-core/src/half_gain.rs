@@ -7,9 +7,10 @@
 
 use crate::channel::ChannelId;
 use crate::fe::HalfMatch;
+use crate::meas_stream::SignalLevels;
 use crate::measure::Update;
 use crate::num::{div_round, isqrt};
-use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, Sample, half_setup};
+use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, half_setup};
 use crate::setup::Setup;
 
 /// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC
@@ -109,14 +110,14 @@ impl GainRun {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn push(&mut self, u: Option<&Update>) -> GainStep {
-        let Some((bin, s)) = u.and_then(|u| Some((u.levels.tone?, Sample::from(u)))) else {
+        let Some((bin, levels)) = u.and_then(|u| Some((u.levels.tone?, &u.levels))) else {
             return GainStep::Failed(GainFail::NoSignal);
         };
         let (re, im) = (i64::from(bin.re), i64::from(bin.im));
         // <= 128 x 32768 x 2, RECORDS of them < 2^27
         let mag = isqrt((re * re + im * im) as u64) as u32;
         if self.kind == 0 {
-            if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, &s) {
+            if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, levels) {
                 return GainStep::Failed(f);
             }
         }
@@ -139,14 +140,14 @@ impl GainRun {
 
 /// A record with the sum words holds the sine asked for: `amp` = its bin's amplitude (milli-codes).
 #[cfg_attr(target_os = "none", optimize(size))]
-fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
-    if s.clipped() {
+fn usable(amp: i32, levels: &SignalLevels) -> Result<(), GainFail> {
+    if levels.levels_at_rail() {
         return Err(GainFail::Clipped);
     }
     if amp < NO_SIGNAL_MC {
         return Err(GainFail::NoSignal);
     }
-    if (i32::from(s.p2p) * 500 - amp).abs() > amp / 100 * SINE_PCT {
+    if (i32::from(levels.pkpk()) * 500 - amp).abs() > amp / 100 * SINE_PCT {
         return Err(GainFail::NotSine);
     }
     if !AMP_MC.contains(&amp) {

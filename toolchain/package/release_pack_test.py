@@ -39,7 +39,7 @@ def good():
     return {"loader": noise(9000), "bootloader": noise(4000), "app": app_for(noise(9000), "hds307s"), "fpga": noise(5000), "restore": noise(5000)}
 
 
-def pack_of(parts, board="parallel"):
+def pack_of(parts, board="hds307s"):
     return update_file.Package("c" * 40, release_pack.APP_BASE, parts["loader"], parts["bootloader"], parts["app"],
                                update_file.Fpga(parts["fpga"], 0x1234, 7), parts["restore"], board)
 
@@ -67,6 +67,11 @@ def fake_app(board):
     """An app image boot_own_images.check_images takes: vectors at the app base, the build id of HEAD, for `board`."""
     build_id = (boot_own_images.APP_VERSION + "+" + HEAD[:9]).encode()
     return app_for(plant(boot_own_images.app_image(5000, 1), 0x400, b"\0" + build_id + b"\0"), board)
+
+
+def release_name(what, extension):
+    """The name of a file of the release of HEAD; `what`: its board and kind."""
+    return f"reowon-{what}-{boot_own_images.APP_VERSION}-{HEAD[:9]}.{extension}"
 
 
 def fake_fpga():
@@ -135,6 +140,8 @@ class Fixture:
             with open(elf, "rb") as f:
                 return f.read()
         self.builds += 1
+        with open(os.path.join(out, name + ".elf"), "wb") as f:
+            f.write(b"ELF" + self.built(name)[self.board])
         with open(os.path.join(out, name + ".bin"), "wb") as f:
             f.write(self.built(name)[self.board])
         return self.built(name)[self.board]
@@ -173,8 +180,7 @@ def writes_the_release(f):
     manifest = f.release("good")
     f.bundles.reverse()
     f.bundle("hds307s")
-    names = {"parallel": "REOWON-HDS307S-HDS272-HDS242.UPP", "hds2102_ls": "REOWON-HDS2102-HDS310S.UPP",
-             "hds2202_ls": "REOWON-HDS2202-HDS3202S.UPP"}
+    names = {board: release_name(f"{board}-update", "upp") for board in BOARDS}
     held = {}
     for name in os.listdir(f.path("good")):
         with open(f.path("good", name), "rb") as file:
@@ -183,10 +189,12 @@ def writes_the_release(f):
     with open(os.path.join(boot_own_images.MCU, "Cargo.toml"), "rb") as cargo_toml:
         version = tomllib.load(cargo_toml)["workspace"]["package"]["version"]
     measure = lambda data: {"length": len(data), "sha256": release_pack.sha(data)}
-    updates = [f"Scope-{model}.upp" for model in ("HDS307S", "HDS272S", "HDS272", "HDS242S", "HDS242")]
-    same = [sorted(held) == sorted([*names.values(), *updates, "manifest.json"]), written == manifest, written["version"] == version,
+    updates = [release_name(f"hds307s-starter_{model}", "upp") for model in ("hds307s", "hds272s", "hds272", "hds242s", "hds242")]
+    elfs = {board: release_name(f"{board}-app", "elf") for board in BOARDS}
+    same = [sorted(held) == sorted([*names.values(), *updates, *elfs.values(), "manifest.json"]), written == manifest, written["version"] == version,
             written["commit"] == HEAD, written["app_build"].endswith("+" + HEAD[:9]), [file["name"] for file in written["loader_packages"]] == updates,
-            [file["board"] for file in written["files"]] == list(names)]
+            [file["board"] for file in written["files"]] == list(names),
+            written["elf_files"] == [{"name": elfs[board], "board": board, **measure(b"ELF" + f.apps[board])} for board in BOARDS]]
     for file, board in zip(written["files"], BOARDS):
         parts = {"loader": f.pinned["loader_image"], "bootloader": f.bootloaders[board], "app": f.apps[board], "fpga": f.fpga[board],
                  "restore": f.pinned[board + "-fpga-restore"]}
@@ -204,18 +212,19 @@ def makes_a_scope_upp_for_the_boards_of_the_switch(f):
     saved, built = (upp.SCOPE_UPP_BOARDS, board_tags.tried_tags), f.builds
     try:
         board_tags.tried_tags = lambda: {"HDS272SE_1"}
-        upp.SCOPE_UPP_BOARDS = ("parallel", "hds2102_ls")
+        upp.SCOPE_UPP_BOARDS = ("hds307s", "hds2102_ls")
         ok = [f.refused("SCOPE_UPP_BOARDS names the board hds2102_ls"), f.builds == built]
-        upp.SCOPE_UPP_BOARDS = ("parallel",)
+        upp.SCOPE_UPP_BOARDS = ("hds307s",)
         listed, tags = f.release("switched")["loader_packages"], {
             "HDS307S": "HDS272SE_1", "HDS272S": "HDS272S_1", "HDS272": "HDS272_1", "HDS242S": "HDS242S_1", "HDS242": "HDS242_1"}
     finally:
         upp.SCOPE_UPP_BOARDS, board_tags.tried_tags = saved
-    ok.append(sorted(n for n in os.listdir(f.path("switched")) if n.endswith(".upp")) == sorted(f"Scope-{model}.upp" for model in tags))
+    starter = lambda model: release_name(f"hds307s-starter_{model.lower()}", "upp")
+    ok.append(sorted(n for n in os.listdir(f.path("switched")) if "-starter_" in n) == sorted(map(starter, tags)))
     for (model, tag), entry in zip(tags.items(), listed, strict=True):
-        with open(f.path("switched", f"Scope-{model}.upp"), "rb") as file:
+        with open(f.path("switched", starter(model)), "rb") as file:
             blob = file.read()
-        ok += [entry == {"name": f"Scope-{model}.upp", "model": model, "board": "parallel", "length": len(blob), "sha256": release_pack.sha(blob)},
+        ok += [entry == {"name": starter(model), "model": model, "board": "hds307s", "length": len(blob), "sha256": release_pack.sha(blob)},
                is_loader_package(blob, f.pinned["loader_image"], tag)]
     return all(ok)
 
@@ -224,8 +233,8 @@ def asks_for_one_image_of_each_board(f):
     """A release without the file of a board leaves its owners with none; of two images for one board nobody knows which was meant."""
     every = f.bundles
     ok, built = [], f.builds
-    for bundles, want in ((every[:1], "no FPGA image for the board hds2102_ls, hds2202_ls"), (every[1:], "no FPGA image for the board parallel"),
-                          (every[:2], "no FPGA image for the board hds2202_ls"), ([*every, every[0]], "two FPGA images for the board parallel")):
+    for bundles, want in ((every[:1], "no FPGA image for the board hds2102_ls, hds2202_ls"), (every[1:], "no FPGA image for the board hds307s"),
+                          (every[:2], "no FPGA image for the board hds2202_ls"), ([*every, every[0]], "two FPGA images for the board hds307s")):
         f.bundles = bundles
         ok.append(f.refused(want))
     f.bundles = every
@@ -285,7 +294,7 @@ def builds_the_app_for_its_board(f):
     says two, is refused like it."""
     ok, own = [], f.apps
     f.apps = {**own, "hds307s": own["hds2102_ls"], "hds2102_ls": own["hds307s"]}
-    ok.append(f.refused("build for the board parallel", "not the one for the board hds307s: its mark has the board code 1, and that board has the code 0"))
+    ok.append(f.refused("build for the board hds307s", "not the one for the board hds307s: its mark has the board code 1, and that board has the code 0"))
     f.apps = dict.fromkeys(BOARDS, own["hds307s"])
     ok.append(f.refused("build for the board hds2102_ls", "not the one for the board hds2102_ls: its mark has the board code 0"))
     f.apps = {**own, "hds2102_ls": plant(own["hds2102_ls"], 0x600, bytes(8))}
@@ -357,7 +366,7 @@ def ships_only_what_was_checked(f):
     f.checked = os.path.join(f.tmp, "checked")
     ok = []
     paths = {"bootloader": "boot/hds307s-boot", "app": "release/hds307s-fw"}
-    for directory, board in (("parallel", "hds307s"), ("hds2102_ls", "hds2102_ls"), ("hds2202_ls", "hds2202_ls")):
+    for directory, board in (("hds307s", "hds307s"), ("hds2102_ls", "hds2102_ls"), ("hds2202_ls", "hds2202_ls")):
         ok.append(f.refused("no checked bootloader", f"checked/{directory}/boot"))
         for name, path in paths.items():
             os.makedirs(os.path.dirname(f.path("checked", directory, path)))

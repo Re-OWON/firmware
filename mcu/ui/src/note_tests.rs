@@ -270,7 +270,8 @@ fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
 }
 
 /// The put sites of the setting slots, the files, the low battery and the USB host write: all last
-/// a fixed time (INFO_MS, or ERROR_MS for errors and hints).
+/// a fixed time (INFO_MS, or ERROR_MS for errors and hints), but for the unsafe drive (until the
+/// next key).
 fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 17] {
     [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
@@ -325,10 +326,10 @@ fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 17
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
         (
-            "Unsafe drive on: no save until a restart",
+            "No save. Restart: System > System > Unsafe",
             Message::DriveUnprotected,
             Tone::Hint,
-            Some(ERROR_MS),
+            None,
         ),
     ]
 }

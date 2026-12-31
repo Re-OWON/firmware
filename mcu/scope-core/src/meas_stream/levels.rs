@@ -157,6 +157,11 @@ impl SignalLevels {
         self.rail.reached(self.min, self.max)
     }
 
+    /// Top or base of a channel at its rail; a few samples at the rail are no level.
+    pub fn levels_at_rail(&self) -> bool {
+        self.rail.reached(self.base, self.top)
+    }
+
     pub fn pkpk(&self) -> u8 {
         (i16::from(self.max) - i16::from(self.min)) as u8
     }

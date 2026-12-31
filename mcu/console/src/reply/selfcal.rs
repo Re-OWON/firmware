@@ -339,8 +339,7 @@ mod tests {
     }
 
     fn sample(mean_milli_code: i32, p2p: u8, base: i8, top: i8) -> Sample {
-        let rail = scope_core::meas_stream::Rail::HIGHEST;
-        Sample { mean_milli_code, p2p, top, base, rail }
+        Sample { mean_milli_code, p2p, top, base }
     }
 
     // The host text of each record below: the host decoder's selftest (same raw literals).

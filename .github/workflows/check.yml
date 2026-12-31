@@ -124,7 +124,7 @@ jobs:
           [ "$found" = 1 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: firmware-${{ matrix.name }}
+          name: firmware-${{ matrix.board }}
           # hds307s_fw* = the ELF as linked and its .linkcold/, by which `Size and stack` tells an address from a number
           path: |
             mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
@@ -149,7 +149,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
-          name: firmware-${{ matrix.name }}
+          name: firmware-${{ matrix.board }}
           path: mcu/target/thumbv7em-none-eabihf   # the parent of the two paths of the artifact
       - name: Size and stack
         run: sh toolchain/flash/stack_frames.sh
@@ -303,7 +303,7 @@ jobs:
         run: bash toolchain/ci/fpga_image.sh "$RUNNER_TEMP/chipdb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: fpga-image-${{ matrix.name }}-${{ matrix.seed && format('seed{0}', matrix.seed) || 'pinned' }}
+          name: fpga-image-${{ matrix.board }}-${{ matrix.seed && format('seed{0}', matrix.seed) || 'pinned' }}
           path: |
             fpga/build/pnr/runs/*/fpga.bin
             fpga/build/pnr/runs/*/stamp.txt
@@ -346,10 +346,6 @@ jobs:
           mkdir /tmp/checked
           for d in /tmp/artifacts/firmware-*; do mv "$d" "/tmp/checked/${d##*/firmware-}"; done
           python3 -I toolchain/package/release_pack.py --checked /tmp/checked /tmp/release /tmp/images/*-pinned/* /tmp/images/*-seed"$SEED"/*
-      - name: Add the ELF of each app   # BUILD-BOARD: BUILD is the part of the version in *IDN? after the +
-        run: |
-          build=$(jq -er '.app_build | split("+")[1]' /tmp/release/manifest.json)
-          for d in /tmp/checked/*; do cp "$d/release/hds307s-fw" "/tmp/release/$build-${d##*/}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: release${{ matrix.seed && format('-seed{0}', matrix.seed) }}
@@ -394,8 +390,7 @@ jobs:
           test "$(jq -r .commit manifest.json)" = "$GITHUB_SHA"
           found=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[].ref | select(. == \"refs/tags/$tag\")")
           if [ -n "$found" ]; then echo "no new version: $tag exists"; exit 0; fi
-          # the update file and the ELF of each board, and each Scope-<model>.upp
-          names=$(jq -er '((.app_build | split("+")[1]) as $build | .files[] | .name, "\($build)-\(.board)"), .loader_packages[].name' manifest.json)
+          names=$(jq -er '(.files + .elf_files + .loader_packages)[].name' manifest.json)
           mapfile -t files <<< "$names"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --latest --generate-notes manifest.json "${files[@]}"
           gh workflow run pages.yml --ref main

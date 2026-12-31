@@ -1557,18 +1557,6 @@ fn confirm_other_keys_are_handed_back_to_the_fw() {
     }
 }
 
-/// After a Shot-key image save File no. advances by one, 8 wraps to 1.
-#[test]
-fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
-    let mut m = Menu::new();
-    m.set(Setting::FileNumber, 2);
-    m.advance_file_number();
-    assert_eq!(m.get(Setting::FileNumber), 3, "IMAGE3 -> IMAGE4");
-    m.set(Setting::FileNumber, 7);
-    m.advance_file_number();
-    assert_eq!(m.get(Setting::FileNumber), 0, "IMAGE8 -> IMAGE1");
-}
-
 // ---- the running Self-cal panel ------------------------------------------------------------
 
 /// What the fw draws for a screen with this menu: the menu, then the run panel (draw_screen's two

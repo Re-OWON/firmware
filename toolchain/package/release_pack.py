@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a release from one committed tree: an update file for each board and manifest.json.
+"""Builds a release from one committed tree: an update file and an ELF for each board, a starter for each model, and manifest.json.
 
   release_pack.py [--checked DIR] OUT_DIR BUNDLE...
 
@@ -10,15 +10,16 @@ BUNDLE    the directory of an FPGA image build, one for each board of toolchain/
           tests were checked. The app and the bootloader built here for that board have to be the same bytes
 Last line: VERDICT release BUILT | VERDICT release FAIL: <reason>. Exit 0 = BUILT, 1 = FAIL, 2 = wrong usage.
 
-An update file (update_file.py; its name: release_file of boards.json) holds five parts. The app is built here from the checked-out commit once for each board
+file_names.py makes the name of each file. An update file (update_file.py) holds five parts. The app is built here from the checked-out commit once for each board
 (HDS_BOARD): its register table and its ADC code are those of one board. The bootloader, built here too, and the RAM loader are the same in every file; the
 FPGA image of the BUNDLE and the restore image are those of the board. The loader and the restore image are the files
 loader_image.bin and <board>-fpga-restore.bin of toolchain/flash and not built here. A .pin file holds the sha256 of its image, and the words `no scope run`
 behind it as long as that image has not run on a scope: then the build says so in a line NOTE.
-For each board of SCOPE_UPP_BOARDS (upp.py) a release also has a Scope-<model>.upp for each of its models: the same RAM loader as an update of
+For each board of SCOPE_UPP_BOARDS (upp.py) a release also has a starter for each of its models: the same RAM loader as an update of
 the original bootloader, with the start code of loader_start.py in front. The owner copies it to the drive as Scope.upp.
+The ELF of the app is the one of --checked, or without it the one built here, whose debug data names folders of this computer.
 manifest.json names the version (that of mcu/Cargo.toml), the commit, the compiler and the tools, and in `files` each update file with its board, length and
-sha256 and those of its parts; in `loader_packages` the Scope-<model>.upp files the same way, with their `model`.
+sha256 and those of its parts; the same way in `loader_packages` the starters, with their `model`, and in `elf_files` the ELF files.
 Refused, each with its own message: an uncommitted tree, a board without a BUNDLE or with two, a BUNDLE for a board that BOARDS does not list, a board of SCOPE_UPP_BOARDS
 on whose scopes the loader never ran, a board without a restore image, an FPGA or restore image of another board than the HDS307S without the record that its pads were compared with the original image
 (package.check_pad_record), an app compiled for another register map than the FPGA image, an app without exactly one mark of its
@@ -37,6 +38,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "flash"))
 import board_tags  # noqa: E402
 import boot_own_images  # noqa: E402
+import file_names  # noqa: E402
 import loader_start  # noqa: E402
 import package  # noqa: E402
 import update_file  # noqa: E402
@@ -46,6 +48,7 @@ from flashmap import APP_BASE  # noqa: E402
 TOOLCHAIN = os.path.dirname(HERE)
 FLASH = os.path.join(TOOLCHAIN, "flash")           # .bin and .pin of each pinned image
 LOADER_FILE = "loader_image"                       # the pinned loader, one for every board
+CHECKED_APP = "release/hds307s-fw"                 # the ELF of the app in the directory of a board in --checked
 NO_SCOPE_RUN = "no scope run"                      # behind the sha256 in a .pin file
 BUILD_FAULTS = (AssertionError, OSError, ValueError, subprocess.CalledProcessError, package.BuildError, boot_own_images.Refused)
 
@@ -66,7 +69,7 @@ def check_clean():
 
 def restore_file(board):
     """The file name of the pinned restore image of `board` (a name of boards.json), without .bin or .pin."""
-    return board_tags.fpga_board(board) + "-fpga-restore"
+    return board + "-fpga-restore"
 
 
 def read_pin(name, directory=FLASH):
@@ -105,7 +108,7 @@ def restore_image(board, directory=FLASH):
     image = pinned_image(name, directory)
     try:
         package.check_bitstream(image, package.SLOT_B_LENGTH, "slot B")
-        package.check_pad_record(path, image, "restore", board_tags.fpga_board(board))
+        package.check_pad_record(path, image, "restore", board)
     except (AssertionError, package.BuildError) as e:
         raise ReleaseError(f"restore image {name}: {e}") from None
     return image
@@ -113,10 +116,10 @@ def restore_image(board, directory=FLASH):
 
 def bundles_by_board(bundles):
     """{board: BUNDLE}, in the order of boards.json: exactly one for each board, told apart by their stamp.txt."""
-    found, boards = {}, board_tags.release_files()
+    found, boards = {}, board_tags.BOARDS
     for bundle in bundles:
         try:
-            board = board_tags.board_name(package.stamp_board(os.path.join(bundle, "fpga.bin")) or "hds307s")
+            board = package.stamp_board(os.path.join(bundle, "fpga.bin")) or "hds307s"
         except BUILD_FAULTS as e:
             raise ReleaseError(f"{bundle}: {e}") from None
         if board not in boards:
@@ -157,7 +160,7 @@ def check_no_host_path(parts):
 def check_same(images, checked, work):
     """The raw images of the ELF files in `checked` are the built ones. The ELF files may differ: their debug data names the target directory."""
     os.makedirs(work)
-    for name, elf in (("bootloader", "boot/hds307s-boot"), ("app", "release/hds307s-fw")):
+    for name, elf in (("bootloader", "boot/hds307s-boot"), ("app", CHECKED_APP)):
         try:
             image = boot_own_images.raw_binary(os.path.join(checked, elf), work, name)
         except BUILD_FAULTS as e:
@@ -169,12 +172,17 @@ def check_same(images, checked, work):
 
 def build_board(work, board, bundle):
     """(manifest of the build, its images, the FPGA image of `bundle`) for one board, in a new directory in `work`."""
-    fpga_board = board_tags.fpga_board(board)
-    built, images = boot_own_images.build(os.path.join(work, board), fpga_board)
+    built, images = boot_own_images.build(os.path.join(work, board), board)
     # the ELF where cargo put it, before the build for the next board: the register table of its build lies beside it, not beside its copy in `work`
-    fpga = package.fpga_of(bundle, os.path.join(boot_own_images.TARGET, "release", "hds307s-fw"), fpga_board)
-    package.check_app_board(images["app.bin"], fpga_board)
+    fpga = package.fpga_of(bundle, os.path.join(boot_own_images.TARGET, "release", "hds307s-fw"), board)
+    package.check_app_board(images["app.bin"], board)
     return built, images, fpga
+
+
+def app_elf(work, board, checked=None):
+    """The ELF of the app for `board` that a release holds, after build_packs()."""
+    with open(os.path.join(work, board, "app.elf") if checked is None else os.path.join(checked, board, CHECKED_APP), "rb") as f:
+        return f.read()
 
 
 def build_packs(work, bundles, loader, restores, checked=None):
@@ -207,7 +215,7 @@ def build_packs(work, bundles, loader, restores, checked=None):
 
 
 def loader_packages(loader):
-    """{model: (board, bytes)} of every Scope.upp a release holds with the image `loader`: one for each model of a board of SCOPE_UPP_BOARDS."""
+    """{model: (board, bytes)} of every starter a release holds with the image `loader`: one for each model of a board of SCOPE_UPP_BOARDS."""
     try:
         models = board_tags.models()
         return {models[tag]: (board, upp.encode(plain)) for board in upp.scope_upp_boards()
@@ -216,34 +224,32 @@ def loader_packages(loader):
         raise ReleaseError(f"Scope.upp: {e}") from None
 
 
-def loader_file(model):
-    """The name of the Scope.upp of `model` in a release."""
-    return f"Scope-{model}.upp"
-
-
-def loader_entries(updates):
+def loader_entries(updates, app_build):
     """The list `loader_packages` of manifest.json for what loader_packages() gives."""
-    return [{"name": loader_file(model), "model": model, "board": board, **measure(blob)} for model, (board, blob) in updates.items()]
+    return [{"name": file_names.starter_name(board, model, app_build), "model": model, "board": board, **measure(blob)} for model, (board, blob) in updates.items()]
 
 
 def measure(data):
     return {"length": len(data), "sha256": sha(data)}
 
 
-def write_release(out, packs, updates, facts, nextpnr):
-    """OUT must not exist; the update file of each of `packs`, the files `updates` of loader_packages() and manifest.json (`facts`, then the measures of what was written).
-    `nextpnr`: {board: the version that made its FPGA image}."""
-    names, blobs, files = board_tags.release_files(), {}, []
+def write_release(out, packs, elfs, updates, facts, nextpnr):
+    """OUT must not exist; the update file of each of `packs`, the files `updates` of loader_packages(), the ELF files `elfs` ({board: bytes}) and
+    manifest.json (`facts`, then the measures of what was written). `nextpnr`: {board: the version that made its FPGA image}."""
+    app_build, blobs, files = facts["app_build"], {}, []
     for board, pack in packs.items():
-        blob = update_file.build(pack)
+        name, blob = file_names.update_name(board, app_build), update_file.build(pack)
         if update_file.parse(blob) != pack:
-            raise ReleaseError(f"{names[board]} does not read back")
-        blobs[names[board]] = blob
-        files.append({"name": names[board], "board": board, **measure(blob),
+            raise ReleaseError(f"{name} does not read back")
+        blobs[name] = blob
+        files.append({"name": name, "board": board, **measure(blob),
                       "fpga": {"id": "%04x" % pack.fpga.image_id, "map_rev": pack.fpga.map_rev, "nextpnr": nextpnr[board]},
-                      "parts": {name: measure(data) for name, data in parts_of(pack).items()}})
-    blobs.update((loader_file(model), blob) for model, (_board, blob) in updates.items())
-    manifest = {**facts, "files": files, "loader_packages": loader_entries(updates)}
+                      "parts": {part: measure(data) for part, data in parts_of(pack).items()}})
+    starters = loader_entries(updates, app_build)
+    elf_files = [{"name": file_names.elf_name(board, app_build), "board": board, **measure(elf)} for board, elf in elfs.items()]
+    blobs.update((row["name"], updates[row["model"]][1]) for row in starters)
+    blobs.update((row["name"], elfs[row["board"]]) for row in elf_files)
+    manifest = {**facts, "files": files, "loader_packages": starters, "elf_files": elf_files}
     os.makedirs(out)
     for name, data in blobs.items():
         with open(os.path.join(out, name), "wb") as f:
@@ -267,7 +273,8 @@ def release(out, bundles, checked=None, images=FLASH):
     print("build directory", work, flush=True)
     packs, facts = build_packs(work, bundles, loader, restores, checked)
     nextpnr = {board: package.stamp_word(os.path.join(bundle, "fpga.bin"), "fork", r"\w+") for board, bundle in bundles.items()}
-    return write_release(out, packs, updates, {"version": boot_own_images.APP_VERSION, **facts}, nextpnr)
+    elfs = {board: app_elf(work, board, checked) for board in packs}
+    return write_release(out, packs, elfs, updates, {"version": boot_own_images.APP_VERSION, **facts}, nextpnr)
 
 
 def main(args):
@@ -288,7 +295,7 @@ def main(args):
         print("bootloader and app of each board are the checked ones")
     for file in manifest["files"]:
         print(f"wrote {args[0]}: {file['name']} {file['length']} B: " + ", ".join(f"{n} {m['length']} B" for n, m in file["parts"].items()))
-    for file in manifest["loader_packages"]:
+    for file in manifest["loader_packages"] + manifest["elf_files"]:
         print(f"wrote {args[0]}: {file['name']} {file['length']} B")
     print("VERDICT release BUILT")
     return 0

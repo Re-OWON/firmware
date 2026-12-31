@@ -463,7 +463,8 @@ fn value_scaled(
     };
     let codes = |n: i64| level(n * 1000);
     let l = &u.levels;
-    let clipped = |c: i8| math && (c == i8::MIN || c == i8::MAX);
+    // one code, as `SignalLevels::clipped` asks it of both extremes
+    let code_clipped = |c: i8| math && (c == i8::MIN || c == i8::MAX);
     let gnd = i64::from(pos);
     match k {
         Kind::Freq | Kind::Period if u.aliased => None,
@@ -471,10 +472,10 @@ fn value_scaled(
         Kind::Period => Some(Value::Ps(u.period_ps(rate)?)),
         // an overdriven channel: the signal goes on past every level of the record
         _ if !math && l.at_rail() => None,
-        Kind::Amp if clipped(l.top) || clipped(l.base) => None,
-        Kind::Min if clipped(l.min) => None,
-        Kind::Max if clipped(l.max) => None,
-        Kind::PkPk if clipped(l.min) || clipped(l.max) => None,
+        Kind::Amp if code_clipped(l.top) || code_clipped(l.base) => None,
+        Kind::Min if code_clipped(l.min) => None,
+        Kind::Max if code_clipped(l.max) => None,
+        Kind::PkPk if code_clipped(l.min) || code_clipped(l.max) => None,
         Kind::Amp => codes(i64::from(l.top) - i64::from(l.base)),
         Kind::Min => codes(i64::from(l.min) - gnd),
         Kind::Max => codes(i64::from(l.max) - gnd),
@@ -482,7 +483,7 @@ fn value_scaled(
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
         Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
         Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Duty
-            if u.aliased || clipped(l.top) || clipped(l.base) =>
+            if u.aliased || code_clipped(l.top) || code_clipped(l.base) =>
         {
             None
         }

@@ -324,7 +324,9 @@ mod tests {
         let start = saver.saved.current;
         assert_eq!(start.menu, ui::menu::saved_form(app.saved_state().menu));
 
-        app.advance_file_number();
+        let mut changed = app.saved_state();
+        changed.menu[ui::menu::Setting::FileNumber as usize] = 1;
+        app.load_boot(&changed, |_| ui::refs::RefMenuWrite { display: 0 });
         saver.dirty_at = None;
         saver.follow(&mut app, 10);
         assert_eq!(saver.dirty_at, Some(10));

@@ -127,10 +127,6 @@ impl Menu {
         self.user.set_measures(mask);
     }
 
-    pub(crate) fn advance_file_number(&mut self) {
-        menu::advance_file_number(&mut self.user);
-    }
-
     pub(crate) fn decode(&self) -> scope_core::decode::menu::DecodeOptions {
         self.user.decode()
     }

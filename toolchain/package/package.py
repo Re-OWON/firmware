@@ -119,7 +119,7 @@ def check_board(fpga_path, board=None):
     """Refuses an FPGA image that was built for another board than `board` (default: the one of this tree). The image id and the map revision are the
     same on every board, so the `board=` word of the DEVIATIONS line of its stamp.txt decides. pnr.sh writes that word since there is a second
     board: a stamp without it is of an image for the HDS307S."""
-    board = board or board_tags.FPGA_BOARD
+    board = board or board_tags.BOARD
     word = stamp_board(fpga_path)
     stamped = word or 'hds307s'
     if stamped != board:
@@ -172,7 +172,7 @@ def check_pad_record(path, image, kind, board=None):
     """Refuses the FPGA image `image` (the bytes of the file `path`; kind = product or restore) without a record that its pads were compared with
     the original image of `board` (default: the one of this tree). fpga/scope/verify/chip_lvds/image_pads.sh writes it on PASS: <path without .bin>.pads. That file counts
     where it exists, also emptied by a run that failed; without it the record in PAD_RECORDS for the sha256 of the image. The HDS307S needs none. Returns the file of the record."""
-    board = board or board_tags.FPGA_BOARD
+    board = board or board_tags.BOARD
     if board == 'hds307s':
         return
     sha256, beside = hashlib.sha256(image).hexdigest(), os.path.splitext(path)[0] + '.pads'

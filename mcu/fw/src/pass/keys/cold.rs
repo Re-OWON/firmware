@@ -241,20 +241,17 @@ pub(super) fn file_act(
             clock: hw.clock,
             ac: &mut acq.acquire,
         };
-        match screenshot_flash(&mut glass, &state, &mut files.exports.shot) {
-            Ok(_) => shot_mark(&mut files.shot_from_key, shot_key),
-            Err(refused) => {
-                // refused: a save still removes its failed file, or the read-out refuses the claim;
-                // or a failed band push left the glass part old (no true picture to save)
-                ui.menu.set_note(
-                    a,
-                    match refused {
-                        ShotRefused::Busy => "Busy",
-                        ShotRefused::GlassCut => "Draw failed",
-                    },
-                );
-                ui.redraw.request();
-            }
+        if let Err(refused) = screenshot_flash(&mut glass, &state, &mut files.exports.shot) {
+            // refused: a save still removes its failed file, or the read-out refuses the claim;
+            // or a failed band push left the glass part old (no true picture to save)
+            ui.menu.set_note(
+                a,
+                match refused {
+                    ShotRefused::Busy => "Busy",
+                    ShotRefused::GlassCut => "Draw failed",
+                },
+            );
+            ui.redraw.request();
         }
     } else {
         let ch = scope_core::channel::ChannelId::of(

@@ -52,6 +52,8 @@ A decode log needs a running scope with Decode on. Otherwise Start shows a note:
 1. Connect the USB cable. The scope appears as a drive.
 2. Copy the files, eject the drive on the PC, then pull the cable.
 
+A file saved while the drive is open on the PC does not show there, and the PC can then no longer write to the drive. Eject the drive and plug the cable in again.
+
 The drive has been tested with Linux only, not with Windows or macOS.
 
 ## Keep your settings
@@ -73,8 +75,9 @@ A saved spectrum is drawn only over a spectrum with the same start, frequency pe
 While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
 
 1. Press System, F2 (System), F3 (Unsafe drive), and F3 again to confirm. The scope saves nothing from now on.
-2. Check or format the drive on the PC, and eject it.
-3. Press F3 twice again: the scope restarts.
+2. Check the drive on the PC, or format it as FAT, and eject it. A format also erases the settings, S1 to S8, the references and the Self-cal.
+3. Press System, F2 (System), then F3 twice: the scope restarts.
 4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (F3 on page 2).
+5. After a format, disconnect both inputs and run Self-cal (page 2 of the same menu).
 
 To control the scope from a PC, see [remote control](reference.md#remote-control).

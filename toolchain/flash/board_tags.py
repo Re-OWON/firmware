@@ -3,9 +3,7 @@ The FPGA loads its image by itself at power-on, so an image for another board dr
 Reads: HDS_BOARD (default hds307s) and boards.json beside it, the one table of the boards, once at the import. Writes nothing. A library: no exit
 code; BoardError where the table has another shape than this:
   unnamed_board    the only board that an image without a board name is taken for
-  boards           board name, as each release file and bundle has it -> its row:
-    fpga             the package of fpga/boards/
-    release_file     the name of its update file in a release
+  boards           board name, that of its package in fpga/boards/ and in each release file and bundle -> its row:
     update_version   the version text of its Scope.upp: the last version the vendor gave out for the board. Its first number is that of every scope
                      with the board; a scope with the same tag and another first number has another board (docs/reverse-engineering/devices/boards.md)
     models           model: the name on the case and in *IDN?; tag: the model tag in its flash and in the vendor's update file (that of the HDS307S names
@@ -16,12 +14,14 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TABLE = os.path.join(HERE, "boards.json")
-FPGA_BOARD = os.environ.get("HDS_BOARD") or "hds307s"      # the package of fpga/boards/ this tree is built for, as fpga/boards/__init__.py reads it
+BOARD = os.environ.get("HDS_BOARD") or "hds307s"           # the package of fpga/boards/ this tree is built for, as fpga/boards/__init__.py reads it
 # the model tag and the version of the original firmware in a dump of the internal flash: ASCII, ended by a zero; the installer reads the same two fields
 TAG_AT, TAG_BYTES = 0x7D83C, 20
 VERSION_AT, VERSION_BYTES = 0x7D814, 20
-ROW = {"fpga": str, "release_file": str, "update_version": str, "models": list}
+ROW = {"update_version": str, "models": list}
 MODEL = {"model": str, "tag": str, "tried": bool}
+# The list beside the images of a desk bundle: it names the board and the sha256 of the app. An older bundle has it under the second name.
+BUNDLE_LIST, OLD_BUNDLE_LIST = "bundle.json", "manifest.json"
 
 
 class BoardError(Exception):
@@ -54,8 +54,8 @@ def load(path=TABLE):
         if not shaped(row, ROW) or first_number(row["update_version"]) is None or not all(shaped(model, MODEL) for model in row["models"]):
             raise BoardError(f"{path}: the row of the board {name!r} has another shape")
     models = [model for row in rows for model in row["models"]]
-    for key, names in [(key, [row[key] for row in rows]) for key in ("fpga", "release_file")] + [(key, [m[key] for m in models]) for key in ("model", "tag")]:
-        if len(set(names)) != len(names):
+    for key in ("model", "tag"):
+        if len({model[key] for model in models}) != len(models):
             raise BoardError(f"{path}: two rows have the same {key}")
     return table
 
@@ -64,27 +64,9 @@ _TABLE = load()
 UNNAMED_BOARD, BOARDS = _TABLE["unnamed_board"], _TABLE["boards"]
 
 
-def board_name(fpga_board):
-    """The board of a package of fpga/boards/ as each release file and bundle names it; a package without a row keeps its name."""
-    return next((name for name, row in BOARDS.items() if row["fpga"] == fpga_board), fpga_board)
-
-
-def fpga_board(board):
-    """The package of fpga/boards/ of a board name: the other way round."""
-    return BOARDS[board]["fpga"] if board in BOARDS else board
-
-
-BOARD = board_name(FPGA_BOARD)
-
-
 def boards():
     """Board name -> model tag -> the first number of the version text of such a scope."""
     return {name: {model["tag"]: first_number(row["update_version"]) for model in row["models"]} for name, row in BOARDS.items()}
-
-
-def release_files():
-    """Board name -> the name of its update file in a release."""
-    return {name: row["release_file"] for name, row in BOARDS.items()}
 
 
 def update_versions():

@@ -244,7 +244,7 @@ fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> End {
         return End::NoCal;
     };
     r.last_m = r.acc.result();
-    match r.model.step(&master, r.last_m) {
+    match r.model.step(&master, ports.record().rail, r.last_m) {
         Progress::Again => End::Next,
         Progress::Done(_) => End::Done,
         Progress::Failed(f, ch) => End::Failed(f, ch),

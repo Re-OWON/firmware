@@ -34,7 +34,7 @@ NAMES = ["fpga.bin", "mcu_app.bin"]
 STOCK_APP_MAX = 460800      # 225 pages of 2 KB: the stock flasher erases the app region of its layout whatever the size
 # The boards of boards.json for which a release holds a Scope.upp of ours, one for each model. The original firmware is gone behind that update, so a board
 # comes in only when the pinned RAM loader ran on a scope of it: `tried` in boards.json, which scope_upp_boards asks for.
-SCOPE_UPP_BOARDS = ("parallel",)
+SCOPE_UPP_BOARDS = ("hds307s",)
 
 
 def decode(buf):

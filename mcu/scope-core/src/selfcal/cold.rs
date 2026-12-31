@@ -4,20 +4,22 @@ use super::*;
 
 impl SelfCal {
     /// One step: `m` = both channels' results (averaged over AVG_UPDATES, see Acc) measured with
-    /// `setup()` and the master corrected by `current()`. Own frame (stack frame limit of the flash
-    /// toolchain's check).
+    /// `setup()` and the master corrected by `current()`, `rail` = that of their record
+    /// (`RecordView::rail`). Own frame (stack frame limit of the flash toolchain's check).
     #[inline(never)]
     // Use: Self-cal only, once per measurement update.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
+    pub fn step(&mut self, master: &Cal, rail: Rail, m: [Option<Sample>; 2]) -> Progress {
         if self.point.is_half() {
-            return self.half_step(master, m);
+            return self.half_step(master, rail, m);
         }
         let (r, p) = (self.range as usize, self.point.cell());
         let before = ChannelId::each(|c| self.corr.cell(c, r, p));
         let mut fail = None;
         for c in ChannelId::BOTH {
-            if let Err(f) = self.channel(master, c, m[c.index()]) {
+            let flat = |s| usable(s, rail, i64::from(FLAT_CODES) - 1);
+            let level = m[c.index()].ok_or(Fail::NoData).and_then(flat);
+            if let Err(f) = level.and_then(|s| self.channel(master, c, s)) {
                 fail = Some((f, c));
                 break;
             }

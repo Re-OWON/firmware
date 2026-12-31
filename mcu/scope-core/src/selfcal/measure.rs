@@ -17,30 +17,22 @@ pub struct Sample {
     pub mean_milli_code: i32,
     /// Peak-to-peak in codes (record max - min, meas_stream::SignalLevels::pkpk).
     pub p2p: u8,
-    /// Top / base level (signed codes; clipping check).
+    /// Top / base level (signed codes).
     pub top: i8,
     pub base: i8,
-    /// The rail of the record.
-    pub rail: Rail,
 }
 
 impl Sample {
-    /// A level at the rail on either side.
-    pub fn clipped(&self) -> bool {
-        self.rail.reached(self.base, self.top)
+    /// `meas_stream::SignalLevels::levels_at_rail` for the averaged levels.
+    pub(super) fn levels_at_rail(&self, rail: Rail) -> bool {
+        rail.reached(self.base, self.top)
     }
 }
 
 impl From<&crate::measure::Update> for Sample {
     fn from(u: &crate::measure::Update) -> Sample {
         let l = &u.levels;
-        Sample {
-            mean_milli_code: l.mean_milli(0),
-            p2p: l.pkpk(),
-            top: l.top,
-            base: l.base,
-            rail: l.rail,
-        }
+        Sample { mean_milli_code: l.mean_milli(0), p2p: l.pkpk(), top: l.top, base: l.base }
     }
 }
 
@@ -54,7 +46,6 @@ pub struct Acc {
     p2p: [u8; 2],
     top: [i8; 2],
     base: [i8; 2],
-    rail: [Rail; 2],
     missing: [bool; 2],
 }
 
@@ -66,7 +57,6 @@ impl Default for Acc {
             p2p: [0; 2],
             top: [i8::MIN; 2],
             base: [i8::MAX; 2],
-            rail: [Rail::HIGHEST; 2],
             missing: [false; 2],
         }
     }
@@ -82,7 +72,6 @@ impl Acc {
                     self.p2p[c] = self.p2p[c].max(s.p2p);
                     self.top[c] = self.top[c].max(s.top);
                     self.base[c] = self.base[c].min(s.base);
-                    self.rail[c] = s.rail;
                 }
             }
         }
@@ -108,7 +97,6 @@ impl Acc {
                 p2p: self.p2p[c],
                 top: self.top[c],
                 base: self.base[c],
-                rail: self.rail[c],
             })
         })
     }

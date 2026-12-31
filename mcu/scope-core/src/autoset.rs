@@ -5,7 +5,7 @@
 //! coupling of an AC channel that shows nothing (one look with DC; it stays DC with a find).
 //! The second press is the same with looks over `ENVELOPE_MS` until one shows a frequency,
 //! for signals too slow for one level block; two such looks fit into its time, so one that shows
-//! nothing goes to the smallest range at once and a clipped one to the largest.
+//! nothing goes to the smallest range at once and one at the rail to the largest.
 //! A signal ends 2 to 6.5 divisions tall alone, 1 to 3.9 per channel with both on; which height
 //! depends on the range AUTO started from.
 
@@ -31,7 +31,7 @@ const BOTH_AT_DIV: i32 = 2;
 /// A look up to this height (codes, for `ALONE_DIV`; in proportion for `BOTH_DIV`) needs no larger
 /// range: above the height a range is fitted to, so noise does not send a fitted one back up.
 const STAY_CODES: i32 = 162;
-/// Ranges in a factor 10 of V/div: the step of a look that clips or shows nothing.
+/// Ranges in a factor 10 of V/div: the step of a look at the rail or with nothing.
 const DECADE: u8 = 3;
 /// The smallest range (100 mV/div) of the looks with DC at a channel that shows nothing with AC:
 /// two decades below the largest, so AUTO finds a rail in time also from there.
@@ -145,8 +145,8 @@ struct Fit {
     again: bool,
     /// The counter reading, of a height above the noise floor.
     milli_hz: Option<u64>,
-    /// The middle of the extremes above GND at the range of `ch` (px); of a clipped look, of the
-    /// part it saw.
+    /// The middle of the extremes above GND at the range of `ch` (px); of a look at the rail, of
+    /// the part it saw.
     mid_px: i32,
 }
 
@@ -156,7 +156,8 @@ pub struct Autoset {
     user_ch: [Channel; 2],
     /// Per channel: the smallest range left, one above each range a look showed too small.
     least_range: [u8; 2],
-    /// Per channel: where its clipped looks at the largest range showed it; None = no such look.
+    /// Per channel: where its looks at the rail at the largest range showed it; None = no such
+    /// look.
     side: [Option<Side>; 2],
     looks: Looks,
 }
@@ -200,17 +201,17 @@ impl Autoset {
         (self.looks == Looks::Long).then_some(ENVELOPE_MS)
     }
 
-    /// One look at channel `ch` of Setup `s`. Clipped: a decade up at position 0, at the largest
-    /// range `Side::pos`. Below the noise floor at GND: a decade down; at the smallest range
-    /// left an AC channel gets its looks with DC, from `BEHIND_AC_RANGE` on, and else there is
-    /// nothing. A look over `ENVELOPE_MS` goes all the way in one step. Below the floor off GND, a
-    /// DC voltage: the smallest range that has its line on screen. Else `fit_range` of the height;
-    /// up to `STAY_CODES` a larger range is not taken. So a look keeps its range only when no
-    /// smaller one left fits, and a range left as too small is not tried again. A long look that
-    /// showed nothing at the user's range sent the channel far down: with a frequency there, a
-    /// clipped look goes to a decade below the user's range, as the first press does, and any
-    /// other takes the range that fits. The position puts the middle at `place`; a new range or
-    /// coupling needs a look, a new position none.
+    /// One look at channel `ch` of Setup `s`. At the rail: a decade up at position 0, at the
+    /// largest range `Side::pos`. Below the noise floor at GND: a decade down; at the smallest
+    /// range left an AC channel gets its looks with DC, from `BEHIND_AC_RANGE` on, and else there
+    /// is nothing. A look over `ENVELOPE_MS` goes all the way in one step. Below the floor off GND,
+    /// a DC voltage: the smallest range that has its line on screen. Else `fit_range` of the
+    /// height; up to `STAY_CODES` a larger range is not taken. So a look keeps its range only when
+    /// no smaller one left fits, and a range left as too small is not tried again. A long look that
+    /// showed nothing at the user's range sent the channel far down: with a frequency there, a look
+    /// at the rail goes to a decade below the user's range, as the first press does, and any other
+    /// takes the range that fits. The position puts the middle at `place`; a new range or coupling
+    /// needs a look, a new position none.
     fn look(&mut self, s: &Setup, rail: Rail, ch: ChannelId, seen: Seen, place: Place) -> Fit {
         let now = s.ch[ch.index()];
         let vdiv = i64::from(vdiv_uv(now.range));
@@ -219,14 +220,14 @@ impl Autoset {
         // codes above GND; rounded the same way at every position
         let mid = (i32::from(seen.max) + i32::from(seen.min) - 2 * now.pos).div_euclid(2);
         let floor = floor_codes(now.range);
-        let clipped = rail.reached(seen.min, seen.max);
+        let at_rail = rail.reached(seen.min, seen.max);
         let milli_hz = seen.counted(now.range);
         let jump = if self.looks == Looks::Long { RANGE_MAX } else { DECADE };
         let user_range = self.user_ch[ch.index()].range;
         let far_down = self.looks == Looks::LongEnded && user_range > now.range + DECADE;
         let least = &mut self.least_range[ch.index()];
         let mut fit = Fit { ch: now, found: true, again: false, milli_hz, mid_px: 0 };
-        if clipped {
+        if at_rail {
             *least = (now.range + 1).min(RANGE_MAX);
             fit.ch.range =
                 if far_down { user_range - DECADE } else { (now.range + jump).min(RANGE_MAX) };
@@ -260,10 +261,10 @@ impl Autoset {
             fit.ch.pos = (place.px - px_at(uv(mid), fit.ch.range)).clamp(-POS_SPAN, POS_SPAN);
         }
         fit.mid_px = px_at(uv(mid), fit.ch.range);
-        // a clipped look at the largest range still needs the one at its position
+        // a look at the rail at the largest range still needs the one at its position
         fit.again = fit.ch.range != now.range
             || fit.ch.coupling != now.coupling
-            || (clipped && now.pos != fit.ch.pos);
+            || (at_rail && now.pos != fit.ch.pos);
         fit
     }
 
@@ -311,8 +312,8 @@ impl Autoset {
     /// channels of the user, which makes `n` the user's Setup. Else a channel with nothing on it
     /// gets the user's back, at its place when `both` are on. The trigger: the source of the user
     /// if it has a frequency, else the other channel; a rising edge at the middle of its
-    /// extremes, held on screen (a clipped last look can have its middle above it), Auto sweep, and
-    /// the timebase of its period. No frequency: roll.
+    /// extremes, held on screen (a last look at the rail can have its middle above it), Auto sweep,
+    /// and the timebase of its period. No frequency: roll.
     fn done(&self, mut n: Setup, fits: [Option<Fit>; 2], both: bool) -> Step {
         let found = |ch: ChannelId| fits[ch.index()].filter(|f| f.found);
         if found(ChannelId::Ch1).or(found(ChannelId::Ch2)).is_none() {
@@ -353,7 +354,7 @@ fn px_at(uv: i64, range: u8) -> i32 {
     (uv * i64::from(PX_PER_DIV) / i64::from(vdiv_uv(range))) as i32
 }
 
-/// Where a channel that clips at the largest range is.
+/// Where a channel at its rail at the largest range is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
     Above,
@@ -382,7 +383,7 @@ impl Side {
 
     /// The end of the position span for a signal on one side of GND: it shows all that position 0
     /// shows of the signal and 3 divisions more, so it does not matter how far past the rail the
-    /// clipped extreme is.
+    /// signal goes.
     fn pos(self) -> i32 {
         match self {
             Side::Above => -POS_SPAN,

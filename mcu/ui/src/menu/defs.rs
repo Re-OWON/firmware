@@ -1418,13 +1418,6 @@ pub fn value_max() -> [u8; SETTINGS] {
     VALUE_MAX
 }
 
-/// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not
-/// overwrite each other.
-pub fn advance_file_number(u: &mut UserSettings) {
-    let n = u.get(Setting::FileNumber) as usize;
-    u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.count()) as u8);
-}
-
 /// HOR page 2's F1 item while Hold = Mask (the page has no free slot: it takes Hor Center's place
 /// there).
 pub const HOR_ON_FAIL: Item =

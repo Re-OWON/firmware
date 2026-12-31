@@ -346,11 +346,6 @@ impl App {
         self.settings.set_hold(mode as u8);
     }
 
-    /// File no. advances (fw: after the screenshot of the Shot key is saved).
-    pub fn advance_file_number(&mut self) {
-        ui::menu::advance_file_number(&mut self.settings);
-    }
-
     /// The Reference I/O's write-back into the choices (files::refs `key_event` / `poll_save` /
     /// `image_loaded` / `sync_menu` return it): Reference > Display = what is shown.
     pub fn apply_ref_menu(&mut self, w: RefMenuWrite) {

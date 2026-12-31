@@ -4,8 +4,8 @@
   python3 -I toolchain/ci/board_jobs.py SEEDS      SEEDS = the input of a run by hand, a JSON list like [4, 7]; empty = none
 
 Reads toolchain/flash/boards.json (board_tags.py beside it) and toolchain/package/image.pin, the recipes of the FPGA images. Writes nothing.
-  boards=[{"board", "name"}, ..]                      board = HDS_BOARD, name = the board as a release names it
-  images=[{"board", "name", "seed", "verilog"}, ..]   seed = that of a run by hand, "" = the one of the recipe; verilog = the store of
+  boards=[{"board"}, ..]                              board = HDS_BOARD, the name of the board in boards.json
+  images=[{"board", "seed", "verilog"}, ..]           seed = that of a run by hand, "" = the one of the recipe; verilog = the store of
                                                       the job `verilog`, "" = it has nothing for this board, and pnr.sh makes it
 Exit: 0 = printed, 1 = a board without a recipe or seeds that are none (stderr), 2 = usage."""
 import json
@@ -20,7 +20,7 @@ import board_tags  # noqa: E402
 RECIPES = os.path.join(HERE, "..", "package", "image.pin")
 # The board of the plain keys of image.pin: the store of emit_store.py holds its chip alone. It is also the one whose image needs no
 # pad record (package.check_pad_record), so the one that a run by hand can build with another seed.
-PLAIN_BOARD = board_tags.fpga_board(board_tags.UNNAMED_BOARD)
+PLAIN_BOARD = board_tags.UNNAMED_BOARD
 VERILOG = "/tmp/verilog"
 
 
@@ -41,7 +41,7 @@ def job_lists(seeds, recipes=RECIPES):
     """(boards, images) of a run with these seeds."""
     with open(recipes, encoding="utf-8") as f:
         keys = set(re.findall(r"(?m)^([\w.]+)=.", f.read()))
-    boards = [{"board": board_tags.fpga_board(name), "name": name} for name in board_tags.release_files()]
+    boards = [{"board": name} for name in board_tags.BOARDS]
     images = []
     for row in boards:
         plain = row["board"] == PLAIN_BOARD
