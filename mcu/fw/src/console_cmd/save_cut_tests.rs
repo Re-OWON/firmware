@@ -2,9 +2,10 @@
 //! own passes on a RAM drive): what the drive holds afterwards.
 use super::host_harness::{Harness, PASS_MS, drive_with};
 use crate::drive_flash;
-use crate::pass::take_run::decode_want;
+use crate::pass::take_run::{decode_want, loop_reads};
 use app::command::Command;
 use files::logger::LogSource;
+use fpgamap::acquire::RunState;
 use scope_core::decode::job::{Key, LIVE_PERIOD_MS};
 use scope_core::decode::menu::{BAUDS, DEFAULT, DecodeItem};
 
@@ -229,20 +230,73 @@ fn uart_words(key: &Key, first: u8) -> Vec<u16> {
         .collect()
 }
 
-/// The next record of the running setup, bytes from `first` on, is decoded (the harness's FPGA
-/// gives none): the reads that the take loop asks the job for, until one gives a list. Its bytes.
+/// One run of the take loop on a record with bytes from `first` on (the harness's FPGA gives none):
+/// the decode read that the loop's start asks for, if any.
+fn loop_run(h: &mut Harness, first: u8) {
+    h.passes(LIVE_PERIOD_MS / PASS_MS + 1);
+    let key = decode_want(&mut h.s.hw.fpga, h.s.acq).expect("the decode has a key");
+    let Some(take) = loop_reads(h.s.acq, Some(key), h.ms).decode else { return };
+    let job = &mut *h.s.acq.decode;
+    job.run_begin(take, 0);
+    job.feed(&uart_words(&key, first));
+    job.run_end(h.ms, 0);
+}
+
+/// The next record of the running setup, bytes from `first` on, is decoded: loop runs until one
+/// gives a list. Its bytes.
 fn decode_record(h: &mut Harness, first: u8) -> Vec<u32> {
     let done = h.s.acq.decode.live_stats(0).0;
+    let mut runs = 0;
     while h.s.acq.decode.live_stats(0).0 == done {
-        h.passes(LIVE_PERIOD_MS / PASS_MS + 1);
-        let key = decode_want(&mut h.s.hw.fpga, h.s.acq).expect("the decode has a key");
-        let job = &mut *h.s.acq.decode;
-        let take = job.run_take(Some(key), h.ms, false).expect("a live read");
-        job.run_begin(take, 0);
-        job.feed(&uart_words(&key, first));
-        job.run_end(h.ms, 0);
+        loop_run(h, first);
+        runs += 1;
+        assert!(runs < 10, "no list in {runs} runs");
     }
     h.s.acq.decode.live_list().entries.iter().map(|e| e.value).collect()
+}
+
+/// The columns Type and Data of the frames and notes in the decode log `LOG1.CSV`.
+fn logged_rows() -> Vec<String> {
+    let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
+    text.lines().skip(1).map(|r| r.splitn(3, ',').nth(2).unwrap().into()).collect()
+}
+
+/// An image saved while a decode log runs: the stopped recorder answers every take with the record
+/// it holds. Its frames would be in the log again for each run until the image is saved. The first
+/// record after the image is logged.
+#[test]
+fn a_decode_log_holds_a_record_once_over_a_screenshot() {
+    let mut h = Harness::boot(drive_with(&[]));
+    let decode = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7);
+    apply(&mut h, Command::SetDecode(decode));
+    h.passes(30);
+    let _ = decode_record(&mut h, 0x10); // before the log
+    h.s.files.log.start("LOG1.CSV", 0, LogSource::Decode, h.ms).unwrap();
+    let held = decode_record(&mut h, 0x20);
+    h.passes(10);
+
+    for key in ["KEY SAVE", "KEY F3", "KEY F1", "KEY F3"] {
+        assert!(h.line(key).starts_with(key), "{key}");
+    }
+    assert!(h.s.files.exports.shot.active(), "the image is being saved");
+    let mut runs = 0;
+    while h.s.files.exports.shot.active() {
+        assert_eq!(h.s.acq.acquire.engine.run_state(), RunState::ShotHold);
+        loop_run(&mut h, 0x20);
+        runs += 1;
+    }
+    assert!(runs > 1, "the loop runs while the image is saved");
+    assert_eq!(h.s.acq.acquire.engine.run_state(), RunState::Running);
+    loop_run(&mut h, 0x50);
+    let next: Vec<_> = h.s.acq.decode.live_list().entries.iter().map(|e| e.value).collect();
+    h.passes(10);
+    end(&mut h, End::Restart);
+
+    assert!(held.len() > 4 && next.len() > 4 && next[0] == 0x50, "{held:?} {next:?}");
+    let once: Vec<_> = held.iter().chain(&next).map(|v| format!("Data,{v:02X},")).collect();
+    assert_eq!(logged_rows(), once, "{runs} runs during the image");
+    let picture = file("IMAGE1.BMP").expect("the picture is on the drive");
+    assert_eq!(picture.len(), fpgamap::glass::shot::FILE_BYTES as usize);
 }
 
 /// The view and the decode settings changed while a decode log runs: a list that stays on hand goes
@@ -281,14 +335,11 @@ fn a_decode_log_holds_each_frame_once_over_changes_of_view_and_setting() {
     end(&mut h, End::Restart);
 
     assert!(a.len() > 4 && b.len() > 2 && c.len() > 2, "{a:?} {b:?} {c:?}");
-    let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
-    let rows: Vec<String> =
-        text.lines().skip(1).map(|r| r.splitn(3, ',').nth(2).unwrap().into()).collect();
     let hex = a[..2].iter().map(|v| format!("Data,{v:02X},"));
     let dec = a[2..].iter().chain(&b[..2]).map(|v| format!("Data,{v},"));
     let lost = [format!("Lost,{},", b.len() - 2)];
     let after = c.iter().map(|v| format!("Data,{v},"));
-    assert_eq!(rows, hex.chain(dec).chain(lost).chain(after).collect::<Vec<_>>());
+    assert_eq!(logged_rows(), hex.chain(dec).chain(lost).chain(after).collect::<Vec<_>>());
 }
 
 /// Bytes of a burst of the signal below.

@@ -485,9 +485,10 @@ impl DecodeJob {
     /// The run's decode read for the key now (`want`; None = no key) at `ms`: None = this run reads
     /// nothing (no key, an empty window, a held key already Done, or live within LIVE_PERIOD_MS of
     /// the start of the run that was granted the last live read, or live and the run `yields`: the
-    /// take loop leaves it to the FFT take). A key change restarts the job (its first read = Range
-    /// only); a live key whose only change is the record generation keeps the thresholds. The fw
-    /// drops the read from a run carrying the FFT take (fpgamap TakeRunner::start_decoding).
+    /// take loop leaves it to the FFT take, or a screenshot holds the record). A key change
+    /// restarts the job (its first read = Range only); a live key whose only change is the record
+    /// generation keeps the thresholds. The fw drops the read from a run carrying the FFT take
+    /// (fpgamap TakeRunner::start_decoding).
     pub fn run_take(&mut self, want: Option<Key>, ms: u32, yields: bool) -> Option<DecodeTake> {
         if want != self.key {
             let carry =

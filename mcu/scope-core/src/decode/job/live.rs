@@ -5,8 +5,9 @@ use crate::decode::menu::Protocol;
 use crate::decode::table::time_ps;
 
 /// The last finished live decode. In RUN each take answers a record that no take had before
-/// (docs/developer/34-take-plan.md, "Display take") and a run decodes its record once, so two lists
-/// of different `count` are of different records, and records share no samples.
+/// (docs/developer/34-take-plan.md, "Display take") and a run decodes its record once; while a
+/// screenshot holds the recorder no run gets a live read (`DecodeJob::run_take`, `yields`). So two
+/// lists of different `count` are of different records, and records share no samples.
 #[derive(Clone, Copy)]
 pub struct LiveList<'a> {
     /// Live decodes finished with a list since power-up (wrapping).

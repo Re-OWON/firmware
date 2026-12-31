@@ -43,14 +43,17 @@ fn listing_key(
 }
 
 /// What the loop run that starts now reads: the FFT take, and the decode read of the job's key
-/// `want` (`run_take`: held until Done, RUN paced; dropped on an FFT run by `start`).
+/// `want` (`run_take`: held until Done, RUN paced; dropped on an FFT run by `start`). While a
+/// screenshot holds the recorder every take answers the record it holds: a live key stays, but
+/// reads nothing, or the decode log would list that record again.
 pub(crate) fn loop_reads(
     acq: &mut AcqState,
     want: Option<scope_core::decode::job::Key>,
     ms: u32,
 ) -> RunReads {
     let fft = loop_fft_take(acq);
-    let yields = fft.is_some() && acq.take_loop.decode_granted;
+    let shot_hold = acq.acquire.engine.run_state() == fpgamap::acquire::RunState::ShotHold;
+    let yields = shot_hold || fft.is_some() && acq.take_loop.decode_granted;
     // The decode thresholds of the newest finished run are codes of its channel settings
     if let (Some(was), Some(now)) = (acq.take_run.shown_setup(), acq.app.acq_setup()) {
         if was.ch != now.ch {

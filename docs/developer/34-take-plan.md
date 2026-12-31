@@ -116,7 +116,8 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
   least `LIVE_PERIOD_MS` = 100 ms after the start of the run that was granted the last one (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
   is Done); a run that carries the FFT take drops the decode read (`Shadow::start_decoding`: the pass budget of that run is the
   FFT's); with an FFT take wanted the run after one that was granted the read yields it (`LoopRunner::decode_granted`), so the
-  two take turns at slow triggers; the Measure take is unchanged. Pacing state lives in the job (`live_granted_ms`: the start of the run that was granted the read, not of the read, which comes a whole trigger period later at slow triggers), not in a main-held struct.
+  two take turns at slow triggers; while a screenshot holds the recorder no live read is granted: every take answers the held
+  record, and the decode log would list it again; the Measure take is unchanged. Pacing state lives in the job (`live_granted_ms`: the start of the run that was granted the read, not of the read, which comes a whole trigger period later at slow triggers), not in a main-held struct.
 - **List**: live, the job fills one half of its entry list (2 x 32 entries, `EntryList::begin_half`) and shows the last
   finished half, so the bus row is never blank between two decodes; held, one list of 64.
 - **DECODE?** (console): the existing fields, then `takes <n> live <n> age <ms|->` (`takes` = decode reads ended (`DecodeJob::takes`), `live` = finished
