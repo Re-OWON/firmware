@@ -14,7 +14,7 @@ fnlines	fpga/common/flow/net_terms_check.py	selftest	156
 fnlines	fpga/scope/verify/cosim/vl_gate.py	generate	143
 fnlines	fpga/scope/verify/facade/tb_v3.py	tb_timed	102
 fnlines	fpga/scope/verify/trigger/ref_model.py	gen_directed	149
-fnlines	fpga/scope/verify/trigger/ref_model.py	restart_rows	107
+fnlines	fpga/scope/verify/trigger/ref_model.py	restart_rows	106
 fnlines	fpga/scope/verify/trigger/ref_model.py	ser_directed_long	111
 fnlines	fpga/scope/verify/trigger/ref_model.py	ser_random	117
 fnlines	fpga/scope/verify/trigger/ref_model.py	ser_scan	101

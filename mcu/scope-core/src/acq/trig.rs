@@ -96,8 +96,8 @@ impl Height {
     const LOWER_RECORDS: u8 = 4;
 
     /// `last` after a record that shows a signal as tall as `seen`. It stays within
-    /// `MEAN_DEAD_BAND`, as each write of the thresholds ends a running holdoff. After a
-    /// Trigger Force (`forced`) a lower one counts at once: without a trigger no other follows it.
+    /// `MEAN_DEAD_BAND`, so that a noisy height does not move the thresholds. After a Trigger
+    /// Force (`forced`) a lower one counts at once: without a trigger no other follows it.
     pub fn after(last: Option<Self>, seen: RecordHeight, forced: bool) -> Self {
         let new = Height { seen, lower: 0 };
         let Some(kept) = last.filter(|k| k.seen.range == seen.range) else { return new };
@@ -381,8 +381,8 @@ const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
 /// in docs/developer/33-trigger.md): a falling Window trigger fires at its edge.
 pub const INNER_BAND: i16 = 4;
 /// The running mean may move by this many codes before thresholds placed for it are written again
-/// (each write ends a running holdoff). A relative band or arming threshold keeps this distance
-/// from the end of the codes, so it is still reached at the end of the dead band.
+/// (the first beat judged by a write gives no event). A relative band or arming threshold keeps
+/// this distance from the end of the codes, so it is still reached at the end of the dead band.
 pub const MEAN_DEAD_BAND: i16 = 4;
 
 /// Time of table index `i` in ns: 1-2-5 from 20 ns (i = 0) to 20 s (i = 27).

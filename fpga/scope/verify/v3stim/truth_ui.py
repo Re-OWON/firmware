@@ -98,7 +98,7 @@ def read_expected(exp_dir, name, n):
 
 
 XY_COLOUR = 0xA3DF                        # docs/developer/39-compose.md, "Contract", layers: the XY dot
-XY_COL, XY_ROW, XY_SIZE = 61, 19, 200     # its box: screen columns 61..260, rows 19..218
+XY_COL, XY_ROW, XY_SIZE = 61, 20, 200     # its box: screen columns 61..260, rows 20..219
 
 
 def overlay_codes(text):
@@ -120,7 +120,7 @@ def xy_dots(text, stim):
     """XYDOTS: the screen pixels (x, y) that show an XY dot, or a reason string when the list draws
     none. docs/developer/38-render.md, "Contract": per element (CH1, CH2) y = ((s + off) * scale >> 10) + pos
     per channel, a dot only when both lie in -100..99, plane column 100 + y1, row 99 - y2, plane bit
-    column / 2 = 2 screen columns; docs/developer/39-compose.md, "Contract": box at column 61, row 19, visible
+    column / 2 = 2 screen columns; docs/developer/39-compose.md, "Contract": box at column 61, row 20, visible
     where the overlay code is 0. Samples: the sawtooth on both groups, b = a + bofs codes
     (cosim_top.v), through fe_code; the record holds a whole ramp period and at least one element
     per ramp code, so every one of the 256 code pairs is drawn."""

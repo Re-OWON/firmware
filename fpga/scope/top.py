@@ -151,6 +151,7 @@ class Top(wiring.Component):
             b.trigger.qualifier.on.eq(trig_type.qual_on),
             b.trigger.qualifier.low.eq(trig_type.qual_low),
             b.trigger.restart.eq(b.facade.trigger_restart),
+            b.trigger.thresholds_written.eq(b.facade.thresholds_written),
             b.trigger.front_end_changed.eq(b.facade.front_end_changed),
             b.trigger.cmd.eq(b.facade.cmd),
             b.facade.trigger_status.eq(b.trigger.status),

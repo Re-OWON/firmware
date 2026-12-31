@@ -696,8 +696,9 @@ mod tests {
         assert_eq!(clipped(10, 254, 6), full, "a clipped record at a smaller V/div");
     }
 
-    /// Each write of the thresholds ends a running holdoff: a noisy height and a burst that some
-    /// records miss write nothing, a signal that stays lower does after a few records.
+    /// A time that runs over a write of the thresholds is measured with the old and the new ones:
+    /// a noisy height and a burst that some records miss write nothing, a signal that stays lower
+    /// does after a few records.
     #[test]
     fn the_height_does_not_swing() {
         let after = |start: u8, records: &[u8]| {

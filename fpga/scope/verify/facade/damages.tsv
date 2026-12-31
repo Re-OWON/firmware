@@ -93,7 +93,9 @@ facade.py	SEG_TIME_LOAD = 3	SEG_TIME_LOAD = 1	v3	timed seg_time
 facade.py	status.seg_time.eq(held)	status.seg_time.eq(live.seg_time)	rows	product read seg_time_lo while its source changes: word
 
 # [K] a write to trig_slope gives no trigger_restart
-facade.py	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger" and rm.ROW[a].name != "trig_slope")	rows	product write trig_slope: trigger_restart pulses
+facade.py	rm.ROW[a].owner == "trigger" and a not in thresholds	rm.ROW[a].owner == "trigger" and a not in thresholds and rm.ROW[a].name != "trig_slope"	rows	product write trig_slope: trigger_restart pulses
+# [K] a write to a threshold row restarts the trigger
+facade.py	rm.ROW[a].owner == "trigger" and a not in thresholds	rm.ROW[a].owner == "trigger"	rows	product write trig_hi_ch1: trigger_restart pulses
 
 # [N] a write of an equal front-end value counts as a change
 facade.py	changes.append(written & differs)	changes.append(written)	rows	product write gain_a again: front_end_changed clock

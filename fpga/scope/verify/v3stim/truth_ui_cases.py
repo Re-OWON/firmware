@@ -87,7 +87,7 @@ def xy_rows_cases(bench):
             y = [fe_code(w, "a", c % 256 - 128), fe_code(w, "b", (c + bofs) % 256 - 128)]
             y1, y2 = y[::-1] if swap else y
             if min(y) >= -100 and max(y) <= 99:
-                col, line = 61 + (100 + y1) // 2 * 2, 19 + (100 + y2 if down else 99 - y2)
+                col, line = 61 + (100 + y1) // 2 * 2, 20 + (100 + y2 if down else 99 - y2)
                 for x in (col, col + 1):
                     if key[line * 320 + x] == 0:
                         px[line][x] = 0xA3DF

@@ -16,11 +16,11 @@ from .reader import WordFetch
 
 # trace area -100..+99 rows around the centre (docs/38 y row)
 Y_LIMIT = 100
-# top of the trace area: y +99 = XY row 0 = screen row 19 (the bottom, y -100, is screen row 218)
+# top of the trace area: y +99 = XY row 0 = screen row 20 (the bottom, y -100, is screen row 219)
 Y_TOP = 99
 # XY column = XY_COL0 + y1: CH1 up -> right
 XY_COL0 = 100
-# XY row = XY_ROW0 - y2: CH2 up -> higher row; screen row = 19 + XY row (box 19-218)
+# XY row = XY_ROW0 - y2: CH2 up -> higher row; screen row = 20 + XY row (box 20-219)
 XY_ROW0 = 99
 
 # emitted sample -> y / clip registered (s + off reg, sum, 2 DSP stages, shift, + pos, clip)

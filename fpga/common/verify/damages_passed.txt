@@ -1,7 +1,7 @@
 # The blocks whose damages (<block>/damages.tsv) were all caught, with the hash of their checks and the run that did it.
 # While checks.sh prints this hash for a block, its fault test job on GitHub does not start. One line per block, written
 # by hand after a PASS with every damage: <block> <hash of its CHECKS line> <the run>
-compose 34554fa722ea run s7_faults_012b, every damage caught
+compose feb8f7483b13 run s7_compose_xyrow1, every damage caught
 facade 306f637b9e41 run s7_faults_012b, every damage caught
 fectl 120838e39bae run s7_faults_012b, every damage caught
 frontend b2ea231d6553 run s7_faults_012b, every damage caught

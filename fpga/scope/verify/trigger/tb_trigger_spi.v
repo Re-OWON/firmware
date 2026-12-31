@@ -12,7 +12,7 @@ module tb_trigger_spi;
   reg [16:0] ridx = 0; reg [7:0] la = 8'h9c, lb = 8'h9c;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
   reg [7:0] tb_time = 0;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({3'b000, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart), .front_end_changed(1'b0),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({3'b000, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart), .thresholds_written(1'b0), .front_end_changed(1'b0),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;

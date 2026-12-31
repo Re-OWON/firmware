@@ -146,6 +146,7 @@ class Row:
 
 # the rows that move the signal at the input of the trigger
 INPUT_ROWS = {"fe_ch1", "fe_ch2", "offset_ch1", "offset_ch2", "gain_a", "gain_b", "adc_ofs_a", "adc_ofs_b"}
+THRESHOLD_ROWS = {"trig_hi_ch1", "trig_lo_ch1", "trig_hi_ch2", "trig_lo_ch2"}
 
 
 # ---- register model ------------------------------------------------------------------------------
@@ -214,10 +215,12 @@ class Model:
         return commands, [(addr, data)] if row.stream else []
 
     def restarts(self, addr):
-        """a write to this address gives trigger_restart one pulse: a W row of the trigger window
-        (docs/developer/41-facade.md, "Contract", trigger restart)"""
+        """the pulses (trigger_restart, thresholds_written) of a write to this address: one of them for a W
+        row of the trigger window (docs/developer/41-facade.md, "Contract", trigger restart)"""
         row = self.at.get(addr)
-        return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
+        if row is None or row.name not in self.rows or row.kind != "W" or not V.in_window(addr, "trigger"):
+            return 0, 0
+        return (0, 1) if row.name in THRESHOLD_ROWS else (1, 0)
 
     def input_moves(self, addr, data):
         """this write gives front_end_changed one pulse: another value in a row that moves the input
@@ -308,7 +311,8 @@ class Bench:
 
     async def clocks(self, n, seen=None):
         """n clocks; seen = the record of one access: commands, pops, stream words, settings values,
-        and the clocks of record_start, of every settings change and of trigger_restart"""
+        and the clocks of record_start, of every settings change, of trigger_restart and of
+        thresholds_written"""
         for _ in range(n):
             await self.ctx.tick()
             if seen is None:
@@ -326,6 +330,8 @@ class Bench:
                                            now >> self.stream_data_at & (1 << data_bits) - 1))
             if self.ctx.get(self.dut.trigger_restart):
                 seen["restart_at"].append(seen["t"])
+            if self.ctx.get(self.dut.thresholds_written):
+                seen["thresholds_at"].append(seen["t"])
             if self.ctx.get(self.dut.front_end_changed):
                 seen["moved_at"].append(seen["t"])
             settings = self.ctx.get(self.settings)
@@ -339,7 +345,7 @@ class Bench:
 
     def record(self):
         return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)], "t": 0,
-                "start_at": [], "settings_at": [], "restart_at": [], "moved_at": []}
+                "start_at": [], "settings_at": [], "restart_at": [], "thresholds_at": [], "moved_at": []}
 
     async def bus_write(self, addr, data):
         x, ctx, seen = self.dut.exmc, self.ctx, self.record()
@@ -389,11 +395,11 @@ class Bench:
         chk(sorted(seen["commands"]), sorted(commands), what, "command clocks")
         chk(seen["stream"], stream, what, "write stream")
         chk(seen["pops"], [], what, "FIFO pops")
-        # trigger_restart: one pulse for a write to a W row of the trigger window, none for any
-        # other write; where a value changes, the pulse is in the clock of its new value
-        chk(len(seen["restart_at"]), int(self.model.restarts(addr)), what, "trigger_restart pulses")
-        if self.model.restarts(addr) and seen["settings_at"]:
-            chk(seen["restart_at"], sorted(set(seen["settings_at"])), what, "trigger_restart clock")
+        # one pulse for a write to a W row of the trigger window, thresholds_written for a threshold
+        # row and trigger_restart for the others, none for any other write; where a value changes, the pulse is in the clock of its new value
+        chk((len(seen["restart_at"]), len(seen["thresholds_at"])), self.model.restarts(addr), what, "trigger_restart pulses")
+        if any(self.model.restarts(addr)) and seen["settings_at"]:
+            chk(seen["restart_at"] + seen["thresholds_at"], sorted(set(seen["settings_at"])), what, "trigger_restart clock")
         # front_end_changed: one pulse in the clock after the new value, none for an equal value or
         # another row. One check per write
         chk(seen["moved_at"], [seen["settings_at"][0] + 1] if moves and seen["settings_at"] else [1] * moves, what,
@@ -415,7 +421,7 @@ class Bench:
         got, seen = await self.bus_read(addr)
         chk(got, exp, what, "word")
         chk(seen["pops"], [pop] if pop else [], what, "FIFO pops")
-        chk((seen["commands"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], 1), what, "side effect")
+        chk((seen["commands"], seen["stream"], seen["restart_at"] + seen["thresholds_at"], len(seen["settings"])), ([], [], [], 1), what, "side effect")
 
     # ---- the check steps
     async def power_up(self):
@@ -500,7 +506,7 @@ class Bench:
             ctx.set(x.noe, 1); ctx.set(x.ncs, 1)
             await self.clocks(5, seen)
             chk(word, exp, what, "word")
-            chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], [], 1),
+            chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"] + seen["thresholds_at"], len(seen["settings"])), ([], [], [], [], 1),
                 what, "side effect")
 
     async def bus_idle(self):
@@ -528,7 +534,7 @@ class Bench:
             await self.clocks(10, seen)
             ctx.set(x.nwe, 1)
             await self.clocks(5, seen)
-        chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], [], 1),
+        chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"] + seen["thresholds_at"], len(seen["settings"])), ([], [], [], [], 1),
             what, "a strobe with NCS high changed something")
         await self.read(V.ADDR["events"], what + " event word")
 

@@ -118,7 +118,7 @@ only: the MCU interpolates.
     | Group | Boundary |
     |---|---|
     | acquisition (the APPLY rows of docs/46 §0) | record start |
-    | trigger (every settings row of the trigger, docs/46) | the write itself: it restarts the qualifier, and all its settings act from one beat on, armed or not (docs/33 §2) |
+    | trigger (every settings row of the trigger, docs/46) | the write itself: all its settings act from one beat on, armed or not. It restarts the qualifier, but for a write of a threshold (docs/33 §2) |
     | read-out window (`win_offset`, `win_words`, `zip_m1`) | at `cmd_take` and at `cmd_rewindow` (docs/47 section 7.2) |
     | display | frame start (lcd) / render start (core) |
     | generator settings | `cmd_gen_apply`: all rows are taken in one clock (gen.py) |

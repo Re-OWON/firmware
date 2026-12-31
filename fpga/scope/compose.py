@@ -49,8 +49,9 @@ BAR_COLS, BAR_ROWS = (106, 210), (111, 127)
 BAR_AREA_COLS, BAR_AREA_ROWS = (108, 208), (112, 125)
 BAR_FILL_COL0, BAR_FILL_ROWS = 109, (114, 124)
 # XY plane (docs/38 xy): 200 rows x 100 bit columns, a bit column = 2 screen columns (column =
-# x[7:1]); box = screen cols 61..260, rows 19..218
-XY_COLS, XY_ROWS = (61, 260), (19, 218)
+# x[7:1]); box = screen cols 61..260, rows 20..219: CH2 = 0 (plane row 99) lies on CENTRE_ROW, the
+# zero of the traces and of the CH2 marker
+XY_COLS, XY_ROWS = (61, 260), (20, 219)
 # the box shows the whole plane (iface.XY_PLANE)
 assert XY_ROWS[1] - XY_ROWS[0] + 1 == XY_COLS[1] - XY_COLS[0] + 1 == XY_SIZE
 # pixels per screenshot request (76800 pixels = 40 requests)

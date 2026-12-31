@@ -20,10 +20,11 @@ module tb_trigger;
   // the first clock of new settings, as the facade gives it
   reg [`SETTINGS_W-1:0] settings_before = 0;
   always @(posedge clk) settings_before <= settings;
+  // writes of threshold rows only: tb_trigger_ref.v
   wire restart = settings !== settings_before;
   // held high up to phase H: a mean of its own for every block of 2^8 clocks, as while a user turns a front-end knob
   reg fe_changed = 1;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart), .front_end_changed(fe_changed),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .qualifier(2'b00), .restart(restart), .thresholds_written(1'b0), .front_end_changed(fe_changed),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;

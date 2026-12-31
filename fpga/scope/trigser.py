@@ -58,7 +58,9 @@ CFG_BITS = SerCfgRow.as_shape().size       # the ser_cfg row
 # is one register behind it. `cfg_chg` stops the engine from the clock after a write until these
 # registers have settled, so no frame and no hit mixes old and new values. A frame starts at the
 # earliest with the beat after the restart beat: a change of the line at that beat can come from the
-# write alone.
+# write alone. A write of a threshold does not stop the engine: only if the data line (I2C, SPI:
+# or the clock line) changes at the first beat judged by it (`moved`), the engine stops for the next
+# clock, as that change can come from the write alone.
 class SerialTrigger(wiring.Component):
     PERIOD_BITS = 20                    # T < 2^20 clocks (8.4 ms per bit, >= 120 baud)
     MIN_PERIOD = 16                     # ASYNC: T >= 16 clocks
@@ -78,6 +80,8 @@ class SerialTrigger(wiring.Component):
             "serial": In(1),            # type 6 selected
             # high from the clock after a settings write to the restart beat (trigger.py)
             "cfg_chg": In(1),
+            # this beat is the first one judged by a written threshold (trigger.py)
+            "moved": In(1),
             "time": In(self.PERIOD_BITS), "cfg": In(CFG_BITS),
             "pattern": In(self.FRAME_BITS), "mask": In(self.FRAME_BITS),
             "hit": Out(1),
@@ -111,13 +115,15 @@ class SerialTrigger(wiring.Component):
         byte_last = n_last[1:]               # UART_PAIR: F - 1
         single_bad = Signal()                # I2C, SPI need both channels
         m.d.sync += single_bad.eq(self.single & ~is_async)
-        abort = self.cfg_chg | ~self.serial | single_bad
+        clock_changes = self.c_lvl ^ self.clock_level
+        line_moved = Signal()                # the write of a threshold changed a line
+        m.d.sync += line_moved.eq(self.moved & (self.d_chg | (clock_changes & ~is_async)))
+        abort = self.cfg_chg | ~self.serial | single_bad | line_moved
 
         # ---- the line ----------------------------------------------------------------------------
         line_changed = Signal()              # the data line, or the engine was stopped
         open_edge = Signal()                 # ASYNC, SPI: an edge that can start a frame
         i2c_start = Signal()
-        clock_changes = self.c_lvl ^ self.clock_level
         spi_edge = is_spi & clock_changes & (self.c_lvl ^ clock_falling)
         i2c_edge = is_i2c & clock_changes & self.c_lvl
         m.d.sync += [line_changed.eq(self.d_chg | abort),

@@ -48,7 +48,7 @@ One event per `arm` rise; `idx` = raw `idx` of the event's beat, carried through
 trigger point; `forced` = auto tick / `cmd_force`. The hysteresis state runs always (also while not armed), so the first event after arm
 needs a real crossing.
 
-**Restart rule:** a write to a trigger row restarts the qualifier, whether armed or not and also when it repeats the old
+**Restart rule:** a write to a trigger row other than the four thresholds restarts the qualifier, whether armed or not and also when it repeats the old
 value. The rows reach their stages at different clocks, so the beats around the write are blanked: from the one that enters in
 the clock before the write to the restart beat, which enters 2 clocks after the write (`SETTLE`) and is the first one judged by
 the new settings alone. A blanked beat fires no event and starts no pulse, runt or slope time and no serial frame, because a change of the state
@@ -56,7 +56,23 @@ there can come from the write alone (a level moved across a constant signal, the
 window state run on, so from the beat after the restart beat on every event is reported at its exact beat. The price is an
 event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
 starts the holdoff with its new time. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of
-the new value; a write to any W row of the trigger window restarts it (`trig_sweep` and the serial rows included); the channel enable row (`ch_enable`) and the commands do not.
+the new value; a write to any W row of the trigger window but the thresholds restarts it (`trig_sweep` and the serial rows included); the channel enable row (`ch_enable`) and the commands do not.
+
+**Threshold rule:** a write to `trig_hi_ch1`, `trig_lo_ch1`, `trig_hi_ch2` or `trig_lo_ch2`, alone or in a burst, restarts
+nothing: a running holdoff, pulse, timeout, runt or slope time and a running serial frame go on. The firmware writes these rows
+while the trigger is armed, as they follow the height of the signal. The facade gives the write as the pulse `thresholds_written`.
+All thresholds take the same way to the compare, so each write has one first beat judged by the new value, 2 clocks after
+the write. Only there can the state of the qualifier change by the write alone (a threshold moved across the level of the signal), and
+that cannot be told from an edge in the same beat. So for each write:
+- A change of the state in this beat is no event. The price is a real event in this one beat (8 ns).
+- The state is the new one from this beat on. No pulse, runt or slope is timed from the change, so a pulse that was running ends
+  without an event and the next one is measured from its own edge. A window the signal is now inside of can be left with an event.
+- Timeout: a line that becomes idle by the write starts its time with this beat; one that is no longer idle has no timeout. If it
+  stays idle, the time runs on and fires at its exact beat, and a timeout that has fired does not fire again.
+- Serial: a change of the data line (I2C, SPI: or of the clock line) drops the running frame, starts none, and the rest of the line
+  counts from there. For this the engine stops for the next beat too.
+
+If the state does not change, a time that is running has its start by the old thresholds and its end by the new ones.
 
 **Running mean:** the thresholds of the relative levels follow the mean, so a ripple of the mean moves the trigger point.
 A sine of f Hz leaves up to |sin(pi f T) / (pi f T)| of its height in a mean over T: at 50 Hz 16 % for 2^22 clocks, 2 %
@@ -132,8 +148,8 @@ every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offe
 A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
 Holdoff: a second 33-bit down-counter, loaded with H at each real event, so the next one
 fires H + 2 clocks after it or later (H = 0: 2 clocks = the shortest re-arm, no holdoff); a qualified event fires only once it is
-negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to any trigger
-row ends a running holdoff (section 2).
+negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to a trigger
+row other than a threshold ends a running holdoff (section 2).
 The firmware writes the menu time in clocks as H, so the shortest distance is 2 clocks (16 ns) longer than the menu time.
 The holdoff is effective only above the re-arm interval (record + read-out):
 Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
@@ -178,12 +194,12 @@ Idle rule (mode 0): the idle count steps on the line's sample grid, (T >> 1) + i
 change of the data line and saturates at 15; a start needs count >= K, i.e. the line unchanged for
 more than (T >> 1) + (K - 1) T clocks = K bit cells seen at their centres = >= K - 0.5 bit periods (not K: UART with K = 1
 and back-to-back bytes has its next start bit edge exactly one bit after the last stop-bit change at +-2 % baud error).
-A write to any trigger row counts as such a change at the first beat of the new settings, so rest before the write
+A write to any trigger row but the thresholds counts as such a change at the first beat of the new settings, so rest before the write
 opens no frame: after a write the line has to rest for K cells again. The same holds after power-up and while the engine
 is stopped.
 Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
 the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
-as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the restart beat
+as every other type (arm, holdoff, auto). A write to any trigger row but the thresholds stops the engine until the restart beat
 (§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
 bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
@@ -216,8 +232,8 @@ Framing (ser_cfg [14:13], async mode only; the other modes use plain):
   check +-3 %. A frame starts after 6 idle bits, one more than stuffing allows inside a frame; K of ser_cfg is not used.
 - 2 UART pair: two bytes of F = N / 2 bits. After each byte the frame waits, without a time limit, for the next start
   edge, which restarts the bit grid. From the second byte on every byte is compared together with the one before it, so
-  the pair matches anywhere in the data, also across a gap or inside a burst. The frame ends only when a trigger row is
-  written. Bytes are framed from the first idle gap: a start in the middle of a burst can misframe until then.
+  the pair matches anywhere in the data, also across a gap or inside a burst. The frame ends only when a trigger row other than
+  a threshold is written, or a threshold that changes the line (section 2). Bytes are framed from the first idle gap: a start in the middle of a burst can misframe until then.
 
 The clock of the hit does not depend on mode, framing or N. I2C and SPI take one clock edge of each polarity per 2 beats,
 the fastest the hysteresis state can show.
@@ -294,3 +310,6 @@ one beats before the restart beat, at it, and one and two after it (only the las
 the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20; a write while armed on
 constant levels (edge, window, pulse width: no event until the signal moves; timeout: one event T after the restart beat when the line
 is idle under the new settings, none when it is not, one event per stay) and in a running holdoff.
+Threshold vectors (`threshold_rows.py`, the hi and lo row 10 beats apart): in a running holdoff (an edge in its last beat and one
+beat after it, and another row that ends it), in a running pulse, slope, runt and timeout time (the exact length over both writes), a
+timeout due at the write, constant levels where the write alone changes the state, serial frames; and 1200 random writes.

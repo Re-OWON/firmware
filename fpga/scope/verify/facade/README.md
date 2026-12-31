@@ -40,7 +40,7 @@ writes; its label is `unmapped_0xNN`.
 | `field <name>` | width and sign of the settings fields the row feeds |
 | `<image> power-up <name>` | before the first write the settings bits of the row are 0, and there is no command and no event |
 | `<image> read <name>` | read of all 256 addresses while every status field has a random value, then its complement: the right word, at most one pop and only of the row's own FIFO, no other effect |
-| `<image> write <name>` | write to all 256 addresses, then a pattern and its complement to every written row, then random writes. After each write all settings fields, the commands, the write stream and the event word equal the model. A write to a settings row of the trigger window gives one `trigger_restart` pulse in the clock of the new value, any other write none |
+| `<image> write <name>` | write to all 256 addresses, then a pattern and its complement to every written row, then random writes. After each write all settings fields, the commands, the write stream and the event word equal the model. A write to a settings row of the trigger window gives one pulse in the clock of the new value, `thresholds_written` for the four threshold rows and `trigger_restart` for the others, any other write none |
 | `<image> bus idle` | the data lines are driven only inside a read; a strobe without chip select has no effect at any address |
 | `<image> fifo read, valid drops during the read` | the FIFO turns empty inside the read: the facade still pops, and the read counts as an underrun |
 | `<image> read <name> while its source changes` | a status field changes while NOE is low: the word is the one taken at the start of the read |

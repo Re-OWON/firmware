@@ -31,3 +31,6 @@ Further checks:
 - A second screenshot strobe while a request is open changes nothing. A start beyond the last pixel
   (76799) is ignored: `shot_ready` stays 1, `shot_valid` is 0, and the next strobe works.
 - The XY plane that is not shown can be written while the other one is shown.
+- In the XY figure CH2 = 0 at position pos is on screen row 119 - pos, the row of the CH2 marker and
+  of the time view: a plane with these lines for pos = 50, 0 and -100 shows them on rows 69, 119 and
+  219, the last row of the plot, and on no other row.

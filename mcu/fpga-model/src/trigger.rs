@@ -1,6 +1,6 @@
 //! Clock model of the trigger (`fpga/scope`, trigger module), register for register:
-//! the six stages (samples, zones, qualifier, wait, merge, event), the settle time of a settings
-//! write, the restart of the qualifier, the consumed timeout and the holdoff. A port of the RTL,
+//! the six stages (samples, zones, qualifier, wait, merge, event), the restart and settle time of a
+//! settings write, a threshold write, the consumed timeout and the holdoff. A port of the RTL,
 //! not independent evidence for it; the test replays the vectors of the reference model in
 //! `fpga/scope/verify/trigger` (generated, 15 MB, not published) and must give exactly its events.
 //! Scope: level mode absolute, sweep normal, force input = the registered 0x30 strobe. Not
@@ -14,8 +14,21 @@ use core::num::NonZeroU32;
 pub const LATENCY: u32 = 6;
 /// The restart beat, the first one judged by the new settings alone, enters this many clocks after
 /// a settings write (Trigger.SETTLE). It and the beats after the write before it are no event and
-/// start no time.
+/// start no time. After a threshold write only the beat this many clocks later is no event.
 pub const SETTLE: u32 = 2;
+
+/// The trigger row written in the clock before: the pulse of the facade, high in the first clock of
+/// the new value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowWrite {
+    None,
+    /// `thresholds_written`: one of `trig_hi_ch1/2`, `trig_lo_ch1/2`. The holdoff and every running
+    /// time go on.
+    Threshold,
+    /// `trigger_restart`: any other row (type, time, holdoff, source, slope, the serial rows; not
+    /// the channel enable row and not a command).
+    Restart,
+}
 
 /// What the two samples of a beat are (docs/developer/32-frontend.md, Contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -164,6 +177,9 @@ pub struct TrigModel {
     /// The restart input 1 .. 4 clocks ago; any of them blanks the qualifier, [3] is there with the
     /// restart beat.
     restarts: [bool; 4],
+    /// The same for the writes of a threshold: [3] is there with the first beat judged by it, whose
+    /// state can change by the write alone.
+    threshold_writes: [bool; 4],
     // thresholds of the source channel: level (1 clock after the rows), sum (2), final and inner
     // (3)
     level_hi: i8,
@@ -192,6 +208,8 @@ pub struct TrigModel {
     idle_stay: bool,
     q_event: bool,
     q_lane: bool,
+    /// Valid with `q_event`: it can come from the write of a threshold alone.
+    event_by_write: bool,
     // stages 4 and 5
     waited: bool,
     waited_lane: bool,
@@ -224,6 +242,7 @@ impl TrigModel {
         TrigModel {
             t: 0,
             restarts: [false; 4],
+            threshold_writes: [false; 4],
             level_hi: 0,
             level_lo: 0,
             sum_hi: 0,
@@ -246,6 +265,7 @@ impl TrigModel {
             idle_stay: false,
             q_event: false,
             q_lane: false,
+            event_by_write: false,
             waited: false,
             waited_lane: false,
             merged: false,
@@ -266,9 +286,7 @@ impl TrigModel {
 
     /// One clock: settings `s`, beat lanes `la` / `lb` (beat idx = t mod 2^17), recorder `arm`,
     /// `force` strobe (the registered 0x30 command: the event can follow one clock later),
-    /// `restart`: the pulse of the facade (`trigger_restart`), high in the first clock of the new
-    /// value after a write to any trigger row (every row of the settings here: type, time, holdoff,
-    /// source, slope, thresholds, the serial rows; not the channel enable row and not a command).
+    /// `written`: the row whose new value is in `s` for the first clock.
     /// Returns the event after this posedge, for the beat `LATENCY - 1` clocks back.
     pub fn clock(
         &mut self,
@@ -277,12 +295,14 @@ impl TrigModel {
         lb: i8,
         arm: bool,
         force: bool,
-        restart: bool,
+        written: RowWrite,
     ) -> Option<TrigEvent> {
         let r = self.clone(); // register values before the posedge
         let dec = Decoded::of(s);
 
-        self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
+        let after = |now, [a, b, c, _]: [bool; 4]| [now, a, b, c];
+        self.restarts = after(written == RowWrite::Restart, r.restarts);
+        self.threshold_writes = after(written == RowWrite::Threshold, r.threshold_writes);
 
         // the rows: decode (1 clock), time limit (1 clock), thresholds (3 clocks); the holdoff is
         // used as it is
@@ -341,6 +361,7 @@ impl TrigModel {
     fn qualify(&mut self, r: &Self) {
         let d = r.decoded;
         let settling = r.restarts.contains(&true);
+        let moved = r.threshold_writes[3];
         let by_zone = d.runt || d.slope;
         let over = r.count & TOP != 0;
         let in_time = (over ^ d.shorter) && r.timed;
@@ -383,7 +404,7 @@ impl TrigModel {
         } else {
             r.count.wrapping_sub(1) & MASK33
         };
-        self.timed = !settling && (start || r.timed);
+        self.timed = !settling && if start { !moved } else { r.timed };
         self.idle_stay = if settling || changed {
             state == d.falling
         } else {
@@ -391,6 +412,8 @@ impl TrigModel {
         };
         self.q_event = !settling && (hits[0] || hits[1] || (d.timeout && due && !r.consumed));
         self.q_lane = hits[1] && !hits[0];
+        // a due timeout cannot come from the write: the line is idle by the old and new thresholds
+        self.event_by_write = moved && !d.timeout;
     }
 
     /// Stages 4 to 6 of `clock`: the beat's way to the event; returns what `clock` returns.
@@ -404,13 +427,13 @@ impl TrigModel {
         let d = r.decoded;
         // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here
         // (no serial engine)
-        self.waited = r.q_event && !r.consumed;
+        self.waited = r.q_event && !r.event_by_write && !r.consumed;
         self.waited_lane = r.q_lane;
         self.merged = r.waited && !r.consumed;
         self.merged_lane = r.waited_lane;
 
         // stage 6: the first real or forced event after a rise of `arm`; the holdoff starts at a
-        // real event and a settings write ends it
+        // real event and a write of a row other than a threshold ends it
         let real = r.merged && r.holdoff_cnt & TOP != 0;
         let arm_rise = arm && !r.armed_before;
         let fire = arm && (!r.fired || arm_rise) && (real || r.force);
@@ -454,7 +477,7 @@ mod tests {
         let text = std::fs::read_to_string(VECTORS).expect("trigger vectors file");
         let (mut m, mut s) = (TrigModel::new(), TrigSettings::default());
         let (mut want, mut got) = (Vec::new(), Vec::new());
-        let (mut clock, mut vectors, mut v_at, mut restart) = (0u64, 0, 0u64, false);
+        let (mut clock, mut vectors, mut v_at, mut written) = (0u64, 0, 0u64, RowWrite::None);
         for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             let w: Vec<i64> = line
                 .split_whitespace()
@@ -481,13 +504,13 @@ mod tests {
                     };
                     vectors += 1;
                     v_at = clock;
-                    // a V line is a write to a trigger row: the pulse is high in its first clock
-                    restart = true;
+                    // a V line is a write of more rows than the thresholds
+                    written = RowWrite::Restart;
                 }
                 b'E' => want.push((w[0] as u64, w[1] as u32, w[2] == 1, w[3] == 1)),
                 _ => {
                     let at = clock;
-                    let pulse = std::mem::take(&mut restart);
+                    let pulse = std::mem::replace(&mut written, RowWrite::None);
                     if let Some(e) =
                         m.clock(&s, w[0] as i8, w[1] as i8, w[2] == 1, w[3] == 1, pulse)
                     {
@@ -539,6 +562,67 @@ mod tests {
         );
     }
 
+    /// The settings are written in the first clock of a test.
+    fn first(clock: bool) -> RowWrite {
+        if clock { RowWrite::Restart } else { RowWrite::None }
+    }
+
+    /// The beats of the events of `s` on lane a, `runs` = (level, clocks), re-armed after each; the
+    /// thresholds change to 30 / 0 at beat `at` and to 30 / -10 ten beats later.
+    fn events_over_writes(mut s: TrigSettings, at: usize, runs: &[(i8, usize)]) -> Vec<u32> {
+        let mut m = TrigModel::new();
+        let (mut events, mut arm) = (Vec::new(), true);
+        let tail = [(runs[runs.len() - 1].0, LATENCY as usize)];
+        let line = runs.iter().chain(&tail).flat_map(|&(x, n)| std::iter::repeat_n(x, n));
+        for (k, x) in line.enumerate() {
+            let mut written = first(k == 0);
+            if k == at {
+                (s.hi[0], written) = (30, RowWrite::Threshold);
+            } else if k == at + 10 {
+                (s.lo[0], written) = (-10, RowWrite::Threshold);
+            }
+            let event = m.clock(&s, x, 0, arm, false, written);
+            arm = event.is_none();
+            events.extend(event.map(|e| e.idx));
+        }
+        events
+    }
+
+    /// The firmware moves the thresholds while the trigger is armed: with a restart the holdoff
+    /// would end early and a pulse or an idle time longer than the distance of two writes would
+    /// never trigger.
+    #[test]
+    fn a_threshold_write_keeps_the_holdoff_and_the_running_times() {
+        const L: i8 = -60;
+        const H: i8 = 60;
+        let s = TrigSettings { hi: [20; 2], lo: [0; 2], ..Default::default() };
+        // the event at beat 8 blocks the next 61 beats, over the writes at 16 and 26
+        let holdoff = TrigSettings { holdoff: 60, ..s };
+        let edge_at = |gap| [(L, 8), (H, 4), (L, 24), (H, 3), (L, gap), (H, 3), (L, 3), (H, 3), (L, 9)];
+        assert_eq!(events_over_writes(holdoff, 16, &edge_at(30)), [8, 75], "in its last beat");
+        assert_eq!(events_over_writes(holdoff, 16, &edge_at(31)), [8, 70], "one beat after it");
+        // high for 28 beats, the writes 3 and 13 beats after the edge
+        let pulse = |time| TrigSettings { kind: 1, time, ..s };
+        let high = [(L, 8), (H, 28), (L, 15)];
+        assert_eq!(events_over_writes(pulse(27), 11, &high), [36], "longer than the time");
+        assert_eq!(events_over_writes(pulse(28), 11, &high), [], "as long as the time");
+        let timeout = TrigSettings { kind: 2, time: 40, ..s };
+        assert_eq!(events_over_writes(timeout, 11, &[(H, 8), (L, 90)]), [49], "idle from beat 8");
+    }
+
+    /// A level inside the hysteresis that the write puts past a threshold is no edge of the signal:
+    /// an event there would show a record without one.
+    #[test]
+    fn a_threshold_moved_over_the_signal_is_no_event() {
+        let s = TrigSettings { hi: [50; 2], lo: [0; 2], ..Default::default() };
+        let line = [(-60, 8), (40, 32), (-60, 8), (60, 8)];
+        assert_eq!(events_over_writes(s, 20, &line), [48], "edge: the next real one");
+        // the stay from the write to the edge down has no start in the signal
+        let pulse = TrigSettings { kind: 1, time: 5, ..s };
+        let line = [(-60, 8), (40, 32), (-60, 8), (60, 8), (-60, 8)];
+        assert_eq!(events_over_writes(pulse, 20, &line), [56], "pulse: the next whole one");
+    }
+
     /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi /
     /// lo, re-armed every 12 clocks after a 12-clock settle.
     fn runt_events(falling: bool, hi: i8, lo: i8, samples: &[i8]) -> usize {
@@ -554,7 +638,7 @@ mod tests {
             .collect();
         all.iter()
             .enumerate()
-            .filter_map(|(k, &(x, arm))| m.clock(&s, x, x, arm, false, k == 0))
+            .filter_map(|(k, &(x, arm))| m.clock(&s, x, x, arm, false, first(k == 0)))
             .filter(|e| !e.forced)
             .count()
     }
@@ -606,7 +690,7 @@ mod tests {
                 let mut m = TrigModel::new();
                 (0..800u32).find_map(|t| {
                     let a = ((t + phase) / 32) as i8 - 20;
-                    m.clock(&s, a, a + 1, t >= 64, false, t == 0).map(|e| (e.idx, e.lane))
+                    m.clock(&s, a, a + 1, t >= 64, false, first(t == 0)).map(|e| (e.idx, e.lane))
                 })
             };
             let crossing = 20 * 32 - phase;

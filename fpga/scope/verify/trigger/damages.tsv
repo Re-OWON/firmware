@@ -75,7 +75,9 @@ trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_l
 # serial UART pair, 12 holdoff 2^32 - 1, 13 timer restart, 14 serial restart, 15 all settings at one
 # beat, 16 serial bit time 2^20, 17 a fired timeout fires once, 18 serial rest before a write, 19
 # settings write on constant levels, 20 settings write in a holdoff, 21 I2C start and a settings
-# write, 23 timeout on a line that is idle at a settings write. Group 22 = the random serial rows
+# write, 23 timeout on a line that is idle at a settings write. Group 22 = the random serial rows.
+# Writes of the threshold rows only: 25 in a holdoff, 26 in a running time, 27 no event by the write,
+# 28 serial frames, 29 random
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
 # lane: always 0
@@ -253,3 +255,15 @@ trigger.py	(change_waits & ~change_seen) | self.front_end_changed	(change_waits 
 trigger.py	(last_block & ~change_waits)	(last_block | change_waits)	block_short	front-end step mean outside
 # the long means start before the input has settled
 trigger.py	SETTLE_BLOCKS = 12	SETTLE_BLOCKS = 4	block_short	front-end step first long mean
+# a write of a threshold restarts like one of any other row (the rule before)
+trigger.py	Cat(self.restart, restarts[:-1])	Cat(self.restart | self.thresholds_written, restarts[:-1])	ref	group 25
+trigger.py	Cat(self.restart, restarts[:-1])	Cat(self.restart | self.thresholds_written, restarts[:-1])	ref	group 26
+trigger.py	Cat(self.restart, restarts[:-1])	Cat(self.restart | self.thresholds_written, restarts[:-1])	ref	group 28
+# a change of the state by a new threshold is an event
+trigger.py	 & ~level_wrong & ~by_write	 & ~level_wrong	ref	group 27
+# a pulse is timed from a change of the state by a new threshold
+trigger.py	Mux(start, ~moved, timed)	start | timed	ref	group 27
+# a due timeout is lost at a write of a threshold: fires again only a clock later
+trigger.py	by_write.eq(moved & ~is_timeout)	by_write.eq(moved)	ref	group 26
+# serial: a change of the line by a new threshold starts or keeps a frame
+trigser.py	line_moved.eq(self.moved & 	line_moved.eq(0 & 	ref	group 28

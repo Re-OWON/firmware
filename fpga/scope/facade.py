@@ -31,6 +31,8 @@ RESET_SETTINGS = ("run", "stop_req", "gen_on", "dmm_aux", "buzzer", "backlight",
 # Rows that move the signal at the trigger's input: coupling, relay and gain code, offset, digital
 # gain and offset. The clamp rows and the GND value change only together with one of them
 FRONT_END_ROWS = ("fe_ch1", "fe_ch2", "offset_ch1", "offset_ch2", "gain_a", "gain_b", "adc_ofs_a", "adc_ofs_b")
+# a write to one of these rows ends no holdoff and restarts no time of the trigger
+THRESHOLD_ROWS = ("trig_hi_ch1", "trig_lo_ch1", "trig_hi_ch2", "trig_lo_ch2")
 
 
 class Facade(wiring.Component):
@@ -61,7 +63,9 @@ class Facade(wiring.Component):
         ports.update({"%s_settings" % b: Out(SETTINGS[b]) for b in self.settings_blocks})
         ports.update({"%s_status" % b: In(STATUS[b]) for b in self.status_blocks})
         ports.update({f: In(FifoRead) for f in self.fifo_addrs.values()})
-        # a trigger row was written: high in the first clock of its new value
+        # a trigger row was written: one of THRESHOLD_ROWS, or another one. High in the first clock
+        # of its new value
+        ports["thresholds_written"] = Out(1)
         ports["trigger_restart"] = Out(1)
         # a row of FRONT_END_ROWS got another value: high in the second clock of that value
         ports["front_end_changed"] = Out(1)
@@ -173,10 +177,12 @@ class Facade(wiring.Component):
             for f, rows in rm.NATIVE[b]:
                 m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a in rows)))
 
-        # a write to any settings row of the trigger window restarts the trigger's qualifier
+        # a write to any settings row of the trigger window but the thresholds restarts the qualifier
         # (docs/developer/33-trigger.md, "New inside")
-        restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")
-        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())
+        thresholds = sorted(a for a in reg if rm.ROW[a].name in THRESHOLD_ROWS)
+        restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger" and a not in thresholds)
+        m.d.sync += [self.thresholds_written.eq(Cat(*(write[a] for a in thresholds)).any()),
+                     self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())]
         # The firmware writes the front end at every start of a record, so only another value counts
         # (docs/developer/33-trigger.md, "New inside"). wdata holds after the write; the compare
         # with the register loads at the clock edge that changes the register, so it sees the old value

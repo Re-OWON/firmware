@@ -42,6 +42,8 @@ Settings change at the start of a row. The random and the directed rows of the t
 flat / high / low samples; `armed_writes()`, `restart_rows()`, `cfg_change_rows()` and the random serial rows change them next to an
 edge or inside a frame, with arm high. Two writes are at least 5 clocks apart here. In the chip they are at least 10 clocks apart
 (`WRITE_GAP_MIN` of `fpga/scope/iface.py`), so that a write inside the blanking of the one before it does not occur.
+`threshold_rows()` and `threshold_random()` (`threshold_rows.py`) write threshold rows only (`thresholds_only`), which restart nothing; every other row
+counts as a write of another trigger row. The file for the firmware's host test has no such rows.
 
 ## Vector files read by tb_trigger_ref.v
 
@@ -50,7 +52,7 @@ edge or inside a frame, with arm high. Two writes are at least 5 clocks apart he
     trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2 from bit 68 (8 bits each), [100] source,
     [101] slope, [191:128] ser_pattern, [255:192] ser_mask, [270:256] ser_cfg, [295:288] check group:
     0 or the number of a group of rows with written-out expectations, ref_model.py G_*, [296]
-    qualifier on, [297] qualifier level low), ref_n.vh. One "BAD" line per mismatch, RESULT at the
+    qualifier on, [297] qualifier level low, [298] threshold rows only are written), ref_n.vh. One "BAD" line per mismatch, RESULT at the
     end. The type 6 vectors (from REF_SER_START on) start from one rst clock (the model restarts from
     power-up there).
 

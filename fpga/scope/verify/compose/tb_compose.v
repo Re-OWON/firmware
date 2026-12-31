@@ -10,7 +10,7 @@ module tb_compose;
   reg clk = 0, lcd_clk = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
   reg [`CMD_W-1:0] cmd = 0;
-  reg xy = 0, xyf = 0, xy_full = 0, xyw = 0, xyb = 0, xy_m = 0; reg [15:0] xya = 0;
+  reg xy = 0, xyf = 0, xy_full = 0, xy_lines = 0, xyw = 0, xyb = 0, xy_m = 0; reg [15:0] xya = 0;
   reg wv = 0, pop = 0; reg [7:0] wa = 0; reg [15:0] wd = 0;
   wire frame, shot_valid, hs, vs, de, span_swap, stream_overrun; wire [15:0] shot_data, rgb;
   wire [`STATUS_W-1:0] status;
@@ -62,10 +62,12 @@ module tb_compose;
   endfunction
   function [15:0] ref_sent(input integer n, input integer c); ref_sent = (ref_in(n, c) ? ref_word(n, c) : 16'h00FF) ^ 16'h8080; endfunction
   // XY plane: 200 rows x 100 bit columns, one bit column = 2 screen columns; on the screen it
-  // covers columns 61..260 and rows 19..218
+  // covers columns 61..260 and rows 20..219, so that CH2 = y is on the row 119 - y of the traces
   function xy_dot(input integer pr, input integer pc);
     xy_dot = (pr + 2 * pc) % 7 == 0 || (pr == 199 && pc == 99);
   endfunction
+  // the plane that the block xy draws for CH2 = 0 at the positions 50, 0 and -100 (plane row 99 - y)
+  function xy_line(input integer pr); xy_line = pr == 99 - 50 || pr == 99 || pr == 99 + 100; endfunction
   // the shown span picture `pic`: 1 = pass 1 (shift 0 everywhere), 2 = pass 2 (shift 7), 3 = pass 1
   // with lane 1 columns 150..299, all of lane 2 and lane 0 columns 0..1 from pass 3 (shift 13: the
   // back buffer held pass 1)
@@ -85,7 +87,8 @@ module tb_compose;
         model = (r >= 114 && r <= 124 && c >= 109 && c <= 108 + 50) ? 16'h42F0 :
                 (c >= 108 && c <= 208 && r >= 112 && r <= 125) ? 16'h0001 : 16'h1904;
       else if (code_at(c, r) != 0) model = pal(code_at(c, r));
-      else if (xy_m && c >= 61 && c <= 260 && r >= 19 && r <= 218 && (xy_full || xy_dot(r - 19, (c - 61) / 2))) model = 16'hA3DF;
+      else if (xy_m && c >= 61 && c <= 260 && y >= -100 && y <= 99
+               && (xy_lines ? xy_line(99 - y) : xy_full || xy_dot(99 - y, (c - 61) / 2))) model = 16'hA3DF;
       else if (pc >= 0 && pc < 300 && grid && !ch_empty(q0) && r_bot(0, q0) <= y && y <= r_top(0, q0)) model = pal(5);
       else if (pc >= 0 && pc < 300 && grid && !ch_empty(q1) && r_bot(1, q1) <= y && y <= r_top(1, q1)) model = pal(6);
       // lane 2 = palette_10
@@ -258,6 +261,7 @@ module tb_compose;
 
   integer i, k, c, r, n, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
   reg [15:0] word, exp; reg again;
+  reg [239:0] dot_rows = 0;       // screen rows of the checked frame that show an XY dot
   reg vs_d = 0, hs_d = 0, de_d = 0, capture = 0, mid_change = 0;
   // LCD pixel checker: a frame runs from one rising vsync edge to the next; idx = pixel index,
   // counted over the clocks with de = 1
@@ -295,6 +299,7 @@ module tb_compose;
     if (de) begin
       if (capture) begin
         exp = model(idx % 320, idx / 320, 1);
+        if (rgb === 16'hA3DF) dot_rows[idx / 320] = 1;
         if (rgb === exp) ok = ok + 1;
         else if (mid_change) begin bad = bad + 1; if (bad < 20) $display("BAD setting change inside the frame: col %0d row %0d got %h exp %h", idx % 320, idx / 320, rgb, exp); end
         else begin bad = bad + 1; if (bad < 20) $display("BAD lcd col %0d row %0d got %h exp %h", idx % 320, idx / 320, rgb, exp); end
@@ -423,7 +428,15 @@ module tb_compose;
     @(frame); xyf = 0; xy_full = 1;
     @(frame); check = 1; wait (capture); wait (!capture);
     $display("INFO xy other plane ok=%0d bad=%0d", ok, bad);
-    xy = 0; xy_m = 0;
+    // CH2 = 0 at three positions: the dots stand on the rows 119 - position and on no other row
+    for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_line(k / 100); end
+    @(posedge clk) xyw <= 0;
+    @(frame); xyf = 1; xy_full = 0; xy_lines = 1;
+    @(frame); check = 1; wait (capture); dot_rows = 0; wait (!capture);
+    if (dot_rows == ((240'd1 << 69) | (240'd1 << 119) | (240'd1 << 219))) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD XY line rows: 69 %b 119 %b 219 %b, all %h", dot_rows[69], dot_rows[119], dot_rows[219], dot_rows); end
+    $display("INFO xy lines ok=%0d bad=%0d", ok, bad);
+    xy = 0; xy_m = 0; xy_lines = 0;
     // (d) pass 2 goes to the other (back) buffer: the shown picture stays pass 1 until its swap
     span_words(0, 0, 900, 7);
     // the progress bar is switched off at row 60, above its rows: this frame still shows it

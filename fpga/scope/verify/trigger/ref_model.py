@@ -17,6 +17,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "common", "verify")] 
 from signs import s8                                     # noqa: E402  (fpga/common/verify/signs.py)
 from qual_rows import qual_rows                          # noqa: E402
 from spi_pause import SpiPause                           # noqa: E402
+from threshold_rows import threshold_random, threshold_rows     # noqa: E402
 
 SEED = 0x5440
 # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold
@@ -67,6 +68,9 @@ class Model:
         # event; a time counts only from a later beat, but for the timeout of a line that is idle at
         # the restart beat: from that beat
         self.chg = -1
+        # the first beats judged by the thresholds of a write of threshold rows only: a change of the
+        # state there is no event and starts no time
+        self.moves = set()
         # the settings of the last clock entry; another object = a write
         self.last_s = None
         # settings of the clock entries; before the first one no type is set
@@ -109,7 +113,7 @@ class Model:
         lim_t = 1 if ty == 3 else T            # runt: mid time > 1 clock (>= 2)
 
         def fresh(last):
-            return last > self.chg
+            return last > self.chg and last not in self.moves
 
         def ok(e):
             return e < lim_t if lt else e > lim_t
@@ -173,6 +177,8 @@ class Model:
         if b <= self.chg:                       # the last of these beats is the restart beat
             self.pend, self.stay = 0 if states[1] ^ fall else 1, b
             return (False, 1, None)
+        if b in self.moves and stay is None:
+            return (False, 1, None)
         return (q[0] or q[1], 0 if q[0] else 1, stay)
 
     def ser_input(self, e, s):
@@ -199,11 +205,16 @@ class Model:
         # the serial rows and the holdoff: read later in the pipeline
         written = s
         if s is not self.last_s:
+            if s.get("thresholds_only"):
+                old, new = ({k: v for k, v in d.items() if k[:2] not in ("hi", "lo", "th")} for d in (self.last_s, s))
+                assert old == new, "a write of threshold rows only changes another setting"
+                self.moves.add(t + SETTLE)
+            else:
+                self.writes.append(t)
+                self.chg = t + SETTLE
+                if t:
+                    self.q[t - 1] = (False, 1, None)
             self.last_s = s
-            self.writes.append(t)
-            self.chg = t + SETTLE
-            if t:
-                self.q[t - 1] = (False, 1, None)
         self.entries.append(s)
         # all other settings: of the clock entry SETTLE clocks ago
         s = self.entries.pop(0)
@@ -223,6 +234,10 @@ class Model:
             self.q[t] = (False, 1, None)
         # a write stops the serial engine from the write to the restart beat
         stopped = any(0 <= t - w <= SETTLE + 1 for w in self.writes[-4:])
+        # so does a line that changes at the first beat judged by a written threshold
+        if t - SER_LAG in self.moves:
+            (_, _, changed, clock, _), clock_before = self.ser_in[t - SER_LAG], self.ser_in[t - SER_LAG - 1][3]
+            stopped |= bool(changed or (clock != clock_before and written.get("ser_cfg", 0) >> 6 & 3 != 0))
         if t >= SER_LAG and self.ser.step(*self.ser_in[t - SER_LAG], written, stopped):
             self.q[t - SER_LAG] = (True, 0, None)     # the beat of the last sample
         qv, ql, qstay = self.q[t - EV] if t >= EV else (False, 1, None)
@@ -1079,7 +1094,7 @@ def cfg_change_rows(plan):
 # mismatch prints "BAD group <number>" besides the "BAD ref type" line.
 G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_SLOPE, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
     G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE, G_SER_IDLE, G_WRITE_DC, G_WRITE_HOLDOFF, \
-    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE, G_QUAL = range(1, 25)
+    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE, G_QUAL, G_THR_HOLDOFF, G_THR_TIME, G_THR_DC, G_THR_SER, G_THR_RANDOM = range(1, 30)
 # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 LIT_LEAD = 9 + EV
 
@@ -1253,8 +1268,7 @@ def restart_rows():
     on_dc("pulse, lower level on a DC level", 10, dict(hi1=5, lo1=-35), runs((-60, 8), (60, 8), (-60, 4)), [16], type=1, time=5)
     # a write ends a running holdoff: the first edge after the restart beat fires, and the new
     # holdoff counts from there
-    for label, new in (("holdoff rewritten while running", dict(holdoff=10)), ("the running holdoff written again", {}),
-                       ("level written in a holdoff", dict(hi1=30))):
+    for label, new in (("holdoff rewritten while running", dict(holdoff=10)), ("the running holdoff written again", {})):
         old = dict(holdoff=1 << 31)
         literal(out, G_WRITE_HOLDOFF, label + ": before", runs((L, 8), (H, 4), (L, 4)), [(8, 0)], **old)
         s = dict(base, **dict(old, **new))
@@ -1647,7 +1661,7 @@ def write_txt(path, plan, seed):
 
 
 def set_word(s, group):
-    return "%075x" % (s.get("qual_on", 0) << 296 | s.get("qual_low", 0) << 297 | group << 288
+    return "%075x" % (s.get("thresholds_only", 0) << 298 | s.get("qual_on", 0) << 296 | s.get("qual_low", 0) << 297 | group << 288
                       | s.get("ser_pattern", 0) << 128 | s.get("ser_mask", 0) << 192 | s.get("ser_cfg", 0) << 256
                       | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
                       | (s["lo1"] & 255) << 76 | (s["hi2"] & 255) << 84 | (s["lo2"] & 255) << 92
@@ -1663,7 +1677,8 @@ def main():
     gen_directed(plan)
     cfg_change_rows(plan)
     armed_writes(plan, random.Random(seed + 3))
-    plan += literal_rows() + restart_rows()
+    plan += literal_rows() + restart_rows() + threshold_rows(sys.modules[__name__])
+    plan += threshold_random(sys.modules[__name__], random.Random(seed + 5))
     bound_long(plan)                                      # ~200k clocks each
     # these start from a fresh model (one rst clock in the testbench)
     nser = len(plan)

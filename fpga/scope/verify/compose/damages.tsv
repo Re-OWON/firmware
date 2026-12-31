@@ -4,6 +4,8 @@
 compose.v	16'hb9f7	16'hb9f6	main	lcd col
 # XY dot colour
 compose.v	16'ha3df	16'ha3de	main	lcd col
+# the XY figure one row too high: CH2 = 0 is not on the row of the CH2 marker
+compose.py	XY_COLS, XY_ROWS = (61, 260), (20, 219)	XY_COLS, XY_ROWS = (61, 260), (19, 218)	main	XY line rows
 # the XY writes go to the plane that is shown: a frame shows a partly drawn picture
 compose.py	Cat(~self.xy_plane.front, self.xy_plane.xy_addr)	Cat(self.xy_plane.front, self.xy_plane.xy_addr)	main	lcd col
 # one XY plane for the display and the writes

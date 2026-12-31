@@ -108,14 +108,19 @@ class LevelQualifier(data.Struct):
 #   4 wait       one more clock: the serial engine (trigser.py) answers one clock after stage 3
 #   5 merge      qualifier or serial engine, with the index of its beat
 #   6 event      armed, not yet fired, holdoff over; or a forced event
-# Settings: a write to a trigger row pulses `restart`. The rows reach their stages at different
+# Settings: a write to a trigger row other than the four thresholds pulses `restart`. The rows reach their stages at different
 # clocks, so the qualifier and the serial engine are blanked until all of them have settled: no
 # event, and no time is measured from there. The last blanked beat is the restart beat, it enters
 # SETTLE clocks after the write and is the first one judged by the new settings alone. It takes up
 # the state of the signal: on an idle line the time of the timeout type starts there. Events and the
 # times of the other types begin with the beat after it. The write also ends a running holdoff
-# (docs/33 section 2). Relative levels: a new running mean moves the
-# thresholds without blanking, as blanking would cut every longer time measurement. If a constant
+# (docs/33 section 2).
+# A write to a threshold row pulses `thresholds_written` and restarts nothing: the holdoff and every
+# running time go on. All thresholds reach stage 2 in the same clock, so only one beat, the first one
+# compared with the new value, can change its state by the write alone. It is the beat `moved`, it
+# enters SETTLE clocks after the write. A change of the state there is no event, no pulse, runt or
+# slope is timed from it, and it drops a running serial frame.
+# Relative levels: a new running mean moves the thresholds without blanking, as blanking would cut every longer time measurement. If a constant
 # signal lies between the old and the new threshold its state changes, and that can give an event
 # with no edge in the record.
 class Trigger(wiring.Component):
@@ -154,7 +159,9 @@ class Trigger(wiring.Component):
             "debug": Out(TriggerDebug),
             "settings": In(TriggerSettings),
             "qualifier": In(LevelQualifier),
-            # a trigger row was written; high in the first clock of its new value
+            # a trigger row was written: a threshold row, or another one. High in the first clock of
+            # its new value
+            "thresholds_written": In(1),
             "restart": In(1),
             # a setting that moves the input got another value; one clock
             "front_end_changed": In(1),
@@ -173,6 +180,10 @@ class Trigger(wiring.Component):
         m.d.sync += restarts.eq(Cat(self.restart, restarts[:-1]))
         # stage 3 holds a beat that enters up to SETTLE clocks after the write
         settling = restarts.any()
+        # the same for a write of a threshold; the last = with the first beat judged by it at stage 3
+        threshold_writes = Signal(self.SETTLE + self.BEAT_TO_STAGE3)
+        m.d.sync += threshold_writes.eq(Cat(self.thresholds_written, threshold_writes[:-1]))
+        moved = threshold_writes[-1]
         samples, clock_sample = self._samples(m, self.settings.trig_source)
         zones, clock_zone = self._zones(m, samples, clock_sample, mean)
         # a fired timeout ends its idle stay one clock after the event's decision (a register), and
@@ -180,11 +191,15 @@ class Trigger(wiring.Component):
         # them is lost too, which needs a time of 0 or 1 clocks (the shortest time the firmware
         # writes, 2 clocks, loses nothing)
         consumed = Signal(name="timeout_consumed")
-        event, lane, serial_in, is_timeout = self._qualifier(m, zones, settling, consumed)
+        event, lane, serial_in, is_timeout = self._qualifier(m, zones, settling, moved, consumed)
         other_high, other_high_before = self._other_level(m, clock_zone)
         level_wrong = self._level_qualifier(m, other_high)
-        serial_hit = self._serial(m, serial_in, other_high, other_high_before, settling)
-        merged, merged_lane = self._merge(m, event & ~level_wrong, lane, serial_hit, consumed)
+        serial_hit = self._serial(m, serial_in, other_high, other_high_before, settling, moved)
+        # valid with `event`: it can come from the write of a threshold alone. A due timeout cannot:
+        # the line stayed idle under the old and the new thresholds
+        by_write = Signal(name="event_by_write")
+        m.d.sync += by_write.eq(moved & ~is_timeout)
+        merged, merged_lane = self._merge(m, event & ~level_wrong & ~by_write, lane, serial_hit, consumed)
         force = self._auto(m, merged, is_timeout)
         self._event(m, merged, merged_lane, force, consumed, restarts[-1], is_timeout)
         m.d.comb += [self.status.trig_mean_ch1.eq(mean["a"]), self.status.trig_mean_ch2.eq(mean["b"])]
@@ -312,7 +327,7 @@ class Trigger(wiring.Component):
         m.d.sync += limit.eq(Mux(is_runt, 0, self.settings.trig_time - Mux(shorter, 2, 1)))
         return limit
 
-    def _qualifier(self, m, zones, settling, consumed):
+    def _qualifier(self, m, zones, settling, moved, consumed):
         """stage 3: walks over the samples of the beat and finds the event of the selected type (docs/33 section 2.1).
         For a rising slope the high zone is `active` and the low zone `idle`, for a falling slope the reverse; `on` =
         the hysteresis state is active. Returns the event, its sample, the data line for the serial engine and whether the type
@@ -339,7 +354,7 @@ class Trigger(wiring.Component):
         # runt: this stay between the thresholds reached the inner band
         deep = Signal()
         # the timer: loaded at a start, negative when the time is over; `timed` = started after the
-        # last restart beat
+        # last restart beat and not at a beat `moved`
         count = Signal(33, init=1 << 32)
         timed = Signal()
         over = count[32]
@@ -378,7 +393,7 @@ class Trigger(wiring.Component):
         due = idle_stay & over & ~changed
         m.d.sync += [above.eq(state), zone_hi.eq(was_hi), zone_lo.eq(was_lo), inside.eq(was_inside), deep.eq(was_deep),
                      count.eq(down_counter(count, start | settling, limit)),
-                     timed.eq(start | timed),
+                     timed.eq(Mux(start, ~moved, timed)),
                      idle_stay.eq(Mux(changed, state == falling, idle_stay & ~(consumed & due)))]
         event = Signal(name="qualified")
         lane = Signal(name="qualified_lane")
@@ -410,7 +425,7 @@ class Trigger(wiring.Component):
         m.d.sync += level_wrong.eq(wanted & (other_high == self.qualifier.low))
         return level_wrong
 
-    def _serial(self, m, serial_in, clock_now, clock_level, settling):
+    def _serial(self, m, serial_in, clock_now, clock_level, settling, moved):
         """the serial pattern engine beside stages 3 and 4: its hit is a register, valid with stage 4 of the same beat.
         No frame runs from the write to the restart beat"""
         st = self.settings
@@ -421,7 +436,7 @@ class Trigger(wiring.Component):
         m.d.sync += bit_time.eq(Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest, st.trig_time[:ser.PERIOD_BITS]))
         m.d.comb += [getattr(ser, name).eq(value) for name, value in serial_in.items()]
         m.d.comb += [ser.c_lvl.eq(clock_now), ser.clock_level.eq(clock_level), ser.single.eq(self.raw.beat.single),
-                     ser.serial.eq(serial_type), ser.cfg_chg.eq(settling), ser.time.eq(bit_time),
+                     ser.serial.eq(serial_type), ser.cfg_chg.eq(settling), ser.moved.eq(moved), ser.time.eq(bit_time),
                      ser.pattern.eq(st.ser_pattern), ser.mask.eq(st.ser_mask), ser.cfg.eq(st.ser_cfg)]
         return ser.hit
 
@@ -462,7 +477,7 @@ class Trigger(wiring.Component):
         """stage 6: the first real or forced event after a rise of `arm`. The holdoff counter starts at a real event and
         blocks the next one until it is negative: H + 1 clocks, so the next event comes H + 2 clocks later or more. With
         H = 0 that is one clock, in which `fired` blocks too: no holdoff. Forced events neither wait for the counter nor
-        start it. A settings write ends it: the last event of the old settings is over at the restart beat (`restart_beat`:
+        start it. A write to a row other than a threshold ends it: the last event of the old settings is over at the restart beat (`restart_beat`:
         the clock with it at stage 3), the first of the new ones comes later"""
         holdoff_count = Signal(33, init=1 << 32)
         real = merged & holdoff_count[32]
