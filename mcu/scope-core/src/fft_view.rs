@@ -337,9 +337,11 @@ pub fn view_spans(trace: &Trace, f: &Fft, lower: u16, out: &mut [Span]) -> Optio
 
 /// The config a kept / deferred result is DRAWN with: the trace-defining fields (window, source,
 /// size, zoom, mode, avg k, start) stay those the result was taken with (`captured`), while marker,
-/// peaks, unit, ref and gain come from the current view config at draw time, so a change of any of
-/// those five shows on the next drawn frame without a new FFT (none of them restarts the trace,
-/// `restarts`). `current` None or off = `captured`.
+/// peaks, unit, ref and gain come from the current view config: none of those five restarts the
+/// trace (`restarts`) or needs a new FFT. `current` None or off = `captured`.
+/// The label has a change of one of them at once, also while no run finishes. The frame follows it
+/// by the redraw of `TakeRunner::follow_view` (`fpgamap/src/take_run/fft_state.rs`), for each of
+/// marker, peaks, unit, ref_code and gain: `ViewState::set` there compares these five.
 pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     match current.filter(|c| c.on) {
         Some(c) => {

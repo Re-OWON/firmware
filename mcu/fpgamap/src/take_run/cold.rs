@@ -46,7 +46,7 @@ impl TakeRunner<'_> {
         let (view, setup) = self.drawn_view(self.shown_setup()?);
         let spectrum = view.on && (ch == ChannelId::Ch2 || view.source.is_both());
         (spectrum && self.has_spectrum()).then(|| {
-            let of = scope_core::refwave::SpectrumView::of(&view, setup, self.res.math.probe);
+            let of = scope_core::refwave::SpectrumView::of(&view, setup, self.res.view.lower);
             (view.source, of)
         })
     }

@@ -92,7 +92,8 @@ impl FftState {
     }
 
     /// The result of a take as `asked` (its window, RAW) on record `gen` of `setup`; a RAW run is
-    /// taken anew each time.
+    /// taken anew each time. The whole setup counts: a pan of a held record changes its h_pos without
+    /// a new generation, and the take is then of another part.
     #[inline(never)] // two calls in `TakeRunner::start`
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn is_of(&self, setup: Option<&Setup>, gen: u32, asked: fft::FftRequest) -> bool {
@@ -386,24 +387,27 @@ impl<'a> TakeRunner<'a> {
             *step = next;
             return;
         }
-        if let Some(cfg) = f.view {
+        let view = f.view;
+        if let Some(cfg) = view {
             // no restart is pending here (it dropped the deferred FFT above)
             res.view.update(&mut bufs.view_trace, &bufs.fft_lines, &cfg, f);
             bufs.hold.new_spectrum();
-            // The last finished frame gets the new spectrum now, as the kept Done path draws it: an
-            // active run may wait for a trigger that never comes
-            let of = res.latest_meas.as_ref().filter(|_| res.view.in_frame).map(|l| &l.setup);
-            if let Some((setup, frame)) = of.and_then(|s| Some((s, bufs.frame.redraw(!s.xy)?))) {
-                let probe = res.math.probe;
-                f.view_marker = res.view.draw(&bufs.view_trace, frame, &cfg, setup, probe);
-                // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
-                if !setup.xy && !cfg.source.is_both() {
-                    bufs.hold.redraw_lane1(&mut frame[1], res.view.drawn_key(&cfg));
-                }
-                done::colour_peaks(res, bufs, &cfg, setup);
-            }
         }
         res.publish_next();
+        if view.is_some() {
+            let probe = res.math.probe;
+            redraw_spectrum(res, bufs, probe);
+        }
+    }
+
+    /// Once per pass, before `upload_spans`: `probe` = the probe factors of the channels, as set
+    /// now. A change of them or of what `fft_view::drawn_cfg` takes from the set view is drawn into
+    /// the last finished frame: its label has the change at once.
+    #[inline]
+    pub fn follow_view(&mut self, probe: [u16; 2]) {
+        if self.res.view.changed || probe != self.res.math.probe {
+            follow_change(&mut self.res, self.bufs, probe);
+        }
     }
 
     /// The finished frame has a spectrum. Without one (a record that can have no FFT, or no take
@@ -453,6 +457,42 @@ impl<'a> TakeRunner<'a> {
     }
 }
 
+/// `TakeRunner::follow_view` after a change. The probe of the runs (`MathChoice`) is a new one only
+/// from the next start on, so it is compared by the place of the lanes it gives.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn follow_change(res: &mut Results, bufs: &mut TakeRunBufs, probe: [u16; 2]) {
+    let view = &res.view;
+    let of = view.last.as_ref().zip(res.latest_meas.as_ref());
+    let shows = view.in_frame && view.cfg.is_some_and(|c| c.on);
+    let Some((cfg, l)) = of.filter(|_| shows) else { return };
+    let moved = fft_view::lanes_lower(&view.drawn(cfg), &l.setup, probe) != view.lower;
+    // refused by the Math read of the active run: asked again until its Done has drawn
+    if (view.changed || moved) && redraw_spectrum(res, bufs, probe) {
+        bufs.view_key = bufs.view_key.changed();
+    }
+}
+
+/// The last finished frame gets the last spectrum as set now, as Done draws a kept one: an active
+/// run may wait for a trigger that never comes. false = not drawn.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn redraw_spectrum(res: &mut Results, bufs: &mut TakeRunBufs, probe: [u16; 2]) -> bool {
+    let of = res.view.last.zip(res.latest_meas.as_ref()).filter(|_| res.view.in_frame);
+    let Some((cfg, LatestMeas { setup, .. })) = of else { return false };
+    let Some(frame) = bufs.frame.redraw(!setup.xy) else { return false };
+    let marker = res.view.draw(&bufs.view_trace, frame, &cfg, setup, probe);
+    // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
+    if !setup.xy && !cfg.source.is_both() {
+        bufs.hold.redraw_lane1(&mut frame[1], res.view.drawn_key(&cfg));
+    }
+    done::colour_peaks(res, bufs, &cfg, setup);
+    if let Some(f) = res.fft.as_mut().filter(|f| f.done) {
+        f.view_marker = marker;
+    }
+    true
+}
+
 /// The FFT view config across take runs. The two traces are > 1 KB, so they are in `TakeRunBufs`
 /// (`view_trace`) and passed in: trace 0 = the drawn channel's, or CH1's of a CH1+CH2 view, trace 1
 /// = CH2's of that view.
@@ -473,6 +513,8 @@ pub(super) struct ViewState {
     too_large: [Option<TooLarge>; 2],
     /// `fft_view::lanes_lower` of the last `draw`.
     pub(super) lower: [u16; 2],
+    /// Since the last `draw` a field was set that `fft_view::drawn_cfg` takes from `cfg`.
+    changed: bool,
 }
 
 impl ViewState {
@@ -485,6 +527,7 @@ impl ViewState {
             in_frame: false,
             too_large: [None; 2],
             lower: [0; 2],
+            changed: false,
         }
     }
 
@@ -494,6 +537,9 @@ impl ViewState {
 
     pub(super) fn set(&mut self, f: &fft::Fft) {
         self.restart |= self.cfg.is_none_or(|p| fft_view::restarts(&p, f));
+        // also while the view is off: the frame is compared with it when it is on again
+        let live = |c: &fft::Fft| (c.marker, c.peaks, c.unit, c.ref_code, c.gain);
+        self.changed |= self.cfg.is_none_or(|p| live(&p) != live(f));
         self.cfg = Some(*f);
     }
 
@@ -582,7 +628,7 @@ impl ViewState {
         probe: [u16; 2],
     ) -> Option<u16> {
         let drawn = self.drawn(cfg);
-        self.in_frame = true;
+        (self.in_frame, self.changed) = (true, false);
         self.lower = fft_view::lanes_lower(&drawn, s, probe);
         let marker = if drawn.source.is_both() {
             let on = [s.ch[0].on, s.ch[1].on];

@@ -454,9 +454,9 @@ pub struct TakeRunBufs {
     /// `TakeRunner::shown_spans` = its `shown`), and the finished frame on its way to the
     /// compositor's span port (`TakeRunner::upload_spans`). `finished` where the outcome becomes
     /// Spans (Done, after the FFT view replaced lane 1), `redraw` where a deferred FFT publish
-    /// draws its spectrum into the last finished frame; `start` in `TakeRunner::start` (an owed
-    /// frame stays owed). A failed or preempted run never finishes a frame: the last finished one
-    /// stays shown. Main loop only.
+    /// or a changed view draws the spectrum into the last finished frame; `start` in
+    /// `TakeRunner::start` (an owed frame stays owed). A failed or preempted run never finishes a
+    /// frame: the last finished one stays shown. Main loop only.
     frame: crate::spans::FrameUpload,
     /// The measure of the running run per half (`Lane::half`), ~550 B each.
     meas: [MeasState; 2],

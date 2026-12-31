@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn a_spectrum_record_keeps_its_view() {
         let setup = crate::setup::Setup::default();
-        let view = SpectrumView::of(&crate::fft::Fft::default(), &setup, [1; 2]);
+        let view = SpectrumView::of(&crate::fft::Fft::default(), &setup, [0; 2]);
         let mut time = [0u8; CLUSTER];
         assert!(encode(&info(), &spans(), &[], &mut time));
         let mut b = time;

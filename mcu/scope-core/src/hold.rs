@@ -676,13 +676,14 @@ impl Hold {
 
     /// Lane 1 of the finished frame was redrawn as the FFT trace (deferred FFT publish; `fft` =
     /// the key of `Feed::fft`): fed as a new displayed lane (at the last fed time) unless the
-    /// state is frozen, then shown.
+    /// state is frozen or has this spectrum already, then shown.
     pub fn redraw_lane1(&mut self, lane: &mut [Span; SPAN_COLS], fft: u32) {
         if matches!(self.tags.mode, HoldMode::Normal | HoldMode::Mask) || self.tags.fresh {
             return;
         }
         self.own_lane1(LaneOwner::Fft, Some(fft));
-        if !self.tags.frozen && !self.trend_owner() {
+        let new = self.tags.spectrum_new || self.tags.lane1_fed != Some(LaneOwner::Fft);
+        if new && !self.tags.frozen && !self.trend_owner() {
             feed_lane(self.tags.mode, &mut self.lane1, lane, true);
             (self.tags.lane1_fed, self.tags.spectrum_new) = (Some(LaneOwner::Fft), false);
         }

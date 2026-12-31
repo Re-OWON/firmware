@@ -23,19 +23,18 @@ pub struct HzPerDiv {
 mod cold {
     use super::*;
     use crate::fft::{self, Fft};
-    use crate::fft_view;
     use crate::setup::Setup;
 
     impl SpectrumView {
         /// Bytes of a stored view.
         pub(in crate::refwave) const BYTES: usize = 20;
 
-        /// The view `f` over the setup `s`; `probe` = the probe factors of the channels.
+        /// The view `f` over the setup `s`; `lower` = `fft_view::lanes_lower` of its lanes.
         #[inline(never)]
         #[cfg_attr(target_os = "none", optimize(size))]
-        pub fn of(f: &Fft, s: &Setup, probe: [u16; 2]) -> SpectrumView {
+        pub fn of(f: &Fft, s: &Setup, lower: [u16; 2]) -> SpectrumView {
             let uhz_per_div = fft::micro_hz_per_div(f, s.acq().derive().rate_milli_sps());
-            let [lower1, lower2] = fft_view::lanes_lower(f, s, probe).map(u16::to_le_bytes);
+            let [lower1, lower2] = lower.map(u16::to_le_bytes);
             let ([r0, r1], [g0, g1, g2, g3]) = (f.ref_code.to_le_bytes(), f.gain.to_le_bytes());
             let [h0, h1, h2, h3, h4, h5, h6, h7] = uhz_per_div.to_le_bytes();
             let (linear, first_div) = (u8::from(f.unit.is_linear()), fft::columns(f).first_div());

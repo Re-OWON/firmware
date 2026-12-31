@@ -215,6 +215,9 @@ fn pass_plan_steps(p: &mut TakeRunPass<'_>, chain: bool) -> StepTag {
 #[inline(always)] // per pass: part of pass_take_run (hot by its name)
 fn upload_spans(p: &mut TakeRunPass<'_>) {
     let t0 = p.clock.now_cycles();
+    let settings = p.acq.app.settings();
+    let probe = scope_core::channel::ChannelId::each(|c| settings.probe(c).factor());
+    p.acq.take_run.follow_view(probe);
     let up = p.acq.take_run.upload_spans(&mut *p.fpga, p.acq.app.acq_setup().is_some());
     p.acq.take_loop.uploaded(up.uploaded, p.acq.take_run.take_span_drops());
     if up.ran {

@@ -251,7 +251,8 @@ pub(super) fn hold_frame(
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
     let drawn = res.view.drawn(cfg);
     bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
-    if res.math.of_run(s).is_none() {
+    // tips there are of this frame drawn before, also with Math turned on since
+    if res.math.of_run(s).is_none() || !bufs.frame.tips().is_empty() {
         bufs.frame.unmark();
         let marked = drawn.peaks && res.view.too_large(s).is_none();
         // the weakest first: the tip of a lower spike does not go on into the cut one beside it
@@ -272,7 +273,7 @@ pub struct ViewKey(pub(super) u32);
 
 impl ViewKey {
     pub(super) fn changed(self) -> ViewKey {
-        ViewKey(!self.0)
+        ViewKey(self.0.wrapping_add(1))
     }
 }
 

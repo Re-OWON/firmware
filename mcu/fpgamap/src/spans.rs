@@ -340,7 +340,7 @@ impl FrameUpload {
         self.owed.map_or(self.shown, |o| o.buf)
     }
 
-    /// The last finished frame, to be changed now (deferred FFT publish: its spectrum); the next
+    /// The last finished frame, to be changed now (its spectrum drawn again); the next
     /// `pass` uploads it. The active run is not touched. None while lane 2 is that run's (the Math
     /// read, see the type doc): its record is there, so its own frame follows.
     pub fn redraw(&mut self, draw: bool) -> Option<&mut Frame> {

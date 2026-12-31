@@ -125,7 +125,10 @@ impl Bench {
     /// The Peaks item of the view on.
     fn peaks_on(&mut self) {
         let f = self.h.s.acq.take_run.fft_view_cfg().unwrap();
-        let f = scope_core::fft::Fft { peaks: true, ..f };
+        self.view(scope_core::fft::Fft { peaks: true, ..f });
+    }
+
+    fn view(&mut self, f: scope_core::fft::Fft) {
         let (app, mut ports) = self.h.s.acq.app_view(&mut self.h.s.hw.fpga);
         app.apply_fft_view(&mut ports, &mut self.h.s.ui.menu, &f);
     }
@@ -472,5 +475,38 @@ fn the_spectrum_of_the_last_record_is_drawn_without_a_further_trigger() {
             assert!((hz - 320e3).abs() < 2e3, "size {size}: {reader} {hz}");
         }
         assert!((159..=160).contains(&b.drawn()), "size {size}: column {}", b.drawn());
+    }
+}
+
+/// Level, Unit or probe changed while the run waits for a trigger: the trace is at once where the
+/// next record draws it. Else the numbers at the grid lines are those of the new setting and the
+/// peaks read off them are wrong, by 20 dB for the probe.
+#[test]
+fn a_change_of_level_unit_or_probe_moves_the_trace_without_a_further_trigger() {
+    use scope_core::fft::{Fft, Source, Unit};
+    type Change = fn(&mut Bench, Fft);
+    let changes: [(&str, Change); 3] = [
+        ("level", |b, f| b.view(Fft { ref_code: f.ref_code + 250, ..f })),
+        ("Unit", |b, f| b.view(Fft { unit: Unit::Linear, ..f })),
+        ("probe", |b, _| drop(b.h.line(":CH1:PROBe 1X"))),
+    ];
+    for (what, change) in changes {
+        let mut b = Bench::new(&MSPS_1, 160e3);
+        b.h.line(":TRIGger:SWEep NORMal");
+        b.h.line(&view_line(0, 0));
+        let f = b.h.s.acq.take_run.fft_view_cfg().unwrap();
+        // two spectra in dBV: the probe of one channel moves its trace against the other one
+        let f = Fft { source: Source::Both { next_ch2: false }, unit: Unit::DbV, ..f };
+        b.view(f);
+        b.records();
+        let lanes = |b: &Bench| {
+            ChannelId::BOTH.map(|ch| b.h.s.acq.take_run.shown_trace(ch)[..COLUMNS].to_vec())
+        };
+        let before = lanes(&b);
+        change(&mut b, f);
+        b.h.passes(60);
+        let changed = lanes(&b);
+        b.records();
+        assert!(changed != before && changed == lanes(&b), "{what}");
     }
 }
