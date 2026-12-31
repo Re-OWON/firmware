@@ -81,6 +81,7 @@ To test against a mask:
 2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Envelope. Wait until it no longer grows.
 3. Press F3 once more for Mask. The Envelope, a little wider, is now the band. It takes the place of reference R4 until Mask ends.
 4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (F1 on page 2) > Stop stops at the first bad trace.
+   Read the counts first: moving the picture or changing its time per division ends Mask and clears them. The trace stays.
 
 ![Mask, at the top: how many traces left the band / how many were tested](img/looking-mask.png)
 
