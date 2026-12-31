@@ -14,6 +14,7 @@ The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket 
 4. Touch the two points. With DC a minus sign means that the leads are swapped.
 
 "OL" means that the value is beyond the range. Press Auto for the automatic range.
+"DMM does not answer" means that the multimeter chip has sent no value for 2 seconds. The value comes back when the chip answers again.
 
 ## Measure a current
 
