@@ -88,7 +88,7 @@ A field that does not apply is hidden, and the fields after it move up.
 |---|---|---|
 | 1 | Acquisition | Sample, Peak, HiRes, ETS |
 | 1 | Length | 4K, 8K, 32K, 64K; 64K with one channel on, without Math and Peak, and not on HDS2202(S) and HDS3202S |
-| 1 | XY mode | Off, On: channel 1 against channel 2 instead of time, to compare the phase of two signals |
+| 1 | XY mode | Off, On: channel 1 against channel 2 instead of time, to compare the phase of two signals. Switch both channels on, otherwise the picture stays empty |
 | 2 | Hor | Center: trigger position to the centre |
 | 2 | On fail | Count, Stop (in the place of Hor while Hold is Mask) |
 | 2 | Counter | Off, On: a frequency counter at the top right, more exact than Freq |
