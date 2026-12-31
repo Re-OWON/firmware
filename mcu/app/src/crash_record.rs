@@ -64,39 +64,94 @@ pub fn plain_record(kind: u32, detail: u32, sp: u32, status: FaultStatus) -> Fau
     FaultRecord { kind, pc: 0, lr: 0, xpsr: detail, status, frame_sp: sp }
 }
 
-/// Calls a panic record keeps. Up to 2 innermost ones lie in the panic functions of `core`
-/// (`Option::unwrap` goes through `unwrap_failed` and `panic`), the rest name the panicking
-/// function and its callers.
+/// What the exception entry stacked, and where.
+#[derive(Clone, Copy, Debug)]
+pub struct FaultFrame {
+    /// Address of the first stacked word.
+    pub address: u32,
+    pub pc: u32,
+    pub lr: u32,
+    pub xpsr: u32,
+    /// The entry left room for the float registers above the eight words.
+    pub float_room: bool,
+}
+
+impl FaultFrame {
+    /// Address of the first word above the frame: the stack of the function that faulted.
+    fn end(&self) -> u32 {
+        const XPSR_ALIGNED: u32 = 1 << 9; // the entry skipped one word to align the frame to 8 B
+        let floats = if self.float_room { 18 * 4 } else { 0 };
+        let skipped = if self.xpsr & XPSR_ALIGNED != 0 { 4 } else { 0 };
+        self.address + 8 * 4 + floats + skipped
+    }
+}
+
+/// The instruction a panic ends in: `udf #254`, the trap of the compiler.
+const PANIC_TRAP: u16 = 0xDEFE;
+
+/// Calls a panic record keeps.
 pub const PANIC_CALLS: usize = 5;
 
-/// The calls that led to a panic, innermost first; 0 after the end of the chain.
+/// Record of a HardFault: `panic_record` when the instruction at the stacked pc is `PANIC_TRAP`,
+/// else `frame_record`. `stack_top` = end of the stack, `code` = the addresses of the image; `read`
+/// gives a word and is asked only for aligned addresses inside `code` and from the frame to
+/// `stack_top`.
+pub fn fault_record(
+    frame: FaultFrame,
+    status: FaultStatus,
+    stack_top: u32,
+    code: Range<u32>,
+    read: impl Fn(u32) -> u32,
+) -> FaultRecord {
+    let FaultFrame { address, pc, lr, xpsr, .. } = frame;
+    let instruction = |addr: u32| (read(addr & !3) >> (8 * (addr & 2))) as u16;
+    let panicked = !frame_unstacked(status.cfsr)
+        && pc % 2 == 0
+        && code.contains(&pc)
+        && instruction(pc) == PANIC_TRAP;
+    if !panicked {
+        return frame_record(KIND_HARDFAULT, [pc, lr, xpsr], address, status);
+    }
+    let words = (frame.end()..stack_top).step_by(4).map(&read);
+    let calls = panic_calls(pc, core::iter::once(lr).chain(words), code, instruction);
+    panic_record(calls, address, status)
+}
+
+/// The trap at `pc`, then the calls that led to it as far as `words` (the link register, then the
+/// stack upwards) name them; 0 = none left.
 ///
-/// Walks the frame pointers: a function that makes calls stores its caller's frame pointer and, one
-/// word above, its return address. `frame` = the frame pointer of the panic handler, whose own
-/// return address (always in `core::panicking::panic_fmt`) is left out. `stack` = the RAM from the
-/// stack pointer to the stack top; `read` gives the word at an address and is asked only for
-/// aligned words inside `stack`.
+/// A word is taken for a return address when it is odd, lies in `code` and follows a call
+/// instruction. So a return address that an earlier call left in the link register or in a part of
+/// the stack nobody wrote since is kept too, in the place of a true one. It shows: the function
+/// that its call enters is not the one that holds the entry before it.
 ///
 /// A call is kept as its return address - 3 (the Thumb bit off, back into the call instruction):
 /// the return address itself may already belong to the next line or function.
-pub fn panic_calls(frame: u32, stack: Range<u32>, read: impl Fn(u32) -> u32) -> [u32; PANIC_CALLS] {
-    let mut chain = [0; PANIC_CALLS + 1];
-    let (mut frame, mut low) = (frame, stack.start);
-    for call in &mut chain {
-        // The frames lie one above the other, so the walk ends in any case.
-        if frame % 4 != 0 || frame < low || stack.end.saturating_sub(frame) < 8 {
-            break;
+fn panic_calls(
+    pc: u32,
+    words: impl Iterator<Item = u32>,
+    code: Range<u32>,
+    instruction: impl Fn(u32) -> u16,
+) -> [u32; PANIC_CALLS] {
+    let follows_call = |word: &u32| {
+        let next = word.wrapping_sub(1);
+        if word % 2 == 0 || !code.contains(&next) || next - code.start < 4 {
+            return false;
         }
-        *call = read(frame + 4).wrapping_sub(3);
-        low = frame + 8;
-        frame = read(frame);
+        let (first, last) = (instruction(next - 4), instruction(next - 2));
+        let direct = first & 0xF800 == 0xF000 && last & 0xD000 == 0xD000; // BL
+        direct || last & 0xFF87 == 0x4780 // BLX register
+    };
+    let mut calls = [0; PANIC_CALLS];
+    let found = words.filter(follows_call).map(|word| word - 3);
+    for (call, place) in calls.iter_mut().zip(core::iter::once(pc).chain(found)) {
+        *call = place;
     }
-    let [_, calls @ ..] = chain;
     calls
 }
 
-/// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` as
-/// `plain_record`.
+/// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` = the
+/// address of the frame.
 pub fn panic_record(calls: [u32; PANIC_CALLS], sp: u32, status: FaultStatus) -> FaultRecord {
     let [pc, lr, xpsr, cfsr, hfsr] = calls;
     let status = FaultStatus { cfsr, hfsr, ..status };
@@ -213,78 +268,40 @@ mod fault_record_tests {
         assert_eq!(r, [2, 0, 0, 0xffff_ffff, 0x92, 0x4000_0000, 3, 0x2000_0100, 0x2000_1000]);
     }
 
-    /// Words from address 0x2000_1000 up; `read` panics outside them.
-    fn calls(words: &[u32], frame: u32) -> [u32; PANIC_CALLS] {
-        const LOW: u32 = 0x2000_1000;
-        panic_calls(frame, LOW..LOW + 4 * words.len() as u32, |addr| {
-            assert_eq!(addr % 4, 0);
-            words[(addr.checked_sub(LOW).expect("below the stack") / 4) as usize]
-        })
-    }
-
     #[test]
-    fn panic_calls_follow_the_frame_pointers() {
-        // Handler frame at +4, then +0x10 and +0x18; the last saved pointer lies outside the stack.
-        let stack =
-            [9, 0x2000_1010, 0x0801_0001, 9, 0x2000_1018, 0x0802_0005, 0x4000_0000, 0x0803_0009];
-        assert_eq!(calls(&stack, 0x2000_1004), [0x0802_0002, 0x0803_0006, 0, 0, 0]);
-    }
-
-    #[test]
-    fn panic_calls_keep_the_innermost_ones_of_a_long_chain() {
-        let stack: [u32; 40] = core::array::from_fn(|i| {
-            if i % 2 == 0 {
-                0x2000_1008 + 4 * i as u32
-            } else {
-                0x0800_0003 + 0x80 * (i as u32 - 1)
-            }
-        });
-        assert_eq!(
-            calls(&stack, 0x2000_1000),
-            [0x0800_0100, 0x0800_0200, 0x0800_0300, 0x0800_0400, 0x0800_0500]
-        );
-    }
-
-    #[test]
-    fn panic_calls_read_only_the_stack() {
-        // No frame at all: below, above, across the top, not aligned.
-        for frame in [
-            0,
-            0x2000_0FFC,
-            0x2000_1010,
-            0x2000_100C,
-            0x2000_1001,
-            0x2000_1006,
-            u32::MAX,
-            0xFFFF_FFFC,
-        ] {
-            assert_eq!(calls(&[7; 4], frame), [0; PANIC_CALLS], "frame {frame:#x}");
-        }
-        // The last full frame at the top is read.
-        assert_eq!(
-            calls(&[0x2000_1008, 7, 0, 0x0800_0003], 0x2000_1000),
-            [0x0800_0000, 0, 0, 0, 0]
-        );
-        // A frame that points at itself or downwards ends the walk.
-        for next in [0x2000_1008, 0x2000_1000, 0x2000_100C] {
-            assert_eq!(
-                calls(&[0x2000_1008, 7, next, 0x0800_0003, 0, 0], 0x2000_1000),
-                [0x0800_0000, 0, 0, 0, 0]
-            );
-        }
-        // Any stack content and any frame: `calls` fails on a read outside.
-        let mut x = 0x1234_5678u32;
-        let mut next = || {
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            x
+    fn a_panic_names_the_trap_and_the_calls_on_the_stack() {
+        const CODE: u32 = 0x0800_6000;
+        const FRAME: u32 = 0x2000_1000;
+        // Halfwords of the image: a trap, BL at +4, BLX r3 at +10, no call before +16.
+        let code = [0xDEFE, 0xBF00, 0xF000, 0xF801, 0xBF00, 0x4798, 0xBF00, 0xBF00];
+        let (direct, indirect, no_call) = (CODE + 9, CODE + 13, CODE + 15);
+        // Above the 8 words: the float room and the skipped word hold old return addresses.
+        let mut stack = [direct; 8 + 18 + 1 + 8];
+        let float = 0x3F80_0000;
+        let live = [float, no_call, direct - 1, direct, CODE + 1, CODE + 17, indirect, FRAME + 1];
+        stack[27..].copy_from_slice(&live);
+        let record = |pc, cfsr| {
+            let frame =
+                FaultFrame { address: FRAME, pc, lr: 0, xpsr: 0x6100_0200, float_room: true };
+            let top = FRAME + 4 * stack.len() as u32;
+            let status = FaultStatus { cfsr, ..ST };
+            fault_record(frame, status, top, CODE..CODE + 16, |addr| {
+                assert_eq!(addr % 4, 0);
+                if addr < FRAME {
+                    let at = ((addr - CODE) / 2) as usize;
+                    code[at] | code[at + 1] << 16
+                } else {
+                    stack[((addr - FRAME) / 4) as usize]
+                }
+            })
         };
-        for _ in 0..10_000 {
-            let stack: [u32; 16] = core::array::from_fn(|_| 0x2000_0FF8 + next() % 0x50);
-            calls(&stack, 0x2000_0FF8 + next() % 0x50);
+        let calls = [CODE, direct - 3, indirect - 3, 0, 0];
+        assert_eq!(crash_of(&record(CODE, 1 << 16)), Crash::Panic { calls });
+        // Another instruction, a pc outside the image and an unstacked frame stay faults.
+        for (pc, cfsr) in [(CODE + 2, 0x82), (0x2000_0000, 0x82), (CODE, CFSR_MSTKERR)] {
+            let crash = crash_of(&record(pc, cfsr));
+            assert!(matches!(crash, Crash::Fault { kind: "HFLT", .. }), "{crash:?}");
         }
-        assert_eq!(panic_calls(0, 0..0, |_| unreachable!()), [0; PANIC_CALLS]);
     }
 
     const CALLS: [u32; PANIC_CALLS] = [0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0];

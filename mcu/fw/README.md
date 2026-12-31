@@ -72,6 +72,11 @@ free watchdog (FWDGT) cannot be stopped once the bootloader started it, so every
   raises PA1 again and the unit reboots; the third restart in a row ends in the USB rescue of
   the bootloader (settings `crash_count`).
 
+A panic is a trap instruction (`udf #254`), so it arrives as a HardFault. `CRASH?` prints its address,
+then up to four calls found by a scan of the stack for return addresses. The first address is exact. One
+of the others may be a leftover of an earlier call: then the function its call enters is not the one
+that holds the address before it (`arm-none-eabi-objdump -d` of the ELF shows both).
+
 ## Handover (`src/handover.rs`)
 
 The bootloader leaves PRIMASK 1, VTOR at its table, the clock up, PA1 high and the free watchdog

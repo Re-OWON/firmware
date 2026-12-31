@@ -143,7 +143,8 @@ pub fn crash_none() -> impl ReplyText {
     crate::reply_lit(lit!(b"CRASH none"))
 }
 
-/// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call.
+/// `CRASH panic [<hex>..]`: the place of the panic, then the calls that led to it, innermost first,
+/// as a scan of the stack finds them (`app::crash_record`); a 0 is no call.
 pub fn crash_panic(calls: &[u32]) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = out.write_str("CRASH panic");

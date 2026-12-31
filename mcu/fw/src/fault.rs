@@ -7,8 +7,7 @@
 //! of `stop_here` and the third-restart rule: `mcu/fw/README.md`.
 
 use app::crash_record::{
-    FaultRecord, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
-    panic_record, plain_record,
+    FaultFrame, FaultRecord, FaultStatus, KIND_UNHANDLED_IRQ, fault_record, plain_record,
 };
 use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
@@ -89,16 +88,39 @@ pub fn stop_here() -> ! {
     }
 }
 
+/// True when the exception entry left room for the float registers above the frame at `address`.
+#[cfg(not(test))]
+fn float_room(address: u32) -> bool {
+    // SAFETY: `FPU::PTR` is the float context control block; these are reads of its registers. The
+    // crash path uses no float register, so the entry's mark in FPCCR (LSPACT, bit 0) still stands.
+    let fpu = unsafe { &*cortex_m::peripheral::FPU::PTR };
+    fpu.fpccr.read() & 1 != 0 && fpu.fpcar.read() == address + 8 * 4
+}
+
+/// The addresses of the image that hold code (and constants).
+#[cfg(not(test))]
+fn code() -> core::ops::Range<u32> {
+    unsafe extern "C" {
+        /// Start of the image (static-lifetime: a linker symbol).
+        static __vector_table: u32;
+        /// End of its last constants (static-lifetime: a linker symbol).
+        static __erodata: u32;
+    }
+    core::ptr::addr_of!(__vector_table) as u32..core::ptr::addr_of!(__erodata) as u32
+}
+
+/// A panic arrives here too: it ends in a trap instruction (`app::crash_record::fault_record`).
 #[cfg(not(test))] // target only
 #[exception]
 unsafe fn HardFault(frame: &ExceptionFrame) -> ! {
-    let frame_sp = frame as *const ExceptionFrame as u32;
-    record(frame_record(
-        KIND_HARDFAULT,
-        [frame.pc(), frame.lr(), frame.xpsr()],
-        frame_sp,
-        fault_status(),
-    ));
+    let address = frame as *const ExceptionFrame as u32;
+    let (pc, lr, xpsr) = (frame.pc(), frame.lr(), frame.xpsr());
+    let stacked = FaultFrame { address, pc, lr, xpsr, float_room: float_room(address) };
+    let stack_top = crate::stack_guard::stack_top();
+    // SAFETY: `fault_record` asks only for aligned words of the image and from the frame to the
+    // stack top: flash and mapped RAM above the guard. Volatile: no reference to the stack is made.
+    let read = |addr: u32| unsafe { read_volatile(addr as *const u32) };
+    record(fault_record(stacked, fault_status(), stack_top, code(), read));
     stop_here()
 }
 
@@ -115,24 +137,11 @@ unsafe fn DefaultHandler(irqn: i16) {
     stop_here()
 }
 
-// The place in `PanicInfo` stays unread: reading it would keep the file name of every panic site in
-// flash, more than is free. The recorded calls lead to the place instead.
+// The firmware image is built so that every panic is the trap instruction itself and nothing calls
+// this. In a build without those settings (mcu/fw/.cargo/config.toml) the calls of a panic start here.
 #[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
-    cortex_m::interrupt::disable(); // no interrupt may run on the state the record is taken from
-    let sp = cortex_m::register::msp::read();
-    let frame: u32;
-    // SAFETY: copies r7 and touches nothing else. r7 is the frame pointer: the target keeps frame
-    // pointers in every function that makes calls.
-    unsafe {
-        core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags));
-    };
-    // SAFETY: `panic_calls` asks only for aligned words from the stack pointer up to the stack top:
-    // mapped RAM above the guard. The reads are volatile, no reference to the stack is made.
-    let calls = panic_calls(frame, sp..crate::stack_guard::stack_top(), |addr| unsafe {
-        read_volatile(addr as *const u32)
-    });
-    record(panic_record(calls, sp, fault_status()));
-    stop_here()
+    // SAFETY: the trap raises the HardFault above, which does not return.
+    unsafe { core::arch::asm!("udf #254", options(noreturn, nomem, nostack)) }
 }
