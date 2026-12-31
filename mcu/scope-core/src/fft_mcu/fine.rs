@@ -23,16 +23,15 @@ const MOST_FINE_FLAT: i32 = 76;
 const NO_POWER: i32 = 2000;
 /// Steps of a packed `FarLine` (`FarLine::step`) that stand for the level of the column's line.
 const FAR_EVEN: i32 = 64;
-/// With Hann a neighbour this many codes (6 dB) or more below its line gives no offset and no rise
-/// (`Tone::of`): a tone on its line has both neighbours there.
+/// With Hann a neighbour this many codes (6 dB) or more below its line has no tone at its side: a
+/// tone on its line has both neighbours there.
 const HANN_HALF: i16 = 128;
-/// The same of Rect (9.5 dB): a tone between two lines leaves the line behind it at least so far
-/// below its strongest one.
+/// With Rect a neighbour less than this many codes (9.5 dB) below its line has the tone at its
+/// side: a tone between two lines leaves the line behind it at least so far below its strongest
+/// one.
 const RECT_THIRD: i32 = 203;
 /// `Lines::beside` of a column read 0 kept no `FarLine` for.
 const FAR_NOT_KNOWN: u8 = 0;
-/// The column code of a neighbour that is not known: as one without power (`NO_POWER`).
-const NOT_KNOWN: i32 = 2 * FLOOR_CODE as i32;
 /// Added in `Lines::beside` to the rise of a tone (at most 82) when it is of the right column, and
 /// to the level of a `FarLine` (at most 127 steps) when it is the upper line.
 const RIGHT: u8 = 128;
@@ -64,21 +63,45 @@ impl Tone {
         let [near, far] = [below.min(above), below.max(above)].map(|codes| amplitude(codes.max(0)));
         // The offset by each neighbour. They agree for one tone; a second tone close by moves them
         // apart, and the smaller one keeps the level from rising by a tone that is not there.
-        let hann = win == Window::Hann;
-        let line = amplitude(0);
-        let by = |neighbour: i32| {
-            let part = if hann { 2 * neighbour - line } else { neighbour };
-            let sum = (line + neighbour).max(1);
-            (part * FINE_PER_LINE as i32 + sum / 2) / sum
-        };
-        let away = by(near).max(0);
-        // two steps: the stored far level is rounded (`FarLine`), and the division rounds to 0
-        let least = away.min(2 - by(if hann { far } else { -far })).max(0);
-        // the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB
-        let rise = (least * least * if hann { 30 } else { 82 } + (1 << 11)) >> 12;
-        // both at most 82
-        Tone { fine: if above < below { away } else { -away } as i8, rise: rise as u8 }
+        let away = offset_towards(win, near).max(0);
+        // one step: the stored far level is rounded (`FarLine`)
+        let by_far = 1 - offset_towards(win, if win == Window::Hann { far } else { -far });
+        let fine = if above < below { away } else { -away };
+        Tone { fine: fine as i8, rise: rise_of(win, away.min(by_far).max(0)) }
     }
+
+    /// The tone of a line of which one neighbour alone is known, `near` codes lower than it. With
+    /// Hann the level of that one falls all the way from a tone at its side to one at the other
+    /// side. With Rect a low level is that of a tone at either side: the tone is not known.
+    fn of_one(win: Window, near: i32, is_below: bool) -> Tone {
+        let is_known = match win {
+            Window::Hann => true,
+            Window::Rect => near < RECT_THIRD,
+            Window::FlatTop => false,
+        };
+        if !is_known {
+            return Tone::ON_LINE;
+        }
+        // a tone more than half a line away has another strongest line
+        let towards = offset_towards(win, amplitude(near.max(0))).max(-(FINE_PER_LINE as i32) / 2);
+        let fine = if is_below { -towards } else { towards };
+        Tone { fine: fine as i8, rise: rise_of(win, towards) }
+    }
+}
+
+/// The offset of a tone towards a neighbour of the amplitude `neighbour`, by the main lobe of Hann
+/// or Rect; below 0 = away from it. With Rect the neighbour behind the tone counts negative.
+fn offset_towards(win: Window, neighbour: i32) -> i32 {
+    let line = amplitude(0);
+    let part = if win == Window::Hann { 2 * neighbour - line } else { neighbour };
+    let sum = (line + neighbour).max(1);
+    (part * FINE_PER_LINE as i32 + sum / 2).div_euclid(sum)
+}
+
+/// The power codes (at most 82) a tone is above its line, `offset` (at most half a line) from it:
+/// the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB.
+fn rise_of(win: Window, offset: i32) -> u8 {
+    ((offset * offset * if win == Window::Hann { 30 } else { 82 } + (1 << 11)) >> 12) as u8
 }
 
 /// What read 0 leaves of a column in `Lines::beside`: the stronger one of the even lines two below
@@ -172,8 +195,8 @@ impl Run {
     /// After the fold of 16K read 0: the `FarLine` of each column; it may be above the column's own
     /// line if it lies in the next column. A tone whose strongest line is an odd one has that line
     /// between these two. A column keeps none where its even lines tell nothing of a tone: below
-    /// the noise of the record, and with Hann too low beside every line that may be a row of the
-    /// peak table.
+    /// the noise of the record, and with Hann more than 6 dB below every line that may be a row of
+    /// the peak table.
     #[inline(never)] // once per run: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn keep_far(&self, arena: &[[i16; 2]; M], lines: &mut Lines) {
@@ -232,12 +255,6 @@ impl Run {
         let base = self.level_base(shift);
         // the least level of a row of the peak table
         let clear = i16::from(self.noise) * 16 + NOISE_CODES as i16;
-        // a neighbour less than this below its line has the tone at its side
-        let alone = match self.win {
-            Window::Hann => i32::from(HANN_HALF),
-            Window::Rect => RECT_THIRD,
-            Window::FlatTop => i32::MIN,
-        };
         let step = FarLine::step(self.win);
         // the level of the strongest tone so far
         let mut top = i32::MIN;
@@ -264,30 +281,30 @@ impl Run {
                 .max_by_key(|&line| self.power_of_line(line, arena))
                 .unwrap_or(first);
             if line > self.dc_bins_8k() {
-                let code = |line: usize| code_of_power(self.power_of_line(line, arena), base);
-                let [below, above] = match even.filter(|_| line % 2 == 1) {
-                    None => [code(line - 1), code(line + 1)],
+                let lower = |line| level - code_of_power(self.power_of_line(line, arena), base);
+                tone = match even.filter(|_| line % 2 == 1) {
+                    None => Tone::of(self.win, lower(line - 1), lower(line + 1)),
                     Some(even) => {
-                        let near = i32::from(even.levels[index]);
+                        let near = level - i32::from(even.levels[index]);
                         let first = bin - usize::from(lines.in_column[c]);
                         let ahead = (first + usize::from(even.in_column[c])).wrapping_sub(line);
                         // the odd line is above the even one, or below it
                         let is_upper = ahead == usize::MAX;
-                        // A far line at the other side of the even one is of a second tone. A
-                        // strong even neighbour alone tells an offset towards it.
-                        let far = match FarLine::unpack(lines.beside[c], step) {
-                            Some(far) if far.is_upper == is_upper => near - far.below,
-                            Some(_) if level - near < alone => level - alone,
-                            _ => NOT_KNOWN,
-                        };
-                        match ahead {
-                            1 => [far, near],
-                            usize::MAX => [near, far],
-                            _ => [NOT_KNOWN; 2],
+                        match FarLine::unpack(lines.beside[c], step) {
+                            Some(far) if ahead == 1 || is_upper => {
+                                let beyond = near + far.below;
+                                match (far.is_upper == is_upper, is_upper) {
+                                    // a far line at the other side of the even one is of a second
+                                    // tone
+                                    (false, _) => Tone::of_one(self.win, near, is_upper),
+                                    (true, true) => Tone::of(self.win, near, beyond),
+                                    (true, false) => Tone::of(self.win, beyond, near),
+                                }
+                            }
+                            _ => Tone::ON_LINE,
                         }
                     }
                 };
-                tone = Tone::of(self.win, level - below, level - above);
             }
             // in 1 / `FINE_PER_LINE` bin of the view
             let fine = (line - first) as i32 * FINE_PER_LINE as i32 + i32::from(tone.fine);

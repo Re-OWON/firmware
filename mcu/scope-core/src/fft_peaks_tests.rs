@@ -463,6 +463,33 @@ fn a_second_tone_three_lines_away_leaves_the_frequency_of_the_first() {
     assert!(wrong.is_empty(), "{} wrong, {wrong:.2?}", wrong.len());
 }
 
+/// With Hann a tone up to 0.4 lines beside an odd line of a 16K take reads its level with a second
+/// one 12 dB lower three lines away, in another column: the even line between the two tones alone
+/// tells how far the odd line is below the first one. Two tones in one column are not told apart.
+#[test]
+fn a_second_tone_three_lines_away_leaves_the_level_of_the_first() {
+    let f = Fft { size: fft::Size::K16, zoom: 3, ..fft() };
+    let view = fft::columns(&f);
+    let first = view.first_bin(60) as u16 | 1;
+    let level = 20.0 * (40.0f64 / 128.0).log10();
+    let mut wrong = Vec::new();
+    for (line, second) in (first..first + 28).step_by(2).flat_map(|l| [(l, l + 3), (l, l - 3)]) {
+        if view.column(line) == view.column(second) {
+            continue;
+        }
+        for tenth in (-4..=4).map(|tenth| f64::from(tenth) / 10.0) {
+            let tones = [line, second].map(|line| f64::from(line) + tenth);
+            let pops = noisy_record(&[(tones[0], 40.0), (tones[1], 10.0)]);
+            let row = build(&trace_of(&f, &pops, Trace::new()), &f, RATE).row(0).unwrap();
+            let error = f64::from(row.tenth_db) / 10.0 - level;
+            if error.abs() > 0.4 {
+                wrong.push((tones, error));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong, {:.2?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
 /// A single tone moved in steps of a tenth over the two lines at the edge of a column reads its
 /// place between them with every window: the level read 0 leaves of the far even line is fine
 /// enough and of the side where the tone's line is.
