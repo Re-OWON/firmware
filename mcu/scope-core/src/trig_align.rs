@@ -6,7 +6,7 @@
 //! within half a column. Every lane is drawn with the trigger lane's skip; ETS places a record by
 //! `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
 
-use crate::acq::{Acq, Slope, Trig, TrigKind};
+use crate::acq::{Acq, INNER_BAND, Slope, Trig, TrigKind};
 use crate::window::{RecordEnd, Window};
 
 mod cold;
@@ -40,17 +40,46 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// The edge an edge trigger `t` fires on; `mean` = the source's running mean (AC / relative
-    /// level: the FPGA threshold is mean + level). None for the other trigger types (their trigger
-    /// sample is no level crossing of the slope) and for a relative level without a mean. mean +
-    /// level is clamped to the i8 record codes: a level beyond them is crossed by no sample, so the
-    /// search finds no edge there, and `Edge::level` stays in the range of `bracket`.
-    pub fn of(t: &Trig, mean: Option<i8>) -> Option<Edge> {
-        if t.qual.kind != TrigKind::Edge {
-            return None;
+    /// The crossing that a trigger `t` fires on, with the thresholds the FPGA has: `t.hyst` as
+    /// it was written, `top_code` as in `Trig::levels_within`, `mean` = the source's running
+    /// mean (AC / relative level: the FPGA threshold is mean + level). Mode Window fires on a
+    /// crossing in either direction: the second edge is the other one (`nearest` chooses). The
+    /// event of every one of these kinds is the first sample at or past the threshold
+    /// (docs/developer/33-trigger.md, section "Types and holdoff"), so it is the trigger sample
+    /// or, in SINGLE, the one after it. None for Timeout and Serial, which fire on a time and
+    /// on a bit, and for a relative level without a mean. The sum of mean and level is clamped
+    /// to the i8 record codes: a level beyond them is crossed by no sample, so the search finds
+    /// no edge there, and `Edge::level` stays in the range of `bracket`.
+    #[cfg_attr(target_os = "none", optimize(size))] // once per read
+    pub fn of(t: &Trig, top_code: i16, mean: Option<i8>) -> [Option<Edge>; 2] {
+        let Some(mean) = (if t.relative { mean.map(i16::from) } else { Some(0) }) else {
+            return [None; 2];
+        };
+        let at =
+            |level: i16, falling| Some(Edge { level: (level + mean).clamp(-128, 127), falling });
+        let falling = t.slope == Slope::Falling;
+        let [hi, lo] = t.levels_within(t.source, top_code, mean);
+        let (up, down) = (at(hi, false), at(lo, true));
+        match t.qual.kind {
+            TrigKind::Edge => [at(t.level, falling), None],
+            // the way back over the threshold the pulse began at, whatever the condition
+            TrigKind::Pulse | TrigKind::Runt => [if falling { up } else { down }, None],
+            // the second threshold of the slope
+            TrigKind::Slope => [if falling { down } else { up }, None],
+            // rising: the signal leaves the band, falling: it reaches the inner band
+            TrigKind::Window if falling => [at(lo + INNER_BAND, false), at(hi - INNER_BAND, true)],
+            TrigKind::Window => [up, down],
+            TrigKind::Timeout | TrigKind::Serial => [None; 2],
         }
-        let level = if t.relative { i16::from(mean?) + t.level } else { t.level };
-        Some(Edge { level: level.clamp(-128, 127), falling: t.slope == Slope::Falling })
+    }
+
+    /// `self` or `other`, whichever the take `x` crosses nearer its sample `trig`.
+    pub fn nearest(self, other: Option<Edge>, x: &[i8], trig: i32) -> Edge {
+        let distance = |e: Edge| bracket(x, trig, e).map_or(i32::MAX, |m| (m - trig).abs());
+        match other {
+            Some(other) if distance(other) < distance(self) => other,
+            _ => self,
+        }
     }
 }
 
@@ -60,6 +89,8 @@ impl Edge {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Align {
     pub edge: Option<Edge>,
+    /// Mode Window: the edge in the other direction (`Edge::of`).
+    pub other: Option<Edge>,
     /// The trigger lane (0 = CH1, 1 = CH2): the byte of the FIFO word `edge` is on. In SINGLE both
     /// places hold the one channel.
     pub lane: u8,
@@ -663,7 +694,9 @@ mod tests {
         assert!(found > 3000, "{found}");
     }
 
-    /// The edge of a trigger setting: edge type only; AC / relative = mean + level.
+    /// The edge of a trigger setting; relative = mean + level, for a kind without a crossing and a
+    /// relative level without a mean none. The thresholds of the other kinds are proved by the
+    /// drawn trace (`fpgamap/src/spans.rs`).
     #[test]
     fn edge_of_the_trigger_setting() {
         use crate::acq::{Sweep, TrigQual};
@@ -678,11 +711,16 @@ mod tests {
             qual: TrigQual::EDGE,
             decode: crate::decode::menu::PackedOptions::ZERO,
         };
-        assert_eq!(Edge::of(&t, None), Some(Edge { level: 10, falling: true }));
+        let edge = |level, falling| [Some(Edge { level, falling }), None];
+        assert_eq!(Edge::of(&t, 127, None), edge(10, true));
         let rel = Trig { relative: true, slope: Slope::Rising, ..t };
-        assert_eq!(Edge::of(&rel, Some(-5)), Some(Edge { level: 5, falling: false }));
-        assert_eq!(Edge::of(&rel, None), None);
-        let pulse = Trig { qual: TrigQual { kind: TrigKind::Pulse, ..TrigQual::EDGE }, ..t };
-        assert_eq!(Edge::of(&pulse, None), None);
+        assert_eq!(Edge::of(&rel, 127, Some(-5)), edge(5, false));
+        assert_eq!(Edge::of(&rel, 127, None), [None; 2]);
+        let kind = |kind| Trig { qual: TrigQual { kind, ..TrigQual::EDGE }, ..rel };
+        // back over the lower threshold: 12 codes of hysteresis below mean + level
+        assert_eq!(Edge::of(&kind(TrigKind::Pulse), 127, Some(-5)), edge(-7, true));
+        for k in [TrigKind::Timeout, TrigKind::Serial] {
+            assert_eq!(Edge::of(&kind(k), 127, Some(-5)), [None; 2], "{k:?}");
+        }
     }
 }

@@ -343,6 +343,7 @@ fn held_record() -> scope_core::record_view::RecordView {
         gen: 2,
         gain: [1024; 2],
         rail: scope_core::meas_stream::Rail::HIGHEST,
+        hyst: scope_core::acq::Hyst::full(0, true),
         split: 0,
         view: None,
         view_steps: 0,

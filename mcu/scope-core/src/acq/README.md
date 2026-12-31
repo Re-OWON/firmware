@@ -121,10 +121,11 @@ ETS uses this alignment: `ets_place` places each eligible record's crossing by a
 the raw samples, and the ETS bins take that placement modulo the ratio. The drawn skip above stays
 the path of the Sample trace and of an unlocked ETS.
 
-- Search: the crossing of the trigger slope nearest the trigger sample, among the positions within
-  `SPARE` samples (the shift the spare samples allow). None (no edge there: AUTO free run, the
-  trigger panned outside the window, a non-edge trigger type) gives the nominal start, the window
-  exactly as without alignment.
+- Search: the crossing the trigger fired on (`Edge::of`: the level of an edge, the threshold a pulse
+  or runt ends at, the second one of a slope, the nearer one of a window) nearest the trigger
+  sample, among the positions within `SPARE` samples (the shift the spare samples allow). None (no
+  edge there: AUTO free run, the trigger panned outside the window, Timeout, Serial) gives the
+  nominal start, the window exactly as without alignment.
 - Every lane is drawn with the trigger lane's skip, so CH1 and CH2 keep their relative timing: the
   take plan pops every lane in one pass with that skip.
 - The FPGA needs no trigger-fraction register for the centred trigger. A trigger panned more than

@@ -324,6 +324,7 @@ impl<'v> Remote<'v> {
             gen: f.record_gen,
             gain: [1024; 2],
             rail: scope_core::meas_stream::Rail::HIGHEST,
+            hyst: scope_core::acq::Hyst::full(0, true),
             split: f.record_split,
             view: f.record_view,
             view_steps: 0,

@@ -1,6 +1,6 @@
 //! The state of the acquisition engine (fpgamap::acquire) that the pure readers of a record need.
 
-use crate::acq::{AcqMode, Depth};
+use crate::acq::{AcqMode, Depth, Hyst};
 use crate::fe::Channel;
 use crate::meas_stream::Rail;
 use crate::setup::{SegLp, Setup};
@@ -25,6 +25,9 @@ pub struct RecordView {
     pub gain: [i16; 2],
     /// Where an overdriven channel of this record ends (of the same `Fe`).
     pub rail: Rail,
+    /// The hysteresis of the trigger source in force (`Acquire::follow_trig`): with `rail` it gives
+    /// the thresholds that the record's trigger crossed (`trig_align::Edge::of`).
+    pub hyst: Hyst,
     /// The pre/post split (`Acq::split`) the record was written with: that of h_pos at the last
     /// start or resume. A held record keeps it while h_pos pans (`Setup::record_acq`).
     pub split: i16,
@@ -78,6 +81,7 @@ impl RecordView {
         gen: 0,
         gain: [1024; 2],
         rail: Rail::HIGHEST,
+        hyst: Hyst::full(0, true),
         split: 0,
         view: None,
         view_steps: 0,

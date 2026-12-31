@@ -501,8 +501,11 @@ pub fn display_lanes<B: crate::Bus>(
         if !on[lane] {
             continue;
         }
-        let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
+        let edge = align
+            .edge
+            .filter(|_| l == src)
+            .map(|e| e.nearest(align.other, x, trig_align::trig_index(win, acq)));
         let phase = lane_phase(x, read, record, ratio, edge, align);
         // the columns outside the record move with the trace
         let mask = part.mask_at(acq, win, phase.skip);
@@ -1515,7 +1518,7 @@ mod lane2_tests {
             let mut skips = [0; 2];
             for lane in [0u8, 1] {
                 let own = lane as usize;
-                let mut al = Align { edge: Some(edge), lane, skip: None, held: None };
+                let mut al = Align { edge: Some(edge), lane, skip: None, held: None, other: None };
                 let mut bus = sine(early);
                 let plain = lanes(&mut bus, &acq, &win, [y; 2], &mut al);
                 assert_eq!(bus.pops, count as usize);
@@ -1532,13 +1535,13 @@ mod lane2_tests {
                 assert_ne!(nominal[own], plain[own]);
                 // the channels exchanged and the trigger with them: the same traces, exchanged
                 let mut swapped =
-                    Align { edge: Some(edge), lane: 1 - lane, skip: None, held: None };
+                    Align { edge: Some(edge), lane: 1 - lane, skip: None, held: None, other: None };
                 let mut bus = sine([early[1], early[0]]);
                 let [b, a] = lanes(&mut bus, &acq, &win, [y; 2], &mut swapped);
                 assert_eq!((swapped.skip, [a, b]), (al.skip, plain), "{early:?} lane {lane}");
                 // the Math read of the same window
                 let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                let mut am = Align { edge: Some(edge), lane, skip: None, held: None };
+                let mut am = Align { edge: Some(edge), lane, skip: None, held: None, other: None };
                 let mut bus = sine(early);
                 display_math(
                     &mut bus,
@@ -1560,7 +1563,7 @@ mod lane2_tests {
         }
         // no crossing near the trigger sample: the nominal read
         let flat = || fifo(false, |_, _| 20);
-        let mut al = Align { edge: Some(edge), lane: 0, skip: None, held: None };
+        let mut al = Align { edge: Some(edge), lane: 0, skip: None, held: None, other: None };
         let f = lanes(&mut flat(), &acq, &win, [y; 2], &mut al);
         let g = lanes(&mut flat(), &acq, &win, [y; 2], &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
@@ -1695,6 +1698,7 @@ mod lane2_tests {
                                 lane: lane as u8,
                                 skip: None,
                                 held: None,
+                                other: None,
                             };
                             let y = [ChanY::default(); 2];
                             let out = lanes(&mut bus, &acq, &win, y, &mut al);
@@ -1734,6 +1738,68 @@ mod lane2_tests {
     fn recorded_edge_sits_at_the_trigger_column_for_every_interp_setting() {
         let (f, c0) = edge_line(&UNIT_EDGE);
         edge_sits_at_the_trigger_column(|c| f(c0 + c * 40.0).round() as i32);
+    }
+
+    /// Every trigger kind that fires on a crossing is drawn with that crossing at the trigger
+    /// column, wherever it lies between two samples: without it the picture jumps sideways by up to
+    /// a sample from record to record. (kind, slope, threshold crossed, falling); level 10, band 25
+    /// codes (-2 ..= 23), hysteresis 12.
+    #[test]
+    fn the_crossing_of_every_kind_sits_at_the_trigger_column() {
+        use Slope::{Falling, Rising};
+        use TrigKind::{Edge, Pulse, Runt, Slope as Transition, Window as Band};
+        use scope_core::acq::{Hyst, Slope, Trig, TrigKind, TrigQual};
+        let kinds = [
+            (Edge, Rising, 10, false),
+            (Pulse, Rising, -2, true),
+            (Pulse, Falling, 22, false),
+            (Runt, Rising, -2, true),
+            (Runt, Falling, 23, false),
+            (Transition, Rising, 23, false),
+            (Transition, Falling, -2, true),
+            (Band, Rising, 23, false),
+            (Band, Rising, -2, true),
+            (Band, Falling, 2, false),
+            (Band, Falling, 19, true),
+        ];
+        let acq = Acq {
+            tb: Tb::Ns5,
+            depth: Depth::K4,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        let win = Window::of(&acq);
+        let ti = f64::from(trig_align::trig_index(&win, &acq));
+        for (kind, slope, threshold, falling) in kinds {
+            let trig = Trig {
+                slope,
+                level: 10,
+                hyst: [Hyst { codes: 12, past: 0 }; 2],
+                qual: TrigQual { kind, band: 1, ..TrigQual::EDGE },
+                ..scope_core::setup::Setup::default().trig()
+            };
+            let [edge, other] = trig_align::Edge::of(&trig, 115, None);
+            // 20 columns per sample: a quarter is a whole number of columns
+            for quarter in 0..4 {
+                let at = ti - f64::from(quarter) / 4.0;
+                let step = if falling { -8.0 } else { 8.0 };
+                let code = |_, k| {
+                    (f64::from(threshold) + step * (k as f64 - at)).round().clamp(-100.0, 100.0)
+                        as i32
+                };
+                let mut bus = fifo(acq.derive().regs.single(), code);
+                let mut al = Align { edge, other, lane: 0, skip: None, held: None };
+                let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], &mut al);
+                let column = drawn_edge_column(&out[0], f64::from(threshold)).unwrap_or(f64::NAN);
+                assert!(
+                    (column - 150.0).abs() <= 0.5,
+                    "{kind:?} {slope:?} at {threshold}, {quarter}/4 sample: column {column:.2}"
+                );
+            }
+        }
     }
 
     /// The edge position as the unit check (the unit script's `crossing`) and the eye take it:

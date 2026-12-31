@@ -377,6 +377,9 @@ const CODES_PER_DIV: i16 = 25;
 /// of the ADC halves can end the samples earlier (`Fe::top_code`).
 pub const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
 const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
+/// The inner band of runt and window starts this many codes inside the thresholds (`RUNT_DEPTH`
+/// in docs/developer/33-trigger.md): a falling Window trigger fires at its edge.
+pub const INNER_BAND: i16 = 4;
 /// The running mean may move by this many codes before thresholds placed for it are written again
 /// (each write ends a running holdoff). A relative band or arming threshold keeps this distance
 /// from the end of the codes, so it is still reached at the end of the dead band.

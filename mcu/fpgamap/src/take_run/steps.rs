@@ -288,18 +288,21 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // a running or held roll record = the written part only (TAKE_LEN), right-aligned;
         // a cut deep record = its written part (take::read_part, at the READY)
         let part = run.part.unwrap_or(scope_core::setup::Partial::Whole);
-        // sub-sample trigger alignment (trig_align): the trigger lane finds the crossing (edge
-        // trigger), the other lane is drawn with its skip
+        // sub-sample trigger alignment (trig_align): the trigger lane finds the crossing the
+        // trigger fired on, the other lane is drawn with its skip
         let src = s.trig_source as u8;
-        let edge = if s.ch[src as usize].on {
-            scope_core::trig_align::Edge::of(&s.trig(), run.run_means.map(|m| m[src as usize]))
+        let [edge, other] = if s.ch[src as usize].on {
+            let mut trig = s.trig();
+            trig.hyst[src as usize] = self.rec.hyst;
+            let mean = run.run_means.map(|m| m[src as usize]);
+            scope_core::trig_align::Edge::of(&trig, self.rec.rail.code(), mean)
         } else {
-            None
+            [None; 2]
         };
         let shown = crate::spans::DisplayRead { win: &run.win, acq: &acq, part };
         let held = held_trace(self.res, &run.win, &acq, s.h_pos_ps, &self.rec);
         let mut align =
-            scope_core::trig_align::Align { edge, lane: src, skip: run.align_skip, held };
+            scope_core::trig_align::Align { edge, other, lane: src, skip: run.align_skip, held };
         let popped = match math {
             // CH1, CH2 and the Math trace on lane 2 from one paired read, popped by bursts
             Some(m) => {

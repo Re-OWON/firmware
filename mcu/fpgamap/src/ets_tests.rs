@@ -97,7 +97,8 @@ impl Rec<'_> {
         let mut bus =
             fifo(single, |ch, k| i32::from(self.code(if single { trigger } else { ch }, k)));
         let mut out = [[EMPTY; SPAN_COLS]; 2];
-        let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None, held: None };
+        let mut al =
+            Align { edge: Some(EDGE), lane: trigger as u8, skip: None, held: None, other: None };
         display_lanes(
             &mut bus,
             &DisplayRead { win: self.win, acq: self.acq, part: Partial::Whole },

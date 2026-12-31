@@ -95,6 +95,11 @@ impl Rail {
     /// codes; 3 codes below that, and above the screen edge at 100.
     pub const HIGHEST: Rail = Rail(115);
 
+    /// The code of the upper rail; the lower one is its negative.
+    pub const fn code(self) -> i16 {
+        self.0 as i16
+    }
+
     /// The rail of a record taken with `fe`: `HIGHEST`, or where the samples end before it (one
     /// channel alone with a large trim or gain difference of its ADC halves).
     pub fn of(fe: &crate::fe::Fe) -> Rail {

@@ -77,6 +77,7 @@ Example: pulses of 100 μs are good, and one that is too long is the fault.
 ![Trig: a pulse of 300 μs, longer than 200 μs; the trigger point is at its end](img/trigger-pulse.png)
 
 Set Type to Normal for these. The field Slope is on page 2, Band on page 4.
+At 5 to 20 ns per division the picture can still move sideways a little in the modes Timeout and Serial.
 
 | mode | fault it catches | try it with the generator |
 |---|---|---|

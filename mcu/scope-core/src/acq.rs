@@ -459,7 +459,8 @@ impl Acq {
         let centred = self.centred_regs_at(rate_index);
         let n = self.depth.samples();
         let split_bounds = split_bounds_of(n, centred.sample_dom());
-        // whole elements only: the trigger sample is the first one of its element
+        // whole elements only: `trig_sample` is the first sample of the trigger's element. In
+        // SINGLE the event can be on the second one (`lane`, docs/developer/33-trigger.md)
         let split =
             self.split.clamp(split_bounds.0, split_bounds.1) & !(centred.sample_dom() as i32 - 1);
         let trig_sample = (n / 2) as i32 + split;
@@ -624,8 +625,9 @@ impl AcqRegs {
         self.interleave && !self.mode.is_peak()
     }
 
-    /// `pre` and `post` for the trigger sample `trig` of the record. A SINGLE trigger is one of the
-    /// two samples of its element, so the record gets one element more after it, if the ring has
+    /// `pre` and `post` for the trigger sample `trig` of the record. In SINGLE the event is on the
+    /// first or the second sample of its element (`AcqDerived::trig_sample` = the first), so the
+    /// record gets one element more after it, if the ring has
     /// the place: then both samples have `samples - trig` samples from the trigger on. In a full
     /// ring the last sample can be missing (`TakenRecord`).
     const fn with_trigger(self, trig: u32) -> AcqRegs {
