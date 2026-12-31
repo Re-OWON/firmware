@@ -1635,6 +1635,43 @@ mod tests {
         assert_eq!(h.s.ui.menu.list_cursor().sel, 5, "List off: no list key");
     }
 
+    /// Right over the event list goes one page of its title, also from one job page to the next,
+    /// and stops at the last entry; Left goes one page back.
+    #[test]
+    fn fwhost_right_goes_one_title_page_of_the_event_list() {
+        use ui::menu::Key;
+        let mut h = Harness::boot(drive_with(&[]));
+        let mut ms = h.ms;
+        let mut press = |h: &mut Harness, key: Key| {
+            ms += 10_000;
+            let _ = press_on_the_list(h, key, ms);
+        };
+        for key in [Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2] {
+            press(&mut h, key);
+        }
+        h.s.ui.menu.close();
+        // 100 entries: the line rests from byte 100 on (20 bits of rest, then 11 bits a byte)
+        let (key, mut rec) = listed_record(&[]);
+        let high = rec[0];
+        rec[(20 + 100 * 11) * 1_000_000 / 115_200 + 1..].fill(high);
+        *h.s.acq.decode = scope_core::decode::job::DecodeJob::new();
+        let title = |h: &mut Harness| {
+            decode_page(h, key, &rec);
+            let total = h.s.acq.decode.page().map_or(0, |p| p.total);
+            let sel = h.s.ui.menu.list_cursor().sel;
+            String::from(ui::event_list::position_text(sel, total).as_str())
+        };
+        assert_eq!(title(&mut h), "1/100  Page 1/13");
+        for page in 2..=13 {
+            press(&mut h, Key::Right);
+            assert_eq!(title(&mut h), format!("{}/100  Page {page}/13", (page - 1) * 8 + 1));
+        }
+        press(&mut h, Key::Right);
+        assert_eq!(title(&mut h), "100/100  Page 13/13");
+        press(&mut h, Key::Left);
+        assert_eq!(title(&mut h), "92/100  Page 12/13");
+    }
+
     /// In RUN with List on there is no table: Return moves no selection, opens or closes no menu
     /// and does not stop the acquisition, also when the record held before listed errors.
     #[test]

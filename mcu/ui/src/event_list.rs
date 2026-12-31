@@ -12,7 +12,8 @@ use scope_core::decode::list::{Fault, MAX_ENTRIES};
 use scope_core::decode::table::Cursor;
 use scope_core::decode::{self, menu::DecodeOptions};
 
-/// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
+/// Entry rows per screen, the page of the title and of Left / Right (divides MAX_ENTRIES: one
+/// screen = one job page's slice).
 pub const ROWS: usize = 8;
 const _: () = assert!(MAX_ENTRIES.is_multiple_of(ROWS));
 
@@ -53,7 +54,7 @@ pub struct ListView<'a> {
 /// The title's right side, "12/873 Page 2/110": the selected entry of the total, and the screen of
 /// `ROWS` entries it lies on of all screens (0 entries: "0/0 Page 1/1"; the entries past
 /// `decode::table::PAGES` job pages are counted, not listed).
-pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
+pub fn position_text(sel: u16, total: u16) -> Text32 {
     let listed = total.min(decode::table::PAGES * MAX_ENTRIES as u16);
     let mut t = Text32::new();
     let sel = if total == 0 { 0 } else { u64::from(sel) + 1 };

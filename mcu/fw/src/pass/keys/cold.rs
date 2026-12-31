@@ -330,11 +330,12 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
     }
     let cursor = ui.menu.list_cursor();
     let Some(p) = acq.decode.page() else { return };
+    let moved = |m| cursor.moved(m, p.total, ui::event_list::ROWS);
     let to = match a {
-        Act::ListUp => cursor.moved(Move::Up, p.total),
-        Act::ListDown => cursor.moved(Move::Down, p.total),
-        Act::ListPageUp => cursor.moved(Move::PageUp, p.total),
-        Act::ListPageDown => cursor.moved(Move::PageDown, p.total),
+        Act::ListUp => moved(Move::Up),
+        Act::ListDown => moved(Move::Down),
+        Act::ListPageUp => moved(Move::PageUp),
+        Act::ListPageDown => moved(Move::PageDown),
         Act::ListNextFault => cursor.next_fault(&p),
         Act::ListJump => {
             if let Some(sample) = cursor.entry(p.first, p.entries).map(|e| p.offset + e.start) {

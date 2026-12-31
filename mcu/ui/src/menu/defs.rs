@@ -81,9 +81,9 @@ acts! {
     /// frequency).
     BodeStop,
     /// The decode event list (Measure > Decode page 2 List On) takes the arrows: Up / Down one row,
-    /// Left / Right one page (64 rows), Left + Right jumps the window to the selected frame (its
-    /// first sample in the screen centre). The fw moves `Menu::list_cursor` within the job's entry
-    /// count (decode::table::Cursor::moved).
+    /// Left / Right one page of the title (`event_list::ROWS` rows), Left + Right jumps the window
+    /// to the selected frame (its first sample in the screen centre). The fw moves
+    /// `Menu::list_cursor` within the job's entry count (decode::table::Cursor::moved).
     ListUp,
     ListDown,
     ListPageUp,

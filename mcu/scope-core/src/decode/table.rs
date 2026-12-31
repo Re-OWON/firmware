@@ -26,7 +26,7 @@ pub enum Move {
     /// One row up / down.
     Up,
     Down,
-    /// One page (MAX_ENTRIES rows) up / down.
+    /// One screen of the table (the `rows` of `Cursor::moved`) up / down.
     PageUp,
     PageDown,
     /// The first / the last entry.
@@ -54,11 +54,12 @@ impl Cursor {
         (self.sel / MAX_ENTRIES as u16).min(PAGES - 1) as u8
     }
 
-    /// The selection moved by `m` within `total` entries (clamped; 0 entries = row 0).
+    /// The selection moved by `m` within `total` entries (clamped; 0 entries = row 0) of a
+    /// table that shows `rows` rows.
     #[inline(never)]
-    pub fn moved(self, m: Move, total: u16) -> Cursor {
+    pub fn moved(self, m: Move, total: u16, rows: usize) -> Cursor {
         let last = last_entry(total);
-        let page = MAX_ENTRIES as u16;
+        let page = u16::try_from(rows).unwrap_or(u16::MAX);
         let sel = match m {
             Move::Up => self.sel.saturating_sub(1),
             Move::Down => self.sel.saturating_add(1),
@@ -203,17 +204,17 @@ mod tests {
     #[test]
     fn cursor_moves_and_pages() {
         let c = Cursor::default();
-        assert_eq!(c.moved(Move::Up, 100).sel, 0);
-        assert_eq!(c.moved(Move::Down, 100).sel, 1);
-        assert_eq!(c.moved(Move::PageDown, 100).sel, 64);
-        assert_eq!(c.moved(Move::PageDown, 100).moved(Move::PageDown, 100).sel, 99);
-        assert_eq!(c.moved(Move::Last, 100), Cursor { sel: 99 });
+        assert_eq!(c.moved(Move::Up, 100, 8).sel, 0);
+        assert_eq!(c.moved(Move::Down, 100, 8).sel, 1);
+        assert_eq!(c.moved(Move::PageDown, 100, 8).sel, 8);
+        assert_eq!(Cursor { sel: 96 }.moved(Move::PageDown, 100, 8).sel, 99);
+        assert_eq!(c.moved(Move::Last, 100, 8), Cursor { sel: 99 });
         assert_eq!(Cursor { sel: 99 }.page(), 1);
-        assert_eq!(Cursor { sel: 70 }.moved(Move::PageUp, 100).sel, 6);
-        assert_eq!(c.moved(Move::Down, 0).sel, 0, "no entries: row 0");
+        assert_eq!(Cursor { sel: 70 }.moved(Move::PageUp, 100, 8).sel, 62);
+        assert_eq!(c.moved(Move::Down, 0, 8).sel, 0, "no entries: row 0");
         assert_eq!(Cursor::first_of(2), Cursor { sel: 128 });
         assert!([0u8, 1, 17, 255].iter().all(|&p| Cursor::first_of(p).page() == p));
-        assert_eq!(c.moved(Move::Last, u16::MAX).page(), 255, "the last listable page");
+        assert_eq!(c.moved(Move::Last, u16::MAX, 8).page(), 255, "the last listable page");
         let e: std::vec::Vec<Entry> =
             (0..64u32).map(|i| Entry::uart(i, i + 9, i as u8, Fault::None)).collect();
         assert_eq!(Cursor { sel: 70 }.entry(64, &e).map(|e| e.byte()), Some(6));
@@ -228,19 +229,19 @@ mod tests {
         let c = Cursor::default();
         let limit = PAGES * MAX_ENTRIES as u16;
         for (total, last) in [(limit - 1, limit - 2), (limit, limit - 1), (limit + 1, limit - 1)] {
-            assert_eq!(c.moved(Move::Last, total).sel, last, "total {total}");
+            assert_eq!(c.moved(Move::Last, total, 8).sel, last, "total {total}");
             assert_eq!(
-                Cursor { sel: u16::MAX }.moved(Move::Down, total).sel,
+                Cursor { sel: u16::MAX }.moved(Move::Down, total, 8).sel,
                 last,
                 "clamp, total {total}"
             );
             assert_eq!(
-                Cursor { sel: last }.moved(Move::Down, total).sel,
+                Cursor { sel: last }.moved(Move::Down, total, 8).sel,
                 last,
                 "Down at the end, total {total}"
             );
         }
-        assert_eq!(c.moved(Move::Last, limit).page(), 255);
+        assert_eq!(c.moved(Move::Last, limit, 8).page(), 255);
     }
 
     #[test]

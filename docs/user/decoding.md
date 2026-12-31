@@ -62,7 +62,7 @@ one, and the bytes are wrong. Or measure the shortest pulse with a cursor: the r
 ![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of a message. The scope cannot tell, so it is not red](img/decode-list.png)
 
 Return, with no menu open, goes to the next entry with an error. Measure > Decode > Export (page 2) writes the list to
-`DECODE.CSV`.
+`DECODE.CSV`. With Format ASCII the file still writes the data as hex.
 Its times count from the trigger position. A record stopped before its trigger, or a rolling one, has no event there.
 
 ## Stop at one value
