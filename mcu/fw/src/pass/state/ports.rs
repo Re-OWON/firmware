@@ -113,8 +113,13 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn retune_gen(&mut self, g: &scope_core::gen::Gen) -> Result<(), app::command::GenError> {
         self.ac.retune_gen(&mut *self.bus, g).map(|_| ())
     }
-    fn peak_table(&self) -> scope_core::fft_peaks::PeakTable {
-        self.take_run.fft_shown_peaks().of_first()
+    fn drawn_peaks<'a>(
+        &'a self,
+        live: &'a scope_core::setup::Setup,
+    ) -> (scope_core::fft::Fft, &'a scope_core::setup::Setup, &'a scope_core::fft_peaks::ShownPeaks)
+    {
+        let (view, shown) = self.take_run.drawn_view(live);
+        (view, shown, self.take_run.fft_shown_peaks())
     }
     fn arb_loading(&self) -> bool {
         self.ac.arb_loading()

@@ -102,9 +102,12 @@ impl FftView for Engine {
 }
 impl Ports for Engine {
     type Outcome = bool;
-    /// As fw pass::state::ports::AppPorts::peak_table.
-    fn peak_table(&self) -> scope_core::fft_peaks::PeakTable {
-        self.peaks.of_first()
+    /// As fw pass::state::ports::AppPorts::drawn_peaks, the set view and setup drawn at once.
+    fn drawn_peaks<'a>(
+        &'a self,
+        live: &'a Setup,
+    ) -> (Fft, &'a Setup, &'a scope_core::fft_peaks::ShownPeaks) {
+        (self.view.unwrap_or_default(), live, &self.peaks)
     }
     fn start(&mut self, setup: &Setup) -> bool {
         // fpgamap/src/acquire.rs start_gate: no calibration record = refused, nothing written

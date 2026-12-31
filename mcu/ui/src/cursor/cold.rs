@@ -34,24 +34,14 @@ impl Cursors {
         true
     }
 
-    /// The peak search of the lines on the spectrum: the active line to the peak `by` rows further
-    /// down the table `peaks` (1 = the next weaker, -1 = the next stronger), from a line on no peak
-    /// to the strongest. AB: both lines move by the step of A, each stopped at the range end.
-    /// true = a line moved.
-    pub fn next_peak(
-        &mut self,
-        active: Active,
-        by: isize,
-        peaks: &scope_core::fft_peaks::PeakTable,
-    ) -> bool {
+    /// The peak search of the lines on the spectrum: the active line to the next weaker or stronger
+    /// of `peaks` from the one it reads, from a line on no peak to the strongest
+    /// (`ScaledPeaks::column_from`). AB: both lines move by the step of A, each stopped at the
+    /// range end. true = there is such a peak.
+    pub fn next_peak(&mut self, active: Active, step: PeakStep, peaks: &ScaledPeaks) -> bool {
         let [a, b] = self.cols;
         let from = if active.has(0) { a } else { b };
-        let on_line = |&n: &usize| peaks.column(n).is_some_and(|c| COL_MIN + c as i32 == from);
-        let row = match (0..scope_core::fft_peaks::ROWS).find(on_line) {
-            Some(n) => n.checked_add_signed(by),
-            None => Some(0),
-        };
-        let Some(to) = row.and_then(|n| peaks.column(n)) else { return false };
+        let Some(to) = peaks.column_from((from - COL_MIN) as usize, step) else { return false };
         let step = COL_MIN + to as i32 - from;
         for &i in active.lines() {
             self.cols[i] = (self.cols[i] + step).clamp(COL_MIN, COL_MAX);

@@ -244,7 +244,10 @@ mod tests {
             use scope_core::record_view::RecordView;
             RecordView { stopped: self.held, ..RecordView::RUNNING }
         }
-        fn peak_table(&self) -> scope_core::fft_peaks::PeakTable {
+        fn drawn_peaks<'a>(
+            &'a self,
+            _: &'a Setup,
+        ) -> (scope_core::fft::Fft, &'a Setup, &'a scope_core::fft_peaks::ShownPeaks) {
             unimplemented!()
         }
         fn force(&mut self) {

@@ -1565,6 +1565,28 @@ fn narrow_pulses_have_amplitude_and_period() {
     }
 }
 
+/// The top of a narrow pulse in a long record is its plateau, not the highest of its noise: else
+/// the amplitude of a pulse one division high reads about a tenth too large.
+#[test]
+fn noisy_narrow_pulse_levels_are_its_plateaus() {
+    for duty in [0.01, 0.02, 0.98, 0.99] {
+        let mut r = Lcg(7);
+        let x: Vec<i8> = (0..65535)
+            .map(|n| {
+                let v = if (f64::from(n) / 1000.3).fract() < duty { 13.0 } else { -12.0 };
+                (v + 0.8 * r.g()).round() as i8
+            })
+            .collect();
+        let (l, _) = measure(&x);
+        assert!(
+            (l.top - 13).abs() <= 1 && (l.base + 12).abs() <= 1,
+            "duty {duty}: top {} base {}",
+            l.top,
+            l.base
+        );
+    }
+}
+
 /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two
 /// codes, sigma 0.2 .. 0.8 noise, 8K record = 2.8 periods): top / base = the level modes, VAMP
 /// = top - base within 1 code of the true amplitude for every level phase (the unit image, FPGA

@@ -38,7 +38,7 @@ one line; further lines are distortion or something that leaks into the signal.
   number in the spectrum, nor has one that stands so close to others that there is no room for its number on either side.
   Where both channels have the peak of one number at the same place, they share one white number above the higher tip.
 - With two spectra (Source CH1+CH2) the table has three rows for each channel, in the colour of the channel. Without
-  the table the lines CH1 and CH2 give the strongest signal of each. A level below the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only, or those of channel 2 while channel 1 is off.
+  the table the lines CH1 and CH2 give the strongest signal of each. A level below the picture is not drawn. The exported CSV file and `:FFT:PEAK?` give the peaks of channel 1 only, or those of channel 2 while channel 1 is off or has no spectrum yet after a change.
 
 The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop to see it.
 Of a longer stopped record it uses the 16K samples around the middle of the screen.
@@ -53,7 +53,7 @@ Pk-pk and the other measurements use the whole record.
 1. With the FFT on press Measure, F2 (Cursor), then F1 (Type) until it reads FFT.
 2. Choose A with F2 and move it with Left and Right. Then choose B with F3 and move it.
 3. Or press Down: the cursor goes to the strongest peak, with each further press to the next weaker one. Up goes back to
-   the next stronger.
+   the next stronger. With Source CH1+CH2 they go over the peaks of both channels.
 
 A and B show the frequency and the level under each cursor, Δ the distance in Hz and dB. On a peak a cursor shows the
 same values as its row in the table of Peaks, also one pixel beside its tip. Where no

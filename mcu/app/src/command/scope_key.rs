@@ -10,7 +10,7 @@ use core::fmt;
 use scope_core::acq::OtherLevel;
 use scope_core::focus::Focus;
 use scope_core::user::Setting;
-use ui::cursor::Kind;
+use ui::cursor::{Kind, PeakStep, ScaledPeaks};
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::{Message, Note};
 
@@ -179,15 +179,20 @@ impl App {
         }
         let kind = Kind::from_menu(&self.settings);
         let active = ui::cursor::Active::from_menu(&self.settings);
-        let by = match k.press {
-            Press { key: Key::Down, repeat: 0 } => Some(1),
-            Press { key: Key::Up, repeat: 0 } => Some(-1),
+        let step = match k.press {
+            Press { key: Key::Down, repeat: 0 } => Some(PeakStep::Weaker),
+            Press { key: Key::Up, repeat: 0 } => Some(PeakStep::Stronger),
             _ => None,
         };
-        if let Some(by) = by.filter(|_| kind == Kind::Freq) {
-            return self.acq_setup.is_some()
-                && ports.fft_view().is_some_and(|f| f.on)
-                && cursors.next_peak(active, by, &ports.peak_table());
+        if let Some(step) = step.filter(|_| kind == Kind::Freq) {
+            let Some(live) = &self.acq_setup else { return false };
+            let (f, shown, peaks) = ports.drawn_peaks(live);
+            return ports.fft_view().is_some_and(|f| f.on)
+                && cursors.next_peak(
+                    active,
+                    step,
+                    &ScaledPeaks::of(peaks, &f, shown, &self.settings),
+                );
         }
         cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
             || (matches!(k.chord, Some(Chord::CursorCentre)) && cursors.centre(kind, active))

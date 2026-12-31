@@ -21,7 +21,14 @@ use scope_core::channel::ChannelId;
 mod cold;
 mod spectrum;
 pub(crate) use spectrum::readouts as spectrum_readouts;
-pub use spectrum::{Level, Reading};
+pub use spectrum::{Level, Reading, ScaledPeaks};
+
+/// Where a key takes a line on the spectrum.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PeakStep {
+    Weaker,
+    Stronger,
+}
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame
 /// lines).

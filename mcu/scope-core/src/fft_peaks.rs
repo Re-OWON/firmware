@@ -135,11 +135,6 @@ impl PeakTable {
         self.rows[ROWS_OF_TWO..].copy_from_slice(&second.rows[..ROWS_OF_TWO]);
     }
 
-    /// The strongest `rows` rows alone.
-    pub fn keep(&mut self, rows: usize) {
-        self.rows.iter_mut().skip(rows).for_each(|row| *row = None);
-    }
-
     /// THD in 0.01 %; None = no strongest peak, no resolvable harmonic inside the span or none
     /// above the threshold.
     pub fn thd_centi(&self) -> Option<u32> {
@@ -164,16 +159,6 @@ impl ShownPeaks {
     /// The trace of row `n`.
     pub fn lane_of(&self, n: usize) -> usize {
         if self.both { n / ROWS_OF_TWO } else { self.lane }
-    }
-
-    /// The peaks the keys walk the cursor line over: those of the first spectrum.
-    #[inline] // into slow flash with the keys
-    pub fn of_first(&self) -> PeakTable {
-        let mut table = self.table;
-        if self.both {
-            table.keep(ROWS_OF_TWO);
-        }
-        table
     }
 }
 

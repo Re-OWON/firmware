@@ -155,8 +155,9 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
   go from the span lane of the spectrum to lane 2 (`palette_10`) and out of their own lane, as lane 2 is drawn under CH1 and CH2; a span that is all tip is kept there with top below bottom (`Span::hidden`).
   This is done after the hold (`FrameUpload::mark`, `mcu/fpgamap/src/spans.rs`). Lane 2 holds one span per column: where spikes of both spectra meet, tips that touch share it, tips apart take turns column by column.
   While the Math trace is on it owns lane 2 and the tips have no colour. A REF saved from the spectrum has its spans with their tips (`Span::with_tip`); of two tips that touch both are saved up to the higher one, at most `TIP_ROWS` rows too high.
-- **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export take CH1's, a cursor line off the peaks too where CH1's is drawn (`fft_view::first_shown`). The keys Down and Up walk a cursor line over the peaks of that spectrum that have a row,
-  3 with two spectra, else 5 (`ShownPeaks::of_first`); `:FFT:PEAK?` and the CSV export give up to 5.
+- **First shown spectrum:** with two spectra `:FFT:PEAK?`, the CSV export take CH1's, a cursor line off the peaks too where CH1's is drawn (`fft_view::first_shown`). `:FFT:PEAK?` and the CSV export give up to 5 peaks.
+- **Peak of a cursor line** (`ScaledPeaks`, `mcu/ui/src/cursor/spectrum.rs`): a line within one column of peaks that have a row (3 of each of two spectra, else 5) reads the one with the highest level shown.
+  The keys Down and Up start from that peak and go to the next lower or higher level shown, of both spectra in one order. A peak with a higher one in the next column is passed over, as a line on it reads the higher one.
 
 ## 7. Menu and console
 - **Menu:** Measure > F3 (FFT), three pages. Page 1: FFT Off / On, Source CH1 / CH2 / Math / CH1+CH2, Window Hann / Rect /

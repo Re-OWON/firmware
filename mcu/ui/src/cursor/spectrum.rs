@@ -32,6 +32,76 @@ pub struct Reading {
     pub scale: Option<LevelScale>,
 }
 
+/// The channel of trace `lane` in the view `f`.
+fn channel_of(f: &Fft, lane: usize) -> ChannelId {
+    ChannelId::of(if f.source.is_both() { lane == 1 } else { f.source == Source::Ch2 })
+}
+
+/// The peaks of the drawn spectrum with the scales their levels are shown on: which of them a
+/// cursor line reads, and the keys that walk the line over them.
+#[derive(Clone, Copy)]
+pub struct ScaledPeaks<'a> {
+    peaks: &'a ShownPeaks,
+    /// The scale of each trace; None = dBFS.
+    scales: [Option<LevelScale>; 2],
+}
+
+impl<'a> ScaledPeaks<'a> {
+    /// `peaks` of the spectrum drawn with the view `f` over the record of `shown`.
+    pub fn of(
+        peaks: &'a ShownPeaks,
+        f: &Fft,
+        shown: &Setup,
+        user: &UserSettings,
+    ) -> ScaledPeaks<'a> {
+        let in_dbv = f.unit == Unit::DbV && !f.source.is_math();
+        let scales = [0, 1].map(|lane| {
+            let c = channel_of(f, lane);
+            in_dbv.then(|| LevelScale::of(shown.ch[c.index()].range, user.probe(c)))
+        });
+        ScaledPeaks { peaks, scales }
+    }
+
+    /// The level shown of row `n` in tenths; None = no such peak.
+    fn shown_tenths(&self, n: usize) -> Option<i32> {
+        let row = self.peaks.table.row(n)?;
+        Some(on_scale(row.tenth_db, self.scales[self.peaks.lane_of(n)].as_ref()))
+    }
+
+    /// The order of the walk, the strongest first: by the level shown, of equal ones by the row.
+    fn rank(&self, n: usize) -> Option<(i32, usize)> {
+        Some((-self.shown_tenths(n)?, n))
+    }
+
+    /// The row a line at the view column `c` reads: within one column of a peak that one, of
+    /// several the first by `rank`.
+    fn row_at(&self, c: usize) -> Option<usize> {
+        let near = |&n: &usize| self.peaks.table.column(n).is_some_and(|top| top.abs_diff(c) <= 1);
+        (0..MAX_ROWS).filter(near).min_by_key(|&n| self.rank(n))
+    }
+
+    /// The column of the peak `step` from the one a line at column `c` reads, from no peak that of
+    /// the strongest; None = no further one. Only a peak that a line on its top reads is a step: a
+    /// line on another would read its stronger neighbour, and the next press start from there. So
+    /// each press goes strictly down or up the one order of `rank`.
+    pub(super) fn column_from(&self, c: usize, step: PeakStep) -> Option<usize> {
+        let top = |n: usize| self.peaks.table.column(n);
+        let steps =
+            (0..MAX_ROWS).filter(|&n| top(n).is_some_and(|top| self.row_at(top) == Some(n)));
+        let from = self.row_at(c).and_then(|n| self.rank(n));
+        let to = match (from, step) {
+            (None, _) => steps.min_by_key(|&n| self.rank(n)),
+            (from, PeakStep::Weaker) => {
+                steps.filter(|&n| self.rank(n) > from).min_by_key(|&n| self.rank(n))
+            }
+            (from, PeakStep::Stronger) => {
+                steps.filter(|&n| self.rank(n) < from).max_by_key(|&n| self.rank(n))
+            }
+        };
+        top(to?)
+    }
+}
+
 impl Reading {
     /// The level on the shown scale in tenths; None = no number.
     pub(crate) fn shown_tenths(&self) -> Option<i32> {
@@ -39,10 +109,9 @@ impl Reading {
         Some(on_scale(db, self.scale.as_ref()))
     }
 
-    /// Of the lines `cursors` in the view `f` of `traces`, whose peaks are `peaks`: within one
-    /// column of a table row the row's frequency and level, of several rows those of the highest
-    /// level shown. Else the centre of the line's column and the level of the spectrum drawn there,
-    /// of two the first.
+    /// Of the lines `cursors` in the view `f` of `traces`, whose peaks are `peaks`: on a peak
+    /// (`ScaledPeaks::row_at`) the frequency and level of its table row. Else the centre of the
+    /// line's column and the level of the spectrum drawn there, of two the first.
     #[inline(never)] // only with the lines on the spectrum
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn of_lines(
@@ -54,13 +123,7 @@ impl Reading {
         user: &UserSettings,
     ) -> [Reading; 2] {
         let (view, rate) = (fft::columns(f), shown.acq().derive().rate_milli_sps());
-        let two = f.source.is_both();
-        let channel = |lane| ChannelId::of(if two { lane == 1 } else { f.source == Source::Ch2 });
-        let in_dbv = f.unit == Unit::DbV && !f.source.is_math();
-        let scales = [0, 1].map(|lane| {
-            let c = channel(lane);
-            in_dbv.then(|| LevelScale::of(shown.ch[c.index()].range, user.probe(c)))
-        });
+        let scaled = ScaledPeaks::of(peaks, f, shown, user);
         let inks = if f.source.is_math() { [MATH_INK; 2] } else { [carbon::CH1, carbon::CH2] };
         let lower =
             fft_view::lanes_lower(f, shown, ChannelId::BOTH.map(|c| user.probe(c).factor()));
@@ -85,23 +148,16 @@ impl Reading {
                 lane = usize::from(level != Level::Unknown);
             }
             let mut milli_hz = view.centre_milli_hz(c, rate);
-            let mut highest = i32::MIN;
-            for n in 0..MAX_ROWS {
-                let near = peaks.table.column(n).is_some_and(|top| top.abs_diff(c) <= 1);
-                let Some(row) = peaks.table.row(n).filter(|_| near) else { continue };
-                let of = peaks.lane_of(n);
-                let db = on_scale(row.tenth_db, scales[of].as_ref());
-                if db > highest {
-                    (highest, lane) = (db, of);
-                    (milli_hz, level) = (row.milli_hz, Level::Db(row.tenth_db));
-                }
+            if let Some((n, row)) = scaled.row_at(c).and_then(|n| Some((n, peaks.table.row(n)?))) {
+                lane = peaks.lane_of(n);
+                (milli_hz, level) = (row.milli_hz, Level::Db(row.tenth_db));
             }
             Reading {
                 milli_hz: milli_hz as i64,
                 level,
-                channel: two.then_some(channel(lane)),
-                ink: inks[channel(lane).index()],
-                scale: scales[lane],
+                channel: f.source.is_both().then_some(channel_of(f, lane)),
+                ink: inks[channel_of(f, lane).index()],
+                scale: scaled.scales[lane],
             }
         })
     }

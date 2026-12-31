@@ -4,7 +4,7 @@ use crate::acquisition::StartRefused;
 use crate::controls::Means;
 use scope_core::acq::Depth;
 use scope_core::fft::Fft;
-use scope_core::fft_peaks::PeakTable;
+use scope_core::fft_peaks::ShownPeaks;
 use scope_core::gen::Gen;
 use scope_core::record_view::RecordView;
 use scope_core::setup::Setup;
@@ -60,8 +60,9 @@ pub trait Ports: FftView {
     fn view(&mut self, shown: &Setup, tb: Tb) -> bool;
     /// The shown record as its readers see it: its split, the time base of its picture.
     fn record(&self) -> RecordView;
-    /// The peaks of the spectrum on the screen that a key goes to (`ShownPeaks::of_first`).
-    fn peak_table(&self) -> PeakTable;
+    /// The peaks of the spectrum on the screen with the view and the setup it is drawn with; with
+    /// no spectrum there no peaks, the set view and `live`.
+    fn drawn_peaks<'a>(&'a self, live: &'a Setup) -> (Fft, &'a Setup, &'a ShownPeaks);
     /// Force a trigger on the started acquisition (fw: the register write of `fpgamap::start`, on
     /// the port's bus).
     fn force(&mut self);

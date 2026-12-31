@@ -127,6 +127,64 @@ fn down_goes_to_the_next_weaker_peak_and_up_to_the_next_stronger() {
     assert_eq!(u.cursors.cols, [column(2), COL_MAX]);
 }
 
+/// A unit with a cursor line on the spectra of both channels, `ch1` and `ch2` = (column, level) of
+/// their peaks over a floor, strongest first.
+fn unit_with_peaks(ch1: &[(usize, i16)], ch2: &[(usize, i16)]) -> Unit {
+    use scope_core::fft::{Mode, Peak, Source};
+    let mut u = cursor_unit(4, 0);
+    let mut setup = *u.app.user;
+    (setup.ch[0].on, setup.ch[1].on) = (true, !ch2.is_empty());
+    let _ = u.app.start_shown(&mut u.engine, setup);
+    let source = if ch2.is_empty() { Source::Ch1 } else { Source::Both { next_ch2: false } };
+    let view = Fft { on: true, source, ..Fft::DEFAULT };
+    u.engine.set_fft_view(&view);
+    for (trace, peaks) in u.engine.traces.iter_mut().zip([ch1, ch2]) {
+        let mut codes = [100i16; scope_core::fft_mcu::COLUMNS];
+        for &(c, code) in peaks {
+            codes[c] = code;
+        }
+        trace.update(&codes, Mode::Normal, 0, Peak { bin: 4096, code: -92, fine: 0 });
+    }
+    u.engine.peaks = scope_core::fft_peaks::ShownPeaks::of(&u.engine.traces, &view, &setup, [0; 2]);
+    u
+}
+
+/// The columns of line A over `presses` presses of `key` from column `from`, up to the press that
+/// goes no further.
+fn walk(u: &mut Unit, from: usize, key: Key, presses: usize) -> Vec<usize> {
+    use ui::cursor::COL_MIN;
+    u.cursors.cols[0] = COL_MIN + from as i32;
+    (0..presses)
+        .map_while(|_| {
+            let moved = after(u, key, 0, Event::Ignored) == REDRAW;
+            moved.then_some((u.cursors.cols[0] - COL_MIN) as usize)
+        })
+        .collect()
+}
+
+/// A peak moves by a column from record to record: the line beside it still reads it, and Down goes
+/// back to the strongest peak instead of on to the next weaker one.
+#[test]
+fn down_goes_on_from_the_peak_the_line_reads_one_column_beside_it() {
+    let mut u = unit_with_peaks(&[(150, 1700), (40, 1600), (240, 1500)], &[]);
+    for beside in [149, 151] {
+        assert_eq!(walk(&mut u, beside, Key::Down, 9), [40, 240]);
+    }
+    assert_eq!(walk(&mut u, 41, Key::Up, 9), [150]);
+}
+
+/// Peaks of the two channels in columns side by side, each channel the stronger one once: on the
+/// weaker of the two a line reads the stronger one, and the walk goes in a circle over two peaks or
+/// stays where it is.
+#[test]
+fn down_reaches_the_last_peak_where_those_of_both_channels_meet() {
+    let ch1 = [(100, 1700), (200, 1500), (30, 1300)];
+    let ch2 = [(201, 1600), (101, 1400), (230, 1200)];
+    let mut u = unit_with_peaks(&ch1, &ch2);
+    assert_eq!(walk(&mut u, 0, Key::Down, 9), [100, 201, 30, 230]);
+    assert_eq!(walk(&mut u, 230, Key::Up, 9), [30, 201, 100]);
+}
+
 #[test]
 fn a_key_the_menu_took_does_not_move_the_lines() {
     let mut u = cursor_unit(1, 0);

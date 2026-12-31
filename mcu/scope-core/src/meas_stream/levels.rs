@@ -10,6 +10,10 @@ const PLATEAU_CODES: usize = 2;
 /// slope segment or a small signal whose half spans only a few codes fills them evenly (cluster =
 /// the half), so it is no plateau.
 const PLATEAU_DENSITY: u32 = 2;
+/// The top of a narrow pulse holds less than the noise share of the record. Its mode is a level
+/// from this many samples on (fewer are a lone spike) if the cluster holds more than half of the
+/// pulse: a few samples per period of a slope can put a third of them into one cluster.
+const NARROW_MODE: u16 = 16;
 /// One level: the record's mode +- LEVEL_NOISE_CODES holds all but < 1/32 of the samples (noise of
 /// a DC level).
 const LEVEL_NOISE_CODES: usize = 1;
@@ -235,9 +239,11 @@ impl LevelHistogram {
         let hi = 255 - self.hist.iter().rev().position(|&h| h != 0)?;
         let mid = (lo + hi) / 2;
         let need = (self.n / 32).max(1) as u16;
-        // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples
-        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (coherent sampling, e.g.
-        // 12.5 samples per period, fills ~25 codes equally, each >= n/32, so the bare `need` would
+        // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples,
+        // or NARROW_MODE and twice the code next to the middle, where the noise tail of the other
+        // level is highest; AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half, more
+        // than half of it below `need` (coherent sampling, e.g. 12.5 samples per period, fills ~25
+        // codes equally, each >= n/32, so the bare `need` would
         // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
         // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or
         // `low_levels`
@@ -260,11 +266,11 @@ impl LevelHistogram {
             // them -> 'plateau' top 0 of max 6)
             let dense =
                 cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
-            if self.hist[best] >= need && cluster * PLATEAU >= total && dense {
-                best
-            } else {
-                extreme
-            }
+            let inner = self.hist[if outer_hi { r0 } else { r1 }];
+            let held = self.hist[best];
+            let wide = held >= need && cluster * PLATEAU >= total;
+            let narrow = held >= NARROW_MODE && held / 2 >= inner && cluster * 2 > total;
+            if (wide || narrow) && dense { best } else { extreme }
         };
         // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples
         // within the record's mode +- LEVEL_NOISE_CODES -> top = base = that mode (device record:
