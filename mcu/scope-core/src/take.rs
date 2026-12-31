@@ -474,6 +474,7 @@ impl Plan {
     }
 
     /// `lane` is measured in this run (`measure_slots`).
+    #[inline(never)]
     pub fn measured(&self, lane: Lane) -> bool {
         self.measure_slots().contains(&MeasureSlot::Measured(lane))
     }

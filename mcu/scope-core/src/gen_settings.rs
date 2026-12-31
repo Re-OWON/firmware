@@ -450,6 +450,7 @@ impl GenSettings {
     /// The room the two edges share (ns): the 50 % points are `width` apart, so Rise + Fall is at
     /// most twice the shorter of the high and the low part of the period (what `Sampler::new` needs
     /// not to move the falling edge).
+    #[inline(never)] // one copy
     fn edge_room_ns(&self) -> u64 {
         let width = u64::from(self.duty) * self.period_ns / 1000;
         2 * width.min(self.period_ns - width)

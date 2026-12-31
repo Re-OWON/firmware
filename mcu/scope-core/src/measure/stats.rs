@@ -61,6 +61,7 @@ impl KindStats {
 
 /// `x` less or more by whole turns of `turn` (> 0), in (-turn / 2, turn / 2]: the range of
 /// `tone::phase_mdeg` for a turn of 360 degrees, that of minus `tone::delay_ps` for a period.
+#[inline(never)]
 fn in_turn(x: i64, turn: i64) -> i64 {
     let half = turn / 2;
     half - (half - x).rem_euclid(turn)
@@ -126,10 +127,15 @@ impl Stats {
             let sign = if k == Kind::Delay.index() { -1 } else { 1 };
             let shown = |x: i64| sign * in_turn(sign * x, turn);
             let whole = s.max - s.min >= turn;
-            (s.min, s.max) =
-                if whole { (1 - turn / 2, turn / 2) } else { (shown(s.min), shown(s.max)) };
-            (s.mean_q, s.rem) = (shown(mean), 0);
-            s.cur = s.cur().map_or(NO_CUR, shown);
+            (s.mean_q, s.rem) = (mean, 0);
+            for x in [&mut s.cur, &mut s.mean_q, &mut s.min, &mut s.max] {
+                if *x != NO_CUR {
+                    *x = shown(*x);
+                }
+            }
+            if whole {
+                (s.min, s.max) = (1 - turn / 2, turn / 2);
+            }
         }
         s
     }
@@ -161,6 +167,7 @@ impl Stats {
     }
 
     /// Reset all statistics (Clear all).
+    #[inline(never)] // one copy
     pub fn clear(&mut self) {
         self.kinds = [KindStats::EMPTY; Kind::COUNT];
         self.tone_ps = None;

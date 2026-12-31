@@ -103,12 +103,13 @@ impl Columns {
     }
 
     /// Divisions from 0 Hz to half the sample rate.
+    #[inline(never)] // one copy
     pub fn half_rate_div(self) -> u32 {
         10 * self.factor()
     }
 
     /// The first bin of column `c`; of the column after the last one with a bin: B.
-    #[inline(always)]
+    #[inline(never)] // one copy
     pub(crate) fn first_bin(self, c: usize) -> usize {
         // 125 z = 1250 / the factor at the mirrored index: the divisor is a constant
         let narrow = usize::from(ZOOMS[usize::from(3 - self.zoom)]);

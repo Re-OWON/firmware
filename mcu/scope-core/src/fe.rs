@@ -43,7 +43,7 @@ pub const VDIV_UV: [u32; RANGE_INDICES] = [
 ];
 
 /// V/div in uV at the BNC of `range` (an index past the table clamps to the last entry).
-#[inline(always)]
+#[inline(never)] // one copy
 pub fn vdiv_uv(range: u8) -> u32 {
     VDIV_UV[(range as usize).min(VDIV_UV.len() - 1)]
 }

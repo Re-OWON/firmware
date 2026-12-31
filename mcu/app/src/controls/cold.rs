@@ -198,11 +198,10 @@ pub fn choices_under(
 /// changed.
 pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool {
     let Some(v) = view.fft_view() else { return false };
-    let g = v.guard_math(math_on);
-    if g == v {
+    if math_on || !v.source.is_math() {
         return false;
     }
-    view.set_fft_view(&g);
+    view.set_fft_view(&v.guard_math(false));
     true
 }
 

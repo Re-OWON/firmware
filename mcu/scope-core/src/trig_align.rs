@@ -280,6 +280,7 @@ pub fn skip(pos: Option<i32>, win: &Window, ratio: u16) -> u16 {
 /// (the first window sample `win_start`) + the lead `half_span x ratio - win_len / 2` (< ratio)
 /// that puts the trigger sample at column 150 (`Window::half_span` rounds the first half's samples
 /// up, so the trigger sample alone would sit up to a sample right of it).
+#[inline(never)] // one copy
 pub fn nominal_skip(win: &Window, ratio: u16) -> u16 {
     let r = u32::from(ratio);
     (u32::from(SPARE) * r + win.half_span() * r - u32::from(win.win_len) / 2) as u16

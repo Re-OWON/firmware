@@ -210,6 +210,7 @@ impl FftSize {
 
     /// The samples the take reads of a record of `depth`: N, or all of a 4000 / 8000 sample record
     /// into the 8K take (`fft_mcu::Run` pads it with zeros); None = the record is too short.
+    #[inline(never)]
     pub const fn samples_of(self, depth: u32) -> Option<u16> {
         match self {
             _ if depth >= self.n() as u32 => Some(self.n()),

@@ -159,8 +159,7 @@ fn show_key(k: i64, latest: Unit, exp: u8) -> StatValue {
             (false, true) => (3, 1),
         };
         for d in (last..=first).rev() {
-            let div = factor(p) * 10u64.pow(u32::from(KEY_EXP - d));
-            let c = (a + div / 2) / div;
+            let c = count_at(a, p, d);
             if c <= u64::from(MAX_COUNT) {
                 return StatValue { count: c as u32, negative: k < 0, exp: d, unit };
             }
@@ -183,10 +182,7 @@ fn show_small_key(k: i64, latest: Unit) -> StatValue {
     while p > 0 && a < one * factor(p) {
         p -= 1;
     }
-    let count = |exp: u8| {
-        let div = factor(p) * 10u64.pow(u32::from(KEY_EXP - exp));
-        (a + div / 2) / div
-    };
+    let count = |exp: u8| count_at(a, p, exp);
     let mut exp = KEY_EXP;
     while exp > 1 && (count(exp) > u64::from(MAX_COUNT) || count(exp).is_multiple_of(10)) {
         exp -= 1;
@@ -194,6 +190,14 @@ fn show_small_key(k: i64, latest: Unit) -> StatValue {
     // under 1000 of the unit: at 1 decimal the count is at most 10000
     let count = count(exp) as u32;
     StatValue { count, negative: k < 0, exp, unit: unit_at(fam, p).unwrap_or(latest) }
+}
+
+/// The size `a` of a key as a rounded count with `exp` decimals of the unit at power `p` of 1000
+/// over the smallest of its family.
+#[inline(never)]
+fn count_at(a: u64, p: u8, exp: u8) -> u64 {
+    let div = factor(p) * 10u64.pow(u32::from(KEY_EXP - exp));
+    (a + div / 2) / div
 }
 
 /// The unit of family `fam` at power `p` of 1000 over its smallest unit; None above the largest.

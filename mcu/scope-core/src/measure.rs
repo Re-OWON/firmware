@@ -98,6 +98,7 @@ pub fn edge_limit_ps(setup: &crate::setup::Setup) -> u64 {
 }
 
 /// Milli-codes relative to the trace position -> uV at `vdiv_uv` per division.
+#[inline(never)] // one copy
 pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
     milli_code * vdiv_uv as i64 / (i64::from(crate::fe::PX_PER_DIV) * 1000)
 }

@@ -182,6 +182,7 @@ impl SegLp {
 
 impl Setup {
     /// Roll (scan) mode of this setup (`Acq::roll`: AUTO sweep, XY off, timebase >= ROLL_FROM_TB).
+    #[inline(never)]
     pub fn roll(&self) -> bool {
         self.base_acq().roll(self.sweep, self.xy)
     }
@@ -227,6 +228,7 @@ impl Setup {
     /// The acquisition of the shown record, taken with this setup but for a later pan of h_pos:
     /// `acq`
     /// with the split the record was written with (`RecordView::split`).
+    #[inline(never)] // one copy
     pub fn record_acq(&self, split: i16) -> Acq {
         Acq { split: i32::from(split), ..self.centred_acq().0 }
     }

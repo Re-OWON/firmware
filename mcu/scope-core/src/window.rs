@@ -625,6 +625,7 @@ pub fn written_until(acq: &Acq, take_len: u16, after: u16) -> (i32, i32) {
 /// The window a read-out takes for the display window `display`: INTERP = its PASS source
 /// (`interp_source`: the v3 FPGA has no INTERP read-out, the MCU interpolates), else the window
 /// itself.
+#[inline(never)]
 pub fn take_window(display: &Window) -> Window {
     display.interp_source().map_or(*display, |(source, _)| source)
 }

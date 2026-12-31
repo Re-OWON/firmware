@@ -515,6 +515,7 @@ pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
 }
 
 /// The columns of the view `f` (fft_mcu::Fold).
+#[inline(never)] // one copy
 pub fn columns(f: &Fft) -> Columns {
     Fold { start: f.start_bin, zoom: f.zoom }.columns_of(f.points())
 }

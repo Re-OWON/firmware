@@ -147,6 +147,7 @@ impl Key {
     /// record sample 0, take clips it to the valid part; at most 65535 = decode::list
     /// `EntryList::set_floor`'s bound, a 64K record's last sample); live, at most `LIVE_PREROLL` of
     /// them (counted in the LIVE_DECODE_MAX read); the event list: none.
+    #[inline(never)] // one copy
     pub(super) fn preroll(&self) -> u32 {
         if self.list().is_some() {
             0

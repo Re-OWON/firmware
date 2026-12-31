@@ -354,7 +354,7 @@ fn draw_axis_numbers(frame: &mut Frame, v: &Screen<'_>, texts: &main_screen::Lef
 
 /// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the
 /// texts of `blocks` into `text`.
-#[inline(always)]
+#[inline(never)] // one copy
 fn scope_live<'a>(
     v: &Screen<'_>,
     held: bool,
