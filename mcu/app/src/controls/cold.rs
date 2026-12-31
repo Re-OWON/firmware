@@ -76,10 +76,21 @@ pub fn clamp_h_pos(s: &mut Setup, held: Option<&HeldRecord>) {
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);
 }
 
-/// The trigger level of `clamp_ranges`.
+/// The trigger level of `clamp_ranges`. Runt, slope and window: only as far as the whole band
+/// around it fits, so that the level mark is the middle of the band.
 pub fn clamp_level(s: &mut Setup, means: Means) {
     let r = level_ref(s, means);
     s.trig_level_px = s.trig_level_px.clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
+    if s.trig_qual.kind.banded() {
+        let levels = |end| band_levels(s.trig_qual.band, end).map(i32::from);
+        let [low, high] = levels(BAND_END);
+        s.trig_level_px = s.trig_level_px.clamp(low - r, high - r);
+        if s.trig_ac {
+            // the threshold rows count from the mean and have 8 bits
+            let [low, high] = levels(i16::from(i8::MAX));
+            s.trig_level_px = s.trig_level_px.clamp(low, high);
+        }
+    }
 }
 
 /// The horizontal position to the whole sample nearest to `ps`, moved by `samples`. The window

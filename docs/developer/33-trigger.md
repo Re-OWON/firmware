@@ -119,7 +119,10 @@ follows a change of more than 4 codes, downwards after 4 lower records in a row.
 a small signal after a tall one does not trigger there until the range changes or the sweep is Auto. Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
 `band_codes`); the firmware keeps the band inside +-112 codes (a sample is limited to +-127 before the channel
-gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met). Relative levels (mean + level) saturate to -128..127 for every type.
+gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met): the level can be set only as far as the
+band around it fits (`clamp_level`), so the level mark is the middle of the band. Two cases move the band inwards and leave
+the mark: Coupling AC when the mean moves after the setting, and one channel alone when the trim of its ADC halves ends the
+samples below 112 codes (`levels_within`). Relative levels (mean + level) saturate to -128..127 for every type.
 Timer: ONE 33-bit down-counter in the 125 MHz core clock, so the resolution is 8 ns at every timebase, also in SINGLE
 (two samples per clock; a start and an end inside one clock = elapsed 0). SINGLE widths are therefore +-1 clock: the
 time is counted in clocks from the clock of the start sample to the clock of the end sample, whichever slot (4 ns

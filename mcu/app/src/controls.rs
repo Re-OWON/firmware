@@ -6,7 +6,7 @@
 //! crate, section "Key use"; the code of it is `focus`, `arrow_of`, `chord` and `h_step_mult`.
 use crate::command::FftView;
 use crate::timers::reached;
-use scope_core::acq::Acq;
+use scope_core::acq::{Acq, BAND_END, band_levels};
 use scope_core::channel::ChannelId;
 use scope_core::fe::{POS_SPAN, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::fft::{self, Fft, MenuItem, MenuOptions};

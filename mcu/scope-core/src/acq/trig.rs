@@ -195,7 +195,8 @@ pub enum TrigKind {
     /// Pulse width: the time between the slope's edge and the next opposite edge, longer / shorter
     /// than the time.
     Pulse = 1,
-    /// No edge of the slope for the time (fires once per idle stretch).
+    /// Idle (rising slope: low, falling: high) for longer than the time; fires once per idle
+    /// stretch.
     Timeout = 2,
     /// A pulse that crosses one threshold of the band and returns without crossing the other (time
     /// ignored).
@@ -374,7 +375,7 @@ const CODES_PER_DIV: i16 = 25;
 /// A sample is limited to +-127 before the channel gain, which is below 1.0 on a calibrated
 /// instrument: a threshold at the end of the code range is never met. With one channel on, the trim
 /// of the ADC halves can end the samples earlier (`Fe::top_code`).
-pub(crate) const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
+pub const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
 const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
 /// The running mean may move by this many codes before thresholds placed for it are written again
 /// (each write ends a running holdoff). A relative band or arming threshold keeps this distance
@@ -422,6 +423,12 @@ pub const fn band_codes(b: u8) -> i16 {
     ((CODES_PER_DIV << b) + 1) / 2
 }
 
+/// The lowest and the highest level (codes) whose band of index `b` lies within +- `end`.
+pub const fn band_levels(b: u8, end: i16) -> [i16; 2] {
+    let w = band_codes(b);
+    [w / 2 - end, end - (w - w / 2)]
+}
+
 impl Trig {
     /// The trigger words for a source / slope / sweep / level (thresholds saturated to ADC codes),
     /// for a source whose samples reach every code a level needs.
@@ -445,10 +452,13 @@ impl Trig {
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
             // band types: hi - lo = the band always (the slope trigger measures over it), around
-            // the level; near an end of the codes a sample reaches the whole band moves inwards
+            // the level. The set level leaves room for the band (app::controls::clamp_level); the
+            // whole band moves inwards where a later mean or the trim of the ADC halves takes it
+            // past the codes a sample reaches
             let w = band_codes(q.band);
             let end = top.min(BAND_END).max((w + 1) / 2);
-            let lo = (l - w / 2).clamp(-end, end - w) - mean;
+            let [low, high] = band_levels(q.band, end);
+            let lo = l.clamp(low, high) - w / 2 - mean;
             let lo = lo.clamp(-128, 127 - w); // both words fit the 8-bit rows
             (lo + w, lo)
         } else {

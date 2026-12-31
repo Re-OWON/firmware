@@ -638,6 +638,53 @@ fn trigger_level_follows_a_position_change() {
     assert_eq!(s.ch[0].pos + s.trig_level_px, LEVEL_SPAN_PX, "level kept on screen");
 }
 
+/// Runt, slope and window trigger on a band around the level, and the screen marks only the level:
+/// a band that is not centred on it triggers elsewhere than the user sees. Every way to a level at
+/// the end: the keys, a wider band or another type from the menu, the position, AC with a mean.
+#[test]
+fn the_level_mark_is_the_middle_of_the_trigger_band() {
+    use scope_core::acq::{TrigKind, TrigQual};
+    let centred = |s: &Setup, mean: i32, what: &str| {
+        let t = s.trig();
+        let [hi, lo] = t.levels_within(t.source, i16::from(i8::MAX), mean as i16).map(i32::from);
+        let level = if s.trig_ac { s.trig_level_px } else { s.ch[0].pos + s.trig_level_px };
+        // a band of an odd number of codes has its extra code above the level
+        let odd = (hi - lo) % 2;
+        assert_eq!(hi - level, level - lo + odd, "{what}: {:?} mean {mean}", s.trig_qual);
+    };
+    for kind in [TrigKind::Window, TrigKind::Slope, TrigKind::Runt] {
+        for (band, key) in (0..4).rev().flat_map(|b| [Arrow::Up, Arrow::Down].map(|k| (b, k))) {
+            let banded = TrigQual { kind, band, ..TrigQual::EDGE };
+            let to_end = |s: &mut Setup, means| {
+                for _ in 0..100 {
+                    arrow(s, Focus::Trigger, key, means, 0);
+                }
+            };
+            let mut s = Setup { trig_qual: banded, ..Setup::default() };
+            to_end(&mut s, NO_MEANS);
+            centred(&s, 0, "keys");
+            for _ in 0..100 {
+                arrow(&mut s, Focus::Channel(ChannelId::Ch1), key, NO_MEANS, 0);
+            }
+            centred(&s, 0, "position");
+            // the level at the end with the edge type or the narrowest band, then the menu
+            for from in [TrigQual::EDGE, TrigQual { band: 0, ..banded }] {
+                let mut s = Setup { trig_qual: from, ..Setup::default() };
+                to_end(&mut s, NO_MEANS);
+                let mut m = menu_of(&s);
+                m.menu.trig_qual = banded;
+                apply_menu(&mut s, &m, NO_MEANS, None);
+                centred(&s, 0, "menu");
+            }
+            for mean in [-100, 0, 100] {
+                let mut s = Setup { trig_qual: banded, trig_ac: true, ..Setup::default() };
+                to_end(&mut s, [mean, 0]);
+                centred(&s, mean, "AC");
+            }
+        }
+    }
+}
+
 #[test]
 #[expect(
     clippy::field_reassign_with_default,

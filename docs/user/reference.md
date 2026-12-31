@@ -106,11 +106,11 @@ A field that does not apply is hidden, and the fields after it move up.
 | 1 | Type | Auto, Normal, Single |
 | 2 | Slope | Rising, Falling |
 | 2 | Trigger | Center: level to the middle of the signal |
-| 2 | Force | triggers now |
+| 2 | Force | triggers now (Type Normal, Single) |
 | 3 | Mode | Edge, Pulse, Timeout, Runt, Slope, Window, Serial |
 | 3 | Cond | Longer, Shorter (Pulse, Slope) |
-| 3 | Time | 20 ns to 20 s (Pulse, Timeout, Slope) |
-| 4 | Band | 0.5div, 1div, 2div, 4div (Runt, Slope, Window) |
+| 3 | Time | 20 ns to 20 s (Pulse, Timeout, Slope), in steps of 8 ns: 20 ns acts as 24 ns. For Timeout, Slope chooses the silent level: Rising = low, Falling = high |
+| 4 | Band | 0.5div, 1div, 2div, 4div (Runt, Slope, Window): the mark T is its middle, so a wide band keeps the level away from the screen edge |
 | 4 | Holdoff | Off, 20 ns to 20 s: the time after a trigger in which the next one is ignored |
 | 4 | Qualifier | Off, or the other channel high or low (Edge): only edges at which it has this level trigger. High is above the voltage of the trigger level (Coupling AC: counted from its own mean) |
 | 5 | Serial | the value to trigger on: Protocol, ID or R/W, Data and its digits (Mode Serial) |
@@ -265,7 +265,7 @@ Record, trigger, samples and decoding:
 | `:TRIGger:SWEep SINGle` | takes one record and stops, also when the scope was stopped; `AUTo`, `NORMal` |
 | `:TRIGger:TYPE PULSe` | `EDGE`, `PULSe`, `TIMeout`, `RUNT`, `SLOPe`, `WINDow`, `SERial`. Set Cond, Time, Band and Holdoff with the keys. `:TRIGger:QUALifier` takes `OFF`, `HIGH`, `LOW`: the level of the other channel for `EDGE`; both channels must be on |
 | `:TRIGger:EDGe RISe` | the slope, or `FALL`; `:TRIGger:SOURce` takes `CH1`, `CH2`, `:TRIGger:COUPling` `DC`, `AC` |
-| `:TRIGger:EDGe:LEVel 0.5` | the level in V, at most to the edge of the screen. The answer to `:TRIGger:EDGe:LEVel?` has a unit: `500mV` |
+| `:TRIGger:EDGe:LEVel 0.5` | the level in V, at most to the edge of the screen (Runt, Slope, Window: as far as the band fits). The answer to `:TRIGger:EDGe:LEVel?` has a unit: `500mV` |
 | `:TRIGger:SERial:DATA 65` | the value for `:TRIGger:TYPE SERial`, for the protocol of `:DECode:TYPE`: a byte, an address or an ID. `:TRIGger:SERial:EXTended ON` for long CAN IDs, `:TRIGger:SERial:RW` takes `EITHer`, `WRITe`, `READ`. `:TRIGger:SERial:DATA2 66` with `:TRIGger:SERial:DATA2:STATe ON` adds a data byte |
 | `:DATa:WAVe:SCReen:CH1?` | the trace on the screen, also `CH2`: 4 bytes with the number of points, low byte first, then one signed byte per point, 25 per division, 0 = the centre of the screen. 600 points for 12 divisions, fewer while the trace rolls. At a slow time base two points in a row are the highest and the lowest value of a piece. `:DATa:WAVe:SCReen:HEAD?` gives the settings, after the same 4 bytes, as JSON |
 | `:DECode:TYPE UART` | `OFF`, `UART`, `I2C`, `SPI`, `CAN`, `LIN`, `DMX`, `ONEWire`, `NEC`, `MODBus`, `WS2812`, `DALI`. `:DECode:BAUD 9600` takes the rates of the menu only, `:DECode:INPut` `CH1`, `CH2` |
