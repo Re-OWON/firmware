@@ -2195,3 +2195,23 @@ fn the_position_of_a_trace_is_not_in_its_spectrum() {
         }
     }
 }
+
+/// A level read back at another step or side puts every tone on an odd line of a 16K take off its
+/// frequency.
+#[test]
+fn a_far_line_comes_back_from_its_byte() {
+    use super::fine::FarLine;
+    for step in [Window::Hann, Window::Rect, Window::FlatTop].map(FarLine::step) {
+        for (steps, is_upper) in (-63..=63).flat_map(|s| [(s, false), (s, true)]) {
+            let far = FarLine { below: step * steps, is_upper };
+            assert_eq!(FarLine::unpack(far.pack(step), step), Some(far));
+        }
+        // beyond the range: the end of it, on the same side
+        for (below, end) in [(-2000, -63), (2000, 63)] {
+            let far = FarLine { below, is_upper: true };
+            let kept = FarLine { below: step * end, ..far };
+            assert_eq!(FarLine::unpack(far.pack(step), step), Some(kept));
+        }
+        assert_eq!(FarLine::unpack(0, step), None);
+    }
+}

@@ -21,18 +21,20 @@ const MOST_FINE: i32 = FINE_PER_LINE as i32 - 1;
 const MOST_FINE_FLAT: i32 = 76;
 /// A neighbour more than this many codes (94 dB) below its line has no power.
 const NO_POWER: i32 = 2000;
-/// Power codes of one step of the levels read 0 leaves in `Lines::beside`, `FAR_EVEN` = the level
-/// of the column's line: 18 dB to both sides, and one tone has these two lines at most 14 dB apart.
-const FAR_STEP: i32 = 3;
-const FAR_EVEN: i32 = 128;
-/// With Hann a neighbour more than this many codes (6 dB) below its line gives no offset and no
-/// rise (`Tone::of`).
+/// Steps of a packed `FarLine` (`FarLine::step`) that stand for the level of the column's line.
+const FAR_EVEN: i32 = 64;
+/// With Hann a neighbour this many codes (6 dB) or more below its line gives no offset and no rise
+/// (`Tone::of`): a tone on its line has both neighbours there.
 const HANN_HALF: i16 = 128;
-/// `Lines::beside` of a column read 0 kept no level for.
+/// The same of Rect (9.5 dB): a tone between two lines leaves the line behind it at least so far
+/// below its strongest one.
+const RECT_THIRD: i32 = 203;
+/// `Lines::beside` of a column read 0 kept no `FarLine` for.
 const FAR_NOT_KNOWN: u8 = 0;
 /// The column code of a neighbour that is not known: as one without power (`NO_POWER`).
 const NOT_KNOWN: i32 = 2 * FLOOR_CODE as i32;
-/// Added to the rise of a tone (at most 82) in `Lines::beside` when it is of the right column.
+/// Added in `Lines::beside` to the rise of a tone (at most 82) when it is of the right column, and
+/// to the level of a `FarLine` (at most 127 steps) when it is the upper line.
 const RIGHT: u8 = 128;
 
 /// Where the tone of a line is.
@@ -70,12 +72,41 @@ impl Tone {
             (part * FINE_PER_LINE as i32 + sum / 2) / sum
         };
         let away = by(near).max(0);
-        // two steps: the stored far level is rounded (`FAR_STEP`), and the division rounds to 0
+        // two steps: the stored far level is rounded (`FarLine`), and the division rounds to 0
         let least = away.min(2 - by(if hann { far } else { -far })).max(0);
         // the lobe falls by offset^2 x 5.6 dB (Hann) or 15.4 dB (Rect), within 0.08 dB
         let rise = (least * least * if hann { 30 } else { 82 } + (1 << 11)) >> 12;
         // both at most 82
         Tone { fine: if above < below { away } else { -away } as i8, rise: rise as u8 }
+    }
+}
+
+/// What read 0 leaves of a column in `Lines::beside`: the stronger one of the even lines two below
+/// and two above the strongest even one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FarLine {
+    /// The power codes it is below the strongest even line, in whole `FarLine::step`.
+    pub below: i32,
+    /// It is the upper one of the two.
+    pub is_upper: bool,
+}
+
+impl FarLine {
+    /// Power codes of one step of the packed level, which holds 63 steps to both sides. Hann and
+    /// Rect: 17.8 dB, and one tone has the two lines at most 14 dB apart. Flat top: 63 codes, and
+    /// 34 already give `MOST_FINE_FLAT`; one code is 1/56 line there.
+    pub(super) fn step(win: Window) -> i32 {
+        if win == Window::FlatTop { 1 } else { 6 }
+    }
+
+    pub(super) fn pack(self, step: i32) -> u8 {
+        let steps = (self.below + step * FAR_EVEN + step / 2) / step;
+        steps.clamp(1, 127) as u8 + RIGHT * u8::from(self.is_upper)
+    }
+
+    pub(super) fn unpack(beside: u8, step: i32) -> Option<FarLine> {
+        let below = step * (i32::from(beside % RIGHT) - FAR_EVEN);
+        (beside != FAR_NOT_KNOWN).then_some(FarLine { below, is_upper: beside >= RIGHT })
     }
 }
 
@@ -138,11 +169,11 @@ impl Run {
         if k < M { slot_get(&arena[line_slot(k) ^ flip]) } else { 0 }
     }
 
-    /// After the fold of 16K read 0: how far the stronger one of the even lines beside the
-    /// strongest one of each column is below it, in `FAR_STEP`; it is the higher one of the two if
-    /// it lies in the next column. A tone whose strongest line is an odd one has that line between
-    /// these two. A column keeps none where its even lines tell nothing of a tone: below the noise
-    /// of the record, and with Hann too low beside every line that may be a row of the peak table.
+    /// After the fold of 16K read 0: the `FarLine` of each column; it may be above the column's own
+    /// line if it lies in the next column. A tone whose strongest line is an odd one has that line
+    /// between these two. A column keeps none where its even lines tell nothing of a tone: below
+    /// the noise of the record, and with Hann too low beside every line that may be a row of the
+    /// peak table.
     #[inline(never)] // once per run: size over speed
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn keep_far(&self, arena: &[[i16; 2]; M], lines: &mut Lines) {
@@ -152,6 +183,7 @@ impl Run {
             Window::Hann => noise + NOISE_CODES as i16 - HANN_HALF,
             _ => noise,
         };
+        let step = FarLine::step(self.win);
         for (c, beside) in lines.beside.iter_mut().enumerate() {
             // the level of a column is at least that of its lines outside the DC lobe
             if self.levels[c] < least {
@@ -159,10 +191,11 @@ impl Run {
                 continue;
             }
             let ColumnLine { bin, index } = Self::column_line(view, dc, &lines.in_column, c);
-            let far = [bin.saturating_sub(2), bin + 2].map(|line| self.power_of_line(line, arena));
-            let below = i32::from(self.levels[index]) - code_of_power(far[0].max(far[1]), base);
-            let steps = (below + FAR_STEP * FAR_EVEN + FAR_STEP / 2) / FAR_STEP;
-            *beside = steps.clamp(1, 255) as u8;
+            // below line 0 there is none, as above half the sample rate
+            let [lower, upper] =
+                [bin.wrapping_sub(2), bin + 2].map(|line| self.power_of_line(line, arena));
+            let below = i32::from(self.levels[index]) - code_of_power(lower.max(upper), base);
+            *beside = FarLine { below, is_upper: upper > lower }.pack(step);
         }
     }
 
@@ -199,6 +232,13 @@ impl Run {
         let base = self.level_base(shift);
         // the least level of a row of the peak table
         let clear = i16::from(self.noise) * 16 + NOISE_CODES as i16;
+        // a neighbour less than this below its line has the tone at its side
+        let alone = match self.win {
+            Window::Hann => i32::from(HANN_HALF),
+            Window::Rect => RECT_THIRD,
+            Window::FlatTop => i32::MIN,
+        };
+        let step = FarLine::step(self.win);
         // the level of the strongest tone so far
         let mut top = i32::MIN;
         for pair in 0..COLUMNS / 2 {
@@ -229,13 +269,20 @@ impl Run {
                     None => [code(line - 1), code(line + 1)],
                     Some(even) => {
                         let near = i32::from(even.levels[index]);
-                        let far = near - FAR_STEP * (i32::from(lines.beside[c]) - FAR_EVEN);
                         let first = bin - usize::from(lines.in_column[c]);
                         let ahead = (first + usize::from(even.in_column[c])).wrapping_sub(line);
-                        match (ahead, lines.beside[c]) {
-                            (_, FAR_NOT_KNOWN) => [NOT_KNOWN; 2],
-                            (1, _) => [far, near],
-                            (usize::MAX, _) => [near, far],
+                        // the odd line is above the even one, or below it
+                        let is_upper = ahead == usize::MAX;
+                        // A far line at the other side of the even one is of a second tone. A
+                        // strong even neighbour alone tells an offset towards it.
+                        let far = match FarLine::unpack(lines.beside[c], step) {
+                            Some(far) if far.is_upper == is_upper => near - far.below,
+                            Some(_) if level - near < alone => level - alone,
+                            _ => NOT_KNOWN,
+                        };
+                        match ahead {
+                            1 => [far, near],
+                            usize::MAX => [near, far],
                             _ => [NOT_KNOWN; 2],
                         }
                     }

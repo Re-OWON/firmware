@@ -119,7 +119,8 @@ taken off the codes before the window instead, in whole codes (`pad_short`).
 - **Merged bins** (1024 to 4096 points): the offset is worked out at the strongest one of the 2, 4 or 8 bins of the 8K take in the bin and counted from the lowest of them, so it is up to 0.95 bin.
 - **Every row of the table** has an offset and a level of its own (`Run::find_tones`): the line of each second column that may be a peak gets
   them after the last fold. With 16384 points the even bins are gone when the odd ones are known, so read 0 leaves the level of the even bin
-  beyond the strongest one of each column (`Lines::beside`, 1 byte in steps of 3 codes). The rows are chosen and ordered by the level of the tone.
+  beyond the strongest one of each column (`Lines::beside`, 1 byte: the stronger one of the two sides, which side, and its level in steps of 6 codes, flat top 1).
+  When that is not the side of the odd bin, it is of a second tone: the even bin alone then gives the offset, if it is less than 6 dB (Hann) or 9.5 dB (Rect) below the odd one, else the offset is 0; with Hann nothing is added to the level. The rows are chosen and ordered by the level of the tone.
 - **Label:** one panel at the top right of the trace area. Line 1 "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat), line 2 the vertical axis,
   "<n>dB/div", in dBV "dBV <n>dB/div" (Unit Linear: "Lin <level of the top grid line>"), below them
   "Pk <f> <dB>dB", with CH1+CH2 "CH1 .." and "CH2 ..", or the peak table; these two in the colour of the spectrum they are read from. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,

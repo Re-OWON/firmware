@@ -437,6 +437,53 @@ fn rows_follow_two_tones(window: fft::Window) {
     );
 }
 
+/// The tone of the first row of a 16K record of `sines`, in lines.
+fn first_row(f: &Fft, sines: &[(f64, f64)]) -> f64 {
+    let t = trace_of(f, &noisy_record(sines), Trace::new());
+    build(&t, f, RATE).row(0).unwrap().milli_hz as f64 / 1e5
+}
+
+/// A tone on an odd line of a 16K take reads its frequency with a second one 3 dB lower three lines
+/// away, at either side and at every place in a column of 3 or 4 lines. The even line beyond the
+/// one between the two tones is of the second tone: taken as a neighbour of the first, it moves the
+/// reading by a quarter of a line.
+#[test]
+fn a_second_tone_three_lines_away_leaves_the_frequency_of_the_first() {
+    let f = Fft { size: fft::Size::K16, zoom: 3, ..fft() };
+    let first = fft::columns(&f).first_bin(60) | 1;
+    let mut wrong = Vec::new();
+    for tone in (first..first + 28).step_by(2).map(|line| line as f64) {
+        for away in [3.0, -3.0] {
+            let read = first_row(&f, &[(tone, 40.0), (tone + away, 28.3)]);
+            if (read - tone).abs() > 0.1 {
+                wrong.push((tone, away, read));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong, {wrong:.2?}", wrong.len());
+}
+
+/// A single tone moved in steps of a tenth over the two lines at the edge of a column reads its
+/// place between them with every window: the level read 0 leaves of the far even line is fine
+/// enough and of the side where the tone's line is.
+#[test]
+fn a_single_tone_reads_its_place_between_two_lines_at_the_edge_of_a_column() {
+    let mut wrong = Vec::new();
+    for (window, limit) in WINDOWS.into_iter().zip([0.02, 0.01, 0.04]) {
+        let f = Fft { window, size: fft::Size::K16, zoom: 3, ..fft() };
+        for column in 60..64 {
+            let edge = fft::columns(&f).first_bin(column) as f64;
+            for tone in (-10..=10).map(|tenth| edge + f64::from(tenth) / 10.0) {
+                let read = first_row(&f, &[(tone, 40.0)]);
+                if (read - tone).abs() > limit {
+                    wrong.push((window, tone, read));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong, {wrong:.3?}", wrong.len());
+}
+
 /// With average and max hold as well, where the two columns waver around one level: a tone that
 /// moves by 0.03 line around the middle of the last line of a column and the first of the next.
 #[test]
