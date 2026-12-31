@@ -48,12 +48,21 @@ The steps for the FPGA; the commands and the table of fork addresses are in
 
 ## Pull requests and releases
 
-A release is the merge of a pull request that raises `version` in `mcu/Cargo.toml` (with `mcu/Cargo.lock`).
-`.github/workflows/check.yml` runs the same jobs on the pull request and on the merge, in the order in which the release is made:
+A pull request and a push to `main` are checked and publish nothing: no release and no documentation pages. To make a release:
+
+1. Raise `version` in `mcu/Cargo.toml` (with `mcu/Cargo.lock`) in a pull request, and merge it.
+2. On GitHub open Actions, choose the workflow Check and click Run workflow.
+3. Keep the branch `main`, tick "Make a release of this version", leave the seeds empty, and click Run workflow.
+
+If all checks pass, the run makes the release and starts the workflow Pages, which publishes the documentation with the files of the release.
+A version that has a tag already is not released again. The installer page is published from its own repository.
+To publish only the documentation again: Actions, Pages, Run workflow, branch `main`.
+
+`.github/workflows/check.yml` runs the same jobs on a pull request, on the merge and for a release, in this order:
 
     tools -> scripts                                source checks
           -> firmware -> firmware-checks ---------+
-          -> verilog -> sim, faults --------------+-> pack -> all-checks -> publish (main)
+          -> verilog -> sim, faults --------------+-> pack -> all-checks -> publish (release only)
                      -> image --------------------+
 
 - `tools` names the container that holds every tool of the other jobs (`toolchain/ci/Containerfile`). It is built only if a
@@ -68,7 +77,7 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
 - `faults` tests the testbenches: it plants faults in the design, and each has to be found. A testbench gets such a job only if its
   checks changed since the run that `fpga/common/verify/damages_passed.txt` names. If none changed, `faults` is skipped, and that counts as passed.
 - `pack` builds the update file of each board, `reowon-<board>-update-<version>-<build id>.upp`, and fails if the firmware or the
-  bootloader in one of them is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet:
+  bootloader in one of them is not the one of `firmware`, which was checked. In a run for a release, `publish` then releases
   the update file and the ELF of the firmware for each board (`docs/developer/firmware-state.md`), `manifest.json`, and for each model with the board of the
   HDS307S `reowon-hds307s-starter_<model>-<version>-<build id>.upp`, the loader as an update file for the original firmware.
 

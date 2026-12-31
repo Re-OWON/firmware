@@ -1,7 +1,8 @@
 # The site of this repository on GitHub Pages: the documentation (docs/mkdocs.yml), and beside it the newest release, which the
 # installer page loads: manifest.json, the update files and the starters that it lists. Without a release these
 # files are not there.
-# A pull request only builds the documentation, so that a broken link shows there.
+# It goes out only with a run by hand on main; check.yml starts that run after a release. A pull request and a push to main only
+# build the documentation, so that a broken link shows there.
 name: Pages
 on:
   push:
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:   # check.yml starts it after a release
 permissions:
   contents: read
-concurrency: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+concurrency: pages-${{ github.event_name }}-${{ github.ref }}   # by event: a waiting run is ended by a newer one of its group, and a push must not end a run that publishes
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -26,7 +27,7 @@ jobs:
           "$RUNNER_TEMP/docs/bin/python" scripts/check-docs-menu.py
           PYTHONPATH=scripts "$RUNNER_TEMP/docs/bin/zensical" build --clean -f docs/mkdocs.yml
       - name: Put the newest release into the site and compare each file with its row in the manifest
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -44,11 +45,11 @@ jobs:
             echo "$sha256  $name" | sha256sum --check --strict
           done
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         with:
           path: docs/site
   publish:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-26.04
     environment: github-pages

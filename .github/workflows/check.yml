@@ -1,4 +1,4 @@
-# Everything that checks, builds and releases the firmware. A pull request and the merge run the same jobs, in
+# Everything that checks, builds and releases the firmware. A pull request, the merge and a release run the same jobs, in
 # the order of the real flow: a job waits for the one whose files it takes. Only `pack` waits for more: firmware-checks, sim
 # and faults are its gates. It takes the FPGA images of `image`, and the firmware and the bootloader of `firmware` to compare them
 # with the ones it builds itself: the update files hold the bytes that were checked, or `pack` fails.
@@ -10,10 +10,10 @@
 # boards of a release: `firmware`, `firmware-checks` and `image` run once for each of them, side by side, and `pack` puts all of
 # them into one release, an update file for each board. A new board needs a row in RELEASE_FILES (installer/common/rl_session.js)
 # and a recipe in toolchain/package/image.pin, and no change here.
-# On main, `publish` then releases a version that has no tag yet:
-# a release is the merge of a pull request that raises `version` in mcu/Cargo.toml.
+# A pull request and a push to main publish nothing. A release is a run by hand on main with the input `release` set: only then
+# does `publish` run. It releases the `version` of mcu/Cargo.toml if that has no tag yet.
 # A pull request from a fork gets no key of the chip data, so it has no FPGA image and no update file.
-# A run by hand builds the FPGA image of the HDS307S and the update files with each of the given seeds and publishes nothing.
+# A run by hand with seeds builds the FPGA image of the HDS307S and the update files with each of them and publishes nothing.
 name: Check
 on:
   push:
@@ -22,9 +22,13 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      release:
+        description: Make a release of this version. Only on the branch main and without seeds.
+        type: boolean
+        default: false
       seeds:
-        description: Seeds of the FPGA image of the HDS307S as a JSON list, for example [4, 7]. Every other board keeps the seed of image.pin, because an image of it with another seed has no pad record.
-        required: true
+        description: For a trial, seeds of the FPGA image of the HDS307S as a JSON list, for example [4, 7]. Every other board keeps the seed of image.pin, because an image of it with another seed has no pad record. Empty = the seed of image.pin for every board.
+        type: string
 permissions:
   contents: read
 concurrency:   # a new push to a pull request ends the run of the older one; a run of main is never ended
@@ -371,7 +375,7 @@ jobs:
   publish:
     name: Release
     needs: all-checks
-    if: "!cancelled() && needs.all-checks.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    if: "!cancelled() && needs.all-checks.result == 'success' && inputs.release && !inputs.seeds && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-26.04
     concurrency: release
     permissions:
