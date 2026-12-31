@@ -22,6 +22,7 @@ If the power is cut, that file is damaged until you save it again, and it can ho
 At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
 A save that has begun and then ends with `Busy`, `No data` or `Error` can leave no file with that number, not even the old one.
 The scope does not save while its battery is low.
+`USB host writing - retry` means that the PC wrote to the drive in the last 5 seconds. Wait a little and save again.
 
 On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 
