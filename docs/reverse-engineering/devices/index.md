@@ -127,7 +127,7 @@ The oscillator beside the FPGA of an HDS2202S is marked 10.000M (SEEN, photo).
 | | |
 |---|---|
 | shown without a unit | The update files hold the app and the FPGA image of the HDS307S (SEEN). The original app, booted in an emulator once per tag, writes the same FPGA registers, serial words and MCU pins for all five `_1` tags (SIMULATED, boot with default settings). What it does differently: generator up to 25 MHz and not 30, no generator without `S`, lower frequency limit of the counter, other meter ranges, shorter menus (SEEN, [firmware](firmware.md#5-what-the-app-does-per-tag)). |
-| result | Nothing was found against our FPGA image. Our MCU firmware would need the model from the unit's record and a row of limits per tag; today it shows and does the HDS307S on any unit. |
+| result | Nothing was found against our FPGA image. Our MCU firmware reads the tag from the unit's record and has a row per tag: name, generator and its top frequency, highest capacitance range. |
 | an owner must give | Items 1 to 3 of section 5. |
 | open | The bootloader (only that of the HDS307S was read), the display kind, the parts on a V8 board, any analog fact. |
 
