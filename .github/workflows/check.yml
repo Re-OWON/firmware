@@ -125,8 +125,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: firmware-${{ matrix.name }}
+          # hds307s_fw* = the ELF as linked and its .linkcold/, by which `Size and stack` tells an address from a number
           path: |
             mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
+            mcu/target/thumbv7em-none-eabihf/release/build/hds307s-fw/*/out/hds307s_fw*
             mcu/target/thumbv7em-none-eabihf/boot/hds307s-boot
           if-no-files-found: error
   firmware-checks:

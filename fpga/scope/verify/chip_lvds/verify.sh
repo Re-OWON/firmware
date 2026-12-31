@@ -10,6 +10,7 @@
 set -e
 [ "${HDS_BOARD:-hds2102_ls}" = hds2102_ls ] || { echo "chip_lvds: no bench for the board '$HDS_BOARD'" >&2; exit 2; }
 export HDS_BOARD=hds2102_ls HDS_BUILD=C0DE   # build word: the testbench reads it back
+unset HDS_VERILOG                            # check.yml makes that Verilog for the board of the tree: this bench emits its own
 [ -z "${NETLIST_V:-}" ] || [ "$NETLIST_V" = synth ] || export HDS_BUILD=${HDS_BUILD_NL:?HDS_BUILD_NL: the build word of the image}
 B=chip_lvds; O=fpga/build/verify_$B; V=fpga/scope/verify/$B
 mkdir -p $O/base
