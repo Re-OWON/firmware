@@ -2,6 +2,7 @@
 @ (1) PA1 holds the power on, before anything else.
 @ (2) Save (PC13, low = pressed) held at power-on: PB14 (flash SO, read by the FPGA) is pulled low
 @     once at GLITCH_AT, so the FPGA drops its image slot A and loads slot B.
+@     The FPGA runs on through any other reset of this chip, so those get no pulse and no wait.
 @ Save not held: only PC13 is read, after a pull-up settle of about 75 us.
 @ RCU_APB2EN, GPIOB, GPIOC, SysTick and PRIMASK are put back as found. The wait of (2) is bounded:
 @ GLITCH_AT lies below one SysTick turn (0x00FFFFFF, 2.1 s); a dead SysTick means no pulse.
@@ -10,6 +11,8 @@
     .section .text,"ax"
 
     .equ RCU_APB2EN,   0x40021018      @ bit2 PAEN, bit3 PBEN, bit4 PCEN
+    .equ RSTSCK,       0x0C            @ RCU_RSTSCK, from RCU_APB2EN: the reset flags
+    .equ PORRSTF_BIT,  27              @ power-on; 28..31 = software, watchdogs, low power
     .equ GPIOA_BASE,   0x40010800      @ PA1 = power hold
     .equ GPIOB_BASE,   0x40010C00      @ +4 CTL1 (PB14: bits 27:24), +0x0C OCTL, +0x10 BOP, +0x14 BC
     .equ GPIOC_BASE,   0x40011000      @ +0x04 CTL1 (PC13 = bits 23:20), +0x08 ISTAT, +0x0C OCTL
@@ -58,10 +61,18 @@ reset_hold:
     str   r12, [r0]
     tst   r4, #PIN_SAVE
     beq   save_held            @ PC13 low = Save held
+no_pulse:
     b.w   boot_start
 
 save_held:
-    ldr   r0, =RCU_APB2EN      @ GPIOB clock on (the PB14 pulse needs it); r12 = as found
+    @ A power-on clears all flags and sets PORRSTF (and EPRSTF, the reset pin, bit 26). PORRSTF
+    @ stays set until software clears it, so a flag above it tells of a later reset. The flags are
+    @ only read here: the bootloader and the app read them after this.
+    ldr   r1, [r0, #RSTSCK]
+    lsrs  r1, r1, #PORRSTF_BIT
+    cmp   r1, #1               @ PORRSTF alone
+    bne   no_pulse
+    @ GPIOB clock on (the PB14 pulse needs it); r0 = RCU_APB2EN, r12 = as found
     orr   r1, r12, #8          @ + PBEN
     str   r1, [r0]
     ldr   r1, [r0]             @ read back

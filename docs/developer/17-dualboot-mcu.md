@@ -80,15 +80,30 @@ magic of the app record is a unit with our layout, any other layout is read only
 ### Save held at power-on
 
 The reset stub of our bootloader (`mcu/boot/src/reset_stub.S`, linked into `boot/src/start.rs`, entry `reset_hold`) holds PA1 high
-first, then reads the Save key (PC13, low = pressed) before the bootloader proper. Held: 385 ms after its start (SysTick, 8 MHz
-IRC, 3080000 cycles from its first count) it pulls PB14 low for about 4 us (2 us low, 2 us high), which corrupts the read of FPGA
+first, then reads the Save key (PC13, low = pressed) before the bootloader proper. Held at a power-on: 385 ms after its start
+(SysTick, 8 MHz IRC, 3080000 cycles from its first count) it pulls PB14 low for about 4 us (2 us low, 2 us high), which corrupts the read of FPGA
 image slot A, so that the FPGA falls back to slot B. PB14 is a floating input again afterwards. It never writes the backup registers;
 the clock enables, GPIOC and GPIOB pin registers, SysTick and PRIMASK are put back as found. The wait is bounded: if SysTick
-does not count (checked with 8 reads), there is neither wait nor pulse. Then the start continues as usual (`boot_start`). Not
-held: after a pull-up settle of about 75 us the stub continues and writes nothing but the power hold and what it puts back. The
+does not count (checked with 8 reads), there is neither wait nor pulse. Then the start continues as usual (`boot_start`).
+
+At any other reset a held Save does nothing: the FPGA loads itself at power-on or when the app tells it to, and goes on running through
+a reset of the MCU. The stub tells them apart by the flags in RCU_RSTSCK, which it reads and leaves for the bootloader and the app:
+
+| Reset | Flags it sets | `UP?` on a scope |
+|---|---|---|
+| power-on, or a supply dip that resets the MCU | PORRSTF (27) and EPRSTF (26); all others are cleared | `por+pin` |
+| software reset | SWRSTF (28) | `sw` |
+| free watchdog | FWDGTRSTF (29) | `fwdgt` |
+| reset pin | EPRSTF (26) | not seen |
+
+Flags add up until software clears them (the app does at its start), so PORRSTF alone is not enough: a power-on is PORRSTF set and
+bits 28 to 31 clear. One case stays open: a pulse on the reset pin after a power-on, before the app has cleared the flags, looks like
+a power-on.
+
+Save not held: after a pull-up settle of about 75 us the stub continues and writes nothing but the power hold and what it puts back. The
 earlier stub, a patch of the stock bootloader, also recorded the FPGA flash edges for 2 s;
 ours does not. Emulated in the boot emulator of the authors' toolchain (one low pulse on PB14 at 385 ms +- 2 %, no backup register write,
-registers put back, SysTick dead: no pulse; the pulse width is not emulated).
+registers put back; no pulse and no wait at a software, watchdog or pin reset; SysTick dead: no pulse; the pulse width is not emulated).
 
 The way to slot B needs two things in the FPGA flash: the jump record at 0x0D0000 and a whole image in slot B, the restore image. An
 install writes both (docs/18). The stub checks neither. Without the record the result of a start with Save held is unknown. The pulse

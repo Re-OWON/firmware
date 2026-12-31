@@ -25,7 +25,7 @@ Save, A loads.
 - The MCU drives PB14 (= flash SO / MISO, shared with the FPGA) push-pull for ~4 us (2 us low, 2 us high) inside A's
   frame body. A few bits of one frame change -> its CRC16 fails -> the FPGA stops reading A at once (0.4 ms later),
   reads the record (~0.065 ms CS# frame, ~16 ms after the abort), then reads B in full. Flash is never written.
-- Our bootloader (`docs/17` "Save held at power-on"): armed only while Save (PC13) is held at power-on; glitch at 385 ms after the
+- Our bootloader (`docs/17` "Save held at power-on"): armed only while Save (PC13) is held at power-on, at no other reset; glitch at 385 ms after the
   MCU start. The stub of the runs below, a patch of the original bootloader, did the same and also
   recorded CS# for 2.0 s.
 
