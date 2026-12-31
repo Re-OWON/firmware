@@ -44,19 +44,25 @@ Run/Stop waits for the next one.
 | Trig | triggers come, the picture is steady |
 | Auto | no trigger; the scope draws without one |
 | Ready | waiting for a trigger (Normal or Single) |
-| Scan | the trace rolls: Type Auto from 50 ms per division on |
+| Scan | the trace rolls: Type Auto from 50 ms per division on, X-Y off |
 | Stop | stopped, by you or after Single |
 
 If Ready stays, the level is outside the signal or the wrong channel is the Source.
 
 ## Bursts and data
 
-A data packet has many edges, and the scope may start at any of them. After a trigger, Holdoff ignores the next ones
-for a time.
+A data packet has many edges, and the scope may start at any of them. Let it start in the pause after the packet, here
+with the [UART test signal](decoding.md#read-the-test-signal) at 1 ms per division:
 
-1. Press Trigger, then F4 three times for page 4.
-2. Press F1 (Holdoff) until the time is longer than one packet and shorter than the distance between two starts: 5ms for
-   the [UART test signal](decoding.md#read-the-test-signal).
+1. Press Trigger, then F3 (Type) until it reads Normal.
+2. On page 2 set Slope to Falling, because this line rests high; for a line that rests low, take Rising.
+3. On page 3 set Mode to Timeout and Time to 2ms: longer than any pause inside a packet, shorter than the one between two
+   packets.
+
+The trigger point is now 2 ms after the last edge of each packet.
+
+Holdoff on page 4 ignores further triggers for a time. Set it to 50 ms or more: a shorter one is mostly over before the
+scope waits for the next trigger.
 
 ## Trigger on something other than an edge
 
