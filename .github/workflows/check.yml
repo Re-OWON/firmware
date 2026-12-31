@@ -114,7 +114,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the firmware
-        run: cd mcu && cargo build --locked --release -p hds307s-fw
+        run: cd mcu/fw && cargo build --locked --release
       - name: Build the bootloader
         run: cd mcu && cargo build --locked --profile boot -p hds307s-boot
       - name: Look for a home folder in the debug info   # a release carries this ELF; grep ends with 1 if it finds none

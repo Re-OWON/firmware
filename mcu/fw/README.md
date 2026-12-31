@@ -7,7 +7,7 @@ joins: `fpgamap` (register sequences), `ui` (LCD overlay), `console` (CDC consol
 
 ## Build and update
 
-- Build, cwd `mcu/`: `~/.cargo/bin/cargo build --release -p hds307s-fw`. The stack-frame budget
+- Build, cwd `mcu/fw`: `~/.cargo/bin/cargo build --release`. The stack-frame budget
   check in `toolchain/flash/` and the flash tool there complete it; the unit is flashed over SWD.
 - Update path without SWD: the RAM loader (`src/console_cmd/ram_loader.rs`). Without a valid app
   the bootloader itself offers the drive over USB (`mcu/boot`, rescue).

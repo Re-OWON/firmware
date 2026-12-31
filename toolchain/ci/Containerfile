@@ -34,7 +34,7 @@ ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
 COPY mcu/rust-toolchain.toml /opt/rust/
 # Ubuntu's rustup does not take the toolchain from the file by itself
 RUN cd /opt/rust && value() { sed -n "s/^$1 = \[*\"\([^\"]*\)\"\]*$/\1/p" rust-toolchain.toml; } && \
-    rustup toolchain install "$(value channel)" --profile minimal --target "$(value targets)"
+    rustup toolchain install "$(value channel)" --profile minimal --target "$(value targets)" --component "$(value components)"
 COPY --from=build /image /
 ENV TOOL_FORKS=/opt/tools/forks PRJEAGLE=/opt/tools/forks/prjeagle AMARANTH_PY=/opt/tools/forks/venv/bin/python \
     PATH=/opt/tools/iverilog/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

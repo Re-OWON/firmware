@@ -15,6 +15,7 @@ from flashmap import APP_BASE, FLASH_BASE, PAGE_BYTES, STATUS_PAGE  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))      # hds307s/
 MCU = os.path.join(ROOT, "mcu")
+FW = os.path.join(MCU, "fw")                       # the app is built here: its .cargo/config.toml builds `core` for size
 LINKER = "toolchain/flash/link_cold.py"            # the linker of every image (mcu/.cargo/config.toml names it)
 TARGET = os.path.join(MCU, "target/thumbv7em-none-eabihf")
 PIN = "own_bootloader.pin"
@@ -68,10 +69,10 @@ def cargo_bin(name):
     return proxy if os.path.exists(proxy) else name
 
 
-def cargo(*args, board=None):
-    """`board`: the package of fpga/boards/ to build for; None = the one of the environment (HDS_BOARD)."""
+def cargo(*args, board=None, cwd=MCU):
+    """`cargo build` in `cwd`, whose .cargo/config.toml counts. `board`: the package of fpga/boards/ to build for; None = the one of the environment (HDS_BOARD)."""
     env = {**os.environ, "HDS_BOARD": board} if board else None
-    subprocess.run([cargo_bin("cargo"), "build", *args], cwd=MCU, check=True, env=env)
+    subprocess.run([cargo_bin("cargo"), "build", *args], cwd=cwd, check=True, env=env)
 
 
 def raw_binary(elf, out, name):
@@ -120,7 +121,7 @@ def build(out, board=None):
         "uncommitted change under mcu/ or in %s (the linker of every image): the build id would name no commit" % LINKER)
     build_id = git("rev-parse", "--short=9", "HEAD")
     os.makedirs(out)                        # an existing directory is refused
-    cargo("--release", "-p", "hds307s-fw", board=board)
+    cargo("--release", board=board, cwd=FW)
     images = {"app.bin": raw_binary(os.path.join(TARGET, "release/hds307s-fw"), out, "app"),
               "bootloader.bin": build_bootloader(out, board)}
     manifest = {"commit": git("rev-parse", "HEAD"), "variant": "R", "app_build": APP_VERSION + "+" + build_id,

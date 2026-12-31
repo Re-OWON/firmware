@@ -176,6 +176,12 @@ the pops and spans of `fpgamap`) carry `#[optimize(speed)]` at their definition.
 - `optimize(size)` stands only in a crate at "s", on code that runs on an event; in a crate at "z" it changes nothing.
 - `inline(never)` stays where the image differs without it (a frame, the placement, one copy for several callers).
 
+The firmware image is built in `mcu/fw`, whose `.cargo/config.toml` compiles `core` and `compiler_builtins` from source for size and
+turns a panic into one trap instruction. The target file beside it is the one of rustc with one change: functions keep no frame
+pointer, which nothing here reads and which costs flash in most of them; a compiler flag cannot switch it off. The copy, fill and
+divide helpers of that `core` are shorter than the ones shipped with rustc and can be slower. So a change of them is judged by rates
+measured on a scope: 16K FFT pictures per second, time of the main loop, UART decode at 2 Mbaud, a file copy over USB.
+
 ## How the firmware talks to the FPGA
 
 The register interface is docs/46 (interface v3), the one FPGA map. The crate `regs` (`fpgamap::regs`) is generated at every
@@ -208,10 +214,10 @@ with our reference model, in a new directory OUTDIR (about 15 s), then ask for t
     python3 -I fpga/scope/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p fpga-model replays_the_reference_vectors -- --ignored)
 
-Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;
+Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf` + `rust-src`;
 `cargo` must be the one of rustup, the cargo of a Linux distribution has no such target):
 
-    (cd mcu && cargo build --release -p hds307s-fw)
+    (cd mcu/fw && cargo build --release)
 
 This image alone is built with the LLVM option `-arm-promote-constant` (`mcu/.cargo/config.toml`), which stores small constants inside
 the function that uses them and can, by a fault of LLVM, store one twice. The build itself checks that: its linker
@@ -287,8 +293,8 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 ## Resources of the firmware image
 
 The release image `hds307s-fw` at commit `26396bb6aa` (the build the merge gates measured; the flash end, `.data` and stack lines
-below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
-`cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
+below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` of
+that commit; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|

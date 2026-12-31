@@ -21,7 +21,7 @@
 # an image over it does not link) and the 10 largest fast-region symbols. Memory functions (memmove,
 # memcpy, memset, memclr, memcmp, bcmp and their __aeabi forms) must not reach themselves by calls
 # or tail jumps: the compiler turns a copy loop inside one into a call of itself and the image hangs
-# at the first use.
+# at the first use. An image that was not built in mcu/fw is refused with exit 2.
 # Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default
 # mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
 [ -n "$1" ] && ELF=$(realpath "$1")
@@ -42,8 +42,12 @@ import gen_regs
 elf = os.path.getmtime(sys.argv[1])
 print("\n".join(p for p in gen_regs.inputs() if os.path.getmtime(p) > elf))' "$ELF") \
   || { echo "FAIL regs input list (inputs() in mcu/regs)"; exit 2; }
-if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF"; echo "$REGS_NEWER")" ]; then
+if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml -o -name "thumbv7em*.json" \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF"; echo "$REGS_NEWER")" ]; then
   echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
+# A build from mcu/ writes another, larger image to the same path. It has the `core` shipped with
+# rustc, whose panics call panic_fmt; in the image built in mcu/fw a panic is one trap instruction.
+if arm-none-eabi-nm "$ELF" | grep -q '4core9panicking9panic_fmt'; then
+  echo "FAIL plain image: $ELF was not built in mcu/fw; build it with \`cd mcu/fw && cargo build --release\`"; exit 2; fi
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
 MARGIN=4096     # free flash below STATUS_PAGE

@@ -131,7 +131,7 @@ ELF=${ELF6:-$MCU/target/thumbv7em-none-eabihf/release/hds307s-fw}
 MEMX=${MEMX6:-$MCU/fw/memory.x}
 HEX='function hex(h,  i, v) { v = 0; for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return v }'
 if [ "$NO_ELF" = 1 ]; then :
-elif [ ! -f "$ELF" ]; then echo "no release ELF at ${ELF#$ROOT/}: build fw first (cargo build --release -p hds307s-fw)" > $V
+elif [ ! -f "$ELF" ]; then echo "no release ELF at ${ELF#$ROOT/}: build it first (cd mcu/fw && cargo build --release)" > $V
 else
   # cold patterns: every `.text.*` glob inside the .text_fmt_slow block, comments stripped, glob ->
   # regex on the mangled name (GLOB-CLASS: a `[..]` class is kept, it reads the same as a regex; cut
