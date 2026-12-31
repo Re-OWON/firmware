@@ -56,3 +56,4 @@ Example: a sine whose height goes up and down (AM).
 ![1 ms per division, Peak: the height of the sine rises and falls once in 5 ms, which is 200 Hz](img/gen-am.png)
 
 With Mod on Burst the output rests between the bursts: Sine at the offset, Square at High level, Ramp and Pulse at Low level (Ramp with Symmetry 0 % at High level), Arb at the first value of its shape.
+With Sweep or FM on a Pulse, Rise, Fall and Width are those of the set Frequency: they get longer where the frequency is lower, the duty stays.
