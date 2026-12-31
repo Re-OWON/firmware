@@ -125,7 +125,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 2 | Decode | the table below |
 | 2 | Bode | Start, Stop, Points (50, 100, 150, 300); page 2: Go, Export |
 
-Show > All shows all values, not only the marked ones. +2 at the lower right (with Stats: at the left of the header line) means that two more values have no room. Trend draws the first marked value as a curve over time. With Trend on, HOR > Hold (Average, Persist, Envelope) works on channel 1 only.
+Show > All shows all values, not only the marked ones. +2 at the lower right (with Stats: at the left of the header line) means that two more values have no room. Trend draws the first marked value as a curve over time. With Trend on, HOR > Hold (Average, Persist, Envelope) works on channel 1 only; with channel 2 on, Hold on Mask and Trend exclude each other.
 
 Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, Gain, Phase, Delay, Duty, VA, PF and "Clear all".
 
@@ -265,7 +265,7 @@ Record, trigger, samples and decoding:
 | `:TRIGger:SWEep SINGle` | takes one record and stops, also when the scope was stopped; `AUTo`, `NORMal` |
 | `:TRIGger:TYPE PULSe` | `EDGE`, `PULSe`, `TIMeout`, `RUNT`, `SLOPe`, `WINDow`, `SERial`. Set Cond, Time, Band and Holdoff with the keys. `:TRIGger:QUALifier` takes `OFF`, `HIGH`, `LOW`: the level of the other channel for `EDGE`; both channels must be on |
 | `:TRIGger:EDGe:LEVel 0.5` | the level in V, at most to the edge of the screen (Runt, Slope, Window: as far as the band fits). The answer to `:TRIGger:EDGe:LEVel?` has a unit: `500mV` |
-| `:TRIGger:EDGe RISe` | the slope, or `FALL`; `:TRIGger:SOURce` takes `CH1`, `CH2` (a channel that is on), `:TRIGger:COUPling` `DC`, `AC` |
+| `:TRIGger:EDGe RISe` | the slope, or `FALL`; `:TRIGger:SOURce` takes `CH1`, `CH2` (a channel that is off gives error `-221`), `:TRIGger:COUPling` `DC`, `AC` |
 | `:TRIGger:SERial:DATA 65` | the value for `:TRIGger:TYPE SERial`, for the protocol of `:DECode:TYPE`: a byte, an address or an ID. `:TRIGger:SERial:EXTended ON` for long CAN IDs, `:TRIGger:SERial:RW` takes `EITHer`, `WRITe`, `READ`. `:TRIGger:SERial:DATA2 66` with `:TRIGger:SERial:DATA2:STATe ON` adds a data byte |
 | `:DATa:WAVe:SCReen:CH1?` | the trace on the screen, also `CH2`: 4 bytes with the number of points, low byte first, then one signed byte per point, 25 per division, 0 = the centre of the screen. 600 points for 12 divisions, fewer while the trace rolls. At a slow time base two points in a row are the highest and the lowest value of a piece. `:DATa:WAVe:SCReen:HEAD?` gives the settings, after the same 4 bytes, as JSON |
 | `:DECode:TYPE UART` | `OFF`, `UART`, `I2C`, `SPI`, `CAN`, `LIN`, `DMX`, `ONEWire`, `NEC`, `MODBus`, `WS2812`, `DALI`. `:DECode:BAUD 9600` takes the rates of the menu only, `:DECode:INPut` `CH1`, `CH2` |

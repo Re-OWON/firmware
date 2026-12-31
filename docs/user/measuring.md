@@ -25,6 +25,9 @@ screen: choose more volts per division. With Source Math those two read `-` as w
 RMS of Source Math can read `-` too, and Mean of AxB. A signal too fast for the time per division gives `-` for Freq and for every time: choose a
 shorter one.
 
+A signal can rest at a middle level, for example a step in the edge, pulses of half the height, or three levels. Then
+Freq, Duty, Width, Rise and Fall count from that level to the top.
+
 Gain, Phase and Delay compare channel 2 with channel 1 at the frequency of the generator, so drive the circuit with it.
 They read `-` while its output is off.
 
