@@ -975,6 +975,7 @@ mod console_take_run {
             l.counts.ok,
             RecordView {
                 stopped: false,
+                shot_hold: false,
                 gen: 92,
                 gain: [1024; 2],
                 rail: scope_core::meas_stream::Rail::HIGHEST,
