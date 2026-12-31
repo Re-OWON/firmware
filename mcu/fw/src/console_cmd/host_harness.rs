@@ -1470,6 +1470,7 @@ mod tests {
             let stats = Default::default();
             let record = scope_core::measure::Update {
                 aliased: false,
+                aliased_in_math: false,
                 levels,
                 timing: None,
                 run_mean: None,

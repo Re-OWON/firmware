@@ -197,6 +197,7 @@ mod tests {
         };
         Some(measure::Update {
             aliased: false,
+            aliased_in_math: false,
             levels,
             timing: None,
             run_mean: None,

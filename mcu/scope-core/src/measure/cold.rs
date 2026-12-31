@@ -119,7 +119,13 @@ impl Power {
 }
 
 impl Update {
-    /// Sets `aliased` from `counter`, the reading of the time of the record: steady, with too few
+    /// Sets `aliased` from `counter`, the reading of the time of the record (`is_alias`).
+    pub fn judge_alias(&mut self, counter: &StatsRaw, acq: &crate::acq::AcqDerived) {
+        self.aliased = Update::is_alias(counter, self.levels.variance(), acq);
+    }
+
+    /// A record whose codes have the variance `variance` has the edges of an alias, by `counter`,
+    /// the reading of its time: steady, with too few
     /// samples per period (`TimingResult::shows_periods_of`), and of the signal in the record. The
     /// counter also counts noise or spikes on a slow signal, whose edges are right: its edge levels
     /// are half the height of a level block apart, so what is slow under them has at most the other
@@ -130,17 +136,17 @@ impl Update {
     /// shows the mean of a fast signal, for example the slow one that a PWM carries.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
-    pub fn judge_alias(&mut self, counter: &StatsRaw, acq: &crate::acq::AcqDerived) {
+    pub fn is_alias(counter: &StatsRaw, variance: u32, acq: &crate::acq::AcqDerived) -> bool {
         let (Some(f), Some(block)) = (counter_milli_hz(counter), counter.extremes) else {
-            return;
+            return false;
         };
         let height = u32::from(block.max.abs_diff(block.min));
         let averaged = acq.regs.hires_log2() != 0;
-        self.aliased = counter.counter_steady()
+        counter.counter_steady()
             && !acq.peak_active()
             && !averaged
             && !TimingResult::shows_periods_of(f, acq.rate_milli_sps())
-            && self.levels.variance() * 14 >= height * height;
+            && variance * 14 >= height * height
     }
 
     /// The RMS of channel `ch` for `Power`; None = the channel is off, at its rail or without a

@@ -33,7 +33,7 @@ fn setup(ch1: bool, ch2: bool) -> Setup {
 }
 fn math_take(n: u32) -> MathMeas {
     let run = RunMeas { levels: Some(levels(n)), timing: None, run_mean: None };
-    MathMeas { run, at_rail: false, power: None }
+    MathMeas { run, at_rail: false, variances: [0; 2], power: None }
 }
 /// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item
 /// on).
@@ -947,8 +947,19 @@ fn pair_kinds_have_no_value_with_a_channel_at_the_rail() {
 /// no frequency and no times then, and keeps its levels.
 #[test]
 fn math_source_has_no_times_of_an_aliased_channel() {
+    assert_eq!(times_of_math_with_ch2_aliased(2), [false; 3]);
+}
+
+/// The low-pass of CH1 has its times while CH2, which it does not read, is too fast.
+#[test]
+fn low_pass_of_one_channel_has_times_with_the_other_aliased() {
+    assert_eq!(times_of_math_with_ch2_aliased(4), [true; 3]);
+}
+
+/// Freq, Period and +Width of Source Math with Math option `math` have a value, CH2 aliased.
+fn times_of_math_with_ch2_aliased(math: u8) -> [bool; 3] {
     let kinds = [Kind::Freq, Kind::Period, Kind::PosWidth];
-    let (s, st) = (setup(true, true), settings(MAX | mask(&kinds), 2, 1));
+    let (s, st) = (setup(true, true), settings(MAX | mask(&kinds), 2, math));
     let mut t = math_take(1000);
     t.run.timing = Some(scope_core::meas_stream::TimingResult {
         rising: 11,
@@ -964,8 +975,9 @@ fn math_source_has_no_times_of_an_aliased_channel() {
         kinds.map(|k| sh.meas.values[k.index()].is_some())
     };
     assert_eq!(read(&ml), [true; 3]);
-    ml[1].as_mut().unwrap().aliased = true;
-    assert_eq!(read(&ml), [false; 3]);
+    let ch2 = ml[1].as_mut().unwrap();
+    (ch2.aliased, ch2.aliased_in_math) = (true, true);
+    read(&ml)
 }
 
 /// A change of a probe or of the Math choice starts the statistics of the power kinds over.

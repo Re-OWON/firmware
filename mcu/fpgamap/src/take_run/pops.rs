@@ -90,7 +90,7 @@ pub(super) fn levels_state(
 /// (`Results::math_result`).
 pub(super) fn finish_state(state: &mut MeasState, lane: Lane, math: &mut Option<LaneResult>) {
     let result = match state {
-        MeasState::Idle => None,
+        MeasState::Idle | MeasState::MathChannels(_) => None,
         MeasState::LevelHistogram(l) => {
             l.finish().map(|levels| LaneResult { levels, timing: None })
         }
@@ -169,6 +169,11 @@ pub(super) trait LaneTake {
     #[inline(always)]
     fn reached(&mut self, _: [bool; 2]) {}
 
+    /// The sums of the next pieces' codes in their low, in their high bytes (a DUAL record in which
+    /// a rail is looked for).
+    #[inline(always)]
+    fn summed(&mut self, _: &[CodeSums; 2]) {}
+
     fn piece(&mut self, lane: Lane, off: usize, points: &[u16]);
 }
 
@@ -186,6 +191,8 @@ pub(super) struct RailWatch<F> {
     pub(super) rail: Option<Rail>,
     /// `Rail::reached_in` of the words so far.
     pub(super) reached: [bool; 2],
+    /// `LaneTake::summed` so far.
+    pub(super) sums: [CodeSums; 2],
 }
 
 impl<F: FnMut(Lane, usize, &[u16])> LaneTake for RailWatch<F> {
@@ -195,6 +202,11 @@ impl<F: FnMut(Lane, usize, &[u16])> LaneTake for RailWatch<F> {
 
     fn reached(&mut self, [low, high]: [bool; 2]) {
         self.reached = [self.reached[0] | low, self.reached[1] | high];
+    }
+
+    fn summed(&mut self, [low, high]: &[CodeSums; 2]) {
+        self.sums[0].add(low);
+        self.sums[1].add(high);
     }
 
     #[inline(always)]
@@ -227,7 +239,7 @@ enum Layout {
 
 /// The points of the FIFO words `words`: a word is one point of both channels (CH1 low byte, CH2
 /// high byte), or in a SINGLE record (`single`) two points of the one channel, which both places
-/// get. The words of a DUAL record are held against the rail of `take` in the same loop.
+/// get. The words of a DUAL record are held against the rail of `take` and summed in the same loop.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
 #[expect(
@@ -248,15 +260,19 @@ fn split_words(
             (b[0], b[1]) = (w & 0xFF, w >> 8);
         }
     } else if let Some(rail) = take.rail() {
-        let mut bits = 0;
-        split_dual(words, a, b, |w| bits |= rail.reach(w));
+        let (mut bits, mut sums) = (0, [CodeSums::NONE; 2]);
+        split_dual(words, a, b, |w| {
+            bits |= rail.reach(w);
+            CodeSums::add_words(&mut sums, w);
+        });
         take.reached(Rail::reached_bytes(bits));
+        take.summed(&sums);
     } else {
         split_dual(words, a, b, |_| {});
     }
 }
 
-/// `split_words` of a DUAL record; `see` gets the words, two at a time, a last odd one alone.
+/// `split_words` of a DUAL record; `see` gets the words, two at a time, a last odd one twice.
 #[inline(always)] // a loop of its own for each `see`
 fn split_dual(words: &[u16], a: &mut [u16; STAGE], b: &mut [u16; STAGE], mut see: impl FnMut(u32)) {
     // two words per step: one 32-bit load, two 32-bit stores
@@ -274,7 +290,7 @@ fn split_dual(words: &[u16], a: &mut [u16; STAGE], b: &mut [u16; STAGE], mut see
         }
     }
     if let [w] = *last {
-        see(w.into());
+        see(u32::from(w) * 0x1_0001);
         let k = words.len() - 1;
         (a[k], b[k]) = (w & 0xFF, w >> 8);
     }

@@ -366,10 +366,14 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         math: Option<Math>,
     ) -> StepEnd {
         let clock = self.clock;
-        let Run { plan, setup: s, at, math_filter, math_at_rail, .. } = &mut *self.run;
+        let Run { plan, setup: s, at, math_filter, math_at_rail, math_variances, .. } =
+            &mut *self.run;
         let (plan, s) = (&*plan, &*s);
         let total = plan.measure_pops();
         if first == 0 {
+            if let (0, Some(lane)) = (read, lanes[0]) {
+                start_channels(&mut self.bufs.meas, lane);
+            }
             for lane in lanes.into_iter().flatten() {
                 let state = &mut self.bufs.meas[lane.half()];
                 if read == 0 {
@@ -397,20 +401,22 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             match &mut states[lane.half()] {
                 MeasState::LevelHistogram(l) => l.add(piece),
                 MeasState::Timing { timing, .. } => feed_timing(timing, piece, |p| p as u8),
-                MeasState::Idle | MeasState::Done(_) => {}
+                MeasState::Idle | MeasState::MathChannels(_) | MeasState::Done(_) => {}
             }
         };
         // the levels of a channel tell of its rail; read 1 pops the samples of read 0 again
         let watched = math.filter(|_| read == 0 && lanes[0] == Some(Lane::Math));
         let rail = watched.map(|_| self.rec.rail);
-        let mut watch = RailWatch { take, rail, reached: [false; 2] };
+        let mut watch = RailWatch { take, rail, reached: [false; 2], sums: [CodeSums::NONE; 2] };
         let stream = math.as_ref().map(|math| MathRead { math, filter: math_filter });
         let (io, points) = (&mut *self.bus, count as usize);
         let popped = pop_each_to(io, clock, at.fmt, lanes, stream, points, &mut watch);
-        let reached = watch.reached;
+        let (reached, sums) = (watch.reached, watch.sums);
         let Ok(Popped { wait, .. }) = popped else { return StepEnd::Failed(Fail::MeasurePop) };
         if let Some(m) = watched {
             *math_at_rail |= reads_a_rail(&m, reached);
+            let last = first + u32::from(count) >= total;
+            sum_channels(&mut self.bufs.meas, &sums, last, math_variances);
         }
         self.res.times.measure_popped(clock, t0, wait);
         if first + u32::from(count) >= total {
@@ -489,8 +495,17 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         Points { first, count, read }: Points,
         math: Option<Math>,
     ) -> StepEnd {
-        let Run { plan, setup: s, gen, deferred, at, math_filter, math_at_rail, .. } =
-            &mut *self.run;
+        let Run {
+            plan,
+            setup: s,
+            gen,
+            deferred,
+            at,
+            math_filter,
+            math_at_rail,
+            math_variances,
+            ..
+        } = &mut *self.run;
         let (plan, s) = (&*plan, &*s);
         // compute overlap: this run's deferred take waits while the deferred FFT of the run before
         // still computes in the arena (FftWait): nothing popped, nothing written; then FFT_NEXT is
@@ -521,10 +536,12 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             }
         }
         let levels = read == 0 && plan.levels_lane() == Some(lane);
-        let state = &mut self.bufs.meas[lane.half()];
         if levels && first == 0 {
-            *state = levels_state(self.tone_uhz, lane, s, total as u32, self.rec.rail);
+            start_channels(&mut self.bufs.meas, lane);
+            self.bufs.meas[lane.half()] =
+                levels_state(self.tone_uhz, lane, s, total as u32, self.rec.rail);
         }
+        let state = &mut self.bufs.meas[lane.half()];
         let first = first as usize;
         let end = first + count as usize;
         let take = |_: Lane, off: usize, piece: &[u16]| {
@@ -546,12 +563,12 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         };
         // read 1 pops the samples of read 0 again
         let rail = (read == 0).then_some(self.rec.rail);
-        let mut watch = RailWatch { take, rail, reached: [false; 2] };
+        let mut watch = RailWatch { take, rail, reached: [false; 2], sums: [CodeSums::NONE; 2] };
         let single = at.single();
         let (io, points) = (&mut *self.bus, count as usize);
         let stream = math.as_ref().map(|math| MathRead { math, filter: math_filter });
         let popped = pop_each_to(io, self.clock, at.fmt, lanes, stream, points, &mut watch);
-        let reached = watch.reached;
+        let (reached, sums) = (watch.reached, watch.sums);
         let Ok(popped) = popped else { return StepEnd::Failed(Fail::FftPop) };
         // both bytes of a SINGLE word are of the one channel
         let at_rail = if single { [reached[0] | reached[1]; 2] } else { reached };
@@ -561,8 +578,10 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         };
         if let (true, Lane::Math, Some(m)) = (levels && first < total, lane, math) {
             *math_at_rail |= reads_a_rail(&m, at_rail);
+            sum_channels(&mut self.bufs.meas, &sums, total <= end, math_variances);
         }
         f.found_too_large([reads[0] && at_rail[0], reads[1] && at_rail[1], popped.math_clipped]);
+        let state = &mut self.bufs.meas[lane.half()];
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
             finish_state(state, lane, &mut self.res.math_result);
@@ -611,6 +630,30 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             f.run.compute(read, step, self.arena, &mut self.bufs.fft_lines);
         }
         StepEnd::Finished
+    }
+}
+
+/// The levels read of `lane` starts: that of Math sums the codes of the channels.
+fn start_channels(states: &mut [MeasState; 2], lane: Lane) {
+    if lane == Lane::Math {
+        states[Lane::Ch2.half()] = MeasState::MathChannels([CodeSums::NONE; 2]);
+    }
+}
+
+/// `more` codes of a Math read into their sums (`MeasState::MathChannels`); `last` = the read
+/// is over: their variances go to `variances`, and the half is free again.
+fn sum_channels(
+    states: &mut [MeasState; 2],
+    more: &[CodeSums; 2],
+    last: bool,
+    variances: &mut [u16; 2],
+) {
+    let state = &mut states[Lane::Ch2.half()];
+    let MeasState::MathChannels(sums) = state else { return };
+    sums.iter_mut().zip(more).for_each(|(s, m)| s.add(m));
+    if last {
+        *variances = [sums[0].variance(), sums[1].variance()];
+        *state = MeasState::Idle;
     }
 }
 

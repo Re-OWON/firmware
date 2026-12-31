@@ -18,7 +18,7 @@ use scope_core::fft_mcu;
 use scope_core::fft_peaks::ShownPeaks;
 use scope_core::fft_view::{self, Trace};
 use scope_core::hold::{self, Hold, HoldMode};
-use scope_core::meas_stream::{LevelHistogram, Rail, SignalLevels, Timing, TimingResult};
+use scope_core::meas_stream::{CodeSums, LevelHistogram, Rail, SignalLevels, Timing, TimingResult};
 use scope_core::measure::Power;
 use scope_core::setup::Setup;
 use scope_core::spans::LaneOwner;
@@ -66,6 +66,8 @@ use step_times::StepTimes;
 enum MeasState {
     Idle,
     LevelHistogram(LevelHistogram),
+    /// The codes of CH1 and CH2 during read 0 of Math, in the half of CH2, measured after Math.
+    MathChannels([CodeSums; 2]),
     /// `levels` = the result of read 0.
     Timing {
         levels: SignalLevels,
@@ -112,6 +114,9 @@ pub struct MathMeas {
     pub run: RunMeas,
     /// A channel the op reads is at its rail in the record of `run`, which is then no true result.
     pub at_rail: bool,
+    /// The variances of the codes of CH1 and CH2 in the record of `run`: they tell an alias
+    /// (`scope_core::measure::Update::is_alias`).
+    pub variances: [u16; 2],
     /// From the last run that found both channels and Math on one signal (`publish_meas`), kept
     /// until the next one; None before the first, and as soon as one of the three results gives no
     /// power value.
@@ -119,7 +124,8 @@ pub struct MathMeas {
 }
 
 impl MathMeas {
-    const NONE: Self = MathMeas { run: RunMeas::NONE, at_rail: false, power: None };
+    const NONE: Self =
+        MathMeas { run: RunMeas::NONE, at_rail: false, variances: [0; 2], power: None };
 }
 
 /// The measure results of the newest finished run: its acquisition setup, record generation
@@ -400,6 +406,8 @@ struct Run<'a> {
     math_filter: scope_core::chan_math::LpfState,
     /// `MathMeas::at_rail` of the Math levels read so far.
     math_at_rail: bool,
+    /// `MathMeas::variances` of the Math levels, once they are read.
+    math_variances: [u16; 2],
 }
 
 impl Run<'_> {

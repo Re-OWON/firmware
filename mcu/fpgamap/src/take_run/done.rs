@@ -143,6 +143,7 @@ fn publish_meas(
         *latest.of_slot_mut(i) = RunMeas::new(result, run_mean);
         if lane == Lane::Math {
             latest.math.at_rail = run.math_at_rail;
+            latest.math.variances = run.math_variances;
         }
     }
     for state in states {

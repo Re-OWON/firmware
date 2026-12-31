@@ -265,6 +265,7 @@ fn math_level_items_answer_only_with_measure_source_math() {
             run_mean: None,
         },
         at_rail: false,
+        variances: [0; 2],
         power: None,
     };
     let mut b = Bench::new();
@@ -342,6 +343,7 @@ fn math_time_items_answer_the_shown_values() {
             run_mean: None,
         },
         at_rail: false,
+        variances: [0; 2],
         power: None,
     };
     let mut b = Bench::new();
@@ -406,6 +408,7 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
             run_mean: None,
         },
         at_rail: false,
+        variances: [0; 2],
         power: Some(scope_core::measure::Power { rms: [25_000; 2], mean: 24_500, seq: 1 }),
     };
     let timing = TimingResult { rising: 11, last_rise: 10 * 100 * 256, ..Default::default() };
@@ -566,7 +569,14 @@ fn measurement_pair_and_duty_nodes() {
             tone: Some(Bin { re, im, step }),
             rail: scope_core::meas_stream::Rail::HIGHEST,
         };
-        Some(Update { aliased: false, levels, timing, run_mean: None, stats: StatsRaw::default() })
+        Some(Update {
+            aliased: false,
+            aliased_in_math: false,
+            levels,
+            timing,
+            run_mean: None,
+            stats: StatsRaw::default(),
+        })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
@@ -1443,7 +1453,14 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         no_period: None,
     };
     let upd = |timing| {
-        Some(Update { aliased: false, levels, timing, run_mean: None, stats: StatsRaw::default() })
+        Some(Update {
+            aliased: false,
+            aliased_in_math: false,
+            levels,
+            timing,
+            run_mean: None,
+            stats: StatsRaw::default(),
+        })
     };
     // CH1 has a period, CH2 none (no edges): 0.000
     b.app.meas_last = [upd(Some(timing)), upd(None)];

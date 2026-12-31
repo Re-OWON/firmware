@@ -83,6 +83,52 @@ pub const fn v2(code: i8) -> i16 {
     code as i16 * 2
 }
 
+/// `SignalLevels::variance` of `n` codes with the sum `sum` and the sum of squares `sq`.
+fn variance(n: u32, sum: u64, sq: u64) -> u32 {
+    let n = u64::from(n);
+    let spread = (n * sq).saturating_sub(sum * sum);
+    u32::try_from(spread / n.max(1) / n.max(1)).unwrap_or(u32::MAX)
+}
+
+/// The sums of one channel's codes that a Math read splits on its way, the codes + 128. A record
+/// has at most 2^16 of them: 2^16 x 255^2 fits a u32.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CodeSums {
+    n: u32,
+    sum: u32,
+    sq: u32,
+}
+
+impl CodeSums {
+    pub const NONE: CodeSums = CodeSums { n: 0, sum: 0, sq: 0 };
+
+    /// Two FIFO words `words` into the sums of the low (CH1) and the high bytes (CH2).
+    #[inline(always)] // a few instructions of a per-sample loop
+    pub fn add_words([low, high]: &mut [CodeSums; 2], words: u32) {
+        let codes = words ^ 0x8080_8080;
+        low.add_two(codes & 0x00FF_00FF);
+        high.add_two(codes >> 8 & 0x00FF_00FF);
+    }
+
+    #[inline(always)]
+    fn add_two(&mut self, codes: u32) {
+        let (a, b) = (codes & 0xFFFF, codes >> 16);
+        self.n += 2;
+        self.sum += a + b;
+        self.sq += a * a + b * b;
+    }
+
+    /// The sums of more codes of the same record.
+    pub fn add(&mut self, more: &CodeSums) {
+        (self.n, self.sum, self.sq) = (self.n + more.n, self.sum + more.sum, self.sq + more.sq);
+    }
+
+    /// `SignalLevels::variance` of the codes, below 2^14.
+    pub fn variance(&self) -> u16 {
+        variance(self.n, self.sum.into(), self.sq.into()) as u16
+    }
+}
+
 /// The rail of the channel lanes (codes, either side): a channel that reaches it is overdriven, and
 /// the signal can be past it. The FPGA limits a channel to its clamp x gain / 1024, which moves
 /// with the calibration of the scope. The Math stream has no rail but the code range
@@ -177,10 +223,7 @@ impl SignalLevels {
     /// Variance of the codes (code squared, exact before the division): (n sq - sum^2) / n^2, the
     /// AC part of the signal. n <= 2^16 reads, Math codes below 2^15: n sq < 2^62, no overflow.
     pub fn variance(&self) -> u32 {
-        let n = u64::from(self.n);
-        let sum = self.sum.unsigned_abs();
-        let spread = (n * self.sq).saturating_sub(sum * sum);
-        u32::try_from(spread / n.max(1) / n.max(1)).unwrap_or(u32::MAX)
+        variance(self.n, self.sum.unsigned_abs(), self.sq)
     }
 
     /// RMS in milli-codes relative to `gnd`: sum (v - g)^2 = sq - 2 g sum + n g^2. `moved` = the

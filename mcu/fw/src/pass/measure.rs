@@ -2,7 +2,7 @@
 //! readouts, the trigger state, Hold = Mask, the Trend ring and the Bode sweep.
 use crate::pass::state::{AcqState, DiagState, UiState};
 use app::readout_view;
-use scope_core::measure::StatsRaw;
+use scope_core::measure::{StatsRaw, Update};
 
 /// Measure period: the newest take-run-loop measurement + the FPGA counter are picked up this often
 /// (the loop itself publishes one per finished run, ~20-25 runs/s at fast timebases).
@@ -149,9 +149,13 @@ fn pass_measure_update(
             ch,
             latest.filter(|_| setup.ch[ch.index()].on).and_then(|l| {
                 let t = &l.ch[ch.index()];
-                let mut u = scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)?;
+                let mut u = Update::of(t.levels, t.timing, t.run_mean, stats)?;
                 if let Some(counters) = &record_stats {
-                    u.judge_alias(&counters[ch.index()], &derived);
+                    let counter = &counters[ch.index()];
+                    u.judge_alias(counter, &derived);
+                    let in_math = l.math.variances[ch.index()].into();
+                    u.aliased_in_math =
+                        l.math_source && Update::is_alias(counter, in_math, &derived);
                 }
                 Some(u)
             }),

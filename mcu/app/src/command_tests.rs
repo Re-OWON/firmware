@@ -906,6 +906,7 @@ fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
     [
         Some(scope_core::measure::Update {
             aliased: false,
+            aliased_in_math: false,
             levels,
             timing: None,
             run_mean: None,
@@ -2493,6 +2494,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
     u.app.meas_last = [None; 2];
     u.app.meas_last[ch as usize] = Some(scope_core::measure::Update {
         aliased: false,
+        aliased_in_math: false,
         levels,
         timing: None,
         run_mean: None,

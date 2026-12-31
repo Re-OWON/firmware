@@ -19,13 +19,14 @@ const PASSES_TO_START: u32 = 20;
 /// `ch1_mid` codes over the ground, CH2 a sine of 40 codes around its ground (the held-record bus
 /// of fpgamap's take_run_tests `take_of`, whose helpers are not visible here).
 fn model(setup: &scope_core::setup::Setup, ch1_mid: i32) -> fpga_model::RegFile<fpga_model::Take> {
-    model_of(setup, [ch1_mid, 0])
+    model_of(setup, [ch1_mid, 0], 40.0)
 }
 
-/// `model` with the sine of each channel around `mids` codes over its ground.
+/// `model` with a sine of `amplitude` codes of each channel around `mids` codes over its ground.
 fn model_of(
     setup: &scope_core::setup::Setup,
     mids: [i32; 2],
+    amplitude: f64,
 ) -> fpga_model::RegFile<fpga_model::Take> {
     const START: usize = 1000;
     let acq = setup.acq();
@@ -34,7 +35,7 @@ fn model_of(
         (0..n)
             .map(|k| {
                 let ph = 2.0 * core::f64::consts::PI * (100 * k) as f64 / n as f64;
-                (setup.ch[c].pos + mid + (40.0 * ph.sin()).round() as i32) as i8
+                (setup.ch[c].pos + mid + (amplitude * ph.sin()).round() as i32) as i8
             })
             .collect()
     };
@@ -164,8 +165,20 @@ fn math_max(
     mids: [i32; 2],
     ms: u32,
 ) -> Option<scope_core::measure::Value> {
+    math_run(h, setup, mids, 40.0, ms);
+    shown_math(h, setup, scope_core::measure::Kind::Max)
+}
+
+/// A run at `ms` over sines of `amplitude` codes around `mids`, and the measure tick after it.
+fn math_run(
+    h: &mut Harness,
+    setup: &scope_core::setup::Setup,
+    mids: [i32; 2],
+    amplitude: f64,
+    ms: u32,
+) {
     let acq = &mut *h.s.acq;
-    let mut m = model_of(setup, mids);
+    let mut m = model_of(setup, mids, amplitude);
     let (op, probe) = acq.math_choice();
     acq.take_run.set_math(op, probe, acq.app.runs_measure_math());
     let rec = acq.acquire.engine.record();
@@ -181,18 +194,20 @@ fn math_max(
     acq.take_run.upload_spans(&mut m, true);
     let mut hold = app::readout_view::CounterHold::NEW;
     pass_measure_update(&mut h.s.hw.fpga, acq, &h.s.ui.image, &mut hold, setup, ms);
-    shown_max(h, setup)
 }
 
-/// The Max of Source Math a readout shows now.
-fn shown_max(h: &Harness, setup: &scope_core::setup::Setup) -> Option<scope_core::measure::Value> {
-    use scope_core::measure::Kind;
+/// The `kind` of Source Math a readout shows now.
+fn shown_math(
+    h: &Harness,
+    setup: &scope_core::setup::Setup,
+    kind: scope_core::measure::Kind,
+) -> Option<scope_core::measure::Value> {
     let acq = &*h.s.acq;
     let mut shown = app::readout_view::ReadoutShown::default();
-    shown.set_log_mask(1 << Kind::Max.index());
+    shown.set_log_mask(1 << kind.index());
     let (s, last) = (acq.app.settings(), acq.app.meas_last());
     shown.readout(s, last, acq.math_take(setup), setup, app::readout_view::MEAS_SHOW_MS, true);
-    shown.meas().values[Kind::Max.index()]
+    shown.meas().values[kind.index()]
 }
 
 /// A - B with CH1 overdriven in one record: that record gives no Math value, whatever the channels'
@@ -205,6 +220,37 @@ fn math_of_a_record_with_a_channel_at_its_rail_has_no_value_at_once() {
     assert_eq!(math_max(&mut h, &setup, [80, 0], 100), None, "CH1 to 120 codes");
     let l = h.s.acq.app.meas_last()[0].expect("CH1").levels;
     assert!(!l.at_rail(), "the values of CH1 are those of the record before");
+}
+
+/// A + B of two flat inputs that get a signal too fast for the time base: the first Math record of
+/// it shows no frequency of its alias, whatever the channels' values of up to MEAS_RENEW_MS before
+/// say.
+#[test]
+fn math_of_the_first_record_of_an_alias_has_no_frequency() {
+    use scope_core::measure::Kind;
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let setup = measure_math(&mut h, 1);
+    math_run(&mut h, &setup, [0, 0], 0.0, 5000);
+    math_run(&mut h, &setup, [0, 0], 40.0, 5100);
+    assert!(shown_math(&h, &setup, Kind::Freq).is_some(), "no count of a fast signal");
+    // a steady count of 60000 events in 8000000 ticks (937.5 MHz: above every sample rate) and
+    // extremes of +-40 codes
+    let [_, b1, b2, b3] = 8_000_000_u32.to_be_bytes();
+    let [hi, lo] = [u16::from(b1), u16::from_be_bytes([b2, b3])];
+    let answers = &mut h.s.hw.fpga.ungated().0.rows;
+    for (addr, value) in [
+        (regs::addr::EVENTS_LO_CH1, 60_000),
+        (regs::addr::TICKS_HI_CH1, hi),
+        (regs::addr::TICKS_LO_CH1, lo),
+        (regs::addr::EXTREMES_CH1, 0x28D8),
+    ] {
+        answers.answer(addr, value);
+    }
+    math_run(&mut h, &setup, [0, 0], 40.0, 5200);
+    assert!(shown_math(&h, &setup, Kind::Max).is_some(), "the levels are true");
+    assert_eq!(shown_math(&h, &setup, Kind::Freq), None, "the edges are those of the alias");
+    let l = h.s.acq.app.meas_last()[0].expect("CH1").levels;
+    assert_eq!(l.pkpk(), 0, "the values of CH1 are those of the record before");
 }
 
 /// The low-pass of CH1 has its values while CH2, which it does not read, is overdriven.
@@ -230,7 +276,11 @@ fn math_has_no_value_from_a_probe_change_to_the_next_run() {
     let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
     assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
     let setup = acq.app.acq_setup().expect("the acquisition runs");
-    assert_eq!(shown_max(&h, &setup), None, "no run with the new probe yet");
+    assert_eq!(
+        shown_math(&h, &setup, scope_core::measure::Kind::Max),
+        None,
+        "no run with the new probe yet"
+    );
     assert!(math_max(&mut h, &setup, [0, 0], 100).is_some(), "the run after the change");
 }
 

@@ -154,6 +154,9 @@ pub struct Update {
     pub stats: StatsRaw,
     /// The edges are those of an alias (`Update::judge_alias`): no frequency and no times.
     pub aliased: bool,
+    /// The same of this channel in the record of the Math values, which can be a newer one; false
+    /// with a channel source.
+    pub aliased_in_math: bool,
 }
 
 impl Update {
@@ -175,9 +178,8 @@ impl Update {
         run_mean: Option<i8>,
         stats: StatsRaw,
     ) -> Option<Update> {
-        let aliased = false;
         let levels = levels.filter(|l| l.n > 0)?;
-        Some(Update { levels, timing, run_mean, stats, aliased })
+        Some(Update { levels, timing, run_mean, stats, aliased: false, aliased_in_math: false })
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -853,6 +855,7 @@ mod tests {
         };
         let u = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: l,
             timing: Some(t),
             run_mean: Some(-128),
@@ -895,6 +898,7 @@ mod tests {
         }
         let flat = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: levels(0, 0, 0, 0, 100, 0, 0),
             timing: None,
             run_mean: None,
@@ -942,6 +946,7 @@ mod tests {
         };
         let u = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: l,
             timing: Some(t),
             run_mean: None,
@@ -971,6 +976,7 @@ mod tests {
         // No edges (flat record: no timing): no time values; levels stay.
         let flat = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: levels(3, 3, 3, 3, n, 3 * i64::from(n), 9 * u64::from(n)),
             timing: None,
             run_mean: None,
@@ -1051,6 +1057,7 @@ mod tests {
         let l = levels(0, 127, 127, 0, n, 63 * i64::from(n), 63 * 63 * u64::from(n));
         Update {
             aliased: false,
+            aliased_in_math: false,
             levels: l,
             timing: Some(t),
             run_mean: None,
@@ -1165,6 +1172,7 @@ mod tests {
         };
         let u = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: l,
             timing: Some(t),
             run_mean: None,
@@ -1994,6 +2002,7 @@ mod tests {
             l.tone = Some(crate::tone::Bin { re, im, step });
             Some(Update {
                 aliased: false,
+                aliased_in_math: false,
                 levels: l,
                 timing: None,
                 run_mean: None,
@@ -2047,6 +2056,7 @@ mod tests {
             l.tone = Some(crate::tone::Bin { re, im, step });
             Some(Update {
                 aliased: false,
+                aliased_in_math: false,
                 levels: l,
                 timing: None,
                 run_mean: None,
@@ -2078,6 +2088,7 @@ mod tests {
         setup.ch[1].range = 11; // 2 V/div
         let u = Update {
             aliased: false,
+            aliased_in_math: false,
             levels: levels(-50, 75, 50, -25, 1000, 10_000, 400_000),
             timing: None,
             run_mean: None,

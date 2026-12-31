@@ -2,6 +2,7 @@
 //! fresh run, the MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter
 //! source. Plain inputs, no bus: the fw keeps the stats snap and the bus reads. Cold, own frames.
 use fpgamap::take_run::MathMeas;
+use scope_core::chan_math::OpChoice;
 use scope_core::channel::ChannelId;
 use scope_core::{
     fe::Channel,
@@ -303,7 +304,7 @@ impl Default for ReadoutShown {
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on, both
 /// channels are and none that the op reads is at its rail in that record (`MathMeas::at_rail`); a
 /// channel reads its `meas_last` while it is on; else None ('-' for every value). Edges made of an
-/// alias are no edges of the result: Math has the `aliased` of its channels.
+/// alias are no edges of the result: Math has the `aliased_in_math` of the channels the op reads.
 pub(crate) fn source_update(
     src: Source,
     s: &UserSettings,
@@ -314,10 +315,12 @@ pub(crate) fn source_update(
     if let Source::Channel(ch) = src {
         return meas_last[ch.index()].filter(|_| setup.ch[ch.index()].on);
     }
+    let reads = OpChoice::of(s.math_packed())?.op().reads();
+    let is_alias = |c: usize| reads[c] && meas_last[c].is_some_and(|u| u.aliased_in_math);
     math_take
         .filter(|t| s.measure_math() && setup.ch[0].on && setup.ch[1].on && !t.at_rail)
         .and_then(|t| Update::of(t.run.levels, t.run.timing, t.run.run_mean, Default::default()))
-        .map(|u| Update { aliased: meas_last.iter().flatten().any(|u| u.aliased), ..u })
+        .map(|u| Update { aliased: is_alias(0) || is_alias(1), ..u })
 }
 
 /// The value of `kind` with Measure Source Math (`math` = its `source_update`), the one way for the
