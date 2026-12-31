@@ -249,6 +249,8 @@ pub struct Decoded<'a> {
     pub entries: &'a [scope_core::decode::uart::Entry],
     /// Entry indices count from the window's first sample (span first = 0).
     pub per_px_q8: u32,
+    /// The decoded part of the window, first sample and end (`DecodeJob::entries`); None = all.
+    pub part: Option<(u32, u32)>,
     pub stamp: u32,
     /// Why the decode lists nothing (`DecodeJob::idle`): the text of the bus row and the table.
     pub idle: Option<scope_core::decode::job::Idle>,
@@ -259,14 +261,21 @@ pub struct Decoded<'a> {
 
 impl Decoded<'_> {
     pub const NONE: Decoded<'static> =
-        Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
+        Decoded { entries: &[], per_px_q8: 256, part: None, stamp: 0, idle: None, page: None };
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     decode_view::draw(
         frame,
-        &decode_view::view(v.menu, v.user, v.decode.entries, v.decode.idle, v.decode.per_px_q8),
+        &decode_view::view(
+            v.menu,
+            v.user,
+            v.decode.entries,
+            v.decode.idle,
+            v.decode.per_px_q8,
+            v.decode.part,
+        ),
     );
     if let Some(l) = list_view(v, held) {
         event_list::draw(frame, &l, work);

@@ -16,8 +16,9 @@ generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 ![Trig, 500 mV and 1 ms per division: the bytes 55 A7 3C E1 below the trace](img/decode-uart.png)
 
 "Timebase too slow" below the trace asks for a shorter time per division.
-While the scope runs with a length of 32K or 64K, only the part of the screen around the trigger is decoded: about a quarter
-of the screen at 32K and an eighth at 64K, more at some times per division. After Run/Stop the whole screen is decoded.
+While the scope runs with a length of 32K or 64K, only a part of the screen is decoded. It begins a little before the
+trigger and is about a quarter of the screen at 32K and an eighth at 64K, more at some times per division. Two grey brackets
+on the row below the trace enclose this part. After Run/Stop the whole screen is decoded.
 A byte or frame that does not fit into this part is complete only after Run/Stop.
 SPI without a pause of the clock in this part, and 1-Wire without a reset in it, show nothing until Run/Stop.
 "No signal" means a flat line: check the probe and the channel. "No frames" comes only after Run/Stop and means a signal

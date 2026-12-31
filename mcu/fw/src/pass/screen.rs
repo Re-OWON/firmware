@@ -135,10 +135,11 @@ macro_rules! screen_view {
                 overlay: $crate::pass::image::pass_overlay(&$ui.about, &$ui.image, &$ui.menu),
                 note: &$ui.note,
                 decode: {
-                    let (entries, per_px_q8) = $acq.decode.entries();
+                    let (entries, per_px_q8, part) = $acq.decode.entries();
                     ui::screen::Decoded {
                         entries,
                         per_px_q8,
+                        part,
                         stamp: $acq.decode.stamp(),
                         idle: $acq.decode.idle(),
                         page: $acq.decode.page(),

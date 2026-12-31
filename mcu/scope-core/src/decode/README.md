@@ -255,7 +255,8 @@ fault `NoAck`; spans the reset pulse through the presence pulse), `Data` (a byte
 pulse the record start cuts is no slot (with 400 us of it in the record it is a reset); it may
 be a reset, so the presence pulse after it is none either; nor is a first pulse near the record
 start with the recovery time of a presence pulse after it (a master that pauses 150 us after a
-first 0 loses that bit).
+first 0 loses that bit). A live read that starts inside the record (`Key::starts_inside`) lists
+nothing before its first reset (`OneWire::wait_reset`).
 
 The first byte after a reset is a `RomCommand` entry when it is one (`rom_command`: 33h READ,
 55h MATCH, CCh SKIP, F0h SEARCH, ECh ALARM), else `Data`. After READ and MATCH come the eight bytes
@@ -290,6 +291,9 @@ Rules:
 - words follow each other with no pause needed (no CS): the 8th selected edge closes a word, the
   next edge opens one;
 - a word still open at the record's end is not listed (no pause seen);
+- a live read that starts inside the record (`Key::starts_inside`) lists nothing before its first
+  pause (`Spi::wait_pause`); the samples before the first edge are a pause when they are longer
+  than 4 of the first interval;
 - a record with too few samples per clock is refused at its end by the rule of I2C (section "i2c":
   at least 8 clock runs, and at least half the runs of one CLK level, are one sample long), with
   the same limit: a CLK near a whole multiple of the sample rate looks like a slow clock and is

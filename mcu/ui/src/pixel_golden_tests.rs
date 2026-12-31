@@ -381,8 +381,7 @@ fn popup_cases() -> Vec<Case> {
                 entries: &ENTRIES,
                 per_px_q8: 4 * 256,
                 stamp: 1,
-                idle: None,
-                page: None,
+                ..screen::Decoded::NONE
             },
             ..v
         }
@@ -414,8 +413,7 @@ fn dali_case() -> Case {
                 entries: &ENTRIES,
                 per_px_q8: 10 * 256,
                 stamp: 1,
-                idle: None,
-                page: None,
+                ..screen::Decoded::NONE
             },
             ..v
         }

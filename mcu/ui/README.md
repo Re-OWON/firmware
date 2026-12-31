@@ -67,6 +67,12 @@ window's first sample, the decoder counts from 0, `run_end` shifts by `take::Pla
 back to window samples); the caller passes the window's samples per plot column (x 256,
 `decode::job::per_px_q8`), so the same draw serves any window of the record.
 
+Brackets: while the scope runs, a window longer than a decode read is decoded in part
+(`Decoded::part`, the samples `DecodeJob::entries` names). Two brackets of the row's height, one
+pixel wide, in `look::DECODED_PART` stand at the first and the last column of that part; outside
+them nothing was decoded. The boxes and the label panel are drawn over them. A row with a reason
+text has no brackets, nor has a window that is decoded whole.
+
 ## Event list (`event_list`)
 
 Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list"

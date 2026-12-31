@@ -38,6 +38,9 @@ pub struct Spi {
     count: u8,
     /// An edge was seen (`last_edge` valid).
     seen_edge: bool,
+    /// The read starts inside the record and had no pause yet: no word is listed
+    /// (`Spi::wait_pause`).
+    no_pause: bool,
     value: u8,
 }
 
@@ -57,8 +60,15 @@ impl Spi {
             lsb_first: o.spi_order == SpiOrder::LsbFirst,
             count: 0,
             seen_edge: false,
+            no_pause: false,
             value: 0,
         }
+    }
+
+    /// The read starts inside the record: list nothing before its first pause, as the bits before
+    /// it have no known place in a word.
+    pub fn wait_pause(&mut self) {
+        self.no_pause = true;
     }
 
     /// The next sample pairs `[a, b]` (FIFO pops, meas_stream::code) of the window, in order, any
@@ -95,6 +105,13 @@ impl Spi {
         }
     }
 
+    /// The open word ends at sample `end`.
+    fn word(&self, list: &mut EntryList, end: u32, value: u8, fault: Fault) {
+        if !self.no_pause {
+            list.add(Kind::Data, self.word_start, end, u32::from(value), fault);
+        }
+    }
+
     /// A selected CLK edge at the current sample; `bit` = DATA at the sample before it.
     fn edge(&mut self, list: &mut EntryList, bit: bool) {
         let i = self.idx;
@@ -103,6 +120,9 @@ impl Spi {
             let interval = i - self.last_edge;
             let period = self.period();
             gap = period != 0 && interval > GAP_PERIODS * period;
+            if self.intervals == 0 && self.last_edge > GAP_PERIODS * interval {
+                self.no_pause = false; // the read starts in a pause
+            }
             if self.intervals == 1 && period > GAP_PERIODS * interval {
                 // two bits are in: the first is the rest of a word before the pause, the second
                 // opens this word
@@ -111,27 +131,19 @@ impl Spi {
                 } else {
                     (self.value >> 1, self.value & 1)
                 };
-                list.add(
-                    Kind::Data,
-                    self.word_start,
-                    self.word_start,
-                    u32::from(first),
-                    Fault::Partial,
-                );
+                self.word(list, self.word_start, first, Fault::Partial);
+                self.no_pause = false;
                 (self.word_start, self.value, self.count) = (self.last_edge, second, 1);
             }
             self.recent = [self.recent[1], self.recent[2], interval];
             self.intervals = (self.intervals + 1).min(3);
         }
-        if gap && self.count > 0 {
-            list.add(
-                Kind::Data,
-                self.word_start,
-                self.last_edge,
-                u32::from(self.value),
-                Fault::Partial,
-            );
-            self.count = 0;
+        if gap {
+            if self.count > 0 {
+                self.word(list, self.last_edge, self.value, Fault::Partial);
+                self.count = 0;
+            }
+            self.no_pause = false;
         }
         if self.count == 0 {
             self.word_start = i;
@@ -146,7 +158,7 @@ impl Spi {
         self.last_edge = i;
         self.seen_edge = true;
         if self.count == WORD_BITS {
-            list.add(Kind::Data, self.word_start, i, u32::from(self.value), Fault::None);
+            self.word(list, i, self.value, Fault::None);
             self.count = 0;
         }
     }

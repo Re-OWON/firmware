@@ -3,9 +3,10 @@
 use super::key::LIVE_PREROLL;
 use super::*;
 use crate::acq::Depth;
-use crate::decode::list::Kind;
+use crate::decode::list::{Fault, Kind};
 use crate::decode::menu::{BAUDS, CAN_RATES, DEFAULT, DecodeItem};
 use crate::decode::patterns::{MEANINGS, PATTERNS, Pattern};
+use crate::decode::test_support::pops;
 use crate::take::{Config, LIVE_DECODE_MAX, Lane, Plan};
 use crate::timebase::Tb;
 
@@ -193,7 +194,25 @@ fn a_running_record_lists_the_frames_at_the_trigger() {
         }
         let got: Vec<_> = j.entries().0.iter().map(|e| (e.start, e.byte())).collect();
         assert_eq!(got, sent.map(|(at, byte)| (at - k.origin(), byte)), "{depth:?}");
+        // the part the bus row marks: what is read, less the pre-roll
+        let part = (read.0 + k.preroll() - k.origin(), read.1 - k.origin());
+        assert_eq!(j.entries().2, (depth != Depth::K8).then_some(part), "{depth:?}");
     }
+}
+
+/// A read of a part of the window that has no swing: the rest can have a signal, so a user who sees
+/// the bursts on the screen must not be told "No signal".
+#[test]
+fn a_flat_part_of_a_running_record_is_not_called_flat() {
+    let on = DecodeItem::Decode.put(DEFAULT, 1);
+    let s = running(Depth::K64);
+    let k = want(on, false, Some(&s), &RecordView::RUNNING, |_| false).expect("a live key");
+    let mut j = DecodeJob::new();
+    let take = j.run_take(Some(k), 0, false).expect("a live read");
+    j.run_begin(take, 0);
+    j.feed(&[50; LIVE_DECODE_MAX as usize]);
+    j.run_end(0, 0);
+    assert_eq!((j.phase(), j.idle()), (Phase::Done, None));
 }
 
 /// A read around the trigger stays inside the window; without the trigger in the window it lies at
@@ -299,5 +318,107 @@ fn a_running_record_lists_the_lin_or_can_frame_of_a_serial_trigger() {
         assert!(of(Kind::Id).eq([u32::from(MEANINGS[p].id)]), "{what}");
         let data = MEANINGS[p].data.iter().map(|&b| u32::from(b));
         assert!(of(Kind::Data).eq(data) && of(Kind::Check).count() == 1, "{what}");
+    }
+}
+
+/// Sample at which the live read of a 32K record starts, with the trigger in its middle.
+const K32_READ_START: u32 = 13_312;
+
+/// What the bus row lists of `protocol` in a 32K record `wave(samples/s)` of [CH1, CH2]: (while the
+/// scope runs, after Run/Stop).
+fn listed_running_and_held(
+    tb: Tb,
+    protocol: Protocol,
+    wave: impl Fn(u32) -> Vec<[u16; 2]>,
+) -> [Vec<(Kind, u32, Fault)>; 2] {
+    let options = DecodeItem::Decode.put(DEFAULT, 1 + protocol as u8);
+    let mut s = Setup { tb, ..running(Depth::K32) };
+    s.ch[1].on = true;
+    [false, true].map(|held| {
+        let k = want(options, false, Some(&s), &RecordView::RUNNING, |_| held).expect("a key");
+        let rec = wave(k.sample_rate());
+        let mut j = DecodeJob::new();
+        for ms in [0, LIVE_PERIOD_MS] {
+            let take = j.run_take(Some(k), ms, false).expect("a read");
+            assert_eq!(take.first, if held { 0 } else { K32_READ_START });
+            let len = if held { take.len } else { take.len.min(LIVE_DECODE_MAX) };
+            let read = &rec[take.first as usize..(take.first + len) as usize];
+            j.run_begin(take, 0);
+            match take.lane {
+                Lane::DecodePairs => j.feed_pairs(read),
+                _ => j.feed(&read.iter().map(|p| p[0]).collect::<Vec<_>>()),
+            }
+            j.run_end(ms, 0);
+        }
+        j.entries().0.iter().map(|e| (e.kind, e.value, e.fault)).collect()
+    })
+}
+
+/// A running scope whose read starts between two slots of a 1-Wire byte lists the transfer after
+/// the next reset only: the slots before it have no known place in a byte, and the user would read
+/// bytes that were never sent.
+#[test]
+fn a_running_record_lists_no_shifted_onewire_byte() {
+    let low_high = |low: u32, high: u32| [(false, low * 1000), (true, high * 1000)];
+    let slots = |byte: u8| {
+        (0..8)
+            .flat_map(move |k| if byte >> k & 1 == 1 { low_high(6, 69) } else { low_high(60, 15) })
+    };
+    let transfer = |bytes: &[u8]| -> Vec<(bool, u32)> {
+        let reset = [low_high(500, 30), low_high(120, 300)].into_iter().flatten();
+        reset.chain(bytes.iter().flat_map(|&b| slots(b))).collect()
+    };
+    let (first, second) = ([0xCC, 0xBE, 0x50, 0x05, 0x4B, 0x46, 0x7F, 0xFF, 0x0C], [0xCC, 0x44]);
+    let [running, held] = listed_running_and_held(Tb::Ms2, Protocol::OneWire, |rate| {
+        let sample = 1_000_000_000 / rate;
+        // the read starts 5 us before the fourth slot of 0x05, more than its pre-roll after the
+        // reset
+        let sent: u32 = transfer(&first[..3]).iter().map(|r| r.1).sum::<u32>() + 3 * 75_000;
+        let mut runs = vec![(true, K32_READ_START * sample + 5000 - sent)];
+        runs.extend(transfer(&first));
+        runs.push((true, 200_000));
+        runs.extend(transfer(&second));
+        runs.push((true, 40_000_000));
+        pops(&runs, sample).into_iter().map(|p| [p, p]).collect()
+    });
+    let listed = |bytes: &[u8]| {
+        let data = bytes[1..].iter().map(|&b| (Kind::Data, u32::from(b), Fault::None));
+        [(Kind::Reset, 1, Fault::None), (Kind::RomCommand, u32::from(bytes[0]), Fault::None)]
+            .into_iter()
+            .chain(data)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(held, [listed(&first), listed(&second)].concat());
+    assert_eq!(running, listed(&second));
+}
+
+/// A running scope whose read starts inside an SPI burst lists the words after the next pause of
+/// the clock only, the first one whole: the bits before it have no known place in a word. A read
+/// that starts in a pause, or at the last bit before one, lists the burst after it.
+#[test]
+fn a_running_record_lists_no_shifted_spi_word() {
+    const BIT: u32 = 20;
+    let (first, second) = ([0x35u8; 16], [0xA5u8, 0x3C, 0x01]);
+    for bits_after_the_start in [0, 1, 85] {
+        let [running, held] = listed_running_and_held(Tb::Us50, Protocol::Spi, |_| {
+            let burst = |bytes: &[u8]| {
+                let bits = bytes.iter().flat_map(|&b| (0..8).rev().map(move |k| b >> k & 1 == 1));
+                let bits = bits.flat_map(|bit| (0..BIT).map(move |i| [i >= BIT / 2, bit]));
+                bits.collect::<Vec<_>>()
+            };
+            let end = K32_READ_START + 5 + bits_after_the_start * BIT;
+            let mut line = vec![[false; 2]; (end - 8 * BIT * first.len() as u32) as usize];
+            line.extend(burst(&first));
+            line.extend([[false; 2]; 1200]);
+            line.extend(burst(&second));
+            line.resize(Depth::K32.samples() as usize, [false; 2]);
+            let code = |high: bool| i16::from(if high { 50i8 } else { -50 }) as u16;
+            line.into_iter().map(|levels| levels.map(code)).collect()
+        });
+        let listed = |bytes: &[u8]| -> Vec<_> {
+            bytes.iter().map(|&b| (Kind::Data, u32::from(b), Fault::None)).collect()
+        };
+        assert_eq!(held, [listed(&first), listed(&second)].concat(), "{bits_after_the_start}");
+        assert_eq!(running, listed(&second), "{bits_after_the_start}");
     }
 }

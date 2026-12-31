@@ -514,8 +514,9 @@ fn screen_says(
     user.set_decode_list(list);
     let menu = crate::menu::Menu::new();
     let fx = crate::fixture::Fixture { shown, ..Default::default() };
-    let (entries, per_px_q8) = j.entries();
-    let decode = Decoded { entries, per_px_q8, stamp: j.stamp(), idle: j.idle(), page: j.page() };
+    let (entries, per_px_q8, part) = j.entries();
+    let (stamp, idle, page) = (j.stamp(), j.idle(), j.page());
+    let decode = Decoded { entries, per_px_q8, part, stamp, idle, page };
     let v = Screen { decode, ..fx.screen(Page::Scope, &menu, &user, Overlay::None) };
     let img = crate::tests::image(|b| crate::screen::draw(b, &v, held));
     if let (Some(file), Ok(dir)) = (file, std::env::var("DECODE_PPM_DIR")) {

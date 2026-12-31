@@ -58,6 +58,8 @@ pub mod look {
     use super::Code;
     /// Secondary text (key hints, About labels, the note line): the GREY2 text grey.
     pub const TEXT_DIM: Code = super::carbon::GREY2;
+    /// The brackets around the decoded part of the bus row: no entry, fault or reason colour.
+    pub const DECODED_PART: Code = super::carbon::GREY2;
     /// Fill of the selected row / highlighted value / focused readout.
     pub const SELECT_FILL: Code = Code::WHITE;
     /// Ink on `SELECT_FILL`.

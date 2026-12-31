@@ -194,6 +194,14 @@ impl Key {
         self.live.map_or(0, |from| u32::from(from.get() - 1))
     }
 
+    /// The listed part of a window that a live read does not hold whole, in window samples: its
+    /// first and the end of the read. None = the whole window is listed.
+    pub(super) fn part(&self) -> Option<(u32, u32)> {
+        let (from, len) = (self.left_out(), self.len());
+        (self.live() && (from > 0 || len > LIVE_DECODE_MAX))
+            .then(|| (from, from + len.min(LIVE_DECODE_MAX) - self.preroll()))
+    }
+
     /// Samples read before the first listed one: held, the record's samples before it (the read
     /// starts at record sample 0, take clips it to the valid part; at most 65535 = decode::list
     /// `EntryList::set_floor`'s bound, a 64K record's last sample); live, at most `LIVE_PREROLL` of
@@ -211,10 +219,10 @@ impl Key {
 
     /// The read starts inside the record (a live pre-roll cut by `LIVE_PREROLL`; `skip` = the
     /// take's clip to the valid part, whose first sample is the record's start): the decoder waits
-    /// for an idle line (`Decoder::wait_idle`). A held record (list or window) does not wait: a
-    /// byte stream without a pause would then list nothing. The price: a record that starts inside
-    /// a UART frame can list wrong bytes without a fault in its first frames, until the decoder is
-    /// in step (measured on random bytes without a pause: up to 11 frames).
+    /// for the start of a frame (`Decoder::wait_frame_start`). A held record (list or window) does
+    /// not wait: a byte stream without a pause would then list nothing. The price: a record that
+    /// starts inside a UART frame can list wrong bytes without a fault in its first frames, until
+    /// the decoder is in step (measured on random bytes without a pause: up to 11 frames).
     pub(super) fn starts_inside(&self, skip: u32) -> bool {
         self.list().is_none() && skip == 0 && self.first() > 0
     }

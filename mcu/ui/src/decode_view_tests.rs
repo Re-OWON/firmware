@@ -7,6 +7,7 @@ use crate::decode_view::*;
 use crate::draw::Area;
 use crate::menu::{Event, Key};
 use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::settings)
+use crate::palette::look;
 use crate::{Code, carbon};
 use scope_core::decode::job::Idle;
 use scope_core::decode::uart::{Entry, Fault};
@@ -57,7 +58,7 @@ fn render_idle(
 ) -> std::boxed::Box<crate::Image> {
     let img = crate::tests::image(|b| {
         b.clear(Code::KEY);
-        draw(b, &view(&m.menu, &m.user, entries, idle, per_px_q8));
+        draw(b, &view(&m.menu, &m.user, entries, idle, per_px_q8, None));
     });
     if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
         let n = std::format!("{dir}/decode_{}_{}.ppm", m.decode().format as u8, entries.len());
@@ -367,6 +368,47 @@ fn not_drawn_while_a_menu_is_open() {
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1]);
     assert_eq!(count(&render(&m, &es, PX1), ROW, Code::KEY), 320 * 14);
+}
+
+/// The bus row of a 64K record of which the samples `PART` are decoded, 218 per column.
+fn render_part(idle: Option<Idle>) -> std::boxed::Box<crate::Image> {
+    const PART: (u32, u32) = (30_720, 37_888);
+    let m = decoded(0);
+    crate::tests::image(|b| {
+        b.clear(Code::KEY);
+        draw(b, &view(&m.menu, &m.user, &[], idle, 218 * 256, Some(PART)));
+    })
+}
+
+/// A user takes the empty row beside the decoded part for a bus without frames, if the row does not
+/// show where the part begins and ends.
+#[test]
+fn brackets_enclose_the_decoded_part() {
+    let img = render_part(None);
+    let ink = |y: i32| -> std::vec::Vec<i32> {
+        let end = label_right();
+        (end..=319).filter(|&x| img.get(x as usize, y as usize) != Code::KEY).collect()
+    };
+    // 30720 / 218 = 140, 37888 / 218 = 173: the part has the columns 140 to 172, beside them two
+    // are empty and three are the bracket
+    let (a, b) = (COL_MIN + 135, COL_MIN + 177);
+    for y in [ROW_TOP, ROW_BOTTOM] {
+        assert_eq!(ink(y), [a, a + 1, a + 2, b - 2, b - 1, b], "row {y}");
+    }
+    assert_eq!(ink(185), [a, b], "nothing between the brackets");
+    assert_eq!(img.get(a as usize, 185), look::DECODED_PART);
+}
+
+/// The reason text lies over the place of the brackets: with both the user reads neither.
+#[test]
+fn a_reason_text_leaves_no_brackets() {
+    let img = render_part(Some(Idle::Rate));
+    assert_eq!(count(&img, ROW, look::DECODED_PART), 0);
+}
+
+/// The first column right of the label panel of `decoded(0)`.
+fn label_right() -> i32 {
+    panel_end(decoded(0).decode(), None) + 1
 }
 
 /// With decode on and the job idle for PEAK / input off / no setup the row shows a reason text

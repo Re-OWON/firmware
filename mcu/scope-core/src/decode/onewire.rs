@@ -62,6 +62,8 @@ enum Next {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum St {
+    /// The read starts inside the record (`OneWire::wait_reset`): no slot counts before a reset.
+    NoReset,
     /// Between pulses (or none seen yet).
     Idle,
     /// A reset pulse from sample `start` ended, the line rose at `rise`: the presence pulse may
@@ -105,6 +107,12 @@ impl OneWire {
         })
     }
 
+    /// The read starts inside the record: list nothing before its first reset, as the slots before
+    /// it have no known place in a byte.
+    pub fn wait_reset(&mut self) {
+        self.st = St::NoReset;
+    }
+
     /// Samples fed so far.
     #[cfg(test)]
     pub fn samples(&self) -> u32 {
@@ -141,6 +149,9 @@ impl OneWire {
             return self.high(list, at - from);
         }
         let low_us = self.e.us(at - from);
+        if self.st == St::NoReset && low_us < RESET_MIN_US {
+            return;
+        }
         let st = core::mem::replace(&mut self.st, St::Idle);
         // a presence pulse starts at most 60 us after its reset, the first slot 180 us or more
         // after a presence pulse, the next slot of a byte at once: the limit lies between, half the

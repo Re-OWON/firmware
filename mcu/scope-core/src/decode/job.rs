@@ -224,12 +224,16 @@ impl Decoder {
         Ok(())
     }
 
-    /// The read starts inside the record: a UART lists no byte before the line was idle for a frame
-    /// (decode::byte `ByteSampler::wait_idle`); the other protocols keep their own frame start
-    /// rules (Modbus: a silence first).
-    fn wait_idle(&mut self) {
-        if let Decoder::Uart(d) = self {
-            d.wait_idle();
+    /// The read starts inside the record, maybe inside a transfer: nothing is listed before the
+    /// first sample that shows where a byte starts. UART: the line idle for a frame, 1-Wire: a
+    /// reset, SPI: a pause of the clock (also one the read starts in). The other protocols wait for
+    /// the start of a frame in every read, by their own rules (I2C: a START, Modbus: a silence).
+    fn wait_frame_start(&mut self) {
+        match self {
+            Decoder::Uart(d) => d.wait_idle(),
+            Decoder::OneWire(d) => d.wait_reset(),
+            Decoder::Spi(d) => d.wait_pause(),
+            _ => {}
         }
     }
 }
@@ -414,14 +418,15 @@ impl DecodeJob {
     /// reason for having no key, else what the key's last read gave. None = entries, a held read
     /// awaited or under way, or live a record with no frame in it (a pause between two bursts).
     /// Live, `Rate` and `Flat` stay over the next records until one is judged otherwise; `Flat`
-    /// comes only before the key's first record with a swing, as that one's thresholds stay.
+    /// comes only before the key's first record with a swing, as that one's thresholds stay, and
+    /// never of a part of the window (`Key::part`): the rest can have a signal.
     #[inline(never)]
     pub fn idle(&self) -> Option<Idle> {
         if self.idle.is_some() {
             return self.idle;
         }
         match self.state.no_list() {
-            Some(NoList::Flat) => Some(Idle::Flat),
+            Some(NoList::Flat) => self.key.is_none_or(|k| k.part().is_none()).then_some(Idle::Flat),
             Some(NoList::Refused(CfgError::TooFewSamplesPerBit)) => Some(Idle::Rate),
             Some(NoList::NoSamples | NoList::Refused(CfgError::Zero)) | None => {
                 let held = self.key.is_some_and(|k| !k.live());
@@ -572,7 +577,7 @@ impl DecodeJob {
             Some(Ok(d)) => {
                 (self.dec, self.state) = (d, State::Decoding { last: self.state.no_list() });
                 if k.starts_inside(skip) {
-                    self.dec.wait_idle();
+                    self.dec.wait_frame_start();
                 }
                 // Live fills the half not shown (LIVE_ENTRIES), held the whole list
                 if k.live() {
@@ -737,15 +742,17 @@ impl DecodeJob {
 
     /// The decoded list of the shown window (empty until done) and its span's samples per column x
     /// 256. Live (RUN), the last finished live decode's half in every phase (empty until the
-    ///   first). Empty for an event
-    /// list key (record sample indices: `page`).
-    pub fn entries(&self) -> (&[Entry], u32) {
-        match self.key.map(|k| (k.reads, k.live())) {
-            Some((Reads::Window(win), true)) => (self.list.shown(), per_px_q8(&win)),
-            Some((Reads::Window(win), false)) if self.has_list() => {
-                (self.list.entries(), per_px_q8(&win))
+    /// first), and the part of the window it is of (`Key::part`; the key it was decoded under
+    /// differs at most in the record). Empty for an event list key (record sample indices: `page`).
+    pub fn entries(&self) -> (&[Entry], u32, Option<(u32, u32)>) {
+        match self.key.map(|k| (k.reads, k)) {
+            Some((Reads::Window(win), k)) if k.live() => {
+                (self.list.shown(), per_px_q8(&win), k.part())
             }
-            _ => (&[], 256),
+            Some((Reads::Window(win), _)) if self.has_list() => {
+                (self.list.entries(), per_px_q8(&win), None)
+            }
+            _ => (&[], 256, None),
         }
     }
 }
@@ -936,7 +943,7 @@ mod tests {
         // run 1 = Range, run 2 = decode (one read per run, the whole window)
         assert_eq!(runs, 2);
         assert_eq!(j.phase(), Phase::Done);
-        let (e, per) = j.entries();
+        let (e, per, _) = j.entries();
         assert_eq!(e.iter().map(|e| e.byte()).collect::<Vec<_>>(), [b'A', b'B']);
         // window-relative indices: the A start bit at 20 bits ~ sample 2083, minus win_start 100
         assert!((1_950..2_010).contains(&e[0].start), "{:?}", e[0]);

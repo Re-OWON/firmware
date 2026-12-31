@@ -113,7 +113,14 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     }
     decode_view::draw(
         frame,
-        &decode_view::view(menu, user, v.decode.entries, v.decode.idle, v.decode.per_px_q8),
+        &decode_view::view(
+            menu,
+            user,
+            v.decode.entries,
+            v.decode.idle,
+            v.decode.per_px_q8,
+            v.decode.part,
+        ),
     );
     if menu.is_open() {
         main_screen::menu_cells(frame, &live);
@@ -963,7 +970,7 @@ fn held_decode_entries_draw_boxes_at_their_span_columns() {
         [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
     // 4 window samples per plot column: entry columns COL_MIN + start / 4 ..= COL_MIN + end / 4
     let dec =
-        screen::Decoded { entries: &es, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None };
+        screen::Decoded { entries: &es, per_px_q8: 4 * 256, stamp: 1, ..screen::Decoded::NONE };
     let with = render(|f| {
         screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true);
     });
@@ -993,7 +1000,7 @@ fn dirty_decode_list_marks_the_bus_row() {
     let es =
         [scope_core::decode::uart::Entry::uart(0, 40, 1, scope_core::decode::uart::Fault::None)];
     let w = Screen {
-        decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None },
+        decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, ..screen::Decoded::NONE },
         ..v.clone()
     };
     assert_eq!(

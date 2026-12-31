@@ -6,6 +6,7 @@
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
+use crate::palette::look;
 use crate::text::{CutText, Text24};
 use crate::{Code, Frame, carbon};
 use scope_core::decode::job::Idle;
@@ -35,6 +36,8 @@ pub struct DecodeView<'a> {
     idle: Option<Idle>,
     /// Window samples per plot column, x 256 (> 0).
     per_px_q8: u32,
+    /// The decoded part of the window, first sample and end; None = all.
+    part: Option<(u32, u32)>,
 }
 
 /// The bus row's view of the menu's decode options: nothing with decode Off or a menu open.
@@ -45,9 +48,10 @@ pub fn view<'a>(
     entries: &'a [Entry],
     idle: Option<Idle>,
     per_px_q8: u32,
+    part: Option<(u32, u32)>,
 ) -> DecodeView<'a> {
     let o = u.decode();
-    DecodeView { options: (o.on && !m.is_open()).then_some(o), entries, idle, per_px_q8 }
+    DecodeView { options: (o.on && !m.is_open()).then_some(o), entries, idle, per_px_q8, part }
 }
 
 /// The reason text for a decode that lists nothing, drawn after the label and in the event list
@@ -72,7 +76,11 @@ pub fn draw(f: &mut Frame, v: &DecodeView) {
     if !f.rows_hit(ROW_TOP, ROW_BOTTOM) {
         return;
     }
-    draw_row(f, o, v.entries, idle_text(v.idle), v.per_px_q8);
+    let reason = idle_text(v.idle);
+    if let Some(part) = v.part.filter(|_| reason.is_none()) {
+        brackets(f, part, v.per_px_q8);
+    }
+    draw_row(f, o, v.entries, reason, v.per_px_q8);
 }
 
 /// The right edge column of the label panel (protocol label + the idle reason) of the options `o`:
@@ -95,6 +103,18 @@ const REASON_GAP: &str = "  ";
 fn label_end(label: &str, reason: Option<&str>) -> i32 {
     let w = text_width(label) + reason.map_or(0, |r| text_width(REASON_GAP) + text_width(r));
     (COL_MIN + 1 + w).min(COL_MAX)
+}
+
+/// The decoded part of the window lies between them, two empty columns away: a box that fills it to
+/// its end does not touch them (but at the ends of the row). Boxes and label cover them.
+fn brackets(f: &mut Frame, (first, end): (u32, u32), per_px_q8: u32) {
+    let a = (col(first, per_px_q8) - 5).max(COL_MIN);
+    let b = (col(end, per_px_q8) + 4).min(COL_MAX);
+    for (side, x0, x1) in [(a, a, a + 2), (b, b - 2, b)] {
+        rect(f, Area { x0: side, x1: side, y0: ROW_TOP, y1: ROW_BOTTOM }, look::DECODED_PART);
+        hline(f, x0, x1, ROW_TOP, look::DECODED_PART);
+        hline(f, x0, x1, ROW_BOTTOM, look::DECODED_PART);
+    }
 }
 
 fn draw_row(

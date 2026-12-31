@@ -23,7 +23,7 @@ fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) 
         acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let phase = acq.decode.phase();
     let st = acq.decode.stats();
-    let (entries, _) = acq.decode.entries();
+    let (entries, ..) = acq.decode.entries();
     let (live, age) = acq.decode.live_stats(ms);
     out.say(reply::decode_status(&reply::DecodeStatus {
         on: o.on,
