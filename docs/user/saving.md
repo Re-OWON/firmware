@@ -15,8 +15,8 @@ complete, the file holds only the samples taken until then, and its first row is
 screen: where one point of the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
 With Segments it holds the capture on the screen; the file does not say which one, so note its number.
 
-Wave csv and Image bmp replace a file with the same number.
-If the scope is switched off during a save, by the key, the timer or a low battery, no file with that number is left.
+Wave csv and Image bmp replace a file with the same number. An `IMAGE` file of another size, which is no picture of the scope, is kept: the scope says that it exists.
+If the scope is switched off during a save, by the key, the timer or a low battery, the file of that save is not left.
 If the power is cut, that file is damaged until you save it again, and it can hold old rows after the new ones. A log keeps its rows, but those of the last 10 seconds can be missing.
 
 At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
