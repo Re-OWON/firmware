@@ -119,11 +119,12 @@ pub(super) fn mask_band_step(
 }
 
 /// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one slice
-/// (`RENDER_SLICE_US`) of the live setting's table (`ArbLoad::render_poll`); the last slice ends in `arb_finish` (point
-/// 0, the settings, the output on). A table change is a new `set_gen` (it restarts the render), so
-/// the live setting is the same table in every slice. No setting (output off meanwhile): the render
-/// ends. a last slice `arb_finish` refuses (no calibration record, an image without the generator)
-/// ends the render and the output stays off with the note (`render_failed`).
+/// (`RENDER_SLICE_US`) of the live setting's table (`ArbLoad::render_poll`); the last slice ends in
+/// `arb_finish` (point 0, the settings, the output on). A table change is a new `set_gen` (it
+/// restarts the render), so the live setting is the same table in every slice. No setting (output
+/// off meanwhile): the render ends. A last slice `arb_finish` refuses (no calibration record, an
+/// image without the generator) ends the render and the output stays off with the note
+/// (`render_failed`).
 #[inline(never)]
 pub(super) fn render_step(
     fpga: &mut impl fpgamap::Bus,

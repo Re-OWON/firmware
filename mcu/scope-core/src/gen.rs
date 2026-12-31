@@ -455,8 +455,8 @@ impl Shape {
     }
 
     /// No point 1..=1023 of the table has a clean jump (`points::point`): such a point is its own
-    /// sample with a jump value of 0. Point 0 is not covered: the step from the end of the period to
-    /// its start may be a jump (ExpRise).
+    /// sample with a jump value of 0. Point 0 is not covered: the step from the end of the period
+    /// to its start may be a jump (ExpRise).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn smooth(self) -> bool {
         match self {

@@ -349,10 +349,10 @@ mod tests {
     }
 
     /// The output is on within 40 passes of On for every built-in shape: a user who switches the
-    /// generator on does not wait a second for the signal. HYPOTHESIS: a sample of a curve takes
-    /// 33 us and one of the other shapes 2.6 us (a whole table of AmpAlt in one call took 303 ms
-    /// and one of Ramp 11.7 ms, 9 samples a point; twice that of Ramp for the longer cases); the
-    /// time from On to the output on the scope would prove it.
+    /// generator on does not wait a second for the signal.
+    /// The sample times come from whole tables written in one call, 9 samples a point: AmpAlt took
+    /// 303 ms, Ramp 11.7 ms (doubled here for the longer ones of its kind).
+    /// HYPOTHESIS: a sample of a curve takes 33 us, any other 2.6 us; proof: On to output, timed.
     #[test]
     fn the_output_is_on_a_few_passes_after_on_for_every_built_in_shape() {
         use crate::console_cmd::host_harness::{Harness, drive_with};

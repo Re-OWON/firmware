@@ -726,8 +726,8 @@ mod tests {
     }
 
     /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
-    /// `apply` leaves, wherever the slices end; a slice ends with the sample after which its time is
-    /// up.
+    /// `apply` leaves, wherever the slices end; a slice ends with the sample after which its
+    /// time is up.
     #[test]
     fn rendered_upload_equals_apply() {
         let c = cal();
