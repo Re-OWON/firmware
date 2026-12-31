@@ -13,7 +13,6 @@ use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 use cortex_m_rt::{ExceptionFrame, exception};
 #[cfg(not(test))]
-#[cfg(not(test))]
 use settings::crash_count;
 
 const DHCSR_C_DEBUGEN: u32 = 1 << 0;
