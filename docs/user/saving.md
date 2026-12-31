@@ -10,8 +10,9 @@
 3. Choose a number from 1 to 8 with F2 (File no.). For Wave csv choose the channel with F3 (Source).
 4. Press Save: F4 for Wave csv, F3 for Image bmp. The files are `IMAGE1.BMP` to `IMAGE8.BMP` and `WAVE1.CSV` to `WAVE8.CSV`.
 
-After Run/Stop at a depth of 32K or 64K, Wave csv holds every sample. Otherwise it holds the part on the screen: where one point of
-the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
+After Run/Stop or a finished Single at a depth of 32K or 64K, Wave csv holds every sample. If the record was stopped before it was
+complete, the file holds only the samples taken until then, and its first row is the first of them. In all other cases it holds the part on the
+screen: where one point of the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
 
 Wave csv and Image bmp replace a file with the same number.
 If the power goes during a save, that file is damaged until you save it again. A log keeps its rows up to then.

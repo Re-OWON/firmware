@@ -12,7 +12,8 @@ The serial port and the USB instrument take the same SCPI commands and give the 
 | A message | one line; it starts with `*` or `:` | one line |
 | Longest message | 288 characters | 512 characters with the line end |
 
-A message with a `?` gets an answer. A command that the scope does not know gets none: `:SYSTem:ERRor?` reads the error.
+A message with a `?` gets an answer. A command that the scope does not know gets none, and
+neither does a query for the samples of a channel during a Wave csv save or Self-cal: `:SYSTem:ERRor?` reads the error.
 
 The commands are in [Remote control](reference.md#remote-control).
 
