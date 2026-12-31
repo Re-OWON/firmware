@@ -762,13 +762,11 @@ impl<'a> TakeRunner<'a> {
         LatestFft { view: l.view.map(|(c, marker)| (self.res.view.drawn(&c), marker)), ..l }
     }
 
-    /// The peak of the last finished FFT run (as `fft`): `Run::peak_dbfs` and whether the run has a
-    /// view; the FFT label input (ui::fft_label::shown_peak).
+    /// The peak of the one spectrum in the finished frame, the FFT label's input
+    /// (ui::fft_label::shown_peak): it changes with the picture, not with a start.
     #[inline(never)]
     pub fn fft_peak(&self) -> Option<fft::RunPeak> {
-        let f = self.res.fft.as_ref()?;
-        (f.done && !f.is_raw())
-            .then(|| fft::RunPeak { peak: f.run.peak_dbfs(), of_view: f.view.is_some() })
+        self.fft_lane_peaks()[0].map(|peak| fft::RunPeak { peak, of_view: true })
     }
 
     /// The FFT view is on with its source channel on, and the shown record `rec` of `setup` has no

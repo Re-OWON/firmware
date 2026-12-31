@@ -213,7 +213,7 @@ pub struct Screen<'a> {
 pub struct FftShown {
     /// None = the FFT has never been set.
     pub cfg: Option<scope_core::fft::Fft>,
-    /// The peak of the last finished run.
+    /// The peak of the one spectrum on the screen (TakeRunner::fft_peak).
     pub peak: Option<RunPeak>,
     /// The peak of each CH1+CH2 view trace (TakeRunner::fft_lane_peaks).
     pub lanes: [Option<Peak>; 2],

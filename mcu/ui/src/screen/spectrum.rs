@@ -315,7 +315,7 @@ pub struct LabelInputs {
     /// The channels' ranges and probes: the dBV level offset.
     range: [u8; 2],
     probe: [Probe; 2],
-    /// `fft_label::shown_peak` of the last finished run.
+    /// `fft_label::shown_peak` of the spectrum on the screen.
     peak: Option<Peak>,
     /// The peak of each CH1+CH2 view trace.
     lanes: [Option<Peak>; 2],

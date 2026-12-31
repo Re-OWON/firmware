@@ -88,7 +88,7 @@ pub(crate) fn fine_milli_hz(line: u16, fine: i8, milli_hz: u64, lines: u32) -> u
     (u64::from(at) * milli_hz + whole / 2) / whole
 }
 
-/// The peak of the last finished FFT run.
+/// The peak of the spectrum on the screen, as the label and `SETUP2?` have it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunPeak {
     pub peak: Peak,

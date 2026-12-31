@@ -510,3 +510,29 @@ fn a_change_of_level_unit_or_probe_moves_the_trace_without_a_further_trigger() {
         assert!(changed != before && changed == lanes(&b), "{what}");
     }
 }
+
+/// A stopped record moved by a step, and a running scope whose view is zoomed while no trigger
+/// comes: the label names the peak of the picture until the next one is drawn. Else it reads
+/// `Pk ---` beside a spectrum with a peak, without a trigger for good.
+#[test]
+fn the_label_keeps_the_peak_as_long_as_the_picture() {
+    let zoomed = view_line(1, 0);
+    for (rate, line) in [(&MSPS_1_25, ":HORizontal:OFFSet 1.5"), (&MSPS_1, &zoomed)] {
+        let mut b = Bench::new(rate, 160e3);
+        b.h.line(&view_line(0, 0));
+        b.records();
+        let picture = |b: &Bench| b.h.s.acq.take_run.shown_trace(ChannelId::Ch2).to_vec();
+        let before = picture(&b);
+        b.h.type_unread(line);
+        let mut wrong = Vec::new();
+        for pass in 0..200 {
+            b.h.passes(1);
+            let label = b.label_line(0);
+            if !label.starts_with("Pk 160.0kHz") {
+                wrong.push((pass, label));
+            }
+        }
+        assert_eq!(picture(&b) != before, rate.held, "{line}: only the stopped record is redrawn");
+        assert!(wrong.is_empty(), "{line}: (pass, label) {wrong:?}");
+    }
+}

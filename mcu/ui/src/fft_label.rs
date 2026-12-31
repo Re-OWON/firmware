@@ -216,11 +216,10 @@ const DB_PER_DIV_TEXT: &str = {
     }
 };
 
-/// The label's peak of the last finished take-run FFT run (fpgamap::take_run::TakeRunner::fft_peak:
-/// the run's `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view
-/// counts: a run without a view (another window, source or N) has bins of another N, which the
-/// label would scale with the view's N. None = no such run ("Pk ---",
-/// `FFT?` `peak_hz - peak_db -`).
+/// The label's peak: that of the spectrum on the screen (fpgamap::take_run::TakeRunner::fft_peak).
+/// Only one of the shown FFT view counts: a run without a view (another window, source or N) has
+/// bins of another N, which the label would scale with the view's N. None = no such spectrum
+/// ("Pk ---", `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
     run.and_then(|r| r.of_view.then_some(r.peak))
 }

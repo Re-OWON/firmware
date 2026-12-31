@@ -488,6 +488,12 @@ impl Harness {
         self.passes(PASSES_PER_LINE);
     }
 
+    /// The PC types the short line `text`; no pass runs yet.
+    pub(crate) fn type_unread(&mut self, text: &str) {
+        let line: Vec<u8> = text.bytes().chain(*b"\n").collect();
+        assert_eq!(usb::host::send(CDC_ENDPOINT, &line), Handshake::Ack);
+    }
+
     /// `n` harness passes without a console line.
     pub(crate) fn passes(&mut self, n: u32) {
         for _ in 0..n {

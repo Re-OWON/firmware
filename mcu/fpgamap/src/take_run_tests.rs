@@ -3997,7 +3997,7 @@ fn old_record_run(
 }
 
 /// The first frame published for `rec` shows the spectrum of record `k`: the summary (`SHADOWF?`)
-/// carries this record's generation and peak, and the label's peak is the same one.
+/// carries this record's generation and peak.
 fn assert_first_frame_is_record(sh: &TakeRunner, s: &Setup, rec: RecordView, k: usize, what: &str) {
     let want = overlap_direct(k).peak_bin;
     let l = sh.latest_fft(Some(s), rec).unwrap_or_else(|| panic!("{what}: no summary"));
@@ -4005,11 +4005,6 @@ fn assert_first_frame_is_record(sh: &TakeRunner, s: &Setup, rec: RecordView, k: 
         (l.gen, l.peak_bin),
         (rec.gen, want),
         "{what}: LatestFft of the record shown (gen, peak bin)"
-    );
-    assert_eq!(
-        sh.fft_peak().map(|r| r.peak.bin),
-        Some(want),
-        "{what}: the label's peak is the new record's"
     );
 }
 
