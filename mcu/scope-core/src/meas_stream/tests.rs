@@ -1559,33 +1559,74 @@ fn read(mut levels: LevelHistogram, pops: &[u16]) -> (SignalLevels, Option<Timin
     (levels, timing)
 }
 
-/// CH1 + CH2 of two inputs at rest, 3 to 4 and 2 to 3 codes of noise in 4000 samples: the noise of
-/// both together is no signal, else Math shows a frequency, widths and edge times that change from
-/// read to read with nothing connected.
+/// CH1 + CH2 of two inputs at rest at any place of their means between two codes: the noise of both
+/// together is no signal, else Math shows a frequency, widths and edge times that change from read
+/// to read with nothing connected. The channels have a part of their noise in common.
 #[test]
 fn sum_of_two_flat_channels_has_no_times() {
     use crate::chan_math::{Lane, Math, Op, PairStream, STAGE_POPS};
     let lane = Lane { pos: 0, vdiv_uv: 500_000 };
     let mut r = Lcg(9);
-    let mut noise = |sigma: f64, offset: usize| -> Vec<u16> {
-        // three of its values together: closer to normal noise, which has farther extremes
-        let mut g = || (r.g() + r.g() + r.g()) / 3f64.sqrt();
-        let offset = offset as f64 / 8.0;
-        (0..4000).map(|_| (offset + sigma * g()).round() as i16 as u16).collect()
-    };
-    let mut spans = [0; 256];
-    for i in 0..256 {
-        let (ch1, mut sum) = (noise(0.55, i % 8), noise(0.4, i / 8 % 8));
-        let mut stream = PairStream::new(Math::new(Op::Add, lane, lane), false);
-        for (a, b) in ch1.chunks(STAGE_POPS).zip(sum.chunks_mut(STAGE_POPS)) {
-            stream.lane_a(a);
-            stream.lane_b_pops(b);
+    // three of its values together: closer to normal noise, which has farther extremes
+    let mut g = || (r.g() + r.g() + r.g()) / 3f64.sqrt();
+    for (sigma1, sigma2) in [(0.25, 0.25), (0.39, 0.3), (0.45, 0.35), (0.55, 0.4), (0.9, 0.9)] {
+        for i in 0..100 {
+            let (mean1, mean2) = (f64::from(i % 20) / 20.0, f64::from(i / 20) / 5.0);
+            let (mut ch1, mut sum) = (Vec::new(), Vec::new());
+            for _ in 0..4000 {
+                let common = 0.4f64.sqrt() * g();
+                let mut code = |mean: f64, sigma: f64| {
+                    (mean + sigma * (common + 0.6f64.sqrt() * g())).round() as i16 as u16
+                };
+                ch1.push(code(mean1, sigma1));
+                sum.push(code(mean2, sigma2));
+            }
+            let mut stream = PairStream::new(Math::new(Op::Add, lane, lane), false);
+            for (a, b) in ch1.chunks(STAGE_POPS).zip(sum.chunks_mut(STAGE_POPS)) {
+                stream.lane_a(a);
+                stream.lane_b_pops(b);
+            }
+            let (l, t) = read(LevelHistogram::of_math(), &sum);
+            let t = t.unwrap_or_default();
+            assert_eq!(
+                t,
+                TimingResult::default(),
+                "{sigma1} {sigma2}, means {mean1} {mean2}: {l:?}"
+            );
         }
-        let (l, t) = read(LevelHistogram::of_math(), &sum);
-        spans[usize::from(l.pkpk())] += 1;
-        assert_eq!(t.unwrap_or_default(), TimingResult::default(), "record {i}: {l:?}");
     }
-    assert!(spans[4..=6].iter().sum::<u32>() > 240, "the noise of the two inputs: {spans:?}");
+}
+
+/// CH1 + CH2 of the scope with nothing connected (500 mV/div, 500 kSa/s, codes from -57): most
+/// samples lie on one code, those beside it are more than in normal noise.
+#[test]
+fn recorded_sum_of_two_flat_channels_has_no_times() {
+    let record = "\
+        666566667466677666656566666676766666666566666666667665566666665666565564666\
+        675666767576666666366666665675666766456676667656666654666757676666674666665\
+        666665667665655666646646645466666666665565466666657665567765666465766557655\
+        667756466666467666666666667656576666666576575664664767656566666556665666666\
+        557764566765745667466667666665666766646665555667464776656666665666575666566\
+        567665666666666666666566656666666667676656566565666766666666666666566666666\
+        666665666676656466666666645566757756666666766655756666666646665666666666675\
+        666666656666666676466756657675656566686565566666657466566465656476576666675\
+        666666576654656554556676665656757476554667666666666666665766665666655466765\
+        666564465666666576566677756666666565666666665566566665657466566646665567666\
+        366665666666766666665665676465576666566465566646666566667546645666666664466\
+        756665546665647646767566466667477565556664666656666666666576666675666477656\
+        666565555546566656676664767564666656667655666666656666666666665666646666665\
+        466665476666666566674665746665666466476665666766664666666676665666666676666\
+        666657656666666666646667777766766664666565566566676445666575666664665667666\
+        666666666656646674766665566667666666666666566666666665664666656665646666455\
+        656666666756466667465566665676656666666676654667666676666666676665666666566\
+        666666566665666666666666566666666666666676765665666456666666666666665666766\
+        646666666666665666666675666675666674666566666666667676576666766667666756665\
+        667675665656666667566666765555556666666666666565665666667656666666666666645";
+    let pops: Vec<u16> =
+        record.bytes().map(|digit| (i16::from(digit - b'0') - 57) as u16).collect();
+    let (l, t) = read(LevelHistogram::default(), &pops);
+    assert_eq!((l.min, l.max), (-54, -49));
+    assert_eq!(t.expect("two levels"), TimingResult::default());
 }
 
 /// A signal of a few codes in the same noise is timed, also one of pulses of one sample: else

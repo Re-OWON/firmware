@@ -41,7 +41,7 @@ The steps are `take::Step` (Take, WaitReady, Pop, Replay, Compute, Release, Done
    too), lane A then lane B of the channels on, steps of `CHUNK_POPS` (2048) into streaming accumulators (no sample
    copy); two reads of the held record (`meas_stream.rs`): read 0 = histogram/min/max/sums -> top, base, 10/50/90 %
    levels; read 1 = crossings (period, widths, duty, rise/fall), in steps of `TIMING_CHUNK_POPS`. A record of
-   less than 8 codes whose samples are noise alone has no crossings (`meas_stream/white.rs`; not asked of PEAK pairs). Thresholds need the
+   less than 16 codes whose samples are noise alone has no crossings (`meas_stream/white.rs`; not asked of PEAK pairs). Thresholds need the
    whole record first. A record of at most `MEASURE_MAX_POPS` (8192) samples keeps its read-0 codes in the arena when
    no FFT is configured (`Step::Replay` instead of read 1, `Plan::ram_lanes`); an 8K FFT run replays the FFT input
    codes (`Plan::fft_codes_lane`). A run with an FFT take measures at most one lane (`Config::meas_age`).
