@@ -5,9 +5,9 @@
 //! the job's page (`decode::job::Page`). Columns: "#" (entry number from 1), Time (the entry's
 //! first sample from the trigger), Type (`Kind::name`), Data (`decode::text` `entry_text` in the
 //! menu's Format), Error (`Fault::name`, empty = none).
-use crate::decode::job::Page;
+use crate::decode::job::{DecodeJob, Page};
 use crate::decode::list::{Entry, Fault, MAX_ENTRIES};
-use crate::decode::menu::Format;
+use crate::decode::menu::{Format, PackedOptions};
 use crate::decode::text::entry_text;
 use crate::text::{Text24, rounded};
 use crate::window::FS;
@@ -18,6 +18,22 @@ use core::fmt::Write;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cursor {
     pub sel: u16,
+}
+
+/// The list a selection was set in: the generation of its record and the decode options; None = in
+/// no list yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SetIn(Option<(u32, PackedOptions)>);
+
+/// What a suspended remote message needs of the job's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Query {
+    /// No message is suspended.
+    None,
+    /// It waits for the page it moved the selection to.
+    Page,
+    /// Any other wait: its reply may be half sent from the page.
+    Other,
 }
 
 /// A row move of the table keys.
@@ -75,6 +91,24 @@ impl Cursor {
     /// the last one (0 entries = row 0).
     pub fn within(self, total: u16) -> Cursor {
         Cursor { sel: self.sel.min(last_entry(total)) }
+    }
+
+    /// The selection for the list of `job` on the record `gen` (`RecordView::record_gen`: a look at
+    /// it with another time base keeps the list), asked in every pass: in another list than the one
+    /// it was set in (another record, protocol or option) it goes to the first entry, in the same one
+    /// it stays inside the finished list. A `query` that waits keeps it: a page asked belongs to
+    /// the list of now, after any other wait the list is judged.
+    #[inline]
+    pub fn in_list(self, job: &DecodeJob, gen: u32, set_in: &mut SetIn, query: Query) -> Cursor {
+        if !job.lists() || query == Query::Other {
+            return self;
+        }
+        let before = core::mem::replace(set_in, SetIn(job.list_id().map(|(_, o)| (gen, o))));
+        match query {
+            Query::None if before != *set_in => Cursor::default(),
+            Query::None => job.page().map_or(self, |p| self.within(p.total)),
+            _ => self,
+        }
     }
 
     /// The selected entry of a done page (`first` = its first entry number), None when the page is
@@ -242,6 +276,29 @@ mod tests {
             );
         }
         assert_eq!(c.moved(Move::Last, limit, 8).page(), 255);
+    }
+
+    /// A page that a remote query waits for is of the list of now, also of a new one: the
+    /// selection leaves neither it nor its page, or the query would never see the page. A new
+    /// list that came during another wait starts at its first entry after it.
+    #[test]
+    fn a_waiting_query_keeps_the_selection_of_a_new_list() {
+        use crate::decode::{job::Key, menu::DEFAULT};
+        use crate::window::{Mode, Window};
+        let mut job = DecodeJob::new();
+        let record = |job: &mut DecodeJob, gen: u32| {
+            let key = Key::new(gen, DEFAULT, Window::new(Mode::Pass, 0, 300), 1_000_000);
+            let _ = job.run_take(Some(key.listing(crate::acq::Depth::K64)), 0, false);
+            assert!(job.lists());
+        };
+        let (mut set_in, asked) = (SetIn::default(), Cursor::first_of(3));
+        record(&mut job, 1);
+        assert_eq!(asked.in_list(&job, 1, &mut set_in, Query::Page), asked);
+        assert_eq!(asked.in_list(&job, 1, &mut set_in, Query::None), asked, "answered");
+        record(&mut job, 2);
+        assert_eq!(asked.in_list(&job, 1, &mut set_in, Query::None), asked, "another time base");
+        assert_eq!(asked.in_list(&job, 2, &mut set_in, Query::Other), asked);
+        assert_eq!(asked.in_list(&job, 2, &mut set_in, Query::None), Cursor::default());
     }
 
     #[test]

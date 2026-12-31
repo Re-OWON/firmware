@@ -180,6 +180,7 @@ pub(crate) fn init_ui(
                 key_events: app::keyrep::Repeater::new(),
                 menu: ui::menu::Menu::new(),
                 act: None,
+                list_set_in: scope_core::decode::table::SetIn::default(),
                 cursors: ui::cursor::Cursors::default(),
                 frame: frame,
                 // timers: backlight time, auto shutdown (due = power-off at the next pass top, the

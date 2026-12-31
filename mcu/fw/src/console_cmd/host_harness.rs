@@ -1539,11 +1539,16 @@ mod tests {
     /// The event list key and the samples of a 64K UART record of 200 frames; those numbered in
     /// `bad` have a low stop bit (a framing error).
     fn listed_record(bad: &[u8]) -> (scope_core::decode::job::Key, Vec<u16>) {
+        uart_record(200, bad)
+    }
+
+    /// `listed_record` with `frames` frames, frame k = the low byte of k.
+    fn uart_record(frames: u16, bad: &[u8]) -> (scope_core::decode::job::Key, Vec<u16>) {
         use scope_core::acq::Depth;
         let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;
         // 115200 baud 8N1, byte k = k back to back (as files/src/tests/decode_csv.rs uart_64k)
         let mut bits = vec![true; 20];
-        for k in 0u8..200 {
+        for k in (0..frames).map(|k| k as u8) {
             bits.push(false);
             bits.extend((0..8).map(|i| (k >> i) & 1 == 1));
             bits.extend([!bad.contains(&k), true]);
@@ -1565,6 +1570,12 @@ mod tests {
 
     /// The decode job reads `rec` until the page it was asked for is done.
     fn decode_page(h: &mut Harness, key: scope_core::decode::job::Key, rec: &[u16]) {
+        read_page(h, key, rec);
+        assert!(h.s.acq.decode.page().is_some_and(|p| !p.entries.is_empty()), "a listed page");
+    }
+
+    /// `decode_page`; the page may lie past the end of the list.
+    fn read_page(h: &mut Harness, key: scope_core::decode::job::Key, rec: &[u16]) {
         let j = &mut *h.s.acq.decode;
         while let Some(t) = j.run_take(Some(key), 0, false) {
             j.run_begin(t, 0);
@@ -1573,7 +1584,6 @@ mod tests {
             }
             j.run_end(0, 0);
         }
-        assert!(j.page().is_some_and(|p| !p.entries.is_empty()), "a listed page");
     }
 
     /// The decode job holds a done 64K UART record with an event list (its first entry selected).
@@ -1671,6 +1681,39 @@ mod tests {
         assert_eq!(title(&mut h), "100/100  Page 13/13");
         press(&mut h, Key::Left);
         assert_eq!(title(&mut h), "92/100  Page 12/13");
+    }
+
+    /// Another Baud on a held record gives another list: its first entry is selected. Another
+    /// Format shows the same list: the selection stays.
+    #[test]
+    fn fwhost_another_baud_selects_the_first_entry_of_the_event_list() {
+        use scope_core::decode::{job::Key, menu::DecodeItem, table::Cursor};
+        let mut h = Harness::boot(drive_with(&[]));
+        *h.s.acq.decode = scope_core::decode::job::DecodeJob::new();
+        let (key, rec) = uart_record(500, &[]);
+        // the passes of the main loop with a run read between them, until the selection's page is
+        // done
+        let title = |h: &mut Harness, key: Key| {
+            for _ in 0..3 {
+                read_page(h, key, &rec);
+                let ms = h.ms;
+                let (hw, mut work, power, ..) = h.s.split();
+                crate::pass::keys::pass_menu_act(hw, &mut work, power, ms);
+            }
+            let total = h.s.acq.decode.page().expect("a done page").total;
+            let sel = h.s.ui.menu.list_cursor().sel;
+            String::from(ui::event_list::position_text(sel, total).as_str())
+        };
+        let with = |item: DecodeItem, value: u8| {
+            let options = item.put(key.options.get(), value);
+            Key { options: Key::pack_options(options), ..key }
+        };
+        assert_eq!(title(&mut h, key), "1/500  Page 1/63");
+        h.s.ui.menu.set_inputs(h.s.ui.menu.inputs().with_list_cursor(Cursor { sel: 399 }));
+        assert_eq!(title(&mut h, key), "400/500  Page 50/63");
+        assert_eq!(title(&mut h, with(DecodeItem::Format, 2)), "400/500  Page 50/63");
+        let other = title(&mut h, with(DecodeItem::Baud, 6));
+        assert!(other.starts_with("1/") && !other.starts_with("1/500 "), "{other}");
     }
 
     /// In RUN with List on there is no table: Return moves no selection, opens or closes no menu

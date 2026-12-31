@@ -261,6 +261,8 @@ pub(crate) struct UiState {
     pub(in crate::pass) key_events: app::keyrep::Repeater,
     pub(crate) menu: ui::menu::Menu,
     pub(crate) act: Option<ui::menu::Act>,
+    /// The decode list that the selection of the event list (`Menu::list_cursor`) was set in.
+    pub(in crate::pass) list_set_in: scope_core::decode::table::SetIn,
     pub(crate) cursors: ui::cursor::Cursors,
     /// The UI overlay band every draw outside the sweep's own buffer uses (`pass_draw`, SCREEN,
     /// SHOT?, FRAME?, the screenshots, SHADOWC?); `Sweep` owns the second band.

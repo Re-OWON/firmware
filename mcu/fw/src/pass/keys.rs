@@ -11,7 +11,9 @@ use crate::pass::state::{
 use crate::pass::timers::key_acts;
 use crate::{Hw, settings_io};
 use app::key_route::{KeyStep, KeyUi};
+use app::scpi_tree::{Need, Suspended};
 use console::reply::keys::KeyNote;
+use scope_core::decode::table::Query;
 use ui::note::{FileResult, Message};
 
 pub(crate) mod cold;
@@ -176,15 +178,16 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
     // the held record on the next run read; refused while no list key or a read runs: asked again
     // next pass)
     if files.exports.decode_csv.idle() {
-        // a finished list smaller than the cursor's number (another record, protocol or baud, or a
-        // `:DECode:DATA?` page past the end) brings the cursor to its last entry; not while a SCPI
-        // query waits for the page it asked
+        // the first entry of another list (record, protocol or options); a `:DECode:DATA?` page
+        // past the end brings the cursor to the last entry, once no query waits for that page
+        let query = match usb.instrument.suspended {
+            _ if !usb.scpi.busy() => Query::None,
+            Suspended::Waiting { need: Need::Page { .. }, .. } => Query::Page,
+            _ => Query::Other,
+        };
         let cursor = ui.menu.list_cursor();
-        let kept = acq
-            .decode
-            .page()
-            .filter(|_| !usb.scpi.busy())
-            .map_or(cursor, |p| cursor.within(p.total));
+        let gen = acq.acquire.engine.record().record_gen();
+        let kept = cursor.in_list(acq.decode, gen, &mut ui.list_set_in, query);
         if kept != cursor {
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(kept));
             ui.redraw.request();
