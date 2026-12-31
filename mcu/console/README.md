@@ -88,14 +88,12 @@ that is only stored: `MEM?` reads it (`docs/developer/firmware-state.md`).
 | `HANG` | watchdog test: the main loop spins without a kick, the reset comes first unless the watchdog is stopped; refused with a debugger | `HANG no kick <ms> ms`, later `HANG SURVIVED` when no reset came; `ERR HANG <why>` or `ERR mass storage transfer in progress` |
 | `DMM?` | multimeter link and last raw frames | `%DMM` `device.rs` `dmm` |
 | `DMMUI?` | hold flag and note line of the DMM screen | `DMMUI hold <0\|1> note "<text>"` |
-| `DMMPWR <0\|1>` | multimeter power line | `DMMPWR OK` or `ERR DMMPWR link closed` |
 | `GENZ <counts>` | generator zero trim, in force at once and stored | `%GENZ` `GENZ <counts> ref <n>` or `GENZ <counts> no master` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read; no write to 252, the display's serial bus | `%REG` `REG <r> <v>` |
 | `MEM? <hex addr> <hex len>` | 1 to 90 (hex) bytes of the MCU's RAM or program flash, read in one main-loop pass; the bounds are the `_chip_` symbols of `mcu/fw/memory.x`; the stack guard at the RAM base is refused, a read there would fault | `MEM <hex addr> <hex len> <hex bytes>`; `ERR MEM range` for any other range or length |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP CLEAR` | starts the statistics again; the stack reserve stays | `LOOP CLEARED` |
-| `XE` | the next band push reads a reserved address: the DMA error path must recover | `XE armed: the next band push reads a reserved address` |
 | `SCREEN <n>` | draws a test screen until the next live redraw | `%SCREEN` `SCREEN <n> <name> words <n> us <us>` |
 | `NOTE?` | note line of the page that is up | `NOTE <tag\|-> <text\|->` |
 | `FOCUS?` | what the arrow keys act on | `FOCUS <CH1\|CH2\|HOR\|TRIG\|CURSOR\|FFT>` |

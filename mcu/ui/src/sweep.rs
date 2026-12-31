@@ -76,10 +76,6 @@ pub trait BandSink {
         bytes: &[u8],
         during: impl FnOnce(),
     ) -> Result<(), Self::Error>;
-    /// Error path test (console XE): the failing bus access that stands in for a band push (no push
-    /// runs; the sweep still runs `during` after it).
-    #[cfg(any(test, feature = "debug-cmds"))]
-    fn bus_fault(&mut self) -> Result<(), Self::Error>;
 }
 
 /// The hardware side one sweep call works with: the band sink, the cycle clock (rate =
@@ -171,10 +167,6 @@ pub struct Sweep<'b, E> {
     /// Clock reading of the first pass that had a pending request of the running sweep (None = no
     /// request waiting).
     wall_start: Option<u32>,
-    /// Bus error test (console XE): the next band push is `BandSink::bus_fault` (no push runs;
-    /// `during` still runs).
-    #[cfg(any(test, feature = "debug-cmds"))]
-    push_fault: bool,
     /// Cycle counter ticks per us (the clock function's rate).
     per_us: u32,
     /// What the last `track` saw (None = nothing drawn yet: every band).
@@ -227,8 +219,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
             recent_pass_us: [u32::MAX; LIGHT_WINDOW],
             recent_at: 0,
             wall_start: None,
-            #[cfg(any(test, feature = "debug-cmds"))]
-            push_fault: false,
             per_us: cycles_per_us.max(1), // a rate of 0 would divide by zero in the band times
             drawn: None,
             pending: 0,
@@ -247,12 +237,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// What the console reads of the sweeps.
     pub fn stats(&self) -> &SweepStats<E> {
         &self.stats
-    }
-
-    /// Bus error test (console XE): the next band push fails on the bus (`BandSink::bus_fault`).
-    #[cfg(any(test, feature = "debug-cmds"))]
-    pub fn fail_next_push(&mut self) {
-        self.push_fault = true;
     }
 
     /// A page change's full redraw is waiting or running: the firmware's main loop gives such a
@@ -441,16 +425,6 @@ impl<'b, E: Copy> Sweep<'b, E> {
                     draw(other);
                 }
             };
-            #[cfg(any(test, feature = "debug-cmds"))]
-            if core::mem::take(&mut self.push_fault) {
-                pushed = sink.bus_fault();
-                let mut during = overlap;
-                during();
-                if pushed.is_err() {
-                    break;
-                }
-                continue;
-            }
             pushed = sink.push_while(b, cur.as_bytes(), overlap);
             if pushed.is_err() {
                 break;
@@ -708,8 +682,7 @@ mod tests {
     /// Host model of the firmware sink (fw pass::screen `BandPush`): begin_sweep = glass::display
     /// `write_palette`; set_backlight = its `set_backlight`; push_while = glass::display
     /// `begin_band` + fw `dma` `push_while`, whose `during` runs once after the push started and
-    /// whose error returns before it (`self.finish()?`); bus_fault = fw `dma` `fault_probe` (always
-    /// a bus error).
+    /// whose error returns before it (`self.finish()?`).
     #[derive(Default)]
     struct Sink {
         begins: usize,
@@ -751,9 +724,6 @@ mod tests {
             self.pushes.push((band, bytes.as_ptr() as usize, bytes[0] & 0x0F));
             during();
             Ok(())
-        }
-        fn bus_fault(&mut self) -> Result<(), Fault> {
-            Err(Fault)
         }
     }
 
@@ -1338,9 +1308,9 @@ mod tests {
         );
         assert_eq!(sweep.stats.last_bands as usize, BANDS);
 
-        // XE: the fault push fails too; finish() returns after one error instead of retrying
+        // the next push fails too; finish() returns after one error instead of retrying
         sink.pushes.clear();
-        sweep.fail_next_push();
+        sink.fail_at = Some(sink.calls);
         let mut polls = 0;
         let end = sweep.finish(
             &mut front,
@@ -1354,7 +1324,6 @@ mod tests {
         assert_eq!(end, SweepEnd::Cut, "a failed push leaves the glass cut");
         assert_eq!((sweep.stats.push_errors, polls), (2, 1));
         assert!(sink.pushes.is_empty());
-        assert!(!sweep.push_fault, "the fault test applies to one push only");
         // finish() then runs the re-requested full sweep to the end
         let end = sweep.finish(
             &mut front,
@@ -1370,7 +1339,7 @@ mod tests {
         // a push error ends finish() also once the statistic stands at its saturation
         sweep.stats.push_errors = u16::MAX;
         sink.pushes.clear();
-        sweep.fail_next_push();
+        sink.fail_at = Some(sink.calls);
         let mut polls = 0;
         sweep.finish(
             &mut front,
@@ -1463,7 +1432,7 @@ mod tests {
         let mut draw = |_: &mut Frame| clock.set(clock.get() + 100);
         let mut sink = Sink::default();
         sweep.pending = ALL_BANDS;
-        sweep.fail_next_push();
+        sink.fail_at = Some(sink.calls);
         let mut tracked = 0;
         let end = sweep.finish_tracking(
             &mut |_| tracked += 1,
@@ -1487,7 +1456,7 @@ mod tests {
         let mut draw = draw_fn(&clock, &mut drawn);
         let mut sink = Sink::default();
         sweep.pending = ALL_BANDS;
-        sweep.fail_next_push();
+        sink.fail_at = Some(sink.calls);
         macro_rules! io {
             () => {
                 SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 3 }

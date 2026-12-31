@@ -84,7 +84,6 @@ fn debug_set_is_unknown() {
         b"KEY?",
         b"DMM?",
         b"DMMUI?",
-        b"DMMPWR 1",
         b"GENZ 0",
         b"BL 500",
         b"REG? 1",

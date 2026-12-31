@@ -62,8 +62,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"HANG" => Device(DeviceCmd::Hang),
     b"DMM?" => Device(DeviceCmd::DmmRead),
     b"DMMUI?" => Device(DeviceCmd::DmmUi),
-    b"DMMPWR 0" => Device(DeviceCmd::DmmPwr(false)),
-    b"DMMPWR 1" => Device(DeviceCmd::DmmPwr(true)),
     b"GENZ -4096" => Device(DeviceCmd::GenTrim(-4096)),
     b"GENZ 12" => Device(DeviceCmd::GenTrim(12)),
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
@@ -76,7 +74,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
 const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"LOOP?" => Loop(LoopCmd::Stat),
     b"LOOP CLEAR" => Loop(LoopCmd::Clear),
-    b"XE" => Screen(ScreenCmd::PushFault),
     b"SCREEN 0" => Screen(ScreenCmd::TestScreen(0)),
     b"SCREEN 2" => Screen(ScreenCmd::TestScreen(2)),
     b"NOTE?" => Screen(ScreenCmd::NoteQuery),
@@ -181,7 +178,6 @@ const RESCUE_REFUSED: &[Refused] = &[
 const DEBUG_REFUSED: &[Refused] = &[
     (b"BAT FORCE 0", b"ERR BAT FORCE <1..5000 mV>|OFF"),
     (b"BAT FORCE 5001", b"ERR BAT FORCE <1..5000 mV>|OFF"),
-    (b"DMMPWR 2", b"ERR DMMPWR <0|1>"),
     (b"GENZ 4097", b"ERR GENZ <-4096..4096>"),
     (b"REG? 256", b"ERR register 0..255"),
     (b"REG 1", b"ERR REG <0..255> <0..65535>"),

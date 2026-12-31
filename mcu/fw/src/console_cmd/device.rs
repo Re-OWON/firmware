@@ -47,8 +47,6 @@ pub(super) fn console_device(
             let note = ui::dmm_screen::note_text(ui.dmm_ui.note());
             out.say(reply::dmm_ui(ui.dmm_ui.hold(), note));
         }
-        #[cfg(feature = "debug-cmds")]
-        DeviceCmd::DmmPwr(on) => dmm_power_reply(out, hw, on),
         DeviceCmd::Crash => crash_reply(out),
         DeviceCmd::Uptime => {
             out.say(reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()));
@@ -80,20 +78,9 @@ pub(super) fn console_device(
         | DeviceCmd::Keypad
         | DeviceCmd::DmmRead
         | DeviceCmd::DmmUi
-        | DeviceCmd::DmmPwr(_)
         | DeviceCmd::Hang
         | DeviceCmd::GenTrim(_)
         | DeviceCmd::BatteryForce(_) => {}
-    }
-}
-
-/// `DMMPWR <0|1>`: the DMM supply switched directly, refused while the link to its chip is closed.
-#[cfg(feature = "debug-cmds")]
-fn dmm_power_reply(out: &mut Line, hw: &mut Hw, on: bool) {
-    if hw.dmm.raw_power(on, &mut hw.fpga) {
-        out.say(console::reply_lit(console::lit!(b"DMMPWR OK")));
-    } else {
-        out.say(console::reply_lit(console::lit!(b"ERR DMMPWR link closed")));
     }
 }
 

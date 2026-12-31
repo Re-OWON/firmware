@@ -40,7 +40,7 @@ memmove = { path = "../memmove" }   # memmove and its ARM ABI names (the strong 
 default = ["debug-cmds"]  # the unit image has every debug command
 # The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = the unit's
 # command set; `--no-default-features` builds the image without them.
-debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/debug-cmds", "usbd/debug-cmds"]
+debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "usbd/debug-cmds"]
 # Host tests only (console_cmd/cosim.rs): the FPGA of the harness is the co-simulation model of the real design. A
 # firmware image has no code behind it.
 cosim = []

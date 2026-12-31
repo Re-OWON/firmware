@@ -23,7 +23,7 @@ default = ["debug-cmds"]  # as in the unit image (hds307s-fw): every command
 #   RAMLOADGO; shared with the rescue program, which has no SCPI), REBOOT, the checks of the FPGA image (S1ID?, S1CRC?, RELOAD [A|B], FPGA?),
 #   and the state a host needs before and after an update (ID?, STAT?, BAT?, UP?, CRASH?);
 # - the test commands = every other command: tests and probes that act on the hardware directly (KEY .., ACQ, SCREEN,
-#   SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GENZ, BL, BAT FORCE, KEY?, REG? / REG, MEM?, XE, PIX?,
+#   SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GENZ, BL, BAT FORCE, KEY?, REG? / REG, MEM?, PIX?,
 #   SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, ...). A test command whose effect an SCPI message gives is not kept.
 #   No query is added for a value that is only stored: MEM? reads it (docs/developer/firmware-state.md).
 # The CDC port, its reply queue and the SAVE lines stay in both builds (the rescue set and the USB descriptor need

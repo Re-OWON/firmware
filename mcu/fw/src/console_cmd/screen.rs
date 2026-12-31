@@ -1,5 +1,5 @@
-//! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus
-//! push-fault test (`XE`), note / focus / REF queries (cold: mcu/README.md, flash placement).
+//! Console domain handler: screen: test screens, screenshots, read-back compares, band
+//! dumps, note / focus / REF queries (cold: mcu/README.md, flash placement).
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
@@ -11,7 +11,7 @@ use crate::pass::state::{
 use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare};
 use console::reply::screen as reply;
-use console::{Line, ReadBack, Refusal, ScreenCmd, lit, reply_lit};
+use console::{Line, ReadBack, Refusal, ScreenCmd};
 use files::shot::ShotIo;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::glass::readback::Waiter;
@@ -86,11 +86,6 @@ pub(super) fn console_screen(
                     screenshot(out, flash, glass, &state, link, usb.cdc_tx);
                 }
             }
-        }
-        ScreenCmd::PushFault => {
-            ui.sweep.fail_next_push();
-            ui.redraw.request();
-            out.say(reply_lit(lit!(b"XE armed: the next band push reads a reserved address")));
         }
         ScreenCmd::Pixels(start) => pixels_query(out, hw, start),
         ScreenCmd::NoteQuery => note_query(out, crate::pass::notes::shown_note(ui, acq)),
