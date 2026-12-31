@@ -400,7 +400,7 @@ fn fpga_and_record_put_sites() -> [(&'static str, Message<'static>, Tone, Option
 /// The put sites of the settings fallbacks and of TABLE.BIN: until the next key, but for the
 /// restore result.
 fn settings_fallback_and_table_put_sites()
--> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+-> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
     const UNTIL_KEY: Option<u32> = None;
     [
         (
@@ -424,6 +424,12 @@ fn settings_fallback_and_table_put_sites()
         (
             "Drive not usable: System > System > Unsafe",
             Message::Settings(SettingsFallback::NoStore),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
+        (
+            "Drive full - settings are not kept",
+            Message::Settings(SettingsFallback::DriveFull),
             Tone::Error,
             UNTIL_KEY,
         ),
@@ -860,7 +866,7 @@ fn note_shows_nothing_when_empty() {
     assert_eq!(base.as_bytes(), with.as_bytes());
 }
 
-/// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key,
+/// The notes of a start on factory settings: exact text, tone, console tag, kept until a key,
 /// inside the band in this look; with NOTE_PPM_DIR set the scope screen with each note goes to
 /// `settings_<tag>.ppm` for a look at the renders.
 #[test]
@@ -879,6 +885,12 @@ fn settings_fallback_notes_text_tag_and_picture() {
             "Drive not usable: System > System > Unsafe",
             Tone::Error,
             "NoStore",
+        ),
+        (
+            SettingsFallback::DriveFull,
+            "Drive full - settings are not kept",
+            Tone::Error,
+            "DriveFull",
         ),
     ];
     for (why, text, tone, tag) in want {

@@ -4,7 +4,8 @@ use fat::{Disk, Entry, Error, Sector, Volume};
 /// The root file of a save that ended early (record changed, lend deadline, save deadline): after
 /// `Volume::replace_len` the entry `entry` is full size over unwritten (stale) clusters.
 /// The save keeps it pending and calls `remove` in the first granted lend (retried every pass while
-/// the drive is refused), so no partial file and no lost chain stay behind.
+/// the drive is refused), so no partial file and no lost chain stay behind,
+/// unless the power is cut before (`remove_unfinished` says what is left then).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Partial {
     pub(crate) volume: Volume,

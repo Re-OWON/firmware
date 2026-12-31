@@ -84,7 +84,8 @@ pub struct Facts<'a> {
     /// keep Sample acquisition and its take size as the record depth (`controls::choices_under`).
     pub fft: Fft,
     /// The view and the setup `fft_traces` are read with (`TakeRunner::drawn_view`); None = no
-    /// spectrum is shown (`TakeRunner::has_spectrum`).
+    /// spectrum is shown (`TakeRunner::has_spectrum`) or its signal is cut at the end of its range:
+    /// no peaks.
     pub fft_drawn: Option<(Fft, &'a Setup)>,
     /// The spectra of the take-run, read by `:FFT:PEAK?`.
     pub fft_traces: &'a [Trace; 2],

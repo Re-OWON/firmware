@@ -52,8 +52,8 @@ fn asked(w: &Written) -> Option<(usize, usize, u64)> {
     Some((pre, pre + 1 + post, (reload + 1) * CORE_NS))
 }
 
-/// The record that ends now: `code` = the signal at a time in s from the trigger.
-fn record(w: &Written, code: impl Fn(f64) -> i8) -> Option<Record> {
+/// The record that ends now: `codes` = CH1 and CH2 at a time in s from the trigger.
+fn record(w: &Written, codes: impl Fn(f64) -> [i8; 2]) -> Option<Record> {
     let (pre, wanted, interval_ns) = asked(w)?;
     let fmt = match (w.or(addr::PEAK, 0) & 1, w.or(addr::INTERLEAVE, 0) & 1) {
         (1, _) => Fmt::Peak,
@@ -64,10 +64,10 @@ fn record(w: &Written, code: impl Fn(f64) -> i8) -> Option<Record> {
     let length = wanted.min(Record::capacity(fmt, n));
     let per = fmt.per_elem();
     let trigger = pre.min(length - 1);
-    let samples: Vec<i8> = (0..length * per)
-        .map(|k| code((k as f64 - (trigger * per) as f64) * interval_ns as f64 * 1e-9))
-        .collect();
-    Some(Record::new(fmt, n, 0, [&samples, &samples], Some((trigger, 0))))
+    let (ch1, ch2): (Vec<i8>, Vec<i8>) = (0..length * per)
+        .map(|k| codes((k as f64 - (trigger * per) as f64) * interval_ns as f64 * 1e-9).into())
+        .unzip();
+    Some(Record::new(fmt, n, 0, [&ch1, &ch2], Some((trigger, 0))))
 }
 
 fn sine(t: f64) -> i8 {
@@ -86,10 +86,10 @@ impl Capture {
         Capture { by_hand: true, ..Self::new() }
     }
 
-    /// A record of the signal `code` (time in s from the trigger -> code) ends.
-    pub(crate) fn finish(&mut self, bus: &RegFile<Answers>, code: impl Fn(f64) -> i8) {
+    /// A record of the signals `codes` (time in s from the trigger -> CH1 and CH2) ends.
+    pub(crate) fn finish(&mut self, bus: &RegFile<Answers>, codes: impl Fn(f64) -> [i8; 2]) {
         self.take.status |= status::DONE_ANY;
-        self.take.finish(record(bus.written(), code).expect("a capture runs"));
+        self.take.finish(record(bus.written(), codes).expect("a capture runs"));
     }
 
     /// Before an access: the fw time since the last one, and the record that ended in it.
@@ -103,7 +103,7 @@ impl Capture {
         let Some((_, elements, interval_ns)) = asked(bus.written()) else { return };
         let ran_us = u64::from(now.wrapping_sub(self.started) / CYCLES_PER_US);
         if !self.by_hand && ran_us * 1000 >= elements as u64 * interval_ns {
-            self.finish(bus, sine);
+            self.finish(bus, |t| [sine(t); 2]);
             self.started = now;
         }
     }

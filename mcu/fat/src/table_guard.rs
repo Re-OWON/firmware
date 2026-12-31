@@ -52,9 +52,13 @@ impl TableGuard {
         let volume = Volume::mount(disk).ok()?;
         let dir = volume.lookup(disk, "SYSTEM").ok()??;
         let file = volume.lookup(disk, "SYSTEM/TABLE.BIN").ok()??;
-        let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
-        let whole = file.size == TABLE_BYTES && volume.valid_cluster(file.cluster);
-        if !first || !whole || volume.chain_holds(disk, dir.cluster, [file.cluster; 2]) {
+        let in_first_cluster =
+            file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
+        let complete = file.size == TABLE_BYTES && volume.valid_cluster(file.cluster);
+        if !in_first_cluster
+            || !complete
+            || volume.chain_holds(disk, dir.cluster, [file.cluster; 2])
+        {
             return None;
         }
         Some(TableGuard {
@@ -85,10 +89,12 @@ impl TableGuard {
         let in_dir = cluster == u32::from(self.dir_cluster);
         // The directory blocks that a lookup of the file reads.
         let on_path = (addr >= v.root && addr <= dir) || (in_dir && addr <= file);
-        if cluster == u32::from(self.file_cluster) // the file's data: every byte stays
-            || (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head))
-            || addr == 0 && is_boot_sector(new[0]) != (v.base == 0)
-        {
+        // Every byte of the file's data stays.
+        let file_data = cluster == u32::from(self.file_cluster);
+        let torn_head =
+            (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head));
+        let layout_swap = addr == 0 && is_boot_sector(new[0]) != (v.base == 0);
+        if file_data || torn_head || layout_swap {
             return Verdict::Refused;
         }
         if is_fat {

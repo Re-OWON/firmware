@@ -34,6 +34,8 @@ struct Rate {
 struct Bench {
     h: Harness,
     tone_hz: f64,
+    /// Peak of the tone per channel in codes; past the i8 span the record is cut there.
+    peaks: [f64; 2],
     held: bool,
 }
 
@@ -46,7 +48,7 @@ impl Bench {
         h.line(":ACQuire:DEPMem 32K");
         h.line(&std::format!(":HORizontal:SCALe {}", rate.time_base));
         h.passes(30);
-        let mut b = Bench { h, tone_hz, held: false };
+        let mut b = Bench { h, tone_hz, peaks: [40.0; 2], held: false };
         b.records();
         if rate.held {
             b.h.line("KEY RUNSTOP");
@@ -62,14 +64,15 @@ impl Bench {
 
     /// Records until the spectrum on the screen is one of the present view.
     fn records(&mut self) {
-        let tone_hz = self.tone_hz;
+        let (tone_hz, peaks) = (self.tone_hz, self.peaks);
         if self.held {
             return self.h.passes(200);
         }
         for _ in 0..4 {
             let fpga = self.h.s.hw.fpga.ungated();
             fpga.2.as_mut().unwrap().finish(&fpga.0, |t| {
-                (40.0 * (core::f64::consts::TAU * tone_hz * t).sin()).round() as i8
+                let sine = (core::f64::consts::TAU * tone_hz * t).sin();
+                peaks.map(|peak| (peak * sine).round() as i8)
             });
             self.h.passes(60);
         }
@@ -100,6 +103,33 @@ impl Bench {
         v[setting as usize] = value;
         let (app, mut ports) = acq.app_view(&mut self.h.s.hw.fpga);
         assert!(app.apply(Command::MenuValues(&v), &mut ports).is_ok());
+    }
+
+    /// The Peaks item of the view on.
+    fn peaks_on(&mut self) {
+        let f = self.h.s.acq.take_run.fft_view_cfg().unwrap();
+        let f = scope_core::fft::Fft { peaks: true, ..f };
+        let (app, mut ports) = self.h.s.acq.app_view(&mut self.h.s.hw.fpga);
+        app.apply_fft_view(&mut ports, &mut self.h.s.ui.menu, &f);
+    }
+
+    /// A peak of the spectrum on the screen has its tip in orange.
+    fn has_tips(&self) -> bool {
+        files::refs::TakeRunView::tips(&self.h.s.acq.take_run).iter().any(|tip| !tip.is_empty())
+    }
+
+    /// The Math item of the CH1 menu stepped to the option `index` (`chan_math::MATH_OPTIONS`).
+    fn math(&mut self, index: u8) {
+        for key in ["KEY CH1", "KEY F4"] {
+            self.h.line(key);
+        }
+        for _ in 0..scope_core::chan_math::MATH_OPTIONS.count() {
+            if self.h.s.acq.app.settings().math() == index {
+                return;
+            }
+            self.h.line("KEY F2");
+        }
+        panic!("no Math option {index}");
     }
 
     /// Save > Reference of CH2 (the lane of the spectrum) into `slot`.
@@ -319,7 +349,7 @@ fn no_reader_names_a_tone_of_an_earlier_spectrum() {
     let (acq, ui) = (&*b.h.s.acq, &*b.h.s.ui);
     let live = acq.app.acq_setup().expect("set up");
     let (_, fft) = crate::pass::screen::fft_shown(acq, &live, &ui.cursors);
-    assert!(fft.no_fft, "a record with an FFT");
+    assert_eq!(fft.notice, Some(ui::fft_label::Notice::NoFft), "a record with an FFT");
     if let Some(peak) = fft.table.expect("Peaks On").table.row(0) {
         wrong.push(std::format!("table {peak:?}"));
     }
@@ -342,4 +372,51 @@ fn no_reader_names_a_tone_of_an_earlier_spectrum() {
     let next = b.h.line(":FFT:PEAK?");
     let hz: f64 = next.split(',').next().unwrap().trim().parse().unwrap();
     assert!((hz - 160e3).abs() < 1.0, "the next spectrum: {next}");
+}
+
+/// A signal past the end of its range has peaks that are not its own: no reader gives them, and the
+/// label says which signal is cut. A channel the spectrum is not made of does not count. With Peaks
+/// on the orange tips go too, and come back with a signal in range; the Math trace leaves none.
+#[test]
+fn a_cut_signal_has_no_peaks_and_the_label_names_it() {
+    const ADD: u8 = 1;
+    const LPF1: u8 = 4;
+    let whole = "Pk 160.0kHz";
+    for (source, math, peaks, text) in [
+        (1, 0, [40.0, 400.0], whole),
+        (1, 0, [400.0, 40.0], "CH1 too large"),
+        (4, 0, [40.0, 400.0], "CH2 too large"),
+        (3, ADD, [40.0, 40.0], whole),
+        (3, ADD, [100.0, 100.0], "Math too large"),
+        (3, LPF1, [40.0, 400.0], whole),
+    ] {
+        let at = std::format!("source {source} Math {math} peaks {peaks:?}");
+        let mut b = Bench::new(&MSPS_1, 160e3);
+        if math != 0 {
+            b.math(math);
+        }
+        b.peaks = peaks;
+        b.h.line(&view_line(0, 0).replacen("HANN 1", &std::format!("HANN {source}"), 1));
+        b.records();
+        let label = b.label_line(0);
+        assert!(label.starts_with(text), "{at}: {label:?}");
+        let scpi = b.h.line(":FFT:PEAK?");
+        assert_eq!(scpi.trim() == "9.91e37,9.91e37", text != whole, "{at}: {scpi:?}");
+        b.csv();
+        let csv = String::from_utf8(file("FFT.CSV").expect("exported")).unwrap();
+        assert_eq!(csv.lines().any(|l| l.starts_with("Peak")), text == whole, "{at}");
+        // started again without a new record: the spectrum of the cut signal is still on the screen
+        for _ in 0..2 {
+            b.h.line("KEY RUNSTOP");
+            b.h.passes(100);
+        }
+        let label = b.label_line(0);
+        assert!(text == whole || label.starts_with(text), "{at}: started again {label:?}");
+        b.peaks_on();
+        b.records();
+        assert_eq!(b.has_tips(), text == whole && math == 0, "{at}: tips");
+        b.peaks = [40.0; 2];
+        b.records();
+        assert_eq!(b.has_tips(), math == 0, "{at}: tips in range again");
+    }
 }

@@ -84,7 +84,7 @@ def rust_const(path, name):
 
 
 def package_text(fpga_path, name):
-    """Text of `name` (stamp.txt / build.txt) beside the .fpga.bin; a missing file is refused: an image file copied alone has no record of
+    """Text of `name` (stamp.txt / build.txt) beside the image; a missing file is refused: an image file copied alone has no record of
     the checks its bits passed (copy the whole package)."""
     p = os.path.join(os.path.dirname(os.path.abspath(fpga_path)), name)
     if not os.path.exists(p):
@@ -94,7 +94,7 @@ def package_text(fpga_path, name):
 
 
 def stamp_word(fpga_path, word, pattern):
-    """The value of `word=` on the DEVIATIONS line of the stamp.txt next to the .fpga.bin; a stamp.txt without that line or word is refused
+    """The value of `word=` on the DEVIATIONS line of the stamp.txt next to the image; a stamp.txt without that line or word is refused
     (pnr.sh writes both: a stamp without one has no record to compare the --build / --image of the call with)."""
     m = re.search(r'^DEVIATIONS:.*\b%s=(%s)\b' % (word, pattern), package_text(fpga_path, 'stamp.txt'), re.M)
     if not m:
@@ -104,7 +104,7 @@ def stamp_word(fpga_path, word, pattern):
 
 
 def stamp_image(fpga_path):
-    """image= (product / debug / unit) of the DEVIATIONS line of the stamp.txt next to the .fpga.bin; no stamp.txt, and a stamp without
+    """image= (product / debug / unit) of the DEVIATIONS line of the stamp.txt next to the image; no stamp.txt, and a stamp without
     that word, is refused."""
     return stamp_word(fpga_path, 'image', r'\w+')
 

@@ -310,7 +310,7 @@ fn burst_code(t: f64) -> i8 {
 /// A burst ends: its record is finished.
 fn burst(h: &mut Harness) {
     let fpga = h.s.hw.fpga.ungated();
-    fpga.2.as_mut().unwrap().finish(&fpga.0, burst_code);
+    fpga.2.as_mut().unwrap().finish(&fpga.0, |t| [burst_code(t); 2]);
 }
 
 /// The passes until the next burst, `ends_ms` = the end of the last one.

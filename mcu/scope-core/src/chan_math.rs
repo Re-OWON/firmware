@@ -28,6 +28,22 @@ pub enum Op {
     Lpf2,
 }
 
+impl Op {
+    /// The channels (CH1, CH2) the result is made of.
+    pub fn reads(self) -> [bool; 2] {
+        self.lpf_lane().map_or([true; 2], |lane| [lane == 0, lane == 1])
+    }
+
+    /// The LPF source lane (0 = A / CH1, 1 = B / CH2); None for the two-lane ops.
+    fn lpf_lane(self) -> Option<usize> {
+        match self {
+            Op::Lpf1 => Some(0),
+            Op::Lpf2 => Some(1),
+            Op::Add | Op::Sub | Op::Mul => None,
+        }
+    }
+}
+
 /// IIR shift k of each Math cutoff option (alpha = 2^-k).
 pub const CUTOFF_SHIFTS: [u8; 5] = [2, 3, 4, 5, 6];
 /// The cutoff menu options: the -3 dB point as a fraction of the sample rate (see the module
@@ -143,15 +159,6 @@ impl Math {
         self
     }
 
-    /// The LPF source lane (0 = A / CH1, 1 = B / CH2); None for the two-lane ops.
-    fn lpf_lane(&self) -> Option<usize> {
-        match self.op {
-            Op::Lpf1 => Some(0),
-            Op::Lpf2 => Some(1),
-            _ => None,
-        }
-    }
-
     pub fn op(&self) -> Op {
         self.op
     }
@@ -191,6 +198,8 @@ pub struct PairStream {
     /// LPF: the filter of the source lane, one step per pop of a Sample record, one per bound of
     /// every pair of a PEAK one.
     lpf: Option<Lpf>,
+    /// A code `lane_b_pops` made is at an end of the i8 code span.
+    clipped: bool,
 }
 
 /// The filter state of one record pass: one `lpf_step` accumulator per PEAK bound ([0] = the lower
@@ -213,7 +222,7 @@ pub struct Lpf {
 impl Lpf {
     /// The filter of `math`; None for the two-lane ops.
     pub fn of(math: &Math) -> Option<Lpf> {
-        math.lpf_lane().map(|lane| Lpf {
+        math.op.lpf_lane().map(|lane| Lpf {
             acc: [None; 2],
             shift: u32::from(math.shift),
             pos: math.pos[lane],
@@ -251,7 +260,7 @@ impl Lpf {
 impl PairStream {
     /// `peak`: the lanes are PEAK records (min/max pop pairs, module header).
     pub fn new(math: Math, peak: bool) -> PairStream {
-        PairStream { math, peak, stage: [0; STAGE_POPS], n: 0, lpf: Lpf::of(&math) }
+        PairStream { math, peak, stage: [0; STAGE_POPS], n: 0, lpf: Lpf::of(&math), clipped: false }
     }
 
     /// `new` continued at filter state `acc` (`filter_state` of the stream that combined the
@@ -274,6 +283,12 @@ impl PairStream {
 
     pub fn math(&self) -> &Math {
         &self.math
+    }
+
+    /// A code of the pops so far (`lane_b_pops`) is at an end of the code span: the result can be
+    /// past it (the rule of `meas_stream::SignalLevels::clipped`).
+    pub fn clipped(&self) -> bool {
+        self.clipped
     }
 
     /// Stages lane A's next chunk (<= STAGE_POPS pops, the code = the low byte; PEAK: an even
@@ -359,16 +374,17 @@ impl PairStream {
         if let Some(f) = self.lpf.as_mut() {
             for (i, p) in b.iter_mut().enumerate() {
                 *p = math_pop(f.step(a[i], code(*p)));
+                self.clipped |= at_span_end(*p);
             }
             self.n = 0;
             return n;
         }
-        match m.op {
+        self.clipped |= match m.op {
             Op::Add => codes_in_place(m.lin(false), m.pos, a, b),
             Op::Sub => codes_in_place(m.lin(true), m.pos, a, b),
             Op::Mul => codes_in_place(MulK, m.pos, a, b),
-            Op::Lpf1 | Op::Lpf2 => {} // above
-        }
+            Op::Lpf1 | Op::Lpf2 => false, // above
+        };
         self.n = 0;
         n
     }
@@ -468,11 +484,22 @@ pub fn pop_excess(pop: u16) -> i32 {
     if code(pop) < 0 { -off } else { off }
 }
 
-/// `b[i] = math_pop(Math::code(a[i], b[i]))` (`PairStream::lane_b_pops`), equal lengths.
-fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
+/// The code of `pop` is the first or the last of the i8 code span. Not the high byte of a
+/// `math_pop`: it is 0 for a clip of less than half an `EXCESS_STEP`.
+#[inline(always)]
+fn at_span_end(pop: u16) -> bool {
+    matches!(code(pop), i8::MIN | i8::MAX)
+}
+
+/// `b[i] = math_pop(Math::code(a[i], b[i]))` (`PairStream::lane_b_pops`), equal lengths; true = one
+/// of them is `at_span_end`.
+fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) -> bool {
+    let mut clipped = false;
     for (p, &ca) in b.iter_mut().zip(a) {
         *p = math_pop(k.m(i32::from(ca) - pos[0], i32::from(code(*p)) - pos[1]));
+        clipped |= at_span_end(*p);
     }
+    clipped
 }
 
 /// `Kernel::bounds` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi;
@@ -534,6 +561,10 @@ pub struct OpChoice {
 }
 
 impl OpChoice {
+    pub fn op(self) -> Op {
+        self.op
+    }
+
     /// The choice `pack` packed; None = Off.
     pub fn of(packed: u8) -> Option<OpChoice> {
         op_of(packed).map(|op| OpChoice { op, cutoff: packed >> 4 })
@@ -570,7 +601,7 @@ pub fn display_read(
 ) -> (crate::window::Window, u16) {
     use crate::window::{Mode, Window, take_window};
     let read = take_window(display);
-    if math.lpf_lane().is_none() {
+    if math.op.lpf_lane().is_none() {
         return (read, 0);
     }
     let base = match display.mode {
@@ -933,6 +964,25 @@ mod tests {
                 };
                 assert_eq!(got, want, "{op:?} peak {peak}");
             }
+        }
+    }
+
+    /// A product past the code span is cut for the spectrum (`clipped`) as for the measurements,
+    /// also when it is past the end by less than an excess step: 9 div, and 129 codes. Else the
+    /// label gives the peaks of a cut product.
+    #[test]
+    fn a_product_past_the_span_is_clipped_as_the_measurements_say() {
+        let m = Math::new(Op::Mul, lane(0, 100_000), lane(0, 100_000));
+        for (a, b, product) in [(75, 75, 225), (43, 75, 129), (42, 75, 126)] {
+            assert_eq!(m.code(a, b), product);
+            let mut record = pops(&[b; STAGE_POPS], 0);
+            let mut stream = PairStream::new(m, false);
+            stream.lane_a(&pops(&[a; STAGE_POPS], 0));
+            stream.lane_b_pops(&mut record);
+            let mut levels = crate::meas_stream::LevelHistogram::of_math();
+            levels.add(&record);
+            let measured = levels.finish().expect("samples").clipped();
+            assert_eq!((stream.clipped(), measured), (product > 127, product > 127), "{product}");
         }
     }
 

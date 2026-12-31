@@ -33,6 +33,21 @@ impl Channel {
     }
 }
 
+/// The FFT view of an export as the screen has it.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    /// None = no spectrum is shown.
+    pub view: Option<Fft>,
+    pub rate_milli_sps: u64,
+    pub ch_on: [bool; 2],
+    /// Per channel dBV - dBFS in tenths and the probe's unit
+    /// (`scope_core::fft::level_offset_tenths` of the shown range and probe), used only in the dBV
+    /// Unit.
+    pub scale: [Scale; 2],
+    /// The signal is cut at the end of its range: the file has the columns and no peaks.
+    pub too_large: bool,
+}
+
 /// What the lines are made from: copied from the view at the request, the columns checked against
 /// every pass.
 #[derive(Clone, Copy)]
@@ -83,14 +98,9 @@ impl Head {
     /// The head of the view `f`: the shown spectra (CH1+CH2 = every channel that is on and has a
     /// run, the screen's lanes, else trace 0), the shown span, the peak table of the first lane.
     /// None = no spectrum shown (FFT off, no run).
-    fn new(
-        f: Option<Fft>,
-        rate_milli_sps: u64,
-        ch_on: [bool; 2],
-        scale: [Scale; 2],
-        traces: &[Trace; 2],
-    ) -> Option<Head> {
-        let f = f.filter(|f| f.on)?;
+    fn new(shown: &Shown, traces: &[Trace; 2]) -> Option<Head> {
+        let Shown { rate_milli_sps, ch_on, scale, .. } = *shown;
+        let f = shown.view.filter(|f| f.on)?;
         let mut lane = [0u8; 2];
         let mut lanes = 0;
         for i in 0..2 {
@@ -116,7 +126,7 @@ impl Head {
             view: fft::columns(&f),
             rate_milli_sps,
             table,
-            rows: table.len(),
+            rows: if shown.too_large { 0 } else { table.len() },
             sum: 0,
             scale: [DBFS; 2],
         };
@@ -217,22 +227,12 @@ impl FftCsvIo {
     /// Start the export of the shown FFT view `f` (the take-run's view config) at `rate_milli_sps`
     /// (the shown setup's acq::AcqDerived::rate_milli_sps), `ch_on` = the shown setup's channel
     /// enables. The outcome at once when it cannot start:
-    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `scale` = per channel dBV -
-    /// dBFS in tenths and the probe's unit (`scope_core::fft::level_offset_tenths` of the shown
-    /// range and probe), used only in the dBV Unit.
-    pub fn request(
-        &mut self,
-        f: Option<Fft>,
-        rate_milli_sps: u64,
-        ch_on: [bool; 2],
-        scale: [Scale; 2],
-        traces: &[Trace; 2],
-        ms: u32,
-    ) -> Option<Outcome> {
+    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown).
+    pub fn request(&mut self, shown: &Shown, traces: &[Trace; 2], ms: u32) -> Option<Outcome> {
         let refuse = if !self.idle() {
             Some(FileResult::Busy)
         } else {
-            match Head::new(f, rate_milli_sps, ch_on, scale, traces) {
+            match Head::new(shown, traces) {
                 Some(head) => {
                     self.head = head;
                     None

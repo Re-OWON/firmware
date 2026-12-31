@@ -161,8 +161,7 @@ pub(super) fn render_failed(
 /// One pass of a running data log: a mode change away from the logged mode stops it (the decode
 /// log: also a setup that rolls, whose records share samples), a due row is
 /// built (the only per-interval work) and queued (the decode log: rows of a new live list), the
-/// writer steps (a sector write only when its flush policy says so), the end shows its word (menu
-/// item box in scope mode, the DMM note line in DMM mode).
+/// writer steps (a sector write only when its flush policy says so), the end is told (`log_end`).
 #[inline(never)]
 pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::logger::{LogSource, dmm_row, scope_row};
@@ -205,9 +204,11 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     }
 }
 
-/// The end of a data log is told: the menu offers Start again, and the note (menu item box in scope
-/// mode, the DMM note line in DMM mode) says how it ended. The end of the log poll (`log_step`) and
-/// of the log that `FileState::flush_now` ended before the PC got the unsafe drive.
+/// The end of a data log is told: the menu offers Start again, and a note says how it ended. A DMM
+/// log: the DMM note line. Else the item box of Start for a short word, and the note line for the
+/// reason why no file could be made: such a text can be wider than the box. The end of the log poll
+/// (`log_step`) and of the log that `FileState::flush_now` ended before the PC got the unsafe
+/// drive.
 #[inline(never)]
 pub(crate) fn log_end(
     acq: &mut AcqState,
@@ -216,14 +217,14 @@ pub(crate) fn log_end(
     note: files::FileResult,
     ms: u32,
 ) {
+    use files::FileResult::{Exists, LogFull, LogStopped, Saved};
     acq.app.set_log_running(false);
-    if note == files::FileResult::NotUsable && source != files::logger::LogSource::Dmm {
-        // the word is wider than the item box
+    let dmm = source == files::logger::LogSource::Dmm;
+    if dmm || matches!(note, Saved | Exists | LogFull | LogStopped) {
+        log_note(ui, dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
+    } else {
         ui.menu.clear_note(ui::menu::Act::LogStart);
         file_result_note(ui, ms, note, None);
-    } else {
-        let dmm = source == files::logger::LogSource::Dmm;
-        log_note(ui, dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
     }
     ui.redraw.request();
 }

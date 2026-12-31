@@ -2376,22 +2376,23 @@ fn the_box_leaves_the_listed_tips_free_and_stands_still() {
     }
 }
 
-/// The fw's one bool (`FftShown::no_fft`) is an input of the label: a change redraws, the label
+/// The fw's reason (`FftShown::notice`) is an input of the label: a change redraws, the label
 /// then carries the reason whatever the last peak, and `FFT?` is the same with it set or clear (dB,
 /// dBV, Peaks on).
 #[test]
-fn no_fft_bool_redraws_and_names_the_reason() {
+fn a_notice_redraws_and_names_the_reason() {
+    use crate::fft_label::Notice;
     use scope_core::fft::{Fft, Unit};
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let mut texts = SpectrumTexts::default();
-    let mut at = |no_fft| {
+    let mut at = |notice| {
         let fft =
-            FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), no_fft, ..FftShown::default() };
+            FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), notice, ..FftShown::default() };
         texts.update(&o.shown, [Probe::X1; 2], &fft);
         screen::Drawn::of(&Screen { fft: &texts, ..view(&o, Page::Scope, Overlay::None) }, false)
     };
-    let [clear, set, again] = [false, true, false].map(&mut at);
+    let [clear, set, again] = [None, Some(Notice::NoFft), None].map(&mut at);
     assert_ne!(screen::dirty(&clear, &set), 0, "the flag alone redraws");
     assert_ne!(screen::dirty(&set, &again), 0, "and back");
     // the label: the text instead of a peak; the stale peak (a peak held) does not bring it back
@@ -2400,16 +2401,14 @@ fn no_fft_bool_redraws_and_names_the_reason() {
         for table in [false, true] {
             let cfg = Fft { unit, peaks: table, ..cfg };
             let peaks = table.then_some(scope_core::fft_peaks::ShownPeaks::EMPTY);
-            let fft = |no_fft| FftShown {
+            let fft = |notice| FftShown {
                 cfg: Some(cfg),
                 peak: run_peak(100, 3000),
                 table: peaks,
-                no_fft,
+                notice,
                 ..FftShown::default()
             };
-            let (l0, l1) =
-                (label_of(&shown, &fft(false)).unwrap(), label_of(&shown, &fft(true)).unwrap());
-            assert!(!l0.no_fft && l1.no_fft);
+            let [l0, l1] = [None, Some(Notice::NoFft)].map(|n| label_of(&shown, &fft(n)).unwrap());
             let (mut a, mut b, mut t) = (
                 std::string::String::new(),
                 std::string::String::new(),

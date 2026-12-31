@@ -14,6 +14,9 @@ After Run/Stop at a depth of 32K or 64K, Wave csv holds every sample. Otherwise 
 the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
 
 Wave csv and Image bmp replace a file with the same number.
+If the power goes during a save, that file is damaged until you save it again. A log keeps its rows up to then.
+
+At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
 The scope does not save while its battery is low.
 
 On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
@@ -27,7 +30,7 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 5. Press F4 (Start). The same key, now Stop, ends the log.
 
 The log writes the values that are on the screen. While the scope is stopped, it goes on with the last ones.
-While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room: with
+While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room in one piece: with
 four values every second about 6 hours. Then the log ends with the note `Log full`. For a night choose 10s or 60s.
 
 ## Write the decoded frames over hours
@@ -43,7 +46,7 @@ Two rows of the file are no frames; the column Type names them, the column Data 
 
 A decode log fits a slow bus, for example a sensor that reports once a second. Times between two records are right to about 0.1 s.
 
-The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`.
+The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room in one piece: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`.
 
 A decode log needs a running scope with Decode on. Otherwise Start shows a note: `Decode off`; `No decode` when Acquisition is Peak, an input of the bus is off or the timebase is too slow for the bus; `Scope stopped`; or `Roll mode`. A change to a rolling timebase ends a running decode log.
 
@@ -74,8 +77,11 @@ A saved spectrum is drawn only over a spectrum with the same start, frequency pe
 
 While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
 
+If a power cut during a save took free room from the drive, eject the drive and check it on the PC while the scope runs: on Linux the check turns the lost room into files such as `FSCK0000.REC`, which you delete.
+After a refused change the PC can write nothing more until you eject the drive and plug the cable in again; the steps below are only for a check that ends in write errors, and for a format.
+
 1. Press System, F2 (System), F3 (Unsafe drive), and F3 again to confirm. The scope saves nothing from now on.
-2. Check the drive on the PC, or format it as FAT, and eject it. A format also erases the settings, S1 to S8, the references and the Self-cal.
+2. Check the drive on the PC, or format its partition as FAT, and eject it. Keep the partition and the partition table as they are: the protection of the files against a power cut needs them. A format also erases the settings, S1 to S8, the references and the Self-cal.
 3. Press System, F2 (System), then F3 twice: the scope restarts.
 4. If the scope says that `TABLE.BIN` is missing or changed, use System > Restore (F3 on page 2).
 5. After a format, disconnect both inputs and run Self-cal (page 2 of the same menu).

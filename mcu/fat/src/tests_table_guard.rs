@@ -876,6 +876,40 @@ fn fsck_repair(d: &[u8]) -> (Vec<u8>, Vec<Verdict>) {
     (after, verdicts)
 }
 
+/// Room that a power cut in a save left without a file comes back with a check on the PC, which
+/// makes a file of it, and the delete of that file: the guard refuses no block of either. A refusal
+/// would end every write of the PC, and the room stayed lost.
+#[test]
+fn a_check_on_the_pc_gives_a_lost_chain_back() {
+    for good in drives() {
+        let v = places(&good).0;
+        let is_free = |c: &u16| fat12_get(&good[v.fat as usize..], *c) == 0;
+        let free: Vec<u16> = (2..v.clusters as u16 + 2).filter(is_free).take(256).collect();
+        let mut lost = good.clone();
+        for fat in (v.fat..v.root).step_by(v.fat_stride() as usize) {
+            for (i, &c) in free.iter().enumerate() {
+                let next = free.get(i + 1).copied().unwrap_or(FAT12_EOC);
+                fat12_set(&mut lost[fat as usize..][..SECTOR], c, next);
+            }
+        }
+        let check = |d: &[u8]| {
+            let mut text = String::new();
+            on_file(&d[VOL..], |p| text = run("fsck.fat", &["-n", p]).1);
+            text
+        };
+        assert!(check(&lost).contains("unused cluster"), "{}", check(&lost));
+        assert!(TableGuard::find(&mut Mem::new(lost.clone())).is_some());
+        let (after, verdicts) = fsck_repair(&lost);
+        assert!(!verdicts.is_empty() && verdicts.iter().all(|v| *v == Pass), "{verdicts:?}");
+        assert!(!check(&after).contains("unused cluster"), "{}", check(&after));
+        let deleted = mtools(&after, "mdel", &["::FSCK0000.REC"]);
+        let (now, verdicts) = write_blocks(&after, &deleted, &[]);
+        assert_eq!(count(&verdicts, Pass), verdicts.len(), "{verdicts:?}");
+        assert!(free.iter().all(|&c| fat12_get(&now[v.fat as usize..], c) == 0));
+        assert!(!check(&now).contains("unused cluster"), "{}", check(&now));
+    }
+}
+
 /// TABLE.BIN starts at a cluster of its own directory: there is no table to keep, and the PC can
 /// repair the drive. Its own cluster leads into the directory: the table is kept, and a repair that
 /// frees the directory is refused; one that ends the file's chain passes. The restore leaves a

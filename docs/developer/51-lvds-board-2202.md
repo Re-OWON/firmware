@@ -2,7 +2,7 @@
 
 What the board of the HDS2202 models (`hds2202_ls`) needs on top of the [first LVDS board](50-lvds-board.md).
 **The scope image and the restore image are built and pass every check of the build, and a release has a file for this
-board, `REOWON-HDS2202-HDS3202S.UPP`. Nothing has run on such a scope.** What the first board built is used as it is: the route from K3 into PLL0, the link rows and the start of the
+board, `reowon-hds2202_ls-update-….upp`. Nothing has run on such a scope.** What the first board built is used as it is: the route from K3 into PLL0, the link rows and the start of the
 link. The grades are those of page 50.
 
 ## 1. Decisions

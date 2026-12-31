@@ -31,7 +31,8 @@ one line; further lines are distortion or something that leaks into the signal.
   Two signals less than two pixels apart on the screen can also be one row: raise the zoom.
   THD counts the harmonics 2 to 6 of the strongest signal that are inside the picture, one without a row at the level of its line. The peak rows of an FFT.CSV are signals, not lines of the file.
   The table leaves out what does not stand clearly above the noise of the record. That limit is the same at every zoom. A row is also at most 60 dB below the strongest signal in the picture.
-  The tips of the peaks of the table are orange in the spectrum, except while the Math trace is on.
+  The tips of the peaks of the table are orange in the spectrum, except while the Math trace is on or the label says that a
+  signal is too large.
   The number of its row stands above and right of the tip of each peak, in the colour of the channel; where the numbers of
   the axis are above the tip, it stands right of the peak, and left of the tip where a higher peak is close to the right. Where the table would hide such a peak, the table stands lower. A peak it still hides has no
   number in the spectrum, nor has one that stands so close to others that there is no room for its number on either side.
@@ -43,6 +44,8 @@ The FFT uses 16K points and does not run while the trace rolls. Press Run/Stop t
 Of a longer stopped record it uses the 16K samples around the middle of the screen.
 A stopped record that was taken with Acquisition Peak can have no FFT: the scope then shows `No FFT: press RUN/STOP`, and
 Run/Stop gives the spectrum.
+A signal past the end of its range is cut, and the label then says `CH1 too large`, `CH2 too large` or `Math too large`
+in place of the peaks and THD: choose a larger V/div, or a larger scale for Math; until then `:FFT:PEAK?` gives no peak.
 Pk-pk and the other measurements use the whole record.
 
 ## Measure between two lines

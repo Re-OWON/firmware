@@ -96,7 +96,7 @@ We keep these forms so that PC programs made for the original can go on working,
   numbers, such as the ready row 0x49, the backlight 0xAD and the colours from 0xC0, are those of the original.
 - The MCU application and the bootloader, written in Rust. Two parts are other people's open source: the USB driver
   `usbd` is derived from stm32-usbd, and `vendor/usb-device` is the crate of that name with one change.
-- Our release files, one for each board (`REOWON-HDS307S-HDS272-HDS242.UPP`, `REOWON-HDS2102-HDS310S.UPP`,
-  `REOWON-HDS2202-HDS3202S.UPP`), whose names and layout are not those of the original; the PC tool reads them, nothing on the scope does.
+- Our release files, one for each board (`reowon-<board>-update-<version>-<build id>.upp`),
+  whose names and layout are not those of the original; the PC tool reads them, nothing on the scope does.
 - The saved settings `NSETUP.BIN` and the reference waveforms `NREF.BIN`.
 - Functions the original does not have; `docs/` marks them OWN.

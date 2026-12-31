@@ -242,8 +242,9 @@ pub(super) fn hold_frame(
 }
 
 /// The peaks of the FFT view `cfg` as drawn over `s`: their table, and with the Peaks item on their
-/// tips in the frame go to span lane 2, unless the Math trace is on it. After the hold, so that a
-/// held picture keeps every column; right before `finished`.
+/// tips in the frame go to span lane 2, unless the Math trace is on it or the signal is too large
+/// (the label then gives no peaks). After the hold, so that a held picture keeps every column;
+/// right before `finished`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft, s: &Setup) {
@@ -251,8 +252,9 @@ pub(super) fn colour_peaks(res: &Results, bufs: &mut TakeRunBufs, cfg: &fft::Fft
     bufs.peaks = ShownPeaks::of(&bufs.view_trace, &drawn, s, res.view.lower);
     if res.math.of_run(s).is_none() {
         bufs.frame.unmark();
+        let marked = drawn.peaks && res.fft_too_large(cfg.source).is_none();
         // the weakest first: the tip of a lower spike does not go on into the cut one beside it
-        for n in (0..MAX_ROWS).rev().filter(|_| drawn.peaks) {
+        for n in (0..MAX_ROWS).rev().filter(|_| marked) {
             let Some(col) = bufs.peaks.table.column(n) else { continue };
             // the one spectrum of a view is drawn in the lane of CH2
             let lane = if drawn.source.is_both() { bufs.peaks.lane_of(n) } else { 1 };

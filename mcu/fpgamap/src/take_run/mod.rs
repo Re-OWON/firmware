@@ -50,7 +50,7 @@ pub use arena::Arena;
 pub use debug_reads::{CompareBufs, SeenSpans};
 use done::*;
 use fft_state::*;
-pub use fft_state::{LatestFft, RunFft};
+pub use fft_state::{LatestFft, RunFft, TooLarge};
 pub(crate) use pops::pop_burst;
 pub use pops::{DecodeSink, STAGE};
 pub use request::{RunReads, RunRecord};

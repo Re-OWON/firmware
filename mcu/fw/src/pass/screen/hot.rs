@@ -1,6 +1,7 @@
 //! The parts that run in every pass or take: `mcu/fw/memory.x` places each module of this name in
 //! the fast flash.
 use super::*;
+use ui::fft_label::Notice;
 
 /// The drawn frame's held flag, read again from the FPGA while no band sweep runs (a running sweep
 /// keeps the flag its bands began with); true when it was refreshed.
@@ -47,13 +48,18 @@ pub(crate) fn fft_shown<'a>(
         traces,
         run.fft_shown_peaks(),
     );
+    let lacks_record = run.fft_lacks_record(live, &acq.acquire.engine.record());
     let fft = ui::screen::FftShown {
         cfg: Some(cfg),
         peak: run.fft_peak(),
         lanes: run.fft_lane_peaks(),
         table,
         cursors,
-        no_fft: run.fft_lacks_record(live, &acq.acquire.engine.record()),
+        notice: if lacks_record {
+            Some(Notice::NoFft)
+        } else {
+            run.fft_too_large(cfg.source).map(Notice::TooLarge)
+        },
     };
     (shown, fft)
 }

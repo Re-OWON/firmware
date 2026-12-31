@@ -169,7 +169,7 @@ Status, all in December 2026 on the one scope of the authors. After every write 
 - Restore image: `RELOAD B` on the console loaded it from slot B; the console, USBTMC and the drive answered,
   and `RELOAD A` brought the scope image back. Nobody looked at the screen.
 - The rest is in the list at the end of this page, [Not run on a scope yet](#not-run-on-a-scope-yet).
-- A release has one update file for each board, for example `REOWON-HDS307S-HDS272-HDS242.UPP`. It holds the loader, the bootloader, the app, the image of FPGA slot A and the restore image of slot B.
+- A release has one update file for each board, `reowon-<board>-update-<version>-<build id>.upp`. It holds the loader, the bootloader, the app, the image of FPGA slot A and the restore image of slot B.
   Its header names the board that the images are for; the layout is in `toolchain/package/update_file.py`. Before the first write the installer
   compares the model tag of the scope (20 bytes at 0x0807D83C) and the first number of its version text (20 bytes at 0x0807D814) with those of
   that board in `toolchain/flash/boards.json`; the installer holds a copy, `installer/common/rl_boards.js`. A file that names no board is taken for the board `hds307s` only.

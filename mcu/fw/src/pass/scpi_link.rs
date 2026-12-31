@@ -77,7 +77,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         fft_drawn: acq
             .take_run
             .has_spectrum()
-            .then(|| acq.take_run.drawn_view(app.acq_setup().as_ref().unwrap_or(app.user()))),
+            .then(|| acq.take_run.drawn_view(app.acq_setup().as_ref().unwrap_or(app.user())))
+            .filter(|(v, _)| acq.take_run.fft_too_large(v.source).is_none()),
         fft_traces: acq.take_run.fft_traces(),
         depth_override: acq.take_run.depth(),
         seg: {

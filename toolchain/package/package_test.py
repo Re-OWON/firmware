@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Host test of package.py and, by update_file_test.py, of the update file REOWON.UPP.
+"""Host test of package.py and, by update_file_test.py, of the update file of a release.
  1 update_file_test.py: the layout, the way back through parse, and every refusal.
- 2 The Scope.upp container: upp.py reads the literals, the CRCs and the app back; encode / decode round-trips; it is no REOWON.UPP.
+ 2 The Scope.upp container: upp.py reads the literals, the CRCs and the app back; encode / decode round-trips; it is no update file of ours.
  3 Each model tag has its own Scope.upp, with the version its scopes take; another tag or first number is refused.
  3b A release has a Scope.upp for no board on whose scopes the loader never ran.
  4 The vector check refuses an image whose reset vector is not inside it.

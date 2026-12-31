@@ -64,9 +64,11 @@ pub enum Opened {
     Damaged,
     /// No flash on the board: defaults, never written.
     NoDrive,
-    /// No usable file (unsupported volume, a foreign NSETUP.BIN, drive full, read error): defaults,
-    /// never written.
+    /// No usable file (unsupported volume, a foreign NSETUP.BIN, read error): defaults, never
+    /// written.
     NoStore,
+    /// No file and no room to make it: defaults, never written.
+    DriveFull,
 }
 
 impl Opened {
@@ -79,6 +81,7 @@ impl Opened {
             Opened::Damaged => "Damaged",
             Opened::NoDrive => "NoDrive",
             Opened::NoStore => "NoStore",
+            Opened::DriveFull => "DriveFull",
         }
     }
 
@@ -87,13 +90,14 @@ impl Opened {
     pub const fn fallback(self) -> Option<ui::note::SettingsFallback> {
         use ui::note::SettingsFallback as F;
         // indexed by the variant
-        const BY_OPENED: [Option<F>; 6] = [
+        const BY_OPENED: [Option<F>; 7] = [
             None,
             None,
             Some(F::OtherVersion),
             Some(F::Damaged),
             Some(F::NoDrive),
             Some(F::NoStore),
+            Some(F::DriveFull),
         ];
         BY_OPENED[self as usize]
     }
@@ -187,22 +191,29 @@ impl Saver {
     pub fn open(&mut self, drive: &mut Drive, buf: &mut Sector, master: u32) {
         if !drive.present() {
             self.opened = Opened::NoDrive;
-        // Err: no store (never written); self.saved may hold a valid record read before the error.
-        } else if let Ok((st, found)) =
-            settings::Store::open(drive, buf, true, master, &mut self.saved)
-        {
-            self.store = Some(st);
-            self.opened = match found {
-                settings::Found::Loaded => Opened::Loaded,
-                settings::Found::Fresh => Opened::Fresh,
-                settings::Found::OtherVersion => Opened::OtherVersion,
-                settings::Found::Damaged => Opened::Damaged,
-            };
-            // The file keeps no valid record until a setting changes; one write now makes the next
-            // start load. What the open took from the file (self-cal, gen zero, half gain, phase)
-            // is in `saved` and rides it.
-            if matches!(self.opened, Opened::OtherVersion | Opened::Damaged) {
-                self.touch(0);
+        } else {
+            match settings::Store::open(drive, buf, true, master, &mut self.saved) {
+                Ok((st, found)) => {
+                    self.store = Some(st);
+                    self.opened = match found {
+                        settings::Found::Loaded => Opened::Loaded,
+                        settings::Found::Fresh => Opened::Fresh,
+                        settings::Found::OtherVersion => Opened::OtherVersion,
+                        settings::Found::Damaged => Opened::Damaged,
+                    };
+                    // The file keeps no valid record until a setting changes; one write now makes
+                    // the next start load. What the open took from the file (self-cal, gen zero,
+                    // half gain, phase) is in `saved` and rides it.
+                    if matches!(self.opened, Opened::OtherVersion | Opened::Damaged) {
+                        self.touch(0);
+                    }
+                }
+                // No store (never written); self.saved may hold a valid record read before the
+                // error.
+                Err(settings::Error::Fat(fat::Error::NoSpace | fat::Error::NoDirSpace)) => {
+                    self.opened = Opened::DriveFull;
+                }
+                Err(_) => self.opened = Opened::NoStore,
             }
         }
         // a record saved with Display On (an older record stored it as a plain menu value): kept in
@@ -219,10 +230,10 @@ impl Saver {
 
     /// Why there is no store, the same reason as the boot note (`Opened::fallback`).
     pub fn no_store(&self) -> ui::note::FileResult {
-        if self.opened == Opened::NoStore {
-            ui::note::FileResult::NotUsable
-        } else {
-            ui::note::FileResult::NoDrive
+        match self.opened {
+            Opened::NoStore => ui::note::FileResult::NotUsable,
+            Opened::DriveFull => ui::note::FileResult::Full,
+            _ => ui::note::FileResult::NoDrive,
         }
     }
 

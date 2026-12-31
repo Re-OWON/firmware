@@ -168,6 +168,15 @@ impl<F: FnMut(Lane, usize, &[u16])> LaneTake for F {
     }
 }
 
+/// What `pop_each` tells of its points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Popped {
+    /// Clock cycles spent waiting for the burst.
+    pub(super) wait: u32,
+    /// `chan_math::PairStream::clipped` of the Math points; false without them.
+    pub(super) math_clipped: bool,
+}
+
 /// How `pop_each` hands on the FIFO words.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layout {
@@ -224,7 +233,7 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
 /// piece and lane, one code per u16 (low byte). A channel gets its own points, `Lane::Math` the
 /// math codes of both (chan_math::PairStream::lane_b_pops; `math` None = the caller's error,
 /// checked before), `Lane::DecodePairs` the FIFO words (`word_pairs`). Pieces of <= STAGE points,
-/// of `Layout::Words` <= DMA_STAGE. Ok = `clock` cycles spent waiting for the burst.
+/// of `Layout::Words` <= DMA_STAGE.
 #[inline(always)]
 pub(super) fn pop_each<T: Burst>(
     io: &mut T,
@@ -234,7 +243,7 @@ pub(super) fn pop_each<T: Burst>(
     math: Option<scope_core::chan_math::Math>,
     count: usize,
     mut consume: impl FnMut(Lane, usize, &[u16]),
-) -> Result<u32, T::Error> {
+) -> Result<Popped, T::Error> {
     pop_each_to(io, clock, single, lanes, math, count, &mut consume)
 }
 
@@ -250,7 +259,7 @@ fn pop_each_to<T: Burst>(
     math: Option<scope_core::chan_math::Math>,
     count: usize,
     take: &mut dyn LaneTake,
-) -> Result<u32, T::Error> {
+) -> Result<Popped, T::Error> {
     use scope_core::chan_math::{PairStream, STAGE_POPS};
     const { assert!(STAGE <= STAGE_POPS) };
     let mut ps = math.filter(|_| lanes[0] == Some(Lane::Math)).map(|m| PairStream::new(m, false));
@@ -262,7 +271,7 @@ fn pop_each_to<T: Burst>(
     };
     let per_word = if layout == Layout::Single { 2 } else { 1 };
     let mut split = [[0u16; STAGE]; 2];
-    pop_burst::<DMA_STAGE, T>(
+    let wait = pop_burst::<DMA_STAGE, T>(
         io,
         clock,
         regs::RECORD_FIFO,
@@ -289,7 +298,8 @@ fn pop_each_to<T: Burst>(
                 }
             }
         },
-    )
+    )?;
+    Ok(Popped { wait, math_clipped: ps.is_some_and(|ps| ps.clipped()) })
 }
 
 /// The FIFO words of a `Lane::DecodePairs` piece as sample pairs (CH1[k], CH2[k]), in order.
@@ -510,7 +520,7 @@ mod tests {
                         pieces += 1;
                     },
                 );
-                assert_eq!((r, io.0), (Ok(0), count));
+                assert_eq!((r, io.0), (Ok(Popped { wait: 0, math_clipped: false }), count));
                 let n = lanes.iter().flatten().count();
                 assert_eq!(pieces, n * count.div_ceil(stage), "{lanes:?} {count}");
                 for lane in lanes.into_iter().flatten() {

@@ -1,4 +1,4 @@
-"""The container of the release file REOWON.UPP, version 4, and the definition of its layout: one file
+"""The container of the update file of a release, version 4, and the definition of its layout: one file
 with the loader, the bootloader, the app image, the FPGA image and the restore image. `build` writes it, `parse` reads it
 back. The other reader is parseUpdateFile of installer/common/rl_session.js; the page test compares the
 two. A library: it opens no file. Layout (little endian; an empty part is refused):

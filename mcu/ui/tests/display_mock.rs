@@ -514,13 +514,12 @@ fn selfcal_bar(
                 p2p,
                 top: pos as i8,
                 base: pos as i8,
-                rail: scope_core::meas_stream::Rail::HIGHEST,
             })
         });
         if cancel_after == Some(steps) {
             run = None;
         } else {
-            match sc.step(&master, samples) {
+            match sc.step(&master, scope_core::meas_stream::Rail::HIGHEST, samples) {
                 Progress::Again => {}
                 p => {
                     end = Some(p);

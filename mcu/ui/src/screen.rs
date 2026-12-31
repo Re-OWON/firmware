@@ -221,9 +221,8 @@ pub struct FftShown {
     pub table: Option<ShownPeaks>,
     /// `fft_read`; None = no cursor lines on the spectrum.
     pub cursors: Option<[cursor::Reading; 2]>,
-    /// The shown record can have no FFT (`scope_core::fft::view_lacks_fft`, computed once per
-    /// picture by the fw): the label says why.
-    pub no_fft: bool,
+    /// Why the label gives no peaks, found once per picture by the fw; None = it gives them.
+    pub notice: Option<fft_label::Notice>,
 }
 
 /// The peak table of the label (Peaks item On) and what the cursor lines read (Cursor Type FFT),

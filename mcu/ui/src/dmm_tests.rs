@@ -453,15 +453,19 @@ fn stats_of_a_new_quantity_while_held_use_its_unit() {
     );
 }
 
-/// Start of a decode log refused: its reason stands in the menu item's box, not over the next one.
+/// Every text that a log's Start, Stop or end leaves in the menu item's box stands in the box, not
+/// over the next one.
 #[test]
-fn a_decode_log_refusal_fits_the_item_box() {
-    use dmm::Note::{DecodeOff, NoDecode, Rolls, Stopped};
-    let (x0, x1) = crate::softkeys::box_cols(3);
-    for note in [DecodeOff, NoDecode, Rolls, Stopped] {
+fn a_log_note_fits_the_item_box() {
+    use crate::note::FileResult::{Busy, Exists, LogFull, LogStopped, Saved};
+    use dmm::Note::{DecodeOff, File, Logging, NoDecode, NoLogHere, Rolls, Stopped, Stopping};
+    let refusals = [DecodeOff, NoDecode, Rolls, Stopped, NoLogHere, File(Busy)];
+    let states = [Logging, Stopping];
+    let ends = [Saved, Exists, LogFull, LogStopped].map(File);
+    for note in refusals.into_iter().chain(states).chain(ends) {
         let text = note_text(Some(note));
         let width = crate::draw::text_width(text);
-        assert!(width <= x1 - x0 + 1, "{text}: {width} px");
+        assert!(width <= crate::menu::ITEM_TEXT_PX, "{text}: {width} px");
     }
 }
 

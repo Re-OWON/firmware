@@ -53,6 +53,9 @@ pub(super) struct FftState {
     /// FFT pacing: the result of an earlier loop run kept through a run without the FFT take (no
     /// trace update; Done re-draws its view spans).
     pub(super) kept: bool,
+    /// The take read Math points at an end of the code span (`Popped::math_clipped`): the result
+    /// is of a cut product or sum.
+    pub(super) math_clipped: bool,
 }
 
 impl FftState {
@@ -189,6 +192,7 @@ pub(super) fn fft_state(
         setup: *s,
         gen,
         kept: false,
+        math_clipped: false,
     }
 }
 
@@ -299,6 +303,39 @@ impl LatestFft {
     }
 }
 
+/// The signal of a spectrum that goes past the end of its range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TooLarge {
+    Ch1,
+    Ch2,
+    Math,
+}
+
+impl Results {
+    /// The signal the spectrum of `source` in the finished frame is of goes past the end of its
+    /// range, so its peaks are not those of the signal: a channel the source reads is at its rail,
+    /// else the Math points were cut. A channel not measured yet counts as whole.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn fft_too_large(&self, source: fft::Source) -> Option<TooLarge> {
+        let latest = self.latest_meas.as_ref().filter(|_| self.view.in_frame)?;
+        let [ch1, ch2] = match source {
+            fft::Source::Ch1 => [true, false],
+            fft::Source::Ch2 => [false, true],
+            fft::Source::Math => self.math.op.map_or([false; 2], |choice| choice.op().reads()),
+            fft::Source::Both { .. } => latest.setup.ch.map(|ch| ch.on),
+        };
+        let at_rail = |c: usize| latest.ch[c].levels.as_ref().is_some_and(SignalLevels::at_rail);
+        if ch1 && at_rail(0) {
+            Some(TooLarge::Ch1)
+        } else if ch2 && at_rail(1) {
+            Some(TooLarge::Ch2)
+        } else {
+            (source == fft::Source::Math && self.view.math_clipped).then_some(TooLarge::Math)
+        }
+    }
+}
+
 impl<'a> TakeRunner<'a> {
     /// Deferred FFT compute: a loaded deferred FFT has compute steps left (the fw pass `timed_step`
     /// runs them between run steps). Not the last step (the publish) of the active run's own take,
@@ -392,6 +429,11 @@ impl<'a> TakeRunner<'a> {
         self.res.view.in_frame
     }
 
+    /// `Results::fft_too_large` of the spectrum on the screen.
+    pub fn fft_too_large(&self, source: fft::Source) -> Option<TooLarge> {
+        self.res.fft_too_large(source)
+    }
+
     /// The peaks of the spectrum on the screen.
     pub fn fft_shown_peaks(&self) -> &ShownPeaks {
         if self.has_spectrum() { &self.bufs.peaks } else { &ShownPeaks::EMPTY }
@@ -443,6 +485,8 @@ pub(super) struct ViewState {
     cfg: Option<fft::Fft>,
     /// The finished frame has the lanes of `draw`.
     pub(super) in_frame: bool,
+    /// `FftState::math_clipped` of the last trace update.
+    math_clipped: bool,
     /// `fft_view::lanes_lower` of the last `draw`.
     pub(super) lower: [u16; 2],
 }
@@ -455,6 +499,7 @@ impl ViewState {
             first_sample: 0,
             cfg: None,
             in_frame: false,
+            math_clipped: false,
             lower: [0; 2],
         }
     }
@@ -522,6 +567,7 @@ impl ViewState {
         let trace = &mut traces[view_index(cfg, &f.asked.take)];
         trace.update_from(&f.run, lines, cfg);
         self.last = Some(*cfg);
+        self.math_clipped = f.math_clipped;
         if let Some(v) = self.cfg.as_mut().filter(|v| cfg.source.is_both() && v.source.is_both()) {
             *v = v.next_turn();
         }

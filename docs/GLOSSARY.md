@@ -3,10 +3,10 @@
 Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
-**.upp** - a release file for the PC. `REOWON-<models>.UPP`, one for each board = own format (header, app image, optional FPGA image), read by the PC tool of the
+**.upp** - a release file for the PC. `reowon-<board>-update-<version>-<build id>.upp`, one for each board = own format (loader, bootloader, app, FPGA image and restore image), read by the PC tool of the
 RAM loader, which writes its parts; nothing on the scope reads it. `Scope.upp` = the original update file, installed by the
-original bootloader only; one of ours holds the RAM loader, and a release has it only for the boards of `SCOPE_UPP_BOARDS` in
-`toolchain/package/upp.py`, none today.
+original bootloader only; one of ours holds the RAM loader. A release has it for each model of the boards of `SCOPE_UPP_BOARDS` in
+`toolchain/package/upp.py`, as `reowon-<board>-starter_<model>-<version>-<build id>.upp`.
 
 **1:4 register** - the input register of an FPGA pad that takes 4 bits in a row from one line and hands them on
 together (docs/reverse-engineering/devices/boards.md).

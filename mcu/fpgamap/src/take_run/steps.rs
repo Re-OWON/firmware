@@ -382,7 +382,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 }
             },
         );
-        let Ok(wait) = popped else { return StepEnd::Failed(Fail::MeasurePop) };
+        let Ok(Popped { wait, .. }) = popped else { return StepEnd::Failed(Fail::MeasurePop) };
         self.res.times.measure_popped(clock, t0, wait);
         if first + u32::from(count) >= total {
             for lane in lanes.into_iter().flatten() {
@@ -509,9 +509,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 f.run.load(read, at, piece, arena);
             },
         );
-        if popped.is_err() {
-            return StepEnd::Failed(Fail::FftPop);
-        }
+        let Ok(popped) = popped else { return StepEnd::Failed(Fail::FftPop) };
+        f.math_clipped |= popped.math_clipped;
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
             finish_state(state, lane, &mut self.res.math_result);

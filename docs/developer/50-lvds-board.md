@@ -3,7 +3,7 @@
 Some other handheld scopes of OWON carry the same FPGA and MCU but an ADC that sends its samples over LVDS lanes
 (update tags ending in `_LS`). This page is the design of an FPGA image of our own for the first of these boards,
 the one of the HDS2102 models (package name `hds2102_ls`). **The image is built and passes every check of the build, and a release
-has a file for this board, `REOWON-HDS2102-HDS310S.UPP`. Nothing has run on such a scope.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
+has a file for this board, `reowon-hds2102_ls-update-….upp`. Nothing has run on such a scope.** The page fixes the decisions that the code has to follow, and says for each fact how well it is known.
 Which models these are, their update files, bootloaders and what the original app sends on them:
 [Other OWON devices](../reverse-engineering/devices/index.md) and
 [Firmware of the devices](../reverse-engineering/devices/firmware.md).

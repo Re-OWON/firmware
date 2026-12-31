@@ -44,7 +44,8 @@ pub(super) fn fft_query(
 const NO_PEAK: &str = "9.91e37,9.91e37";
 
 /// `:FFT:PEAK?`: the peak table of the spectrum the screen's table is of, whether the table is
-/// shown or not. A view this message changed and a record without an FFT have no spectrum.
+/// shown or not. A view this message changed and a record without an FFT have no
+/// spectrum, a signal cut at the end of its range no peak.
 fn peak_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     if !i.fft().on {

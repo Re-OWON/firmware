@@ -157,8 +157,8 @@ pub(crate) fn boot_notes(
         settings::table::State::Missing => _ = ui.note.show(ms, Message::TableMissing),
         settings::table::State::Equal | settings::table::State::NoVolume => {}
     }
-    // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved
-    // settings loaded or the file is new
+    // `Opened::fallback`: lost, other format, no drive, drive full or not usable; None when the
+    // saved settings loaded or the file is new
     if let Some(why) = saver.opened.fallback() {
         ui.note.show(ms, Message::Settings(why));
     }

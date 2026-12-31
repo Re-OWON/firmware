@@ -224,9 +224,15 @@ fn fft_export(
             unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
         }
     });
-    let view = acq.take_run.has_spectrum().then_some(view);
+    let shown = files::fft_csv::Shown {
+        view: acq.take_run.has_spectrum().then_some(view),
+        rate_milli_sps: rate,
+        ch_on,
+        scale,
+        too_large: acq.take_run.fft_too_large(view.source).is_some(),
+    };
     let traces = acq.take_run.fft_traces();
-    if let Some(o) = files.exports.fft_csv.request(view, rate, ch_on, scale, traces, ms) {
+    if let Some(o) = files.exports.fft_csv.request(&shown, traces, ms) {
         super::files::export_end(&o, ui, usb.cdc_tx, ms);
     }
     ui.redraw.request();
@@ -394,6 +400,36 @@ mod tests {
         super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
         assert_eq!(w.ui.menu.note(Act::LogStart), Some("Logging"));
         assert!(w.acq.app.settings().log_running() && w.files.log.logging());
+    }
+
+    /// A log that finds no room says so on the note line, where the text fits, and Start's item box
+    /// is empty again. The short word of an end stays in the box.
+    #[test]
+    fn a_log_on_a_full_drive_is_told_on_the_note_line() {
+        use files::logger::LogSource;
+        use ui::menu::Act;
+        let mut full = drive_with(&[]);
+        full[0x40006..0x41000].fill(0xFF); // the FAT behind SYSTEM and TABLE.BIN: all in use
+        for decode in [false, true] {
+            let mut h = Harness::boot(full.clone());
+            let ms = h.ms;
+            let (_, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            assert_eq!(w.ui.menu.note(Act::LogStart), Some("Logging"));
+            if decode {
+                w.files.log = files::logger::Logger::new();
+                w.files.log.start("LOG1.CSV", 0, LogSource::Decode, ms).unwrap();
+            }
+            h.passes(4);
+            assert!(h.s.files.log.idle() && !h.s.acq.app.settings().log_running());
+            assert_eq!(h.s.ui.note.text(), Some("Drive full - not saved"), "decode {decode}");
+            assert_eq!(h.s.ui.menu.note(Act::LogStart), None, "decode {decode}");
+        }
+        let mut h = Harness::boot(drive_with(&[("LOG1.CSV", b"rows")]));
+        let ms = h.ms;
+        h.s.files.log.start("LOG1.CSV", 0, LogSource::Decode, ms).unwrap();
+        h.passes(4);
+        assert_eq!(h.s.ui.menu.note(Act::LogStart), Some("Exists"));
     }
 
     /// A press in the pass of a queued menu action (a console KEY in the pass of a panel key) is

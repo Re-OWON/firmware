@@ -115,8 +115,10 @@ pub enum SettingsFallback {
     /// The drive has no flash: nothing is kept.
     NoDrive,
     /// The drive is there but the settings file cannot be used (unsupported volume, foreign file,
-    /// full, read error).
+    /// read error).
     NoStore,
+    /// The drive has no room for the settings file: deleting a file and a restart are enough.
+    DriveFull,
 }
 
 pub use scope_core::file_result::FileResult;
@@ -145,6 +147,7 @@ impl SettingsFallback {
             Self::NoDrive => ("NoDrive", note_text!("No drive - settings are not kept")),
             // the way out: System > System > Unsafe drive lets a PC check or format the drive
             Self::NoStore => ("NoStore", note_text!("Drive not usable: System > System > Unsafe")),
+            Self::DriveFull => ("DriveFull", note_text!("Drive full - settings are not kept")),
         }
     }
 }

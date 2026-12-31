@@ -178,6 +178,20 @@ fn no_flash_and_foreign_file_are_no_store() {
     assert_eq!(h2.s.ui.note.tone(), ui::note::Tone::Error);
 }
 
+/// A full drive without NSETUP.BIN: the start note and the refusals of Save > Setting name the full
+/// drive. "Not usable" would send the owner to a format, which also erases his Self-cal.
+#[test]
+fn a_start_on_a_full_drive_says_that_the_drive_is_full() {
+    let mut full = drive_with(&[]);
+    full[0x40006..0x41000].fill(0xFF); // the FAT behind SYSTEM and TABLE.BIN: all in use
+    let h = Harness::boot_bare(full);
+    assert_eq!(note_of(&h), (Some("Drive full - settings are not kept".into()), "DriveFull"));
+    assert_eq!(h.s.ui.note.tone(), ui::note::Tone::Error);
+    let saver = &h.s.files.saver;
+    assert_eq!((saver.opened.name(), saver.has_store()), ("DriveFull", false));
+    assert_eq!(saver.no_store(), ui::note::FileResult::Full);
+}
+
 /// The boot saves the calibration (SYSTEM/CALIB.BIN) without a note; the next start keeps the file
 /// as it is.
 #[cfg(feature = "debug-cmds")]

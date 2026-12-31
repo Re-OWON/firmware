@@ -3,7 +3,7 @@
 use super::*;
 use crate::Code;
 use crate::draw::{Area, CELL_H, text_width};
-use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line};
+use crate::fft_label::{Block, LEFT_NUMBERS, LabelPart, LabelText, Line, Notice};
 
 /// The FFT view of a pass and its texts. `update` runs once per pass, before the bands: the inputs
 /// repeat pass after pass, and only changed ones build the label (u64 divisions) and its lines.
@@ -107,7 +107,7 @@ impl SpectrumTexts {
     #[inline(always)] // one caller
     fn tips(&self) -> Tips {
         let mut tips = Tips::default();
-        if let Some(LabelInputs { table: Some(t), no_fft: false, .. }) = &self.inputs {
+        if let Some(LabelInputs { table: Some(t), notice: None, .. }) = &self.inputs {
             for (slot, (column, tip)) in tips.iter_mut().zip(t.table.tips()) {
                 *slot = tip.map(|tip| {
                     let row = cursor::ROW_MIN + i32::from(tip);
@@ -280,9 +280,9 @@ impl SpectrumTexts {
         use main_screen::Plot;
         match self.inputs.as_ref().filter(|i| i.view.on) {
             None if math => Plot::TracesMath,
-            Some(i) if !i.no_fft && i.view.source.is_both() => Plot::Spectra,
-            Some(i) if !i.no_fft => Plot::SpectrumCh1,
-            _ => Plot::Traces,
+            Some(LabelInputs { notice: Some(Notice::NoFft), .. }) | None => Plot::Traces,
+            Some(i) if i.view.source.is_both() => Plot::Spectra,
+            Some(_) => Plot::SpectrumCh1,
         }
     }
 
@@ -321,8 +321,8 @@ pub struct LabelInputs {
     lanes: [Option<Peak>; 2],
     /// `fft_read`; None = the Peaks item is off.
     table: Option<ShownPeaks>,
-    /// `FftShown::no_fft`.
-    no_fft: bool,
+    /// `FftShown::notice`.
+    notice: Option<Notice>,
     /// `fft_read`; None = no cursor lines on the spectrum.
     cursors: Option<[cursor::Reading; 2]>,
 }
@@ -346,7 +346,7 @@ impl LabelInputs {
             peak: fft_label::shown_peak(fft.peak),
             lanes: fft.lanes,
             table: fft.table,
-            no_fft: fft.no_fft,
+            notice: fft.notice,
             cursors: fft.cursors,
         })
     }
@@ -373,7 +373,7 @@ impl LabelInputs {
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let rate = i.rate_milli_sps();
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
-    l.no_fft = i.no_fft;
+    l.notice = i.notice;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
     if i.view.unit == Unit::DbV {
