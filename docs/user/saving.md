@@ -32,6 +32,7 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 5. Press F4 (Start). The same key, now Stop, ends the log.
 
 The log writes the values that are on the screen. While the scope is stopped, it goes on with the last ones.
+For a rise or fall time that the screen shows with `<`, it writes the number without the `<`: an upper bound.
 The log ends when you change to the multimeter or the generator.
 While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room in one piece: with
 four values every second about 6 hours. Then the log ends with the note `Log full`. For a night choose 10s or 60s.

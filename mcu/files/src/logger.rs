@@ -9,7 +9,7 @@ use crate::{FileName, FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{func_name, range_text, unit_text, value_text};
-use scope_core::measure::{Kind, LevelUnit, Source, TYPE_NAMES, Value, chosen};
+use scope_core::measure::{Kind, LevelUnit, Source, TYPE_NAMES, Value, below_edge_limit, chosen};
 use scope_core::text::{Text24, rounded};
 use scope_core::user::{SHOWN_MAX, SINGLE_KINDS};
 
@@ -189,19 +189,23 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of
 /// the logged channel on hand: all fields empty), levels at the probe tip in `unit` (the one set
 /// now). A level in another unit than the header's (`start_unit`: the probe or the Math choice
-/// changed during the log) is an empty field.
+/// changed during the log) is an empty field. A Rise or Fall `below_edge_limit` of `edge_limit_ps`
+/// (the record's, `measure::edge_limit_ps`) is the limit.
 pub fn scope_row(
     elapsed_ms: u32,
     mask: u32,
     values: Option<&[Option<Value>; scope_core::measure::Kind::COUNT]>,
     start_unit: LevelUnit,
     unit: LevelUnit,
+    edge_limit_ps: u64,
 ) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
     for (k, kind) in chosen(mask) {
         let _ = r.write_char(',');
         if let Some(v) = values.and_then(|v| v[k]) {
+            let short = below_edge_limit(kind, v, edge_limit_ps);
+            let v = if short { Value::Ps(edge_limit_ps) } else { v };
             if type_unit(kind, unit) == type_unit(kind, start_unit) {
                 number(&mut r, v, unit);
             }

@@ -98,7 +98,7 @@ pub fn edge_limit_ps(setup: &crate::setup::Setup) -> u64 {
 }
 
 /// True for a Rise or Fall below `limit_ps` (`edge_limit_ps`): only the limit is known of it, which
-/// the screen shows with "<" before it and SCPI answers as the number.
+/// the screen shows with "<" before it; SCPI answers it and the data log writes it as the number.
 pub fn below_edge_limit(k: Kind, v: Value, limit_ps: u64) -> bool {
     matches!((k, v), (Kind::Rise | Kind::Fall, Value::Ps(ps)) if ps < limit_ps)
 }

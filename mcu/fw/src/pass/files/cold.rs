@@ -191,7 +191,9 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         let row = match source {
             LogSource::Scope { mask, ch, unit } => {
                 let values = ui.readout.meas().of(ch);
-                scope_row(t, mask, values, unit, acq.app.settings().level_unit())
+                let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
+                let limit_ps = scope_core::measure::edge_limit_ps(shown);
+                scope_row(t, mask, values, unit, acq.app.settings().level_unit(), limit_ps)
             }
             _ => dmm_row(t, ui.dmm_ui.shown().as_ref()),
         };
