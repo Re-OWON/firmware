@@ -351,8 +351,9 @@ mod tests {
     /// The output is on within 85 passes (0.5 s at 5.9 ms) of On for every built-in shape: a user
     /// who switches the generator on does not wait a second for the signal.
     /// The sample times are the longest of their kind, counted from the machine code.
-    /// HYPOTHESIS: slow flash costs 1.9 us for each 32 bytes not among the last six such blocks, so
-    /// a sample takes up to 94 us (curves), 43 us (stairs) or 28 us; proof: On to output, timed.
+    /// HYPOTHESIS: slow flash costs 1.9 us for each block of 32 bytes that is not one of the last
+    /// six read, so a sample takes up to 94 us (curves), 43 us (stairs) or 28 us; proof: On to
+    /// output, timed.
     #[test]
     fn the_output_is_on_a_few_passes_after_on_for_every_built_in_shape() {
         use crate::console_cmd::host_harness::{Harness, drive_with};

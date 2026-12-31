@@ -62,8 +62,8 @@ impl Upload {
 
     /// The next slice of a built-in table: samples `at..` of `g`'s shape in order until `late`
     /// (asked after each sample) is true; returns the next `at` (TABLE_LEN = all fed: `finish`
-    /// follows). Of a segment without a clean jump (`Sampler::straight_to`) only the sample that is its
-    /// point is computed; the last segment is fed whole, for point 0. The first slice follows
+    /// follows). Of a segment without a clean jump (`Sampler::straight_to`) only the sample that is
+    /// its point is computed; the last segment is fed whole, for point 0. The first slice follows
     /// `start`. `g` must be the same table for every slice of one render.
     pub fn render<B: Bus>(
         &mut self,
@@ -731,10 +731,10 @@ mod tests {
     }
 
     /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
-    /// `apply` leaves, wherever the slices end and wherever a duty, symmetry, width or edge time puts
-    /// the corners; a slice ends with the sample after which its time is up. Beside the points only
-    /// the segments with a corner are computed whole: a shape that needs all TABLE_LEN samples comes
-    /// on about 1 s after the On key.
+    /// `apply` leaves, wherever the slices end and wherever a duty, symmetry, width or edge time
+    /// puts the corners; a slice ends with the sample after which its time is up. Beside the points
+    /// only the segments with a corner are computed whole: a shape that needs all TABLE_LEN samples
+    /// comes on about 1 s after the On key.
     #[test]
     fn rendered_upload_equals_apply() {
         let c = cal();
