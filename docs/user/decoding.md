@@ -72,6 +72,6 @@ An address has more digits, and CAN and I2C have the fields ID or R/W on the fir
 
 This works for UART, Modbus RTU, I2C, SPI, CAN, LIN and DMX512, not for 1-Wire, NEC, WS2812 and DALI.
 
-SPI compares only the first word after a pause of the clock. With LIN the value is the ID of the frame; a data byte equal to the
-ID byte on the line stops the scope too. With DMX512 every slot of that value does.
+SPI compares only the first word after a pause of the clock. With LIN the value is the ID of the
+frame. With DMX512 every slot of that value stops the scope.
 On UART, Modbus RTU or DMX512 without pauses between the bytes, the scope can stop at a wrong place until the first pause.

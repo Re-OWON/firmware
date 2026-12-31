@@ -389,10 +389,11 @@ bit / SOF / the first address bit):
   are framed from the first idle gap). Without byte 2 the rows stay the one-frame ones, not a
   pair with byte 2 masked: that would hit one frame late and hold a lone byte until the next
   one.
-- LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID,
-  parity bits added. The break / sync are not compared (the engine frames single bytes): any
-  byte equal to the PID after an idle bit also matches. Always 8 bits no parity (the LIN frame),
-  whatever the UART Bits / Parity items say.
+- LIN: the sync byte 0x55 and the protected-ID byte (start, 8 bits LSB first, stop each; N = 20,
+  framing UART pair), `id` = the 6-bit ID, parity bits added. The hit is at the stop bit of the
+  ID byte. The break is not compared: the engine takes it as a byte of zeros and waits for the
+  start edge of the sync byte. So a data byte 0x55 followed by a byte equal to the PID also
+  matches. Always 8 bits no parity (the LIN frame), whatever the UART Bits / Parity items say.
 - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame
   after 6 idle bits, more than the 5 recessive bits stuffing allows inside a frame); `id` = the
   standard or extended ID. The engine removes the stuff bits, the samples are the logical bits:

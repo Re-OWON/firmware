@@ -19,7 +19,8 @@ pub const BREAK_BITS: u64 = 11;
 pub const IDLE_BITS: u64 = 36;
 /// Most data bytes of a frame.
 pub const MAX_DATA: u8 = 8;
-const SYNC_BYTE: u8 = 0x55;
+/// The first byte after the break.
+pub const SYNC_BYTE: u8 = 0x55;
 
 /// The protected identifier of the 6-bit `id`: parity bits P0 (bit 6) = ID0^ID1^ID2^ID4, P1 (bit 7)
 /// = !(ID1^ID3^ID4^ID5).

@@ -5,7 +5,7 @@
 //! writes are the trigger setup's). The row layout, the bit order and what is compared per
 //! protocol: `mcu/scope-core/README.md`, section "serial_rows". `source_ch2` is the channel the
 //! trigger source is set to.
-use crate::decode::lin::protected_id;
+use crate::decode::lin::{SYNC_BYTE, protected_id};
 use crate::decode::menu::{self as menu, DecodeOptions, TriggerProtocol};
 use crate::decode::uart::{Bits, Parity};
 use crate::measure::CLOCK_HZ;
@@ -281,7 +281,11 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         // (the 2nd stop bit is idle high)
         TriggerProtocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode::dmx::BAUD),
         TriggerProtocol::Lin => {
-            byte(protected_id(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o))
+            // with the sync byte: alone, the ID byte also matches an equal data byte, and for ID
+            // 0x15 every sync byte
+            let (sync, setup) = byte(SYNC_BYTE, 8, Parity::None, menu::baud(o));
+            let (id, n) = byte_samples(protected_id(v.id as u8 & 0x3F), 8, Parity::None);
+            (sync.samples(id, n), Setup { framing: FRAMING_UART_PAIR, ..setup })
         }
         TriggerProtocol::Can => {
             let period = bit_period(menu::can_bit_rate(o));
@@ -355,10 +359,10 @@ mod tests {
                     }
                 }
                 pat::Protocol::Lin => {
-                    // break 13 + delimiter 1 + sync byte 10 after the start_bit, then the PID byte
+                    // break 13 + delimiter 1 after the start_bit, then the sync byte and the PID
                     let r = serial_rows(opts(menu::Protocol::Lin), m.id);
-                    assert_eq!(r.samples(), 10);
-                    assert_slice(&r, p, m.start_bit as usize + 13 + 1 + 10, m.name);
+                    assert_eq!(r.samples(), 20);
+                    assert_slice(&r, p, m.start_bit as usize + 13 + 1, m.name);
                 }
                 // CAN rows are destuffed: the stuffed PATTERNS line is checked by the engine
                 // vectors
@@ -539,8 +543,9 @@ mod tests {
                                     p == P::Can && [19, 27, 33, 47].contains(&n) && r.rising
                                 ),
                                 (MODE_ASYNC, FRAMING_UART_PAIR) => assert!(
-                                    p.trigger() == TriggerProtocol::Uart
+                                    (p.trigger() == TriggerProtocol::Uart
                                         && [18, 20, 22].contains(&n)
+                                        || p == P::Lin && n == 20)
                                         && k == 1
                                         && !r.rising
                                 ),
@@ -758,7 +763,7 @@ mod tests {
         (0..p.nbits as usize).map(|i| p.level(i)).collect()
     }
 
-    /// The one-byte cases of `serial_rows`: UART each test byte + 0x5A, LIN ID 0x2A + 0x2B, on the
+    /// The cases of `serial_rows`: UART each test byte + 0x5A, LIN ID 0x2A + 0x2B, on the
     /// PATTERNS lines at 20 x (1 -+ 2 %) clocks per bit.
     fn uart_lin_cases() -> Vec<Case> {
         let mut cases = Vec::new();
@@ -907,6 +912,42 @@ mod tests {
             (lab.to_string(), trigger_rows(i2c, v), Stim::I2c(frame(read)), good)
         })
         .collect()
+    }
+
+    /// The LIN trigger stops at the ID byte of its own frame only: not at the sync byte (ID 0x15
+    /// has the protected ID 0x55, the sync byte) and not at a data byte equal to the ID byte.
+    #[test]
+    fn lin_hits_at_the_id_byte_only() {
+        for id in [0x15u8, 0x2A] {
+            let r = serial_rows(opts(menu::Protocol::Lin), u16::from(id));
+            for (break_bits, pause) in [(13, 0), (13, 3), (26, 0), (26, 3)] {
+                let mut line = vec![true; 12];
+                let mut id_start = 0;
+                for frame_id in [0x23, id] {
+                    line.extend(vec![false; break_bits]);
+                    line.push(true);
+                    for (i, b) in [0x55, protected_id(frame_id), 0x11, protected_id(id), 0xE1]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if i == 1 {
+                            line.extend(vec![true; pause]);
+                            id_start = line.len();
+                        }
+                        let (s, n) = byte_samples(b, 8, Parity::None);
+                        line.extend((0..n).map(|j| s >> j & 1 != 0));
+                    }
+                    line.extend([true; 12]);
+                }
+                let slots: Vec<Vec<bool>> =
+                    line.iter().flat_map(|&b| std::iter::repeat_n(vec![b], T)).collect();
+                assert_eq!(
+                    async_hits(&r, &slots, true),
+                    [(id_start + 9) * T + (T >> 1)],
+                    "ID {id:#04x}, break {break_bits}, pause {pause}: the stop bit of the ID byte"
+                );
+            }
+        }
     }
 
     /// The file's header: its writer, reader and the line formats.

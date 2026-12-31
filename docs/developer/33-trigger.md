@@ -195,8 +195,8 @@ T = `trig_time` in 8 ns clocks.
 |---|---|---|---|---|---|
 | UART one byte, Modbus (1-Wire, NEC with decode off: as UART) | async | plain | F | 1 | 63 .. 104167 (2 Mbit/s .. 1200 bit/s) |
 | DMX512 | async | plain | 10 | 1 | 500 (250 kbit/s) |
-| LIN | async | plain | 10 | 1 | 1085 .. 104167 (115200 .. 1200 bit/s) |
 | UART two bytes | async | UART pair | 2 F | 1 | as UART one byte |
+| LIN (sync byte, ID byte) | async | UART pair | 20 | 1 | 1085 .. 104167 (115200 .. 1200 bit/s) |
 | CAN 11-bit ID, + data byte | async | CAN | 19, 27 | 6, fixed in the engine | 125 .. 12500 (1 Mbit/s .. 10 kbit/s) |
 | CAN 29-bit ID, + data byte | async | CAN | 33, 47 | 6, fixed in the engine | as CAN 11-bit |
 | I2C address, + data byte | I2C | plain | 8, 17 | 0 | 0 (not a bit period, not used) |
@@ -219,10 +219,10 @@ Framing (ser_cfg [14:13], async mode only; the other modes use plain):
 The clock of the hit does not depend on mode, framing or N. I2C and SPI take one clock edge of each polarity per 2 beats,
 the fastest the hysteresis state can show.
 
-What a match does not say: LIN compares the ID byte only, so an equal data byte of the frame matches too; the LIN break
-is the pulse-width type (section 2.1). SPI compares the first word after a pause of the clock (more than 4 measured clock periods, or
-8.4 ms since its last edge or a settings write). CAN compares the ID and the
-first data byte. The I2C / SPI clock channel uses the level rows of its own channel (the one that is not the source).
+What a match does not say: LIN compares the sync byte 55 and the ID byte, so a data byte 55 followed by a byte equal to the
+ID byte matches too; the LIN break is the pulse-width type (section 2.1). SPI compares the first word after a pause of
+the clock (more than 4 measured clock periods, or 8.4 ms since its last edge or a settings write). CAN compares the ID and
+the first data byte. The I2C / SPI clock channel uses the level rows of its own channel (the one that is not the source).
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 
 ## ETS (equivalent-time sampling, MCU only)
