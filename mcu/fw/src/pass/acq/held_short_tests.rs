@@ -18,11 +18,11 @@ pub(super) type Model = fpga_model::RegFile<fpga_model::Take>;
 const SHORT: &str = "record shorter than the FFT";
 /// Menu Record length options below the FFT sizes.
 const LENGTH_4K: u8 = 0;
-const LENGTH_8K: u8 = 1;
+pub(super) const LENGTH_8K: u8 = 1;
 
 /// The harness bus says stopped, the menu has the record length, UART decode on and the trigger
 /// mode (`single`: Single), the RUN/STOP key holds the record, the FFT view goes on.
-fn held_then_fft(length: u8, single: bool) -> Harness {
+pub(super) fn held_then_fft(length: u8, single: bool) -> Harness {
     let mut h = Harness::boot(crate::test_drive::drive());
     // Trigger > Type: Auto, Normal, Single
     if single {

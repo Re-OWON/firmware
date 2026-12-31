@@ -1,6 +1,6 @@
 //! Host test (FWHOST harness + the fpga-model FIFO): Average and Max hold over a change of zoom or
 //! of the setup, on the runs the loop's own start builds (`loop_run`).
-use super::held_short_tests::{loop_run, model_of};
+use super::held_short_tests::{LENGTH_8K, held_then_fft, loop_run, model_of};
 use crate::console_cmd::host_harness::Harness;
 use scope_core::fft_mcu::COLUMNS;
 
@@ -131,6 +131,39 @@ fn average_and_max_hold_start_afresh_with_another_signal() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The FFT view over a held 8K record, then RUN: the running view takes a longer record at the same
+/// sample rate, and Average and Max hold start afresh. A line of the short record is wider: held
+/// over the change it would stand beside every later line. STOP and RUN at one length keep the
+/// hold.
+#[test]
+fn average_and_max_hold_start_afresh_with_another_record_length() {
+    use scope_core::acq::Depth;
+    for mode in ["MAXHold", "AVERage"] {
+        let mut h = held_then_fft(LENGTH_8K, false);
+        h.line(&format!(":FFT:MODE {mode}"));
+        let mut ms = 10_000;
+        spectra(&mut h, &mut ms, BEFORE, 1);
+        let of = |h: &Harness| {
+            let setup = h.s.acq.app.acq_setup().expect("the setup");
+            (setup.depth, setup.acq().derive().rate_index)
+        };
+        let (held, rate) = of(&h);
+        assert_eq!(held, Depth::K8, "{mode}: the held record");
+        assert!(h.line("KEY RUNSTOP").starts_with("KEY RUNSTOP"));
+        h.passes(300);
+        assert_eq!(of(&h), (Depth::S16K, rate), "{mode}: a longer record at the same rate");
+        spectra(&mut h, &mut ms, NOW, 1);
+        let (_, level) = over_the_rest(&h, NOW, &[NOW]);
+        assert!(level > DB20, "{mode}: the tone of now over the rest {level}");
+        for _ in ["STOP", "RUN"] {
+            assert!(h.line("KEY RUNSTOP").starts_with("KEY RUNSTOP"));
+            h.passes(300);
+        }
+        assert_eq!(of(&h), (Depth::S16K, rate), "{mode}: the same length");
+        hold_both(&mut h, &mut ms, mode);
+    }
 }
 
 /// What the user reads of the strongest line: its source, and its frequency in Hz on the axis of

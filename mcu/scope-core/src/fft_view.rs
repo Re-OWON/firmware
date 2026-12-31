@@ -296,9 +296,10 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
 }
 
 /// The spectrum of `source` depends on nothing in which the setups `a` and `b` differ: neither the
-/// sample rate nor the acquisition low-pass, nor the range, coupling, invert and bandwidth limit of
-/// its channels. The trigger, the positions and the other channel may differ. The probe factor is
-/// not asked: a level is held in dBFS and drawn with the factor of now (`lanes_lower`).
+/// record length (a record shorter than the FFT has wider lines) nor the sample rate nor the
+/// acquisition low-pass, nor the range, coupling, invert and bandwidth limit of its channels. The
+/// trigger, the positions and the other channel may differ. The probe factor is not asked: a level
+/// is held in dBFS and drawn with the factor of now (`lanes_lower`).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 pub fn same_signal(source: Source, a: &Setup, b: &Setup) -> bool {
@@ -310,7 +311,8 @@ pub fn same_signal(source: Source, a: &Setup, b: &Setup) -> bool {
     let same =
         |c, take| !(source.draws(take) || source == Source::Math) || channel(a, c) == channel(b, c);
     a == b
-        || (rate(a) == rate(b)
+        || (a.depth == b.depth
+            && rate(a) == rate(b)
             && a.seg_lp.lp() == b.seg_lp.lp()
             && same(0, FftSource::Ch1)
             && same(1, FftSource::Ch2))
