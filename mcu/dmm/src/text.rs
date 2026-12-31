@@ -1,15 +1,18 @@
 //! The texts of a reading as the DMM screen shows them; the data log writes them with an ASCII
 //! micro.
-use crate::stats::StatValue;
+use crate::stats::Stat;
 use crate::{Func, Input, Reading, Unit, range_name};
 use core::fmt::Write;
 use scope_core::text::{Text24, fixed};
+
+/// The text of a value beyond the range.
+const OVERLOAD: &str = "OL";
 
 /// Value text: sign, count with `exp` decimals; "OL" on overload.
 pub fn value_text(r: &Reading) -> Text24 {
     let mut t = Text24::new();
     if r.overload() {
-        let _ = t.write_str("OL");
+        let _ = t.write_str(OVERLOAD);
         return t;
     }
     let _ = fixed(&mut t, r.negative, u64::from(r.count), u32::from(r.exp));
@@ -57,19 +60,23 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
 }
 
 /// One statistics line: `label`, then the value with its decimals and its unit ("Max 1.000 MΩ"; a
-/// value without a unit has none), or "----" before the first reading. At most 4 + 15 bytes.
-pub fn stat_text(label: &str, v: Option<&StatValue>) -> Text24 {
+/// value without a unit has none), "OL" beyond the range, or "----" without a value. At most 4 + 15
+/// bytes.
+pub fn stat_text(label: &str, v: &Stat) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(label);
     match v {
-        Some(v) => {
+        Stat::Value(v) => {
             let _ = fixed(&mut t, v.negative, u64::from(v.count), u32::from(v.exp));
             if v.unit != Unit::None {
                 let _ = t.write_char(' ');
                 let _ = t.write_str(v.unit.text());
             }
         }
-        None => {
+        Stat::Overload => {
+            let _ = t.write_str(OVERLOAD);
+        }
+        Stat::Empty => {
             let _ = t.write_str("----");
         }
     }

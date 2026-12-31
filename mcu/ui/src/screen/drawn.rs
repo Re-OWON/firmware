@@ -2,6 +2,7 @@
 //! texts of the spectrum view enter as change counts (`SpectrumTexts`).
 use super::spectrum::Changes;
 use super::*;
+use dmm::stats::Stat;
 
 /// The About panel as `draw` shows it, owned (the strings as a hash, the time to the minute it
 /// prints).
@@ -105,14 +106,15 @@ fn key_mix(h: u64, x: u64) -> u64 {
 /// a change of the unit alone redraws).
 fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     let h = key_mix(0, u64::from(s.on));
-    match s.shown() {
-        None => h,
-        Some(v) => v.iter().fold(key_mix(h, 1), |h, v| {
+    s.shown().iter().fold(h, |h, v| match v {
+        Stat::Empty => key_mix(h, 1),
+        Stat::Overload => key_mix(h, 2),
+        Stat::Value(v) => {
             let shape =
                 u64::from(v.unit as u8) << 16 | u64::from(v.exp) << 8 | u64::from(v.negative);
-            key_mix(key_mix(h, u64::from(v.count)), shape)
-        }),
-    }
+            key_mix(key_mix(key_mix(h, 3), u64::from(v.count)), shape)
+        }
+    })
 }
 
 /// The FFT label and the readout box of the cursor lines on the spectrum, where their texts differ

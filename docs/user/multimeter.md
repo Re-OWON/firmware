@@ -30,7 +30,7 @@ The printed manual allows at most 1000 V DC or 750 V AC, and 10 A in the socket 
 3. Touch both ends of the part. In a circuit other parts change the value: lift one end of the part if you can.
 
 To subtract the resistance of the leads from a small resistance, hold the two tips together and press Trigger:
-later readings are the difference to this one.
+later readings are the difference to this one. This does not work with AC, nor while the reading is held.
 
 ## Watch a reading
 
@@ -42,6 +42,7 @@ later readings are the difference to this one.
 | Save | write the readings to a log on the drive; press it again to stop. Leaving the multimeter ends the log too |
 
 Minimum, maximum and average go on while the reading is held.
+If a voltage or current was beyond the range, the maximum (below zero the minimum) reads OL and the average is empty until you press Down.
 
 The log is the file `LOG<n>.CSV`. The number and the time between two rows are File no. and Interval of the scope screen:
 there press Save, F3 (File), F1 (Type) until it reads Log csv, and set them before you start.

@@ -5,8 +5,9 @@
 //! a family keeps them. `shown` gives them in the unit and decimals of the latest non-overloaded
 //! reading; in the next larger unit where the count would not fit the display; in a smaller unit
 //! where a value that is not zero would show only zeros. i64 each: `Session` is Copy.
+//! A voltage or current beyond the range (`beyond_range`) has no value: `Stat::Overload`.
 
-use crate::{Func, Input, Reading, Unit};
+use crate::{Func, Group, Input, Reading, Unit, range_name};
 
 /// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of
 /// ten.
@@ -37,6 +38,20 @@ pub struct Stats {
     unit: Unit,
     /// Decimals (1..=4) of the latest joined reading: the values are shown with them.
     exp: u8,
+    /// The input was below / above the range since the (re)start: that extreme and the mean are not
+    /// known.
+    below: bool,
+    above: bool,
+}
+
+/// One of the three statistics as it is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stat {
+    /// No reading has joined, or the mean of readings of which one was beyond the range.
+    Empty,
+    /// The input was beyond the range on this side.
+    Overload,
+    Value(StatValue),
 }
 
 impl Default for Stats {
@@ -47,7 +62,18 @@ impl Default for Stats {
 
 impl Stats {
     pub const fn new() -> Self {
-        Stats { on: false, n: 0, min: 0, max: 0, sum: 0, sig: None, unit: Unit::None, exp: KEY_EXP }
+        Stats {
+            on: false,
+            n: 0,
+            min: 0,
+            max: 0,
+            sum: 0,
+            sig: None,
+            unit: Unit::None,
+            exp: KEY_EXP,
+            below: false,
+            above: false,
+        }
     }
 
     /// Return key: off -> on (fresh), on -> off (values dropped).
@@ -62,6 +88,7 @@ impl Stats {
 
     /// One frame: a measuring reading of another quantity restarts the statistics (an overload
     /// frame too: the leads are open on the new function); a measuring, not overloaded one joins.
+    /// A voltage or current beyond the range marks its side.
     pub fn add(&mut self, r: &Reading) {
         if !self.on || !r.measuring() {
             return;
@@ -77,6 +104,11 @@ impl Stats {
             self.sig = sig;
         }
         if r.overload() {
+            match beyond_range(r) {
+                Some(Side::Below) => self.below = true,
+                Some(Side::Above) => self.above = true,
+                None => {}
+            }
             return;
         }
         self.unit = r.unit;
@@ -103,12 +135,23 @@ impl Stats {
         self.exp
     }
 
-    /// (min, max, average) as they are shown, each in the unit of the latest reading when it fits
-    /// the display width (`MAX_COUNT`), else in the next larger unit of the family that fits. Never
-    /// a cut count (`show_key`); a value with only zeros there in a smaller unit
+    /// (min, max, average) as they are shown: `Overload` for the extreme the input was beyond, and
+    /// then no average; before the first joined reading the others are `Empty`.
+    pub fn shown(&self) -> [Stat; 3] {
+        let [min, max, avg] = self.values().map_or([Stat::Empty; 3], |v| v.map(Stat::Value));
+        [
+            if self.below { Stat::Overload } else { min },
+            if self.above { Stat::Overload } else { max },
+            if self.below || self.above { Stat::Empty } else { avg },
+        ]
+    }
+
+    /// (min, max, average) of the joined readings, each in the unit of the latest reading when it
+    /// fits the display width (`MAX_COUNT`), else in the next larger unit of the family that fits.
+    /// Never a cut count (`show_key`); a value with only zeros there in a smaller unit
     /// (`show_small_key`).
     /// None before the first joined reading.
-    pub fn shown(&self) -> Option<[StatValue; 3]> {
+    fn values(&self) -> Option<[StatValue; 3]> {
         if self.n == 0 {
             return None;
         }
@@ -124,6 +167,28 @@ impl Stats {
             if tells && k != 0 && v.count == 0 { show_small_key(k, self.unit) } else { v }
         }))
     }
+}
+
+/// The side of the range on which an input is beyond it.
+enum Side {
+    Below,
+    Above,
+}
+
+/// The side on which the voltage or current `r` is beyond the range; None for any other reading. In
+/// the other functions an overload means open leads. A range that is about to be left tells nothing
+/// of the input: a range of the automatic mode below its last one, or range 0 of the mV / mA input
+/// (`Reading::range_kick`).
+/// HYPOTHESIS: b4 bit 0 is the sign of a count 0xFFFF too; a recorded DC V frame beyond the range
+/// with swapped leads would prove it. A chip that leaves it 0 gives `Above`.
+fn beyond_range(r: &Reading) -> Option<Side> {
+    let func = r.func.filter(|f| matches!(f.group(), Group::Volt | Group::Curr))?;
+    let one_range = matches!(r.input, Some(Input::MilliV | Input::MilliA));
+    let last = one_range || range_name(func, r.range_index() + 1).is_empty();
+    if !r.overload() || r.range_kick() || (r.auto && !last) {
+        return None;
+    }
+    Some(if r.negative && !func.is_ac() { Side::Below } else { Side::Above })
 }
 
 /// One shown value: `count` with `exp` decimals in `unit`, negative or not. At most `MAX_COUNT`, so

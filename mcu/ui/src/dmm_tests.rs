@@ -606,7 +606,7 @@ fn stats_negative_extreme_is_not_cut() {
 #[test]
 fn stats_texts_fit_their_column() {
     use dmm::Unit::*;
-    use dmm::stats::{MAX_COUNT, StatValue};
+    use dmm::stats::{MAX_COUNT, Stat, StatValue};
     let [x0, x1, x2] = page::STATS_AT.0;
     let room = [x1 - x0, x2 - x1, 320 - x2];
     let units =
@@ -618,7 +618,7 @@ fn stats_texts_fit_their_column() {
                 let count = (digit * 11111).min(MAX_COUNT);
                 let v = StatValue { count, negative: true, exp, unit };
                 for (label, room) in ["Min ", "Max ", "Avg "].into_iter().zip(room) {
-                    let t = dmm::text::stat_text(label, Some(&v));
+                    let t = dmm::text::stat_text(label, &Stat::Value(v));
                     let w = crate::face::FACE_S.width(t.as_str());
                     assert!(w <= room, "{:?} is {w} px in {room}", t.as_str());
                     widest = widest.max(w);
