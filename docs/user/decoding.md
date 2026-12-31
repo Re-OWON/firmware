@@ -18,6 +18,7 @@ generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 "Timebase too slow" below the trace asks for a shorter time per division.
 While the scope runs with a length of 32K or 64K, only the part of the screen around the trigger is decoded: about a quarter
 of the screen at 32K and an eighth at 64K, more at some times per division. After Run/Stop the whole screen is decoded.
+A byte or frame that is too long for this part appears only after Run/Stop.
 "No signal" means a flat line: check the probe and the channel. "No frames" comes only after Run/Stop and means a signal
 without a whole frame: check Baud and Invert, or set a longer time per division so that a whole frame is in the record.
 

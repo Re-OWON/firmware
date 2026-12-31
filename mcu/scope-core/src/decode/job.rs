@@ -13,6 +13,7 @@ mod state;
 pub use self::key::{Key, Lanes, Reads};
 pub use self::live::LiveList;
 use self::state::{NoList, Outcome, State};
+use crate::acq::TrigKind;
 use crate::decode::baud_find::{BaudFind, NotFound};
 use crate::decode::can::Can;
 use crate::decode::dali::Dali;
@@ -29,7 +30,7 @@ use crate::decode::uart::Uart;
 use crate::decode::ws2812::Ws2812;
 use crate::decode::{
     self,
-    menu::{DecodeOptions, PackedOptions, Protocol},
+    menu::{DecodeOptions, PackedOptions, Protocol, TriggerProtocol},
 };
 use crate::record_view::RecordView;
 use crate::setup::{self, Setup};
@@ -143,7 +144,11 @@ pub fn want(
     if !live || setup.roll() {
         return Ok(key);
     }
-    Ok(key.around(setup.record_acq(rec.split).derive().trig_sample))
+    let trigger = setup.record_acq(rec.split).derive().trig_sample;
+    // the other buses trigger near the start of their frame
+    let at_byte_end = setup.trig_qual.kind == TrigKind::Serial
+        && matches!(options.protocol.trigger(), TriggerProtocol::Uart | TriggerProtocol::Dmx);
+    Ok(if at_byte_end { key.around_byte_end(trigger) } else { key.around(trigger) })
 }
 
 /// The decoder state of one decode, by protocol (one at a time; the list is the job's). Every

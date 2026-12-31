@@ -3,8 +3,10 @@
 use super::key::LIVE_PREROLL;
 use super::*;
 use crate::acq::Depth;
-use crate::decode::menu::{BAUDS, DEFAULT, DecodeItem};
-use crate::take::{Config, Lane, Plan};
+use crate::decode::list::Kind;
+use crate::decode::menu::{BAUDS, CAN_RATES, DEFAULT, DecodeItem};
+use crate::decode::patterns::{MEANINGS, PATTERNS, Pattern};
+use crate::take::{Config, LIVE_DECODE_MAX, Lane, Plan};
 use crate::timebase::Tb;
 
 const RATE: u32 = 1_000_000;
@@ -214,5 +216,88 @@ fn the_read_around_the_trigger_stays_in_the_window() {
     ] {
         assert_eq!(planned(live.around(trigger), &s), read, "trigger {trigger}");
         assert_eq!(held.around(trigger), held);
+    }
+}
+
+/// The entries (kind, window sample, value) a run with a serial trigger lists of one `pattern` at
+/// `rate` bit/s whose bit `at` / 2 lies on the trigger sample; the line rests before and after it.
+fn listed_with_a_serial_trigger(
+    (depth, tb): (Depth, Tb),
+    (protocol, rates): (Protocol, &[u32]),
+    rate: u32,
+    (pattern, half_bit): (&Pattern, u32),
+) -> (Key, Vec<(Kind, u32, u32)>) {
+    let rate_item = rates.iter().position(|&r| r == rate).expect("a rate of the menu");
+    let options = DecodeItem::Decode.put(DEFAULT, 1 + protocol as u8);
+    let options = DecodeItem::Baud.put(options, rate_item as u8);
+    let mut s = Setup { tb, trig_decode: PackedOptions::new(options), ..running(depth) };
+    s.trig_qual.kind = TrigKind::Serial;
+    let k = want(options, false, Some(&s), &RecordView::RUNNING, |_| false).expect("a live key");
+    let (sps, trigger) = (u64::from(k.sample_rate()), depth.samples() / 2);
+    let start = trigger - (u64::from(half_bit) * sps / u64::from(2 * rate)) as u32;
+    let level = |i: u32| {
+        let bit = i.checked_sub(start).map_or(0, |n| u64::from(n) * u64::from(rate) / sps);
+        pattern.level(bit.min(u64::from(pattern.nbits) - 1) as usize)
+    };
+    let (first, end) = planned(k, &s);
+    assert_eq!(end - first, LIVE_DECODE_MAX);
+    let rec: Vec<u16> =
+        (first..end).map(|i| i16::from(if level(i) { 50i8 } else { -50 }) as u16).collect();
+    let mut j = DecodeJob::new();
+    for ms in [0, LIVE_PERIOD_MS] {
+        let take = j.run_take(Some(k), ms, false).expect("a live read");
+        j.run_begin(take, 0);
+        j.feed(&rec);
+        j.run_end(ms, 0);
+    }
+    (k, j.entries().0.iter().map(|e| (e.kind, e.start, e.value)).collect())
+}
+
+/// With trigger Type Serial the byte that triggered is listed at its place while the scope runs: a
+/// user who waits for a byte of a slow line sees an empty bus row otherwise. At 64K and 1 ms/div a
+/// 9600 Bd byte and the idle time before it are longer than a read: not listed.
+#[test]
+fn a_running_record_lists_the_byte_of_a_serial_trigger() {
+    // one idle bit, the byte 0xA7, idle; the trigger lies in the middle of the stop bit
+    let mut byte = Pattern { nbits: 12, levels: [0; 16], ..PATTERNS[0] };
+    byte.levels[..2].copy_from_slice(&(1u16 | 0xA7 << 2 | 3 << 10).to_le_bytes());
+    let trigger_half_bit = 2 * 10 + 1;
+    for (depth, rate, is_listed) in
+        [(Depth::K32, 9600, true), (Depth::K64, 19_200, true), (Depth::K64, 9600, false)]
+    {
+        let (k, got) = listed_with_a_serial_trigger(
+            (depth, Tb::Ms1),
+            (Protocol::Uart, &BAUDS),
+            rate,
+            (&byte, trigger_half_bit),
+        );
+        // the start bit's edge is 9.5 bits before the trigger
+        let edge = depth.samples() / 2 - k.origin() - k.sample_rate() * 19 / (2 * rate);
+        let values: Vec<_> = got.iter().map(|&(kind, _, value)| (kind, value)).collect();
+        assert_eq!(values, [(Kind::Data, 0xA7)][..usize::from(is_listed)], "{depth:?} {rate}");
+        for (_, start, _) in got {
+            assert!(start.abs_diff(edge) <= 1, "{depth:?} {rate}: {start}, sent at {edge}");
+        }
+    }
+}
+
+/// LIN and CAN trigger behind the identifier, so the rest of the frame lies after the trigger: at
+/// 64K the frame is listed whole, with its checksum. The longer lead of a UART byte would cut both.
+#[test]
+fn a_running_record_lists_the_lin_or_can_frame_of_a_serial_trigger() {
+    let (lin, can) = ((Protocol::Lin, &BAUDS[..8]), (Protocol::Can, &CAN_RATES[..]));
+    // LIN: 6 idle bits, break 13, delimiter 1, sync 10, identifier 9.5. CAN: 8 idle bits, 19 bits
+    // up to the DLC and 2 stuff bits, the last one's middle
+    let (lin_at, can_at) = (2 * (6 + 13 + 1 + 10) + 19, 2 * (8 + 20) + 1);
+    for (bus, tb, rate, p, half_bit) in
+        [(lin, Tb::Us500, 115_200, 1, lin_at), (can, Tb::Us200, 250_000, 3, can_at)]
+    {
+        let sent = (&PATTERNS[p], half_bit);
+        let (_, got) = listed_with_a_serial_trigger((Depth::K64, tb), bus, rate, sent);
+        let what = format!("{:?} {rate} at {tb:?}: {got:?}", bus.0);
+        let of = |want: Kind| got.iter().filter(move |e| e.0 == want).map(|e| e.2);
+        assert!(of(Kind::Id).eq([u32::from(MEANINGS[p].id)]), "{what}");
+        let data = MEANINGS[p].data.iter().map(|&b| u32::from(b));
+        assert!(of(Kind::Data).eq(data) && of(Kind::Check).count() == 1, "{what}");
     }
 }

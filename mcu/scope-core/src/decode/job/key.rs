@@ -16,9 +16,15 @@ mod cold;
 /// that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
 pub(super) const LIVE_PREROLL: u32 = 1024;
 
-/// Samples listed before the trigger sample by a live read shorter than its window (`Key::around`):
-/// a serial trigger lies at the end of its frame.
-pub(super) const TRIGGER_LEAD: u32 = 2048;
+/// Samples listed before the trigger sample by a live read shorter than its window (`Key::around`).
+const TRIGGER_LEAD: u32 = 2048;
+
+/// `TRIGGER_LEAD` of a serial trigger that lies in the stop bit of its byte (UART, Modbus, DMX512:
+/// `Key::around_byte_end`). With the pre-roll it holds the 9 idle bits and the 9.5 bits up to the stop bit's
+/// centre that a UART byte needs (`Key::starts_inside`) at 276 samples per bit: 9600 Bd at
+/// 2.5 MS/s has 260. The other samples are for the rest of a frame that goes on.
+const BYTE_LEAD: u32 = 4096;
+const _: () = assert!(BYTE_LEAD > (LIVE_DECODE_MAX - LIVE_PREROLL) / 2, "most lie before");
 
 /// The lanes a take pops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +130,15 @@ impl Key {
     /// after, inside the window. A trigger outside the window leaves the read at the window's
     /// start.
     pub fn around(self, trigger: i32) -> Key {
+        self.listed_before(trigger, TRIGGER_LEAD)
+    }
+
+    /// `around` for a trigger at the end of a byte: `BYTE_LEAD` samples before it.
+    pub fn around_byte_end(self, trigger: i32) -> Key {
+        self.listed_before(trigger, BYTE_LEAD)
+    }
+
+    fn listed_before(self, trigger: i32, lead: u32) -> Key {
         let Reads::Window(win) = self.reads else { return self };
         let (at, span) = (i64::from(trigger) - i64::from(self.origin()), win.span());
         if !self.live() || self.len() <= LIVE_DECODE_MAX || !(0..i64::from(span)).contains(&at) {
@@ -131,7 +146,7 @@ impl Key {
         }
         let last = span - (LIVE_DECODE_MAX - LIVE_PREROLL);
         // at most a 64K record less a read
-        let left_out = (at as u32).saturating_sub(TRIGGER_LEAD).min(last) as u16;
+        let left_out = (at as u32).saturating_sub(lead).min(last) as u16;
         Key { live: Some(NonZeroU16::MIN.saturating_add(left_out)), ..self }
     }
 
