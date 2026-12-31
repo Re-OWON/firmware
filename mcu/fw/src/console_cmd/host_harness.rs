@@ -1192,7 +1192,7 @@ mod tests {
         let (note, loads, rows) = second(&mut h);
         assert_eq!((note.as_deref(), loads), (Some(FAULT), 1));
         assert!(!rows.contains(&started), "a report writes no setting: {rows:02X?}");
-        h.line("KEY F1");
+        h.line("KEY F2"); // Coupling: F1 = Switch would report the trigger source
         assert_eq!(second(&mut h).0, None, "one report per loss");
     }
 

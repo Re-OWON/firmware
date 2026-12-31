@@ -423,7 +423,8 @@ impl UserSettings {
 
     /// The rules between the values, applied after every change of them: Acquisition ETS uses the
     /// Hold buffer, so it sets Hold to Normal (`set_hold` is the other direction); a refused 64K
-    /// becomes 32K, a refused Mode Serial Edge, a refused trigger qualifier Off.
+    /// becomes 32K, a refused Mode Serial Edge, a refused trigger qualifier Off, a refused trigger
+    /// source the other channel.
     #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
         if self.ets() {
@@ -434,6 +435,9 @@ impl UserSettings {
         coerce_serial(self);
         if self.qualifier_refused().is_some() {
             self.values[Setting::TriggerQualifier as usize] = 0;
+        }
+        if let Some(off) = self.source_refused() {
+            self.values[Setting::TriggerSource as usize] = off.other() as u8;
         }
         coerce_serial_digits(self);
     }
@@ -607,8 +611,8 @@ impl UserSettings {
         self.segments = n.min(SEG_CHOICE_MAX);
     }
 
-    /// `set` would store `v` for `s` as it is (a refused 64K, Mode Serial or trigger qualifier
-    /// becomes another value).
+    /// `set` would store `v` for `s` as it is (a refused 64K, Mode Serial, trigger qualifier or
+    /// trigger source becomes another value).
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn allowed(&self, s: Setting, v: u8) -> bool {
         match s {
@@ -619,6 +623,7 @@ impl UserSettings {
                 v != crate::acq::TrigKind::Serial as u8 || self.serial_allowed()
             }
             Setting::TriggerQualifier => v == 0 || self.qualifier_refused().is_none(),
+            Setting::TriggerSource => self.source_refused().is_none_or(|off| v != off as u8),
             _ => true,
         }
     }

@@ -1196,7 +1196,7 @@ fn head_json_has_the_reference_shape() {
     assert!(h.contains(r#""SCALE":"10.0 V","OFFSET":0,"FREQUENCE":0.000}"#), "{h}");
     assert!(h.contains(r#""RUNSTATUS":"AUTO""#), "{h}");
     b.run(":CH1:SCALe 200mV;:CH1:OFFSet 2;:CH1:COUPling AC;:CH2:DISPlay OFF;:CH2:PROBe 1X;:HORizontal:SCALe 10us");
-    b.run(":HORizontal:OFFSet 2;:TRIGger:SOURce CH2;:TRIGger:SWEep NORMal;:TRIGger:EDGe FALL;:ACQuire:MODe PEAK");
+    b.run(":HORizontal:OFFSet 2;:TRIGger:SWEep NORMal;:TRIGger:EDGe FALL;:ACQuire:MODe PEAK");
     b.run(":ACQuire:DEPMem 8K");
     b.no_error();
     let h = b.head();
@@ -1216,10 +1216,15 @@ fn head_json_has_the_reference_shape() {
         r#""TYPE":"PEAK","DEPMEM":"8K""#,
         r#""NAME":"CH1","DISPLAY":"ON","COUPLING":"AC","PROBE":"10X","SCALE":"200mV","OFFSET":50,"#,
         r#""NAME":"CH2","DISPLAY":"OFF","COUPLING":"DC","PROBE":"1X","SCALE":"1.00 V","OFFSET":0,"#,
-        r#""Channel":"CH2","Level":"0.00V","Edge":"FALL","Coupling":"DC","Sweep":"NORMal""#,
+        r#""Channel":"CH1","Level":"0.00V","Edge":"FALL","Coupling":"DC","Sweep":"NORMal""#,
     ] {
         assert!(h.contains(part), "{part} in {h}");
     }
+    b.run(":CH2:DISPlay ON;:TRIGger:SOURce CH2");
+    b.no_error();
+    let h = b.head();
+    assert!(h.contains(r#""Channel":"CH2","Level":"0.00V","Edge":"FALL""#), "{h}");
+    b.run(":CH2:DISPlay OFF");
     // without a pending set the header is the shown acquisition's (fw: meas_setup; an autoset pass
     // differs from the user's setup) in every field, not a mix.
     b.take_changes();

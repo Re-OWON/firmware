@@ -119,6 +119,17 @@ impl UserSettings {
         }
     }
 
+    /// The channel TRIG > Source cannot take: the one that is not acquired while the other is.
+    /// With it as the source the FPGA compares with its levels and in Auto forces every record.
+    /// None = both or no channel acquired. Math acquires both.
+    pub fn source_refused(&self) -> Option<ChannelId> {
+        match self.acq_on() {
+            [true, false] => Some(ChannelId::Ch2),
+            [false, true] => Some(ChannelId::Ch1),
+            _ => None,
+        }
+    }
+
     /// The loaded FPGA image has the level qualifier or not (the fw sets it at every image load,
     /// `*RST` keeps it).
     pub fn set_image_qualifier(&mut self, has: bool) {

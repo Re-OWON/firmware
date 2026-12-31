@@ -10,6 +10,7 @@ use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
+use scope_core::channel::ChannelId;
 use scope_core::gen_field::Kind;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
@@ -174,9 +175,11 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] 
 }
 
 /// The later put sites of the table: their tone and time.
-fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] {
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 13] {
     const UNTIL_KEY: Option<u32> = None;
     [
+        ("Source CH2: CH1 is off", Message::SourceOff(ChannelId::Ch1), Tone::Hint, Some(ERROR_MS)),
+        ("Source CH1: CH2 is off", Message::SourceOff(ChannelId::Ch2), Tone::Hint, Some(ERROR_MS)),
         ("Baud set to 115200", Message::BaudFind(Ok(115_200)), Tone::Info, Some(INFO_MS)),
         (
             "Baud not found: use a faster time base",
@@ -258,14 +261,15 @@ fn variant_of(m: &Message) -> usize {
         Message::BaudFind(_) => 30,
         Message::GenLevelsChanged => 31,
         Message::GenEdgesChanged => 32,
+        Message::SourceOff(_) => 33,
         // no value on the default board, so no row can name it
-        Message::AdcDown(_) => 33,
+        Message::AdcDown(_) => 34,
     }
 }
 
 /// Every `Message` variant the default board can show has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=32 {
+    for v in 0..=33 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"

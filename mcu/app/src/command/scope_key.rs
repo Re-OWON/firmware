@@ -8,6 +8,7 @@ use crate::controls::{
 use crate::keyrep::Press;
 use core::fmt;
 use scope_core::acq::OtherLevel;
+use scope_core::channel::ChannelId;
 use scope_core::focus::Focus;
 use scope_core::user::Setting;
 use ui::cursor::{Kind, PeakStep, ScaledPeaks};
@@ -226,6 +227,14 @@ impl App {
             || self.user.trig_qual.other != OtherLevel::Any;
         if let Some(cause) = self.settings.qualifier_refused().filter(|_| qualifier) {
             note.show(k.ms, Message::Qualifier(cause));
+        }
+        // the item is pressed, or the change moved the source; a qualifier that ended with it is
+        // the smaller news
+        let source = ChannelId::of(self.settings.get(Setting::TriggerSource) == 1);
+        let named = matches!(event, Event::Set(Setting::TriggerSource, _))
+            || self.user.trig_source != source;
+        if let Some(off) = self.settings.source_refused().filter(|_| named) {
+            note.show(k.ms, Message::SourceOff(off));
         }
         match event {
             Event::Set(..) | Event::Reapply => {

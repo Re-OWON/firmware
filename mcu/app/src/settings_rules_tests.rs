@@ -9,6 +9,7 @@ use crate::command::{Command, FftView, Start};
 use crate::command_tests::{Unit, assert_same};
 use crate::controls::NO_MEANS;
 use scope_core::acq::{Depth, OtherLevel, TrigKind};
+use scope_core::channel::ChannelId;
 use scope_core::decode::menu::DecodeItem;
 use scope_core::fft::{Fft, Source};
 use scope_core::user::CURSOR_NONE;
@@ -543,6 +544,56 @@ fn math_allows_the_qualifier_with_one_channel_shown() {
     assert_eq!(qualifier(&u), (1, OtherLevel::High));
     u.app.settings.set_math(0);
     assert_eq!(u.app.settings.get(Setting::TriggerQualifier), 0, "Math off ends it");
+}
+
+/// With one channel acquired the trigger source is that channel on every way in, and a key says
+/// why; Math acquires both, so it leaves the source alone.
+#[test]
+fn the_trigger_source_is_a_channel_that_is_on() {
+    let source = |u: &Unit| {
+        let ran = u.app.acq_setup.map(|s| s.trig_source);
+        assert_eq!(ran, Some(u.app.user.trig_source), "the acquisition runs it");
+        (u.app.settings.get(Setting::TriggerSource), u.app.user.trig_source)
+    };
+    const CH1: (u8, ChannelId) = (0, ChannelId::Ch1);
+    const CH2: (u8, ChannelId) = (1, ChannelId::Ch2);
+    let on_ch2 = || {
+        let mut u = Unit::boot();
+        u.scpi(":TRIGger:SOURce CH2");
+        assert_eq!(source(&u), CH2);
+        u
+    };
+
+    let mut u = on_ch2();
+    u.scpi(":CH2:DISPlay OFF");
+    assert_eq!((source(&u), u.scpi(":TRIGger:SOURce?")), (CH1, "CH1".into()), "SCPI");
+    u.scpi(":TRIGger:SOURce CH2");
+    assert_eq!(u.scpi(":SYSTem:ERRor?"), "-221,\"Settings conflict\"");
+    assert_eq!((source(&u), u.note.text()), (CH1, None), "a refused word");
+    u.key(Key::Trigger);
+    u.key(Key::F1); // Source
+    assert_eq!((source(&u), u.note.text()), (CH1, Some("Source CH1: CH2 is off")), "Source key");
+    u.scpi(":CH2:DISPlay ON;:CH1:DISPlay OFF");
+    assert_eq!(source(&u), CH2, "the other way round");
+
+    let mut u = on_ch2();
+    u.key(Key::Ch2);
+    u.key(Key::F1); // Switch
+    assert_eq!((source(&u), u.note.text()), (CH1, Some("Source CH1: CH2 is off")), "Switch key");
+
+    let mut st = on_ch2().app.saved_state();
+    st.menu[Setting::Ch2Switch as usize] = 1;
+    let mut u = Unit::boot();
+    recall(&mut u, &st);
+    assert_eq!(source(&u), CH1, "a loaded record");
+
+    let mut u = on_ch2();
+    for key in [Key::Ch1, Key::F4, Key::F2] {
+        u.key(key);
+    }
+    assert_ne!(u.app.settings.math(), 0);
+    u.scpi(":CH2:DISPlay OFF");
+    assert_eq!(source(&u), CH2, "Math acquires CH2");
 }
 
 /// `*RST` sets the qualifier Off and keeps what the loaded image has.

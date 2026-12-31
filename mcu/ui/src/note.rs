@@ -17,6 +17,7 @@ use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
 use fpgamap::adc_side::lvds::LinkFault;
 use fpgamap::adc_side::{AdcDown, BoardAdcDown};
+use scope_core::channel::ChannelId;
 use scope_core::decode::baud_find::NotFound;
 use scope_core::selfcal::Fail;
 use scope_core::user::QualifierRefused;
@@ -228,6 +229,8 @@ pub enum Message<'a> {
     AutoNoFrequency,
     /// TRIG > Qualifier stays or went Off.
     Qualifier(QualifierRefused),
+    /// TRIG > Source stays on or went to the other channel: this one is off.
+    SourceOff(ChannelId),
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held
     /// record's Setup, the change waits for RUN.
     AppliesAtRun,
@@ -286,6 +289,7 @@ impl Message<'_> {
             | Message::AutoNoSignal
             | Message::AutoNoFrequency
             | Message::Qualifier(_)
+            | Message::SourceOff(_)
             | Message::Bode(BodeRefused::Range | BodeRefused::Dc | BodeRefused::Modulation)
             | Message::BaudFind(Err(_))
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
@@ -384,6 +388,8 @@ impl fmt::Display for Message<'_> {
             Message::Qualifier(QualifierRefused::OneChannel) => {
                 note_text!("Qualifier off: needs CH1 and CH2")
             }
+            Message::SourceOff(ChannelId::Ch1) => note_text!("Source CH2: CH1 is off"),
+            Message::SourceOff(ChannelId::Ch2) => note_text!("Source CH1: CH2 is off"),
             Message::AppliesAtRun => note_text!("Stopped: applies at Run"),
             Message::FpgaClockFault => note_text!("FPGA clock fault: switch off and on"),
             Message::Bode(BodeRefused::Range) => note_text!("Bode: Stop must be above Start"),
