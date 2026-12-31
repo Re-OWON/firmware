@@ -6,7 +6,7 @@ use scope_core::readout::Claim;
 use scope_core::record_view::RecordView;
 
 mod cold;
-pub use cold::{ScreenCut, screen_points_cut, screen_take};
+pub use cold::{ScreenCut, TraceStart, screen_points_cut, screen_take};
 
 // `take`, `ready`, `release` and `rewindow` do not read their claim. It is the proof that the
 // caller holds the read-out, whose one take in the FPGA they act on.

@@ -291,14 +291,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // sub-sample trigger alignment (trig_align): the trigger lane finds the crossing the
         // trigger fired on, the other lane is drawn with its skip
         let src = s.trig_source as u8;
-        let [edge, other] = if s.ch[src as usize].on {
-            let mut trig = s.trig();
-            trig.hyst[src as usize] = self.rec.hyst;
-            let mean = run.run_means.map(|m| m[src as usize]);
-            scope_core::trig_align::Edge::of(&trig, self.rec.rail.code(), mean)
-        } else {
-            [None; 2]
-        };
+        let mean = run.run_means.map(|m| m[src as usize]);
+        let [edge, other] = scope_core::trig_align::Edge::of_record(s, &self.rec, mean);
         let shown = crate::spans::DisplayRead { win: &run.win, acq: &acq, part };
         let held = held_trace(self.res, &run.win, &acq, s.h_pos_ps, &self.rec);
         let mut align =

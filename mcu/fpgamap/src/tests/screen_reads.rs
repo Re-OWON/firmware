@@ -19,7 +19,7 @@ fn screen_points_resample_the_record() {
             false,
             &win,
             scope_core::window::Samples::whole(n as u32),
-            window::ScreenCut { points, skip: 0, tail: 0, start: None },
+            window::ScreenCut { points, skip: 0, tail: 0, start: window::TraceStart::Nominal },
             |c| {
                 got.push(c);
             },
@@ -47,7 +47,7 @@ fn screen_points_resample_the_record() {
         false,
         &scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 4),
         scope_core::window::Samples::whole(4),
-        window::ScreenCut { points: 600, skip: 0, tail: 0, start: None },
+        window::ScreenCut { points: 600, skip: 0, tail: 0, start: window::TraceStart::Nominal },
         |c| got.push(c),
     );
     assert_eq!(pops(&b), 4);
@@ -235,7 +235,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                         points: scope_core::window::SCREEN_POINTS,
                         skip: 0,
                         tail: 0,
-                        start: None,
+                        start: window::TraceStart::Nominal,
                     },
                     |c| codes.push(c),
                 );

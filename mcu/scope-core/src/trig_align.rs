@@ -7,6 +7,8 @@
 //! `ets_place` instead. Rules: `mcu/scope-core/src/acq/README.md`, section "trig_align".
 
 use crate::acq::{Acq, INNER_BAND, Slope, Trig, TrigKind};
+use crate::record_view::RecordView;
+use crate::setup::Setup;
 use crate::window::{RecordEnd, Window};
 
 mod cold;
@@ -71,6 +73,19 @@ impl Edge {
             TrigKind::Window => [up, down],
             TrigKind::Timeout | TrigKind::Serial => [None; 2],
         }
+    }
+
+    /// `of` the trigger of `setup` for its record `rec`: the hysteresis and the rail are those of
+    /// the record. None where the source channel is off: the crossing is on no lane of the read.
+    #[cfg_attr(target_os = "none", optimize(size))] // once per read
+    pub fn of_record(setup: &Setup, rec: &RecordView, mean: Option<i8>) -> [Option<Edge>; 2] {
+        let source = setup.trig_source.index();
+        if !setup.ch[source].on {
+            return [None; 2];
+        }
+        let mut trig = setup.trig();
+        trig.hyst[source] = rec.hyst;
+        Edge::of(&trig, rec.rail.code(), mean)
     }
 
     /// `self` or `other`, whichever the take `x` crosses nearer its sample `trig`.

@@ -18,7 +18,8 @@ use cold::lacks_picture;
 /// A held record in an INTERP window is read with the trace where its picture has it, so that the
 /// host gets the curve on the screen. The first picture of the record finds that place
 /// (`TakeRunner::held_trace`): before it the read-out waits, without a claim, for the take run that
-/// draws it, at most the READY deadline; then it reads from the nominal place.
+/// draws it, at most the READY deadline; then it reads from the nominal place. The read-out of a
+/// running record finds the place itself, by the rule of the display (`start::screen_readout`).
 pub struct ScreenWait<'r> {
     wait: Wait,
     /// Where the window of the take is placed (`take::placed_part`).

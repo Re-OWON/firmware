@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use crate::window::TraceStart;
 
 /// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_means` = the running mean
 /// of each channel (codes, CH1 first), which place a relative trigger band. Returns the front-end
@@ -15,6 +16,24 @@ pub fn start_at_mean<B: Bus>(
     let (written, _) = write_setup(bus, cal, setup, &setup.trig(), trig_means);
     run_and_arm(bus);
     written
+}
+
+/// Where the read-out of a record that is not held finds its trace: at the crossing that the
+/// display aligns it to. The running mean is read for a relative level only.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(super) fn running_start<'a, B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    rec: &RecordView,
+    acq: &'a scope_core::acq::Acq,
+) -> TraceStart<'a> {
+    let source = setup.trig_source;
+    let mean = setup.trig_ac.then(|| crate::acquire::trig_mean(bus, source));
+    match scope_core::trig_align::Edge::of_record(setup, rec, mean) {
+        [Some(edge), other] => TraceStart::Crossing { acq, source, edge, other },
+        [None, _] => TraceStart::Nominal,
+    }
 }
 
 /// The settings part of `start_at_mean`; returns the front-end and the trigger words it wrote.

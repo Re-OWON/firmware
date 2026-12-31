@@ -529,11 +529,11 @@ pub fn display_lanes<B: crate::Bus>(
 
 /// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) of `win` into
 /// `buf`, with the samples `record` of the record only (`window::pop_source`).
-// one copy for the channels' and the Math read
+// one copy for the channels' and the Math read and the screen read-out
 #[inline(never)]
 // hot per-sample path, instantiated in fw (fw crate at "z")
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn read_source<B: crate::Bus>(
+pub(crate) fn read_source<B: crate::Bus>(
     bus: &mut B,
     single: bool,
     win: &scope_core::window::Window,

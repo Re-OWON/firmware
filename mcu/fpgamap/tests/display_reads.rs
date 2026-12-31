@@ -1111,7 +1111,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                         points: scope_core::window::SCREEN_POINTS,
                         skip,
                         tail,
-                        start: None,
+                        start: window::TraceStart::Nominal,
                     },
                     |c| got.push(c),
                 );

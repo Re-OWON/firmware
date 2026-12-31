@@ -1,5 +1,5 @@
-//! Host tests of fpgamap: the SCPI screen read-out of a held record that is looked at closer has
-//! the points of its picture, and waits for the first picture of the record.
+//! Host tests of fpgamap: the SCPI screen read-out has the points of the picture, of a running
+//! record and of a held one that is looked at closer; it waits for the first picture of a held one.
 use super::*;
 use crate::acquire::Acquire;
 use crate::screen_wait::ScreenWait;
@@ -22,8 +22,9 @@ fn setup(depth: Depth) -> Setup {
 }
 
 /// The record of `s`: a sine of 9.3 samples that crosses the trigger level 0.4 samples before the
-/// trigger sample; CH2 is its negative.
-fn sine(s: &Setup) -> RegFile<Take> {
+/// trigger sample; CH2 is its negative. `stopped` = STOPPED of the status: 0 while the acquisition
+/// runs.
+fn sine(s: &Setup, stopped: u16) -> RegFile<Take> {
     let d = s.acq().derive();
     let trig = d.trig_sample as usize;
     let at = |k: usize| {
@@ -36,7 +37,7 @@ fn sine(s: &Setup) -> RegFile<Take> {
         if d.regs.single() { (Fmt::Single, &[]) } else { (Fmt::Dual, &negative) };
     let trigger = Some((trig / fmt.per_elem(), 0));
     let record = Record::new(fmt, d.regs.ring_log2(), 100, [&x, other], trigger);
-    RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY))
+    RegFile::with(Take::held(vec![record], stopped | regs::status::DONE_ANY))
 }
 
 /// Draws the picture of the held record of `engine` at `s` to its end.
@@ -53,6 +54,55 @@ fn draw(run: &mut TakeRunner, b: &mut RegFile<Take>, s: &Setup, engine: &Acquire
     assert!(matches!(run.outcome(), Outcome::Spans { .. }), "the run ends with spans");
 }
 
+/// `codes` are the points of the INTERP picture `run` has drawn of `ch`: the codes 2j and 2j + 1
+/// are point j.
+fn assert_picture(codes: &[i8], run: &TakeRunner, mode: Mode, ch: ChannelId, what: &str) {
+    assert_eq!(codes.len(), SCREEN_POINTS, "{what}");
+    let mut spans = [EMPTY; SPAN_COLS];
+    let y = scope_core::window::Render::default().y[ch.index()];
+    let mut lane = ColumnSpans::new(&mut spans, y, Style::of(mode), 300, (0, 0));
+    for pair in codes.chunks(2) {
+        assert_eq!(pair[0], pair[1], "{what}");
+        lane.push(pair[0]);
+    }
+    assert!(spans == run.spans()[ch.index()], "{what}: not the picture");
+}
+
+/// A host that reads a running scope at 5 ns/div gets the curve on the screen, of the trigger
+/// source and of the other channel: the crossing lies between two samples, so points from the
+/// nominal place stand up to a sample (40 columns) beside it. Coupling AC: the level counts from
+/// the running mean, which the read-out needs too.
+#[test]
+fn running_read_out_has_the_points_of_the_picture() {
+    use scope_core::acq::Slope;
+    for (source, slope) in [(ChannelId::Ch1, Slope::Rising), (ChannelId::Ch2, Slope::Falling)] {
+        for trig_ac in [false, true] {
+            let mut s = Setup { depth: Depth::K4, tb: Tb::Ns5, ..Setup::default() };
+            (s.trig_source, s.slope, s.trig_ac) = (source, slope, trig_ac);
+            s.trig_level_px = 0;
+            s.ch[0].on = true;
+            s.ch[1].on = true;
+            let mut b = sine(&s, 0);
+            let engine = Acquire::new();
+            let mut arena = vec![[0i16; 2]; std::mem::size_of::<Arena>() / 4];
+            let arena: &mut Arena = arena.as_mut_slice().try_into().unwrap();
+            let (mut bufs, readout) = (Box::new(TakeRunBufs::new()), ReadOut::new());
+            let mut run = TakeRunner::new(arena, &mut bufs, &readout, || 0);
+            draw(&mut run, &mut b, &s, &engine);
+            let (rec, mut wait) = (engine.record(), ScreenWait::new());
+            let mode = display_window(&s, &rec).mode;
+            assert!(matches!(mode, Mode::Interp(_)));
+            for ch in ChannelId::BOTH {
+                wait.start(&mut b, Some(&s), rec, 0, ch, &readout);
+                let codes = wait.poll(&mut b, Some(&s), rec, 1, None).flatten().expect("codes");
+                let what = format!("source {source:?} AC {trig_ac}, {ch:?}");
+                assert_picture(codes, &run, mode, ch, &what);
+                wait.reply_done();
+            }
+        }
+    }
+}
+
 /// A host that reads a stopped record at a finer time base gets the curve on the screen: the codes
 /// 2j and 2j + 1 are point j of the picture, at every such time base, in the middle and at both
 /// ends of the pan range, where a read-out from the nominal place repeats an end sample.
@@ -60,7 +110,7 @@ fn draw(run: &mut TakeRunner, b: &mut RegFile<Take>, s: &Setup, engine: &Acquire
 fn held_read_out_has_the_points_of_the_picture() {
     for depth in [Depth::K32, Depth::K64] {
         let taken = setup(depth);
-        let mut b = sine(&taken);
+        let mut b = sine(&taken, regs::status::STOPPED);
         let mut views = 0;
         for tb in Tb::ALL.into_iter().filter(|&tb| tb < taken.tb) {
             let mut engine = Acquire::new();
@@ -84,16 +134,7 @@ fn held_read_out_has_the_points_of_the_picture() {
                     wait.start(&mut b, Some(&s), rec, 0, ch, &readout);
                     let codes = wait.poll(&mut b, Some(&s), rec, 1, run.held_trace(&s, &rec));
                     let codes = codes.flatten().expect("codes");
-                    assert_eq!(codes.len(), SCREEN_POINTS, "{what}");
-                    let mut spans = [EMPTY; SPAN_COLS];
-                    let y = scope_core::window::Render::default().y[ch.index()];
-                    let style = Style::of(display_window(&s, &rec).mode);
-                    let mut lane = ColumnSpans::new(&mut spans, y, style, 300, (0, 0));
-                    for pair in codes.chunks(2) {
-                        assert_eq!(pair[0], pair[1], "{what}");
-                        lane.push(pair[0]);
-                    }
-                    assert!(spans == run.spans()[ch.index()], "{what}: not the picture");
+                    assert_picture(codes, &run, display_window(&s, &rec).mode, ch, &what);
                     wait.reply_done();
                 }
             }
@@ -107,7 +148,7 @@ fn held_read_out_has_the_points_of_the_picture() {
 /// its READY on; `draws` = the take run draws the picture meanwhile, else the wait ends at the
 /// READY deadline.
 fn read_before_the_picture(taken: &Setup, held: bool, draws: bool) {
-    let mut b = sine(taken);
+    let mut b = sine(taken, regs::status::STOPPED);
     let mut engine = Acquire::new();
     assert!(engine.view(&mut b, taken, Tb::Us1), "the record can be looked at");
     let (s, rec, ch) = (Some(taken), engine.record(), ChannelId::Ch1);

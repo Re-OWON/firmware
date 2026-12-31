@@ -81,7 +81,9 @@ pub fn screen_part<B: Bus>(
 
 /// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`):
 /// the written screen points only. `trace` = the place of the trace in the picture of a held record
-/// (`TakeRunner::held_trace`): the points are those of that picture; None = the nominal place.
+/// (`TakeRunner::held_trace`): the points are those of that picture; None = the record is not held
+/// (or its window not INTERP): the points are those of the picture the display would draw of it,
+/// their count is that of the nominal place.
 /// `emit` gets the codes (`window::screen_points_cut`), `SCREEN_POINTS` - the `screen_cut` points;
 /// returns their count. The caller then releases the record.
 pub fn screen_readout<B: Bus>(
@@ -93,11 +95,15 @@ pub fn screen_readout<B: Bus>(
     trace: Option<scope_core::trig_align::HeldTrace>,
     emit: impl FnMut(i8),
 ) -> usize {
+    use crate::window::TraceStart::{Nominal, Skip};
     let (win, acq) = (display_window(setup, rec), setup.record_acq(rec.split));
     let record = part.samples(&acq);
     let (skip, tail) = screen_cut(setup, rec, part, trace);
     let points = scope_core::window::SCREEN_POINTS;
-    let start = trace.and_then(|trace| trace.known_skip(&win, &acq, record));
+    let start = match trace {
+        Some(trace) => trace.known_skip(&win, &acq, record).map_or(Nominal, Skip),
+        None => cold::running_start(bus, setup, rec, &acq),
+    };
     crate::window::screen_points_cut(
         bus,
         ch,
