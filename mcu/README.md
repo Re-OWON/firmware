@@ -220,8 +220,8 @@ above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `re
 
     sh toolchain/flash/stack_frames.sh
 
-The host side of the RAM loader is `installer/cli/reowon.mjs` and the page `installer/webinstall/install.html`; how to install the release
-file `REOWON.UPP`: `installer/INSTALL.md`. The SWD flash script named below is not published.
+The host side of the RAM loader is `installer/cli/reowon.mjs` and the page `installer/webinstall/install.html`; how to install a release
+file (`REOWON-*.UPP`, one for each board): `installer/INSTALL.md`. The SWD flash script named below is not published.
 
 The app writes neither its own flash nor the FPGA images. The RAM loader does (`installer/ramloader/README.md`): a program in RAM with its
 own USB serial port. The running app takes its image over the console (`RAMLOAD`, `RAMLOADW`, `RAMLOADGO`:

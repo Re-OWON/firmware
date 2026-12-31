@@ -5,7 +5,9 @@ Both are built for three boards: the one of the HDS307S, HDS272(S) and HDS242(S)
 one of the HDS2202(S) and HDS3202S. Tried on an HDS307S only.
 This tree contains no original firmware and no vendor files; which facts come from studying the original device is listed in
 [docs/reverse-engineering/PROVENANCE.md](docs/reverse-engineering/PROVENANCE.md). The FPGA image also needs chip data of the EG4X20, which comes from the vendor's tool and is not published. All paths in the documents are
-relative to this directory.
+relative to this directory. Paths that start with `installer/` are in
+[Re-OWON/installer](https://github.com/Re-OWON/installer), where `installer/` is the top directory; only `installer/common/rl_session.js` and
+`installer/common/rl_stock.js` are here too.
 
 | directory | contents | result |
 |---|---|---|
@@ -67,7 +69,8 @@ A release is the merge of a pull request that raises `version` in `mcu/Cargo.tom
   checks changed since the run that `fpga/common/verify/damages_passed.txt` names. If none changed, `faults` is skipped, and that counts as passed.
 - `pack` builds the update file of each board, `REOWON-HDS307S-HDS272-HDS242.UPP`, `REOWON-HDS2102-HDS310S.UPP` and `REOWON-HDS2202-HDS3202S.UPP`, and fails if the firmware or the
   bootloader in one of them is not the one of `firmware`, which was checked. On main, `publish` releases a version that has no tag yet:
-  the update files, `manifest.json` and the ELF of the firmware for each board (`docs/developer/firmware-state.md`).
+  the update file and the ELF of the firmware for each board (`docs/developer/firmware-state.md`), `manifest.json`, and for each model with the board of the
+  HDS307S `Scope-<model>.upp`, the loader as an update file for the original firmware.
 
 A pull request from a fork gets no `image` and no `pack`, since the chip data is private: its FPGA image is first built after
 the merge. It cannot store a new container either: if it changes a pin of the tools, `tools` fails and says so, and a maintainer

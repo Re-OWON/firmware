@@ -24,7 +24,7 @@ in `docs/developer/30-amaranth-fpga`, the shared interfaces in `docs/31`, the ho
 ## Quick start
 
 Five steps from a fresh copy of this tree to a bitstream, in the order of the flow. Steps 1 to 3
-work from this tree alone; step 4 needs the chip data of step 5, which is not published. Every command runs
+work from this tree alone; step 5 needs the chip data of step 4, which is not published. Every command runs
 from the directory that holds `fpga/`, `mcu/` and `toolchain/`.
 
 ### 1. Tools and forks
@@ -40,12 +40,13 @@ GitHub runs its checks in a container that holds all of this ready built, withou
 | release order | tool | used for | address | needed from step |
 |---|---|---|---|---|
 | 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `https://github.com/Re-OWON/amaranth.git` (`toolchain/amaranth_pin.txt`) | 2 |
-| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `https://github.com/Re-OWON/yosys-eg4.git` (`toolchain/yosys_pin.txt`) | 3 (quick synthesis), 4 |
-| 3 | nextpnr fork | place and route for the EG4 | `https://github.com/Re-OWON/nextpnr-eg4.git` (default row of `fpga/common/flow/forks.tsv`) | 4 |
+| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `https://github.com/Re-OWON/yosys-eg4.git` (`toolchain/yosys_pin.txt`) | 3 (quick synthesis), 5 |
+| 3 | nextpnr fork | place and route for the EG4 | `https://github.com/Re-OWON/nextpnr-eg4.git` (default row of `fpga/common/flow/forks.tsv`) | 5 |
 | 4 | prjeagle fork | bitstream writer and reader, chip database importer | `https://github.com/Re-OWON/prjeagle.git` (`toolchain/prjeagle_pin.txt`) | 4, 5 |
 
-The revision to install is the one the fork's release names; for Amaranth it is also in
-`toolchain/amaranth_pin.txt` (commit, version, patch checksum). Install Amaranth:
+The revision to install is the one in the file that the column "address" names. For nextpnr it is the commit
+behind `-g` in the column `tar` of the default row: it has no tag and is on the public branch `eg4-8520994`.
+Install Amaranth:
 
     python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
     pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
@@ -80,20 +81,20 @@ injected faults and adds a quick synthesis. That last step needs the quick-synth
 build tools, which is not in this tree: the step is skipped and the last line then reads
 `VERDICT stats PASS ... synth=not-run`. `bash fpga/common/verify/all.sh` does this for every block.
 
-### 4. Place and route (needs the chip data)
-
-`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing
-report and the checks on all three. It needs the forks of step 1 and the chip data of step 5.
-`bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds the forks at their pins (needs nix),
-`PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh` makes the chip database of
-nextpnr, `bash toolchain/ci/fpga_image.sh DATA_DIR` builds the image of `toolchain/package/image.pin`.
-
-### 5. Chip data (not possible from this tree today)
+### 4. Chip data (not possible from this tree today)
 
 The numbers about the EG4X20 chip that only the vendor tool contains (speed model, delay table, chip
 database) are not shipped. A script reads them from your own install of the vendor tool (Anlogic TD
 5.0.3) and writes them to a directory of the toolchain that git does not track; the flow reads them
 from there. That script and its callers are not published.
+
+### 5. Place and route (needs the chip data)
+
+`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing
+report and the checks on all three. It needs the forks of step 1 and the chip data of step 4.
+`bash toolchain/ci/image_tools.sh TOOLS_DIR` fetches and builds the forks at their pins (needs nix),
+`PRJEAGLE_DB=DATA_DIR/eagle_20 sh toolchain/nextpnr_eg4/fork_chipdb.sh` makes the chip database of
+nextpnr, `bash toolchain/ci/fpga_image.sh DATA_DIR` builds the image of `toolchain/package/image.pin`.
 
 ## Modules
 
@@ -205,8 +206,8 @@ there, set `AMARANTH_PY` and run the same scripts, for example `bash fpga/*/veri
 
 ## Bitstream
 
-`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a bitstream (quick start, step 4). What it needs and the
-tree does not contain: the chip data (step 5). The co-simulation harness that `fpga/scope/verify/cosim/` builds and
+`fpga/common/flow/pnr.sh` goes from the Amaranth sources to a bitstream (quick start, step 5). What it needs and the
+tree does not contain: the chip data (step 4). The co-simulation harness that `fpga/scope/verify/cosim/` builds and
 `fpga/scope/verify/v3stim/` replays (the directory `cosim` of `toolchain/`) is not published either.
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but

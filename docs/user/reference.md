@@ -7,6 +7,8 @@ To learn the scope, start with [a first signal](first-signal.md).
 - The firmware is made for the HDS307S, HDS272(S), HDS242(S), HDS2102(S), HDS310S, HDS2202(S) and HDS3202S. Tried on an HDS307S only.
 - The menus are in English only.
 - Channel 1 and 2 go from 10 mV to 10 V per division at the input, the time base from 5 ns to 1000 s per division.
+- HDS2102(S) and HDS310S: at most 125 MSa/s for each channel with both on, 250 MSa/s with one on. A signal above 62.5 MHz, with one channel on above 125 MHz, shows a wrong, lower frequency.
+- HDS2202(S) and HDS3202S: at most 125 MSa/s, with one channel on too. A signal above 62.5 MHz shows a wrong, lower frequency.
 
 To install or update the firmware, or to go back to the original one, see the
 [installation page](https://github.com/Re-OWON/installer/blob/HEAD/INSTALL.md).

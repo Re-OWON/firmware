@@ -52,7 +52,7 @@ START_CODE = (
     0xEDB88320,              # CRC-32 polynomial, reflected
     0x40010810,              # GPIOA BOP: a 1 sets the output; BC, 4 behind it: a 1 clears it
 )
-# The offset of the loader image in the app section; installer/common/rl_restore.js has a copy (flashmap_copies_test.py).
+# The offset of the loader image in the app section; the installer (github.com/Re-OWON/installer) has a copy.
 START_CODE_BYTES = 4 * len(START_CODE)
 
 
