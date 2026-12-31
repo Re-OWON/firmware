@@ -13,6 +13,7 @@
 After Run/Stop or a finished Single at a depth of 32K or 64K, Wave csv holds every sample. If the record was stopped before it was
 complete, the file holds only the samples taken until then, and its first row is the first of them. In all other cases it holds the part on the
 screen: where one point of the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
+With Segments it holds the capture on the screen; the file does not say which one, so note its number.
 
 Wave csv and Image bmp replace a file with the same number.
 If the power goes during a save, that file is damaged until you save it again. A log keeps its rows, but those of the last 10 seconds can be missing.
