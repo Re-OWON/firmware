@@ -95,9 +95,9 @@ impl Cursor {
 
     /// The selection for the list of `job` on the record `gen` (`RecordView::record_gen`: a look at
     /// it with another time base keeps the list), asked in every pass: in another list than the one
-    /// it was set in (another record, protocol or option) it goes to the first entry, in the same one
-    /// it stays inside the finished list. A `query` that waits keeps it: a page asked belongs to
-    /// the list of now, after any other wait the list is judged.
+    /// it was set in (another record, protocol or option) it goes to the first entry, in the same
+    /// one it stays inside the finished list. A `query` that waits keeps it: a page asked belongs
+    /// to the list of now, after any other wait the list is judged.
     #[inline]
     pub fn in_list(self, job: &DecodeJob, gen: u32, set_in: &mut SetIn, query: Query) -> Cursor {
         if !job.lists() || query == Query::Other {
