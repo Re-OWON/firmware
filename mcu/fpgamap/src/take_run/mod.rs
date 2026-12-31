@@ -409,6 +409,8 @@ struct Run<'a> {
     /// scope_core::take::DISPLAY_CHUNK_POPS steps (spans::display_math); None before it and after
     /// its last piece.
     disp: Option<crate::spans::MathResume>,
+    /// The low-pass of the measure or FFT read of the Math stream after its points so far.
+    math_filter: scope_core::chan_math::LpfState,
 }
 
 impl Run<'_> {

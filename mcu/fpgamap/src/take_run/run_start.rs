@@ -52,6 +52,7 @@ impl TakeRunner<'_> {
             align_skip: None,
             run_means: None,
             disp: None,
+            math_filter: [None; 2],
         });
         self.since_ms = ms;
         self.outcome = Outcome::Running;

@@ -267,13 +267,17 @@ is `CUTOFF_OPTIONS` of the sample rate (exact for alpha = 2^-k: cos w = 1 - alph
 alpha))). State = one `Option<i32>` per PEAK bound in `Lpf` (`LpfState`, 16 B; a Sample record
 uses the lower one; no buffer); the unit is the filtered channel's V/div. The stream must run in
 record order: a `PairStream` lives over a whole record pass, or continues one
-(`PairStream::resume` with the `filter_state` of the stream before it, for a display read drawn
-over several plan steps). A new stream restarts the filter.
+(`PairStream::resume` with the `filter_state` of the stream before it, for a read that
+goes over several plan steps). A new stream restarts the filter.
 Start transient (`display_read`, pre-roll): the filter starts from its priming, so the display
 take reads min(4 << k, samples before the window) samples early; they are filtered, not drawn,
 and the transient has decayed to e^-4 by the first drawn sample. Only a window at the very start
 of the record (fewer samples before it) keeps a shorter pre-roll, and the ZIP window of a
-Peak-detect record has none. A Sample record is filtered
+Peak-detect record has none. The FFT read of the Math stream
+starts early by the same rule (`Plan::fft_lead`); an FFT as long as its record has no samples before
+it, so its first 4 << k points hold the transient. The measure always starts at the first written
+sample: its levels and timing leave out the first 4 << k points (`Math::settle_points`), and a
+record with no more written samples than that has no Math values. A Sample record is filtered
 per sample (a ZIP window is read as a PASS window of its span, an INTERP window filters per
 source sample before the interpolation); a Peak-detect record holds min / max pairs only, so
 each bound is filtered per pair and its cutoff is relative to the pair rate, not the sample

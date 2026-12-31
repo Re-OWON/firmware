@@ -110,6 +110,16 @@ impl Plan {
         }
     }
 
+    /// The points the FFT read of the Math stream `math` starts before `fft_start`: they settle its
+    /// low-pass and are no part of the FFT. Only written samples: 0 for an FFT as long as the
+    /// record.
+    pub fn fft_lead(&self, math: &crate::chan_math::Math) -> u16 {
+        if self.fft().is_none_or(|f| f.lane() != Lane::Math) {
+            return 0;
+        }
+        math.settle_points().min(self.fft_start() - self.valid_start()) as u16
+    }
+
     /// The take of a FIFO read; its window is as long as the read's pops per lane.
     pub(super) fn take_step(&self, purpose: Purpose, read: u8, rewindow: bool) -> Step {
         let part = |start| part_window(start, self.pops_per_lane(purpose));

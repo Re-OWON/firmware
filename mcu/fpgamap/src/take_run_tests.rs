@@ -24,6 +24,9 @@ impl RunFft<'_> {
 #[path = "take_run/poll_log_tests.rs"]
 mod poll_log;
 
+#[path = "take_run/math_filter_tests.rs"]
+mod math_filter;
+
 #[path = "take_run/peak_math_tests.rs"]
 mod peak_math;
 

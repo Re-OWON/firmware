@@ -267,7 +267,7 @@ pub(super) fn pop_each<T: Burst>(
     clock: StepClock,
     single: bool,
     lanes: [Option<Lane>; 2],
-    math: Option<scope_core::chan_math::Math>,
+    math: Option<MathRead>,
     count: usize,
     mut consume: impl FnMut(Lane, usize, &[u16]),
 ) -> Result<Popped, T::Error> {
@@ -283,13 +283,16 @@ pub(super) fn pop_each_to<T: Burst>(
     clock: StepClock,
     single: bool,
     lanes: [Option<Lane>; 2],
-    math: Option<scope_core::chan_math::Math>,
+    math: Option<MathRead>,
     count: usize,
     take: &mut dyn LaneTake,
 ) -> Result<Popped, T::Error> {
     use scope_core::chan_math::{PairStream, STAGE_POPS};
     const { assert!(STAGE <= STAGE_POPS) };
-    let mut ps = math.filter(|_| lanes[0] == Some(Lane::Math)).map(|m| PairStream::new(m, false));
+    let math = math.filter(|_| lanes[0] == Some(Lane::Math));
+    // the stream reads both channels, a SINGLE record holds one
+    debug_assert!(math.is_none() || !single, "Math of a SINGLE record");
+    let mut ps = math.as_ref().map(|m| PairStream::resume(m.math, false, *m.filter));
     let layout = match lanes {
         [Some(Lane::DecodePairs), _] => Layout::Words(Lane::DecodePairs),
         _ if single => Layout::Single,
@@ -327,7 +330,17 @@ pub(super) fn pop_each_to<T: Burst>(
             }
         },
     )?;
+    if let (Some(m), Some(ps)) = (math, &ps) {
+        *m.filter = ps.filter_state();
+    }
     Ok(Popped { wait, math_clipped: ps.is_some_and(|ps| ps.clipped()) })
+}
+
+/// The Math stream of one read, which goes over several `pop_each` calls.
+pub(super) struct MathRead<'a> {
+    pub(super) math: scope_core::chan_math::Math,
+    /// The low-pass after the calls so far ([None; 2] before the first one).
+    pub(super) filter: &'a mut scope_core::chan_math::LpfState,
 }
 
 /// The FIFO words of a `Lane::DecodePairs` piece as sample pairs (CH1[k], CH2[k]), in order.
@@ -595,13 +608,13 @@ mod tests {
         let lanes_of = |purpose| steps.iter().find(|s| s.0 == purpose).expect("a pop step").1;
         let (pairs, stream) = (lanes_of(Purpose::Decode), lanes_of(Purpose::Measure));
         let codes = |lanes| {
-            let mut out = Vec::new();
+            let (mut out, mut filter) = (Vec::new(), [None; 2]);
             pop_each(
                 &mut Fifo(0),
                 StepClock::new(|| 0),
                 false,
                 lanes,
-                math,
+                math.map(|math| MathRead { math, filter: &mut filter }),
                 256,
                 |_, _, points| out.extend_from_slice(points),
             )

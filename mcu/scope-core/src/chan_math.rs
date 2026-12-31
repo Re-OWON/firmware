@@ -163,6 +163,12 @@ impl Math {
         self.op
     }
 
+    /// The points of a stream until the low-pass has settled: its start transient has decayed to
+    /// e^-4 (`Lpf` starts at its first sample). 0 for the two-lane ops.
+    pub fn settle_points(&self) -> u32 {
+        self.op.lpf_lane().map_or(0, |_| 4 << self.shift)
+    }
+
     /// The unit of one math division (the readout / cursor scale of the math trace).
     pub fn unit(&self) -> Unit {
         match self.op {
@@ -611,7 +617,8 @@ pub fn display_read(
         }
         _ => read,
     };
-    let lead = (4u32 << math.shift)
+    let lead = math
+        .settle_points()
         .min(base.first().max(0) as u32)
         .min(u32::from(u16::MAX - base.win_len)) as u16;
     (Window::new(base.mode, base.first() - i32::from(lead), base.win_len + lead), lead)
