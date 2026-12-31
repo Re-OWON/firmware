@@ -410,7 +410,12 @@ def find_lld(args):
             hits = sorted(glob.glob(os.path.join(m.group(1), 'lib', 'rustlib', '*', 'bin', 'rust-lld')))
             if hits:
                 return hits[0]
-    sys.exit('link_cold.py: rust-lld not found (no <sysroot>/lib/rustlib/<target>/lib path in the link line); set LINK_COLD_LLD')
+    # `core` built from source: no library of the sysroot is in the line; rustc puts its own tools first in the PATH of the linker
+    found = shutil.which('rust-lld')
+    if found:
+        return found
+    sys.exit('link_cold.py: rust-lld not found (no <sysroot>/lib/rustlib/<target>/lib path in the link line, none in the PATH); '
+             'set LINK_COLD_LLD')
 
 
 def output_path(args):
