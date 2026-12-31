@@ -372,7 +372,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         math: Option<Math>,
     ) -> StepEnd {
         let clock = self.clock;
-        let Run { plan, setup: s, at, math_filter, .. } = &mut *self.run;
+        let Run { plan, setup: s, at, math_filter, math_at_rail, .. } = &mut *self.run;
         let (plan, s) = (&*plan, &*s);
         let total = plan.measure_pops();
         if first == 0 {
@@ -391,30 +391,33 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let owner = arena_owner_of(&self.res.fft_next, &self.res.fft, true);
         let (arena, states) = (&mut *self.arena, &mut self.bufs.meas);
         let t0 = clock.now();
-        let popped = pop_each(
-            self.bus,
-            clock,
-            at.fmt,
-            lanes,
-            math.as_ref().map(|math| MathRead { math, filter: math_filter }),
-            count as usize,
-            |lane, off, piece| {
-                let k0 = first as usize + off;
-                if let Some(k) = keeps.then(|| kept_codes(arena, plan, lane, owner)).flatten() {
-                    for (d, &p) in k[k0..k0 + piece.len()].iter_mut().zip(piece) {
-                        *d = p as u8;
-                    }
+        let take = |lane: Lane, off: usize, piece: &[u16]| {
+            let k0 = first as usize + off;
+            if let Some(k) = keeps.then(|| kept_codes(arena, plan, lane, owner)).flatten() {
+                for (d, &p) in k[k0..k0 + piece.len()].iter_mut().zip(piece) {
+                    *d = p as u8;
                 }
-                let from = settled_from(lane, math.as_ref(), at.fmt).saturating_sub(k0);
-                let piece = &piece[from.min(piece.len())..];
-                match &mut states[lane.half()] {
-                    MeasState::LevelHistogram(l) => l.add(piece),
-                    MeasState::Timing { timing, .. } => feed_timing(timing, piece, |p| p as u8),
-                    MeasState::Idle | MeasState::Done(_) => {}
-                }
-            },
-        );
+            }
+            let from = settled_from(lane, math.as_ref(), at.fmt).saturating_sub(k0);
+            let piece = &piece[from.min(piece.len())..];
+            match &mut states[lane.half()] {
+                MeasState::LevelHistogram(l) => l.add(piece),
+                MeasState::Timing { timing, .. } => feed_timing(timing, piece, |p| p as u8),
+                MeasState::Idle | MeasState::Done(_) => {}
+            }
+        };
+        // the levels of a channel tell of its rail; read 1 pops the samples of read 0 again
+        let watched = math.filter(|_| read == 0 && lanes[0] == Some(Lane::Math));
+        let rail = watched.map(|_| self.rec.rail);
+        let mut watch = RailWatch { take, rail, reached: [false; 2] };
+        let stream = math.as_ref().map(|math| MathRead { math, filter: math_filter });
+        let (io, points) = (&mut *self.bus, count as usize);
+        let popped = pop_each_to(io, clock, at.fmt, lanes, stream, points, &mut watch);
+        let reached = watch.reached;
         let Ok(Popped { wait, .. }) = popped else { return StepEnd::Failed(Fail::MeasurePop) };
+        if let Some(m) = watched {
+            *math_at_rail |= reads_a_rail(&m, reached);
+        }
         self.res.times.measure_popped(clock, t0, wait);
         if first + u32::from(count) >= total {
             for lane in lanes.into_iter().flatten() {
@@ -492,7 +495,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         Points { first, count, read }: Points,
         math: Option<Math>,
     ) -> StepEnd {
-        let Run { plan, setup: s, gen, deferred, at, math_filter, .. } = &mut *self.run;
+        let Run { plan, setup: s, gen, deferred, at, math_filter, math_at_rail, .. } =
+            &mut *self.run;
         let (plan, s) = (&*plan, &*s);
         // compute overlap: this run's deferred take waits while the deferred FFT of the run before
         // still computes in the arena (FftWait): nothing popped, nothing written; then FFT_NEXT is
@@ -561,6 +565,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             (Lane::Math, Some(m)) => m.op().reads(),
             _ => [lane == Lane::Ch1, lane == Lane::Ch2],
         };
+        if let (true, Lane::Math, Some(m)) = (levels && first < total, lane, math) {
+            *math_at_rail |= reads_a_rail(&m, at_rail);
+        }
         f.found_too_large([reads[0] && at_rail[0], reads[1] && at_rail[1], popped.math_clipped]);
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
@@ -611,6 +618,12 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         }
         StepEnd::Finished
     }
+}
+
+/// One of the channels at their rail (`at_rail`, CH1 and CH2) is one that `math` reads.
+fn reads_a_rail(math: &Math, at_rail: [bool; 2]) -> bool {
+    let reads = math.op().reads();
+    reads[0] && at_rail[0] || reads[1] && at_rail[1]
 }
 
 /// The place of the trace in an INTERP picture of a held record (`trig_align::HeldTrace`), from the

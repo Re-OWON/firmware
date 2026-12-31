@@ -8,7 +8,6 @@ use super::*;
 use crate::console_cmd::host_harness::Harness;
 use app::command::Command;
 use fpgamap::regs;
-use scope_core::chan_math::OpChoice;
 use scope_core::readout::Holder;
 use scope_core::user::{MEASURE_SOURCE_MATH, Setting};
 use ui::menu::{Act, Event, Key};
@@ -20,6 +19,14 @@ const PASSES_TO_START: u32 = 20;
 /// `ch1_mid` codes over the ground, CH2 a sine of 40 codes around its ground (the held-record bus
 /// of fpgamap's take_run_tests `take_of`, whose helpers are not visible here).
 fn model(setup: &scope_core::setup::Setup, ch1_mid: i32) -> fpga_model::RegFile<fpga_model::Take> {
+    model_of(setup, [ch1_mid, 0])
+}
+
+/// `model` with the sine of each channel around `mids` codes over its ground.
+fn model_of(
+    setup: &scope_core::setup::Setup,
+    mids: [i32; 2],
+) -> fpga_model::RegFile<fpga_model::Take> {
     const START: usize = 1000;
     let acq = setup.acq();
     let (n, regs) = (acq.depth.samples() as usize, acq.derive().regs);
@@ -35,7 +42,7 @@ fn model(setup: &scope_core::setup::Setup, ch1_mid: i32) -> fpga_model::RegFile<
         fpga_model::Fmt::Dual,
         regs.ring_log2(),
         START,
-        [&lane(0, ch1_mid), &lane(1, 0)],
+        [&lane(0, mids[0]), &lane(1, mids[1])],
         Some((acq.derive().trig_sample as usize, 0)),
     );
     let take = fpga_model::Take::held(
@@ -99,12 +106,8 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     assert_eq!(setup.trig_source, scope_core::channel::ChannelId::Ch1);
     let mut m = model(&setup, MID);
     // pass/take_run/hot.rs loop_start: the Math option and the source of the run
-    let u = acq.app.settings();
-    acq.take_run.set_math(
-        OpChoice::of(u.math_packed()),
-        scope_core::channel::ChannelId::each(|c| u.probe(c).factor()),
-        acq.app.runs_measure_math(),
-    );
+    let (op, probe) = acq.math_choice();
+    acq.take_run.set_math(op, probe, acq.app.runs_measure_math());
     let rec = acq.acquire.engine.record();
     let record = fpgamap::take_run::RunRecord { setup: Some(&setup), view: rec };
     acq.take_run.start(&mut m, record, Default::default(), 0, Holder::TakeRun).expect("start");
@@ -136,6 +139,99 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     assert!(*note != no_signal(1000), "no \"No signal\" note");
     let level = app.user().trig_level_px;
     assert!((level - MID).abs() <= 2, "the level {level} is in the middle of the signal ({MID})");
+}
+
+/// Math option `option` (`chan_math::MATH_OPTIONS`) and Measure Source Math; the setup.
+fn measure_math(h: &mut Harness, option: u8) -> scope_core::setup::Setup {
+    press(h, Key::Ch1, 0);
+    press(h, Key::F4, 0);
+    for _ in 0..option {
+        press(h, Key::F2, 0);
+    }
+    let acq = &mut *h.s.acq;
+    let mut v = acq.app.settings().values();
+    v[Setting::MeasureSource as usize] = MEASURE_SOURCE_MATH;
+    let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+    assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
+    assert_eq!(acq.app.settings().math(), option);
+    acq.app.acq_setup().expect("the acquisition runs")
+}
+
+/// The Max of Source Math after a run at `ms` over sines of 40 codes around `mids`.
+fn math_max(
+    h: &mut Harness,
+    setup: &scope_core::setup::Setup,
+    mids: [i32; 2],
+    ms: u32,
+) -> Option<scope_core::measure::Value> {
+    let acq = &mut *h.s.acq;
+    let mut m = model_of(setup, mids);
+    let (op, probe) = acq.math_choice();
+    acq.take_run.set_math(op, probe, acq.app.runs_measure_math());
+    let rec = acq.acquire.engine.record();
+    let record = fpgamap::take_run::RunRecord { setup: Some(setup), view: rec };
+    acq.take_run.start(&mut m, record, Default::default(), ms, Holder::TakeRun).expect("start");
+    while acq.take_run.active() {
+        if acq.take_run.compute_pending() {
+            acq.take_run.compute_step(Some(setup));
+        } else {
+            acq.take_run.poll(&mut m, Some(setup), ms, rec, &mut ());
+        }
+    }
+    acq.take_run.upload_spans(&mut m, true);
+    let mut hold = app::readout_view::CounterHold::NEW;
+    pass_measure_update(&mut h.s.hw.fpga, acq, &h.s.ui.image, &mut hold, setup, ms);
+    shown_max(h, setup)
+}
+
+/// The Max of Source Math a readout shows now.
+fn shown_max(h: &Harness, setup: &scope_core::setup::Setup) -> Option<scope_core::measure::Value> {
+    use scope_core::measure::Kind;
+    let acq = &*h.s.acq;
+    let mut shown = app::readout_view::ReadoutShown::default();
+    shown.set_log_mask(1 << Kind::Max.index());
+    let (s, last) = (acq.app.settings(), acq.app.meas_last());
+    shown.readout(s, last, acq.math_take(setup), setup, app::readout_view::MEAS_SHOW_MS, true);
+    shown.meas().values[Kind::Max.index()]
+}
+
+/// A - B with CH1 overdriven in one record: that record gives no Math value, whatever the channels'
+/// values of up to MEAS_RENEW_MS before say (a clipped Max would stay in the statistics).
+#[test]
+fn math_of_a_record_with_a_channel_at_its_rail_has_no_value_at_once() {
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let setup = measure_math(&mut h, 2);
+    assert!(math_max(&mut h, &setup, [0, 0], 0).is_some(), "both channels in range");
+    assert_eq!(math_max(&mut h, &setup, [80, 0], 100), None, "CH1 to 120 codes");
+    let l = h.s.acq.app.meas_last()[0].expect("CH1").levels;
+    assert!(!l.at_rail(), "the values of CH1 are those of the record before");
+}
+
+/// The low-pass of CH1 has its values while CH2, which it does not read, is overdriven.
+#[test]
+fn low_pass_of_one_channel_has_values_with_the_other_at_its_rail() {
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let setup = measure_math(&mut h, 4);
+    assert!(math_max(&mut h, &setup, [0, 80], 0).is_some(), "CH2 to 120 codes");
+}
+
+/// A + B, then the probe of CH1 set from 10X to 1X before the next run: the levels at hand are sums
+/// over the probe before, and with the new unit they would read as a wrong voltage. The next run
+/// has values.
+#[test]
+fn math_has_no_value_from_a_probe_change_to_the_next_run() {
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let setup = measure_math(&mut h, 1);
+    assert!(math_max(&mut h, &setup, [0, 0], 0).is_some(), "the run before the change");
+    let acq = &mut *h.s.acq;
+    let mut v = acq.app.settings().values();
+    assert_eq!(v[Setting::Ch1Probe as usize], 1, "10X at power-on");
+    v[Setting::Ch1Probe as usize] = 0; // 1X
+    let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+    assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
+    let setup = acq.app.acq_setup().expect("the acquisition runs");
+    assert_eq!(shown_max(&h, &setup), None, "no run with the new probe yet");
+    assert!(math_max(&mut h, &setup, [0, 0], 100).is_some(), "the run after the change");
 }
 
 /// The note of "No signal" shown at `ms`.

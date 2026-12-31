@@ -12,7 +12,7 @@ use crate::{Burst, Bus, regs};
 use core::num::{NonZeroU32, NonZeroU64};
 use core::ptr::addr_of_mut;
 use scope_core::acq::Depth;
-use scope_core::chan_math::{self, OpChoice};
+use scope_core::chan_math::OpChoice;
 use scope_core::fft;
 use scope_core::fft_mcu;
 use scope_core::fft_peaks::ShownPeaks;
@@ -53,6 +53,7 @@ use fft_state::*;
 pub use fft_state::{LatestFft, RunFft, TooLarge};
 pub(crate) use pops::pop_burst;
 pub use pops::{DecodeSink, STAGE};
+use request::MathChoice;
 pub use request::{RunReads, RunRecord};
 pub use step_tag::StepTag;
 #[cfg(any(test, feature = "debug-cmds"))]
@@ -109,6 +110,8 @@ impl RunMeas {
 #[derive(Clone, Copy, Debug)]
 pub struct MathMeas {
     pub run: RunMeas,
+    /// A channel the op reads is at its rail in the record of `run`, which is then no true result.
+    pub at_rail: bool,
     /// From the last run that found both channels and Math on one signal (`publish_meas`), kept
     /// until the next one; None before the first, and as soon as one of the three results gives no
     /// power value.
@@ -116,7 +119,7 @@ pub struct MathMeas {
 }
 
 impl MathMeas {
-    const NONE: Self = MathMeas { run: RunMeas::NONE, power: None };
+    const NONE: Self = MathMeas { run: RunMeas::NONE, at_rail: false, power: None };
 }
 
 /// The measure results of the newest finished run: its acquisition setup, record generation
@@ -211,22 +214,6 @@ struct Results {
     math: MathChoice,
     /// Measure Source Math as the fw set it (`set_math`); used with an op only (`measures_math`).
     math_measured: bool,
-}
-
-/// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu probe
-/// factors of CH1 / CH2.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MathChoice {
-    op: Option<OpChoice>,
-    probe: [u16; 2],
-}
-
-impl MathChoice {
-    /// The math of a run on `setup`; None = no op, or a channel is off.
-    fn of_run(&self, setup: &Setup) -> Option<chan_math::Math> {
-        let op = self.op.filter(|_| setup.ch[0].on && setup.ch[1].on)?;
-        Some(op.math(setup, self.probe))
-    }
 }
 
 /// Loop ms at which a lane slot was measured, None = no own published value. Kept as ms + 1, so it
@@ -411,6 +398,8 @@ struct Run<'a> {
     disp: Option<crate::spans::MathResume>,
     /// The low-pass of the measure or FFT read of the Math stream after its points so far.
     math_filter: scope_core::chan_math::LpfState,
+    /// `MathMeas::at_rail` of the Math levels read so far.
+    math_at_rail: bool,
 }
 
 impl Run<'_> {
@@ -740,11 +729,19 @@ impl<'a> TakeRunner<'a> {
     }
 
     /// The Math stream's measure result of the newest finished run while it belongs to the shown
-    /// record; None = no such result (the measure source is the channels, Math is not measured yet,
-    /// or no run finished).
-    pub fn latest_math(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&MathMeas> {
+    /// record and to the Math option `op` and the probe factors `probe` of the menu, which can be
+    /// ahead of the last `set_math`; None = no such result (the measure source is the channels,
+    /// Math is not measured yet, or no run finished).
+    pub fn latest_math(
+        &self,
+        setup: Option<&Setup>,
+        rec: RecordView,
+        op: Option<OpChoice>,
+        probe: [u16; 2],
+    ) -> Option<&MathMeas> {
         let l = self.latest_meas(setup, rec)?;
-        (l.math_source && l.math.run.levels.is_some()).then_some(&l.math)
+        let of_menu = self.res.math == MathChoice { op, probe };
+        (of_menu && l.math_source && l.math.run.levels.is_some()).then_some(&l.math)
     }
 
     /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same

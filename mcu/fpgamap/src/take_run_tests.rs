@@ -3447,11 +3447,13 @@ fn latest_math_is_none_after_another_math_choice() {
         sh.poll(&mut m, Some(&s), 0, LIVE, &mut ());
     }
     sh.upload_spans(&mut m, true);
-    assert!(sh.latest_math(Some(&s), LIVE).is_some(), "the run measured Math");
+    let math_of =
+        |sh: &TakeRunner, op| sh.latest_math(Some(&s), LIVE, OpChoice::of(op), [1, 1]).is_some();
+    assert!(math_of(&sh, 3), "the run measured Math");
     sh.set_math(OpChoice::of(3), [1, 1], true);
-    assert!(sh.latest_math(Some(&s), LIVE).is_some(), "the same choice keeps it");
+    assert!(math_of(&sh, 3), "the same choice keeps it");
     sh.set_math(OpChoice::of(1), [1, 1], true);
-    assert!(sh.latest_math(Some(&s), LIVE).is_none(), "another choice");
+    assert!(!math_of(&sh, 1), "another choice");
     assert!(sh.latest_meas(Some(&s), LIVE).is_some(), "the run stays");
 }
 
@@ -4075,7 +4077,8 @@ fn math_source_runs(
         }
         sh.upload_spans(&mut m, true);
         let latest = *sh.latest_meas(Some(&s), LIVE).expect("published");
-        (latest, sh.latest_math(Some(&s), LIVE).map(|m| m.run), m.pops - popped)
+        let of_math = sh.latest_math(Some(&s), LIVE, OpChoice::of(3), [1, 1]).map(|m| m.run);
+        (latest, of_math, m.pops - popped)
     }
 }
 

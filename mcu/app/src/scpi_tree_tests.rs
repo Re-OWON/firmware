@@ -264,6 +264,7 @@ fn math_level_items_answer_only_with_measure_source_math() {
             timing: None,
             run_mean: None,
         },
+        at_rail: false,
         power: None,
     };
     let mut b = Bench::new();
@@ -340,6 +341,7 @@ fn math_time_items_answer_the_shown_values() {
             }),
             run_mean: None,
         },
+        at_rail: false,
         power: None,
     };
     let mut b = Bench::new();
@@ -403,6 +405,7 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
             timing: None,
             run_mean: None,
         },
+        at_rail: false,
         power: Some(scope_core::measure::Power { rms: [25_000; 2], mean: 24_500, seq: 1 }),
     };
     let timing = TimingResult { rising: 11, last_rise: 10 * 100 * 256, ..Default::default() };

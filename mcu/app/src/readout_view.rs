@@ -301,9 +301,9 @@ impl Default for ReadoutShown {
 }
 
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on, both
-/// channels are and neither is at its rail (its record then gives no true result); a channel reads
-/// its `meas_last` while it is on; else None ('-' for every value). Edges made of an alias are no
-/// edges of the result: Math has the `aliased` of its channels.
+/// channels are and none that the op reads is at its rail in that record (`MathMeas::at_rail`); a
+/// channel reads its `meas_last` while it is on; else None ('-' for every value). Edges made of an
+/// alias are no edges of the result: Math has the `aliased` of its channels.
 pub(crate) fn source_update(
     src: Source,
     s: &UserSettings,
@@ -315,8 +315,7 @@ pub(crate) fn source_update(
         return meas_last[ch.index()].filter(|_| setup.ch[ch.index()].on);
     }
     math_take
-        .filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on)
-        .filter(|_| !meas_last.iter().flatten().any(|u| u.levels.at_rail()))
+        .filter(|t| s.measure_math() && setup.ch[0].on && setup.ch[1].on && !t.at_rail)
         .and_then(|t| Update::of(t.run.levels, t.run.timing, t.run.run_mean, Default::default()))
         .map(|u| Update { aliased: meas_last.iter().flatten().any(|u| u.aliased), ..u })
 }

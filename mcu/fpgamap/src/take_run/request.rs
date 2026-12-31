@@ -30,6 +30,22 @@ pub struct RunReads {
     pub decode: Option<scope_core::take::DecodeTake>,
 }
 
+/// The Math choice of the fw (`TakeRunner::set_math`): the option (None = Off) and the menu probe
+/// factors of CH1 / CH2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MathChoice {
+    pub(super) op: Option<OpChoice>,
+    pub(super) probe: [u16; 2],
+}
+
+impl MathChoice {
+    /// The math of a run on `setup`; None = no op, or a channel is off.
+    pub(super) fn of_run(&self, setup: &Setup) -> Option<scope_core::chan_math::Math> {
+        let op = self.op.filter(|_| setup.ch[0].on && setup.ch[1].on)?;
+        Some(op.math(setup, self.probe))
+    }
+}
+
 impl TakeRunner<'_> {
     /// The record depth override of `SHADOW DEPTH` (None = the menu's depth, always without
     /// `debug-cmds`).

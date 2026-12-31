@@ -6,6 +6,8 @@ use crate::{acquire, take_run};
 use app::acquisition::StartRefused;
 use fpgamap::adc_side::AdcSide;
 use fpgamap::take_run::MathMeas;
+use scope_core::chan_math::OpChoice;
+use scope_core::channel::ChannelId;
 
 /// The engine ports of the application layer (app::command::Ports): the acquisition engine and the
 /// take loop's FFT view, borrowed from AcqState for one command.
@@ -133,11 +135,20 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
 }
 
 impl AcqState {
-    /// The Math measure result of the shown record of acquisition `setup`; None = no such run, or a
-    /// console loop hold keeps the engine still.
+    /// The Math option (None = Off) and the probe factors of CH1 / CH2 as the menu has them now.
+    #[inline]
+    pub(in crate::pass) fn math_choice(&self) -> (Option<OpChoice>, [u16; 2]) {
+        let u = self.app.settings();
+        (OpChoice::of(u.math_packed()), ChannelId::each(|c| u.probe(c).factor()))
+    }
+
+    /// The Math measure result of the shown record of acquisition `setup`; None = no such run, the
+    /// Math option or a probe changed since its start, or a console loop hold keeps the engine
+    /// still.
     pub(in crate::pass) fn math_take(&self, setup: &scope_core::setup::Setup) -> Option<&MathMeas> {
+        let (op, probe) = self.math_choice();
         self.take_run
-            .latest_math(Some(setup), self.acquire.engine.record())
+            .latest_math(Some(setup), self.acquire.engine.record(), op, probe)
             .filter(|_| !self.loop_hold.held())
     }
 

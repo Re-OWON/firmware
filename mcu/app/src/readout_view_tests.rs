@@ -33,7 +33,7 @@ fn setup(ch1: bool, ch2: bool) -> Setup {
 }
 fn math_take(n: u32) -> MathMeas {
     let run = RunMeas { levels: Some(levels(n)), timing: None, run_mean: None };
-    MathMeas { run, power: None }
+    MathMeas { run, at_rail: false, power: None }
 }
 /// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item
 /// on).
@@ -921,27 +921,6 @@ fn power_kinds_need_the_product_of_a_voltage_and_a_current() {
     assert_eq!(changed(&|s| s.set_math(1)), [false; 2], "a sum");
     assert_eq!(changed(&|s| s.set_math(0)), [false; 2], "Math off");
     assert_eq!(changed(&|s| s.set(Setting::MeasureSource, 0)), [false; 2], "Source CH1");
-}
-
-/// A+B of a channel at the rail and a small one stays inside the code range (its Max looks
-/// measured): no value of Source Math then, while a trace off the screen below the rail keeps them.
-#[test]
-fn math_source_has_no_value_with_a_channel_at_the_rail() {
-    let kinds = [Kind::Max, Kind::Mean, Kind::Rms];
-    let read = |c: usize, min: i8, max: i8| {
-        let mut ml = [update(10, 0), update(10, 0)];
-        let u = ml[c].as_mut().unwrap();
-        (u.levels.min, u.levels.max) = (min, max);
-        let mut sh = shown();
-        let s = settings(mask(&kinds), 2, 1);
-        sh.readout(&s, &ml, Some(&math_take(10)), &setup(true, true), 500, true);
-        kinds.map(|k| sh.meas.values[k.index()])
-    };
-    for c in 0..2 {
-        assert_eq!(read(c, -10, 119), [None; 3], "CH{} at the top", c + 1);
-        assert_eq!(read(c, -118, 30), [None; 3], "CH{} at the bottom", c + 1);
-        assert!(read(c, -110, 110).iter().all(Option::is_some), "CH{} off the screen", c + 1);
-    }
 }
 
 /// A channel cut at the rail has a tone of the right frequency and a wrong amplitude: Gain, Phase

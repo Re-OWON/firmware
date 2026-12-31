@@ -159,9 +159,15 @@ pub(crate) fn pop_burst<const N: usize, T: Burst>(
 /// `pop_each_to` and call the taker through its table, once per piece and never per point (an own
 /// trait and not `dyn FnMut`: that table holds a second body of each closure, fast flash).
 pub(super) trait LaneTake {
-    /// The FIFO words of the next pieces as read, before those.
+    /// The rail to look for in the FIFO words of the pieces; None = not looked for.
     #[inline(always)]
-    fn words(&mut self, _: &[u16]) {}
+    fn rail(&self) -> Option<Rail> {
+        None
+    }
+
+    /// The words of the next pieces reach that rail in their low, in their high bytes.
+    #[inline(always)]
+    fn reached(&mut self, _: [bool; 2]) {}
 
     fn piece(&mut self, lane: Lane, off: usize, points: &[u16]);
 }
@@ -183,11 +189,12 @@ pub(super) struct RailWatch<F> {
 }
 
 impl<F: FnMut(Lane, usize, &[u16])> LaneTake for RailWatch<F> {
-    fn words(&mut self, words: &[u16]) {
-        if let Some(rail) = self.rail {
-            let [low, high] = rail.reached_in(words);
-            self.reached = [self.reached[0] | low, self.reached[1] | high];
-        }
+    fn rail(&self) -> Option<Rail> {
+        self.rail
+    }
+
+    fn reached(&mut self, [low, high]: [bool; 2]) {
+        self.reached = [self.reached[0] | low, self.reached[1] | high];
     }
 
     #[inline(always)]
@@ -220,14 +227,19 @@ enum Layout {
 
 /// The points of the FIFO words `words`: a word is one point of both channels (CH1 low byte, CH2
 /// high byte), or in a SINGLE record (`single`) two points of the one channel, which both places
-/// get.
+/// get. The words of a DUAL record are held against the rail of `take` in the same loop.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
 #[expect(
     clippy::chunks_exact_to_as_chunks,
     reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena)"
 )]
-fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
+fn split_words(
+    single: bool,
+    words: &[u16],
+    [a, b]: &mut [[u16; STAGE]; 2],
+    take: &mut dyn LaneTake,
+) {
     if single {
         for ((a, b), &w) in
             a.as_chunks_mut::<2>().0.iter_mut().zip(b.chunks_exact_mut(2)).zip(words)
@@ -235,25 +247,36 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
             (a[0], a[1]) = (w & 0xFF, w >> 8);
             (b[0], b[1]) = (w & 0xFF, w >> 8);
         }
+    } else if let Some(rail) = take.rail() {
+        let mut bits = 0;
+        split_dual(words, a, b, |w| bits |= rail.reach(w));
+        take.reached(Rail::reached_bytes(bits));
     } else {
-        // two words per step: one 32-bit load, two 32-bit stores
-        let mut pairs = words.chunks_exact(2);
-        for ((a, b), w) in
-            a.as_chunks_mut::<2>().0.iter_mut().zip(b.as_chunks_mut::<2>().0).zip(&mut pairs)
-        {
-            let w = u32::from(w[0]) | u32::from(w[1]) << 16;
-            // SAFETY: `a` and `b` are arrays of two u16 = 4 bytes each, the write needs no
-            // alignment; the low half of the value is the first element (little endian, host and
-            // M4). As two u16 stores the CH2 half stays split.
-            unsafe {
-                a.as_mut_ptr().cast::<u32>().write_unaligned(w & 0x00FF_00FF);
-                b.as_mut_ptr().cast::<u32>().write_unaligned(w >> 8 & 0x00FF_00FF);
-            }
+        split_dual(words, a, b, |_| {});
+    }
+}
+
+/// `split_words` of a DUAL record; `see` gets the words, two at a time, a last odd one alone.
+#[inline(always)] // a loop of its own for each `see`
+fn split_dual(words: &[u16], a: &mut [u16; STAGE], b: &mut [u16; STAGE], mut see: impl FnMut(u32)) {
+    // two words per step: one 32-bit load, two 32-bit stores
+    let (pairs, last) = words.as_chunks::<2>();
+    for ((a, b), w) in a.as_chunks_mut::<2>().0.iter_mut().zip(b.as_chunks_mut::<2>().0).zip(pairs)
+    {
+        let w = u32::from(w[0]) | u32::from(w[1]) << 16;
+        see(w);
+        // SAFETY: `a` and `b` are arrays of two u16 = 4 bytes each, the write needs no
+        // alignment; the low half of the value is the first element (little endian, host and
+        // M4). As two u16 stores the CH2 half stays split.
+        unsafe {
+            a.as_mut_ptr().cast::<u32>().write_unaligned(w & 0x00FF_00FF);
+            b.as_mut_ptr().cast::<u32>().write_unaligned(w >> 8 & 0x00FF_00FF);
         }
-        if let [w] = *pairs.remainder() {
-            let k = words.len() - 1;
-            (a[k], b[k]) = (w & 0xFF, w >> 8);
-        }
+    }
+    if let [w] = *last {
+        see(w.into());
+        let k = words.len() - 1;
+        (a[k], b[k]) = (w & 0xFF, w >> 8);
     }
 }
 
@@ -309,13 +332,16 @@ pub(super) fn pop_each_to<T: Burst>(
         regs::RECORD_FIFO,
         count.div_ceil(per_word),
         |off, words| {
-            take.words(words);
+            // the words of a DUAL layout are looked at where they are split
+            if let (false, Some(rail)) = (layout == Layout::Dual, take.rail()) {
+                take.reached(rail.reached_in(words));
+            }
             if let Layout::Words(lane) = layout {
                 return take.piece(lane, off, words);
             }
             for (i, piece) in words.chunks(STAGE / per_word).enumerate() {
                 let at = off * per_word + i * STAGE;
-                split_words(per_word == 2, piece, &mut split);
+                split_words(per_word == 2, piece, &mut split, take);
                 // an odd `count` of a SINGLE record drops the high byte of the last word
                 let n = (piece.len() * per_word).min(count - at).min(STAGE);
                 let [a, b] = &mut split;

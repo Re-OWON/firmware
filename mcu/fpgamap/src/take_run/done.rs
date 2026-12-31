@@ -141,6 +141,9 @@ fn publish_meas(
         //     wrong.
         let run_mean = run_means.and_then(|m| m.get(i).copied());
         *latest.of_slot_mut(i) = RunMeas::new(result, run_mean);
+        if lane == Lane::Math {
+            latest.math.at_rail = run.math_at_rail;
+        }
     }
     for state in states {
         *state = MeasState::Idle;

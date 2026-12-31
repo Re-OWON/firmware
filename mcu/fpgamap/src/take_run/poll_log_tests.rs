@@ -82,6 +82,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     // that missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
     text = text.replace(", trig_other_probe: ProbeRatio(0)", "");
+    // nor the rail behind a Math result; a set one stays in the digest
+    text = text.replace(", at_rail: false", "");
     // it has no power values beside the Math result either; set ones stay in the digest
     while let Some(at) = text.find("MathMeas { run: ") {
         let tail = at + text[at..].find(", power: ").expect("the power values");

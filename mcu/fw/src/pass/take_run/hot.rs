@@ -95,12 +95,8 @@ pub(super) fn loop_start(
     // the last result when `start` can (same setup / take / window / view), else it carries the
     // take too. The Math trace (CH menu page 2) is on span lane 2 of this run when on
     let u = acq.app.settings();
-    let math = scope_core::chan_math::OpChoice::of(u.math_packed());
-    acq.take_run.set_math(
-        math,
-        scope_core::channel::ChannelId::each(|c| u.probe(c).factor()),
-        acq.app.runs_measure_math(),
-    );
+    let (op, probe) = acq.math_choice();
+    acq.take_run.set_math(op, probe, acq.app.runs_measure_math());
     // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)
     if u.trend_excludes_mask() {
         acq.take_run.hold().trend_ends_mask();
