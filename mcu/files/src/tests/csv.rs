@@ -356,7 +356,8 @@ fn saved_samples(setup: &Setup, rec: &RecordView) -> (i32, i32) {
     let d = acq.derive();
     let record = ramp(acq.depth.samples() as usize, 3);
     let trigger = d.trig_sample as usize;
-    let (fmt, other, trigger) = if setup.ch[1].on {
+    // on the HDS2202 one channel makes a DUAL record too
+    let (fmt, other, trigger) = if setup.ch[1].on || is_hds2202() {
         (fpga_model::Fmt::Dual, &record[..], (trigger, 0))
     } else {
         (fpga_model::Fmt::Single, &[][..], (trigger / 2, (trigger % 2) as u8))

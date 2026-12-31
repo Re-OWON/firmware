@@ -131,10 +131,14 @@ fn record(i: usize) -> Held {
             ),
             ramp,
         ),
-        2 => held(
-            HeldSpec::new("32K SINGLE", Depth::K32, Tb::Ns500, [true, false], AcqMode::Sample, 0),
-            ramp,
-        ),
+        2 => {
+            // the HDS2202 has no SINGLE record: one channel at its highest rate is DUAL there
+            let what = if is_hds2202() { "32K one channel, fastest" } else { "32K SINGLE" };
+            held(
+                HeldSpec::new(what, Depth::K32, Tb::Ns500, [true, false], AcqMode::Sample, 0),
+                ramp,
+            )
+        }
         3 => held(
             HeldSpec::new("64K SINGLE", Depth::K64, Tb::Us50, [false, true], AcqMode::Sample, 1),
             ramp,

@@ -44,6 +44,12 @@ mod shared_chain;
 mod shot;
 mod start_reads;
 
+/// The board of this build is the HDS2202: one channel samples at 125 MSa/s at most, so there is no
+/// SINGLE record. Told by the board code, never by the constant the code under test reads.
+pub(crate) fn is_hds2202() -> bool {
+    fpgamap::regs::image_kind::BOARD_CODE == fpgamap::regs::board::HDS2202_LS
+}
+
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend`
 /// answers it: no flash = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block
 /// of its own.

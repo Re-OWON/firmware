@@ -284,8 +284,14 @@ fn the_longest_frequency_and_levels_of_either_sign_are_written_whole() {
     // bin 8176 of 8192 is the middle of the last column, the line of a peak whose line the run did
     // not keep; its frequency; the longest row
     let bin = 8176;
+    // one channel at 250 MSa/s, on the HDS2202 at 125
+    let (one_rate, one_peak_hz, one_longest) = if is_hds2202() {
+        (125_000_000_000, "62377929.688", 21)
+    } else {
+        (250_000_000_000, "124755859.375", 22)
+    };
     let views = [
-        (false, 250_000_000_000, "Hz,CH1 dBV\r\n", "124755859.375", 22),
+        (false, one_rate, "Hz,CH1 dBV\r\n", one_peak_hz, one_longest),
         (true, 125_000_000_000, "Hz,CH1 dBV,CH2 dBV\r\n", "62377929.688", 26),
     ];
     for (both, rate, header, peak_hz, want_longest) in views {

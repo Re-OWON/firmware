@@ -919,12 +919,14 @@ mod tests {
     }
 
     /// The first timebase of `depth` where one channel runs interleaved: a single-channel record.
-    fn single_channel_acq(depth: scope_core::acq::Depth) -> scope_core::acq::Acq {
-        Tb::ALL
+    /// None on the HDS2202, which has no such record.
+    fn single_channel_acq(depth: scope_core::acq::Depth) -> Option<scope_core::acq::Acq> {
+        let found = Tb::ALL
             .into_iter()
             .map(|tb| acq_of(tb, depth, [true, false], AcqMode::Sample))
-            .find(|a| a.derive().regs.interleave)
-            .unwrap()
+            .find(|a| a.derive().regs.interleave);
+        assert_eq!(found.is_none(), crate::tests::is_hds2202(), "{depth:?}");
+        found
     }
 
     /// Counts of `cut_deep_record_exports_written_rows_only`: cases, those with a partly kept
@@ -1004,12 +1006,8 @@ mod tests {
         use scope_core::window::Window;
         let s16p = acq_of(Tb::Ms1, Depth::S16K, [true, true], AcqMode::Peak);
         assert!(s16p.derive().peak_active(), "{s16p:?}");
-        let slot_fit = [
-            acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample),
-            single_channel_acq(Depth::S16K),
-            s16p,
-        ];
-        for a in slot_fit {
+        let dual = acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample);
+        for a in [dual, s16p].into_iter().chain(single_channel_acq(Depth::S16K)) {
             assert!(!a.derive().deep(), "{a:?}");
             let part = Partial::of(&a, false, || panic!("{a:?}: a whole record reads nothing"));
             let wr = window_rows(&a, &Window::of(&a));
@@ -1063,10 +1061,9 @@ mod tests {
             reference: 8192,
             triggered: true,
         };
-        assert_eq!(
-            Partial::of(&single_channel_acq(Depth::K32), false, || full),
-            cut_part((0, 32767))
-        );
+        if let Some(k32_single) = single_channel_acq(Depth::K32) {
+            assert_eq!(Partial::of(&k32_single, false, || full), cut_part((0, 32767)));
+        }
         // a roll record keeps its roll mask (head only, from take_len)
         let r = Acq {
             tb: scope_core::acq::ROLL_FROM_TB,
@@ -1149,9 +1146,9 @@ mod tests {
     }
 
     /// An INTERP timebase exports raw samples (the FPGA reads it as PASS) at the sample interval:
-    /// at 5 ns/div K4 CH1 only (250 MSa/s) the rows of the picture x interval are within one sample
-    /// (4 ns) of the screen's 60 ns, and 4 rows more on each side; the same for every INTERP
-    /// acquisition (one sample of the 12-division span).
+    /// at 5 ns/div K4 CH1 only (250 MSa/s, the HDS2202 125) the rows of the picture x interval are
+    /// within one sample (4 or 8 ns) of the screen's 60 ns, and 4 rows more on each side; the same
+    /// for every INTERP acquisition (one sample of the 12-division span).
     #[test]
     fn interp_window_rows_are_samples() {
         use scope_core::acq::{Acq, Depth};
@@ -1166,7 +1163,8 @@ mod tests {
             lp: 0,
         };
         let r = window_rows(&a, &Window::of(&a));
-        assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (23, 23, false, 4000), "{r:?}");
+        let (rows, sample_ps) = if crate::tests::is_hds2202() { (16, 8000) } else { (23, 4000) };
+        assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (rows, rows, false, sample_ps), "{r:?}");
         let mut seen = 0;
         for tb in Tb::ALL {
             for depth in Depth::ALL {
