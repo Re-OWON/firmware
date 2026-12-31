@@ -62,7 +62,8 @@ derived, not tested):
   its input): the channel has no reading for `COUNTER_HOLD_MS` = 810 ms. The extremes are not passed on in this time either: the level block of the change mixes both
   ranges, and the next one, finished 268 to 537 ms after the change, can begin inside the settling of the front end. The
   hold of 3 level blocks (805 ms) leaves both out. AUTO and, without a record of the source, Trigger Center
-  (`CentreWait::see`: blocks that began after the key) take the extremes after this hold. A change of the signal itself is not known to
+  (`CentreWait::see`: blocks that began after the key) take the extremes after this hold; Trigger Center says "No signal"
+  at the earliest two level blocks after it (`CentreWait::held`). A change of the signal itself is not known to
   the firmware and can show a wrong value for the times above.
 - After the hold a pair can still hold a false event and the next real one: at 2 Hz any time up to one period, which reads
   as a higher frequency. The load at the end of the third level block (805 ms) can give the false event too, because the

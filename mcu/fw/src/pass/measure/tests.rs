@@ -336,11 +336,12 @@ fn the_counter_reads_without_a_record() {
 }
 
 /// Normal with the level above the signal finishes no record. The fault: Trigger Center says "No
-/// signal" beside a signal and leaves the level, or takes the height of the V/div before, or half a
-/// slow signal. A flat input still has no signal.
+/// signal" beside a signal and leaves the level, also right after a time base or channel change
+/// that joins the ADC lanes, or takes the height of the V/div before, or half a slow signal. A flat
+/// input still has no signal.
 #[test]
 fn trigger_centre_without_a_trigger_centres_on_the_signal() {
-    use scope_core::{acq::Sweep, setup::Setup};
+    use scope_core::{acq::Depth, acq::Sweep, setup::Setup, timebase::Tb};
     const BEGUN: u32 = 20_000;
     const ABOVE: i32 = 90;
     // the level blocks at `ms` after Center and the events in 66 x 125000 clocks
@@ -350,12 +351,22 @@ fn trigger_centre_without_a_trigger_centres_on_the_signal() {
     let old_signal: Rows = |ms| if ms < 537 { ([-100, 100], 66) } else { ([-20, 60], 66) };
     let slow_square: Rows = |ms| if ms < 800 { ([-21, -20], 0) } else { ([59, 60], 0) };
     let flat: Rows = |_| ([-20, -18], 0);
-    for (name, rows, new_range, ends_ms, level) in [
-        ("a sine", sine, false, 600, Some(20)),
-        ("the signal changed before", old_signal, false, 600, Some(20)),
-        ("a V/div step before", old_range, true, 900, Some(20)),
-        ("a slow square", slow_square, false, 1100, Some(20)),
-        ("a flat input", flat, false, 1100, None),
+    // the change of the Setup right before Center
+    type Change = fn(&mut Setup);
+    let none: Change = |_| ();
+    let range: Change = |s| s.ch[0].range ^= 1;
+    let lanes: Change = |s| (s.tb, s.depth, s.ch[1].on) = (Tb::Us1, Depth::K4, false);
+    // the HDS2202 never joins its lanes: no hold
+    let joins = regs::image_kind::BOARD_CODE != regs::board::HDS2202_LS;
+    let (lanes_ms, lanes_flat_ms) = if joins { (1400, 1900) } else { (600, 1000) };
+    for (name, rows, change, ends_ms, level) in [
+        ("a sine", sine, none, 600, Some(20)),
+        ("the signal changed before", old_signal, none, 600, Some(20)),
+        ("a V/div step before", old_range, range, 900, Some(20)),
+        ("the lanes joined before", sine, lanes, lanes_ms, Some(20)),
+        ("a slow square", slow_square, none, 1100, Some(20)),
+        ("a flat input", flat, none, 1100, None),
+        ("a flat input, the lanes joined before", flat, lanes, lanes_flat_ms, None),
     ] {
         let mut h = Harness::boot(crate::test_drive::drive());
         let mut user = Setup { sweep: Sweep::Normal, ..*h.s.acq.app.user() };
@@ -384,8 +395,9 @@ fn trigger_centre_without_a_trigger_centres_on_the_signal() {
         for ms in [10_000, 15_000, 15_100] {
             tick(&mut h, ms);
         }
-        if new_range {
-            user.ch[0].range ^= 1;
+        let before = user;
+        change(&mut user);
+        if user != before {
             apply(&mut h, user);
         }
         after(&mut h, Key::F4, Event::Do(Act::TriggerCenter), BEGUN);

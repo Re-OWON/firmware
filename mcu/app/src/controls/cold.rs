@@ -261,6 +261,14 @@ impl CentreWait {
         };
     }
 
+    /// The source's level blocks are held back at `now_ms` (`CounterHold`): the wait goes on for
+    /// two blocks after the hold at least, in which `see` finds the height of a slow signal.
+    pub fn held(&mut self, now_ms: u32) {
+        let after_ms = now_ms.wrapping_add(2 * LEVEL_BLOCK_MS);
+        self.deadline_ms =
+            self.deadline_ms.map(|d| if reached(after_ms, d) { after_ms } else { d });
+    }
+
     /// A reading of the source's level block at `now_ms`, taken with V/div `range`. It counts from
     /// two blocks after the start on: an earlier one can have begun before it. A signal that one
     /// block shows whole ends the wait for the record; any other can still grow until the deadline.

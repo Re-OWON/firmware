@@ -66,8 +66,8 @@ pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
 
 /// The Trigger Center wait: the chord (or menu item) centres on the source's next record. When none
 /// comes by the deadline (Normal or Single without a trigger) it centres on the extremes of the
-/// FPGA stats block, given up if they show no signal. One state, `tick` decides both at the chord
-/// and in every pass while it waits.
+/// FPGA stats block, given up if they show no signal; the deadline is never in a hold of them. One
+/// state, `tick` decides both at the chord and in every pass while it waits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CentreWait {
     /// None = nothing waits.

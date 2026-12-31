@@ -2,8 +2,8 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 use crate::autoset::seen_of;
+use crate::readout_view::CounterHold;
 use scope_core::fft::Fft;
-use scope_core::measure::StatsRaw;
 use scope_core::window::Window;
 
 impl App {
@@ -28,14 +28,19 @@ impl App {
     }
 
     /// A new reading of the stats block for a pending Trigger Center wait (`CentreWait::see`). It
-    /// has no extremes while the hold of a channel runs (`CounterHold`): they can be of the V/div
-    /// or position before. A level step changes neither, so it starts no hold.
+    /// has no extremes while the hold of a channel runs: they can be of the V/div, the position or
+    /// the ADC lanes before, so the wait outlasts the hold (`CentreWait::held`). A level step
+    /// changes none of them and starts no hold.
     #[inline(never)]
-    pub fn centre_stats(&mut self, stats: &[StatsRaw; 2], ms: u32) {
+    pub fn centre_stats(&mut self, hold: &CounterHold, ms: u32) {
         let Some(shown) = &self.acq_setup else { return };
-        let src = self.user.trig_channel().index();
-        if let Some(seen) = seen_of(stats[src].extremes, &stats[src]) {
-            self.centre.see(seen, shown.ch[src].range, ms);
+        let src = self.user.trig_channel();
+        if hold.held(src) {
+            self.centre.held(ms);
+        }
+        let stats = &hold.last()[src.index()];
+        if let Some(seen) = seen_of(stats.extremes, stats) {
+            self.centre.see(seen, shown.ch[src.index()].range, ms);
         }
     }
 
