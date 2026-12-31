@@ -20,6 +20,7 @@ If the scope is switched off during a save, by the key, the timer or a low batte
 If the power is cut, that file is damaged until you save it again, and it can hold old rows after the new ones. A log keeps its rows, but those of the last 10 seconds can be missing.
 
 At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
+A save can end with `Busy` while the PC copies a file onto the drive.
 A save that has begun and then ends with `Busy`, `No data` or `Error` can leave no file with that number, not even the old one.
 The scope does not save while its battery is low.
 `USB host writing - retry` means that the PC wrote to the drive in the last 5 seconds. Wait a little and save again.
