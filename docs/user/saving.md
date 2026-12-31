@@ -13,6 +13,7 @@
 After Run/Stop or a finished Single at a depth of 32K or 64K, Wave csv holds every sample. If the record was stopped before it was
 complete, the file holds only the samples taken until then, and its first row is the first of them. In all other cases it holds the part on the
 screen: where one point of the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
+In a file of every sample with Acquisition Peak, the rows are the lowest and the highest value of each pair of samples in turn.
 With Segments it holds the capture on the screen; the file does not say which one, so note its number.
 
 Wave csv and Image bmp replace a file with the same number. An `IMAGE` file of another size, which is no picture of the scope, is kept: the scope says that it exists.
@@ -90,7 +91,7 @@ A saved spectrum is drawn only over a spectrum with the same start, frequency pe
 
 ## When the PC must repair the drive
 
-While the scope runs, the PC can neither format the drive nor change `SYSTEM/TABLE.BIN`, which holds calibration values.
+While the scope runs and `SYSTEM/TABLE.BIN` is on the drive, the PC can neither format the drive nor change that file, which holds calibration values.
 
 If a power cut during a save took free room from the drive, eject the drive and check it on the PC while the scope runs: on Linux the check turns the lost room into files such as `FSCK0000.REC`, which you delete.
 After a refused change the PC can write nothing more until you eject the drive and plug the cable in again; the steps below are only for a check that ends in write errors, and for a format.
