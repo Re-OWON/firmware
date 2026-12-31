@@ -20,9 +20,9 @@ pub(super) const LIVE_PREROLL: u32 = 1024;
 const TRIGGER_LEAD: u32 = 2048;
 
 /// `TRIGGER_LEAD` of a serial trigger that lies in the stop bit of its byte (UART, Modbus, DMX512:
-/// `Key::around_byte_end`). With the pre-roll it holds the 9 idle bits and the 9.5 bits up to the stop bit's
-/// centre that a UART byte needs (`Key::starts_inside`) at 276 samples per bit: 9600 Bd at
-/// 2.5 MS/s has 260. The other samples are for the rest of a frame that goes on.
+/// `Key::around_byte_end`). With the pre-roll it holds the 9 idle bits and the 9.5 bits up to the
+/// stop bit's centre that a UART byte needs (`Key::starts_inside`) at 276 samples per bit: 9600 Bd
+/// at 2.5 MS/s has 260. The other samples are for the rest of a frame that goes on.
 const BYTE_LEAD: u32 = 4096;
 const _: () = assert!(BYTE_LEAD > (LIVE_DECODE_MAX - LIVE_PREROLL) / 2, "most lie before");
 
