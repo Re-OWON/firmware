@@ -77,11 +77,12 @@ impl App {
     /// horizontal-position-only change pans it (window registers) instead of re-arming (the record
     /// keeps its split and `user` h_pos clamps to its range, Ports::pan), and a time base inside
     /// the limits of the record changes the picture only (Ports::view); any other change keeps
-    /// the held record and its shown Setup and RUN starts with the user's Setup (`run_stop_shown`;
-    /// a pan-only change resumes with the new split, fw acquire::run_stop). The exception is the
-    /// trigger sweep: another sweep than at the last start or STOP (`armed_sweep`) restarts even a
-    /// held record (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no
-    /// change here: a finished Single is armed again by RUN/STOP, or by SCPI with
+    /// the held record and its shown Setup (with a note, except for the decode options: the decoder
+    /// follows them at once, only a serial trigger waits) and RUN starts with the user's Setup
+    /// (`run_stop_shown`; a pan-only change resumes with the new split, fw acquire::run_stop). The
+    /// exception is the trigger sweep: another sweep than at the last start or STOP (`armed_sweep`)
+    /// restarts even a held record (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen
+    /// again is no change here: a finished Single is armed again by RUN/STOP, or by SCPI with
     /// `:TRIGger:SWEep SINGle`, which asks for RUN then. Nothing started (the last start is
     /// refused): the start is tried again. A running frequency sweep ends; a Go that waits for its
     /// first point stays (its own key can come here: the FFT view goes off). Shared by the keys and
@@ -105,8 +106,14 @@ impl App {
             }
         } else if ac.held(&shown) && self.armed_sweep == self.user.sweep {
             // STOP keeps STOP: the user's time base and h_pos still move the picture of the held
-            // record (its other fields wait for RUN: the note)
-            let waits = Setup { tb: self.user.tb, h_pos_ps: self.user.h_pos_ps, ..shown };
+            // record and the decode options decode it again (its other fields wait for RUN: the
+            // note)
+            let Setup { tb, h_pos_ps, trig_decode, .. } = *self.user;
+            let mut waits = Setup { tb, h_pos_ps, trig_decode, ..shown };
+            if trig_decode != shown.trig_decode {
+                // the ratio follows the options: a protocol with a clock lane reads both probes
+                waits.trig_other_probe = self.user.trig_other_probe;
+            }
             if !viewed || waits != *self.user {
                 self.start_note = Some(StartNote::AppliesAtRun);
             }

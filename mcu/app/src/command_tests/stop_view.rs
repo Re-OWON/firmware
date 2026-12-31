@@ -126,3 +126,42 @@ fn a_stopped_roll_moves_with_the_first_press_back_from_each_end() {
         }
     }
 }
+
+/// Trigger Mode Serial, stopped: a decode option decodes the held record again at once, so the
+/// scope must not say that it waits for Run. What the trigger looks for does wait and says so. Run
+/// triggers with the options of the menu.
+#[test]
+fn a_decode_option_changed_in_stop_brings_no_note_and_run_triggers_with_it() {
+    const WAITS: Option<&str> = Some("Stopped: applies at Run");
+    // the clock of a two-wire protocol has another probe than its data
+    let stopped = || {
+        let mut u = Unit::boot();
+        u.scpi(":CH1:PROBe 1X;:CH2:PROBe 10X;:DECode:TYPE UART;:TRIGger:TYPE SERial");
+        for key in [Key::Measure, Key::F4, Key::F1, Key::F4, Key::RunStop] {
+            u.key(key);
+        }
+        assert!(u.engine.stopped && u.app.acq_setup == Some(*u.app.user));
+        u.note = ui::note::Note::new();
+        u
+    };
+    type Change = fn(&mut Unit);
+    let changes: [(&str, Change, Option<&str>); 5] = [
+        ("Format", |u| _ = u.key(Key::F1), None),
+        ("Baud", |u| _ = u.scpi(":DECode:BAUD 115200"), None),
+        ("protocol", |u| _ = u.scpi(":DECode:TYPE I2C"), None),
+        ("level", |u| _ = u.scpi(":TRIGger:EDGe:LEVel 1"), WAITS),
+        ("Digit 1", |u| _ = u.scpi(":TRIGger:SERial:DATA 16"), WAITS),
+    ];
+    for (what, change, note) in changes {
+        let mut u = stopped();
+        let shown = u.app.acq_setup;
+        change(&mut u);
+        assert_ne!(shown, Some(*u.app.user), "{what}: the user's Setup changed");
+        assert_eq!((u.engine.stopped, u.app.acq_setup), (true, shown), "{what}");
+        assert_eq!(u.note.text(), note, "{what}");
+        u.key(Key::RunStop);
+        assert_eq!((u.engine.stopped, u.app.acq_setup), (false, Some(*u.app.user)), "{what}");
+        let trigger = u.app.user.trig_decode.get();
+        assert_eq!(trigger, u.app.settings.decode(), "{what}: Run triggers with the options");
+    }
+}
