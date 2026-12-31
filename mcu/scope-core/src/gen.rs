@@ -454,6 +454,22 @@ impl Shape {
         }
     }
 
+    /// No point 1..=1023 of the table has a clean jump (`points::point`): such a point is its own
+    /// sample with a jump value of 0. Point 0 is not covered: the step from the end of the period to
+    /// its start may be a jump (ExpRise).
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn smooth(self) -> bool {
+        match self {
+            Shape::Sine | Shape::Dc => true,
+            Shape::Arb(a) => !matches!(a, Arb::StairDn | Arb::StairUd | Arb::StairUp),
+            Shape::Square { .. }
+            | Shape::Ramp { .. }
+            | Shape::Pulse { .. }
+            | Shape::Bits(_)
+            | Shape::File(_) => false,
+        }
+    }
+
     /// Highest frequency of the shape (uHz; spec: sine 30 MHz, square 6, ramp 1, pulse 5).
     pub fn max_uhz(self) -> u64 {
         match self {

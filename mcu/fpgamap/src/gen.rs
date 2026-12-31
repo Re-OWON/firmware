@@ -13,10 +13,12 @@ use scope_core::gen_mod::*;
 pub const SAMPLES_PER_POINT: usize = 8;
 const _: () = assert!(POINTS * SAMPLES_PER_POINT == TABLE_LEN);
 
-/// Table points one `Upload::render` slice writes (one pass of a built-in table's upload).
-pub const RENDER_POINTS: usize = 4;
-/// Samples of one `Upload::render` slice.
-pub const RENDER_SAMPLES: usize = RENDER_POINTS * SAMPLES_PER_POINT;
+/// Time of one `Upload::render` slice (us): the caller's `late` turns true after it. The pass gets
+/// longer by this, one more sample and, at the end of the table, `Upload::finish`; a larger value
+/// makes keys and screen wait visibly longer while a table goes up.
+pub const RENDER_SLICE_US: u32 = 1_200;
+/// The first sample of the segment that ends in point 0.
+const LAST_SEGMENT: usize = TABLE_LEN - SAMPLES_PER_POINT;
 
 /// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in
 /// RAM: only the window of `SAMPLES_PER_POINT` + 1 samples `point` needs. Per point gen_jump just
@@ -60,22 +62,38 @@ impl Upload {
         self.win[r] = v;
     }
 
-    /// The next slice of a built-in table: samples `at..` (at most `RENDER_SAMPLES` =
-    /// `RENDER_POINTS` points, so one pass's bus writes and sample evaluations are bounded) of
-    /// `g`'s shape, fed in order as the file reader does; returns the next `at` (TABLE_LEN = all
-    /// fed: `finish` follows). The first slice follows `start`. `g` must be the same table for
+    /// The next slice of a built-in table: samples `at..` of `g`'s shape in order until `late`
+    /// (asked after each sample) is true; returns the next `at` (TABLE_LEN = all fed: `finish`
+    /// follows). Of a smooth shape only the samples that are points are computed, and the whole
+    /// last segment for point 0. The first slice follows `start`. `g` must be the same table for
     /// every slice of one render.
-    pub fn render<B: Bus>(&mut self, bus: &mut B, g: &Gen, at: usize) -> usize {
+    pub fn render<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        g: &Gen,
+        mut at: usize,
+        mut late: impl FnMut() -> bool,
+    ) -> usize {
         debug_assert!(
             g.shape.file_slot().is_none(),
             "a file slot is loaded (files::arb), not rendered"
         );
         let sampler = Sampler::new(g.shape, g.f_clamped());
-        let end = (at + RENDER_SAMPLES).min(TABLE_LEN);
-        for i in at..end {
-            self.sample(bus, i, sampler.at(i));
+        let smooth = g.shape.smooth();
+        while at < TABLE_LEN {
+            let v = sampler.at(at);
+            if smooth && at != 0 && at <= LAST_SEGMENT {
+                write_point(bus, v, 0);
+                self.win[0] = v;
+            } else {
+                self.sample(bus, at, v);
+            }
+            at += if smooth && at < LAST_SEGMENT { SAMPLES_PER_POINT } else { 1 };
+            if late() {
+                break;
+            }
         }
-        end
+        at
     }
 
     /// Point `k` of the window (`end` = the segment's last sample, 8k mod TABLE_LEN), gen_jump then
@@ -708,8 +726,8 @@ mod tests {
     }
 
     /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
-    /// `apply` leaves, and no slice writes more than `RENDER_POINTS` points (one gen_jump +
-    /// gen_data pair each).
+    /// `apply` leaves, wherever the slices end; a slice ends with the sample after which its time is
+    /// up.
     #[test]
     fn rendered_upload_equals_apply() {
         let c = cal();
@@ -721,6 +739,7 @@ mod tests {
         ];
         shapes.extend(Arb::ALL.map(Shape::Arb));
         shapes.extend((0..5).map(Shape::Bits));
+        shapes.push(Shape::Dc);
         // a state per register: the last write of every register but the table's own (data / jump /
         // pointer)
         let regs_of = |w: &[(u8, u16)]| {
@@ -742,15 +761,18 @@ mod tests {
             let mut b = RegFile::default();
             let mut u = Upload::new();
             u.start(&mut b);
-            let (mut at, mut slices, mut worst) = (0, 0, 0);
+            let (mut at, mut samples) = (0, 0);
             while at < TABLE_LEN {
-                let n = b.writes().len();
-                at = u.render(&mut b, &g, at);
-                worst = worst.max(b.writes().len() - n);
-                slices += 1;
+                let mut slice = 0;
+                at = u.render(&mut b, &g, at, || {
+                    slice += 1;
+                    slice >= 13
+                });
+                assert!(slice == 13 || at == TABLE_LEN && slice < 13, "{shape:?}: {slice}");
+                samples += slice;
             }
-            assert!(worst <= 2 * RENDER_POINTS, "{shape:?}: a slice wrote {worst} words");
-            assert_eq!(slices, POINTS / RENDER_POINTS, "{shape:?}");
+            let all = if shape.smooth() { POINTS + SAMPLES_PER_POINT - 1 } else { TABLE_LEN };
+            assert_eq!(samples, all, "{shape:?}");
             assert_eq!(u.finish(&mut b, &c, &g, true, &mut Applied::default()), ra, "{shape:?}");
             assert_eq!(table_of(&a.writes()), table_of(&b.writes()), "{shape:?} table");
             assert_eq!(regs_of(&a.writes()), regs_of(&b.writes()), "{shape:?} registers");
@@ -862,7 +884,7 @@ mod tests {
     #[should_panic(expected = "a file slot is loaded")]
     fn render_refuses_a_file_slot() {
         let g = Gen { shape: Shape::File(1), ..Gen::default() };
-        Upload::new().render(&mut RegFile::default(), &g, 0);
+        Upload::new().render(&mut RegFile::default(), &g, 0, || false);
     }
 
     /// The image of this map answers (the sync's and the trigger's image gate,
@@ -1050,7 +1072,11 @@ mod tests {
                 u.start(&mut b);
                 let mut at = 0;
                 while at < TABLE_LEN {
-                    at = u.render(&mut b, &g, at);
+                    let mut samples = 0;
+                    at = u.render(&mut b, &g, at, || {
+                        samples += 1;
+                        samples == 32
+                    });
                     r.pass(&mut b, Some(&g), || Some(cal()), TableFeed::BuiltIn, &m);
                 }
                 u.finish(&mut b, &cal(), &g, true, &mut r.applied);
@@ -1083,7 +1109,7 @@ mod tests {
                     u.start(&mut b);
                     let mut at = 0;
                     while at < TABLE_LEN {
-                        at = u.render(&mut b, &louder, at);
+                        at = u.render(&mut b, &louder, at, || false);
                     }
                     b.clear_log();
                     u.finish(&mut b, &cal(), &louder, true, &mut r.applied);

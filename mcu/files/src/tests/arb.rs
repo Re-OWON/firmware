@@ -29,7 +29,7 @@ fn render_table(b: &mut Bus, cal: &GenCal, g: &Gen) -> scope_core::gen::GenRegs 
     let (mut upload, mut at) = (gen::Upload::new(), 0);
     upload.start(b);
     while at < TABLE_LEN {
-        at = upload.render(b, g, at);
+        at = upload.render(b, g, at, || false);
     }
     upload.finish(b, cal, g, true, &mut gen::Applied::default())
 }
@@ -891,12 +891,20 @@ fn arb_render_over_passes_equals_the_upload_in_one_go() {
     let regs = render_table(&mut want, &cal, &g);
     let mut b = Bus::default();
     let mut job = ArbLoad::new();
-    assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending, "idle: nothing");
+    assert_eq!(job.render_poll(&mut b, &g, || false), ArbPass::Pending, "idle: nothing");
+    // the time of a slice is up after 32 samples
+    let slice = || {
+        let mut samples = 0;
+        move || {
+            samples += 1;
+            samples == 32
+        }
+    };
     job.render_start(&mut b);
     assert!(job.active() && job.rendering() && !job.loading());
     // a first attempt aborted half way (a new set_gen): the whole table is written again
     for _ in 0..40 {
-        assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending);
+        assert_eq!(job.render_poll(&mut b, &g, slice()), ArbPass::Pending);
     }
     job.abort();
     assert!(!job.active());
@@ -904,7 +912,7 @@ fn arb_render_over_passes_equals_the_upload_in_one_go() {
     let (mut passes, mut worst) = (0, 0);
     loop {
         let n = b.writes().len();
-        let r = job.render_poll(&mut b, &g);
+        let r = job.render_poll(&mut b, &g, slice());
         worst = worst.max(b.writes().len() - n);
         passes += 1;
         if r == ArbPass::Ready {
@@ -912,8 +920,8 @@ fn arb_render_over_passes_equals_the_upload_in_one_go() {
         }
         assert_eq!(r, ArbPass::Pending);
     }
-    assert_eq!(passes, POINTS / gen::RENDER_POINTS);
-    assert!(worst <= 2 * gen::RENDER_POINTS, "a pass wrote {worst} words");
+    assert_eq!(passes, TABLE_LEN / 32);
+    assert!(worst <= 2 * 4, "a pass wrote {worst} words");
     assert_eq!(job.finish(&mut b, &cal, &g, true, &mut gen::Applied::default()), Some(regs));
     assert!(!job.active());
     assert_eq!(table_of(&b.writes()), table_of(&want.writes()));

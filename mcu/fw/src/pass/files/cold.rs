@@ -81,7 +81,7 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         log_step(hw, w, ms);
     }
     if w.files.arb.rendering() {
-        render_step(&mut hw.fpga, w.acq, w.ui, w.files);
+        render_step(&mut hw.fpga, hw.clock, w.acq, w.ui, w.files);
     } else if w.files.arb.active() {
         arb_step(hw, w, ms);
     }
@@ -118,8 +118,8 @@ pub(super) fn mask_band_step(
     None
 }
 
-/// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one bounded slice
-/// of the live setting's table (`ArbLoad::render_poll`); the last slice ends in `arb_finish` (point
+/// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one slice
+/// (`RENDER_SLICE_US`) of the live setting's table (`ArbLoad::render_poll`); the last slice ends in `arb_finish` (point
 /// 0, the settings, the output on). A table change is a new `set_gen` (it restarts the render), so
 /// the live setting is the same table in every slice. No setting (output off meanwhile): the render
 /// ends. a last slice `arb_finish` refuses (no calibration record, an image without the generator)
@@ -127,6 +127,7 @@ pub(super) fn mask_band_step(
 #[inline(never)]
 pub(super) fn render_step(
     fpga: &mut impl fpgamap::Bus,
+    clock: crate::clock::Clock,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
@@ -135,7 +136,9 @@ pub(super) fn render_step(
         files.arb.abort();
         return;
     };
-    if files.arb.render_poll(fpga, &g) != files::arb::ArbPass::Ready {
+    let start = clock.now_cycles();
+    let late = || clock.us_since(start) >= fpgamap::gen::RENDER_SLICE_US;
+    if files.arb.render_poll(fpga, &g, late) != files::arb::ArbPass::Ready {
         return;
     }
     if let Err(why) = acq.acquire.arb_finish(fpga, &mut files.arb, &g, true) {

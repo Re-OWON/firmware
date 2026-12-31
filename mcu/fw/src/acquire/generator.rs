@@ -337,6 +337,58 @@ mod tests {
         assert_eq!(ac.fw.generator.live, Some(first), "retune_gen");
     }
 
+    /// Passes that write any built-in table: a read of the host clock takes 1 us, and every sample
+    /// reads it once.
+    const TABLE_PASSES: u32 = scope_core::gen::TABLE_LEN as u32 / gen::RENDER_SLICE_US + 2;
+
+    std::thread_local! {
+        // static-lifetime: `Source` holds plain fns; the time of the simulated clock
+        static NOW_NS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+        // static-lifetime: as above; the time one read of that clock takes, so of one sample
+        static SAMPLE_NS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+    }
+
+    /// The output is on within 40 passes of On for every built-in shape: a user who switches the
+    /// generator on does not wait a second for the signal. HYPOTHESIS: a sample of a curve takes
+    /// 33 us and one of the other shapes 2.6 us (a whole table of AmpAlt in one call took 303 ms
+    /// and one of Ramp 11.7 ms, 9 samples a point; twice that of Ramp for the longer cases); the
+    /// time from On to the output on the scope would prove it.
+    #[test]
+    fn the_output_is_on_a_few_passes_after_on_for_every_built_in_shape() {
+        use crate::console_cmd::host_harness::{Harness, drive_with};
+        use scope_core::gen::{Arb, Gen, Shape};
+        let mut h = Harness::boot(drive_with(&[]));
+        crate::clock::host::follow(crate::clock::host::Source {
+            now_ns: || NOW_NS.get(),
+            advance_ns: |ns| {
+                NOW_NS.set(NOW_NS.get() + if ns == 1000 { SAMPLE_NS.get() } else { ns });
+            },
+        });
+        let mut shapes = std::vec![
+            Shape::Sine,
+            Shape::Square { duty: 500 },
+            Shape::Ramp { symmetry: 500 },
+            Shape::Pulse { duty: 500, rise_ns: 40, fall_ns: 100 },
+        ];
+        shapes.extend(Arb::ALL.map(Shape::Arb));
+        shapes.extend((0..5).map(Shape::Bits));
+        for shape in shapes {
+            let curve = matches!(shape, Shape::Sine | Shape::Arb(_));
+            let stairs = matches!(shape, Shape::Arb(Arb::StairDn | Arb::StairUd | Arb::StairUp));
+            SAMPLE_NS.set(if curve && !stairs { 33_000 } else { 2_600 });
+            h.s.hw.fpga.ungated().0.clear_log();
+            let g = Gen { shape, ..Gen::default() };
+            assert!(h.s.acq.acquire.set_gen(&mut h.s.hw.fpga, Some(&g)).is_ok());
+            let mut passes = 0;
+            while last_write(&mut h, fpgamap::regs::addr::GEN_ON) != Some(1) {
+                h.passes(1);
+                passes += 1;
+                assert!(passes <= 40, "{shape:?}: no output after {passes} passes");
+            }
+            std::println!("{shape:?}: {passes} passes");
+        }
+    }
+
     const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
     /// A good ARB1.CSV on the drive and ARB1 requested from the generator (the passes load it).
@@ -363,12 +415,11 @@ mod tests {
         s.on = true;
         s.set_mod_mode(scope_core::gen_mod::ModMode::Am);
         h.s.hw.fpga.ungated().0.clear_log();
-        let points = scope_core::gen::POINTS / gen::RENDER_POINTS;
-        for (kind, passes) in [(Kind::Sine, points + 10), (Kind::Square, points + 60)] {
+        for (kind, passes) in [(Kind::Sine, TABLE_PASSES), (Kind::Square, TABLE_PASSES + 60)] {
             s.kind = kind;
             let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
             assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
-            h.passes(passes as u32);
+            h.passes(passes);
         }
         let writes = h.s.hw.fpga.ungated().0.writes();
         let count = |w: &[(u8, u16)], reg| w.iter().filter(|x| x.0 == reg).count();
@@ -477,16 +528,14 @@ mod tests {
         first(&mut s);
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
         assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
-        h.passes((scope_core::gen::POINTS / gen::RENDER_POINTS + 60) as u32);
+        h.passes(TABLE_PASSES + 60);
         h.s.hw.fpga.ungated().0.clear_log();
         s.set_kind(Kind::Arb);
         s.set(Field::Type, 16); // ARB1: no such file
         edit(&mut s);
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
         assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
-        h.passes(
-            if new_table { scope_core::gen::POINTS / gen::RENDER_POINTS + 60 } else { 20 } as u32
-        );
+        h.passes(if new_table { TABLE_PASSES + 60 } else { 20 });
         let shown = h.s.acq.app.gen_settings().gen();
         assert_eq!(h.s.acq.acquire.gen_live(), Some(shown), "live setting");
         let cal = h.s.acq.acquire.gen_cal().unwrap();

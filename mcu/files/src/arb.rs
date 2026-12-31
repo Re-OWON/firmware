@@ -294,14 +294,19 @@ impl ArbLoad {
         self.step = Step::Render(feed);
     }
 
-    /// One pass of a running render: the next slice of the table of `g` (`Upload::render`,
-    /// bounded). Ready = all samples fed: the caller ends it with `finish` (as a file load). Idle
-    /// or a file load: Pending.
-    pub fn render_poll<B: Bus>(&mut self, bus: &mut B, g: &Gen) -> ArbPass {
+    /// One pass of a running render: the next slice of the table of `g`, until `late` is true
+    /// (`Upload::render`). Ready = all samples fed: the caller ends it with `finish` (as a file
+    /// load). Idle or a file load: Pending.
+    pub fn render_poll<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        g: &Gen,
+        late: impl FnMut() -> bool,
+    ) -> ArbPass {
         let Step::Render(feed) = &mut self.step else {
             return ArbPass::Pending;
         };
-        let at = feed.upload.render(bus, g, usize::from(feed.i));
+        let at = feed.upload.render(bus, g, usize::from(feed.i), late);
         feed.i = at as u16; // <= TABLE_LEN = 8192
         if at < TABLE_LEN {
             return ArbPass::Pending;
