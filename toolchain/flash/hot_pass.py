@@ -64,6 +64,7 @@ PASS_EVENT = {
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<fpgamap::acquire::Acquire>::(see_heights$|follow_trig::<)': 'measure tick (100 ms)',
     r'^<app::command::App>::autoset_stats::': 'measure tick (100 ms) while autoset runs',
+    r'^<app::command::App>::centre_stats$': 'measure tick (100 ms) while Trigger Center waits',
     r'^<app::command::App>::bode_tick_cold::':
         'measure tick (100 ms) of a Bode sweep or of a plot to release',
     # USB transfers
