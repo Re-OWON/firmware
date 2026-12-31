@@ -178,7 +178,8 @@ changed the drive over USB) or a failed write ends it with no further write: the
 length.
 
 Power-loss order (a cut between two steps); from the rows' end to the end of its block the file is
-0xFF, so `logger::recover` finds the end of a full-length file at the next start:
+0xFF, so `logger::recover` finds the end of a full-length file at the next start. It cuts the file
+after the last line end before the 0xFF: a row that a cut left without its line end goes.
 
 - Step 1, FAT (chain allocated): cut = lost clusters only (fsck reclaims them), no file.
 - Step 2, first block (header): cut = as 1.

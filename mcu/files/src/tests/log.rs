@@ -8,6 +8,8 @@ use crate::log::{LOG_BLOCKS, LogPass, LogWriter, PENDING, Push};
 use crate::logger::{LogSource, header};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, SECTOR};
 use fat::{Sector, Volume};
+use scope_core::measure::{Kind, LevelUnit, Source};
+use scope_core::user::Probe;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{format, println, string::String, vec, vec::Vec};
@@ -403,9 +405,10 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
     assert_eq!((w.idle(), super::file(&mut d.ram, "LOG1.CSV").unwrap().len()), (true, 0));
 }
 
-/// A running log of the header and flushes of 3 rows each, at least `until` bytes; its bytes.
-fn flushed_log(w: &mut LogWriter, d: &mut Rec, until: usize) -> Vec<u8> {
-    let mut log = header(LogSource::Dmm, 0).bytes().to_vec();
+/// A running log of the header of `src` and flushes of 3 rows each, at least `until` bytes; its
+/// bytes.
+fn flushed_log(w: &mut LogWriter, d: &mut Rec, src: LogSource, until: usize) -> Vec<u8> {
+    let mut log = header(src, 0).bytes().to_vec();
     w.start("LOG1.CSV").unwrap();
     assert_eq!(w.push(&log), Push::Queued);
     assert!(matches!(w.poll(d, 0), LogPass::Started { .. }));
@@ -436,11 +439,15 @@ fn used_rec(programs: bool) -> Rec {
 
 #[test]
 fn a_log_cut_by_a_power_loss_ends_after_its_last_whole_row_at_the_next_start() {
-    for programs in [false, true] {
+    // the header of a log of PF ends in a type without a unit
+    let unit = LevelUnit::Probe(Probe::X1);
+    let pf = LogSource::Scope { mask: 1 << Kind::PowerFactor as u32, ch: Source::Math, unit };
+    assert!(header(pf, 0).as_str().ends_with(",PF\r\n"));
+    for (programs, src) in [(false, LogSource::Dmm), (true, LogSource::Dmm), (true, pf)] {
         let mut d = used_rec(programs);
         let base = d.ram.d.clone();
         let mut w = LogWriter::new();
-        let log = flushed_log(&mut w, &mut d, 2 * SECTOR as usize + 300);
+        let log = flushed_log(&mut w, &mut d, src, 2 * SECTOR as usize + 300);
         let mut ends = vec![];
         // after each write, and in the middle of the one after it when that one needs no erase
         for (k, half) in (0..=d.writes.len()).flat_map(|k| [(k, false), (k, true)]) {
@@ -459,8 +466,9 @@ fn a_log_cut_by_a_power_loss_ends_after_its_last_whole_row_at_the_next_start() {
             };
             assert!(
                 log.starts_with(&f) && f.ends_with(b"\r\n"),
-                "cut {k} {half}: {} bytes",
-                f.len()
+                "{src:?}, cut {k} {half}: {} bytes, the end {:?}",
+                f.len(),
+                String::from_utf8_lossy(&f[f.len().saturating_sub(20)..])
             );
             fsck_clean("recovered", &cut.ram.d);
             ends.push(f.len());
@@ -473,7 +481,7 @@ fn a_log_cut_by_a_power_loss_ends_after_its_last_whole_row_at_the_next_start() {
 fn a_log_erases_each_block_once() {
     let mut d = used_rec(true);
     let mut w = LogWriter::new();
-    let log = flushed_log(&mut w, &mut d, 2 * SECTOR as usize + 300);
+    let log = flushed_log(&mut w, &mut d, LogSource::Dmm, 2 * SECTOR as usize + 300);
     let data = Volume::mount(&mut d.ram).unwrap().data;
     let mut blocks: Vec<u32> =
         d.writes.iter().filter(|w| w.0 >= data && w.1.len() == fat::SECTOR).map(|w| w.0).collect();
@@ -525,50 +533,6 @@ fn the_start_cut_of_a_log_that_shares_clusters_frees_none_of_the_other_file() {
     assert_eq!(cut.size as usize, text.bytes().len(), "the log is cut");
     assert_eq!(v.check_entry(&mut d.ram, "", &other), Ok(()), "clusters of the other file");
     assert!(super::file(&mut d.ram, "OTHER.BIN") == before, "bytes of the other file");
-}
-
-/// Rows cut to 128 bytes have no line end, and neither has their header; the text of such a log
-/// stays.
-#[test]
-fn a_log_without_line_ends_keeps_its_text_at_the_next_start() {
-    let single = (1u16 << scope_core::user::SINGLE_KINDS) - 1;
-    let names: String =
-        scope_core::measure::TYPE_NAMES[..12].iter().map(|n| format!(",{n} (V)")).collect();
-    let head = format!("Elapsed s (interval 1 s){names}\r\n");
-    let long = format!("1.000{}\r\n", ",0.000500000000".repeat(12));
-    let short = format!("2.000{}\r\n", ",".repeat(12));
-    assert!(head.len() > 128 && long.len() > 128 && single.count_ones() == 12);
-    // the rows after the header: long ones, short ones with a line end, one cut by the power loss
-    for (rows, torn) in [
-        ("", 0),
-        ("l", 0),
-        ("lll", 0),
-        ("s", 0),
-        ("sl", 0),
-        ("lsl", 0),
-        ("sls", 50),
-        (&*"l".repeat(60), 7),
-    ] {
-        let mut text = head.as_bytes()[..128].to_vec();
-        for r in rows.chars() {
-            let row = if r == 'l' { &long } else { &short };
-            text.extend(&row.as_bytes()[..row.len().min(128)]);
-        }
-        text.extend(&long.as_bytes()[..torn]);
-        let mut d = rec();
-        let mut w = LogWriter::new();
-        start(&mut w, &mut d);
-        for part in text.chunks(100) {
-            assert_eq!(w.push(part), Push::Queued);
-            pending(&mut w, &mut d, 0);
-        }
-        // the power goes: the file has its full length
-        let mut s = [0u8; fat::SECTOR];
-        crate::logger::recover(&mut d, &mut s);
-        let f = super::file(&mut d.ram, "LOG1.CSV").unwrap();
-        assert!(f == text, "{rows} {torn}: {} of {} bytes left", f.len(), text.len());
-        fsck_clean("kept", &d.ram.d);
-    }
 }
 
 #[test]

@@ -130,10 +130,6 @@ fn elapsed(r: &mut Row, ms: u32) {
 
 /// Every log's first bytes (`header`; `recover` knows a log by them).
 const HEADER_START: &str = "Elapsed s";
-/// The columns of a DMM log.
-const DMM_COLUMNS: &str = ",Reading,Unit,Range";
-/// The columns of a decode log.
-const DECODE_COLUMNS: &str = ",Bus,Type,Data,Error";
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
 pub fn header(src: LogSource, interval: usize) -> Row {
@@ -153,10 +149,10 @@ pub fn header(src: LogSource, interval: usize) -> Row {
             }
         }
         LogSource::Dmm => {
-            let _ = r.write_str(DMM_COLUMNS);
+            let _ = r.write_str(",Reading,Unit,Range");
         }
         LogSource::Decode => {
-            let _ = r.write_str(DECODE_COLUMNS);
+            let _ = r.write_str(",Bus,Type,Data,Error");
         }
     }
     let _ = r.write_str(LINE_END);
@@ -380,41 +376,25 @@ impl Logger {
     }
 }
 
-/// `block` starts with a whole header line (`header`): a unit in brackets or the DMM columns before
-/// its line end. Some firmware versions cut a header or row of over 128 bytes there, line end
-/// included: their first line has no end, or it is the header and a row in one and ends in a value.
-fn has_whole_header(block: &[u8]) -> bool {
-    let line = block.split_inclusive(|&b| b == b'\n').next().unwrap_or(&[]);
-    line.strip_suffix(LINE_END.as_bytes()).is_some_and(|l| {
-        l.ends_with(b")")
-            || l.ends_with(DMM_COLUMNS.as_bytes())
-            || l.ends_with(DECODE_COLUMNS.as_bytes())
-    })
-}
-
-/// The end of the text of log file `entry`, which the first 0xFF follows: the last line end, as a
-/// row without one was cut by the power loss. In a log with a cut header whole rows have none
-/// either: all its text counts. None = no log, no 0xFF or a failed read.
+/// The end of the text of log file `entry`, which the first 0xFF follows: its last line end (0
+/// without one), as a row without one was cut by the power loss. None = no log, no 0xFF or a failed
+/// read.
 fn rows_end<D: fat::Disk>(
     disk: &mut D,
     buf: &mut fat::Sector,
     volume: &fat::Volume,
     entry: &fat::Entry,
 ) -> Option<u32> {
-    let (mut cursor, mut end, mut whole_lines) = (fat::Cursor::default(), 0, true);
+    let (mut cursor, mut end) = (fat::Cursor::default(), 0);
     for at in (0..entry.size).step_by(SECTOR as usize) {
         volume.read_from(disk, entry, at, buf, &mut cursor).ok()?;
-        if at == 0 {
-            if !buf.starts_with(HEADER_START.as_bytes()) {
-                return None;
-            }
-            whole_lines = has_whole_header(buf);
+        if at == 0 && !buf.starts_with(HEADER_START.as_bytes()) {
+            return None;
         }
         let erased = buf.iter().position(|&b| b == 0xFF);
         let text = &buf[..erased.unwrap_or(buf.len())];
-        let last_line_end = text.iter().rposition(|&b| b == b'\n').map(|k| k + 1);
-        if let Some(kept) = if whole_lines { last_line_end } else { Some(text.len()) } {
-            end = at + kept as u32;
+        if let Some(last) = text.iter().rposition(|&b| b == b'\n') {
+            end = at + last as u32 + 1;
         }
         if erased.is_some() {
             return Some(end);
