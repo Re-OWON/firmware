@@ -250,7 +250,7 @@ pub struct Decoded<'a> {
     /// Entry indices count from the window's first sample (span first = 0).
     pub per_px_q8: u32,
     pub stamp: u32,
-    /// Why the job has no key (the last decode pass; None = it has one): the bus row's reason text.
+    /// Why the decode lists nothing (`DecodeJob::idle`): the text of the bus row and the table.
     pub idle: Option<scope_core::decode::job::Idle>,
     /// The event list's page (DecodeJob::page; None = no list key or decoding): the table
     /// (event_list).
@@ -281,14 +281,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
     } else {
         0
     };
-    event_list::view(
-        v.user,
-        held,
-        v.menu.list_cursor(),
-        v.decode.page,
-        v.decode.idle == Some(scope_core::decode::job::Idle::Rate),
-        trig_sample,
-    )
+    event_list::view(v.user, held, v.menu.list_cursor(), v.decode.page, v.decode.idle, trig_sample)
 }
 
 /// The bus row's and the table's redraw key in one word (Drawn::decode): the bus row's entry count

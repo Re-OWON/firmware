@@ -34,7 +34,7 @@ fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
         options: decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1), // on, Hex
         cursor: Cursor { sel },
         page,
-        slow: false,
+        idle: None,
         trig_sample: 500,
         rate_milli_sps: u64::from(RATE) * 1000,
     }
@@ -136,11 +136,10 @@ fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
     u.set_decode(decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1));
     u.set_decode_list(true);
-    let v = |slow| {
-        crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown")
+    let v = |idle| {
+        crate::event_list::view(&u, true, Cursor { sel: 0 }, None, idle, 500).expect("table shown")
     };
-    assert!(!v(false).slow && v(true).slow);
-    let (waiting, slow) = (render(&v(false)), render(&v(true)));
+    let (waiting, slow) = (render(&v(None)), render(&v(Some(decode::job::Idle::Rate))));
     assert!(count(&slow, row(0), carbon::ORANGE) > 8, "reason text");
     let r = row(0);
     let wide = |img: &crate::Image| {
@@ -459,4 +458,169 @@ fn cursor_past_a_smaller_list_returns_to_its_last_entry() {
     assert_eq!(Cursor { sel: 30 }.within(50), Cursor { sel: 30 });
     assert_eq!(Cursor { sel: 50 }.within(50), Cursor { sel: 49 });
     assert_eq!(Cursor { sel: u16::MAX }.within(u16::MAX), Cursor { sel: 256 * 64 - 1 });
+}
+
+/// The texts the first list row and the bus row can hold.
+const SAYS: [&str; 8] = [
+    "Decoding...",
+    "No frames decoded",
+    "No frames",
+    "No signal",
+    "Sample mode only",
+    "Input channel off",
+    "Timebase too slow",
+    "No acquisition",
+];
+
+/// The text of `SAYS` that stands in `a` in the colours `ink` ("" = no pixel of them).
+fn said(img: &crate::Image, a: Area, ink: &[Code]) -> &'static str {
+    let shape = |img: &crate::Image, ink: &[Code]| {
+        let on = |x: i32, y: i32| ink.contains(&img.get(x as usize, y as usize));
+        let mut cells: std::vec::Vec<(i32, i32)> = (a.x0..=a.x1)
+            .flat_map(|x| (a.y0..=a.y1).map(move |y| (x, y)))
+            .filter(|&(x, y)| on(x, y))
+            .collect();
+        let (x0, y0) = cells.iter().fold((999, 999), |m, c| (m.0.min(c.0), m.1.min(c.1)));
+        cells.iter_mut().for_each(|c| *c = (c.0 - x0, c.1 - y0));
+        cells
+    };
+    let shown = shape(img, ink);
+    if shown.is_empty() {
+        return "";
+    }
+    let alone = |t: &str| {
+        let img = crate::tests::image(|b| {
+            b.clear(Code::KEY);
+            crate::draw::text(b, t, a.x0 + 2, a.y0 + 9, carbon::ORANGE);
+        });
+        shape(&img, &[carbon::ORANGE])
+    };
+    SAYS.into_iter().find(|t| alone(t) == shown).expect("a text of SAYS")
+}
+
+/// What the first list row and the bus row say on the drawn screen of the job `j`. `file`: the name
+/// of its picture in the directory `DECODE_PPM_DIR`.
+fn screen_says(
+    j: &decode::job::DecodeJob,
+    options: decode::menu::DecodeOptions,
+    list: bool,
+    shown: scope_core::setup::Setup,
+    held: bool,
+    file: Option<&str>,
+) -> (&'static str, &'static str) {
+    use crate::screen::{Decoded, Overlay, Page, Screen};
+    let mut user = crate::menu::UserSettings::default();
+    user.set_decode(options);
+    user.set_decode_list(list);
+    let menu = crate::menu::Menu::new();
+    let fx = crate::fixture::Fixture { shown, ..Default::default() };
+    let (entries, per_px_q8) = j.entries();
+    let decode = Decoded { entries, per_px_q8, stamp: j.stamp(), idle: j.idle(), page: j.page() };
+    let v = Screen { decode, ..fx.screen(Page::Scope, &menu, &user, Overlay::None) };
+    let img = crate::tests::image(|b| crate::screen::draw(b, &v, held));
+    if let (Some(file), Ok(dir)) = (file, std::env::var("DECODE_PPM_DIR")) {
+        crate::tests::write_ppm(&img, &std::format!("{dir}/{file}.ppm"));
+    }
+    let bus_row = Area {
+        x0: crate::cursor::COL_MIN,
+        x1: crate::cursor::COL_MAX,
+        y0: crate::decode_view::ROW_TOP,
+        y1: crate::decode_view::ROW_BOTTOM,
+    };
+    let list = list && held;
+    let list = if list { said(&img, row(0), &[carbon::ORANGE, look::TEXT_DIM]) } else { "" };
+    (list, said(&img, bus_row, &[carbon::ORANGE]))
+}
+
+/// A decode that lists nothing says why, in the event list and on the bus row: an owner must not
+/// wait for a decode that has ended, nor take an unconnected probe for a wrong baud rate. In RUN
+/// the reason stands still over the records, and a pause between two bursts shows none.
+#[test]
+fn a_decode_without_frames_says_why() {
+    use scope_core::decode::job::{DecodeJob, want};
+    use scope_core::record_view::RecordView;
+    use scope_core::setup::{AcqMode, Setup};
+    use std::vec::Vec;
+
+    let setup = Setup { tb: scope_core::timebase::Tb::Us200, ..Setup::default() };
+    let rate = setup.acq().derive().rate_milli_sps() / 1000;
+    let samples = u64::from(setup.depth.samples());
+    let flat: Vec<u16> = std::vec![10; samples as usize];
+    // DMX512 slots (start bit, 8 data bits, 2 stop bits of 4 us) with no break before them
+    let slots: Vec<u16> = (0..samples)
+        .map(|i| match i * 250_000 / rate % 11 {
+            0 | 2 | 5 | 6 => -50i16 as u16,
+            _ => 50,
+        })
+        .collect();
+    let mut frame = slots.clone();
+    frame[1000..1000 + (rate / 5000) as usize].fill(-50i16 as u16); // a break of 200 us
+    let on = |protocol: u8| DecodeItem::Decode.put(decode::menu::DEFAULT, protocol);
+    let (uart, dmx) = (on(1), on(6));
+    assert_eq!(dmx.protocol, decode::menu::Protocol::Dmx);
+
+    let peak = Setup { mode: AcqMode::Peak, ..setup };
+    let mut off = setup;
+    (off.ch[0].on, off.ch[1].on) = (false, true);
+    let decoding = "Decoding...";
+    // (case, options, setup, record, (list, row) while a read is awaited, (list, row) at the end)
+    let cases = [
+        ("flat", uart, setup, &flat, (decoding, ""), ("No signal", "No signal")),
+        ("dmx_no_break", dmx, setup, &slots, (decoding, ""), ("No frames decoded", "No frames")),
+        ("dmx_frame", dmx, setup, &frame, (decoding, ""), ("", "")),
+        ("peak", uart, peak, &flat, ("Sample mode only", "Sample mode only"), {
+            ("Sample mode only", "Sample mode only")
+        }),
+        ("input_off", uart, off, &flat, ("Input channel off", "Input channel off"), {
+            ("Input channel off", "Input channel off")
+        }),
+    ];
+    let mut wrong = Vec::new();
+    let mut expect = |case: &str, is: (&'static str, &'static str), want: (&str, &str)| {
+        if is != want {
+            wrong.push(std::format!("{case}: list, row {is:?}, not {want:?}"));
+        }
+    };
+    for (case, options, setup, rec, awaited, end) in cases {
+        for list in [true, false] {
+            let mut j = DecodeJob::new();
+            let key = want(options, false, Some(&setup), &RecordView::STOPPED, |_| true);
+            j.note_idle(key.err(), 0);
+            let key = key.ok().map(|k| if list { k.listing(setup.depth) } else { k });
+            let only = |(l, r)| if list { (l, r) } else { ("", r) };
+            while let Some(t) = j.run_take(key, 0, false) {
+                expect(case, screen_says(&j, options, list, setup, true, None), only(awaited));
+                j.run_begin(t, 0);
+                expect(case, screen_says(&j, options, list, setup, true, None), only(awaited));
+                j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
+                j.run_end(0, 0);
+            }
+            let file = std::format!("{case}_{}", if list { "list" } else { "row" });
+            expect(case, screen_says(&j, options, list, setup, true, Some(&file)), only(end));
+        }
+    }
+
+    // RUN: (record, the row while it is awaited and read, the row after it)
+    let live = [
+        (&flat, "", "No signal"),
+        (&flat, "No signal", "No signal"),
+        (&slots, "No signal", ""),
+        (&slots, "", ""),
+        (&flat, "", ""),
+        (&flat, "", ""),
+    ];
+    let mut j = DecodeJob::new();
+    for (n, (rec, before, after)) in live.into_iter().enumerate() {
+        let view = RecordView { gen: n as u32, ..RecordView::STOPPED };
+        let key = want(dmx, false, Some(&setup), &view, |_| false).expect("a live key");
+        let t = j.run_take(Some(key), 1000 * n as u32, false).expect("a read");
+        let case = std::format!("RUN, record {n}");
+        expect(&case, screen_says(&j, dmx, true, setup, false, None), ("", before));
+        j.run_begin(t, 0);
+        expect(&case, screen_says(&j, dmx, true, setup, false, None), ("", before));
+        j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
+        j.run_end(0, 0);
+        expect(&case, screen_says(&j, dmx, true, setup, false, None), ("", after));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

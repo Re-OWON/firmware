@@ -5,9 +5,9 @@ use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{CutText, Text24, Text32};
-use crate::{Code, Frame, carbon, look};
+use crate::{Code, Frame, carbon, decode_view, look};
 use core::fmt::Write;
-use scope_core::decode::job::Page;
+use scope_core::decode::job::{Idle, Page};
 use scope_core::decode::list::{Fault, MAX_ENTRIES};
 use scope_core::decode::table::Cursor;
 use scope_core::decode::{self, menu::DecodeOptions};
@@ -42,9 +42,8 @@ pub struct ListView<'a> {
     pub cursor: Cursor,
     /// The job's page (None = decoding: another page asked, or the record not read yet).
     pub page: Option<Page<'a>>,
-    /// The decode refused the timebase (decode::job::Idle::Rate): no page will come, the rows say
-    /// why.
-    pub slow: bool,
+    /// Why no page will come (`DecodeJob::idle`): the first row says it as the bus row does.
+    pub idle: Option<Idle>,
     /// The record sample of the trigger (acq::AcqDerived::trig_sample) and the rate (mSa/s): the
     /// Time column.
     pub trig_sample: i32,
@@ -78,7 +77,7 @@ pub fn view<'a>(
     held: bool,
     cursor: Cursor,
     page: Option<Page<'a>>,
-    slow: bool,
+    idle: Option<Idle>,
     trig_sample: i32,
 ) -> Option<ListView<'a>> {
     let o = u.decode();
@@ -86,7 +85,7 @@ pub fn view<'a>(
         options: o,
         cursor,
         page,
-        slow,
+        idle,
         trig_sample,
         rate_milli_sps: page.map_or(1, |p| p.rate_milli_sps),
     })
@@ -132,7 +131,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     let Some(p) = v.page else {
         text(
             f,
-            if v.slow { "Timebase too slow" } else { "Decoding..." },
+            decode_view::idle_text(v.idle).unwrap_or("Decoding..."),
             X_NUM,
             ROW0_TOP + BASE,
             carbon::ORANGE,

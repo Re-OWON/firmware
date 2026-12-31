@@ -383,6 +383,8 @@ impl ScopeState {
                     Idle::Peak,
                     Idle::InputOff,
                     Idle::Rate,
+                    Idle::Flat,
+                    Idle::NoFrames,
                 ];
                 let reason = reasons.into_iter().map(Some).chain([None]);
                 let mut found = reason.filter(|r| Idle::word(*r) == word);

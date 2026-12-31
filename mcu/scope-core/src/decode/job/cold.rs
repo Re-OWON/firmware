@@ -87,7 +87,7 @@ impl DecodeJob {
     pub(super) fn end_find(&mut self, outcome: Outcome) {
         let end = match (outcome, &self.dec) {
             (Outcome::List, Decoder::BaudFind(d)) => d.found(),
-            (Outcome::Refused(_), _) => Err(NotFound::TooSlow),
+            (Outcome::NoList(NoList::Refused(_)), _) => Err(NotFound::TooSlow),
             _ => Err(NotFound::FewPulses),
         };
         self.stop_find(end);
@@ -128,7 +128,7 @@ impl DecodeJob {
             self.list.clear_paged(Some(page));
             if self.has_list() {
                 // the thresholds of the last read stay: the next read decodes at once
-                (self.state, self.at) = (State::Waiting { refused: None }, 0);
+                (self.state, self.at) = (State::Waiting { last: None }, 0);
                 self.stamp = self.stamp.wrapping_add(1);
             }
         }
@@ -136,7 +136,7 @@ impl DecodeJob {
     }
 
     /// The event list's page when its decode is done: None while decoding, without a list key, or
-    /// with no list (a flat record or a refused config).
+    /// with no list (a flat record or a refused config: `idle` says why).
     #[inline(never)]
     pub fn page(&self) -> Option<Page<'_>> {
         let k = self.key.filter(|k| k.list().is_some())?;

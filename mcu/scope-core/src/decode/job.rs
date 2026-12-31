@@ -12,7 +12,7 @@ mod state;
 
 pub use self::key::{Key, Lanes, Reads};
 pub use self::live::LiveList;
-use self::state::{Outcome, State};
+use self::state::{NoList, Outcome, State};
 use crate::decode::baud_find::{BaudFind, NotFound};
 use crate::decode::can::Can;
 use crate::decode::dali::Dali;
@@ -50,7 +50,8 @@ pub fn per_px_q8(win: &Window) -> u32 {
     ((num << 8) / (den * u64::from(COLS))).clamp(1, u64::from(u32::MAX)) as u32
 }
 
-/// Why the decode job has no key now: the first failing condition of `want`, in this order.
+/// Why the decode lists nothing now: the first failing condition of `want`, in this order, then
+/// what the job's last read gave (`DecodeJob::idle`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Idle {
     /// Decode menu Off.
@@ -68,6 +69,10 @@ pub enum Idle {
     /// for the bus
     /// (`CfgError::TooFewSamplesPerBit`). Not `want`'s: `DecodeJob::idle`.
     Rate,
+    /// The read was of a flat line. Not `want`'s, as `Rate`.
+    Flat,
+    /// The finished read of a held record gave no entry. Not `want`'s, as `Rate`.
+    NoFrames,
 }
 
 impl Idle {
@@ -86,6 +91,8 @@ impl Idle {
             Some(Idle::Peak) => "peak",
             Some(Idle::InputOff) => "inputoff",
             Some(Idle::Rate) => "rate",
+            Some(Idle::Flat) => "flat",
+            Some(Idle::NoFrames) => "noframes",
         }
     }
 }
@@ -392,18 +399,30 @@ impl DecodeJob {
         (self.live_done, (self.live_done != 0).then(|| ms.wrapping_sub(self.live_ready_ms)))
     }
 
-    /// The reason there is no list now: the last pass's reason for having no key, or `Idle::Rate`
-    /// while the key's finished read was refused for too few samples per bit (None = a key and a
-    /// list, or a flat record).
+    /// The one reason the bus row and the event list show for having no entries: the last pass's
+    /// reason for having no key, else what the key's last read gave. None = entries, a held read
+    /// awaited or under way, or live a record with no frame in it (a pause between two bursts).
+    /// Live, `Rate` and `Flat` stay over the next records until one is judged otherwise; `Flat`
+    /// comes only before the key's first record with a swing, as that one's thresholds stay.
     #[inline(never)]
     pub fn idle(&self) -> Option<Idle> {
-        self.idle.or_else(|| {
-            (self.state.refused() == Some(CfgError::TooFewSamplesPerBit)).then_some(Idle::Rate)
-        })
+        if self.idle.is_some() {
+            return self.idle;
+        }
+        match self.state.no_list() {
+            Some(NoList::Flat) => Some(Idle::Flat),
+            Some(NoList::Refused(CfgError::TooFewSamplesPerBit)) => Some(Idle::Rate),
+            Some(NoList::NoSamples | NoList::Refused(CfgError::Zero)) | None => {
+                let held = self.key.is_some_and(|k| !k.live);
+                let done = matches!(self.state, State::Done(_));
+                // `seen` counts the pages of an event list, a window's entries are all in `entries`
+                let none = self.list.seen() == 0 && self.list.entries().is_empty();
+                (held && done && none).then_some(Idle::NoFrames)
+            }
+        }
     }
 
-    /// `DECODE?`'s `why` word: `want`'s reason, else `Idle::Rate`'s while the job's read is refused
-    /// for the rate.
+    /// `DECODE?`'s `why` word: `want`'s reason, else `idle`'s.
     pub fn why(&self, want: Option<Idle>) -> &'static str {
         Idle::word(want.or_else(|| self.idle()))
     }
@@ -486,16 +505,16 @@ impl DecodeJob {
                 self.stamp = self.stamp.wrapping_add(1);
             }
             self.key = want;
-            // the next record at the same rate is refused as well: the reason stays until
-            // `run_begin` judges it anew
-            let refused = self.state.refused().filter(|_| carry);
-            self.state = if want.is_some() { State::Waiting { refused } } else { State::Idle };
+            // the next record is mostly refused or flat as well: the reason stays until
+            // `run_begin` or `run_end` judges it anew
+            let last = self.state.no_list().filter(|_| carry);
+            self.state = if want.is_some() { State::Waiting { last } } else { State::Idle };
             self.at = 0;
         }
         let k = self.key?;
         if k.len() == 0 {
             if !matches!(self.state, State::Done(_)) {
-                self.finish(self.state.refused().map_or(Outcome::Flat, Outcome::Refused));
+                self.finish(Outcome::NoList(self.state.no_list().unwrap_or(NoList::NoSamples)));
             }
             return None;
         }
@@ -539,7 +558,7 @@ impl DecodeJob {
         (self.range, self.at) = ([Range::new(); 2], 0);
         match self.thresholds.map(|th| self.decoder(&k, th)) {
             Some(Ok(d)) => {
-                (self.dec, self.state) = (d, State::Decoding { refused: self.state.refused() });
+                (self.dec, self.state) = (d, State::Decoding { last: self.state.no_list() });
                 if k.starts_inside(skip) {
                     self.dec.wait_idle();
                 }
@@ -554,8 +573,11 @@ impl DecodeJob {
                 // nothing
                 self.list.set_floor(k.preroll().saturating_sub(skip));
             }
-            Some(Err(e)) => self.state = State::Ranging { refused: Some(e) },
-            None => self.state = State::Ranging { refused: None },
+            Some(Err(e)) => self.state = State::Ranging { last: Some(NoList::Refused(e)) },
+            None => {
+                let last = self.state.no_list().filter(|why| *why == NoList::Flat);
+                self.state = State::Ranging { last };
+            }
         }
     }
 
@@ -578,15 +600,19 @@ impl DecodeJob {
                 // a skip past the pre-roll (the valid part starts inside the window) = window
                 // samples before the read
                 self.list.shift(skip.saturating_sub(k.preroll()));
-                self.finish(judged.map_or_else(Outcome::Refused, |()| Outcome::List));
+                self.finish(
+                    judged.map_or_else(|e| Outcome::NoList(NoList::Refused(e)), |()| Outcome::List),
+                );
                 if k.live && self.has_list() {
                     self.live_done = self.live_done.wrapping_add(1);
                     self.live_ready_ms = ready_ms;
                 }
             }
-            State::Ranging { refused: Some(e) } => self.finish(Outcome::Refused(e)),
-            _ if self.thresholds.is_none() => self.finish(Outcome::Flat),
-            _ => self.state = State::Waiting { refused: None },
+            State::Ranging { last: Some(why @ NoList::Refused(_)) } => {
+                self.finish(Outcome::NoList(why));
+            }
+            _ if self.thresholds.is_none() => self.finish(Outcome::NoList(NoList::Flat)),
+            _ => self.state = State::Waiting { last: None },
         }
     }
 
@@ -668,7 +694,7 @@ impl DecodeJob {
     pub fn remote_page(&self, page: Option<u8>) -> Option<Page<'_>> {
         let k = self.key.filter(|k| !k.live)?;
         let first = u16::from(page.unwrap_or(0)) * MAX_ENTRIES as u16;
-        if matches!(self.state, State::Done(Outcome::Flat | Outcome::Refused(_))) {
+        if matches!(self.state, State::Done(Outcome::NoList(_))) {
             // finished for good without a list (a flat record, a refused config): nothing to read
             return Some(Page {
                 first,
@@ -1262,7 +1288,8 @@ mod tests {
             let rec: Vec<[u16; 2]> =
                 (0..line.len() * 5 / 8).map(|i| line[i * 8 / 5].map(lvl)).collect();
             let o = decode::menu::with_protocol(on(), protocol);
-            let refused = State::Done(Outcome::Refused(CfgError::TooFewSamplesPerBit));
+            let refused =
+                State::Done(Outcome::NoList(NoList::Refused(CfgError::TooFewSamplesPerBit)));
             let mut j = DecodeJob::new();
             run_pairs(&mut j, case_key(1, o, 250_000, rec.len(), false), &rec);
             assert_eq!((j.state, j.entries().0.len()), (refused, 0), "{protocol:?} held");
@@ -1330,8 +1357,11 @@ mod tests {
                 run(&mut j, Some(k), rec);
                 assert_eq!(j.phase(), Phase::Done, "{name} table {table}");
                 let (outcome, reason) = match name {
-                    "flat" => (Outcome::Flat, None),
-                    _ => (Outcome::Refused(CfgError::TooFewSamplesPerBit), Some(Idle::Rate)),
+                    "flat" => (Outcome::NoList(NoList::Flat), Some(Idle::Flat)),
+                    _ => {
+                        let why = NoList::Refused(CfgError::TooFewSamplesPerBit);
+                        (Outcome::NoList(why), Some(Idle::Rate))
+                    }
                 };
                 assert_eq!((j.state, j.idle()), (State::Done(outcome), reason), "{name} {table}");
                 for page in [None, Some(0)] {
@@ -1913,7 +1943,7 @@ mod tests {
             Some(Key::new(5, o, Window::new(Mode::Pass, 0, 300), RATE)),
             &vec![lvl(true); 400],
         );
-        assert_eq!((j.phase(), j.idle()), (Phase::Done, None));
+        assert_eq!((j.phase(), j.idle()), (Phase::Done, Some(Idle::Flat)));
     }
 
     /// RUN: the rate reason stays while record after record of the same view is refused, through

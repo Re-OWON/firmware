@@ -7,14 +7,14 @@ use crate::decode::level::CfgError;
 pub(super) enum State {
     /// No key.
     Idle,
-    /// The next run read of the key is awaited. `refused`: the live record before was refused.
-    Waiting { refused: Option<CfgError> },
-    /// A run read is fed into the Range only. `refused`: its decoder config was, so its end is
-    /// `Done` with no list.
-    Ranging { refused: Option<CfgError> },
-    /// A run read is fed into the Range and the decoder. `refused`: the live record before was; I2C
-    /// and SPI judge the record at its end, so the reason stays until then.
-    Decoding { refused: Option<CfgError> },
+    /// The next run read of the key is awaited. `last`: why the live record before has no list.
+    Waiting { last: Option<NoList> },
+    /// A run read is fed into the Range only. `last` = `Refused`: its decoder config was, so its
+    /// end is `Done` with no list; `Flat`: the live record before was.
+    Ranging { last: Option<NoList> },
+    /// A run read is fed into the Range and the decoder. `last`: why the live record before has no
+    /// list; I2C and SPI judge the record at its end, so the reason stays until then.
+    Decoding { last: Option<NoList> },
     /// The last read of the key gave this.
     Done(Outcome),
 }
@@ -24,9 +24,17 @@ pub(super) enum State {
 pub(super) enum Outcome {
     /// The decoder's list.
     List,
-    /// No list: a flat lane or an empty window.
+    NoList(NoList),
+}
+
+/// Why a finished read has no list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoList {
+    /// A flat lane.
     Flat,
-    /// No list: the decoder refused its config, or the finished record.
+    /// The window holds no sample of the record.
+    NoSamples,
+    /// The decoder refused its config, or the finished record.
     Refused(CfgError),
 }
 
@@ -36,14 +44,12 @@ impl State {
         matches!(self, State::Ranging { .. } | State::Decoding { .. })
     }
 
-    /// The last judged read was refused.
-    pub(super) fn refused(self) -> Option<CfgError> {
+    /// Why the last judged read has no list.
+    pub(super) fn no_list(self) -> Option<NoList> {
         match self {
-            State::Waiting { refused }
-            | State::Ranging { refused }
-            | State::Decoding { refused } => refused,
-            State::Done(Outcome::Refused(e)) => Some(e),
-            _ => None,
+            State::Waiting { last } | State::Ranging { last } | State::Decoding { last } => last,
+            State::Done(Outcome::NoList(why)) => Some(why),
+            State::Idle | State::Done(Outcome::List) => None,
         }
     }
 }

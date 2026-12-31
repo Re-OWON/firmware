@@ -16,6 +16,8 @@ generator, from the start state of [a first signal](first-signal.md#5-why-2-v).
 ![Trig, 500 mV and 1 ms per division: the bytes 55 A7 3C E1 below the trace](img/decode-uart.png)
 
 "Timebase too slow" below the trace asks for a shorter time per division.
+"No signal" means a flat line: check the probe and the channel. "No frames" means a signal without a whole frame: check Baud and
+Invert, or set a longer time per division so that a whole frame is in the record.
 
 ## Your own bus
 

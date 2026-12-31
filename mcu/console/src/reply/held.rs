@@ -42,8 +42,8 @@ pub struct DecodeStatus<'a> {
     /// The first entries of the list (the reply shows <= 16 UART bytes, <= 8 tokens of another
     /// protocol).
     pub first: &'a [scope_core::decode::list::Entry],
-    /// The job's phase (`idle|range|decode|done`), why it has no key
-    /// (`-|off|hold|nosetup|peak|inputoff|rate`).
+    /// The job's phase (`idle|range|decode|done`), why it lists nothing
+    /// (`-|off|hold|nosetup|peak|inputoff|rate|flat|noframes`).
     pub state: &'a str,
     pub why: &'a str,
     /// Samples fed in this phase / samples of the window.
@@ -63,8 +63,9 @@ pub struct DecodeStatus<'a> {
 /// tail `live <n> age <ms|->` (live decodes finished, age of the last one's record) follows
 /// `takes`.
 /// `DECODE on|off held <0|1> done <0|1> n <n> err <n> baud <b> input CH1|CH2 first <hex bytes, up
-/// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
-/// <fed>/<span> takes <n>` for UART (the host decoder's text). Another protocol adds
+/// to 16, '-' if none> state idle|range|decode|done why <word> at
+/// <fed>/<span> takes <n>` for UART (the host decoder's text; the words of `why`:
+/// `decode::job::Idle::word`). Another protocol adds
 /// `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8 space-separated kind
 /// tokens (`decode::text::entry_token`: tag + hex value, "!" = the entry has a fault), e.g.
 /// `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the input is

@@ -76,7 +76,8 @@ Data Error", then `ROWS` entry rows of one text cell each (`draw::CELL_H`). The 
 `decode::list::MAX_ENTRIES`, so a screen never straddles two job pages. The selected row is
 inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
 for another page (`decode::job::DecodeJob::page` is None) the rows read "Decoding...", or
-"Timebase too slow" when the job refused the rate (`Idle::Rate`: under the least rate of the
+the bus row's reason when no page will come (`decode_view::idle_text`), as "No signal" for a flat
+record or "Timebase too slow" when the job refused the rate (`Idle::Rate`: under the least rate of the
 protocol).
 
 Columns: "#" the entry number from 1, Time from the trigger (`text::eng`, ps base), Type

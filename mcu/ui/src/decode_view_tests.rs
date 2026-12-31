@@ -808,7 +808,7 @@ fn dali_frames_show_in_the_row_and_in_the_list() {
         options: m.decode(),
         cursor: Cursor { sel: 0 },
         page: Some(page),
-        slow: false,
+        idle: None,
         trig_sample: 140,
         rate_milli_sps,
     };
@@ -872,7 +872,7 @@ fn rgbw_leds_show_whole_in_the_row_and_in_the_list() {
             options: m.decode(),
             cursor: Cursor { sel: 0 },
             page: Some(page),
-            slow: false,
+            idle: None,
             trig_sample: 750,
             rate_milli_sps,
         };

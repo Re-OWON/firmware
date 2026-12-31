@@ -38,7 +38,7 @@ pub struct DecodeView<'a> {
 }
 
 /// The bus row's view of the menu's decode options: nothing with decode Off or a menu open.
-/// `idle` = why the decode job has no key (None = it has one).
+/// `idle` = why the decode lists nothing (`DecodeJob::idle`).
 pub fn view<'a>(
     m: &Menu,
     u: &crate::menu::UserSettings,
@@ -50,7 +50,8 @@ pub fn view<'a>(
     DecodeView { options: (o.on && !m.is_open()).then_some(o), entries, idle, per_px_q8 }
 }
 
-/// The reason text drawn after the label when the decode cannot run. `LoopHold` (the scope is not
+/// The reason text for a decode that lists nothing, drawn after the label and in the event list
+/// (`event_list::draw`). `LoopHold` (the scope is not
 /// shown) is a normal state: no text; Off hides the row anyway (RUN has a key).
 pub fn idle_text(idle: Option<Idle>) -> Option<&'static str> {
     match idle? {
@@ -58,6 +59,8 @@ pub fn idle_text(idle: Option<Idle>) -> Option<&'static str> {
         Idle::InputOff => Some("Input channel off"),
         Idle::NoSetup => Some("No acquisition"),
         Idle::Rate => Some("Timebase too slow"),
+        Idle::Flat => Some("No signal"),
+        Idle::NoFrames => Some("No frames"),
         Idle::Off | Idle::LoopHold => None,
     }
 }
