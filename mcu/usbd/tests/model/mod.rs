@@ -96,6 +96,7 @@ pub struct UsbdModel {
     state: Mutex<State>,
     variant: Variant,
     during_copy: Mutex<Option<DuringCopy>>,
+    before_register_write: Mutex<Option<DuringCopy>>,
     /// An OUT packet the host repeats while the endpoint answers NAK.
     repeated_out: Mutex<Option<(usize, Vec<u8>)>>,
 }
@@ -166,6 +167,7 @@ impl UsbdModel {
             }),
             variant,
             during_copy: Mutex::new(None),
+            before_register_write: Mutex::new(None),
             repeated_out: Mutex::new(None),
         }
     }
@@ -259,6 +261,12 @@ impl UsbdModel {
     /// first half-word).
     pub fn during_next_copy(&self, event: impl FnOnce(&UsbdModel) + Send + 'static) {
         *self.during_copy.lock().unwrap() = Some(Box::new(event));
+    }
+
+    /// Run `event` once, just before the next register write takes effect: after the driver read
+    /// the register it changes.
+    pub fn before_next_register_write(&self, event: impl FnOnce(&UsbdModel) + Send + 'static) {
+        *self.before_register_write.lock().unwrap() = Some(Box::new(event));
     }
 
     fn copy_step(&self, address: usize) {
@@ -408,6 +416,10 @@ impl Hardware for UsbdModel {
     }
 
     fn write_register(&self, offset: usize, value: u16) {
+        let event = self.before_register_write.lock().unwrap().take();
+        if let Some(event) = event {
+            event(self);
+        }
         let mut s = self.state.lock().unwrap();
         let old = s.registers[reg(offset)];
         s.resets_answered += u32::from(offset == DEVICE_ADDRESS && value == DEVICE_ENABLE);

@@ -1070,6 +1070,9 @@ impl FwGlue {
         while self.t.can_receive() {
             let Some(p) = self.out.pop_front() else { break };
             assert_eq!(self.t.bulk_out(&p), OutResult::Ok);
+            if self.t.take_message_began() && self.in_fifo.take().is_some() {
+                self.t.packet_withdrawn();
+            }
         }
         if self.t.take_cleared() {
             self.busy = false;
@@ -1295,8 +1298,8 @@ fn an_abort_behind_a_loaded_last_packet_keeps_the_old_reply_from_the_next_read()
     }
 }
 
-/// The host has sent its next message before it aborts the read of the old one: the message and its
-/// reply stay.
+/// The host has sent its next message before it aborts the read of the old one: the message has
+/// ended that transfer, nothing is in progress, the message and its reply stay.
 #[test]
 fn an_abort_of_the_old_transfer_keeps_the_next_message() {
     let mut g = FwGlue::new(1);
@@ -1309,8 +1312,74 @@ fn an_abort_of_the_old_transfer_keeps_the_next_message() {
     g.host_write(3, b"NEXT?\n");
     g.pass();
     let mut c = [0u8; CONTROL_REPLY_MAX];
-    g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, true, &mut c);
-    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
-    assert!(g.in_fifo.take().is_some());
+    assert!(g.in_fifo.is_none(), "withdrawn");
+    g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+    assert_eq!(c[..2], [STATUS_FAILED, 2]);
     assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)));
+}
+
+/// A read timed out before its answer was there and the host goes on without an abort or a clear
+/// (Linux usbtmc sends none by itself). The next query must get its own answer; else every later
+/// read fails with a wrong bTag. The old answer (a short packet, a full one with its ZLP owed, a
+/// running transfer of several) waits in the endpoint when the next message comes.
+#[test]
+fn a_query_after_a_timed_out_read_gets_its_own_answer() {
+    for length in [6, 52, 300] {
+        let mut g = FwGlue::new(1);
+        g.row = std::vec![b'x'; length];
+        g.host_write(1, b"SLOW?\n");
+        g.out.push_back(request(2, 65536));
+        for _ in 0..3 {
+            g.pass();
+        }
+        assert!(g.in_fifo.is_some(), "loaded, the host has given up its read");
+        g.row = b"new\n".to_vec();
+        for tag in [3, 5] {
+            g.host_write(tag, b"NEXT?\n");
+            // `host_read` checks the bTag of the header
+            assert_eq!(g.host_read(tag + 1, 10), Ok((b"new\n".to_vec(), true)), "length {length}");
+        }
+        assert_eq!(g.errors, [-410], "length {length}: one answer dropped");
+    }
+}
+
+/// The same with the next message sent while the first query is suspended: it waits in Bulk-OUT
+/// behind the old request, both are read when the query ends.
+#[test]
+fn a_query_sent_during_a_suspended_one_gets_its_own_answer() {
+    let mut g = FwGlue::new(1);
+    g.row = b"new\n".to_vec();
+    send(&mut g.t, out_transfer(1, b"SLOW?\n", true));
+    assert_eq!(g.t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
+    g.busy = true;
+    g.out.push_back(request(2, 65536));
+    g.host_write(3, b"NEXT?\n");
+    g.pass();
+    assert_eq!(g.out.len(), 2, "Bulk-OUT NAKs");
+    assert!(g.t.resume(|_, sink| {
+        sink.write(b"old\n").unwrap();
+        MessageRun::Complete
+    }));
+    g.busy = false;
+    assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)));
+    assert_eq!(g.errors, [-410]);
+}
+
+/// A host that asks for the exact length leaves the ZLP behind the full last packet unread: it has
+/// the whole answer, so the next message queues no -410 and its answer does not start with 0 bytes.
+#[test]
+fn an_unread_terminator_is_no_dropped_answer() {
+    let mut g = FwGlue::new(1);
+    g.row = std::vec![b'x'; PACKET - HEADER];
+    g.host_write(1, b"FULL?\n");
+    g.out.push_back(request(2, 52));
+    g.pass();
+    g.pass();
+    assert_eq!(g.in_fifo.take().map(|packet| packet.len()), Some(PACKET));
+    g.pass();
+    assert_eq!(g.in_fifo, Some(Vec::new()), "the ZLP is loaded, nobody reads it");
+    g.row = b"new\n".to_vec();
+    g.host_write(3, b"NEXT?\n");
+    assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)));
+    assert!(g.errors.is_empty(), "{:?}", g.errors);
 }

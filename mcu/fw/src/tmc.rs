@@ -136,11 +136,20 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
     }
 
     /// The packets waiting in Bulk-OUT go to the state machine; one it refuses halts the endpoint.
+    /// A message that begins withdraws the Bulk-IN packet the host has left in the endpoint.
     fn receive(&mut self) {
         let mut packet = [0u8; PACKET];
         while self.state.can_receive() {
             let Ok(n) = self.bulk_out.read(&mut packet) else { break };
-            if self.state.bulk_out(&packet[..n]) == OutResult::Stall {
+            let result = self.state.bulk_out(&packet[..n]);
+            // before the next read: the request for the new answer is not taken yet, so the host
+            // cannot be collecting this packet for it
+            if self.state.take_message_began()
+                && crate::usb::USBD.withdraw_in_packet(self.bulk_in.address())
+            {
+                self.state.packet_withdrawn();
+            }
+            if result == OutResult::Stall {
                 self.bulk_out.stall();
                 break;
             }

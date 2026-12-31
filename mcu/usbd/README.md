@@ -29,7 +29,7 @@ One line per module of `src/lib.rs`:
 and toggle-on-1 bits, CNTR, ISTR, DADDR, BTABLE = 0, the 512 B packet RAM, the data toggles of
 endpoints 1 to 7); each file of `tests/` is one behaviour: `bus_events`, `descriptors`,
 `ep0_cadence`, `halt`, `held_pass`, `interrupt_in_copy`, `out_packets`, `set_interface`,
-`storage_reset`, `toggle`. Run from `mcu/`: `cargo test -p usbd`.
+`storage_reset`, `toggle`, `withdraw`. Run from `mcu/`: `cargo test -p usbd`.
 
 ## EP0 SETUP over a pending status packet
 

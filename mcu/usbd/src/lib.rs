@@ -54,12 +54,17 @@ pub trait Hardware: Sync {
     fn write_packet_ram(&self, address: usize, value: u16);
     /// Chip specific: USBD clock on (prescaler first) and the block reset pulsed.
     fn enable_clock(&self);
-    /// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us).
+    /// Waits at least 1 us: the start-up time of the analog transceiver after the power-down bit
+    /// is cleared, and the step of the wait in `Peripheral::withdraw_in_packet`.
     fn startup_delay(&self);
 }
 
 /// A register model of the host tests: the one kind of [`Hardware`] a [`Peripheral`] hands out.
 pub trait RegisterModel: Hardware {}
+
+/// Longest IN transaction of a 64 B packet at 12 Mbit/s in us: token, 67 bytes of data packet with
+/// bit stuffing, the host's turn-around and its ACK are below 720 bit times.
+const IN_TRANSACTION_US: usize = 60;
 
 /// Packet RAM size in bytes (USB-local address space).
 pub const PACKET_RAM_SIZE: usize = 512;
@@ -289,5 +294,46 @@ impl<H: Hardware> Peripheral<H> {
         // one register read: atomic by itself
         let status = |index| status_tx(self.hardware.read_register(endpoint_register(index)));
         ep.index() < ENDPOINT_COUNT && status(ep.index()) == EndpointStatus::Valid
+    }
+
+    /// Takes the packet waiting in the IN endpoint `ep` back: false = none waited. The next `write`
+    /// may load another one. Not for EP0.
+    ///
+    /// GD32F30x User Manual Rev 2.9, 24.6.2 "Operation procedure" (USBD, the core of this block):
+    /// an endpoint that is not VALID answers an IN token with NAK; after the host's ACK the core
+    /// toggles TX_DTG, sets TX_STA to NAK and sets TX_ST. The manual has no sequence for a
+    /// withdrawal and asks software to leave an enabled endpoint alone, for the core changes the
+    /// register itself and reads the buffer. So TX_STA alone is written, and the buffer rests until
+    /// a transaction that had begun is over:
+    /// - TX_STA goes VALID -> NAK. Its bits flip on a written 1: if the host's ACK came between
+    ///   read and write, the write makes NAK VALID again; the second round sees that and puts it
+    ///   right, before a further IN token (3 us) is complete.
+    /// - The data toggle is left alone. A packet nobody took leaves it as the host expects it for
+    ///   the next one; a packet the host takes at that moment is ACKed and toggles it on both
+    ///   sides, and the host has the old packet. Only if that ACK is damaged on the wire do the
+    ///   sides differ: the host then drops the next packet as a repeat, as after any lost ACK that
+    ///   is not followed by the same packet.
+    ///
+    /// HYPOTHESIS: a transaction that has begun runs to its end after TX_STA leaves VALID; a bus
+    /// capture of a withdrawal during an IN transaction would prove it.
+    pub fn withdraw_in_packet(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
+        if !self.in_packet_waiting(ep) {
+            return false;
+        }
+        let register = endpoint_register(ep.index());
+        critical_section::with(|_| {
+            for _ in 0..2 {
+                let epr = self.hardware.read_register(register);
+                if status_tx(epr) == EndpointStatus::Valid {
+                    let nak = epr_set_status_tx(epr, EndpointStatus::Nak);
+                    self.hardware.write_register(register, nak);
+                }
+            }
+        });
+        // interrupts are on: the interrupt entry touches no STAT_TX
+        for _ in 0..IN_TRANSACTION_US {
+            self.hardware.startup_delay();
+        }
+        true
     }
 }
