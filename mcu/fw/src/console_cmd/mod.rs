@@ -78,6 +78,8 @@ mod settings_note_tests;
 mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod take_run;
+#[cfg(test)]
+mod tmc_tests;
 use reply_queue::queue_reply;
 use {
     console_scpi::console_scpi, device::console_device, flash::console_flash, probe::console_probe,

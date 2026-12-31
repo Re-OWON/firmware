@@ -33,10 +33,12 @@ mod mmio;
 pub mod registers;
 
 use core::cell::Cell;
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use critical_section::Mutex;
 
 use registers::*;
+use usb_device::endpoint::EndpointAddress;
 
 pub use bus::UsbBus;
 /// The registers of this chip as `H`. A program only names the type: `Peripheral::on_chip` builds
@@ -55,7 +57,7 @@ pub trait Hardware: Sync {
     /// Chip specific: USBD clock on (prescaler first) and the block reset pulsed.
     fn enable_clock(&self);
     /// Waits at least 1 us: the start-up time of the analog transceiver after the power-down bit
-    /// is cleared, and the step of the wait in `Peripheral::withdraw_in_packet`.
+    /// is cleared, and the step of the wait in `Peripheral::take_withdrawn`.
     fn startup_delay(&self);
 }
 
@@ -79,6 +81,8 @@ pub(crate) struct Latches {
     pub out_received: u8,
     /// IN packet collected by the host (CTR_TX cleared)
     pub in_complete: u8,
+    /// IN packet withdrawn, `Peripheral::take_withdrawn` has not told yet
+    pub withdrawn: u8,
     /// the latched EP0 packet is a SETUP
     pub setup_received: bool,
     /// the latched EP0 packet is a status ZLP the interrupt entry already acknowledged and re-armed
@@ -108,6 +112,9 @@ pub struct Ep0Counters {
 pub struct Peripheral<H> {
     hardware: H,
     latches: Mutex<Cell<Latches>>,
+    /// endpoint mask, set at start-up (`withdraw_on_out`). Not in the latches: every interrupt
+    /// copies those.
+    withdraw_on_out: AtomicU8,
     #[cfg(feature = "debug-cmds")]
     ep0_counters: Mutex<Cell<Ep0Counters>>,
 }
@@ -126,12 +133,14 @@ impl<H: Hardware> Peripheral<H> {
             latches: Mutex::new(Cell::new(Latches {
                 out_received: 0,
                 in_complete: 0,
+                withdrawn: 0,
                 setup_received: false,
                 ep0_zlp_rearmed: false,
                 reset: false,
                 suspend: false,
                 wakeup: false,
             })),
+            withdraw_on_out: AtomicU8::new(0),
             #[cfg(feature = "debug-cmds")]
             ep0_counters: Mutex::new(Cell::new(Ep0Counters {
                 zlp_acks: 0,
@@ -177,6 +186,9 @@ impl<H: Hardware> Peripheral<H> {
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until
     ///   `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
+    /// - an OUT packet on an endpoint of `withdraw_on_out`: the IN packet that waits there is also
+    ///   withdrawn (STAT_TX NAK), latched. The host may ask for the next IN packet some
+    ///   10 us after its OUT packet, the main loop comes milliseconds later;
     /// - IN complete: CTR_TX cleared, latched;
     /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP,
     ///   datasheet). RESET and WAKEUP end a suspend that no poll has seen, so a latched suspend is
@@ -227,6 +239,9 @@ impl<H: Hardware> Peripheral<H> {
             hw.write_register(register, epr_clear_transfer_rx(epr));
             if index != 0 {
                 latches.out_received |= bit;
+                if self.withdraws_on_out(bit) && self.withdraw_in_packet(index, epr) {
+                    latches.withdrawn |= bit;
+                }
             } else if epr & EP_SETUP != 0 {
                 latches.ep0_zlp_rearmed = false;
                 latches.setup_received = true;
@@ -288,23 +303,57 @@ impl<H: Hardware> Peripheral<H> {
         });
     }
 
-    /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected
-    /// by the host; the peripheral sets NAK when the host ACKs it).
-    pub fn in_packet_waiting(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
-        // one register read: atomic by itself
-        let status = |index| status_tx(self.hardware.read_register(endpoint_register(index)));
-        ep.index() < ENDPOINT_COUNT && status(ep.index()) == EndpointStatus::Valid
+    /// From now on an OUT packet on the number of the IN endpoint `ep` takes the packet waiting in
+    /// `ep` back (`take_withdrawn`): the host sends there only what ends its interest in an answer
+    /// it has not read. Kept over a bus reset. Not for EP0.
+    pub fn withdraw_on_out(&self, ep: EndpointAddress) {
+        critical_section::with(|_| {
+            let mask = self.withdraw_on_out.load(Ordering::Relaxed) | endpoint_bit(ep);
+            self.withdraw_on_out.store(mask, Ordering::Relaxed);
+        });
     }
 
-    /// Takes the packet waiting in the IN endpoint `ep` back: false = none waited. The next `write`
-    /// may load another one. Not for EP0.
+    pub(crate) fn withdraws_on_out(&self, bit: u8) -> bool {
+        self.withdraw_on_out.load(Ordering::Relaxed) & bit != 0
+    }
+
+    /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected
+    /// by the host; the peripheral sets NAK when the host ACKs it), or it did when the interrupt
+    /// entry withdrew it and `take_withdrawn` has not told yet.
+    pub fn in_packet_waiting(&self, ep: EndpointAddress) -> bool {
+        let status = |index| status_tx(self.hardware.read_register(endpoint_register(index)));
+        // the register first: if it reads NAK for a withdrawal, the latch is set already
+        ep.index() < ENDPOINT_COUNT && status(ep.index()) == EndpointStatus::Valid
+            || self.update(|latches| latches.withdrawn & endpoint_bit(ep) != 0)
+    }
+
+    /// The interrupt entry took the packet of the IN endpoint `ep` back since the last call: the
+    /// next `write` may load another one. Waits then until a transaction that had begun is over,
+    /// for the core still reads the buffer.
+    pub fn take_withdrawn(&self, ep: EndpointAddress) -> bool {
+        let bit = endpoint_bit(ep);
+        let withdrawn = self.update(|latches| {
+            let withdrawn = latches.withdrawn & bit != 0;
+            latches.withdrawn &= !bit;
+            withdrawn
+        });
+        if withdrawn {
+            for _ in 0..IN_TRANSACTION_US {
+                self.hardware.startup_delay();
+            }
+        }
+        withdrawn
+    }
+
+    /// Takes the packet waiting in the IN direction of endpoint `index` back (the endpoint register
+    /// reads `epr`); interrupts are off. False = none waited.
     ///
     /// GD32F30x User Manual Rev 2.9, 24.6.2 "Operation procedure" (USBD, the core of this block):
     /// an endpoint that is not VALID answers an IN token with NAK; after the host's ACK the core
     /// toggles TX_DTG, sets TX_STA to NAK and sets TX_ST. The manual has no sequence for a
     /// withdrawal and asks software to leave an enabled endpoint alone, for the core changes the
     /// register itself and reads the buffer. So TX_STA alone is written, and the buffer rests until
-    /// a transaction that had begun is over:
+    /// a transaction that had begun is over (`take_withdrawn`):
     /// - TX_STA goes VALID -> NAK. Its bits flip on a written 1: if the host's ACK came between
     ///   read and write, the write makes NAK VALID again; the second round sees that and puts it
     ///   right, before a further IN token (3 us) is complete.
@@ -316,24 +365,22 @@ impl<H: Hardware> Peripheral<H> {
     ///
     /// HYPOTHESIS: a transaction that has begun runs to its end after TX_STA leaves VALID; a bus
     /// capture of a withdrawal during an IN transaction would prove it.
-    pub fn withdraw_in_packet(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
-        if !self.in_packet_waiting(ep) {
-            return false;
-        }
-        let register = endpoint_register(ep.index());
-        critical_section::with(|_| {
-            for _ in 0..2 {
-                let epr = self.hardware.read_register(register);
-                if status_tx(epr) == EndpointStatus::Valid {
-                    let nak = epr_set_status_tx(epr, EndpointStatus::Nak);
-                    self.hardware.write_register(register, nak);
-                }
+    fn withdraw_in_packet(&self, index: usize, mut epr: u16) -> bool {
+        let register = endpoint_register(index);
+        let waited = status_tx(epr) == EndpointStatus::Valid;
+        for _ in 0..2 {
+            if status_tx(epr) != EndpointStatus::Valid {
+                break;
             }
-        });
-        // interrupts are on: the interrupt entry touches no STAT_TX
-        for _ in 0..IN_TRANSACTION_US {
-            self.hardware.startup_delay();
+            let nak = epr_set_status_tx(epr, EndpointStatus::Nak);
+            self.hardware.write_register(register, nak);
+            epr = self.hardware.read_register(register);
         }
-        true
+        waited
     }
+}
+
+/// The bit of `ep` in the endpoint masks of [`Latches`]; no bit for a number the block has not.
+fn endpoint_bit(ep: EndpointAddress) -> u8 {
+    1u8.checked_shl(ep.index() as u32).unwrap_or(0)
 }

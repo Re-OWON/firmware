@@ -189,6 +189,11 @@ pub(crate) mod host {
         USBD.hardware().host_clear_halt(ep, false);
         event(|usbd| usbd.host_setup(0, [0x02, 0x01, 0, 0, ep as u8, 0, 0, 0]))
     }
+    /// INITIATE_ABORT_BULK_IN of the USBTMC transfer `tag` on `ep`: its SETUP packet; the two bytes
+    /// of the reply are `receive(0)`.
+    pub(crate) fn abort_bulk_in(ep: usize, tag: u8) -> Handshake {
+        event(|usbd| usbd.host_setup(0, [0xA2, 3, tag, 0, 0x80 | ep as u8, 0, 2, 0]))
+    }
     /// One IN packet asked for by the PC.
     pub(crate) fn receive(ep: usize) -> Handshake {
         event(|usbd| usbd.host_in(ep))

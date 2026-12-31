@@ -31,6 +31,15 @@ endpoints 1 to 7); each file of `tests/` is one behaviour: `bus_events`, `descri
 `ep0_cadence`, `halt`, `held_pass`, `interrupt_in_copy`, `out_packets`, `set_interface`,
 `storage_reset`, `toggle`, `withdraw`. Run from `mcu/`: `cargo test -p usbd`.
 
+## An IN packet the host has given up
+
+A host that gives a read up and asks again sends an OUT packet and then takes the next IN packet
+some 10 us later, long before the main loop comes. For an endpoint named by
+`Peripheral::withdraw_on_out` (the USBTMC bulk endpoint) the interrupt entry therefore sets STAT_TX
+of a packet that still waits to NAK when an OUT packet arrives on the same number, and latches it;
+the class asks `take_withdrawn` after it has read the OUT packet. `write` loads nothing there while
+an OUT packet is unread. On every other endpoint the interrupt entry leaves STAT_TX alone.
+
 ## EP0 SETUP over a pending status packet
 
 The chip behaves as follows, and the driver is built on it. When the host sends the status ZLP of a

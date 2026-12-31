@@ -70,14 +70,17 @@ impl Reply for ResponseOut<'_, '_> {
 }
 
 impl<'a, B: UsbBus> TmcClass<'a, B> {
+    /// Bulk-OUT and Bulk-IN get one endpoint number, which the withdrawal goes by.
     pub fn new(alloc: &'a UsbBusAllocator<B>, state: &'a mut State) -> Self {
-        TmcClass {
+        let class = TmcClass {
             interface: alloc.interface(),
             bulk_out: alloc.bulk(PACKET as u16),
             bulk_in: alloc.bulk(PACKET as u16),
             interrupt_in: alloc.interrupt(usbtmc::INTERRUPT_PACKET, INTERRUPT_INTERVAL_MS),
             state,
-        }
+        };
+        crate::usb::USBD.withdraw_on_out(class.bulk_in.address());
+        class
     }
 
     /// One main-loop pass (after `device.poll`). `run` executes a complete message on the session
@@ -90,6 +93,9 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         scpi: &mut ScpiSession<Instrument>,
         run: impl FnOnce(&mut ScpiSession<Instrument>, &[u8], &mut dyn Reply) -> Option<Run>,
     ) {
+        if !crate::usb::USBD.in_packet_waiting(self.bulk_in.address()) {
+            self.state.packet_collected();
+        }
         self.receive();
         // A device clear (INITIATE_CLEAR in this pass's poll): the loop above read every packet
         // that was waiting in Bulk-OUT and the state machine dropped them (sent before the clear);
@@ -136,20 +142,16 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
     }
 
     /// The packets waiting in Bulk-OUT go to the state machine; one it refuses halts the endpoint.
-    /// A message that begins withdraws the Bulk-IN packet the host has left in the endpoint.
+    /// A Bulk-IN packet still in the endpoint when one came is one the host has left there: the USB
+    /// interrupt has withdrawn it.
     fn receive(&mut self) {
         let mut packet = [0u8; PACKET];
         while self.state.can_receive() {
             let Ok(n) = self.bulk_out.read(&mut packet) else { break };
-            let result = self.state.bulk_out(&packet[..n]);
-            // before the next read: the request for the new answer is not taken yet, so the host
-            // cannot be collecting this packet for it
-            if self.state.take_message_began()
-                && crate::usb::USBD.withdraw_in_packet(self.bulk_in.address())
-            {
+            if crate::usb::USBD.take_withdrawn(self.bulk_in.address()) {
                 self.state.packet_withdrawn();
             }
-            if result == OutResult::Stall {
+            if self.state.bulk_out(&packet[..n]) == OutResult::Stall {
                 self.bulk_out.stall();
                 break;
             }
@@ -241,6 +243,10 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
             return;
         }
         let Some(target) = self.target(&req) else { return };
+        if target == Target::BulkIn {
+            // a request that withdrew the loaded packet is the transfer an abort names
+            self.receive();
+        }
         let mut buf = [0u8; CONTROL_REPLY_MAX];
         // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag:
         // usb-device handles this SETUP before the IN-complete of the same poll)

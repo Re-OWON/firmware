@@ -328,6 +328,7 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             // packets latched before the bus reset are void
             latches.out_received = 0;
             latches.in_complete = 0;
+            latches.withdrawn = 0;
             latches.setup_received = false;
             latches.ep0_zlp_rearmed = false;
             for index in 0..ENDPOINT_COUNT {
@@ -370,6 +371,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         })
     }
 
+    /// On an endpoint of `Peripheral::withdraw_on_out` nothing is loaded behind an OUT packet that
+    /// is still unread: it is older than what that packet asks for.
     fn write(&self, ep_addr: EndpointAddress, buf: &[u8]) -> Result<usize> {
         let index = ep_addr.index();
         let Some(buffer) = self.buffer(ep_addr) else {
@@ -385,11 +388,21 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             EndpointStatus::Stall if index == 0 => {}
             _ => return Err(UsbError::WouldBlock),
         }
-        // Interrupts stay on: the interrupt entry touches no IN buffer, and the write that sets
-        // STAT_TX leaves the fields it changes (CTR, STAT_RX) as they are.
+        // Interrupts stay on for the copy: the interrupt entry touches no IN buffer. It changes
+        // STAT_TX of an endpoint of `withdraw_on_out`, so that is set with interrupts off.
         self.copy_to_packet_ram(buffer.address, buf);
         self.hw().write_packet_ram(descriptor_count_tx(index), buf.len() as u16);
-        self.set_status_tx(index, EndpointStatus::Valid);
+        let loaded = self.peripheral.update(|latches| {
+            let withdraws = self.peripheral.withdraws_on_out(1 << index);
+            let loaded = !(withdraws && self.packet_unread(index, latches));
+            if loaded {
+                self.set_status_tx(index, EndpointStatus::Valid);
+            }
+            loaded
+        });
+        if !loaded {
+            return Err(UsbError::WouldBlock);
+        }
         if index == 0 {
             self.update_interfaces(|interfaces| interfaces.control_packet_loaded(buf));
         }

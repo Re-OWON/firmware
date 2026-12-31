@@ -936,6 +936,7 @@ fn flushed_response_streams_past_the_output_buffer() {
             assert!(!d.is_empty(), "no empty transfer while flushing");
         }
         transfers += 1;
+        t.packet_collected();
         assert!(t.drained());
         assert!(transfers < 8);
         if written < LEN {
@@ -953,6 +954,7 @@ fn flushed_response_streams_past_the_output_buffer() {
     t.flush();
     let (d, eom) = linux_read(&mut t, 3, 4096).unwrap();
     assert_eq!((d.len(), eom), (300, false));
+    t.packet_collected();
     assert!(t.resume(|_, sink| {
         sink.write(&[b'y'; 10]).unwrap();
         sink.clear();
@@ -1067,12 +1069,15 @@ impl FwGlue {
 
     fn pass(&mut self) {
         // TmcClass::service
+        if self.in_fifo.is_none() {
+            self.t.packet_collected();
+        }
         while self.t.can_receive() {
             let Some(p) = self.out.pop_front() else { break };
-            assert_eq!(self.t.bulk_out(&p), OutResult::Ok);
-            if self.t.take_message_began() && self.in_fifo.take().is_some() {
+            if self.in_fifo.take().is_some() {
                 self.t.packet_withdrawn();
             }
+            assert_eq!(self.t.bulk_out(&p), OutResult::Ok);
         }
         if self.t.take_cleared() {
             self.busy = false;
@@ -1381,5 +1386,88 @@ fn an_unread_terminator_is_no_dropped_answer() {
     g.row = b"new\n".to_vec();
     g.host_write(3, b"NEXT?\n");
     assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)));
+    assert!(g.errors.is_empty(), "{:?}", g.errors);
+}
+
+/// A read timed out, then the host reads again without a new message; the answer waits in the
+/// endpoint. The host gets the whole answer under the new bTag, also when it took `taken` packets
+/// for the read it gave up; else the answer is lost and the read fails.
+#[test]
+fn a_second_read_gets_the_answer_of_a_timed_out_one() {
+    for (length, taken) in [(6, 0), (52, 0), (300, 0), (300, 2), (300, 4)] {
+        let mut g = FwGlue::new(1);
+        g.row = (0..length).map(|i| b'a' + (i % 26) as u8).collect();
+        g.host_write(1, b"SLOW?\n");
+        g.out.push_back(request(2, 65536));
+        g.pass();
+        g.pass();
+        for _ in 0..taken {
+            assert!(g.in_fifo.take().is_some());
+            g.pass();
+        }
+        assert!(g.in_fifo.is_some(), "loaded, the host has given up its read");
+        // `host_read` checks the bTag of the header; the second one times out as well
+        g.out.push_back(request(3, 65536));
+        g.pass();
+        assert_eq!(g.host_read(4, 10), Ok((g.page(), true)), "length {length}, taken {taken}");
+        g.row = b"new\n".to_vec();
+        g.host_write(5, b"NEXT?\n");
+        assert_eq!(g.host_read(6, 10), Ok((b"new\n".to_vec(), true)));
+        assert!(g.errors.is_empty(), "{:?}", g.errors);
+    }
+}
+
+/// The second read comes while the query still runs: its request stays in Bulk-OUT
+/// until the glue has read the first one, and arrives when the answer is loaded for that.
+#[test]
+fn a_second_read_during_the_query_gets_the_answer() {
+    for length in [6, 300] {
+        let mut g = FwGlue::new(1);
+        let answer = std::vec![b'x'; length];
+        send(&mut g.t, out_transfer(1, b"SLOW?\n", true));
+        assert_eq!(g.t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
+        g.busy = true;
+        g.out.push_back(request(2, 65536));
+        g.pass();
+        assert_eq!(g.out.len(), 1, "Bulk-OUT NAKs");
+        assert!(g.t.resume(|_, sink| {
+            sink.write(&answer).unwrap();
+            MessageRun::Complete
+        }));
+        g.busy = false;
+        g.pass();
+        assert!(g.in_fifo.is_some(), "loaded for the first request");
+        assert_eq!(g.host_read(3, 10), Ok((answer, true)), "length {length}");
+        assert!(g.errors.is_empty(), "{:?}", g.errors);
+    }
+}
+
+/// Each part of a flushed response is read again after a read that timed out, with its last packet
+/// in the endpoint: the parts join to the response, none is missing and none comes twice.
+#[test]
+fn a_second_read_repeats_only_the_uncollected_part() {
+    let mut g = FwGlue::new(64);
+    g.host_write(1, b":DECode:DATA? 0\n");
+    let (mut data, mut tag) = (Vec::new(), 1);
+    loop {
+        tag += 1;
+        g.out.push_back(request(tag, 65536));
+        // all packets but the last one are taken for the read that times out
+        for _ in 0..60 {
+            g.pass();
+            if g.in_fifo.as_ref().is_some_and(|packet| packet.len() == PACKET) {
+                g.in_fifo = None;
+            }
+        }
+        assert!(g.in_fifo.is_some(), "the last packet of the part");
+        tag += 1;
+        let (part, eom) = g.host_read(tag, 60).unwrap();
+        data.extend_from_slice(&part);
+        assert!(!part.is_empty() && tag < 20);
+        if eom {
+            break;
+        }
+    }
+    assert_eq!(data, g.page());
     assert!(g.errors.is_empty(), "{:?}", g.errors);
 }
