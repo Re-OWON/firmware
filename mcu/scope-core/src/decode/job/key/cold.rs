@@ -9,7 +9,7 @@ impl Key {
     /// written reads one sample, which lists nothing.
     #[inline(never)]
     pub fn listing_part(self, depth: Depth, written: (u32, u32)) -> Key {
-        if self.live {
+        if self.live() {
             return self;
         }
         let n = depth.samples();

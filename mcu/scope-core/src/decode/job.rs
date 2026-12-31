@@ -1,7 +1,7 @@
 //! Decode job, one path for RUN and hold: feeds the decoder from the take runs' decode reads
 //! (`take::Purpose::Decode`, `fpgamap::take_run` `DecodeSink`). Pure state, host-tested below.
 //! `want` gives the key while the decode is on; a key change restarts the job. A read is the shown
-//! window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL` live), popped in
+//! window (live, of a long one the part at the trigger: `Key::around`) plus a pre-roll, popped in
 //! `take::TIMING_CHUNK_POPS` steps; a pass decodes with the previous read's `Range` thresholds and
 //! collects this read's. Held: Range read, decode read, then idle; live: one read per
 //! `LIVE_PERIOD_MS` at most. One-lane protocols use `feed`, I2C and SPI `feed_pairs`.
@@ -138,7 +138,12 @@ pub fn want(
     // RUN has a key too (live: the take runs' paced decode reads, no take of its own)
     let live = !held(setup);
     let key = Key::new(rec.gen, options, setup::display_window(setup, rec), 0);
-    Ok(key.with_rate_milli_sps(a.derive().rate_milli_sps()).with_live(live))
+    let key = key.with_rate_milli_sps(a.derive().rate_milli_sps()).with_live(live);
+    // a roll has no trigger
+    if !live || setup.roll() {
+        return Ok(key);
+    }
+    Ok(key.around(setup.record_acq(rec.split).derive().trig_sample))
 }
 
 /// The decoder state of one decode, by protocol (one at a time; the list is the job's). Every
@@ -414,7 +419,7 @@ impl DecodeJob {
             Some(NoList::Flat) => Some(Idle::Flat),
             Some(NoList::Refused(CfgError::TooFewSamplesPerBit)) => Some(Idle::Rate),
             Some(NoList::NoSamples | NoList::Refused(CfgError::Zero)) | None => {
-                let held = self.key.is_some_and(|k| !k.live);
+                let held = self.key.is_some_and(|k| !k.live());
                 let done = matches!(self.state, State::Done(_));
                 // `seen` counts the pages of an event list, a window's entries are all in `entries`
                 let none = self.list.seen() == 0 && self.list.entries().is_empty();
@@ -493,7 +498,7 @@ impl DecodeJob {
     pub fn run_take(&mut self, want: Option<Key>, ms: u32, yields: bool) -> Option<DecodeTake> {
         if want != self.key {
             let carry =
-                matches!((want, self.key), (Some(w), Some(k)) if w.live && w.same_but_gen(&k));
+                matches!((want, self.key), (Some(w), Some(k)) if w.live() && w.same_but_gen(&k));
             if !carry {
                 self.drop_find(want);
                 self.thresholds = None;
@@ -520,14 +525,14 @@ impl DecodeJob {
             }
             return None;
         }
-        if !k.live && matches!(self.state, State::Done(_)) {
+        if !k.live() && matches!(self.state, State::Done(_)) {
             return None;
         }
         let since_ms = self.live_granted_ms.map(|granted| ms.wrapping_sub(granted));
-        if k.live && (yields || since_ms.is_some_and(|since| since < LIVE_PERIOD_MS)) {
+        if k.live() && (yields || since_ms.is_some_and(|since| since < LIVE_PERIOD_MS)) {
             return None;
         }
-        self.live_granted_ms = k.live.then_some(ms);
+        self.live_granted_ms = k.live().then_some(ms);
         self.record_dated = false;
         Some(k.take())
     }
@@ -565,14 +570,13 @@ impl DecodeJob {
                     self.dec.wait_idle();
                 }
                 // Live fills the half not shown (LIVE_ENTRIES), held the whole list
-                if k.live {
+                if k.live() {
                     self.list.begin_half();
                 } else {
                     let page = self.list.page();
                     self.list.clear_paged(page);
                 }
-                // the decoder's samples before the window (the pre-roll the take did not skip) list
-                // nothing
+                // the pre-roll the take did not skip lists nothing
                 self.list.set_floor(k.preroll().saturating_sub(skip));
             }
             Some(Err(e)) => self.state = State::Ranging { last: Some(NoList::Refused(e)) },
@@ -601,11 +605,11 @@ impl DecodeJob {
                 let judged = self.dec.finish(&mut self.list);
                 // a skip past the pre-roll (the valid part starts inside the window) = window
                 // samples before the read
-                self.list.shift(skip.saturating_sub(k.preroll()));
+                self.list.shift(k.left_out() + skip.saturating_sub(k.preroll()));
                 self.finish(
                     judged.map_or_else(|e| Outcome::NoList(NoList::Refused(e)), |()| Outcome::List),
                 );
-                if k.live && self.has_list() {
+                if k.live() && self.has_list() {
                     self.live_done = self.live_done.wrapping_add(1);
                     self.live_ready_ms = ready_ms;
                 }
@@ -626,7 +630,7 @@ impl DecodeJob {
         // A finished live decode shows its half (a flat / refused live record shows an empty one);
         // Live moves the redraw stamp only when the shown half's entries changed, held at every
         // finish
-        let changed = if self.key.is_some_and(|k| k.live) {
+        let changed = if self.key.is_some_and(|k| k.live()) {
             if outcome != Outcome::List {
                 self.list.begin_half();
             }
@@ -694,7 +698,7 @@ impl DecodeJob {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold: one SCPI query, never per pass
     pub fn remote_page(&self, page: Option<u8>) -> Option<Page<'_>> {
-        let k = self.key.filter(|k| !k.live)?;
+        let k = self.key.filter(|k| !k.live())?;
         let first = u16::from(page.unwrap_or(0)) * MAX_ENTRIES as u16;
         if matches!(self.state, State::Done(Outcome::NoList(_))) {
             // finished for good without a list (a flat record, a refused config): nothing to read
@@ -731,7 +735,7 @@ impl DecodeJob {
     ///   first). Empty for an event
     /// list key (record sample indices: `page`).
     pub fn entries(&self) -> (&[Entry], u32) {
-        match self.key.map(|k| (k.reads, k.live)) {
+        match self.key.map(|k| (k.reads, k.live())) {
             Some((Reads::Window(win), true)) => (self.list.shown(), per_px_q8(&win)),
             Some((Reads::Window(win), false)) if self.has_list() => {
                 (self.list.entries(), per_px_q8(&win))
@@ -1215,7 +1219,7 @@ mod tests {
         assert_eq!(want(on(), false, Some(&one), &stopped, |_| held(true)), Err(Idle::InputOff));
         // RUN (not held) has a live key
         assert_eq!(
-            want(on(), false, Some(&sm), &stopped, |_| held(false)).map(|k| k.live),
+            want(on(), false, Some(&sm), &stopped, |_| held(false)).map(|k| k.live()),
             Ok(true)
         );
         assert_eq!(bus, 1, "the held check runs only when every earlier condition holds");
@@ -1523,7 +1527,7 @@ mod tests {
         // live runs LIVE_PERIOD_MS apart (gen = run number)
         let ms = k.gen.wrapping_mul(LIVE_PERIOD_MS);
         let Some(t) = j.run_take(Some(k), ms, false) else { return false };
-        assert_eq!((t.first, t.len, t.live), (k.first(), k.len(), k.live));
+        assert_eq!((t.first, t.len, t.live), (k.first(), k.len(), k.live()));
         j.run_begin(t, 0);
         for part in rec[t.first as usize..(t.first + t.len) as usize]
             .chunks(crate::take::TIMING_CHUNK_POPS as usize)
@@ -1792,7 +1796,7 @@ mod tests {
         let (rec, sm) = (line(6100), stalled_setup(false));
         let w = want(on(), false, Some(&sm), &RecordView::STOPPED, |_| false);
         assert_eq!(Idle::tag(w), "-");
-        assert!(w.unwrap().live);
+        assert!(w.unwrap().live());
         let mut j = DecodeJob::new();
         let mut reads = 0;
         for pass in 0..100u32 {

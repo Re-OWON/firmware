@@ -37,10 +37,9 @@ impl LiveList<'_> {
     }
 }
 
-/// Entries of `list` (counted from the read's first sample) before the first one that an idle line
-/// of at least its own length precedes.
-fn out_of_step(list: &[Entry]) -> usize {
-    let mut idle_from = 0;
+/// Entries of `list` before the first one that an idle line of at least its own length precedes;
+/// nothing is listed before the sample `idle_from`.
+fn out_of_step(list: &[Entry], mut idle_from: u32) -> usize {
     list.iter()
         .position(|e| {
             let idle = e.start.saturating_sub(idle_from);
@@ -53,7 +52,7 @@ fn out_of_step(list: &[Entry]) -> usize {
 impl DecodeJob {
     #[inline(never)]
     pub fn live_list(&self) -> LiveList<'_> {
-        let key = self.key.filter(|k| k.live);
+        let key = self.key.filter(|k| k.live());
         let entries = key.map_or(&[][..], |_| self.list.shown());
         // a read that starts inside the record waits for the idle line itself (`starts_inside`)
         let from_start =
@@ -61,7 +60,7 @@ impl DecodeJob {
         LiveList {
             count: self.live_done,
             entries,
-            unsure: if from_start { out_of_step(entries) } else { 0 },
+            unsure: key.filter(|_| from_start).map_or(0, |k| out_of_step(entries, k.left_out())),
             ready_ms: self.live_ready_ms,
             key,
         }
@@ -78,9 +77,10 @@ mod tests {
     #[test]
     fn entries_before_the_first_idle_frame_are_unsure() {
         let at = |start: u32| Entry::uart(start, start + 100, 0x55, Fault::None);
-        assert_eq!(out_of_step(&[at(500), at(600)]), 0, "idle before the first frame");
-        assert_eq!(out_of_step(&[at(3), at(110), at(400), at(500)]), 2);
-        assert_eq!(out_of_step(&[at(3), at(110)]), 2, "no pause in the record");
-        assert_eq!(out_of_step(&[]), 0);
+        assert_eq!(out_of_step(&[at(500), at(600)], 0), 0, "idle before the first frame");
+        assert_eq!(out_of_step(&[at(3), at(110), at(400), at(500)], 0), 2);
+        assert_eq!(out_of_step(&[at(3), at(110)], 0), 2, "no pause in the record");
+        assert_eq!(out_of_step(&[], 0), 0);
+        assert_eq!(out_of_step(&[at(503), at(610)], 500), 2, "frames before 500 are not listed");
     }
 }

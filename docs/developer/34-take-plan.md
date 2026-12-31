@@ -112,7 +112,7 @@ The Pop steps carry step tag `StepTag::Decode` (20) (`STEP_TAGS` 21 entries, LOO
   says `Sample mode only`), inputoff. RUN has a key (`live`), hold has a key; "-" = a key.
 - **RUN limits**: at most `LIVE_DECODE_MAX` = 8192 samples per read (from up to `LIVE_PREROLL` = 1024 samples before the
   window: a read then starting inside the record lists no UART byte before an idle frame, decode_uart
-  `ByteSampler::wait_idle`; the rest of a longer window is not decoded in RUN, the held record decodes the whole window and does not wait for an idle line: a stream without a pause would list nothing, so its first frames can be wrong when the record starts inside a UART frame); a live read is granted at the start of a run, at
+  `ByteSampler::wait_idle`; of a longer window the read lists the part from 2048 samples before the trigger sample on, kept inside the window, or from the window's start when the trigger is outside it: `Key::around`; the held record decodes the whole window and does not wait for an idle line: a stream without a pause would list nothing, so its first frames can be wrong when the record starts inside a UART frame); a live read is granted at the start of a run, at
   least `LIVE_PERIOD_MS` = 100 ms after the start of the run that was granted the last one (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
   is Done); a run that carries the FFT take drops the decode read (`Shadow::start_decoding`: the pass budget of that run is the
   FFT's); with an FFT take wanted the run after one that was granted the read yields it (`LoopRunner::decode_granted`), so the

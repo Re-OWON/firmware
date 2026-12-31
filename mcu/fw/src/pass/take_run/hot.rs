@@ -20,7 +20,7 @@ pub(crate) fn decode_want(
         |setup| acq.acquire.engine.held(&mut *fpga, setup),
     )?;
     match setup {
-        Some(s) if !key.live && (acq.app.settings().decode_list() || acq.decode.finds_baud()) => {
+        Some(s) if !key.live() && (acq.app.settings().decode_list() || acq.decode.finds_baud()) => {
             Ok(listing_key(fpga, key, s, rec.split))
         }
         _ => Ok(key),

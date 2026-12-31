@@ -1,19 +1,24 @@
 //! The key of the decode job: which samples a decode reads, with which options, and which lanes.
 //! Pure values; the tests are in key_tests.rs.
 
+use core::num::NonZeroU16;
+
 use crate::acq::Depth;
 use crate::decode::menu::{DecodeItem, DecodeOptions, PackedOptions};
-use crate::take::{DecodeTake, Lane};
+use crate::take::{DecodeTake, LIVE_DECODE_MAX, Lane};
 use crate::window::Window;
 
 mod cold;
 
 /// Live pre-roll bound, samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps, counted
-/// in the LIVE_DECODE_MAX read (the read time stays bounded: a window over 7168 samples decodes
-/// 1024 fewer of them; a shorter one reads up to 1024 more). It reaches 34 frames before the window
-/// at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll that
-/// does not reach an idle gap drops the leading rows (`Key::starts_inside`).
+/// in the LIVE_DECODE_MAX read (the read time stays bounded). It reaches 34 frames before the
+/// window at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s; a pre-roll
+/// that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
 pub(super) const LIVE_PREROLL: u32 = 1024;
+
+/// Samples listed before the trigger sample by a live read shorter than its window (`Key::around`):
+/// a serial trigger lies at the end of its frame.
+pub(super) const TRIGGER_LEAD: u32 = 2048;
 
 /// The lanes a take pops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,8 +52,9 @@ pub struct Key {
     pub rate_quarter_sps: u32,
     /// The record runs (RUN): each decode read is a run's, at most take::LIVE_DECODE_MAX samples,
     /// and the thresholds carry over to the next record of the same key-without-gen
-    /// (`same_but_gen`).
-    pub live: bool,
+    /// (`same_but_gen`). The value is the window sample, counted from 1, that the read lists from
+    /// (`around`). None = a held record.
+    pub live: Option<NonZeroU16>,
 }
 
 impl Key {
@@ -65,7 +71,7 @@ impl Key {
             options: Key::pack_options(options),
             reads: Reads::Window(win),
             rate_quarter_sps: sample_rate.saturating_mul(4),
-            live: false,
+            live: None,
         }
     }
 
@@ -106,7 +112,27 @@ impl Key {
 
     /// The key of a running record (`live`).
     pub fn with_live(self, live: bool) -> Key {
-        Key { live, ..self }
+        Key { live: live.then_some(NonZeroU16::MIN), ..self }
+    }
+
+    pub fn live(&self) -> bool {
+        self.live.is_some()
+    }
+
+    /// The key of a running record whose trigger sample is `trigger`: if the window is longer than
+    /// a read, the read lies around the trigger, `TRIGGER_LEAD` samples of it before and the rest
+    /// after, inside the window. A trigger outside the window leaves the read at the window's
+    /// start.
+    pub fn around(self, trigger: i32) -> Key {
+        let Reads::Window(win) = self.reads else { return self };
+        let (at, span) = (i64::from(trigger) - i64::from(self.origin()), win.span());
+        if !self.live() || self.len() <= LIVE_DECODE_MAX || !(0..i64::from(span)).contains(&at) {
+            return self;
+        }
+        let last = span - (LIVE_DECODE_MAX - LIVE_PREROLL);
+        // at most a 64K record less a read
+        let left_out = (at as u32).saturating_sub(TRIGGER_LEAD).min(last) as u16;
+        Key { live: Some(NonZeroU16::MIN.saturating_add(left_out)), ..self }
     }
 
     /// The same key but for the record generation (a live decode's thresholds carry over).
@@ -121,7 +147,7 @@ impl Key {
             Lanes::One(l) => Lane::channel(l == 1),
             Lanes::Both => Lane::DecodePairs,
         };
-        DecodeTake { first: self.first(), len: self.len(), lane, live: self.live }
+        DecodeTake { first: self.first(), len: self.len(), lane, live: self.live() }
     }
 
     /// The lanes read: both for I2C / SPI, else the decode input (0 = CH1 = FIFO_A, 1 = CH2 =
@@ -143,16 +169,26 @@ impl Key {
         }
     }
 
-    /// Samples read before the window: held, the record's samples before it (the read starts at
-    /// record sample 0, take clips it to the valid part; at most 65535 = decode::list
+    /// Record sample of the first sample whose entries are listed.
+    fn listed_from(&self) -> u32 {
+        self.origin() + self.left_out()
+    }
+
+    /// Samples from the window's first to the first one whose entries are listed.
+    pub(super) fn left_out(&self) -> u32 {
+        self.live.map_or(0, |from| u32::from(from.get() - 1))
+    }
+
+    /// Samples read before the first listed one: held, the record's samples before it (the read
+    /// starts at record sample 0, take clips it to the valid part; at most 65535 = decode::list
     /// `EntryList::set_floor`'s bound, a 64K record's last sample); live, at most `LIVE_PREROLL` of
     /// them (counted in the LIVE_DECODE_MAX read); the event list: none.
     #[inline(never)] // one copy
     pub(super) fn preroll(&self) -> u32 {
         if self.list().is_some() {
             0
-        } else if self.live {
-            self.origin().min(LIVE_PREROLL)
+        } else if self.live() {
+            self.listed_from().min(LIVE_PREROLL)
         } else {
             self.origin().min(u32::from(u16::MAX))
         }
@@ -170,11 +206,11 @@ impl Key {
 
     /// First record sample read.
     pub(super) fn first(&self) -> u32 {
-        self.origin() - self.preroll()
+        self.listed_from() - self.preroll()
     }
 
-    /// Samples read per phase: the pre-roll and the window's span (an empty window reads nothing;
-    /// the event list: the record's depth).
+    /// Samples read per phase: the pre-roll and the window from `listed_from` on (an empty window
+    /// reads nothing; the event list: the record's depth).
     pub(super) fn len(&self) -> u32 {
         match self.reads {
             Reads::Record { depth, first, unwritten } => {
@@ -182,7 +218,7 @@ impl Key {
             }
             Reads::Window(win) => match win.span() {
                 0 => 0,
-                n => self.preroll() + n,
+                n => self.preroll() + n - self.left_out(),
             },
         }
     }

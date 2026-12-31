@@ -1655,7 +1655,7 @@ mod tests {
         h.s.ui.menu.close();
         h.s.ui.menu.set_inputs(h.s.ui.menu.inputs().with_list_cursor(sel));
         let want = crate::pass::take_run::decode_want(&mut h.s.hw.fpga, h.s.acq);
-        assert!(want.is_ok_and(|k| k.live && k.list().is_none()), "RUN decodes the window");
+        assert!(want.is_ok_and(|k| k.live() && k.list().is_none()), "RUN decodes the window");
         // live reads replace the held page: the first finds the thresholds, the second decodes
         let j = &mut *h.s.acq.decode;
         for _ in 0..2 {

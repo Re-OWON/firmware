@@ -286,8 +286,8 @@ impl FftTake {
 /// `LIVE_PREROLL`; a held record decodes its whole window).
 pub const LIVE_DECODE_MAX: u32 = 8192;
 
-/// The decode read of a run (`Config::decode`): the shown window's samples `first.. first + len` of
-/// the record (decode::job::Key), of `lane` (a channel or `Lane::DecodePairs`).
+/// The decode read of a run (`Config::decode`): the samples `first.. first + len` of the record, of
+/// the shown window and before it (decode::job::Key), of `lane` (a channel or `Lane::DecodePairs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodeTake {
     pub first: u32,

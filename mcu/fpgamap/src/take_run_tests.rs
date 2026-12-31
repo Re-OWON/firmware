@@ -2389,7 +2389,7 @@ fn held_decode_rides_on_the_loop_runs() {
         .collect();
     let feed: Vec<u16> = lane0.iter().map(|&c| u16::from(c as u8)).collect();
     let k = decode::job::want(o, false, Some(&s), &REC, |_| true).expect("held key");
-    assert!(!k.live);
+    assert!(!k.live());
     // the reference: the job fed the window's samples directly, two held runs
     let mut direct = DecodeJob::new();
     while let Some(t) = direct.run_take(Some(k), 0, false) {
@@ -2707,7 +2707,7 @@ fn held_decode_of_an_unwritten_window_ends_empty() {
     for (h_pos_ps, reads, empty) in [(oldest, 1, true), (newest, 2, false), (oldest, 1, true)] {
         let s = Setup { h_pos_ps, ..roll.setup };
         let key = roll.key(&s, &REC, true);
-        assert!(!key.live);
+        assert!(!key.live());
         let shown = scope_core::setup::display_window(&s, &REC);
         assert_eq!(shown.first() + 30000 <= 32768 - 1000, empty, "{shown:?}");
         for run in 0..4 {
@@ -2740,7 +2740,7 @@ fn live_decode_of_an_unwritten_window_ends_empty() {
     for (gen, (written, phase, done, empty)) in (REC.gen..).zip(records) {
         let ms = gen.wrapping_sub(REC.gen) * LIVE_PERIOD_MS;
         let key = roll.key(&s, &RecordView { gen, ..REC }, false);
-        assert!(key.live);
+        assert!(key.live());
         let read = job.run_take(Some(key), ms, false);
         assert!(read.is_some(), "record {gen}");
         roll.take_run(&s, written, read, ms, &mut job);

@@ -408,7 +408,8 @@ decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state
 `job.rs`. `want` gives the key while the decode is on (RUN too: a live key); a key change
 restarts the job without thresholds, but a live key with only a new record keeps them until a
 setting of a channel changes (V/div, position ..: `DecodeJob::drop_thresholds`). A read is
-the shown window plus a pre-roll (`Key::preroll`, at most `LIVE_PREROLL` live), popped in
+the shown window plus a pre-roll (`Key::preroll`, at most `LIVE_PREROLL` live); live, of a window
+longer than a read, the part at the trigger (`Key::around`). It is popped in
 take::TIMING_CHUNK_POPS steps; one pass decodes with the Range thresholds of the last whole read
 that was not flat and collects this read's Range. Held: Range read, decode read, then nothing
 until the key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the

@@ -447,7 +447,7 @@ impl EntryList {
         }
     }
 
-    /// The list is full: a decoder stops listing (its `overflow`), the job stops reading. Never for
+    /// The list is full: a decoder stops listing (its `overflow`), the job reads on. Never for
     /// a paged list (every entry of the record is counted).
     pub fn is_full(&self) -> bool {
         matches!(self.mode, ListMode::Bus { .. }) && self.n >= self.cap
