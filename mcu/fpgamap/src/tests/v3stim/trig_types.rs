@@ -2,7 +2,7 @@
 //! and window, each with a holdoff. The expected event of a type on the ramp is derived from the
 //! trigger spec and checked against the trigger model before the list is written.
 use super::*;
-use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
+use fpga_model::trigger::{RowWrite, TrigModel, TrigRows, TrigSettings};
 use scope_core::acq::{TrigKind, TrigQual, TrigRegs};
 use scope_core::setup::SegLp;
 use scope_core::timebase::Tb;
@@ -54,9 +54,10 @@ fn model_events(name: &str, r: &TrigRegs, holdoff: u32, n: u32, sh: u32, binv: b
     let (mut m, st) = (TrigModel::new(), TrigSettings::from_rows(rows, binv));
     let (mut ev, mut rearm) = (vec![], 0u32);
     for t in 0..n {
+        let row = if t == 0 { RowWrite::Restart } else { RowWrite::None };
         let x = ramp(t);
         if let Some(e) =
-            m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false, t == 0)
+            m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false, row)
         {
             assert!(!e.forced, "{name}");
             ev.push(e.idx);

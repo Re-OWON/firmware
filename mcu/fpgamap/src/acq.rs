@@ -641,7 +641,7 @@ mod tests {
     /// "shorter than 50 ns".
     #[test]
     fn trig_rows_drive_the_trigger_model() {
-        use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
+        use fpga_model::trigger::{RowWrite, TrigModel, TrigRows, TrigSettings};
         for (shorter, want) in [(false, Some(30)), (true, None)] {
             let qual = TrigQual {
                 kind: TrigKind::Pulse,
@@ -680,8 +680,9 @@ mod tests {
             let mut m = TrigModel::new();
             let mut ev = None;
             for t in 0..60 {
+                let row = if t == 0 { RowWrite::Restart } else { RowWrite::None };
                 let x = if (20..30).contains(&t) { 50 } else { -50 };
-                if let Some(e) = m.clock(&s, x, x, t >= 10, false, t == 0) {
+                if let Some(e) = m.clock(&s, x, x, t >= 10, false, row) {
                     // arm after the settings settle (start: rows, then arm)
                     assert!(ev.is_none() && !e.forced, "{e:?}");
                     ev = Some(e.idx);
