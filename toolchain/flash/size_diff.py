@@ -23,7 +23,7 @@ def norm(name):
     """Strip toolchain hashes / counters so the same symbol matches across two builds."""
     name = re.sub(r'::h[0-9a-f]{16}$', '', name)
     name = re.sub(r'^(\.L(?:anon|switch\.table|str|__unnamed))[.\w$]*$', r'\1', name)
-    name = re.sub(r'^(OUTLINED_FUNCTION)_\d+$', r'\1', name)
+    name = re.sub(r'^(OUTLINED_FUNCTION)(?:_\d+)+$', r'\1', name)
     return name
 
 
@@ -329,7 +329,7 @@ def selftest():
         '08041108 0000024e t <files::arb::Parser>::run::<x>',
         '0803ff10 00000030 t .Lanon.77777.9',                        # +32 (hash and counter differ)
         '08031000 00000020 t OUTLINED_FUNCTION_70',
-        '08031020 00000020 t OUTLINED_FUNCTION_81',
+        '08031020 00000020 t OUTLINED_FUNCTION_2_8',
         '08050000 00000800 t hds307s_fw::new_feature',              # +2048 slow
         '08031100 00000040 t <ui::X as core::fmt::Debug>::fmt',     # +64 fast
         '20006e9a 00008000 b hds307s_fw::pass::state::ARENA',       # RAM: ignored

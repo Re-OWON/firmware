@@ -8,9 +8,14 @@ linker = "../toolchain/flash/link_cold.py"
 
 # Firmware image only, not the bootloader: LLVM puts a small constant that one function uses into that function, which
 # saves fast flash. LLVM can then store such a constant twice (its bug 32780), and two uses of one address differ: the linker
-# above refuses such an image, and one with no such constant. In mcu/Cargo.toml these lines would need a nightly cargo in every
-# workspace that uses one of the crates.
+# above refuses such an image, and one with no such constant.
+# -tail-merge-size=2: two equal instructions at the end of two branches are enough to keep them once.
+# -machine-outliner-reruns=1: LLVM looks a second time for repeated instructions to move into a function
+# (OUTLINED_FUNCTION_2_N). The two together save about 230 B of flash.
+# With `lto` the machine code of all crates and of `core` is made in the build of hds307s-fw, so these
+# flags reach them; compiler_builtins alone comes as machine code and does not get them.
+# In mcu/Cargo.toml these lines would need a nightly cargo in every workspace that uses one of the crates.
 [unstable]
 profile-rustflags = true
 [profile.release.package.hds307s-fw]
-rustflags = ["-C", "llvm-args=-arm-promote-constant=true"]
+rustflags = ["-C", "llvm-args=-arm-promote-constant=true -tail-merge-size=2 -machine-outliner-reruns=1"]
