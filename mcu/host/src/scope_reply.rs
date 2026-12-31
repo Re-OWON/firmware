@@ -295,6 +295,10 @@ impl ScopeState {
             self.user.set_invert(c, invert == 1);
             self.setup.ch[c.index()].invert = invert == 1;
         }
+        if !self.setup.ch[1].on {
+            // before Hold: with channel 2 on, Mask would end Trend
+            self.user.set(Setting::Ch2Switch, 1);
+        }
         self.user.set_hold(r.hold);
         self.user.set(Setting::Refresh, r.refresh);
         let h = &r.held;

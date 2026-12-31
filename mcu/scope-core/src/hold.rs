@@ -354,8 +354,8 @@ impl Hold {
         self.reset();
     }
 
-    /// A Setup change left Mask (the mode is Normal now): true once, then the menu's Hold goes
-    /// Normal with the note "Mask off" (fw pass_measure).
+    /// Mask was left without a Hold key (the mode is Normal now): true once, then the menu's Hold
+    /// goes Normal with the note "Mask off" (fw pass_measure).
     pub fn take_mask_off(&mut self) -> bool {
         core::mem::take(&mut self.tags.mask_off)
     }
@@ -717,9 +717,7 @@ impl Hold {
             return;
         }
         if self.adopt(feed.setup) {
-            self.tags.mode = HoldMode::Normal;
-            self.tags.mask_off = true;
-            self.reset();
+            self.leave_mask();
             return;
         }
         let held = feed.stopped || feed.stepped || (feed.single && feed.gen == self.tags.fed_gen);

@@ -1,4 +1,5 @@
-//! The Trend lane's value and row scales.
+//! The Trend lane's value and row scales, and what its owner does to a Mask test.
+use super::{Hold, HoldMode};
 use crate::measure::Kind;
 
 /// The trace rows of the Trend lane (inside the frame's Y_BOTTOM..=Y_TOP, leaving the label rows'
@@ -40,4 +41,21 @@ pub fn trend_scaled(kind: Kind, raw: i64, math_unit: Option<crate::chan_math::Un
         _ => raw,
     };
     crate::num::sat_i32(v)
+}
+
+impl Hold {
+    /// Channel 2 came on beside Trend, which ends Mask (`UserSettings::normalize`): noted as a
+    /// Setup change is. Trend that was not on in the last run is a key press with its own note.
+    pub fn trend_ends_mask(&mut self) {
+        if self.tags.mode == HoldMode::Mask && self.trend_owner() {
+            self.leave_mask();
+        }
+    }
+
+    /// Mask ends without a Hold key: the mode is Normal, `take_mask_off` says so.
+    pub(super) fn leave_mask(&mut self) {
+        self.tags.mode = HoldMode::Normal;
+        self.tags.mask_off = true;
+        self.reset();
+    }
 }

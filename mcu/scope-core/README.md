@@ -82,6 +82,8 @@ the acquisition during the sweep ends it and takes effect.
 Hold = Mask is paused on the sweep's records (`Sweep::own_record`, also one that a STOP holds;
 hold::Hold::set_mask_paused): nothing is tested, counted or stopped, and the band is not drawn. The
 band and the counts stay, and the first record of the user's Setup after the sweep is tested again.
+With channel 2 on, Go ends Mask: the plot takes the Trend lane, and Trend and Mask exclude each other
+then (`UserSettings::normalize`).
 
 A point counts after SETTLE fresh measure updates whose two bins are at the point's tone
 (`tone::Bin::step` = the point's phase step at the record's rate: a record of the previous tone,

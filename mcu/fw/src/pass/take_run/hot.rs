@@ -102,6 +102,9 @@ pub(super) fn loop_start(
         acq.app.runs_measure_math(),
     );
     // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)
+    if u.trend_excludes_mask() {
+        acq.take_run.hold().trend_ends_mask();
+    }
     acq.take_run.set_hold(scope_core::hold::HoldMode::of(u.hold()));
     acq.take_run.hold().set_mask_paused(acq.app.bode().own_record());
     // Acquisition ETS (fpgamap hold_ets.rs): the bins live in the hold buffer (Hold is Normal then)

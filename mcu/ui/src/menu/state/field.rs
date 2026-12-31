@@ -4,19 +4,21 @@ use super::*;
 
 impl Menu {
     /// Trend switched on or off. On takes lane 1, which has one owner: Math goes off (the channel
-    /// enables follow) and so does the FFT view.
+    /// enables follow), so does the FFT view, and Mask beside channel 2.
     #[inline(always)]
     pub(super) fn trend_step(
         &mut self,
         u: &mut UserSettings,
         fft: scope_core::fft::MenuOptions,
     ) -> Event {
-        u.set_trend(!u.trend());
-        if !u.trend() {
+        if u.trend() {
+            u.set_trend(false);
             return Event::Redraw; // the fw reads `trend()` at every take-run start
         }
         let had_math = u.math() != 0;
-        if self.lane1_owner(u, fft, LaneOwner::Trend) {
+        let fft_ends = self.lane1_owner(u, fft, LaneOwner::Trend);
+        u.set_trend(true);
+        if fft_ends {
             // the apply also re-reads Math off
             return self.fft_item_press(fft, scope_core::fft::MenuItem::OnOff, false);
         }
@@ -55,7 +57,7 @@ impl Menu {
     }
 
     /// Hold set to option `to`; refused while the FFT view shows CH1+CH2 (both lanes are the
-    /// spectra), noted on the item.
+    /// spectra), noted on the item, as is Trend that Mask ends beside channel 2.
     #[inline(always)]
     pub(super) fn hold_step(
         &mut self,
@@ -68,7 +70,11 @@ impl Menu {
         } else {
             // the fw reads `hold()` at every take-run start (TakeRunner::set_hold): a redraw is all
             // the event says
+            let had_trend = u.trend();
             u.set_hold(to);
+            if had_trend && !u.trend() {
+                self.set_note(Act::Hold, TREND_OFF);
+            }
         }
         Event::Redraw
     }

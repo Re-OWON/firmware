@@ -3,8 +3,10 @@ use super::item_note::ItemNote;
 use super::*;
 use scope_core::spans::LaneOwner;
 
-/// The lane 1 note when FFT of CH1+CH2 ends Math (or Trend) and a Hold mode in one press; each is
-/// at most `softkeys::BOX_CHARS` glyphs.
+/// The note of Trend that another choice ended.
+const TREND_OFF: &str = "Trend off";
+/// The lane 1 note when one press ends an owner and a Hold mode: FFT of CH1+CH2 over Math or Trend,
+/// Trend over Math; each is at most `softkeys::BOX_CHARS` glyphs.
 const LANE_HOLD_MATH: &str = "Math+Hld off";
 const LANE_HOLD_TREND: &str = "Trnd+Hld off";
 const _: () = assert!(LANE_HOLD_MATH.len() <= crate::softkeys::BOX_CHARS);
@@ -477,14 +479,17 @@ impl Menu {
         owner: LaneOwner,
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
-        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the items
-        // that show the lane note (Hold itself is on another page).
+        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2, Trend over Mask): one note names
+        // both, on the items that show the lane note (Hold itself is on another page).
         let both = usize::from(taken.hold_off);
         let text = match taken.off {
-            Some(LaneOwner::Trend) => ["Trend off", LANE_HOLD_TREND][both],
+            Some(LaneOwner::Trend) => [TREND_OFF, LANE_HOLD_TREND][both],
             Some(LaneOwner::Math) => ["Math off", LANE_HOLD_MATH][both],
+            // the FFT trace goes with it, which the screen shows
+            Some(LaneOwner::Ch2 | LaneOwner::Fft) | None if taken.hold_off => {
+                ["Hold off", "Mask off"][usize::from(owner == LaneOwner::Trend)]
+            }
             Some(LaneOwner::Fft) => "FFT off",
-            Some(LaneOwner::Ch2) | None if taken.hold_off => "Hold off",
             Some(LaneOwner::Ch2) | None => return false,
         };
         self.set_note(Act::Lane1, text);

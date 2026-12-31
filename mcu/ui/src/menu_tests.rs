@@ -2036,6 +2036,49 @@ fn measure_auto_f4_trend_toggles_and_takes_lane1() {
     assert_eq!(m.values(), saved, "not in the saved record");
 }
 
+/// Trend and Mask beside channel 2: the newer choice ends the older one and says so on its item;
+/// with channel 2 off both stay, without a note. The fault: a Mask test that leaves out channel 2.
+#[test]
+fn trend_and_mask_end_each_other_beside_channel_2() {
+    use scope_core::fft::{Fft, Source};
+    use scope_core::hold::HoldMode;
+    const MASK: u8 = HoldMode::Mask as u8;
+    for ch2_off in [0, 1] {
+        let start = || {
+            let mut m = Menu::new();
+            m.user.set(Setting::Ch2Switch, ch2_off);
+            m
+        };
+        let beside = ch2_off == 0;
+        let mut m = start();
+        m.user.set_hold(MASK);
+        for k in [Key::Measure, Key::F1, Key::F4] {
+            m.key(k, 0);
+        }
+        assert_eq!((m.user.trend(), m.user.hold()), (true, if beside { 0 } else { MASK }));
+        assert_eq!(m.note(Act::Lane1), beside.then_some("Mask off"));
+        // over the FFT view, whose trace goes with it, the note names Mask
+        let mut m = start();
+        m.user.set_hold(MASK);
+        m.store_view(&Fft { on: true, source: Source::Ch1, ..Fft::DEFAULT });
+        for k in [Key::Measure, Key::F1, Key::F4] {
+            m.key(k, 0);
+        }
+        let want = if beside { "Mask off" } else { "FFT off" };
+        assert_eq!(m.note(Act::Lane1), Some(want));
+        // Mask after Trend: Envelope -> Mask is one press of HOR page 2 F3
+        let mut m = start();
+        m.user.set_trend(true);
+        m.user.set_hold(MASK - 1);
+        assert!(m.user.trend(), "Envelope beside Trend");
+        for k in [Key::Hor, Key::F4, Key::F3] {
+            m.key(k, 0);
+        }
+        assert_eq!((m.user.trend(), m.user.hold()), (!beside, MASK));
+        assert_eq!(m.note(Act::Hold), beside.then_some("Trend off"));
+    }
+}
+
 /// Lane 1 owners from the menu state (at most one of Trend / the FFT view / Math; the FFT view of
 /// the Math stream is the Math owner's view, so it counts with Math).
 fn lane1_owners(m: &Menu) -> (bool, bool, bool) {

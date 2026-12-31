@@ -64,6 +64,7 @@ fn power_on_choices() {
 #[test]
 fn a_setter_changes_its_own_choice_only() {
     let mut full = UserSettings::new();
+    full.set(Setting::Ch2Switch, 1); // with channel 2 on, Trend and Mask exclude each other
     (0..FLAG_SETTERS).for_each(|k| {
         let top = [3, 5, 4, 1, 1, 1, 1, 4, 4, 5, 3, 1, 1, 1, 1, 4][k];
         write(&mut full, k, top);
@@ -123,5 +124,5 @@ fn random_changes_give_the_recorded_choices() {
             digest = (digest ^ u64::from(b)).wrapping_mul(0x100_0000_01B3);
         }
     }
-    assert_eq!(digest, 0x6D7D_53F5_0F2D_C842, "{digest:#018X}");
+    assert_eq!(digest, 0x4ACB_7B17_4720_DCEF, "{digest:#018X}");
 }

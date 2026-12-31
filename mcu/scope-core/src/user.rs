@@ -422,12 +422,12 @@ impl UserSettings {
     }
 
     /// The rules between the values, applied after every change of them: Acquisition ETS uses the
-    /// Hold buffer, so it sets Hold to Normal (`set_hold` is the other direction); a refused 64K
-    /// becomes 32K, a refused Mode Serial Edge, a refused trigger qualifier Off, a refused trigger
-    /// source the other channel.
+    /// Hold buffer, so it sets Hold to Normal (`set_hold` is the other direction); Trend beside
+    /// channel 2 ends Mask (`mask_needs_lane1`); a refused 64K becomes 32K, a refused Mode Serial
+    /// Edge, a refused trigger qualifier Off, a refused trigger source the other channel.
     #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
-        if self.ets() {
+        if self.ets() || (self.trend && self.mask_needs_lane1()) {
             self.hold = HoldMode::Normal;
         }
         let math = self.math() != 0;
@@ -598,6 +598,18 @@ impl UserSettings {
 
     pub fn set_trend(&mut self, on: bool) {
         self.trend = on;
+        self.normalize();
+    }
+
+    /// Mask tests channel 2 against its band in lane 1's half of the hold buffer, which is the
+    /// Trend ring while Trend is on: the two exclude each other.
+    fn mask_needs_lane1(&self) -> bool {
+        self.hold == HoldMode::Mask && self.get(Setting::Ch2Switch) == SWITCH_ON
+    }
+
+    /// Trend is on with channel 2 on: no Mask test runs.
+    pub fn trend_excludes_mask(&self) -> bool {
+        self.trend && self.get(Setting::Ch2Switch) == SWITCH_ON
     }
 
     /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the
@@ -695,6 +707,7 @@ impl UserSettings {
         if self.hold != HoldMode::Normal && self.ets() {
             self.values[Setting::Acquisition as usize] = 0;
         }
+        self.trend &= !self.mask_needs_lane1();
     }
 
     /// Acquisition ETS chosen (hold_ets.rs; the bus runs as Sample: `choices` maps it to
@@ -1058,6 +1071,18 @@ mod exclusion_tests {
         random_changes(20_000, |u, _, at| {
             assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold());
         });
+    }
+
+    /// Trend takes channel 2 out of a Mask test: with channel 2 on never both, whatever is changed.
+    #[test]
+    fn mask_never_leaves_out_channel_2() {
+        let mut both = 0;
+        random_changes(20_000, |u, _, at| {
+            let mask = u.hold() == HoldMode::Mask as u8;
+            assert!(!(mask && u.trend_excludes_mask()), "{at}: Mask beside Trend, channel 2 on");
+            both += u32::from(mask && u.trend());
+        });
+        assert!(both > 0, "with channel 2 off they stay together");
     }
 
     /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in

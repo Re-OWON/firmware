@@ -48,7 +48,8 @@ impl UserSettings {
     /// for the keys and the console. `fft` = the FFT view's options, for `LaneOwner::Fft` those it
     /// has once the change is applied. Trend and Math leave when another takes lane 1; the FFT view
     /// of the Math stream is one owner with Math, except for Trend, which takes both. The FFT view
-    /// of CH1+CH2 fills both lanes, so it also ends a Hold mode.
+    /// of CH1+CH2 fills both lanes, so it also ends a Hold mode; Trend ends Mask beside channel 2
+    /// (called before `set_trend`, which would end it unreported).
     #[inline(never)] // three callers (size: one copy)
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press or console command
     pub fn take_lane1(&mut self, owner: LaneOwner, fft: MenuOptions) -> LaneTaken {
@@ -66,7 +67,12 @@ impl UserSettings {
         if owner != LaneOwner::Fft && fft_on && !(owner == LaneOwner::Math && with_math) {
             taken.off = Some(LaneOwner::Fft);
         }
-        if owner == LaneOwner::Fft && source == Source::BOTH_OPTION && self.hold() != 0 {
+        let ends_hold = match owner {
+            LaneOwner::Fft => source == Source::BOTH_OPTION && self.hold() != 0,
+            LaneOwner::Trend => self.mask_needs_lane1(),
+            LaneOwner::Ch2 | LaneOwner::Math => false,
+        };
+        if ends_hold {
             self.set_hold(0);
             taken.hold_off = true;
         }

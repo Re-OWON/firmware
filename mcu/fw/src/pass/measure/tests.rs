@@ -388,7 +388,8 @@ fn a_record_held_for_a_screenshot_counts_once() {
     use fpgamap::acquire::RunState;
     use scope_core::{hold::HoldMode, measure::Kind};
     let mut h = Harness::boot(crate::test_drive::drive());
-    for k in [Key::Measure, Key::F1, Key::F4] {
+    // channel 2 off: with it on, Trend and Mask exclude each other
+    for k in [Key::Ch2, Key::F1, Key::Measure, Key::F1, Key::F4] {
         press(&mut h, k, 0);
     }
     {

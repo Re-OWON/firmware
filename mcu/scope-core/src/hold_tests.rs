@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::measure::Kind;
+use crate::user::{Setting, UserSettings};
 
 extern crate std;
 use std::vec::Vec;
@@ -1053,4 +1054,64 @@ fn trend_of_a_product_counts_in_milli_codes() {
     assert_eq!(scaled(3_000_000_000_000, 1_000_000_000_000), 75_000);
     assert_eq!(scaled(1_000, 100_000), 250);
     assert_eq!(trend_scaled(Kind::Period, 5_000, Some(Unit::Product(100_000))), 5, "times stay");
+}
+
+/// The hold of a run that starts with the settings `u` (as the fw starts every run).
+fn run_with(h: &mut Hold, u: &UserSettings) {
+    if u.trend_excludes_mask() {
+        h.trend_ends_mask();
+    }
+    h.set_mode(HoldMode::of(u.hold()));
+    h.set_trend_owner(u.trend());
+}
+
+/// Both channels on, Trend on, then Mask: a fault on channel 2 alone is counted. The fault: the
+/// readout says 0 failed beside a bad channel 2, which Trend had taken out of the test.
+#[test]
+fn mask_chosen_with_trend_on_tests_channel_2() {
+    for from in [HoldMode::Normal, HoldMode::Envelope] {
+        let mut u = UserSettings::new();
+        u.set_trend(true);
+        u.set_hold(from as u8);
+        let mut h = hold(HoldMode::Normal);
+        let good = cols(&[(150, row(0))], row(0));
+        let lane1 = |u: &UserSettings| if u.trend() { LaneOwner::Trend } else { LaneOwner::Ch2 };
+        run_with(&mut h, &u);
+        h.apply(&mut { good }, Feed { lane1: lane1(&u), ..running(0) });
+        u.set_hold(HoldMode::Mask as u8);
+        run_with(&mut h, &u);
+        for ms in [10, 20] {
+            assert!(!test_frame(&mut h, good, Feed { lane1: lane1(&u), ..running(ms) }));
+        }
+        let mut bad = good;
+        bad[1] = [row(40); SPAN_COLS];
+        let failed = test_frame(&mut h, bad, Feed { lane1: lane1(&u), ..running(30) });
+        assert!(failed, "from {from:?}: channel 2 left its band");
+        assert!(!u.trend(), "the older choice went off");
+    }
+}
+
+/// Channel 2 switched on (a key, a remote command, a recall) during Mask with Trend: Mask ends with
+/// its note. The user's own step from Mask to Normal gives none.
+#[test]
+fn channel_2_on_beside_trend_ends_mask_with_its_note() {
+    for ch2_on in [true, false] {
+        let mut u = UserSettings::new();
+        u.set(Setting::Ch2Switch, 1);
+        u.set_trend(true);
+        u.set_hold(HoldMode::Mask as u8);
+        assert!(u.trend() && u.hold() == HoldMode::Mask as u8, "channel 2 off: both stay");
+        let mut h = hold(HoldMode::Normal);
+        run_with(&mut h, &u);
+        run_with(&mut h, &u);
+        assert!(h.mask_runs() && !h.take_mask_off());
+        if ch2_on {
+            u.set(Setting::Ch2Switch, 0);
+        } else {
+            u.set_hold(0);
+        }
+        assert_eq!((u.trend(), u.hold()), (true, 0));
+        run_with(&mut h, &u);
+        assert_eq!((h.mode(), h.take_mask_off()), (HoldMode::Normal, ch2_on));
+    }
 }
