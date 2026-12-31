@@ -339,6 +339,7 @@ fn window_bench(shown: Setup, decoded_of: &Setup) -> Bench {
 fn held_record() -> scope_core::record_view::RecordView {
     scope_core::record_view::RecordView {
         stopped: false,
+        shot_hold: false,
         gen: 2,
         gain: [1024; 2],
         rail: scope_core::meas_stream::Rail::HIGHEST,

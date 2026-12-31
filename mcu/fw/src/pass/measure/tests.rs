@@ -344,3 +344,61 @@ fn a_look_at_a_held_record_is_no_new_measurement() {
     assert_eq!(tick(&mut h, &mut m, &setup, false), (false, values.clone()), "before the run");
     assert_eq!(tick(&mut h, &mut m, &setup, true), (false, values), "a pan");
 }
+
+/// An image saved while Statistics, Trend and Hold = Mask run: the stopped recorder answers each
+/// run with the record it holds. The fault: this one record counts again for each run until the
+/// image is saved, so the average moves to its value and a failed record fails several times. The
+/// first record after the image counts.
+#[test]
+fn a_record_held_for_a_screenshot_counts_once() {
+    use fpgamap::acquire::RunState;
+    use scope_core::{hold::HoldMode, measure::Kind};
+    let mut h = Harness::boot(crate::test_drive::drive());
+    for k in [Key::Measure, Key::F1, Key::F4] {
+        press(&mut h, k, 0);
+    }
+    {
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        app.apply(Command::ChooseMeasures(1 << Kind::Mean.index()), &mut ports).unwrap();
+        app.set_hold(HoldMode::Mask);
+    }
+    let settings = h.s.acq.app.settings();
+    assert!(settings.trend() && settings.hold() == HoldMode::Mask as u8);
+    let setup = h.s.acq.app.acq_setup().expect("the acquisition runs");
+    let mut ms = 10_000;
+    // one run of the take loop on the record in `m`, then the measure tick
+    let mut run = |h: &mut Harness, m: &mut fpga_model::RegFile<fpga_model::Take>| {
+        ms += MEAS_PERIOD_MS;
+        let acq = &mut *h.s.acq;
+        // pass/take_run/hot.rs loop_start: the views of the run
+        acq.take_run.set_hold(HoldMode::Mask);
+        acq.take_run.set_trend(true);
+        let rec = acq.acquire.engine.record();
+        let record = fpgamap::take_run::RunRecord { setup: Some(&setup), view: rec };
+        acq.take_run.start(&mut *m, record, Default::default(), ms, Holder::TakeRun).unwrap();
+        while acq.take_run.active() {
+            acq.take_run.poll(&mut *m, Some(&setup), ms, rec, &mut ());
+        }
+        pass_measure(&mut h.s.hw.fpga, acq, h.s.ui, ms);
+        let hold = acq.take_run.hold();
+        let mask = (hold.mask_counts().tested, hold.mask_counts().failed);
+        let mean = h.s.ui.readout.stats().in_line(Kind::Mean.index());
+        (mean.count, mean.mean(), hold.trend_points().count(), mask)
+    };
+    // the band's record, then one outside the band
+    let (mut inside, mut outside) = (model(&setup, 0), model(&setup, 20));
+    let (count, _, points, mask) = run(&mut h, &mut inside);
+    assert_eq!((count, points, mask), (1, 1, (0, 0)), "the band");
+    let before = run(&mut h, &mut outside);
+    assert_eq!((before.0, before.2, before.3), (2, 2, (1, 1)));
+
+    h.s.acq.acquire.engine.shot_hold(&mut outside, Some(&setup));
+    assert_eq!(h.s.acq.acquire.engine.run_state(), RunState::ShotHold);
+    for _ in 0..3 {
+        assert_eq!(run(&mut h, &mut outside), before, "the image is being saved");
+    }
+    h.s.acq.acquire.engine.shot_release(&mut outside);
+    assert_eq!(h.s.acq.acquire.engine.run_state(), RunState::Running);
+    let (count, _, points, mask) = run(&mut h, &mut inside);
+    assert_eq!((count, points, mask), (3, 3, (2, 1)), "the first record after the image");
+}

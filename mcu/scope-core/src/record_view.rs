@@ -10,6 +10,10 @@ use crate::timebase::Tb;
 pub struct RecordView {
     /// RUN/STOP stopped the started acquisition (`Acquire::is_stopped`: `RunState::Stopped`)
     pub stopped: bool,
+    /// A screenshot holds the recorder (`RunState::ShotHold`): for the user the scope runs, but
+    /// every take answers the record that was finished last. The statistics, the Trend and the
+    /// counts of Hold = Mask take none of them.
+    pub shot_hold: bool,
     /// record generation (`Acquire::record`)
     pub gen: u32,
     /// The gain row (signed 12 bit, 1024 = identity) of each ADC group in force for this record
@@ -40,6 +44,7 @@ impl RecordView {
     /// functions that read only the RUN/STOP state and the split.
     pub const RUNNING: RecordView = RecordView {
         stopped: false,
+        shot_hold: false,
         gen: 0,
         gain: [1024; 2],
         rail: Rail::HIGHEST,

@@ -94,7 +94,8 @@ pub(super) fn poll_done(
 /// statistics count it, fw pass_measure_update). Math source: the run measured the Math stream; the
 /// channels beside it never count. Channel source: not counted only for a thinned run that measured
 /// no lane (a run without thinning measures every lane it measures at all). A lane of a held record
-/// that has its value already (a run after a pan or `Acquire::view`) is no new measurement.
+/// that has its value already (a run after a pan or `Acquire::view`) is no new measurement, nor is
+/// the record that a screenshot holds (`RecordView::shot_hold`).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 fn publish_meas(
@@ -146,7 +147,7 @@ fn publish_meas(
     }
     let of_source =
         if math_source { plan.measure_renews(Lane::Math.slot() as u8) } else { renewed || !kept };
-    if of_source && !again {
+    if of_source && !again && !rec.shot_hold {
         res.meas_seq = res.meas_seq.wrapping_add(1);
     }
     (latest.setup, latest.picture_tb, latest.gen) = (*setup, rec.picture_tb(setup.tb), gen);
@@ -219,7 +220,9 @@ pub(super) fn hold_frame(
         // The Trend ring stays in the hold's lane-1 half (lane 1 = CH2 then goes unheld)
         bufs.hold.draw_trend(bufs.frame.lane2_mut());
     }
-    if bufs.hold.mode() == HoldMode::Normal {
+    // Mask shows the frame as it is; the record that a screenshot holds is not tested again
+    let untested = bufs.hold.mode() == HoldMode::Mask && rec.shot_hold;
+    if bufs.hold.mode() == HoldMode::Normal || untested {
         return;
     }
     // The record generation was held at a run's first take (`capture_run_means`; it stays held

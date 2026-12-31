@@ -320,6 +320,7 @@ impl<'v> Remote<'v> {
         let f = self.facts();
         scope_core::record_view::RecordView {
             stopped: f.record_stopped,
+            shot_hold: false,
             gen: f.record_gen,
             gain: [1024; 2],
             rail: scope_core::meas_stream::Rail::HIGHEST,

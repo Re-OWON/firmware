@@ -254,6 +254,7 @@ fn loop_runs(s: &Setup, reads: RunReads, runs: usize) -> String {
         overlap_record(&mut m, k);
         let rec = RecordView {
             stopped: true,
+            shot_hold: false,
             gen: LOOP_GEN,
             gain: [1024; 2],
             rail: scope_core::meas_stream::Rail::HIGHEST,
@@ -274,6 +275,7 @@ fn ets_runs(s: &Setup) -> String {
     for gen in [1, 2] {
         let rec = RecordView {
             stopped: false,
+            shot_hold: false,
             gen,
             gain: [1024; 2],
             rail: scope_core::meas_stream::Rail::HIGHEST,

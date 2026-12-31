@@ -120,6 +120,7 @@ fn acquire_start_writes_the_start_sequence() {
             RunState::Running,
             RecordView {
                 stopped: false,
+                shot_hold: false,
                 gen: 1,
                 gain: a.ets_gain(),
                 rail: scope_core::meas_stream::Rail::HIGHEST,
@@ -194,6 +195,7 @@ fn acquire_run_stop_stops_and_resumes() {
             RunState::Stopped { shot: false },
             RecordView {
                 stopped: true,
+                shot_hold: false,
                 gen: 2,
                 gain: a.ets_gain(),
                 rail: scope_core::meas_stream::Rail::HIGHEST,
@@ -212,6 +214,7 @@ fn acquire_run_stop_stops_and_resumes() {
             RunState::Running,
             RecordView {
                 stopped: false,
+                shot_hold: false,
                 gen: 3,
                 gain: a.ets_gain(),
                 rail: scope_core::meas_stream::Rail::HIGHEST,
@@ -370,6 +373,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
         a.record(),
         RecordView {
             stopped: false,
+            shot_hold: false,
             gen: gen + 1,
             gain: a.ets_gain(),
             rail: scope_core::meas_stream::Rail::HIGHEST,

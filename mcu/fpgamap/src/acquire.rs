@@ -204,6 +204,7 @@ impl Acquire {
     pub fn record(&self) -> RecordView {
         RecordView {
             stopped: self.run.stopped(),
+            shot_hold: self.run == RunState::ShotHold,
             gen: self.record_gen,
             gain: self.ets_gain(),
             rail: self.last_fe.as_ref().map_or(Rail::HIGHEST, Rail::of),
