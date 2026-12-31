@@ -21,8 +21,8 @@ For channel 2 press F2 (Source).
 If a value reads `-`, the record does not contain it. Freq, Period and Duty need whole periods: choose a longer time
 per division. They can also read `-` for a burst of up to 8 periods that never returns to its rest level: measure its
 period with the cursors, see below. All values but Freq and Period read `-` when the signal is far too large for the
-screen: choose more volts per division. A signal too fast for the time per division gives `-` for Freq and for every
-time: choose a shorter one.
+screen: choose more volts per division. With Source Math those two read `-` as well. A signal too fast for the time per
+division gives `-` for Freq and for every time: choose a shorter one.
 
 Gain, Phase and Delay compare channel 2 with channel 1 at the frequency of the generator, so drive the circuit with it.
 They read `-` while its output is off.
