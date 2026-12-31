@@ -16,9 +16,11 @@ screen: where one point of the trace covers many samples, its row is the middle 
 With Segments it holds the capture on the screen; the file does not say which one, so note its number.
 
 Wave csv and Image bmp replace a file with the same number.
-If the power goes during a save, that file is damaged until you save it again. A log keeps its rows, but those of the last 10 seconds can be missing.
+If the scope is switched off during a save, by the key, the timer or a low battery, no file with that number is left.
+If the power is cut, that file is damaged until you save it again, and it can hold old rows after the new ones. A log keeps its rows, but those of the last 10 seconds can be missing.
 
 At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
+A save that has begun and then ends with `Busy`, `No data` or `Error` can leave no file with that number, not even the old one.
 The scope does not save while its battery is low.
 
 On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
