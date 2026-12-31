@@ -43,7 +43,7 @@ four values every second about 6 hours. Then the log ends with the note `Log ful
 3. Choose a free number with F2 (File no.): 1 is `LOG1.CSV`.
 4. Press F3 (Start). The same key, now Stop, ends the log.
 
-The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. With a length of 32K or 64K it decodes only the part of the screen around the trigger: about a quarter of the screen at 32K and an eighth at 64K, more at some times per division. Frames between two records are missing in the file, also those of the about 5 seconds in which an image is saved. The first record after a changed setting is not decoded.
+The scope decodes at most 10 records a second, and of each record at most 32 items in the shown window. With a length of 32K or 64K it decodes only the part of the screen around the trigger: about a quarter of the screen at 32K and an eighth at 64K, more at some times per division. Frames between two records are missing in the file, also those of the about 5 seconds in which an image is saved. The first record after a changed setting is not decoded. A frame that ends after the decoded part is written without its last bytes and its check.
 
 Two rows of the file are no frames; the column Type names them, the column Data holds a number. `Lost`: so many frames of a record were not written. `List full`: the record held 32 items or more, the rest is missing.
 
