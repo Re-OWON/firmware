@@ -245,7 +245,7 @@ print(os.read(scope, 4096).decode())
 | `:FFT:PEAK?` | up to five peaks, strongest first: frequency in Hz, level, frequency, ..; the level is dB as on the screen, with `:FFT:UNIT DBV` dBV (dBA with a current probe), except for `MATH`; `9.91e37,9.91e37` without a peak. After a change wait for one spectrum before `:FFT:PEAK?` |
 | `:FUNCtion SINe`, `:FUNCtion:FREQuency 1000` | shape and frequency of the generator |
 | `:FUNCtion:SPECification?` | `OUT` when the generator screen shows `Out of spec`, else `IN` |
-| `:FUNCtion:AMPLitude 2` | also `OFFSet`, `HIGHt`, `LOW` in V, `PERiod`, `WIDTh`, `RISing`, `FALing` in s, `SYMMetry` in percent. `DTYCycle` is in permille: `500` is 50 % |
+| `:FUNCtion:AMPLitude 2` | also `OFFSet`, `HIGHt`, `LOW` in V, `PERiod`, `WIDTh`, `RISing`, `FALing` in s, `SYMMetry` in percent. `DTYCycle` is in permille: `500` is 50 %. On `DC` only `OFFSet` sets the level: `AMPLitude`, `HIGHt` and `LOW` change nothing, and `:SYSTem:ERRor?` reads `-221` |
 | `:CHANnel ON` | generator output on |
 | `:MODe DMM` | the multimeter; `OSC` the scope, `AG` the generator |
 | `:DMM:CONFigure RESistance` | the function; also `DIODe`, `CONTinuity`, `CAPacitance`, and `:DMM:CONFigure:VOLTage DC`, `:DMM:CONFigure:CURRent AC` |

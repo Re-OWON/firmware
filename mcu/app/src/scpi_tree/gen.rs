@@ -69,15 +69,18 @@ fn scaled_ratio(call: &mut Call, units: &[&str], scale: Scale, cap: u64) -> Resu
     Ok(call.params.scaled(units)?.ratio(scale, cap))
 }
 
-/// A generator value (unit and scale: `gen_scale`).
+/// A generator value (unit and scale: `gen_scale`). -221 for a value the shape does not have: DC
+/// takes its level from OFFSet alone.
 #[inline(never)]
 pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let (unit, exp) = gen_scale(field);
     let v = scaled_ratio(call, &[unit], Scale::pow10(-exp), GEN_CAP)?;
     call.params.done()?;
-    i.edit_gen(|g| {
-        g.set(field, v);
-    })?;
+    let mut g = i.gen();
+    if !g.set(field, v) {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
+    i.set_gen(g)?;
     i.inst.pending.set_by.freq |= matches!(field, Field::Freq | Field::Period);
     Ok(())
 }
@@ -141,7 +144,7 @@ fn load_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 /// INF = High Z, a number = ohm (clamped by GenSettings).
 fn load_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     // INF / a number in ohm with the 488.2 multipliers (`1k`, `1kOHM` = 1000; a bare `1M` would be
-    // milli); other mnemonics -224. `scaled` rejects another unit with -224 too.
+    // milli); other mnemonics -224, another unit -131 (`scaled`).
     let mut peek = call.params;
     let ohm = match peek.required()? {
         Param::Mnemonic(m) if m.eq_ignore_ascii_case("INF") => {

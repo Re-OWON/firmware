@@ -11,6 +11,7 @@ The serial port and the USB instrument take the same SCPI commands and give the 
 | On Linux | `/dev/ttyACM0` or the next free number | `/dev/usbtmc0` |
 | A message | one line; it starts with `*` or `:` | one line |
 | Longest message | 288 characters | 512 characters with the line end |
+| A longer message | is dropped, the answer is `ERR line too long` | is dropped, `:SYSTem:ERRor?` reads `-363` |
 
 A message with a `?` gets an answer. A command that the scope does not know gets none, and
 neither does a query for the samples of a channel during a Wave csv save or Self-cal: `:SYSTem:ERRor?` reads the error.

@@ -2766,6 +2766,24 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     b.no_error();
 }
 
+/// DC has no amplitude, High or Low: a script that sets one gets an error, not an output that
+/// silently stays at the old level.
+#[test]
+fn a_level_dc_does_not_have_is_a_settings_conflict() {
+    let mut b = Bench::new();
+    b.run(":FUNCtion DC");
+    b.run(":FUNCtion:OFFSet 1");
+    b.no_error();
+    let before = *b.app.gen;
+    b.take_changes();
+    for set in [":FUNCtion:AMPLitude 2", ":FUNCtion:HIGHt 2", ":FUNCtion:LOW -2"] {
+        b.run(set);
+        assert_eq!(b.run(":SYSTem:ERRor?"), "-221,\"Settings conflict\"", "{set}");
+        assert_eq!(*b.app.gen, before, "{set}");
+        assert_eq!(b.take_changes(), 0, "{set}: nothing staged");
+    }
+}
+
 /// The saved generator form restores the shape set over `:FUNCtion` after a serial test frame left
 /// its Type (`:FUNCtion UART`, then `SINe`): a non-Arb shape never plays the Type, so the stale
 /// file / bits Type must not drop the shape at restore.
