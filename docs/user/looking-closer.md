@@ -40,6 +40,7 @@ ETS builds one trace from many captures of a repeating signal. Use it at 20 ns p
 1. Set the generator to Sine, 27.07 MHz and 1 V, and the scope to 5 ns per division. Get a steady picture. A round
    frequency such as 25 MHz does not work: the generator runs from the clock of the scope.
 2. Press HOR, then F1 (Acquisition) until it reads ETS. The H box shows ETS when the trace is complete.
+   A grey ETS means not complete, or not possible: with Math on or after a Single.
 
 If it shows "ETS?", the signal does not repeat well enough, and you see the ordinary trace.
 
@@ -79,11 +80,14 @@ In HOR > Hold (page 2):
 - **Envelope** keeps every place the trace has been.
 - **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test; a change of a scope setting, such as the position or the trigger level, ends it.
 
+With Measure > Auto > Trend on, Average, Persist and Envelope work on channel 1 only.
+
 To test against a mask:
 
 1. Set Segments to Off, the generator to Sine, 1 kHz and 1 V, the scope to Sample, then press Auto.
 2. Press HOR, F4 for page 2, then F3 (Hold) until it reads Envelope. Wait until it no longer grows.
 3. Press F3 once more for Mask. The Envelope, a little wider, is now the band. It takes the place of reference R4 until Mask ends.
+   With both channels on, the band drawn is that of channel 1; channel 2 is tested against its own.
 4. On the generator set the amplitude to 1.6 V, the fault. HOR > On fail (F1 on page 2) > Stop stops at the first bad trace.
    Read the counts first: moving the picture or changing its time per division ends Mask and clears them. The trace stays.
 

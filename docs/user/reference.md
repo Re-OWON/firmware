@@ -125,7 +125,7 @@ A field that does not apply is hidden, and the fields after it move up.
 | 2 | Decode | the table below |
 | 2 | Bode | Start, Stop, Points (50, 100, 150, 300); page 2: Go, Export |
 
-Show > All shows all values, not only the marked ones. +2 at the lower right (with Stats: at the left of the header line) means that two more values have no room. Trend draws the first marked value as a curve over time.
+Show > All shows all values, not only the marked ones. +2 at the lower right (with Stats: at the left of the header line) means that two more values have no room. Trend draws the first marked value as a curve over time. With Trend on, HOR > Hold (Average, Persist, Envelope) works on channel 1 only.
 
 Type has Freq, Period, Ampl, Min, Max, Pk-pk, Mean, RMS, Rise, Fall, +PW, -PW, Gain, Phase, Delay, Duty, VA, PF and "Clear all".
 
@@ -250,6 +250,9 @@ print(os.read(scope, 4096).decode())
 | `:MODe DMM` | the multimeter; `OSC` the scope, `AG` the generator |
 | `:DMM:CONFigure RESistance` | the function; also `DIODe`, `CONTinuity`, `CAPacitance`, and `:DMM:CONFigure:VOLTage DC`, `:DMM:CONFigure:CURRent AC` |
 | `:DMM:MEAS?` | the reading in V, A, Ω or F; `9.91e37` = no value; after a new function or `:DMM:REL` wait for the next reading |
+| `:DMM:REL ON` | later readings are the difference to this one, `OFF` ends it; `-221` on AC, while the reading is held, and while a range of `:DMM:RANGe` is not reached yet |
+| `:DMM:AUTO ON` | automatic range; `OFF` leaves it, `-221` on mV and mA |
+| `:DMM:RANGe 20V` | a fixed range, with its function; a voltage or current word keeps AC or DC. `200MV`, `2V`, `20V`, `200V`, `1000V` or `750V`; `200OHM`, `2KOHM`, `20KOHM`, `200KOHM`, `2MOHM`, `20MOHM`, `100MOHM`; `2.4V`, `24KOHM` and the like are the same ranges. `MV`, `V`, `MA` or `200MA`, `A` or `10A` choose the input, `ON` the automatic range. Write the words in full: there is no short form. `:DMM:RANGe?` answers the word, `-221` for diode and continuity |
 
 Record, trigger, samples and decoding:
 

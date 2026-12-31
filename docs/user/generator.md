@@ -57,3 +57,16 @@ Example: a sine whose height goes up and down (AM).
 
 With Mod on Burst the output rests between the bursts: Sine at the offset, Square at High level, Ramp and Pulse at Low level (Ramp with Symmetry 0 % at High level), Arb at the first value of its shape.
 With Sweep or FM on a Pulse, Rise, Fall and Width are those of the set Frequency: they get longer where the frequency is lower, the duty stays.
+
+## Own shapes
+
+Put a text file named `ARB1.CSV` to `ARB8.CSV` into the top folder of the drive, choose Arb with F1 and set the row Type to ARB1 to ARB8.
+
+- One value per line, 2 to 65536 values. The file is one period.
+- The lowest value becomes Low level and the highest High level: the volts in the file do not set the level.
+- A line that does not start with a number is skipped, so a header may stay.
+- Of several columns the last number counts. Commas, semicolons, tabs and spaces separate columns.
+- A decimal comma works, also with an exponent (`0,5`, `1,22E-16`), but write no unit behind such a value.
+- A file whose lines are all a whole number, a comma and digits, with the number rising by 1 (`0,5` `1,7` `2,9`), is read as number and value. Use a decimal point there.
+
+`ARB1.CSV: bad file` shows for fewer than 2 values, more than 65536, or values that are all equal. Without the file it is `No file`. The shape before stays.

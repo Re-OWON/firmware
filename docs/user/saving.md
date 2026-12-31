@@ -78,7 +78,9 @@ These are not stored: Math and its low-pass, FFT, Bode, Trend, Stats and All of 
 ## Compare with an earlier trace
 
 1. Press Save, F2 (Reference). Choose the channel with F1 (Source) and a place from R1 to R4 with F2 (Target). With the FFT on, Source CH2 saves the spectrum.
-2. Press F4 (Save): the trace is stored and shown. F3 (Display) hides it and shows it again.
+2. Press F4 (Save): the trace is stored and shown. F3 (Display) hides it and shows it again. After a restart it is hidden until you press F3 (Display).
+
+The line at the upper left, for example `R1 CH1 1.00V 500μs`, gives the scales of the reference. They do not follow the channel.
 
 A saved spectrum is drawn only over a spectrum with the same start, frequency per division and level scale. Otherwise its line reads, for example, `R1 hidden 50.0kHz/div`; set the FFT as it was at the save to see it again.
 
