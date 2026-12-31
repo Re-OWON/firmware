@@ -88,7 +88,7 @@ pub(crate) fn scaling(min: &Dec, max: &Dec) -> Option<(i32, i64, i64)> {
 }
 
 /// The integer before the decimal point of a value with at most `DIGITS` digits there.
-pub(crate) fn whole(v: &Dec) -> i64 {
+fn whole(v: &Dec) -> i64 {
     v.fixed(0)
 }
 
@@ -194,9 +194,14 @@ impl Fields {
         }
     }
 
-    /// The line so far is one integer of at most `DIGITS` digits.
-    fn is_first_integer(&self) -> bool {
-        self.flags & LATER == 0 && self.num == Num::Int && self.e == 0
+    /// The running field so far is one integer of at most `DIGITS` digits.
+    fn is_integer(&self) -> bool {
+        self.num == Num::Int && self.e == 0
+    }
+
+    /// The running field is the line's first one.
+    fn is_first(&self) -> bool {
+        self.flags & LATER == 0
     }
 
     /// The line ends: its value (None: skipped / no numeric field).
@@ -274,21 +279,21 @@ impl Fields {
     }
 }
 
-/// The running line against the form `<integer>,<digits>`, which is either an index with its value
-/// or one value with a decimal comma.
+/// Whether every `,` of the running line can be a decimal point: each stands in a column of the
+/// form `<integer>,<digits>`. Columns are separated by blanks before a number.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Form {
-    /// Up to the first `,`.
+    /// Up to the `,` of the running column.
     Whole,
     /// The `,` after an integer of at most `DIGITS` digits.
     Comma,
     /// The form holds.
     Digits,
-    /// Blanks after it: the form holds.
+    /// Blanks after it: the form holds, a number starts the next column.
     Blanks,
-    /// Another line.
+    /// A `,` of the line is a separator.
     Other,
-    /// The file holds a `;`: no line of it has the form.
+    /// The file holds a `;`: its lines without one are comma lines.
     Semicolon,
 }
 
@@ -296,15 +301,18 @@ enum Form {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Line {
     pub value: Dec,
-    /// The value with the `,` as the decimal point, when the line has the form `<integer>,<digits>`
-    /// and the file held no `;` so far.
+    /// The value with the `,` as the decimal point (a line without `,`: the same value); None =
+    /// a `,` of the line is a separator, or the file held a `;` so far.
     pub decimal: Option<Dec>,
+    /// The integer before the `,` of a line that is `<integer>,<digits>` alone: maybe an index.
+    pub index: Option<i32>,
 }
 
 /// Byte-by-byte line parser of one file (state kept across clusters). Two readings of every line
-/// run side by side: `comma` ends a field at `,` and at blanks before a number, `semi` ends it at
-/// `;` and takes `,` as a decimal point. The line's value is the `semi` one when the line holds a
-/// `;` or the file has decimal commas (`with_decimal_comma`), else the `comma` one.
+/// run side by side: both end a field at blanks before a number (`semi` only up to the line's first
+/// `;`), `comma` also at `,`; `semi` ends it at `;` too and takes `,` as a decimal point. The
+/// line's value is the `semi` one when the line holds a `;` or the file has decimal commas
+/// (`with_decimal_comma`), else the `comma` one.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parser {
     comma: Fields,
@@ -348,14 +356,19 @@ impl Parser {
     /// One byte; Some = the line it ended, when that has a value.
     pub fn byte(&mut self, b: u8) -> Option<Line> {
         self.has_semi |= b == b';';
-        if self.blank && matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.') {
+        let column = self.blank && matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.');
+        if column {
             self.comma.end_at_blank();
+            if !self.has_semi {
+                self.semi.end_at_blank();
+            }
         }
         self.blank = matches!(b, b' ' | b'\t');
         if b != b'\n' {
             self.form = match (self.form, b) {
                 (Form::Semicolon, _) | (_, b';') => Form::Semicolon,
-                (Form::Whole, b',') if self.comma.is_first_integer() => Form::Comma,
+                (Form::Blanks, _) if column => Form::Whole,
+                (Form::Whole, b',') if self.semi.is_integer() => Form::Comma,
                 (Form::Whole, b',') => Form::Other,
                 (Form::Whole, _) => Form::Whole,
                 (Form::Comma | Form::Digits, b'0'..=b'9') => Form::Digits,
@@ -363,6 +376,7 @@ impl Parser {
                 (Form::Comma | Form::Digits | Form::Blanks | Form::Other, _) => Form::Other,
             };
         }
+        let one_column = self.semi.is_first();
         let semi = self.semi.byte(match b {
             b',' => b'.',
             b';' => b',',
@@ -372,7 +386,10 @@ impl Parser {
         if b != b'\n' {
             return None;
         }
-        let decimal = if matches!(self.form, Form::Digits | Form::Blanks) { semi } else { None };
+        let holds = matches!(self.form, Form::Digits | Form::Blanks);
+        let decimal = if holds || self.form == Form::Whole { semi } else { None };
+        // at most 9 digits (`Fields::is_integer`)
+        let index = decimal.filter(|_| holds && one_column).map(|v| whole(&v) as i32);
         let value = if self.has_semi {
             semi
         } else if self.decimal_comma {
@@ -384,7 +401,7 @@ impl Parser {
         if self.form != Form::Semicolon {
             self.form = Form::Whole;
         }
-        value.map(|value| Line { value, decimal })
+        value.map(|value| Line { value, decimal, index })
     }
 
     /// The lines of `data` that have a value to `each` in order, then a last line without its line

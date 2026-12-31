@@ -4,7 +4,7 @@
 //! file again and feeds the virtual table samples in order to `fpgamap::gen::Upload` (9-sample
 //! window). Integer arithmetic only. The text rules (number forms, separators, decimal comma, byte
 //! order mark, 2..=65536 values) and the mapping to table codes are in README.md, section "arb".
-use crate::arb_text::{Dec, Line, Parser, code, scaling, whole};
+use crate::arb_text::{Dec, Line, Parser, code, scaling};
 use crate::{FileName, FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::Bus;
@@ -72,9 +72,9 @@ enum Comma {
     Unseen,
     /// Every line is `<integer>,<digits>` and the integers rise by 1: an index column.
     Index,
-    /// Every line is `<integer>,<digits>`, the integers are no index: a decimal point.
+    /// A decimal point fits every line (`Line::decimal`), and they are no index column.
     Decimal,
-    /// Another line form is there: a separator.
+    /// It does not fit one of the lines: a separator.
     Separator,
 }
 
@@ -96,15 +96,14 @@ impl Commas {
             self.comma = Comma::Separator;
             return;
         };
-        let integer = whole(&v) as i32; // at most 9 digits (`Line::decimal`)
         let first = matches!(self.comma, Comma::Unseen);
-        self.comma = match self.comma {
-            Comma::Unseen => Comma::Index,
-            Comma::Index if integer == self.next => Comma::Index,
-            Comma::Index | Comma::Decimal => Comma::Decimal,
-            Comma::Separator => return,
+        self.comma = match (self.comma, line.index) {
+            (Comma::Separator, _) => return,
+            (Comma::Unseen, Some(_)) => Comma::Index,
+            (Comma::Index, Some(index)) if index == self.next => Comma::Index,
+            (Comma::Unseen | Comma::Index | Comma::Decimal, _) => Comma::Decimal,
         };
-        self.next = integer + 1;
+        self.next = line.index.map_or(0, |index| index + 1);
         self.range.add(v, first);
     }
 

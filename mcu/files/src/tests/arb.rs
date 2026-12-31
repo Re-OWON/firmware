@@ -242,7 +242,12 @@ fn arb_number_forms_lines_and_fields() {
 
 /// The values of `text` in pass 1, read in chunks of `cut` bytes.
 fn values(text: &[u8], cut: usize) -> Vec<Dec> {
-    let (mut p, mut v) = (Parser::new(), Vec::new());
+    values_by(Parser::new(), text, cut)
+}
+
+/// The values `p` reads in `text`, in chunks of `cut` bytes.
+fn values_by(mut p: Parser, text: &[u8], cut: usize) -> Vec<Dec> {
+    let mut v = Vec::new();
     for (i, part) in text.chunks(cut).enumerate() {
         p.run(part, (i + 1) * cut >= text.len(), |line| {
             v.push(line.value);
@@ -254,11 +259,16 @@ fn values(text: &[u8], cut: usize) -> Vec<Dec> {
 
 /// Each `text` has the values of its `same_as`, cut into chunks of every length.
 fn lines_read_as(cases: &[(&[u8], &[u8])]) {
+    lines_read_by(Parser::new(), cases);
+}
+
+/// `lines_read_as` for the lines as `p` reads them.
+fn lines_read_by(p: Parser, cases: &[(&[u8], &[u8])]) {
     for (text, same_as) in cases {
         let want = values(same_as, same_as.len());
         for cut in 1..=text.len() {
             assert_eq!(
-                values(text, cut),
+                values_by(p, text, cut),
                 want,
                 "{}, chunks of {cut}",
                 String::from_utf8_lossy(text)
@@ -318,10 +328,19 @@ fn arb_blanks_before_a_number_separate_fields() {
     }
 }
 
-/// A one-column file with decimal commas plays its values, not the digits after the comma; an index
-/// column before whole values stays an index.
+/// A file with decimal commas plays its values, not the digits after the comma, also with whole
+/// values between them and with an index in a column of its own; an index before a `,` stays one.
 #[test]
 fn arb_decimal_comma_without_a_semicolon() {
+    lines_read_by(
+        Parser::with_decimal_comma(true),
+        &[
+            (&b"0,5\n1\n-0,3 \r\n"[..], &b"0.5\n1\n-0.3\n"[..]),
+            (b"0\t0,5\n1\t-0,3", b"0.5\n-0.3\n"),
+            (b"0,5\t \t0,7\n0 s\t1,25\r\n", b"0.7\n1.25\n"),
+            (b"0\t1\n0\t0.5\n", b"1\n0.5\n"),
+        ],
+    );
     for (text, vals) in [
         (&b"0,5\n0,7\n-0,3\n"[..], &[5i64, 7, -3][..]),
         (b"-0,3\r\n0,5 \r\n1,25", &[-30, 50, 125]),
@@ -331,6 +350,18 @@ fn arb_decimal_comma_without_a_semicolon() {
         (b"0,5\n1,7\n2,3\n", &[5, 7, 3]),
         (b"-1,5\n0,7\n1,3\n", &[5, 7, 3]),
         (b"999998,5\n999999,7\n1000000,3\n", &[5, 7, 3]),
+        // whole values, as a spreadsheet writes 1,0; without them these integers rise by 1
+        (b"0,5\n1\n0,7\n", &[5, 10, 7]),
+        (b"0\n0,5\n1\n1,5\n2\n", &[0, 5, 10, 15, 20]),
+        (b"0,5\n1,5\n2\n", &[5, 15, 20]),
+        (b"3\n1\n2\n", &[3, 1, 2]),
+        // an index in a column of its own, also where the values' integers rise by 1
+        (b"0\t0,5\n1\t-0,3\n2\t1\n", &[5, -3, 10]),
+        (b"0\t0,5\n1\t1,5\n2\t2,5\n", &[5, 15, 25]),
+        (b"0\t0.5\n1\t-0.3\n", &[5, -3]),
+        // a `,` before a blank separates, and with it every `,` of the file
+        (b"0, 0.5\n1, -0.3\n", &[5, -3]),
+        (b"0, 0,5\n1, 0,7\n", &[5, 7]),
         // one value line of another form, also the last one: the `,` separates
         (b"4,5\n4,7\n4,-3\n", &[5, 7, -3]),
         (b"4,5\n4,7\n4, 3\n", &[5, 7, 3]),
@@ -349,6 +380,16 @@ fn arb_decimal_comma_without_a_semicolon() {
         format!("{sign}{},{:03}\r\n", v.abs() / 1000, v.abs() % 1000)
     };
     loads_to(vals.iter().map(decimal).collect::<String>().as_bytes(), &reference(&vals));
+    // as a spreadsheet writes them: no zeros at the end, whole values without the comma
+    let short = |v: &i64| {
+        let text = decimal(v);
+        String::from(text.trim_end().trim_end_matches('0').trim_end_matches(','))
+    };
+    let vals: Vec<i64> = vals.iter().map(|v| v / 100 * 100).collect();
+    let rows = vals.iter().map(|v| short(v) + "\r\n");
+    loads_to(rows.collect::<String>().as_bytes(), &reference(&vals));
+    let rows = vals.iter().enumerate().map(|(i, v)| format!("{i}\t{}\r\n", short(v)));
+    loads_to(rows.collect::<String>().as_bytes(), &reference(&vals));
     let whole: Vec<i64> = vals.iter().map(|v| v.abs()).collect();
     let text: String = whole.iter().enumerate().map(|(i, v)| format!("{},{v}\n", i + 7)).collect();
     loads_to(text.as_bytes(), &reference(&whole));
