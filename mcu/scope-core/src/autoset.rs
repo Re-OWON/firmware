@@ -212,7 +212,8 @@ impl Autoset {
     }
 
     /// One look at channel `ch` of Setup `s`. At the rail: a decade up at position 0, at the
-    /// largest range `Side::pos`. Below the noise floor at GND: a decade down; at the smallest
+    /// largest range `Side::pos`; there it stays once a later look misses the part at the rail,
+    /// as one between two pulses does. Below the noise floor at GND: a decade down; at the smallest
     /// range left an AC channel gets its looks with DC, from `BEHIND_AC_RANGE` on, and else there
     /// is nothing. A look over `ENVELOPE_MS` goes all the way in one step. Below the floor off GND,
     /// a DC voltage: the smallest range that has its line on screen. Else `fit_range` of the
@@ -237,17 +238,21 @@ impl Autoset {
         let far_down = self.looks == Looks::LongEnded && user_range > now.range + DECADE;
         let least = &mut self.least_range[ch.index()];
         let mut fit = Fit { ch: now, found: true, again: false, milli_hz, mid_px: 0 };
-        if at_rail {
-            *least = (now.range + 1).min(RANGE_MAX);
+        let side = &mut self.side[ch.index()];
+        let missed = side.filter(|s| s.is_past(now.pos, seen, floor));
+        if now.range == RANGE_MAX && at_rail {
+            *least = RANGE_MAX;
+            let joined = Side::of(now.pos, seen, floor).joined(*side);
+            *side = Some(joined);
+            fit.ch.pos = joined.pos();
+        } else if let Some(shown) = missed {
+            *side = Some(shown.held());
+            fit.ch.pos = shown.pos();
+        } else if at_rail {
+            *least = now.range + 1;
             fit.ch.range =
                 if far_down { user_range - DECADE } else { (now.range + jump).min(RANGE_MAX) };
-            fit.ch.pos = if now.range == RANGE_MAX {
-                let side = Side::of(now.pos, seen, floor).joined(self.side[ch.index()]);
-                self.side[ch.index()] = Some(side);
-                side.pos()
-            } else {
-                0
-            };
+            fit.ch.pos = 0;
         } else if height < floor && mid.abs() <= floor {
             fit.found = false;
             if now.range > *least {
@@ -364,31 +369,58 @@ fn px_at(uv: i64, range: u8) -> i32 {
     (uv * i64::from(PX_PER_DIV) / i64::from(vdiv_uv(range))) as i32
 }
 
-/// Where a channel at its rail at the largest range is.
+/// Where a channel at its rail at the largest range is, and how far from GND its looks there saw
+/// it (codes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
-    Above,
-    Below,
+    Above(u8),
+    Below(u8),
     /// On both sides of GND, or its nearer extreme within the noise of it.
     Ground,
+    /// A later look missed a part of it: it stays at this position.
+    Held(i8),
 }
 
 impl Side {
     /// Of a look at position `pos`, with `floor` codes of noise.
     fn of(pos: i32, seen: Seen, floor: i32) -> Side {
-        if i32::from(seen.min) - pos >= floor {
-            Side::Above
-        } else if i32::from(seen.max) - pos <= -floor {
-            Side::Below
+        let (above, below) = (i32::from(seen.max) - pos, pos - i32::from(seen.min));
+        // at most 127 + POS_SPAN and 128 + POS_SPAN
+        if below <= -floor {
+            Side::Above(above as u8)
+        } else if above <= -floor {
+            Side::Below(below as u8)
         } else {
             Side::Ground
         }
     }
 
+    /// The signal goes further from GND than a look at position `pos` shows, by more than the
+    /// noise `floor`: the look missed a part of it.
+    fn is_past(self, pos: i32, seen: Seen, floor: i32) -> bool {
+        match self {
+            Side::Above(far) => i32::from(seen.max) - pos + floor < i32::from(far),
+            Side::Below(far) => pos - i32::from(seen.min) + floor < i32::from(far),
+            Side::Ground => false,
+            Side::Held(_) => true,
+        }
+    }
+
+    fn held(self) -> Side {
+        // at most POS_SPAN
+        Side::Held(self.pos() as i8)
+    }
+
     /// With what the looks `before` showed. `Ground` stays, so a channel goes back to position 0
     /// at most once: AUTO does not swing between two positions.
     fn joined(self, before: Option<Side>) -> Side {
-        if before.is_none_or(|b| b == self) { self } else { Side::Ground }
+        match (self, before) {
+            (side, None) => side,
+            (side, Some(before)) if side.pos() != before.pos() => Side::Ground,
+            (Side::Above(a), Some(Side::Above(b))) => Side::Above(a.max(b)),
+            (Side::Below(a), Some(Side::Below(b))) => Side::Below(a.max(b)),
+            (_, Some(before)) => before,
+        }
     }
 
     /// The end of the position span for a signal on one side of GND: it shows all that position 0
@@ -396,9 +428,10 @@ impl Side {
     /// signal goes.
     fn pos(self) -> i32 {
         match self {
-            Side::Above => -POS_SPAN,
-            Side::Below => POS_SPAN,
+            Side::Above(_) => -POS_SPAN,
+            Side::Below(_) => POS_SPAN,
             Side::Ground => 0,
+            Side::Held(pos) => i32::from(pos),
         }
     }
 }

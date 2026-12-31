@@ -379,6 +379,32 @@ fn a_slow_signal_from_ground_up_stays_at_position_zero() {
     }
 }
 
+/// Fault: with both channels on, the look at -3 divisions falls between two pulses of 10 to 50 V,
+/// and AUTO ends with the low level at +2 divisions and the pulses off the screen.
+#[test]
+fn a_slow_pulse_that_a_later_look_misses_stays_on_screen() {
+    for (mv, start_pos) in [10_000, -10_000].into_iter().flat_map(|mv| [(mv, 0), (mv, 75)]) {
+        let sig = Signal {
+            pp_mv: 40_000,
+            mid_mv: 3 * mv,
+            milli_hz: 2500,
+            duty: Some(if mv > 0 { 5 } else { 95 }),
+            noise: None,
+        };
+        for key_ms in keys_ms() {
+            let mut u = user(&two("", [sig, OPEN], [STARTS; 2], End::NoFrequency), V10);
+            u.ch[0].pos = start_pos * mv.signum() as i32;
+            let (s, _, ms) = press(&u, [sig, OPEN], false, key_ms);
+            let ch = s.ch[0];
+            let far_px = ch.pos + px_at(5 * mv * 1000, ch.range);
+            let at = std::format!("{mv} mV from {start_pos} px, key at {key_ms}: {ms} ms, {ch:?}");
+            // a press all of whose looks fall between two pulses fits the low level alone
+            assert!(ch.range < V10 || far_px.abs() <= LEVEL_SPAN_PX, "{at} {far_px} px");
+            assert!(ms <= DEADLINE_MS, "{at}");
+        }
+    }
+}
+
 /// Fault: a slow +-60 V square, of which each look shows one half, sends the trace up and down
 /// until the time of AUTO is over, and it ends on the side of the last look.
 #[test]
