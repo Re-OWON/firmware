@@ -58,7 +58,7 @@ PASS_EVENT = {
     r'^<app::timers::Limits>::chosen': 'a poll of 2 s, a SCPI message that changed something',
     r'^hds307s_fw::pass::timers::upgrade_state': 'a poll of 2 s',
     r'^<app::command::App>::runs_measure_math': 'measure tick (100 ms), start of a take run',
-    r'^<scope_core::measure::Update>::(longest_period_ps|run_mean_is_of_the_record|judge_alias)':
+    r'^<scope_core::measure::Update>::(longest_period_ps|run_mean_is_of_the_record|is_alias)':
         'measure tick (100 ms)',
     r'^scope_core::measure::cold::': 'measure tick (100 ms)',
     r'^<scope_core::measure::cold::': 'measure tick (100 ms)',
