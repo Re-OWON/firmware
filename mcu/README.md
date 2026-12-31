@@ -213,6 +213,10 @@ Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightl
 
     (cd mcu && cargo build --release -p hds307s-fw)
 
+This image alone is built with the LLVM option `-arm-promote-constant` (`mcu/.cargo/config.toml`), which stores small constants inside
+the function that uses them and can, by a fault of LLVM, store one twice. The build itself checks that: its linker
+`toolchain/flash/link_cold.py` refuses such an image and names the function (for a finished ELF: `link_cold.py --check-promoted ELF`).
+
 Output: `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` (ELF).
 
 Stack-frame + placement check of the release ELF (exit 1 on a frame > 1 KB outside the allowed list, or a hot symbol

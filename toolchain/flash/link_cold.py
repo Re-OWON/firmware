@@ -4,7 +4,8 @@
   link_cold.py [-flavor gnu] <ld.lld args...>          linker mode (rustc calls it; rust-lld = $LINK_COLD_LLD or the one of the sysroot);
                                                        writes the output and <out>.linkcold/
   link_cold.py --analyse PASS1_ELF PASS1_MAP [--list]  census of an --emit-relocs ELF + its map (no link); --list prints names
-  link_cold.py --check-listed COLD_AUTO_X PASS2_MAP    the pass-2 check alone (exit 1 + names when one matches no section)"""
+  link_cold.py --check-listed COLD_AUTO_X PASS2_MAP    the pass-2 check alone (exit 1 + names when one matches no section)
+  link_cold.py --check-promoted ELF                    the check of the constants inside functions alone (`promoted_fault`; exit 1 = refused)"""
 import bisect, glob, os, re, shutil, struct, subprocess, sys
 
 COLD_OUT = '.text_fmt_slow'
@@ -14,6 +15,9 @@ CAND_RE = re.compile(r'^(\.rodata\.\.Lanon\.|\.rodata\.\.Lswitch\.table\.|\.text
 INCLUDE_NAME = 'cold_auto.x'
 # set in pass 1 only: mcu/fw/memory.x then does not limit the fast block (unsorted literals)
 FIRST_PASS_SYMBOL = '_link_cold_first_pass'
+# fewer constants with an address inside functions than this = LLVM did not promote: about 680 in the
+# firmware with the option, 1 without it
+PROMOTED_MIN = 50
 
 # ---------------------------------------------------------------------------------------------- map
 
@@ -50,7 +54,7 @@ def parse_map(text):
 
 # -------------------------------------------------------------------------------------------- ELF32
 
-SHT_SYMTAB, SHT_REL, SHF_ALLOC = 2, 9, 2
+SHT_SYMTAB, SHT_REL, SHF_ALLOC, SHF_EXECINSTR = 2, 9, 2, 4
 STT_FUNC, STT_SECTION = 2, 3
 R_ARM_ABS32, R_ARM_THM_CALL, R_ARM_THM_JUMP24 = 2, 10, 30
 R_ARM_THM_JUMP19, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_MOVT_ABS = 51, 47, 48
@@ -99,6 +103,10 @@ class Elf:
                 o = s['off'] + addr - s['addr']
                 return self.data[o:o + n]
         return None
+
+    def code_ends(self):
+        """End addresses of the sections with code."""
+        return {s['addr'] + s['size'] for s in self.sh if s['flags'] & SHF_EXECINSTR}
 
     def relocs(self):
         """[(r_offset VA, type, symbol index)] of every REL section that applies to an allocated section."""
@@ -288,6 +296,98 @@ def drop_names(include_text, names):
 
 # --------------------------------------------------------------------------------------------- link
 
+# ------------------------------------------------------------------------------- promoted constants
+
+
+def literal_uses(code, base):
+    """Thumb code -> (addresses taken with adr, addresses read by a pc-relative load, starts of tbb / tbh tables)."""
+    taken, read, tables = set(), set(), set()
+    half = struct.unpack('<%dH' % (len(code) // 2), code[:len(code) & ~1])
+    i = 0
+    while i < len(half):
+        h, at = half[i], base + 2 * i
+        pc = (at + 4) & ~3
+        if h >> 11 < 0x1d:  # 16 bit
+            if h >> 11 == 0x14:
+                taken.add(pc + (h & 0xff) * 4)
+            elif h >> 11 == 9:
+                read.add(pc + (h & 0xff) * 4)
+            i += 1
+            continue
+        k = half[i + 1] if i + 1 < len(half) else 0
+        i += 2
+        if h & 0xfbff in (0xf20f, 0xf2af) and not k & 0x8000:  # adr.w after / before pc
+            imm = (h >> 10 & 1) << 11 | (k >> 12 & 7) << 8 | k & 0xff
+            taken.add(pc - imm if h & 0xa0 else pc + imm)
+        elif h == 0xe8df and k & 0xffe0 == 0xf000:
+            tables.add(at + 4)
+        elif h & 0xfe1f == 0xf81f:  # ldr.w, ldrb.w, ldrh.w and the signed ones
+            read.add(pc + (k & 0xfff) * (1 if h & 0x80 else -1))
+        elif h & 0xff3f == 0xed1f or h & 0xfe5f == 0xe85f and h & 0x120:  # vldr, ldrd
+            read.add(pc + (k & 0xff) * (4 if h & 0x80 else -4))
+    return taken, read, tables
+
+
+def promoted_constants(elf):
+    """(number of constants inside functions whose address is taken, [(function, address, address of a second copy)]).
+
+    With -arm-promote-constant (LLVM 23.1, ARMISelLowering.cpp promoteToConstantPool) a constant of at most 64 B that one
+    function alone uses becomes an entry of the literal pool of that function, and each use takes its address with adr. adr
+    reaches 1020 B or 4095 B; for a use farther away ARMConstantIslandPass.cpp makes a second entry. For a number that is
+    harmless, here two uses of one address get different values: `p == q` is false, `end - begin` of one slice is wrong. It is
+    the only place that does so: tail merging, tail duplication, if-conversion and rematerialization copy the adr and keep the
+    entry (ARMBaseInstrInfo.cpp duplicateCPV makes new entries for position-independent loads only), the outliner refuses
+    an instruction with a pool entry (TargetInstrInfo.cpp getOutliningType), and functions are inlined before the promotion.
+
+    Read from the ELF, not from the assembly of rustc: rustc generates code a second time for `--emit asm`, and the two
+    differ in some functions. An entry ends at the next one that is used or at the end of the data ($d). Two entries of one
+    function whose addresses are taken are copies when the shorter one is the start of the longer one: that can name two
+    different constants, but misses no copy. A copy that is only read is harmless and not counted."""
+    symbols = elf.symbols()
+    marks = sorted({(v, n[:2]) for n, v, _, sec in symbols if sec and re.match(r'\$[atd](\.|$)', n)})
+    names = {v & ~1: n for n, v, typ, sec in symbols if typ == STT_FUNC and sec}
+    edges = sorted({v for v, _ in marks} | set(names)
+                   | elf.code_ends())
+    kind, func, per_func = dict(marks), None, {}
+    state = None
+    for lo, hi in zip(edges, edges[1:]):
+        state, func = kind.get(lo, state), lo if lo in names else func
+        data = elf.read(lo, hi - lo)
+        if data is None or func is None:
+            continue
+        uses, pools = per_func.setdefault(func, ([], []))
+        if state == '$t':
+            uses.append(literal_uses(data, lo))
+        elif state == '$d':
+            pools.append((lo, data))
+    count, copies = 0, []
+    for func, (uses, pools) in sorted(per_func.items()):
+        taken, read, tables = (set().union(*(u[n] for u in uses)) for n in range(3))
+        starts, entries = sorted(taken | read | tables), []
+        for lo, data in pools:
+            inside = [a for a in starts if lo <= a < lo + len(data)]
+            for a, end in zip(inside, inside[1:] + [lo + len(data)]):
+                if a in taken and a not in tables:
+                    entries.append((a, data[a - lo:end - lo]))
+        count += len(entries)
+        for i, (a, x) in enumerate(entries):
+            copies += [(names[func], a, b) for b, y in entries[i + 1:] if x.startswith(y) or y.startswith(x)]
+    return count, copies
+
+
+def promoted_fault(data):
+    """Why the firmware ELF `data` must not be used, '' = good."""
+    count, copies = promoted_constants(Elf(data))
+    if copies:
+        return ('LLVM stored a constant twice in one function, so two uses of its address differ: %s. Make the constant a '
+                '`#[used] static` (it then stays outside the function) or split the function'
+                % ', '.join('%s at 0x%08x and 0x%08x' % c for c in copies[:10]))
+    if count < PROMOTED_MIN:
+        return ('%d constants inside functions, at least %d expected: -arm-promote-constant had no effect. Look at rustflags of '
+                '[profile.release.package.hds307s-fw] in mcu/.cargo/config.toml and at the LLVM of this nightly' % (count, PROMOTED_MIN))
+    return ''
+
+
 def expand_args(args):
     """rustc response files (@path): one argument per line, backslash escapes."""
     out = []
@@ -366,8 +466,9 @@ def link(argv):
     Same objects in both passes, so the list fits the build, but for one case: the linker folds identical sections (--icf) only inside
     one output section. A listed literal with a twin that memory.x puts into .text_fmt_slow by name is folded into it in pass 2, and its
     name is gone. Such a name (the linker reports it, `folded_when_moved`) leaves the list and pass 2 runs again: the literal stays in
-    the fast block. Any other name without a section fails the link. A link whose pass-1 map has no .text_fmt_slow output section gets
-    pass 2 with an empty cold_auto.x (plain link). Kept in <out>.linkcold/ beside the two maps: cold_auto.x, summary.txt (byte census)."""
+    the fast block. Any other name without a section fails the link. A link whose pass-1 map has no .text_fmt_slow output section (the
+    bootloader) gets pass 2 with an empty cold_auto.x (plain link). Any other output is the firmware: `promoted_fault` reads it and a
+    fault fails the link (exit 1, output removed). Kept in <out>.linkcold/ beside the two maps: cold_auto.x, summary.txt (byte census)."""
     args = expand_args(argv)
     if args[:1] != ['-flavor']:
         args = ['-flavor', 'gnu'] + args
@@ -429,6 +530,13 @@ def link(argv):
         sys.stderr.write('link_cold.py: FAIL %d listed name(s) of %s match no input section of %s in pass 2: %s\n'
                          % (len(bad), INCLUDE_NAME, COLD_OUT, ' '.join(bad[:10])))
         return 1
+    if COLD_OUT in outs:
+        with open(out, 'rb') as f:
+            fault = promoted_fault(f.read())
+        if fault:
+            os.remove(out)
+            sys.stderr.write('link_cold.py: FAIL %s\n' % fault)
+            return 1
     return 0
 
 
@@ -449,6 +557,12 @@ def main(argv):
             print('unmatched', n)
         print('%s %d listed name(s) match no input section of %s' % ('FAIL' if bad else 'PASS', len(bad), COLD_OUT))
         return 1 if bad else 0
+    if argv[:1] == ['--check-promoted'] and len(argv) == 2:
+        with open(argv[1], 'rb') as f:
+            data = f.read()
+        fault = promoted_fault(data)
+        print('FAIL ' + fault if fault else 'PASS %d constants inside functions, none twice' % promoted_constants(Elf(data))[0])
+        return 1 if fault else 0
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 0 if argv else 2
