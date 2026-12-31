@@ -78,9 +78,10 @@ In HOR > Hold (page 2):
 
 - **Persist** lets old traces stay for a few seconds.
 - **Envelope** keeps every place the trace has been.
-- **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test; a change of a scope setting, such as the position or the trigger level, ends it.
+- **Mask** compares each new trace with a band around the Envelope, and counts. A Bode sweep pauses the test (with channel 2 on it ends it); a change of a scope setting, such as the position or the trigger level, ends it.
 
-With Measure > Auto > Trend on, Average, Persist and Envelope work on channel 1 only.
+With Measure > Auto > Trend on, Average, Persist and Envelope work on channel 1 only. With channel 2 on, Mask and Trend
+exclude each other: the one you choose last stays on, the other goes off with a note.
 
 To test against a mask:
 
