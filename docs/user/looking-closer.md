@@ -52,6 +52,7 @@ A record holds more than the screen shows.
 2. Press Run/Stop. The box at the top left reads Stop once the record is complete, or after half a
    second with the part taken so far, for example without a trigger or at a slow time base.
    Without a trigger the marker shows the set position; no trigger happened there.
+   If the picture is empty, press Left a few times: the part taken lies at the end of the record.
 3. Press Up or Down to change the time per division of the picture, Left or Right to move through the record. At
    10 μs per division you see single periods.
 

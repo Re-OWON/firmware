@@ -283,8 +283,9 @@ pub struct Page<'a> {
     pub next_fault: Option<u16>,
     /// Record sample rate, milli-samples/s (the time column; `AcqDerived::rate_milli_sps`).
     pub rate_milli_sps: u64,
-    /// Record sample of entry sample 0 (the first written sample of a cut / roll record, else 0):
-    /// an entry's record sample = `offset + start`.
+    /// Record sample of entry sample 0: in the event list the first written sample of a cut / roll
+    /// record, else 0; in the page of a window the window's first sample. An entry's record sample
+    /// = `offset + start`.
     pub offset: u32,
 }
 
