@@ -1014,6 +1014,7 @@ fn zone_bounds_equals_reference() {
                 max: top as i8,
                 top: top as i8,
                 base: base as i8,
+                rest: None,
                 sum: 0,
                 sq: 0,
                 tone: None,
@@ -1587,6 +1588,30 @@ fn noisy_narrow_pulse_levels_are_its_plateaus() {
     }
 }
 
+/// A signal of three levels that rests in the middle (a bridge, a differential bus): Ampl is the
+/// whole swing and Duty the share of the top, wherever noise and offset put the rest level against
+/// the middle of the record; else Ampl reads half the swing or the noise and Duty jumps. The same
+/// for the samples 0, +A, 0, -A.
+#[test]
+fn a_level_in_the_middle_is_no_top_or_base() {
+    let mut r = Lcg(7);
+    for a in [10.0, 40.0, 100.0] {
+        // the top a code or two lower or higher moves the middle of the record by one
+        for shift in [-2.0, 0.0, 2.0] {
+            let levels = [a + shift, 0.0, -a, 0.0];
+            let x: Vec<i8> = (0..N).map(|n| (levels[n / 100 % 4] + r.g()).round() as i8).collect();
+            let (l, t) = measure(&x);
+            let ampl = f64::from(l.top) - f64::from(l.base);
+            assert!((ampl - 2.0 * a - shift).abs() <= 1.0, "{a} {shift}: {l:?}");
+            let duty = t.expect("edges").duty_permille().expect("a duty");
+            assert!(duty.abs_diff(250) <= 2, "{a} {shift}: duty {duty}");
+        }
+    }
+    let x: Vec<i8> = (0..N).map(|n| [0, 40, 0, -40][n % 4]).collect();
+    let (l, _) = measure(&x);
+    assert_eq!((l.top, l.base), (40, -40));
+}
+
 /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two
 /// codes, sigma 0.2 .. 0.8 noise, 8K record = 2.8 periods): top / base = the level modes, VAMP
 /// = top - base within 1 code of the true amplitude for every level phase (the unit image, FPGA
@@ -1771,9 +1796,11 @@ fn golden_hash_levels_timing() {
             });
             timed += t.map_or(0, |t| usize::from(t.rising >= 2));
             // GOLDEN is the hash of texts that call `SignalLevels` `LevelResult`, without its rail
+            // and without the rest level, which none of these sets has
             let text = without_pairs_field(format!("{lr:?}{t:?}"))
                 .replace("SignalLevels", "LevelResult")
-                .replace(", rail: Rail(115)", "");
+                .replace(", rail: Rail(115)", "")
+                .replace(", rest: None", "");
             for b in text.bytes() {
                 h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
             }

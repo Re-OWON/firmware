@@ -94,6 +94,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     text = text.replace(", other: Any", "");
     // nor the rail of a record at its highest; an earlier one stays in the digest
     text = text.replace(", rail: Rail(115)", "");
+    // nor the rest level of a record without one; a set one stays in the digest
+    text = text.replace(", rest: None", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {

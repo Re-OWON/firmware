@@ -42,8 +42,18 @@ fn a_cut_channel_has_no_levels_in_the_header() {
     let setup = Setup::default();
     let header = |max: i8| {
         let (n, min, top, base) = (1000, -10, 8, -8);
-        let levels =
-            SignalLevels { n, min, max, top, base, sum: 0, sq: 0, tone: None, rail: Rail::HIGHEST };
+        let levels = SignalLevels {
+            n,
+            min,
+            max,
+            top,
+            base,
+            rest: None,
+            sum: 0,
+            sq: 0,
+            tone: None,
+            rail: Rail::HIGHEST,
+        };
         let meas = scope_core::measure::Update::of(Some(levels), None, None, Default::default());
         let mut io = CsvIo::new();
         let of = Wanted { meas, ..wanted(1, 0, Some(&setup)) };

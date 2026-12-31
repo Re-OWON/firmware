@@ -1,8 +1,10 @@
 //! Read 0 of the measurement: the sample codes, the level histogram (`LevelHistogram`,
 //! `Thresholds`) and its sums, the plateau constants and the thresholds they give.
 
+use core::ops::RangeInclusive;
+
 /// A level plateau: the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half's samples
-/// (LevelHistogram::finish). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % =
+/// (LevelHistogram::plateau). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % =
 /// flat (extreme); square >= 50 % even with tilt / ringing.
 const PLATEAU: u32 = 3;
 const PLATEAU_CODES: usize = 2;
@@ -27,6 +29,15 @@ const MIN_HYST: i16 = 4;
 /// A code holds 1 / REST of the samples or more: a level a signal rests at. The outermost code of a
 /// sine of 4 codes holds a quarter, a code 2 codes off the middle of noise of 1 code 1 / 16.
 const REST: u32 = 8;
+/// The outer eighths of a record's span, on each side, in which its top and base lie when it rests
+/// between them; the quarter that is left is the middle.
+const OUTER_EIGHTHS: usize = 3;
+/// Least share of the samples at the rest level between two levels: below it the edges cross the
+/// middle as those of a signal of two levels.
+const RESTS: u32 = 16;
+/// Fewest codes of an outer part: one of 2 x PLATEAU_CODES + 1 codes or little more is one cluster
+/// in every signal, also in a small sine.
+const OUTER_CODES: usize = 7;
 
 #[derive(Clone, Debug)]
 pub struct LevelHistogram {
@@ -126,6 +137,9 @@ pub struct SignalLevels {
     /// The levels: the mode of each half, or its extreme (of a low record without rare codes).
     pub top: i8,
     pub base: i8,
+    /// The level in the middle at which a signal of three levels, or a burst, rests: no top and no
+    /// base. The edges are timed from here to the top (`Thresholds::of`).
+    pub rest: Option<i8>,
     /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli` /
     /// `rms_milli`). Of the Math stream: of the codes before the clip, within
     /// `chan_math::pop_excess`.
@@ -239,39 +253,6 @@ impl LevelHistogram {
         let hi = 255 - self.hist.iter().rev().position(|&h| h != 0)?;
         let mid = (lo + hi) / 2;
         let need = (self.n / 32).max(1) as u16;
-        // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples,
-        // or NARROW_MODE and twice the code next to the middle, where the noise tail of the other
-        // level is highest; AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half, more
-        // than half of it below `need` (coherent sampling, e.g. 12.5 samples per period, fills ~25
-        // codes equally, each >= n/32, so the bare `need` would
-        // pick an arbitrary code; a 'mode >= 4 x mean occupied code' rule loses a square's top to
-        // its edge / overshoot codes); else the extreme (ramp, sine without plateau) or
-        // `low_levels`
-        let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
-            let mut total = 0u32;
-            let (r0, r1) = (*range.start(), *range.end());
-            let mut best = if outer_hi { r1 } else { r0 };
-            for i in range {
-                let (h, b) = (self.hist[i], self.hist[best]);
-                total += u32::from(h);
-                if h > b || h == b && (i > best) == outer_hi {
-                    best = i;
-                }
-            }
-            let (c0, c1) =
-                (best.saturating_sub(PLATEAU_CODES).max(r0), (best + PLATEAU_CODES).min(r1));
-            let cluster: u32 = (c0..=c1).map(|i| u32::from(self.hist[i])).sum();
-            // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device
-            // record: the 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode +- 2 = 5 of
-            // them -> 'plateau' top 0 of max 6)
-            let dense =
-                cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
-            let inner = self.hist[if outer_hi { r0 } else { r1 }];
-            let held = self.hist[best];
-            let wide = held >= need && cluster * PLATEAU >= total;
-            let narrow = held >= NARROW_MODE && held / 2 >= inner && cluster * 2 > total;
-            if (wide || narrow) && dense { best } else { extreme }
-        };
         // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples
         // within the record's mode +- LEVEL_NOISE_CODES -> top = base = that mode (device record:
         // GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split at the range mid put the noise
@@ -282,13 +263,22 @@ impl LevelHistogram {
             .map(|i| u32::from(self.hist[i]))
             .sum();
         let low = hi - lo < LEVEL_SPAN_CODES;
+        let mut rest = None;
         let (top, base) = if low && near + u32::from(need) > self.n {
             (g, g)
+        } else if low {
+            let (high, deep) = self.low_levels(lo, hi, need.into());
+            let top = if hi > mid { self.plateau(mid + 1..=hi, mid + 1..=hi, true) } else { None };
+            (top.unwrap_or(high), self.plateau(lo..=mid, lo..=mid, false).unwrap_or(deep))
         } else {
-            let (high, deep) = if low { self.low_levels(lo, hi, need.into()) } else { (hi, lo) };
+            let outer = (hi - lo) * OUTER_EIGHTHS / 8;
+            rest = self.rest_level(lo, hi, outer);
+            // the first codes of the upper part and of the middle
+            let (up, down) =
+                if rest.is_some() { (hi - outer + 1, lo + outer) } else { (mid + 1, mid + 1) };
             (
-                if hi > mid { mode(mid + 1..=hi, true, high) } else { high },
-                mode(lo..=mid, false, deep),
+                self.plateau(up..=hi, mid + 1..=hi, true).unwrap_or(hi),
+                self.plateau(lo..=down - 1, lo..=mid, false).unwrap_or(lo),
             )
         };
         // n <= MAX_N: no bin saturated, the bins give the exact sums (256 terms, |code| <= 128).
@@ -312,11 +302,100 @@ impl LevelHistogram {
             max: at(hi),
             top: at(top),
             base: at(base),
+            rest: rest.map(at),
             sum,
             sq,
             tone,
             rail: self.rail,
         })
+    }
+
+    /// The mode of `part` (ties -> the outer code), if it is a plateau. `part` = the samples of
+    /// one `half`, or what the rest level in the middle leaves of them. A plateau holds `need` =
+    /// 1/32 of the samples, or NARROW_MODE and twice the code next to the middle, where the noise
+    /// tail of the other level is highest; AND the mode +- PLATEAU_CODES holds 1 / PLATEAU of the
+    /// part, more than half of it below `need`. Coherent sampling, e.g. 12.5 samples per period,
+    /// fills ~25 codes equally with more than `need` each, which alone would pick an arbitrary
+    /// code; a rule 'mode at least 4 x the mean occupied code' loses a square's top to its edge /
+    /// overshoot codes. None: the extreme is the level (ramp, sine without plateau), or that of
+    /// `low_levels`.
+    #[inline(never)] // one copy for all parts
+    fn plateau(
+        &self,
+        part: RangeInclusive<usize>,
+        half: RangeInclusive<usize>,
+        outer_hi: bool,
+    ) -> Option<usize> {
+        let need = (self.n / 32).max(1) as u16;
+        let (r0, r1) = (*part.start(), *part.end());
+        let (best, total) = self.mode(part.clone(), outer_hi);
+        let (cluster, codes) = self.cluster(best, &part);
+        // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device
+        // record: the 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode +- 2 = 5 of
+        // them -> 'plateau' top 0 of max 6)
+        let dense = cluster * half.clone().count() as u32 >= PLATEAU_DENSITY * total * codes;
+        let inner = self.hist[if outer_hi { r0 } else { r1 }];
+        let held = self.hist[best];
+        let stands_out = held / 2 >= inner;
+        let wide = held >= need && cluster * PLATEAU >= total && (part == half || stands_out);
+        let narrow = held >= NARROW_MODE && stands_out && cluster * 2 > total;
+        ((wide || narrow) && dense).then_some(best)
+    }
+
+    /// The level at which the signal rests between the `outer` codes at each end of `lo..=hi`:
+    /// the mode there is at least twice the codes next to the middle, its cluster holds more than
+    /// half of the middle and 1 / RESTS of the record, if each outer part is one level too. If
+    /// none is (a burst) it holds more than a sine leaves in the middle: at most a quarter from 7
+    /// samples per period on.
+    fn rest_level(&self, lo: usize, hi: usize, outer: usize) -> Option<usize> {
+        if outer < OUTER_CODES {
+            return None;
+        }
+        let middle = lo + outer..=hi - outer;
+        let (best, total) = self.mode(middle.clone(), false);
+        let (cluster, _) = self.cluster(best, &middle);
+        let beside = self.hist[middle.start() - 1].max(self.hist[middle.end() + 1]);
+        if self.hist[best] / 2 < beside || cluster * 2 <= total || cluster < self.n / RESTS {
+            return None;
+        }
+        let outer_part = |part: RangeInclusive<usize>, inner: usize| {
+            let (level, total) = self.mode(part.clone(), false);
+            let sharp = self.cluster(level, &part).0 * 8 >= total * 7;
+            // not the noise of a level in the middle, and more samples than the peaks of an
+            // overshoot, the noise share
+            let is_level = self.hist[level] / 2 >= self.hist[inner] && total >= self.n / 32;
+            (sharp, is_level)
+        };
+        let (low, high) = (lo + outer - 1, hi - outer + 1);
+        let rests = match (outer_part(lo..=low, low), outer_part(high..=hi, high)) {
+            ((true, low_is), (true, high_is)) => low_is && high_is,
+            ((false, _), (false, _)) => cluster * 16 >= self.n * 5,
+            // two levels, one of them in the middle under a large overshoot
+            _ => false,
+        };
+        rests.then_some(best)
+    }
+
+    /// The bin of `part` with the most samples (ties -> the upper or the lower one) and the samples
+    /// of `part`.
+    fn mode(&self, part: RangeInclusive<usize>, ties_up: bool) -> (usize, u32) {
+        let mut best = if ties_up { *part.end() } else { *part.start() };
+        let mut total = 0u32;
+        for i in part {
+            let (h, b) = (self.hist[i], self.hist[best]);
+            total += u32::from(h);
+            if h > b || h == b && (i > best) == ties_up {
+                best = i;
+            }
+        }
+        (best, total)
+    }
+
+    /// The samples of `mode` +- PLATEAU_CODES inside `part` and how many codes these are.
+    fn cluster(&self, mode: usize, part: &RangeInclusive<usize>) -> (u32, u32) {
+        let c0 = mode.saturating_sub(PLATEAU_CODES).max(*part.start());
+        let c1 = (mode + PLATEAU_CODES).min(*part.end());
+        ((c0..=c1).map(|i| u32::from(self.hist[i])).sum(), (c1 - c0 + 1) as u32)
     }
 
     /// Top and base (bins) of a low record `lo..=hi` without a plateau. One noise code is a large
@@ -355,7 +434,7 @@ pub struct Thresholds {
     pub lo10: i16,
     pub mid: i16,
     pub hi90: i16,
-    /// Top less base.
+    /// Top less base, or less the rest level.
     pub amp: i16,
     pub hyst: i16,
     /// Half width of the line-fit band around mid (>= hyst): amp/20 gives a 0.1 code/step ramp ~120
@@ -364,9 +443,11 @@ pub struct Thresholds {
 }
 
 impl Thresholds {
-    /// None: flat record (top == base): no edges to time.
+    /// None: flat record (top == base): no edges to time. A signal that rests in the middle is
+    /// timed on its part above the rest level: halfway between top and base its noise alone would
+    /// cross.
     pub fn of(l: &SignalLevels) -> Option<Thresholds> {
-        let (t, b) = (i16::from(l.top) * 2, i16::from(l.base) * 2);
+        let (t, b) = (i16::from(l.top) * 2, i16::from(l.rest.unwrap_or(l.base)) * 2);
         if t <= b {
             return None;
         }

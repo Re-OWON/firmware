@@ -629,6 +629,7 @@ mod tests {
             max,
             top,
             base,
+            rest: None,
             sum,
             sq,
             tone: None,

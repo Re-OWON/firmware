@@ -189,6 +189,7 @@ mod tests {
             max: 10,
             top: 8,
             base: -8,
+            rest: None,
             sum: 0,
             sq: 0,
             tone: Some(Bin { re: amp, im: 0, step }),

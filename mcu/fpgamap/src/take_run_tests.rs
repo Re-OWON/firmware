@@ -3411,6 +3411,7 @@ fn the_variance_of_levels_does_not_overflow() {
         max: 1,
         top: 1,
         base: -1,
+        rest: None,
         sum,
         sq,
         tone: None,

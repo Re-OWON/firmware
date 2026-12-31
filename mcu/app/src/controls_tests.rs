@@ -692,6 +692,7 @@ fn serial_level_reference_is_the_engine_lane() {
             max: hi,
             top: hi,
             base: lo,
+            rest: None,
             sum: 0,
             sq: 0,
             tone: None,

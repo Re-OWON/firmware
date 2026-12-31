@@ -15,6 +15,7 @@ fn levels(n: u32) -> SignalLevels {
         max: 30,
         top: 30,
         base: -10,
+        rest: None,
         sum: 5 * i64::from(n),
         sq: 100 * u64::from(n),
         tone: None,

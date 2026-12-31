@@ -1461,6 +1461,7 @@ mod tests {
                 max: 80,
                 top: 80,
                 base: -20,
+                rest: None,
                 sum: 0,
                 sq: 0,
                 tone: None,
