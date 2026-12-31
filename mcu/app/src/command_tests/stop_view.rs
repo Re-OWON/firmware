@@ -41,6 +41,30 @@ fn a_zoomed_record_is_reached_to_both_ends_and_run_takes_the_users_range() {
     assert_eq!((u.engine.stopped, u.app.acq_setup), (false, Some(user)));
 }
 
+/// A stopped record cut far from its trigger does not hold position 0. `*RST` starts another
+/// record, so the trigger is back in the screen centre, as after a `*RST` of a running scope.
+#[test]
+fn a_reset_in_stop_takes_no_position_of_the_record_it_ends() {
+    for offset in ["-100000", "100000"] {
+        let reset = |stop: bool| {
+            let mut u = Unit::boot();
+            u.scpi(&format!(":HORizontal:OFFSet {offset}"));
+            if stop {
+                u.key(Key::RunStop);
+                let shown = u.app.acq_setup.unwrap();
+                let (lo, hi) = Window::pan_range_ps(&shown.record_acq(u.engine.split), shown.tb);
+                assert!(u.engine.stopped && (lo > 0 || hi < 0), "{offset}: {lo}..{hi}");
+            }
+            u.scpi("*RST");
+            assert!(!u.engine.stopped);
+            (*u.app.user, u.app.acq_setup)
+        };
+        let (user, started) = reset(true);
+        assert_eq!(user.h_pos_ps, 0, "{offset}");
+        assert_eq!((user, started), reset(false), "{offset}");
+    }
+}
+
 /// One press = 5 columns of the picture in whole samples; a held key (first repeat after 500 ms,
 /// then one per 100 ms) is at the end of the record within 10 s.
 #[test]

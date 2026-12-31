@@ -646,14 +646,16 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
+        // ahead of the Setup: on a held record its position would be fitted to that record, here
+        // (`held_record`) and in `App::restart_with`
+        if stopped {
+            let _ = self.push(Op::RunStop(false));
+        }
         // the depth override stays: the Setup the next key would build from the same choices
         let u = self.setup_of(&next, &Fft::DEFAULT, Setup::default());
         let _ = self.stage(&next, &Fft::DEFAULT, &u, true);
         if self.app().generator.is_some() {
             let _ = self.pending.stage_gen(&gen);
-        }
-        if stopped {
-            let _ = self.push(Op::RunStop(false));
         }
         // the SCPI-side state of a fresh instrument (the chip's DMM state and the fw facts stay;
         // measurements and DATALEN read as fresh for the rest of the message: Pending::reset)
