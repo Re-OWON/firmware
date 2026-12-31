@@ -177,7 +177,7 @@ SECTIONS
     *(.text.*_10hds307s_fw6keypad* .text.*_10hds307s_fw8dmm_link* .text.*_10hds307s_fw3tmc*
       .text.*_10hds307s_fw6cdc_tx* .text.*_10hds307s_fw6uptime* .text.*4pass7battery*
       .text.*4pass6timers8key_acts* .text.*4pass5state6kicker* .text.*4pass5state*5Store5drive*
-      .text.*4pass5state*8AcqState9math_take* .text.*_fw11settings_io10saved_form*
+      .text.*4pass5state*8AcqState9math_take* .text.*4pass5state*8AcqState11math_choice* .text.*_fw11settings_io10saved_form*
       .text.*_3dmm*4Plan3new* .text.*_3app4bode*10bode_label*);
     *(.text.*_7drivers5ports* .text.*_7drivers11drive_flash* .text.*_7drivers3nor*8deselect*);
     /* USB: the stack, its bus driver (`[!6]`: not each function with the bus as a type argument),
