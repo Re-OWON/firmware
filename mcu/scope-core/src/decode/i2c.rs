@@ -240,7 +240,7 @@ mod tests {
             d.feed_pairs(&mut l, c);
         }
         d.finish(&mut l);
-        (l.entries().to_vec(), l.is_full())
+        (l.entries().to_vec(), l.is_cut())
     }
 
     fn decode(b: &Bus) -> Vec<Entry> {

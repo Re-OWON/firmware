@@ -21,6 +21,8 @@ trigger and is about a quarter of the screen at 32K and an eighth at 64K, more a
 on the row below the trace enclose this part. After Run/Stop the whole screen is decoded.
 A byte or frame that does not fit into this part is complete only after Run/Stop.
 SPI without a pause of the clock in this part, and 1-Wire without a reset in it, show nothing until Run/Stop.
+The row holds at most 64 items after Run/Stop and 32 while the scope runs: with more on the screen, a bracket stands after the
+last one, and the List has all.
 "No signal" means a flat line: check the probe and the channel. "No frames" comes only after Run/Stop and means a signal
 without a whole frame: check Baud and Invert, or set a longer time per division so that a whole frame is in the record.
 

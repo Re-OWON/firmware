@@ -103,7 +103,7 @@ fn decoder_hits(o: menu::DecodeOptions, l: &Line, per: u32, scale: u32) -> Vec<u
             spi.feed_pairs(&mut list, &[[pop(c), pop(d)]]);
         }
     }
-    assert!(!list.is_full());
+    assert!(!list.is_cut());
     let words = list.entries().iter().filter(|e| e.fault == Fault::None);
     words
         .filter(|e| {

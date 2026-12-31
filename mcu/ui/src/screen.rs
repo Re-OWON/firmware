@@ -249,7 +249,8 @@ pub struct Decoded<'a> {
     pub entries: &'a [scope_core::decode::uart::Entry],
     /// Entry indices count from the window's first sample (span first = 0).
     pub per_px_q8: u32,
-    /// The decoded part of the window, first sample and end (`DecodeJob::entries`); None = all.
+    /// The decoded part of the window, first sample and end (`DecodeJob::entries`: up to the
+    /// last entry of a list that left entries out); None = all.
     pub part: Option<(u32, u32)>,
     pub stamp: u32,
     /// Why the decode lists nothing (`DecodeJob::idle`): the text of the bus row and the table.

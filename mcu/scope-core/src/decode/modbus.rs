@@ -129,7 +129,7 @@ impl Modbus {
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
         for &p in pops {
             let idx = self.s.samples();
-            let frame = self.s.step(v2(code(p)), !list.is_full());
+            let frame = self.s.step(v2(code(p)), !list.is_cut());
             if let Some(f) = frame {
                 self.quiet_from = f.end;
                 self.byte(list, f);

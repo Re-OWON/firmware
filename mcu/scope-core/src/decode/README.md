@@ -53,8 +53,8 @@ at its centre was a glitch); every bit is judged by the first sample at or after
 the next falling edge, so each frame re-syncs (a real UART's tolerance: a square at 5000 Hz read
 as 9600 baud is still 0x55 without error, see tests). Errors: stop bit low = Framing (the byte
 as sampled is kept), parity mismatch = Parity; Framing wins when both. A frame cut by the record
-end is not listed. Once the list is full decoding stops (a frame start is refused), so the
-caller may stop reading the record early (`EntryList::is_full`).
+end is not listed. Once a frame finds the list full decoding stops (a frame start is
+refused), so the caller may stop reading the record early (`EntryList::is_cut`).
 
 RAM: `size_of::<Uart>()` = 32 B state on the target and the host (const assert in `uart.rs` and
 test `ram_size`; the list is `decode::list::EntryList`), `Range` = 4 B.
@@ -91,7 +91,7 @@ with hysteresis):
    transfer), and a STOP outside a transfer is not listed.
 
 Once the list is full decoding goes on without storing (the entries past the list are dropped;
-`EntryList::is_full`).
+`EntryList::is_cut`).
 
 A record with too few samples per clock is refused at its end (`CfgError::TooFewSamplesPerBit`, no
 list): at least 8 clock runs (the samples between two SCL changes), and at least half the runs of

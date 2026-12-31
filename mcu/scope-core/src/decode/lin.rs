@@ -130,7 +130,7 @@ impl Lin {
 
     fn step(&mut self, list: &mut EntryList, v: i16) {
         let idx = self.s.samples();
-        let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
+        let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_cut());
         if let Some(e) = edge.filter(|e| e.rising && self.s.may_last(e.at - e.from, BREAK_BITS)) {
             self.end_frame(list, e.from);
             list.add(Kind::Break, e.from, e.at - 1, 0, Fault::None);
@@ -264,7 +264,7 @@ mod tests {
         let mut list = EntryList::new();
         d.feed_pops(&mut list, &pops(bits));
         d.finish(&mut list);
-        (list.entries().to_vec(), list.is_full())
+        (list.entries().to_vec(), list.is_cut())
     }
 
     fn kinds(e: &[Entry]) -> Vec<(Kind, u32, Fault)> {

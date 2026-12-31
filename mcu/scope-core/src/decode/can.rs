@@ -123,7 +123,7 @@ impl Can {
     /// call.
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
         for &s in pops {
-            if list.is_full() {
+            if list.is_cut() {
                 return;
             }
             self.sample(list, v2(code(s)));

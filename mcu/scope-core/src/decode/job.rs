@@ -743,17 +743,30 @@ impl DecodeJob {
     /// The decoded list of the shown window (empty until done) and its span's samples per column x
     /// 256. Live (RUN), the last finished live decode's half in every phase (empty until the
     /// first), and the part of the window it is of (`Key::part`; the key it was decoded under
-    /// differs at most in the record). Empty for an event list key (record sample indices: `page`).
+    /// differs at most in the record). A list that left entries out (`EntryList::is_cut`) ends the
+    /// part after its last entry, also of a held record. Empty for an event list key (record sample
+    /// indices: `page`).
     pub fn entries(&self) -> (&[Entry], u32, Option<(u32, u32)>) {
         match self.key.map(|k| (k.reads, k)) {
             Some((Reads::Window(win), k)) if k.live() => {
-                (self.list.shown(), per_px_q8(&win), k.part())
+                let shown = self.list.shown();
+                (shown, per_px_q8(&win), listed_part(shown, self.list.shown_cut(), k.part()))
             }
             Some((Reads::Window(win), _)) if self.has_list() => {
-                (self.list.entries(), per_px_q8(&win), None)
+                let entries = self.list.entries();
+                (entries, per_px_q8(&win), listed_part(entries, self.list.is_cut(), None))
             }
             _ => (&[], 256, None),
         }
+    }
+}
+
+/// The part of the window that `entries` are of, first sample and end: `read` (None = all), up to
+/// the last entry if the list was `cut`.
+fn listed_part(entries: &[Entry], cut: bool, read: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    match entries.last() {
+        Some(last) if cut => Some((read.map_or(0, |(first, _)| first), last.end() + 1)),
+        _ => read,
     }
 }
 
@@ -1702,6 +1715,45 @@ mod tests {
         // other options start without the thresholds of the old ones: a Range-only read again
         assert!(run_read(&mut j, case_key(9, DecodeItem::Parity.put(o, 1), RATE, n, true), &rec));
         assert_eq!((j.phase(), j.entries().0.len()), (Phase::Range, 0));
+    }
+
+    /// The row of a busy line ends at its last entry, not at a bus that looks silent: the part of a
+    /// list that left entries out ends there, a list that is just full is of the whole window.
+    #[test]
+    fn a_list_that_left_entries_out_ends_the_part_at_its_last_entry() {
+        use crate::decode::list::{LIVE_ENTRIES, MAX_ENTRIES};
+        // 13 samples per bit
+        let line = |n| many_bytes(n).into_iter().step_by(8).collect::<Vec<_>>();
+        let shown = |j: &mut DecodeJob, gen: u32, n: usize, live: bool| {
+            let rec = line(n);
+            let k = case_key(gen, on(), RATE / 8, rec.len(), live);
+            assert!(
+                run_read(j, k, &rec) && run_read(j, Key { gen: gen + u32::from(live), ..k }, &rec)
+            );
+            let (entries, _, part) = j.entries();
+            (entries.len(), part, entries.last().unwrap().end() + 1)
+        };
+        for (live, most) in [(false, MAX_ENTRIES), (true, LIVE_ENTRIES)] {
+            let (len, part, _) = shown(&mut DecodeJob::new(), 1, most, live);
+            assert_eq!((len, part), (most, None), "live {live}: all listed");
+            let (len, part, end) = shown(&mut DecodeJob::new(), 1, most + 1, live);
+            assert_eq!((len, part), (most, Some((0, end))), "live {live}: one left out");
+        }
+        // a window longer than a live read: the end of the list, not of the read
+        let (len, part, end) = shown(&mut DecodeJob::new(), 1, MAX_ENTRIES + 1, true);
+        assert_eq!((len, part), (LIVE_ENTRIES, Some((0, end))));
+        // the same entries, but now all of them: the row is drawn again
+        let (mut j, all, more) = (DecodeJob::new(), line(LIVE_ENTRIES), line(LIVE_ENTRIES + 1));
+        let mut all_padded = all.clone();
+        all_padded.resize(more.len(), [lvl(true); 2]);
+        let k = case_key(1, on(), RATE / 8, more.len(), true);
+        for gen in 1..3 {
+            run_read(&mut j, Key { gen, ..k }, &more);
+        }
+        let (stamp, before) = (j.stamp(), j.entries().0.to_vec());
+        run_read(&mut j, Key { gen: 3, ..k }, &all_padded);
+        assert_eq!((j.entries().0, j.entries().2), (&before[..], None));
+        assert_ne!(j.stamp(), stamp);
     }
 
     /// The redraw stamp (the bus row's 3 bands, ui::screen::Drawn) moves whenever `entries()`

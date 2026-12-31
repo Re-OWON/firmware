@@ -80,7 +80,7 @@ impl Dmx {
     }
 
     fn step(&mut self, list: &mut EntryList, v: i16) {
-        let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
+        let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_cut());
         if let Some(e) = edge {
             let run = e.at - e.from;
             if e.rising {

@@ -218,7 +218,7 @@ mod tests {
         for c in pairs.chunks(chunk) {
             spi.feed_pairs(&mut list, c);
         }
-        (list.entries().to_vec(), list.is_full())
+        (list.entries().to_vec(), list.is_cut())
     }
 
     fn words(e: &[Entry]) -> Vec<(u8, Fault)> {

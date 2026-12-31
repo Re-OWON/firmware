@@ -269,7 +269,7 @@ Record, trigger, samples and decoding:
 | `:TRIGger:SERial:DATA 65` | the value for `:TRIGger:TYPE SERial`, for the protocol of `:DECode:TYPE`: a byte, an address or an ID. `:TRIGger:SERial:EXTended ON` for long CAN IDs, `:TRIGger:SERial:RW` takes `EITHer`, `WRITe`, `READ`. `:TRIGger:SERial:DATA2 66` with `:TRIGger:SERial:DATA2:STATe ON` adds a data byte |
 | `:DATa:WAVe:SCReen:CH1?` | the trace on the screen, also `CH2`: 4 bytes with the number of points, low byte first, then one signed byte per point, 25 per division, 0 = the centre of the screen. 600 points for 12 divisions, fewer while the trace rolls. At a slow time base two points in a row are the highest and the lowest value of a piece. `:DATa:WAVe:SCReen:HEAD?` gives the settings, after the same 4 bytes, as JSON |
 | `:DECode:TYPE UART` | `OFF`, `UART`, `I2C`, `SPI`, `CAN`, `LIN`, `DMX`, `ONEWire`, `NEC`, `MODBus`, `WS2812`, `DALI`. `:DECode:BAUD 9600` takes the rates of the menu only, `:DECode:INPut` `CH1`, `CH2` |
-| `:DECode:DATA? 0` | when stopped, the first 64 items, `1` the next 64: number, seconds from the trigger, type, data, error. `:DECode:COUNt?` says how many there are; without an answer right after a stop ask again. With [Measure > Decode > List](#measure) Off only the items on the screen |
+| `:DECode:DATA? 0` | when stopped, the first 64 items, `1` the next 64: number, seconds from the trigger, type, data, error. `:DECode:COUNt?` says how many there are; without an answer right after a stop ask again. With [Measure > Decode > List](#measure) Off only the items on the screen, at most 64; the list has all |
 
 The samples of channel 1 in volts, after the lines above, as long as the scale and the offset are those of the record:
 

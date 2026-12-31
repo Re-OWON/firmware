@@ -68,13 +68,13 @@ impl Uart {
     /// FIFO pops of the source lane (meas_stream::code), the next chunk of the record; bytes into
     /// `list`.
     pub fn feed_pops(&mut self, list: &mut EntryList, chunk: &[u16]) {
-        // the list fills only by a push: its fullness is read at the start and after each push
-        let mut armed = !list.is_full();
+        // an entry is left out only by a push: read at the start and after each push
+        let mut armed = !list.is_cut();
         for &s in chunk {
             if let Some(f) = self.s.step(v2(code(s)), armed) {
                 let fault = Fault::of(f.stop, f.parity_ok, Fault::Parity);
                 list.push(Entry::uart(f.start, f.end, f.byte, fault));
-                armed = !list.is_full();
+                armed = !list.is_cut();
             }
         }
     }
@@ -132,7 +132,7 @@ mod tests {
         for ch in rec.chunks(chunk) {
             u.feed_pops(&mut l, ch);
         }
-        (l.entries().to_vec(), l.is_full())
+        (l.entries().to_vec(), l.is_cut())
     }
 
     fn decode(c: Config, rec: &[u8]) -> Vec<Entry> {
