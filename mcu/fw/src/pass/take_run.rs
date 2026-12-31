@@ -74,8 +74,9 @@ impl TakeRunPass<'_> {
             false
         } else {
             let advanced = self.poll();
-            if advanced && tag == StepTag::WaitReady {
-                self.finish_stop(true); // the read-out owns a finished record
+            // a run aborted in the wait advances too: its step was the release
+            if advanced && tag == StepTag::WaitReady && self.acq.take_run.owns_record() {
+                self.finish_stop(true);
                 self.acq.decode.record_ready(self.ms);
             }
             advanced
@@ -105,7 +106,9 @@ pub(crate) fn pass_take_run(
     pair_asked: bool,
 ) {
     if let Some(setup) = acq.app.acq_setup() {
-        acq.acquire.engine.finish_stop(&mut hw.fpga, setup, false, ms); // its time limit
+        // before a step releases the record the read-out owns; else the time limit
+        let owns_record = acq.take_run.owns_record();
+        acq.acquire.engine.finish_stop(&mut hw.fpga, setup, owns_record, ms);
     }
     if page_sweep {
         // LOOP? / SWEEP? latch this pass's take-run time (pass_power): none
@@ -404,6 +407,14 @@ mod tests {
             passes_until_stopped(&mut h);
             assert_eq!(tbs(&h), (Tb::Ms2, Tb::Us200), "ready {ready}");
         }
+    }
+
+    /// The zoom ends the take run that waits for the record. Its release is no READY: a stop at
+    /// that moment cuts the record in flight and leaves an empty screen.
+    #[test]
+    fn a_zoom_in_the_wait_does_not_end_the_record_in_flight() {
+        let ms = passes_until_stopped(&mut zoomed_in_the_wait());
+        assert!((100..=510).contains(&ms), "stopped {ms} ms after the zoom, no record finished");
     }
 
     /// RUN/STOP again after that: the new record has the time base itself, and its picture no zoom.

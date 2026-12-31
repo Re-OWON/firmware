@@ -227,6 +227,11 @@ impl Plan {
         self.step()
     }
 
+    /// CMD_TAKE is written and the release is not.
+    pub fn claimed(&self) -> bool {
+        self.claimed
+    }
+
     pub fn done(&mut self) {
         match self.current() {
             Step::Done => return,

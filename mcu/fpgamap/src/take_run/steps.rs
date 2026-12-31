@@ -47,6 +47,12 @@ struct Points {
 }
 
 impl TakeRunner<'_> {
+    /// The read-out owns a finished record: READY came for the take of the run, and its release is
+    /// not written. An aborted run owns its record until then too.
+    pub fn owns_record(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| r.part.is_some() && r.plan.claimed())
+    }
+
     /// The step the next `poll` runs.
     pub fn step_tag(&self) -> StepTag {
         match self.run.as_ref().map(|r| r.plan.current()) {
