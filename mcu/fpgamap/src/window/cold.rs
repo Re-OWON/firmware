@@ -61,7 +61,7 @@ pub fn screen_points_cut<B: Bus>(
 }
 
 /// Screen read-out take of the window `win` (`take_window` of the display window), placed `at`;
-/// `roll` as `take_record`. False = no take (no record held).
+/// `roll` and `rec` as `take_record`. False = no take (no record held).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn screen_take<B: Bus>(
@@ -69,8 +69,9 @@ pub fn screen_take<B: Bus>(
     win: &Window,
     at: Place,
     roll: bool,
+    rec: &RecordView,
     claim: &mut Claim<'_>,
 ) -> bool {
     write(bus, win, at);
-    take_record(bus, roll, claim)
+    take_record(bus, roll, rec, claim)
 }

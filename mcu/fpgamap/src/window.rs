@@ -3,6 +3,7 @@ use scope_core::window::*;
 
 use crate::{Bus, regs};
 use scope_core::readout::Claim;
+use scope_core::record_view::RecordView;
 
 mod cold;
 pub use cold::{ScreenCut, screen_points_cut, screen_take};
@@ -17,22 +18,35 @@ pub fn take<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_TAKE, 1);
 }
 
-/// `take` unless no record can come: status stopped [0] with no DONE record (done_any [1] = 0) and
-/// roll (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no
-/// record' at once, without the READY deadline). Every other case takes and returns true. `roll` =
-/// the ROLL row the fw wrote.
-pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut Claim<'_>) -> bool {
-    if no_record(bus, roll) {
+/// `take` unless `no_record`: no CMD_TAKE then, false (the caller answers 'no record' at once,
+/// without the READY deadline). Every other case takes and returns true. `roll` = the ROLL row the
+/// fw wrote.
+pub fn take_record<B: Bus>(
+    bus: &mut B,
+    roll: bool,
+    rec: &RecordView,
+    claim: &mut Claim<'_>,
+) -> bool {
+    if no_record(bus, roll, rec) {
         return false;
     }
     take(bus, claim);
     true
 }
 
-/// A hold with nothing recorded (`take_record`).
-pub(crate) fn no_record<B: Bus>(bus: &mut B, roll: bool) -> bool {
+/// A hold with nothing recorded by the acquisition `rec`: status stopped [0], roll off, and no
+/// finished record (done_any [1] = 0) or only one of another setup (`RecordView::other_setup`). A
+/// record that finished since the last poll of the events is one of this acquisition: the start
+/// cleared the event.
+pub fn no_record<B: Bus>(bus: &mut B, roll: bool, rec: &RecordView) -> bool {
+    use regs::status::{DONE_ANY, STOPPED};
+    if roll {
+        return false;
+    }
     let status = bus.read_row(regs::STATUS);
-    !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0
+    status & STOPPED != 0
+        && (status & DONE_ANY == 0
+            || rec.other_setup && bus.read_events(regs::EVENTS) & regs::events::RECORD_DONE == 0)
 }
 
 /// STATUS TAKE_READY: the claimed record is readable.
@@ -265,7 +279,14 @@ mod tests {
                 let mut claim =
                     scope_core::readout::test_claim(scope_core::readout::Holder::Console);
                 assert_eq!(
-                    screen_take(&mut b, &take_window(&display), at, false, &mut claim),
+                    screen_take(
+                        &mut b,
+                        &take_window(&display),
+                        at,
+                        false,
+                        &RecordView::STOPPED,
+                        &mut claim
+                    ),
                     takes
                 );
                 let mut want = want.clone();
@@ -293,6 +314,7 @@ mod tests {
                 take_record(
                     &mut b,
                     scan,
+                    &RecordView::STOPPED,
                     &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console)
                 ),
                 took,

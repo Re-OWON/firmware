@@ -14,7 +14,7 @@ use scope_core::fe::{Cal, Fe};
 use scope_core::meas_stream::Rail;
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
 use scope_core::readout::{Holder, ReadOut};
-use scope_core::record_view::RecordView;
+use scope_core::record_view::{RecordSetup, RecordView};
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
 
@@ -158,6 +158,11 @@ pub struct Acquire {
     /// wait for it. It stays over a STOP or a screenshot: the resume runs on without trigger events
     /// until `arm_settled`.
     settling: Option<cold::Settling>,
+    /// What the records of the started acquisition are made with, None before the first start and
+    /// from a phase scan to the next start.
+    started: Option<RecordSetup>,
+    /// The same of the newest finished record (`record_finished`).
+    finished: Option<RecordSetup>,
 }
 
 impl Acquire {
@@ -182,6 +187,8 @@ impl Acquire {
             written_split: None,
             shot_segments: 1,
             settling: None,
+            started: None,
+            finished: None,
         }
     }
 
@@ -211,6 +218,21 @@ impl Acquire {
             split: self.split,
             view: self.view,
             view_steps: self.view_steps,
+            other_setup: self.finished != self.started,
+        }
+    }
+
+    /// The events show a finished record (`EventCounts::poll`): it is one of the started
+    /// acquisition, because `start` cleared the event.
+    pub fn record_finished(&mut self) {
+        self.finished = self.started;
+    }
+
+    /// The split of the acquisition that a resume arms.
+    fn set_split(&mut self, split: i16) {
+        self.split = split;
+        if let Some(started) = &mut self.started {
+            started.split = split;
         }
     }
 
@@ -261,8 +283,10 @@ impl Acquire {
             self.scanned = Some(CapPhase { key, phase });
         }
         self.placed_means = self.means();
+        self.end_records(bus);
         self.write_start(bus, &gate.cal, setup, port.host(), before);
         self.split = setup.acq().split_i16();
+        self.started = Some(RecordSetup::of(setup, self.split));
         self.view = None;
         self.written_split = None;
         if let Some(p) = p {
@@ -298,6 +322,8 @@ impl Acquire {
             return Ok(None);
         };
         self.loaded = Some(gate.key);
+        // the records of a scan are of its own setups
+        (self.started, self.finished) = (None, None);
         let mut env = phase::ScanEnv { cal: &gate.cal, setup, host: port.host() };
         let p = self.choice.chosen(&mut *bus, &mut claim, &mut env, |_| port.stored(gate.key));
         p.map(Some).ok_or(Outcome::ScanDue)
@@ -545,7 +571,7 @@ impl Acquire {
         } else {
             let mut written = self.written_split.take().unwrap_or(self.split);
             crate::start::resume_setup(&mut *bus, setup, &mut written);
-            self.split = written;
+            self.set_split(written);
             self.view = None;
         }
         self.run = match (stop, shot) {
@@ -585,7 +611,8 @@ impl Acquire {
         match self.run {
             RunState::ShotHold => {
                 crate::start::resume_segments(bus, u32::from(self.shot_segments));
-                self.split = self.written_split.take().unwrap_or(self.split);
+                let split = self.written_split.take().unwrap_or(self.split);
+                self.set_split(split);
                 self.run = RunState::Running;
                 self.bump_gen();
             }

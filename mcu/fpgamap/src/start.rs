@@ -29,13 +29,14 @@ pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
 
 /// Take the shown record for a read-out (SCPI CHn?, CSV save; the caller wrote the window): the
 /// roll flag comes from `setup` as `start` writes it. A held roll record is taken; a triggered hold
-/// with no finished record answers false at once.
+/// with no finished record of `rec` answers false at once.
 pub fn take_record<B: Bus>(
     bus: &mut B,
     setup: &Setup,
+    rec: &RecordView,
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> bool {
-    crate::window::take_record(bus, setup.roll(), claim)
+    crate::window::take_record(bus, setup.roll(), rec, claim)
 }
 
 /// Screen read-out take (SCPI `:DATa:WAVe:SCReen:CHn?`, fw instrument.rs) of the shown record of
@@ -53,6 +54,7 @@ pub fn screen_take<B: Bus>(
         &take_window(&display_window(setup, rec)),
         setup.place(rec),
         setup.roll(),
+        rec,
         claim,
     )
 }
@@ -337,6 +339,7 @@ mod tests {
                 take_record(
                     &mut bus,
                     &setup,
+                    &RecordView::STOPPED,
                     &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console)
                 ),
                 taken,

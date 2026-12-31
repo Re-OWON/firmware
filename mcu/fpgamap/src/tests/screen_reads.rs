@@ -220,6 +220,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                     &scope_core::window::take_window(&display),
                     at,
                     false,
+                    &scope_core::record_view::RecordView::STOPPED,
                     &mut claim
                 ));
                 assert!(window::ready(&mut f, &claim));

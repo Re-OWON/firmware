@@ -26,7 +26,8 @@ impl<'r> ScreenWait<'r> {
     ) -> bool {
         self.abort(bus);
         let Some(&setup) = setup else { return false };
-        if !lacks_picture(&setup, &rec, trace) || crate::window::no_record(bus, setup.roll()) {
+        if !lacks_picture(&setup, &rec, trace) || crate::window::no_record(bus, setup.roll(), &rec)
+        {
             return false;
         }
         self.wait = Wait::Picture(Query { setup, gen: rec.gen, since_ms: ms, ch });

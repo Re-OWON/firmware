@@ -261,6 +261,7 @@ fn loop_runs(s: &Setup, reads: RunReads, runs: usize) -> String {
             split: 0,
             view: None,
             view_steps: 0,
+            other_setup: false,
         };
         log.run(&mut m, Case { s, rec, reads }, None);
     }
@@ -282,6 +283,7 @@ fn ets_runs(s: &Setup) -> String {
             split: 0,
             view: None,
             view_steps: 0,
+            other_setup: false,
         };
         log.run(&mut model(&s), Case { s: &s, rec, reads: RunReads::default() }, None);
         assert_ne!(log.sh.ets_state(), scope_core::hold::EtsState::Off);

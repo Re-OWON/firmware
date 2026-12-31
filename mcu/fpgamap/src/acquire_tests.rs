@@ -110,6 +110,7 @@ fn acquire_start_writes_the_start_sequence() {
     assert_eq!(
         bus.take(),
         writes(|b| {
+            b.set(regs::RUN, 0); // the running acquisition ends first
             crate::start::start(&mut *b, &cal, &setup);
             phase::apply(b, 3);
         })
@@ -126,7 +127,8 @@ fn acquire_start_writes_the_start_sequence() {
                 rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
-                view_steps: 0
+                view_steps: 0,
+                other_setup: true
             }
         )
     );
@@ -171,6 +173,7 @@ fn acquire_start_without_the_scan_claim_chooses_nothing() {
     assert_eq!(
         bus.take(),
         writes(|b| {
+            b.set(regs::RUN, 0);
             crate::start::start(b, &cal, &setup);
         })
     );
@@ -201,7 +204,8 @@ fn acquire_run_stop_stops_and_resumes() {
                 rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
-                view_steps: 0
+                view_steps: 0,
+                other_setup: true
             }
         )
     );
@@ -220,7 +224,8 @@ fn acquire_run_stop_stops_and_resumes() {
                 rail: scope_core::meas_stream::Rail::HIGHEST,
                 split: 0,
                 view: None,
-                view_steps: 0
+                view_steps: 0,
+                other_setup: true
             }
         )
     );
@@ -379,7 +384,8 @@ fn acquire_select_segment_is_seg_sel_release_take() {
             rail: scope_core::meas_stream::Rail::HIGHEST,
             split: 0,
             view: None,
-            view_steps: 0
+            view_steps: 0,
+            other_setup: true
         },
         "one generation bump"
     );

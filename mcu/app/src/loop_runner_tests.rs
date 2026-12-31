@@ -982,6 +982,7 @@ mod console_take_run {
                 split: 0,
                 view: None,
                 view_steps: 0,
+                other_setup: false,
             },
         );
         for ms in 4001..6001 {

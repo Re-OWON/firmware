@@ -327,6 +327,7 @@ impl<'v> Remote<'v> {
             split: f.record_split,
             view: f.record_view,
             view_steps: 0,
+            other_setup: false,
         }
     }
 

@@ -1,6 +1,9 @@
 //! The state of the acquisition engine (fpgamap::acquire) that the pure readers of a record need.
 
+use crate::acq::{AcqMode, Depth};
+use crate::fe::Channel;
 use crate::meas_stream::Rail;
+use crate::setup::{SegLp, Setup};
 use crate::timebase::Tb;
 
 /// The record generation and RUN/STOP state as the readers of the record need them (take loop, CSV
@@ -31,6 +34,33 @@ pub struct RecordView {
     pub view: Option<Tb>,
     /// Generations that `gen` counted for another picture of one held record (`Acquire::view`).
     pub view_steps: u32,
+    /// The newest finished record in the FPGA, as far as the events were polled, is one of another
+    /// `RecordSetup` than the acquisition started last: a stop before the first record of that one
+    /// finds only this older record, which is no record of it (`fpgamap::window::no_record`).
+    pub other_setup: bool,
+}
+
+/// The part of a setup that decides what the samples of its records mean: the front end, the time
+/// base and the layout. The trigger and the place of the picture are not in it: a record made
+/// before a change of only these stays right.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RecordSetup {
+    ch: [Channel; 2],
+    bw_limit: [bool; 2],
+    tb: Tb,
+    depth: Depth,
+    mode: AcqMode,
+    seg_lp: SegLp,
+    roll: bool,
+    /// `RecordView::split`
+    pub split: i16,
+}
+
+impl RecordSetup {
+    pub fn of(setup: &Setup, split: i16) -> Self {
+        let &Setup { ch, bw_limit, tb, depth, mode, seg_lp, .. } = setup;
+        RecordSetup { ch, bw_limit, tb, depth, mode, seg_lp, roll: setup.roll(), split }
+    }
 }
 
 impl RecordView {
@@ -51,6 +81,7 @@ impl RecordView {
         split: 0,
         view: None,
         view_steps: 0,
+        other_setup: false,
     };
     /// A RUN/STOP-stopped acquisition, generation 0 (as `RUNNING`).
     pub const STOPPED: RecordView = RecordView { stopped: true, ..RecordView::RUNNING };

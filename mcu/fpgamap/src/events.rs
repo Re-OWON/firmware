@@ -46,7 +46,8 @@ pub struct EventCounts {
     pub fifo_underrun: u32,
     /// bit 4: a pointer row written beyond its stream
     pub stream_overrun: u32,
-    /// Bit 0 (record done) sightings: one per pass that read it set, wrapping (the host reads it
+    /// Bit 0 (record done) sightings: one per pass that read it set, wrapping; a start clears the
+    /// bit without a count (`Acquire::start`). The host reads the count (it
     /// before and after an action and judges 'a record finished' by the count rising; the register
     /// bit itself is cleared by `poll` within one pass, so `REG? 15` almost never shows it). Not
     /// shown in `LOOP?` (no room); read by `MEM?`.
@@ -92,12 +93,14 @@ impl EventCounts {
     }
 
     /// One pass: read 0x0F, count, write the read bits back (one read, at most one write).
-    /// `readout` = the arbiter, for the underrun attribution.
-    pub fn poll<B: Bus>(&mut self, bus: &mut B, readout: &ReadOut) {
+    /// `readout` = the arbiter, for the underrun attribution. true = a record finished since the
+    /// last poll or start (`Acquire::record_finished`).
+    pub fn poll<B: Bus>(&mut self, bus: &mut B, readout: &ReadOut) -> bool {
         let clear = self.count(bus.read_events(regs::EVENTS), readout);
         if clear != 0 {
             bus.clear_events(regs::EVENTS, clear);
         }
+        clear & regs::events::RECORD_DONE != 0
     }
 }
 

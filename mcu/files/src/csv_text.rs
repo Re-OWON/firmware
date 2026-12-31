@@ -480,6 +480,7 @@ impl RecordExport {
     pub fn take<B: fpgamap::Bus>(
         &mut self,
         bus: &mut B,
+        rec: &scope_core::record_view::RecordView,
         claim: &mut scope_core::readout::Claim<'_>,
     ) -> bool {
         fpgamap::window::write(
@@ -487,7 +488,7 @@ impl RecordExport {
             &scope_core::take::record_window(self.acq.depth.samples()),
             self.at,
         );
-        self.claimed = fpgamap::window::take_record(bus, self.roll, claim);
+        self.claimed = fpgamap::window::take_record(bus, self.roll, rec, claim);
         self.claimed
     }
 
@@ -1255,7 +1256,7 @@ mod tests {
         fpgamap::Bus::set(bus, fpgamap::regs::ROLL, u16::from(roll));
         let csv = Csv { interval_ps: record_interval_ps(acq), samples: &[], ..csv };
         let (mut r, mut claim) = (RecordExport::new(acq, roll, csv.ch), leaked_claim());
-        assert!(r.take(bus, &mut claim));
+        assert!(r.take(bus, &scope_core::record_view::RecordView::STOPPED, &mut claim));
         // a record without a trigger is placed again, then the window on its written part: READY
         // twice more
         assert!((0..3).any(|_| r.ready(bus, &csv, &mut claim)));

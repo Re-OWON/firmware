@@ -294,11 +294,11 @@ impl CsvIo {
         // take and no READY deadline; a held roll record (scan = roll of the setup, as start.rs
         // writes SCAN) is taken
         let took = match self.text.record_mut() {
-            Some(record) => record.take(&mut *fpga, &mut taken.claim),
+            Some(record) => record.take(&mut *fpga, rec, &mut taken.claim),
             None => {
                 // every take writes its own window: the display window as this save reads it
                 fpgamap::window::write(&mut *fpga, &rows.take_window(&taken.window), taken.at);
-                fpgamap::start::take_record(&mut *fpga, setup, &mut taken.claim)
+                fpgamap::start::take_record(&mut *fpga, setup, rec, &mut taken.claim)
             }
         };
         if !took {

@@ -168,12 +168,12 @@ fn pass_measure_update(
 #[inline(never)]
 pub(crate) fn pass_events(
     fpga: &mut impl fpgamap::Bus,
-    readout: &scope_core::readout::ReadOut,
+    acquire: &mut crate::acquire::Acquire,
     ui: &UiState,
     diag: &mut DiagState,
 ) {
-    if ui.image.is_match() {
-        diag.events.poll(fpga, readout);
+    if ui.image.is_match() && diag.events.poll(fpga, acquire.readout()) {
+        acquire.engine.record_finished();
     }
 }
 

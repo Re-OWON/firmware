@@ -84,6 +84,12 @@ pub(super) fn loop_start(
         return;
     }
     let acq = &mut *p.acq;
+    let rec = acq.acquire.engine.record();
+    // a stop without a record of this acquisition: nothing to take until the next start
+    if acq.app.acq_setup().is_some_and(|s| fpgamap::window::no_record(&mut *p.fpga, s.roll(), &rec))
+    {
+        return;
+    }
     // FFT pacing: the FFT take on every run (FFT rate = run rate; over a pending deferred compute
     // the run's FFT pops wait for it: fpgamap::take_run FftWait); a run with the decode read keeps
     // the last result when `start` can (same setup / take / window / view), else it carries the

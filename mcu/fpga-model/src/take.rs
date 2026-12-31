@@ -293,6 +293,7 @@ impl Take {
     pub fn finish(&mut self, record: Record) {
         self.start_records();
         self.finishing = false;
+        self.events |= regs::events::RECORD_DONE;
         self.records.push(record);
         if self.host == HostState::Wait && self.kind == Request::Next {
             self.grant(self.records[self.records.len() - 1].clone());
@@ -570,16 +571,18 @@ mod tests {
     /// TAKE_READY.
     #[test]
     fn running_take_waits_for_the_next_finish() {
+        use regs::events::{RECORD_DONE, RECORD_READY};
         let mut t = Take::running();
         t.finish(dual10());
         t.read_upto = 1; // read earlier
         let mut b = RegFile::with(t);
         b.set(regs::WIN_WORDS, 1);
         b.strobe(regs::CMD_TAKE);
-        assert_eq!((b.read_row(regs::STATUS), b.read_events(regs::EVENTS)), (0, 0));
+        assert_eq!((b.read_row(regs::STATUS), b.read_events(regs::EVENTS)), (0, RECORD_DONE));
         b.finish(dual10());
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
-        assert_eq!(b.read_events(regs::EVENTS), regs::events::RECORD_READY);
+        let ready = RECORD_DONE | RECORD_READY;
+        assert_eq!(b.read_events(regs::EVENTS), ready);
     }
 
     #[test]

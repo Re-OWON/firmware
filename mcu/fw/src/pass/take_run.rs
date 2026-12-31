@@ -310,6 +310,8 @@ pub(crate) fn scan_preempt(
 }
 
 #[cfg(test)]
+mod old_record_tests;
+#[cfg(test)]
 mod tests {
     use crate::console_cmd::host_harness::{Harness, drive_with};
     use fpgamap::regs;

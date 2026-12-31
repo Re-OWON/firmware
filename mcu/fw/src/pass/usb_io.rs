@@ -180,13 +180,15 @@ mod tests {
     /// screen shows.
     #[test]
     fn a_screen_read_of_a_held_record_waits_for_its_picture() {
-        use fpgamap::regs::{STATUS, status};
+        use fpgamap::regs::{EVENTS, STATUS, events, status};
         let mut h = Harness::boot(drive_with(&[]));
         h.line(":TRIG:SWE SING;:HOR:SCAL 5e-9");
         let setup = (*h.s.acq.app.acq_setup()).expect("started");
         assert!(setup.sweep == scope_core::acq::Sweep::Single, "the message is applied");
         let held = status::STOPPED | status::DONE_ANY | status::TAKE_READY;
         h.s.hw.fpga.ungated().0.rows.answer(STATUS.addr(), held);
+        // set by the FINISH of the record (docs/developer/47-record-contract.md)
+        h.s.hw.fpga.ungated().0.rows.answer(EVENTS.addr(), events::RECORD_DONE);
         let placed = |h: &Harness| {
             let rec = h.s.acq.acquire.engine.record();
             let trace = h.s.acq.take_run.held_trace(&setup, &rec);

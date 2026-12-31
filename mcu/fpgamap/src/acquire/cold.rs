@@ -81,6 +81,18 @@ impl Acquire {
         }
     }
 
+    /// Before the writes of a start: the running acquisition ends (RUN 0 drops the record in
+    /// flight), so a record that finished is one of it, and an event from here on is one of the
+    /// acquisition that starts.
+    #[inline(never)]
+    pub(super) fn end_records<B: Bus>(&mut self, bus: &mut B) {
+        bus.set(regs::RUN, 0);
+        if bus.read_events(regs::EVENTS) & regs::events::RECORD_DONE != 0 {
+            bus.clear_events(regs::EVENTS, regs::events::RECORD_DONE);
+            self.record_finished();
+        }
+    }
+
     /// The register writes of `start::start_at_mean`; own frame: inlined into start() the frame
     /// would pass the 1 KB limit of the stack guard of the firmware (no frame above 1 KB).
     ///

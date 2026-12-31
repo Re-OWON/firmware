@@ -515,7 +515,7 @@ pub(crate) fn main_pass(s: &mut State) {
     // The measure tick (readout, counter, top-bar state).
     pass_measure(&mut hw.fpga, w.acq, w.ui, t.ms);
     // The FPGA events register once per pass (`pass/measure.rs`).
-    pass_events(&mut hw.fpga, w.acq.acquire.readout(), w.ui, diag);
+    pass_events(&mut hw.fpga, &mut w.acq.acquire, w.ui, diag);
     // Trigger Center wait, Self-cal and autoset passes, storing a scanned capture phase, a pending
     // reboot (`Pending::reboot_at`, set by console REBOOT in an earlier pass).
     pass_tasks(hw, w, t);

@@ -346,6 +346,7 @@ fn held_record() -> scope_core::record_view::RecordView {
         split: 0,
         view: None,
         view_steps: 0,
+        other_setup: false,
     }
 }
 
