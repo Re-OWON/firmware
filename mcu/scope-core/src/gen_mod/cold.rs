@@ -29,7 +29,7 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32
     let fc = g.f_clamped();
     let a = u32::from(amp_mv.get());
     let carrier = ModStep { phase: phase_step(fc), gain: cal.gain(a, fc) };
-    match m.mode {
+    match m.mode() {
         ModMode::Off | ModMode::Burst => carrier,
         ModMode::Sweep => {
             let f2 = sweep_stop(m, max);
@@ -76,7 +76,7 @@ pub(super) fn mod_wave(frac: u32) -> i64 {
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
     let fc = fc_uhz.clamp(MIN_UHZ, max_uhz);
-    match m.mode {
+    match m.mode() {
         ModMode::Sweep => {
             let f2 = sweep_stop(m, max_uhz);
             (fc.min(f2), fc.max(f2))
@@ -100,7 +100,7 @@ pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     // The register holds period - 1 (a burst starts every value + 1 clocks)
     let period = (clocks - 1) as u32;
     let n = u16::from(m.noise());
-    let mode = match m.mode {
+    let mode = match m.mode() {
         ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => {
             regs::gen_mode::pack(0, 0, n, 0)
         }

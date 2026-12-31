@@ -1412,6 +1412,110 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
     }
 }
 
+/// The note line of the last key.
+fn note(g: &Rig) -> Option<std::string::String> {
+    g.ui.limit_message(&g.s).map(|m| std::format!("{m}"))
+}
+
+/// F1 to a shape with a lower top frequency plays another frequency than the one set: the note says
+/// which. A shape that plays it has none.
+#[test]
+fn a_shape_key_that_cuts_the_frequency_says_so() {
+    let mut g = Rig::new();
+    g.set(Field::Freq, 10_000_000_000_000);
+    g.key(Key::F1);
+    assert_eq!((g.kind, g.f_uhz()), (Kind::Square, 6_000_000_000_000));
+    assert_eq!(note(&g).as_deref(), Some("Max 6.000MHz for Square"));
+    g.set(Field::Freq, 1_000_000_000_000);
+    g.key(Key::F1);
+    assert_eq!((g.kind, note(&g)), (Kind::Ramp, None));
+}
+
+/// A smaller load cuts the levels, which stand in other rows: without the note the user goes on
+/// with another voltage than the one set. High Z does not bring them back, and a key that moves
+/// only its own value has no note.
+#[test]
+fn a_key_that_cuts_the_levels_says_so() {
+    let mut g = Rig::new();
+    g.set_high_z(true);
+    g.set(Field::Freq, 10_000_000_000);
+    g.set(Field::High, 2000);
+    g.select(Row::Load);
+    assert_eq!(g.key(Key::F2), GenEvent::Changed);
+    assert_eq!((g.get(Field::High), note(&g).as_deref()), (1250, Some("Levels changed")));
+    g.key(Key::F2);
+    assert_eq!((g.get(Field::High), note(&g)), (1250, None));
+    for (row, alternate_key) in
+        [(Row::Ampl, Key::Down), (Row::Offset, Key::Down), (Row::Freq, Key::Up)]
+    {
+        g.select(row);
+        for (alternate, key) in [(false, Key::Down), (true, alternate_key)] {
+            assert_eq!(g.key(key), GenEvent::Changed);
+            assert_eq!(note(&g), None, "{row:?} alternate {alternate}");
+            g.key(Key::F2);
+        }
+    }
+}
+
+/// The edges of a pulse follow the Duty, the period and each other: the note says so when a key of
+/// another row cuts them, or when one edge cuts the other, also at that edge's own limit.
+#[test]
+fn a_key_that_cuts_the_edges_of_a_pulse_says_so() {
+    let pulse = || {
+        let mut g = Rig::new();
+        g.ui.set_kind(&mut g.s, Kind::Pulse);
+        g.set(Field::Freq, 1_000_000_000);
+        g.set(Field::Duty, 500);
+        g.set(Field::Rise, 500_000);
+        g.set(Field::Fall, 500_000);
+        g
+    };
+    let edges = |g: &Rig| (g.get(Field::Rise), g.get(Field::Fall));
+
+    let mut g = pulse();
+    g.select(Row::Width);
+    if g.field() == Field::Width {
+        g.key(Key::F2);
+    }
+    g.key(Key::Down);
+    assert_eq!((g.get(Field::Duty), edges(&g)), (400, (400_000, 400_000)));
+    assert_eq!(note(&g).as_deref(), Some("Edges changed"));
+    g.key(Key::Up);
+    assert_eq!((g.get(Field::Duty), note(&g)), (500, None));
+
+    // Rise 300 us + Fall 500 us fill the room of 40 %: more Rise takes from Fall
+    let mut g = pulse();
+    g.set(Field::Duty, 400);
+    g.set(Field::Rise, 300_000);
+    g.set(Field::Fall, 500_000);
+    g.select(Row::Edge);
+    assert_eq!(g.field(), Field::Rise);
+    let (rise, fall) = edges(&g);
+    g.key(Key::Up);
+    assert!(g.get(Field::Rise) > rise && g.get(Field::Fall) < fall, "{:?}", edges(&g));
+    assert_eq!(note(&g).as_deref(), Some("Edges changed"));
+
+    // the step that reaches the limit of Rise names the edge it cut, the next one the limit
+    g.set(Field::Rise, 499_995);
+    g.set(Field::Fall, 300_005);
+    g.key(Key::Left);
+    g.key(Key::Up);
+    assert_eq!((edges(&g), g.edge_refused()), ((500_000, 300_000), false));
+    assert_eq!(note(&g).as_deref(), Some("Edges changed"));
+    g.key(Key::Up);
+    assert_eq!(note(&g).as_deref(), Some("At limit"));
+
+    // the edges of a sine are not shown
+    let mut g = pulse();
+    g.ui.set_kind(&mut g.s, Kind::Sine);
+    g.set(Field::Freq, 1_000_000_000);
+    g.select(Row::Freq);
+    let before = edges(&g);
+    g.key(Key::Up);
+    assert_ne!(edges(&g), before);
+    assert_eq!(note(&g), None);
+}
+
 /// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key does
 /// something.
 #[track_caller]

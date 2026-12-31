@@ -182,8 +182,8 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
 }
 
 /// The note line for a GEN step the limit cut short (note line): amplitude past the load limit,
-/// offset past the level limit, frequency / period past the shape's top or the lowest frequency. At
-/// most one applies.
+/// offset past the level limit, frequency / period past the shape's top or the lowest frequency; or
+/// for a key that cut the values of another row. At most one applies.
 #[inline(never)]
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     if let Some(message) = g.limit_message(s) {

@@ -203,8 +203,13 @@ pub enum Message<'a> {
     /// An Up / Down step that did not move at the field's limit (High, Low, the smallest Amplitude,
     /// the modulation rows ...).
     GenEdge,
-    /// A Freq/Period step clamped at the top frequency of the shape of this name (all are >= 1
-    /// MHz).
+    /// A key of another generator row (Load, Frequency, the modulation) cut the levels.
+    GenLevelsChanged,
+    /// A key of another generator row (Duty, Frequency) or of the other edge cut the Rise or Fall
+    /// of a pulse.
+    GenEdgesChanged,
+    /// A Freq/Period step or a change of shape clamped at the top frequency of the shape of this
+    /// name (all are >= 1 MHz).
     GenFreqMax {
         max_uhz: u64,
         shape: &'a str,
@@ -272,6 +277,8 @@ impl Message<'_> {
             | Message::GenLimit { .. }
             | Message::GenOffsetLimit { .. }
             | Message::GenEdge
+            | Message::GenLevelsChanged
+            | Message::GenEdgesChanged
             | Message::GenFreqMax { .. }
             | Message::GenFreqMin
             | Message::ScopeKey(_)
@@ -364,6 +371,8 @@ impl fmt::Display for Message<'_> {
             Message::TableRestored(false) => note_text!("TABLE.BIN not restored"),
             Message::SelfCal(end) => selfcal_text(end),
             Message::GenEdge => note_text!("At limit"),
+            Message::GenLevelsChanged => note_text!("Levels changed"),
+            Message::GenEdgesChanged => note_text!("Edges changed"),
             Message::GenFreqMin => return write!(f, "Min 0.1{UNIT_GAP}Hz"),
             Message::ScopeKey(_) => note_text!("Scope key - Mode to the scope"),
             Message::NoSignal => note_text!("No signal"),

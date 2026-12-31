@@ -41,7 +41,7 @@ The output has 50 Ω inside. The voltages on the screen are true only for the re
 | High Z | a scope input or a logic input | the voltage you set |
 | High Z | 50 Ω | half the voltage |
 
-For any other load set its resistance in ohms, from 1 Ω to 10 kΩ.
+For any other load set its resistance in ohms, from 1 Ω to 10 kΩ. A smaller Load can lower the levels, and High Z does not bring them back.
 
 ## Let the signal change by itself
 

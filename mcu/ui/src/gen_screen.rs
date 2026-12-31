@@ -53,9 +53,9 @@ pub enum FreqLimit {
     Min,
 }
 
-/// Which limit the last key's step ran into on the Amplitude / Offset / Freq / Period fields (one
-/// byte: `GenUi` is copied and compared on every key and in the main loop, a bigger field cost ~4
-/// KB of hot flash through inlining).
+/// Which limit the last key's step ran into, or which other row's values the key cut (one byte:
+/// `GenUi` is copied and compared on every key and in the main loop, a bigger field cost ~4 KB of
+/// hot flash through inlining).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
     None,
@@ -66,6 +66,10 @@ enum Clip {
     /// Any other field (High, Low, Symmetry, Width, Duty, Rise, Fall, the modulation rows) or an
     /// Amplitude Down: the step did not move at the field's limit.
     Edge,
+    /// The key of another row cut the levels (High / Low, so Amplitude and Offset too).
+    Levels,
+    /// The key of another row or of the other edge cut the Rise or Fall of a pulse.
+    Edges,
 }
 
 /// Why the generator did not do what the key asked: the output is off, or the edit is refused.
@@ -137,7 +141,8 @@ pub struct GenUiState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenUi {
     st: GenUiState,
-    /// The limit the last key's step ran into (fw: the note line); cleared by the next key.
+    /// The limit the last key's step ran into or the other row it cut (fw: the note line); cleared
+    /// by the next key.
     /// The values (largest amplitude, largest offset, shape top) are read from the unchanged state.
     refused: Clip,
     /// The Type value of a file selection whose load failed (`App` `Command::GenArbRevert`; 0 =
@@ -415,8 +420,9 @@ impl GenUi {
     }
 
     /// Up / Down on the Frequency or Period field cut short or refused at the shape's top frequency
-    /// (`FreqLimit::Max(uHz)`) or at the lowest frequency (`Min`) by the last key. On Period the
-    /// direction is reversed (Up = longer = lower frequency).
+    /// (`FreqLimit::Max(uHz)`) or at the lowest frequency (`Min`) by the last key, or F1 to a shape
+    /// whose top frequency cut the one set (`Max`). On Period the direction is reversed (Up =
+    /// longer = lower frequency).
     pub fn freq_limit_refused(&self, s: &GenSettings) -> Option<FreqLimit> {
         match self.refused {
             Clip::FreqMax => Some(FreqLimit::Max(s.shape().max_uhz())),
@@ -427,7 +433,7 @@ impl GenUi {
 
     /// The note a GEN step the limit cut short raises: amplitude past the load limit, offset past
     /// the level limit, frequency / period past the shape's top or the lowest frequency, a step
-    /// that did not move. At most one applies.
+    /// that did not move; or a key that cut the values of another row. At most one applies.
     pub fn limit_message<'a>(&self, s: &'a GenSettings) -> Option<crate::note::Message<'a>> {
         use crate::note::Message;
         Some(if let Some((max_mv, ohm)) = self.limit_refused(s) {
@@ -439,11 +445,31 @@ impl GenUi {
                 FreqLimit::Max(max_uhz) => Message::GenFreqMax { max_uhz, shape: s.kind.name() },
                 FreqLimit::Min => Message::GenFreqMin,
             }
-        } else if self.edge_refused() {
-            Message::GenEdge
         } else {
-            return None;
+            match self.refused {
+                Clip::Edge => Message::GenEdge,
+                Clip::Levels => Message::GenLevelsChanged,
+                Clip::Edges => Message::GenEdgesChanged,
+                _ => return None,
+            }
         })
+    }
+
+    /// The key of `field` (None = a modulation row) cut values that stand in another row: they are
+    /// not on the screen where the user looks, so this note goes before the limit of the key's own
+    /// row, and the levels before the edges. High, Low, Amplitude and Offset are forms of one
+    /// value: their own keys raise none. Only a pulse shows its edges.
+    fn note_other_rows(&mut self, before: &GenSettings, s: &GenSettings, field: Option<Field>) {
+        let moved = |f: Field| s.get(f) != before.get(f);
+        let level_row =
+            matches!(field, Some(Field::Ampl | Field::High | Field::Offset | Field::Low));
+        if !level_row && (moved(Field::High) || moved(Field::Low)) {
+            self.refused = Clip::Levels;
+        } else if s.kind == Kind::Pulse
+            && [Field::Rise, Field::Fall].into_iter().any(|f| field != Some(f) && moved(f))
+        {
+            self.refused = Clip::Edges;
+        }
     }
 
     pub fn key(&mut self, s: &mut GenSettings, key: Key) -> GenEvent {
@@ -454,6 +480,7 @@ impl GenUi {
         let l = self.list(s);
         self.st.sel = self.st.sel.min(l.n - 1);
         let row = l.r[usize::from(self.st.sel)];
+        let (before, field) = (*s, self.field_of(s, row));
         let ev = if key == Key::F2 && self.f2_label(s).is_none() {
             GenEvent::Ignored
         } else if row.is_mod()
@@ -465,6 +492,10 @@ impl GenUi {
             self.st.scroll = window(self.st.scroll, self.st.sel, self.list(s).n, MAX_ROWS);
             ev
         };
+        // F1 has its own note, and DC takes the amplitude away on purpose
+        if ev == GenEvent::Changed && key != Key::F1 {
+            self.note_other_rows(&before, s, field);
+        }
         self.type_from = 0; // a failed file selection steers only the next key
         ev
     }
@@ -583,7 +614,13 @@ impl GenUi {
         match key {
             Key::F1 => {
                 let i = Kind::ALL.iter().position(|&k| k == s.kind).unwrap_or(0);
+                let f_uhz = s.f_uhz();
                 self.set_kind(s, Kind::ALL[(i + 1) % Kind::ALL.len()]);
+                // a serial frame Type sets its own rate: that one is no cut
+                let max_uhz = s.shape().max_uhz();
+                if f_uhz > max_uhz && s.f_uhz() == max_uhz {
+                    self.refused = Clip::FreqMax;
+                }
                 GenEvent::Changed
             }
             Key::F2 => match field {

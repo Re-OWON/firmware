@@ -76,7 +76,7 @@ impl RampTiming {
 impl GenMod {
     /// Modulation period in DAC clocks (Sweep, AM, FM; the others have none).
     pub(super) fn period_clocks(&self) -> u64 {
-        match self.mode {
+        match self.mode() {
             ModMode::Sweep => u64::from(self.sweep_ms.get()) * (DAC_HZ / 1000),
             _ => {
                 let rate = u64::from(self.rate_dhz.get());

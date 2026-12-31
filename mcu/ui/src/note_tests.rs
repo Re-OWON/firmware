@@ -174,7 +174,7 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] 
 }
 
 /// The later put sites of the table: their tone and time.
-fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9] {
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 11] {
     const UNTIL_KEY: Option<u32> = None;
     [
         ("Baud set to 115200", Message::BaudFind(Ok(115_200)), Tone::Info, Some(INFO_MS)),
@@ -185,6 +185,8 @@ fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 9]
             Some(ERROR_MS),
         ),
         ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
+        ("Levels changed", Message::GenLevelsChanged, Tone::Hint, Some(ERROR_MS)),
+        ("Edges changed", Message::GenEdgesChanged, Tone::Hint, Some(ERROR_MS)),
         ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
         (
             "Saved WAVE3.CSV, list cut",
@@ -254,14 +256,16 @@ fn variant_of(m: &Message) -> usize {
         Message::AutoNoSignal => 28,
         Message::AutoNoFrequency => 29,
         Message::BaudFind(_) => 30,
+        Message::GenLevelsChanged => 31,
+        Message::GenEdgesChanged => 32,
         // no value on the default board, so no row can name it
-        Message::AdcDown(_) => 31,
+        Message::AdcDown(_) => 33,
     }
 }
 
 /// Every `Message` variant the default board can show has at least one row in the table.
 fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
-    for v in 0..=30 {
+    for v in 0..=32 {
         assert!(
             table.iter().any(|row| variant_of(&row.1) == v),
             "no table row for Message variant {v}"
@@ -325,12 +329,7 @@ fn store_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 17
         ),
         ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
-        (
-            "No save. Restart: System > System > Unsafe",
-            Message::DriveUnprotected,
-            Tone::Hint,
-            None,
-        ),
+        ("No save. Restart: System > System > Unsafe", Message::DriveUnprotected, Tone::Hint, None),
     ]
 }
 

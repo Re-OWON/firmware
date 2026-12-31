@@ -56,6 +56,8 @@ impl ModMode {
 const MOD_LOG: u8 = 1;
 /// `GenMod::flags` bit 1: burst is started by hand (`*TRG`), not by the period timer.
 const MOD_MANUAL: u8 = 2;
+/// `GenMod::flags` bit 5: the mode and the noise level wait (`GenMod::hold`).
+const MOD_HELD: u8 = 32;
 
 /// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 20 kHz). Above 31 kHz a period is
 /// shorter than the 500 ticks of 8 DAC clocks that the slope table needs (`ramp`).
@@ -104,7 +106,7 @@ const _: () = assert!(RATE_DHZ_MAX <= U24::MAX && SWEEP_MS_MAX <= U24::MAX);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
     mode: ModMode,
-    /// `MOD_LOG`, `MOD_MANUAL` and the noise level (`noise`).
+    /// `MOD_LOG`, `MOD_MANUAL`, `MOD_HELD` and the noise level (`noise`).
     flags: u8,
     /// AM depth, 0.1 % steps (500 = 50.0 %).
     depth: u16,
@@ -140,8 +142,17 @@ impl GenMod {
             dev_hz: 10_000,
         }
     }
+    /// The mode of the output: Off while held.
     pub fn mode(&self) -> ModMode {
-        self.mode
+        if self.held() { ModMode::Off } else { self.mode }
+    }
+    fn held(&self) -> bool {
+        self.flags & MOD_HELD != 0
+    }
+    /// A shape without modulation (DC) holds the mode and the noise level: they read as Off and 0,
+    /// and are there again, or the ones set since, when the hold ends.
+    pub fn hold(&mut self, on: bool) {
+        self.flags = if on { self.flags | MOD_HELD } else { self.flags & !MOD_HELD };
     }
     /// The mode alone (the settings' own way in is `GenSettings::set_mod_mode`: DC, the level
     /// limit).
@@ -166,7 +177,7 @@ impl GenMod {
     /// settings.
     #[inline(always)]
     pub fn noise(&self) -> u8 {
-        (self.flags >> NOISE_SHIFT) & NOISE_MAX
+        if self.held() { 0 } else { (self.flags >> NOISE_SHIFT) & NOISE_MAX }
     }
     #[inline(always)]
     pub fn set_noise(&mut self, k: i32) {
@@ -384,7 +395,7 @@ mod tests {
     /// The step `t_ms` after the start of a period, with the amplitude of its own settings.
     fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, t_ms: u32) -> ModStep {
         let period_ms =
-            if m.mode == ModMode::Sweep { m.sweep_ms.get() } else { 10_000 / m.rate_dhz.get() };
+            if m.mode() == ModMode::Sweep { m.sweep_ms.get() } else { 10_000 / m.rate_dhz.get() };
         let frac = (u64::from(t_ms) << FRAC_BITS) / u64::from(period_ms);
         mod_step(cal, g, m, mod_amplitude(cal, g, m), frac as u32)
     }

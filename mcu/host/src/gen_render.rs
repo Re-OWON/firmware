@@ -131,6 +131,8 @@ mod tests {
             Message::GenLimit { max_mv: 5000, ohm: None },
             Message::GenOffsetLimit { max_mv: 250 },
             Message::GenEdge,
+            Message::GenLevelsChanged,
+            Message::GenEdgesChanged,
             Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
             Message::GenFreqMin,
         ]

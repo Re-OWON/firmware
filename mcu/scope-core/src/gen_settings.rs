@@ -310,14 +310,17 @@ impl GenSettings {
     /// The shape without the serial bit rate (`set_type_pair` puts a state back): the
     /// frequency follows its limit. DC: the amplitude collapses to its minimum around the offset
     /// (so the offset has its full range, peak - 5 mV; the amplitude / High / Low sets are refused
-    /// while DC) and the modulation goes Off with its noise. Leaving DC gives back the amplitude
-    /// held before it (centred on the current offset, clamped by the limits).
+    /// while DC) and the modulation is held with its noise (`GenMod::hold`). Leaving DC gives back
+    /// the Mod mode, the Noise level and the amplitude (centred on the current offset, clamped by
+    /// the limits).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per shape select or load
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
         let held =
             if was_dc { self.pre_dc_ampl } else { self.ampl().min(i32::from(u16::MAX)) as u16 };
         self.kind = k;
+        // before the limits: the amplitude limit depends on the mode
+        self.modulation.hold(k == Kind::Dc);
         if self.f_uhz > self.shape().max_uhz() {
             // the new shape's limit cuts the frequency; else the exact period stays
             self.set(Field::Freq, self.f_uhz as i64);
@@ -332,8 +335,6 @@ impl GenSettings {
             if !was_dc {
                 self.pre_dc_ampl = held;
             }
-            self.modulation.set_mode(ModMode::Off);
-            self.modulation.set_noise(0);
             self.collapse_to_dc_levels();
         }
     }
@@ -494,11 +495,10 @@ impl GenSettings {
     pub fn noise(&self) -> u8 {
         self.modulation.noise()
     }
+    /// In DC the level waits for the next shape (`GenMod::hold`).
     #[inline(always)]
     pub fn set_noise(&mut self, k: i32) {
-        if self.kind != Kind::Dc {
-            self.modulation.set_noise(k);
-        }
+        self.modulation.set_noise(k);
     }
     /// The noise of level `k` in uV peak-to-peak at the load (`gen::noise_uvpp`): the level's DAC
     /// codes x the open-circuit uV per code of the band the current amplitude uses, at the set
@@ -511,11 +511,9 @@ impl GenSettings {
 
     /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`): the mode
     /// only (the sweep time and the burst period are kept); the levels are re-clamped to the mode's
-    /// amplitude limit.
+    /// amplitude limit. DC has no modulation (the constant table carries nothing to modulate): the
+    /// mode waits for the next shape (`GenMod::hold`).
     pub fn set_mod_mode(&mut self, mode: ModMode) {
-        if self.kind == Kind::Dc {
-            return; // DC has no modulation (the constant table carries nothing to modulate)
-        }
         self.modulation.set_mode(mode);
         self.reclamp_f2();
         self.reclamp_levels(); // the limit depends on the frequencies the mode reaches
@@ -626,6 +624,7 @@ impl GenSettings {
                 self.arb = b[1];
             }
         }
+        self.modulation.hold(self.kind == Kind::Dc);
         // the frequency first (its period follows), then the period: equal to the derived one when
         // the frequency was the edited value, else it sets the period exactly and derives the same
         // frequency
@@ -1557,6 +1556,28 @@ mod tests {
         assert!(r.restore(&d.saved_bytes()));
         r.set_kind(Kind::Sine);
         assert_eq!(r.get(Field::Ampl), AMPL_MIN);
+    }
+
+    /// One way through the shapes with F1 passes DC: the Mod mode and the Noise level are there
+    /// again after it, and a remote command that sets them while on DC is not lost.
+    #[test]
+    fn dc_keeps_mod_and_noise() {
+        let held = |s: &GenSettings| (s.modulation().mode(), s.noise());
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Am);
+        s.set_noise(3);
+        s.set_kind(Kind::Dc);
+        s.set_kind(Kind::Dc);
+        assert_eq!(held(&s), (ModMode::Off, 0));
+        s.set_kind(Kind::Sine);
+        assert_eq!(held(&s), (ModMode::Am, 3));
+
+        s.set_kind(Kind::Dc);
+        s.set_mod_mode(ModMode::Off);
+        s.set_noise(5);
+        assert_eq!(held(&s), (ModMode::Off, 0));
+        s.set_kind(Kind::Square);
+        assert_eq!(held(&s), (ModMode::Off, 5));
     }
 
     /// 1 mV / 10 mV amplitude steps leave the shown Offset where it was, the shown amplitude is the
