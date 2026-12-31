@@ -101,7 +101,6 @@ PASS_SLOW = {
     r'^hds307s_fw::drive::cold::table_guard_session$': 'three tests of the disk state',
     r'^<app::readout_view::CounterHold>::track$': 'while the scope screen has a setup',
     r'^<scope_core::decode::job::DecodeJob>::(page|set_page)$': 'the page of the event list',
-    r'^<dmm::Plan>::steps$': 'DmmLink::busy, twice per pass',
     r'^ui::dmm_screen::view$': 'twice per pass on the DMM screen',
     # while a mode, a transfer or a task lasts
     r'^hds307s_fw::pass::files::cold::files_body$':
