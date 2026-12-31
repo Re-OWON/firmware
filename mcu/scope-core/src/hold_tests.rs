@@ -47,6 +47,7 @@ fn running(ms: u32) -> Feed<'static> {
         setup: setup_of(7),
         gen: 1,
         stopped: false,
+        shot_hold: false,
         single: false,
         stepped: false,
         ms,

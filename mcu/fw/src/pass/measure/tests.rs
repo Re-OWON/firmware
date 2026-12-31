@@ -402,3 +402,38 @@ fn a_record_held_for_a_screenshot_counts_once() {
     let (count, _, points, mask) = run(&mut h, &mut inside);
     assert_eq!((count, points, mask), (3, 3, (2, 1)), "the first record after the image");
 }
+
+/// An image saved while Hold = Average, Persist or Envelope runs. The fault: each run of the held
+/// recorder goes into the trace again, so the averaged trace on the screen and in the image moves
+/// to that one record. The first record after the image goes in.
+#[test]
+fn a_held_trace_stays_while_an_image_is_saved() {
+    use scope_core::hold::HoldMode;
+    use scope_core::spans::SPAN_COLS;
+    for mode in [HoldMode::Average, HoldMode::Persist, HoldMode::Envelope] {
+        let mut h = Harness::boot(crate::test_drive::drive());
+        let setup = h.s.acq.app.acq_setup().expect("the acquisition runs");
+        let run = |h: &mut Harness, m: &mut fpga_model::RegFile<fpga_model::Take>| {
+            let acq = &mut *h.s.acq;
+            acq.take_run.set_hold(mode);
+            let rec = acq.acquire.engine.record();
+            let record = fpgamap::take_run::RunRecord { setup: Some(&setup), view: rec };
+            acq.take_run.start(&mut *m, record, Default::default(), 0, Holder::TakeRun).unwrap();
+            while acq.take_run.active() {
+                acq.take_run.poll(&mut *m, Some(&setup), 0, rec, &mut ());
+            }
+            let hold = acq.take_run.hold();
+            (0..SPAN_COLS).map(|col| hold.column(0, col)).collect::<Vec<_>>()
+        };
+        let (mut shown, mut other) = (model(&setup, 0), model(&setup, 20));
+        let trace = run(&mut h, &mut shown);
+        assert!(trace.iter().any(|c| c.is_some()), "{mode:?}: a trace");
+        h.s.acq.acquire.engine.shot_hold(&mut other, Some(&setup));
+        for _ in 0..3 {
+            assert!(run(&mut h, &mut other) == trace, "{mode:?}: the image is being saved");
+        }
+        h.s.acq.acquire.engine.shot_release(&mut other);
+        let mut next = model(&setup, 20);
+        assert!(run(&mut h, &mut next) != trace, "{mode:?}: the first record after the image");
+    }
+}

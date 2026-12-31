@@ -1294,6 +1294,7 @@ fn average_steps_once_per_spectrum_of_the_fft_view() {
             setup: &s,
             gen: 7,
             stopped: false,
+            shot_hold: false,
             single: false,
             stepped: false,
             ms: 0,

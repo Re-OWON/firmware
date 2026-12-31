@@ -12,7 +12,7 @@ pub struct RecordView {
     pub stopped: bool,
     /// A screenshot holds the recorder (`RunState::ShotHold`): for the user the scope runs, but
     /// every take answers the record that was finished last. The statistics, the Trend and the
-    /// counts of Hold = Mask take none of them.
+    /// Hold modes take none of them.
     pub shot_hold: bool,
     /// record generation (`Acquire::record`)
     pub gen: u32,

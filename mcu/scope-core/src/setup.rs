@@ -924,6 +924,7 @@ mod tests {
                 setup: &s,
                 gen,
                 stopped,
+                shot_hold: false,
                 single: fed_once(&s, held),
                 stepped: stepped(&s, held),
                 ms,

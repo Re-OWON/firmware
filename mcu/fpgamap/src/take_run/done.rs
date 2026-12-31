@@ -236,6 +236,7 @@ pub(super) fn hold_frame(
         setup: &pictured,
         gen: *gen,
         stopped: rec.stopped,
+        shot_hold: rec.shot_hold,
         single,
         stepped,
         ms,

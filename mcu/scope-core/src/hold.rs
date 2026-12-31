@@ -136,6 +136,8 @@ pub struct Feed<'a> {
     pub gen: u32,
     /// RUN/STOP stopped (RecordView::stopped)
     pub stopped: bool,
+    /// a screenshot holds the recorder (RecordView::shot_hold): the held trace stays as it is
+    pub shot_hold: bool,
     /// Single sweep: a record generation is fed once (its later runs re-take the same held record)
     pub single: bool,
     /// A held segmented record (`setup::fed_once`'s segment term): every record generation is the
@@ -606,15 +608,13 @@ impl Hold {
         if feed.stepped && !self.tags.fresh && feed.gen != self.tags.fed_gen {
             self.reset();
         }
-        // A STOP-held record is the last running record (already fed), and a Single record is the
-        // same record for all runs of its generation; so neither feeds again. A held segmented
-        // record feeds each generation (stepped segment) once, stopped or not.
+        // A STOP-held record is the last running record (already fed), a Single and a screenshot
+        // hold one record for all runs of a generation; so none of them feeds again. A held
+        // segmented record feeds each generation (stepped segment) once, stopped or not.
         // The Mean and RMS readings keep their values at STOP.
-        self.tags.frozen = if feed.stepped {
-            !self.tags.fresh && feed.gen == self.tags.fed_gen
-        } else {
-            feed.stopped || (feed.single && !self.tags.fresh && feed.gen == self.tags.fed_gen)
-        };
+        let fed = !self.tags.fresh && feed.gen == self.tags.fed_gen;
+        self.tags.frozen =
+            if feed.stepped { fed } else { feed.stopped || feed.shot_hold || (feed.single && fed) };
         self.own_lane1(feed.lane1, feed.fft);
         if !self.tags.frozen {
             self.roll(feed.ms);
