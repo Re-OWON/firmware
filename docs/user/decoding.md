@@ -55,8 +55,8 @@ one, and the bytes are wrong. Or measure the shortest pulse with a cursor: the r
 1. Press Run/Stop.
 2. Set Measure > Decode > List (F2 on page 2) to On, and close the menu with Return.
 3. Up and Down choose a row, Left and Right a page. An entry with an error is red.
-4. Press Left and Right together: the chosen frame moves to the centre of the screen, behind the list. Set List to Off
-   to see it.
+4. Press Left and Right together: the chosen frame moves to the centre of the screen, or as near as the ends of the record
+   allow, behind the list. Set List to Off to see it.
 
 ![Stop: 55 A7 3C E1 in rows 2 to 5. Row 1, 0A, is wrong: the record begins in the middle of a message. The scope cannot tell, so it is not red](img/decode-list.png)
 

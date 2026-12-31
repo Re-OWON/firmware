@@ -35,6 +35,8 @@ The log writes the values that are on the screen. While the scope is stopped, it
 The log ends when you change to the multimeter or the generator.
 While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room in one piece: with
 four values every second about 6 hours. Then the log ends with the note `Log full`. For a night choose 10s or 60s.
+The note `Log stopped` means that the drive could not be written, for example because the PC used it. The rows already written are kept.
+The file can then be 1 MB long with other bytes behind the last row; the scope cuts them off when it is switched on again.
 
 ## Write the decoded frames over hours
 
