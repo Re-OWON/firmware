@@ -1,5 +1,5 @@
 //! Runs over a held PEAK record, whose pops are pairs (min, max) and no samples: the Math measure
-//! combines them one by one (`pop_each_to`), the FFT view takes none.
+//! reads the bounds the display draws (`pop_each_to`), the FFT view takes none.
 
 use super::*;
 use scope_core::acq::AcqMode;
@@ -17,9 +17,9 @@ fn peak_setup() -> Setup {
     panic!("no PEAK timebase at 8K");
 }
 
-/// The held PEAK record of `s`, the fine sample `fine(c, f)` of channel c: the pair of 8 fine
+/// The codes of a PEAK record of `s`, the fine sample `fine(c, f)` of channel c: the pair of 8 fine
 /// samples is their min and max.
-fn peak_model(s: &Setup, fine: impl Fn(usize, usize) -> f64) -> Model {
+fn peak_lanes(s: &Setup, fine: impl Fn(usize, usize) -> f64) -> [Vec<i8>; 2] {
     let n = s.acq().depth.samples() as usize;
     let lane = |c: usize| -> Vec<i8> {
         (0..n / 2)
@@ -31,7 +31,12 @@ fn peak_model(s: &Setup, fine: impl Fn(usize, usize) -> f64) -> Model {
             })
             .collect()
     };
-    let (a, b) = (lane(0), lane(1));
+    [lane(0), lane(1)]
+}
+
+/// The held PEAK record of `s` with the codes `peak_lanes`.
+fn peak_model(s: &Setup, fine: impl Fn(usize, usize) -> f64) -> Model {
+    let [a, b] = peak_lanes(s, fine);
     let regs = s.acq().derive().regs;
     let trigger = Some((s.acq().derive().trig_sample as usize / 2, 0));
     let record =
@@ -40,16 +45,21 @@ fn peak_model(s: &Setup, fine: impl Fn(usize, usize) -> f64) -> Model {
     fpga_model::RegFile::with(take)
 }
 
-/// The levels of the Math measure of two sines of amplitude 50 codes, CH2 `deg` behind CH1, a
+/// The fine sample `f` of channel `c` of two sines of amplitude 50 codes, CH2 `deg` behind CH1, a
 /// period of 4 pairs.
-fn math_levels(deg: f64) -> (Setup, scope_core::meas_stream::SignalLevels) {
-    let s = peak_setup();
-    let mut m = peak_model(&s, |c, f| {
+fn sines(s: &Setup, deg: f64) -> impl Fn(usize, usize) -> f64 + '_ {
+    move |c, f| {
         let ph = if c == 0 { 0.0 } else { deg.to_radians() };
         f64::from(s.ch[c].pos) + 50.0 * libm::sin(f as f64 / 32.0 * core::f64::consts::TAU - ph)
-    });
+    }
+}
+
+/// The levels of the Math measure (the packed choice `op`) of `sines`.
+fn math_levels(op: u8, deg: f64) -> (Setup, scope_core::meas_stream::SignalLevels) {
+    let s = peak_setup();
+    let mut m = peak_model(&s, sines(&s, deg));
     let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
-    sh.set_math(OpChoice::of(3), [1, 1], true); // AxB, Measure Source Math
+    sh.set_math(OpChoice::of(op), [1, 1], true); // Measure Source Math
     sh.start(
         &mut m,
         RunRecord { setup: Some(&s), view: REC },
@@ -63,20 +73,44 @@ fn math_levels(deg: f64) -> (Setup, scope_core::meas_stream::SignalLevels) {
     (s, levels)
 }
 
-/// The pairs (min, max) of the lanes are multiplied one by one: the mean of this product of two
-/// sines 90 degrees apart is not the real power (0) but about 20 codes, in phase it is right only
-/// by chance of the pair phase. So the reader gives no Mean / RMS of A x B in a PEAK record.
+/// Min, Max, Pk-pk and Ampl are the extremes of the band the display draws. For A-B of two sines
+/// 180 degrees apart the pairs taken one by one (max with max, min with min) read far too small.
 #[test]
-fn product_mean_and_rms_of_a_peak_record_are_not_shown() {
+fn math_extremes_of_a_peak_record_are_those_of_the_drawn_band() {
+    use scope_core::chan_math::{PairStream, STAGE_POPS, pack};
+    for op in [1, 2, 3, pack(4, 4), pack(5, 4)] {
+        let (s, got) = math_levels(op, 180.0);
+        let math = OpChoice::of(op).expect("an op").math(&s, [1, 1]);
+        let lanes = peak_lanes(&s, sines(&s, 180.0))
+            .map(|l| -> Vec<u16> { l.into_iter().map(|c| u16::from(c as u8)).collect() });
+        let (mut display, mut band) = (PairStream::new(math, true), vec![]);
+        for (a, b) in lanes[0].chunks(STAGE_POPS).zip(lanes[1].chunks(STAGE_POPS)) {
+            let mut out = [0i16; STAGE_POPS];
+            display.lane_a(a);
+            let n = display.lane_b(b, &mut out);
+            band.extend_from_slice(&out[..n]);
+        }
+        let drawn = &band[2 * math.settle_points() as usize..];
+        let (lo, hi) = (*drawn.iter().min().unwrap(), *drawn.iter().max().unwrap());
+        assert_eq!((got.min.into(), got.max.into()), (lo, hi), "op {op}");
+        assert_eq!(i16::from(got.pkpk()), hi - lo, "Pk-pk, op {op}");
+    }
+}
+
+/// The band of a product does not tell its mean: of two sines 90 degrees apart it is not the real
+/// power (0). No op has an RMS: A+B of two sines 180 degrees apart is 0, its band is not.
+#[test]
+fn values_a_peak_band_does_not_tell_are_not_shown() {
     use scope_core::chan_math::Unit;
     use scope_core::measure::{Kind, StatsRaw, Update, math_value};
     for deg in [0.0, 90.0] {
-        let (s, levels) = math_levels(deg);
+        let (s, levels) = math_levels(3, deg);
         let u = Update::of(Some(levels), None, None, StatsRaw::default()).unwrap();
         for k in [Kind::Mean, Kind::Rms] {
             assert_eq!(math_value(&u, &s, Unit::Product(1_000_000_000), k), None, "{deg} {k:?}");
-            assert!(math_value(&u, &s, Unit::Uv(1_000_000), k).is_some(), "{deg} A+B {k:?}");
         }
+        assert!(math_value(&u, &s, Unit::Uv(1_000_000), Kind::Mean).is_some(), "{deg} A+B");
+        assert_eq!(math_value(&u, &s, Unit::Uv(1_000_000), Kind::Rms), None, "{deg} A+B");
         assert!(math_value(&u, &s, Unit::Product(1_000_000_000), Kind::Min).is_some());
     }
 }

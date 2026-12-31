@@ -5,6 +5,7 @@ use super::pops::*;
 use super::*;
 use scope_core::acq::Acq;
 use scope_core::chan_math::Math;
+use scope_core::window::Fmt;
 
 /// How a call of a plan step ended.
 enum StepEnd {
@@ -135,8 +136,10 @@ impl TakeRunner<'_> {
 
 /// The first point of a read of `lane` from the start of the written part that is a value of the
 /// signal: before it the Math low-pass has not settled, and no sample is there to start it earlier.
-fn settled_from(lane: Lane, math: Option<&Math>) -> usize {
-    math.filter(|_| lane == Lane::Math).map_or(0, |m| m.settle_points() as usize)
+/// A pair of a PEAK record (`fmt`) is one step of the filter and two points.
+fn settled_from(lane: Lane, math: Option<&Math>, fmt: Fmt) -> usize {
+    let per_step = if fmt == Fmt::Peak { 2 } else { 1 };
+    math.filter(|_| lane == Lane::Math).map_or(0, |m| m.settle_points() as usize * per_step)
 }
 
 impl<T: Bus + Burst> StepRun<'_, '_, T> {
@@ -388,9 +391,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let popped = pop_each(
             self.bus,
             clock,
-            at.single(),
+            at.fmt,
             lanes,
-            math.map(|math| MathRead { math, filter: math_filter }),
+            math.as_ref().map(|math| MathRead { math, filter: math_filter }),
             count as usize,
             |lane, off, piece| {
                 let k0 = first as usize + off;
@@ -399,7 +402,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                         *d = p as u8;
                     }
                 }
-                let from = settled_from(lane, math.as_ref()).saturating_sub(k0);
+                let from = settled_from(lane, math.as_ref(), at.fmt).saturating_sub(k0);
                 let piece = &piece[from.min(piece.len())..];
                 match &mut states[lane.half()] {
                     MeasState::LevelHistogram(l) => l.add(piece),
@@ -424,10 +427,10 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     // hot per-sample path, part of `TakeRunner::poll`
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn replay(&mut self, lane: Lane, first: u16, count: u16) -> StepEnd {
-        let Run { plan, setup: s, deferred, .. } = &*self.run;
+        let Run { plan, setup: s, deferred, at, .. } = &*self.run;
         let total = plan.measure_pops();
         let (from, end) = (first as usize, (first + count) as usize);
-        let settled = settled_from(lane, self.res.math.of_run(s).as_ref());
+        let settled = settled_from(lane, self.res.math.of_run(s).as_ref(), at.fmt);
         let range = from.max(settled).min(end)..end;
         let state = &mut self.bufs.meas[lane.half()];
         // a replayed lane has kept codes or, with an FFT in the plan, the FFT input codes
@@ -506,13 +509,13 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // feeds its Levels with the first `total` pops (= the dropped measure read 0: same record,
         // window start 0)
         let total = plan.measure_pops() as usize;
-        let settled = settled_from(lane, math.as_ref());
-        let lead = math.map_or(0, |m| usize::from(plan.fft_lead(&m)));
+        let settled = settled_from(lane, math.as_ref(), at.fmt);
+        let lead = math.as_ref().map_or(0, |m| usize::from(plan.fft_lead(m)));
         if first == 0 && lead > 0 {
-            let math = math.map(|math| MathRead { math, filter: &mut *math_filter });
+            let math = math.as_ref().map(|math| MathRead { math, filter: &mut *math_filter });
             let mut filtered_only = |_: Lane, _: usize, _: &[u16]| {};
             let (io, take) = (&mut *self.bus, &mut filtered_only);
-            if pop_each_to(io, self.clock, at.single(), lanes, math, lead, take).is_err() {
+            if pop_each_to(io, self.clock, at.fmt, lanes, math, lead, take).is_err() {
                 return StepEnd::Failed(Fail::FftPop);
             }
         }
@@ -545,8 +548,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let mut watch = RailWatch { take, rail, reached: [false; 2] };
         let single = at.single();
         let (io, points) = (&mut *self.bus, count as usize);
-        let stream = math.map(|math| MathRead { math, filter: math_filter });
-        let popped = pop_each_to(io, self.clock, single, lanes, stream, points, &mut watch);
+        let stream = math.as_ref().map(|math| MathRead { math, filter: math_filter });
+        let popped = pop_each_to(io, self.clock, at.fmt, lanes, stream, points, &mut watch);
         let reached = watch.reached;
         let Ok(popped) = popped else { return StepEnd::Failed(Fail::FftPop) };
         // both bytes of a SINGLE word are of the one channel
@@ -583,7 +586,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             Lane::DecodePairs => word_pairs(p, decode),
             _ => decode.pops(p),
         };
-        let popped = pop_each(self.bus, self.clock, at.single(), lanes, None, count as usize, take);
+        let popped = pop_each(self.bus, self.clock, at.fmt, lanes, None, count as usize, take);
         if popped.is_err() {
             return StepEnd::Failed(Fail::DecodePop);
         }

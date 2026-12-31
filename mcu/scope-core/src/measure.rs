@@ -393,9 +393,9 @@ pub fn math_value(
     unit: MathUnit,
     k: Kind,
 ) -> Option<Value> {
-    // A x B of a PEAK record multiplies the min / max pairs of the lanes one by one: no mean or RMS
-    // of it (A + B and A - B keep theirs: the sum is linear, the mean of the bounds holds).
-    if matches!((unit, k), (MathUnit::Product(_), Kind::Mean | Kind::Rms))
+    // The Math stream of a PEAK record is the band that holds the result, not the result: no RMS of
+    // it, and no mean of A x B. The other ops are linear: the mean of the bounds holds.
+    if matches!((unit, k), (_, Kind::Rms) | (MathUnit::Product(_), Kind::Mean))
         && setup.acq().derive().peak_active()
     {
         return None;

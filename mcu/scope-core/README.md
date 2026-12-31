@@ -278,7 +278,8 @@ of the record (fewer samples before it) keeps a shorter pre-roll, and the ZIP wi
 Peak-detect record has none. The FFT read of the Math stream
 starts early by the same rule (`Plan::fft_lead`); an FFT as long as its record has no samples before
 it, so its first 4 << k points hold the transient. The measure always starts at the first written
-sample: its levels and timing leave out the first 4 << k points (`Math::settle_points`), and a
+sample: its levels and timing leave out the first 4 << k points (`Math::settle_points`; pairs of a
+Peak-detect record), and a
 record with no more written samples than that has no Math values. A Sample record is filtered
 per sample (a ZIP window is read as a PASS window of its span, an INTERP window filters per
 source sample before the interpolation); a Peak-detect record holds min / max pairs only, so
@@ -289,7 +290,7 @@ Channel math (MATH): the paired-lane stream. Pure, no sample buffer: the caller 
 `STAGE_POPS` pops of lane A (`PairStream::lane_a`, staged here), then the same record indices of
 lane B (`PairStream::lane_b`), which emits one ground-referenced i16 math code per index into
 the caller's buffer, for the spans. `PairStream::lane_b_pops` writes them over the pops of lane B
-instead, clipped to 8 bits, for the measure and FFT takes.
+instead, clipped to 8 bits, for the measure and FFT takes; of a PEAK record the same bounds.
 
 Codes: a sample code is the low byte of a pop (i8; 1 code = 1 screen px, `fe::PX_PER_DIV` codes
 per division, see the header of measure.rs); its ground is the channel position `pos` (the GND

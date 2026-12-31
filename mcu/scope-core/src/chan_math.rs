@@ -165,6 +165,7 @@ impl Math {
 
     /// The points of a stream until the low-pass has settled: its start transient has decayed to
     /// e^-4 (`Lpf` starts at its first sample). 0 for the two-lane ops.
+    /// Of a PEAK stream it is the number of pairs, one filter step each.
     pub fn settle_points(&self) -> u32 {
         self.op.lpf_lane().map_or(0, |_| 4 << self.shift)
     }
@@ -220,9 +221,10 @@ pub type LpfState = [Option<i32>; 2];
 #[derive(Clone, Copy, Debug)]
 pub struct Lpf {
     acc: LpfState,
-    shift: u32,
     pos: i32,
-    lane: usize,
+    shift: u8,
+    /// The source lane is B.
+    of_b: bool,
 }
 
 impl Lpf {
@@ -230,9 +232,9 @@ impl Lpf {
     pub fn of(math: &Math) -> Option<Lpf> {
         math.op.lpf_lane().map(|lane| Lpf {
             acc: [None; 2],
-            shift: u32::from(math.shift),
             pos: math.pos[lane],
-            lane,
+            shift: math.shift,
+            of_b: lane == 1,
         })
     }
 
@@ -240,8 +242,8 @@ impl Lpf {
     /// (ground referenced).
     #[inline(always)]
     pub fn step(&mut self, ca: i8, cb: i8) -> i32 {
-        let x = i32::from(if self.lane == 0 { ca } else { cb }) - self.pos;
-        lpf_step(&mut self.acc[0], x, self.shift)
+        let x = i32::from(if self.of_b { cb } else { ca }) - self.pos;
+        lpf_step(&mut self.acc[0], x, self.shift.into())
     }
 
     /// One PEAK pair (the pops (max, min) in either order of lane A and of lane B): the filtered
@@ -250,9 +252,10 @@ impl Lpf {
     /// first pair's bounds.
     #[inline(always)]
     pub fn step_pair(&mut self, pa: [i8; 2], pb: [i8; 2]) -> (i32, i32) {
-        let p = if self.lane == 0 { pa } else { pb };
+        let p = if self.of_b { pb } else { pa };
         let (lo, hi) = (i32::from(p[0].min(p[1])) - self.pos, i32::from(p[0].max(p[1])) - self.pos);
-        (lpf_step(&mut self.acc[0], lo, self.shift), lpf_step(&mut self.acc[1], hi, self.shift))
+        let shift = self.shift.into();
+        (lpf_step(&mut self.acc[0], lo, shift), lpf_step(&mut self.acc[1], hi, shift))
     }
 
     /// The source lane's ground code: filtered value + pos = a raw code (in the lane's i8 code
@@ -266,18 +269,16 @@ impl Lpf {
 impl PairStream {
     /// `peak`: the lanes are PEAK records (min/max pop pairs, module header).
     pub fn new(math: Math, peak: bool) -> PairStream {
-        PairStream { math, peak, stage: [0; STAGE_POPS], n: 0, lpf: Lpf::of(&math), clipped: false }
+        PairStream::resume(math, peak, [None; 2])
     }
 
     /// `new` continued at filter state `acc` (`filter_state` of the stream that combined the
     /// earlier indices of the same pass): a Math display read drawn over several plan steps
     /// (fpgamap spans::display_math_at).
+    #[inline(never)] // its temporaries stay out of the frame of the pop loop
     pub fn resume(math: Math, peak: bool, acc: LpfState) -> PairStream {
-        let mut p = PairStream::new(math, peak);
-        if let Some(f) = p.lpf.as_mut() {
-            f.acc = acc;
-        }
-        p
+        let lpf = Lpf::of(&math).map(|f| Lpf { acc, ..f });
+        PairStream { math, peak, stage: [0; STAGE_POPS], n: 0, lpf, clipped: false }
     }
 
     /// The LPF state (both PEAK bounds) after the indices combined so far ([None; 2]: no LPF op, or
@@ -362,18 +363,27 @@ impl PairStream {
         n
     }
 
-    /// The record-take form of `lane_b` (FFT / measure takes are PASS records: not PEAK): lane B's
-    /// pops (the same record indices as the staged A chunk) are replaced in place by the math codes
-    /// as `math_pop`s. The low byte is the code clipped to the i8 code span, as in a FIFO pop
-    /// (meas_stream::code reads it), so the existing consumers (fft_mcu::Run::load, Timing) take
-    /// them unchanged: 1 math division = PX_PER_DIV codes, 0 dBFS / full scale = +-128 codes
-    /// (+-5.12 div of `Math::unit`), as a channel's ADC span. Returns the pops combined
-    /// (min(staged, pops)).
+    /// The record-take form of `lane_b` (FFT / measure takes): lane B's pops (the same record
+    /// indices as the staged A chunk) are replaced in place by the math codes as `math_pop`s, of a
+    /// PEAK record by the (lo, hi) of `lane_b`, the band of the display. The low byte is the code
+    /// clipped to the i8 code span, as in a FIFO pop (meas_stream::code reads it), so the existing
+    /// consumers (fft_mcu::Run::load, Timing) take them unchanged: 1 math division = PX_PER_DIV
+    /// codes, 0 dBFS / full scale = +-128 codes (+-5.12 div of `Math::unit`), as a channel's ADC
+    /// span. Returns the pops combined (min(staged, pops)).
     // this crate's code for the per-sample loops, not the size-first caller's (fpgamap take-run
     // `pop_each`, in fw)
     #[inline(never)]
     pub fn lane_b_pops(&mut self, pops: &mut [u16]) -> usize {
-        debug_assert!(!self.peak && pops.len() == self.n, "lane B chunk != staged lane A chunk");
+        debug_assert_eq!(pops.len(), self.n, "lane B chunk != staged lane A chunk");
+        if self.peak {
+            let mut band = [0; STAGE_POPS];
+            let n = self.lane_b(pops, &mut band);
+            for (p, &m) in pops.iter_mut().zip(&band[..n]) {
+                *p = math_pop(m.into());
+                self.clipped |= at_span_end(*p);
+            }
+            return n;
+        }
         let n = self.n.min(pops.len());
         let (a, b) = (&self.stage[..n], &mut pops[..n]);
         let m = &self.math;

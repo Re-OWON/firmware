@@ -4,6 +4,7 @@
 use super::arena::{Plain, view_mut};
 use super::*;
 use scope_core::channel::ChannelId;
+use scope_core::window::Fmt;
 
 mod cold;
 pub(super) use cold::start_timing;
@@ -258,20 +259,21 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
 
 /// Pops `count` points of the plan lanes `lanes` in one pass: `consume(lane, offset, points)` per
 /// piece and lane, one code per u16 (low byte). A channel gets its own points, `Lane::Math` the
-/// math codes of both (chan_math::PairStream::lane_b_pops; `math` None = the caller's error,
+/// math codes of both, in a PEAK record (`fmt`) the bounds of each pair
+/// (chan_math::PairStream::lane_b_pops; `math` None = the caller's error,
 /// checked before), `Lane::DecodePairs` the FIFO words (`word_pairs`). Pieces of <= STAGE points,
 /// of `Layout::Words` <= DMA_STAGE.
 #[inline(always)]
 pub(super) fn pop_each<T: Burst>(
     io: &mut T,
     clock: StepClock,
-    single: bool,
+    fmt: Fmt,
     lanes: [Option<Lane>; 2],
     math: Option<MathRead>,
     count: usize,
     mut consume: impl FnMut(Lane, usize, &[u16]),
 ) -> Result<Popped, T::Error> {
-    pop_each_to(io, clock, single, lanes, math, count, &mut consume)
+    pop_each_to(io, clock, fmt, lanes, math, count, &mut consume)
 }
 
 /// The one body of `pop_each`, the one read loop of the take run but for the display's.
@@ -281,7 +283,7 @@ pub(super) fn pop_each<T: Burst>(
 pub(super) fn pop_each_to<T: Burst>(
     io: &mut T,
     clock: StepClock,
-    single: bool,
+    fmt: Fmt,
     lanes: [Option<Lane>; 2],
     math: Option<MathRead>,
     count: usize,
@@ -291,11 +293,11 @@ pub(super) fn pop_each_to<T: Burst>(
     const { assert!(STAGE <= STAGE_POPS) };
     let math = math.filter(|_| lanes[0] == Some(Lane::Math));
     // the stream reads both channels, a SINGLE record holds one
-    debug_assert!(math.is_none() || !single, "Math of a SINGLE record");
-    let mut ps = math.as_ref().map(|m| PairStream::resume(m.math, false, *m.filter));
+    debug_assert!(math.is_none() || fmt != Fmt::Single, "Math of a SINGLE record");
+    let mut ps = math.as_ref().map(|m| PairStream::resume(*m.math, fmt == Fmt::Peak, *m.filter));
     let layout = match lanes {
         [Some(Lane::DecodePairs), _] => Layout::Words(Lane::DecodePairs),
-        _ if single => Layout::Single,
+        _ if fmt == Fmt::Single => Layout::Single,
         [Some(Lane::Ch1), None] => Layout::Words(Lane::Ch1),
         _ => Layout::Dual,
     };
@@ -333,12 +335,12 @@ pub(super) fn pop_each_to<T: Burst>(
     if let (Some(m), Some(ps)) = (math, &ps) {
         *m.filter = ps.filter_state();
     }
-    Ok(Popped { wait, math_clipped: ps.is_some_and(|ps| ps.clipped()) })
+    Ok(Popped { wait, math_clipped: ps.as_ref().is_some_and(PairStream::clipped) })
 }
 
 /// The Math stream of one read, which goes over several `pop_each` calls.
 pub(super) struct MathRead<'a> {
-    pub(super) math: scope_core::chan_math::Math,
+    pub(super) math: &'a scope_core::chan_math::Math,
     /// The low-pass after the calls so far ([None; 2] before the first one).
     pub(super) filter: &'a mut scope_core::chan_math::LpfState,
 }
@@ -551,7 +553,7 @@ mod tests {
                 let r = pop_each(
                     &mut io,
                     StepClock::new(|| 0),
-                    false,
+                    Fmt::Dual,
                     lanes,
                     None,
                     count,
@@ -612,9 +614,9 @@ mod tests {
             pop_each(
                 &mut Fifo(0),
                 StepClock::new(|| 0),
-                false,
+                Fmt::Dual,
                 lanes,
-                math.map(|math| MathRead { math, filter: &mut filter }),
+                math.as_ref().map(|math| MathRead { math, filter: &mut filter }),
                 256,
                 |_, _, points| out.extend_from_slice(points),
             )
