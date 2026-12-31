@@ -27,6 +27,9 @@ and the box at the top left reads Trig.
 
 - It works from 20 mV peak to peak at the input and from 2 Hz, and takes up to 3 s; up to 5 s for a small
   or slow signal or when volts per division were far off.
+- A small signal on a DC level needs about a twentieth of that level. For a smaller one set Coupling of the channel to AC
+  first, else the scope shows a line and "No frequency".
+- Below about 8 Hz it ends at 50 or 100 ms per division: the box reads Scan and the trace rolls.
 - One channel on: the signal ends 2 to 6.5 divisions tall. Both on: 1 to 3.9 each, channel 1 above channel 2.
 - "No signal" or "No frequency - AUTO again searches longer": check the cable and the generator output, then press Auto
   again within 10 s. It then also finds the height of slower signals, down to 1 Hz.
