@@ -301,6 +301,40 @@ fn a_channel_alone_reads_the_counter_its_samples_go_to() {
     }
 }
 
+/// A slow time base or a trigger that does not come: no record is finished, and the counter shows
+/// the frequency that the FPGA counts. After a V/div change the rows still hold a pair of before:
+/// it is not shown.
+#[test]
+fn the_counter_reads_without_a_record() {
+    let mut h = Harness::boot(crate::test_drive::drive());
+    let mut v = h.s.acq.app.settings().values();
+    v[Setting::Counter as usize] = 1;
+    let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+    assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
+    // `events` in 66 x 125000 clocks at `ms`; another count of latched pairs ([14:11]) each time
+    let shown = |h: &mut Harness, ms: u32, events: u16| {
+        let ticks = 66 * 125_000_u32;
+        let answers = &mut h.s.hw.fpga.ungated().0.rows;
+        answers.answer(regs::addr::EVENTS_LO_CH1, events);
+        let count = (ms / 100 % 16) as u16;
+        answers.answer(regs::addr::TICKS_HI_CH1, (ticks >> 16) as u16 | count << 11);
+        answers.answer(regs::addr::TICKS_LO_CH1, ticks as u16);
+        pass_measure(&mut h.s.hw.fpga, h.s.acq, h.s.ui, ms);
+        assert!(h.s.acq.app.meas_last()[0].is_none(), "no record is finished");
+        h.s.ui.readout.counter().milli_hz
+    };
+    shown(&mut h, 10_000, 66);
+    assert_eq!(shown(&mut h, 15_000, 66), Some(1_000_000));
+    let mut user = *h.s.acq.app.user();
+    user.ch[0].range ^= 1;
+    let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+    app.apply(Command::SetUser(user), &mut ports).expect("applied");
+    for ms in [20_000, 20_100, 20_800] {
+        assert_eq!(shown(&mut h, ms, 66), None, "a pair of the V/div before, {ms} ms");
+    }
+    assert_eq!(shown(&mut h, 25_000, 132), Some(2_000_000));
+}
+
 /// A stopped record looked at closer, then moved: it is measured again for each picture, and that
 /// is one measurement, not three. The fault: turning the time base in Stop fills the statistics and
 /// the Trend with copies of one record, and the readouts blink to '-' at each step.

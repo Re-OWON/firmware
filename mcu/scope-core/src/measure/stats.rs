@@ -183,8 +183,9 @@ impl Stats {
 
     /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`:
     /// `UserSettings::math_packed` while the Source is Math, else 0) different from the last call
-    /// resets; true = reset. Any probe change resets: Gain and the Math levels contain the probe
-    /// factors, and a probe change is rare, so the simple rule costs nothing worth keeping.
+    /// resets; true = reset. A pan (another h_pos alone) does not: the signal and its settings are
+    /// the same. Any probe change resets: Gain and the Math levels contain the probe factors, and
+    /// a probe change is rare, so the simple rule costs nothing worth keeping.
     pub fn track(
         &mut self,
         setup: &crate::setup::Setup,
@@ -192,7 +193,8 @@ impl Stats {
         math: u8,
         probe: [Probe; 2],
     ) -> bool {
-        let key = Some((*setup, source, math, probe));
+        let unpanned = crate::setup::Setup { h_pos_ps: 0, ..*setup };
+        let key = Some((unpanned, source, math, probe));
         if self.key == key {
             return false;
         }

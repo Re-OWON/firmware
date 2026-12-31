@@ -225,22 +225,16 @@ impl ReadoutShown {
         self.log_mask = kinds;
     }
 
-    /// The counter reading's refresh (`counter`), after `readout`.
+    /// The counter reading's refresh (`counter`), after the tick's `CounterHold::filter`.
     #[inline]
-    pub fn refresh_counter(
-        &mut self,
-        s: &UserSettings,
-        setup: &Setup,
-        meas_last: &[Option<Update>; 2],
-        ms: u32,
-    ) {
-        counter(&mut self.counter, &self.counter_hold, s, setup, meas_last, ms);
+    pub fn refresh_counter(&mut self, s: &UserSettings, setup: &Setup, loop_held: bool, ms: u32) {
+        counter(&mut self.counter, &self.counter_hold, s, setup, loop_held, ms);
     }
 
     /// The statistics follow the Source (reset on a Setup / Source change); a fresh run pushes
     /// every kind. Every MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats
     /// stamp latches and the chosen and the logged kinds' values are stored (a shown change
-    /// redraws: ui::screen::dirty).
+    /// redraws: ui::screen::dirty). The other kinds have no value.
     #[inline(never)]
     pub fn readout(
         &mut self,
@@ -277,6 +271,10 @@ impl ReadoutShown {
         }
         let shown = s.measures_shown();
         let keep = shown | self.log_mask;
+        // a kind marked again later must not show the value it had before
+        for k in Kind::ALL.iter().filter(|k| keep & 1 << k.index() == 0) {
+            self.meas.values[k.index()] = None;
+        }
         if (keep != 0 || s.trend()) && ms.wrapping_sub(self.meas.at_ms) >= MEAS_SHOW_MS {
             self.meas.at_ms = ms;
             self.stats.latch_shown();
@@ -373,25 +371,26 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the source's stats
-/// events / ticks) is refreshed. `hold`: a held source channel, or an unsure reading, shows
-/// no value at once, and the first value right after it.
+/// events / ticks) is refreshed. The FPGA counts without a record, so a slow time base or a trigger
+/// that does not come still has a value. `hold`: a held source channel, or an unsure reading, shows
+/// no value at once, and the first value right after it: none is of the front end before a change.
+/// `loop_held` (`LoopHold::held`) shows none in the same way.
 #[inline(never)]
 fn counter(
     shown: &mut CounterShown,
     hold: &CounterHold,
     s: &UserSettings,
     setup: &Setup,
-    meas_last: &[Option<Update>; 2],
+    loop_held: bool,
     ms: u32,
 ) {
     let ch = setup.trig_source;
-    let unsure = meas_last[ch.index()].is_some_and(|u| u.stats.counter_unsure());
-    if s.counter_on() && (hold.held(ch) || unsure) {
+    let reading = &hold.last()[ch.index()];
+    if s.counter_on() && (loop_held || hold.held(ch) || reading.counter_unsure()) {
         *shown = CounterShown { at_ms: ms.wrapping_sub(MEAS_SHOW_MS), ch, milli_hz: None };
     } else if s.counter_on() && ms.wrapping_sub(shown.at_ms) >= MEAS_SHOW_MS {
-        let milli_hz = meas_last[ch.index()]
-            .filter(|_| setup.ch[ch.index()].on)
-            .and_then(|u| measure::counter_milli_hz(&u.stats));
+        let on = setup.ch[ch.index()].on;
+        let milli_hz = on.then(|| measure::counter_milli_hz(reading)).flatten();
         *shown = CounterShown { at_ms: ms, ch, milli_hz };
     }
 }

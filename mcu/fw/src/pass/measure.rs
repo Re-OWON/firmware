@@ -59,7 +59,7 @@ pub(crate) fn pass_measure(
     if !acq.app.bode_plot() {
         readout_view::trend(acq.take_run.hold(), ui.readout.stats(), settings, &setup, fresh);
     }
-    ui.readout.refresh_counter(settings, &setup, meas_last, ms);
+    ui.readout.refresh_counter(settings, &setup, acq.loop_hold.held(), ms);
     bode_tick(fpga, acq, ui, ms, fresh);
     if fresh {
         // only updates after the settle time count (the first one after a restart = old level).

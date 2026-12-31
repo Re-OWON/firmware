@@ -156,6 +156,29 @@ fn stats_push_only_on_fresh_with_all_kinds() {
     assert_eq!(sh.stats.kind(Kind::Max.index()).count, 0, "a Source change resets the statistics");
 }
 
+/// A pan of a stopped record (no new measurement) or of a running one (a fresh one) goes on with
+/// the count and the Trend; another time per division starts both again.
+#[test]
+fn a_pan_keeps_the_statistics_and_the_trend() {
+    let (s, ml) = (setup(true, true), [update(10, 0), None]);
+    let mut st = settings(MAX, 0, 0);
+    st.set_trend(true);
+    let (mut sh, mut h) = (shown(), trend_hold());
+    let mut tick = |s: &Setup, ms, fresh| {
+        sh.readout(&st, &ml, None, s, ms, fresh);
+        trend(&mut h, &sh.stats, &st, s, fresh);
+        (sh.stats.kind(Kind::Max.index()).count, h.trend_points().count())
+    };
+    tick(&s, 0, true);
+    assert_eq!(tick(&s, 100, true), (2, 2));
+    let panned = Setup { h_pos_ps: 1_000_000, ..s };
+    assert_eq!(tick(&panned, 200, false), (2, 2), "stopped");
+    assert_eq!(tick(&Setup { h_pos_ps: -3_000_000, ..s }, 300, true), (3, 3), "running");
+    let zoomed = Setup { tb: Tb::Ns5, ..panned };
+    assert_ne!(zoomed.tb, panned.tb);
+    assert_eq!(tick(&zoomed, 400, false), (0, 0), "another time per division");
+}
+
 #[test]
 fn math_source_values_follow_the_math_item() {
     let (s, t) = (setup(true, true), math_take(10));
@@ -217,7 +240,7 @@ fn chosen_kinds_only_are_stored() {
         let want = if (MAX | MEAN) & 1 << k != 0 {
             measure::source_value(Source::CH1, ml[0].as_ref(), &s, None, kind)
         } else {
-            Some(Value::Uv(7))
+            None
         };
         assert_eq!(sh.meas.values[k], want, "kind {k}");
     }
@@ -230,7 +253,24 @@ fn chosen_kinds_only_are_stored() {
         None,
         "a chosen kind without an update shows '-'"
     );
-    assert_ne!(sh.meas.values[Kind::Mean.index()], None, "an unchosen kind stays");
+    assert_eq!(sh.meas.values[Kind::Mean.index()], None, "an unchosen kind has no value");
+}
+
+/// Unmark Max, change the signal, mark Max again: the old number is not shown until the next
+/// refresh, whether another kind stays marked (`other`) or none does.
+#[test]
+fn a_kind_marked_again_does_not_show_its_old_value() {
+    let s = setup(true, true);
+    for other in [MEAN, 0] {
+        let mut sh = shown();
+        sh.readout(&settings(MAX | other, 0, 0), &[update(10, 0), None], None, &s, 500, true);
+        assert!(sh.meas.values[Kind::Max.index()].is_some());
+        sh.readout(&settings(other, 0, 0), &[update(10, 0), None], None, &s, 600, true);
+        sh.readout(&settings(MAX | other, 0, 0), &[update(20, 0), None], None, &s, 700, true);
+        assert_eq!(sh.meas.values[Kind::Max.index()], None, "other kinds {other:#x}");
+        sh.readout(&settings(MAX | other, 0, 0), &[update(20, 0), None], None, &s, 1000, true);
+        assert!(sh.meas.values[Kind::Max.index()].is_some(), "the value of now");
+    }
 }
 
 #[test]
@@ -438,43 +478,42 @@ fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
     );
 }
 
+/// The hold with settled readings of `events` in 125000 clocks per channel, long after a change.
+fn settled(events: [u32; 2]) -> CounterHold {
+    let mut hold = CounterHold::NEW;
+    for ch in ChannelId::BOTH {
+        let raw = StatsRaw { events: events[ch.index()], ticks: 125_000, extremes: None };
+        hold.filter(ch, raw, None, 10_000);
+    }
+    hold
+}
+
+/// The counter is of the FPGA alone: no record (a slow time base, no trigger) hides it.
 #[test]
 fn counter_reads_trigger_source_every_500_ms_while_on() {
-    let ml = [update(10, 3), update(10, 7)];
+    let hold = settled([3, 7]);
     let mut s = setup(true, true);
-    s.trig_source = scope_core::channel::ChannelId::Ch2;
+    s.trig_source = ChannelId::Ch2;
     let mut on = UserSettings::new();
     on.set(Setting::Counter, 1);
-    let f1 = measure::counter_milli_hz(&ml[1].unwrap().stats);
-    assert!(f1.is_some());
     let mut shown = CounterShown::NEW;
     let at = |at_ms, ch, milli_hz| CounterShown { at_ms, ch, milli_hz };
-    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 499);
-    assert_eq!(shown, at(0, scope_core::channel::ChannelId::Ch1, None), "not yet");
-    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 500);
-    assert_eq!(shown, at(500, scope_core::channel::ChannelId::Ch2, f1));
-    counter(&mut shown, &CounterHold::NEW, &UserSettings::new(), &s, &[None, None], 5000);
-    assert_eq!(shown, at(500, scope_core::channel::ChannelId::Ch2, f1), "Counter off");
+    counter(&mut shown, &hold, &on, &s, false, 499);
+    assert_eq!(shown, at(0, ChannelId::Ch1, None), "not yet");
+    counter(&mut shown, &hold, &on, &s, false, 500);
+    assert_eq!(shown, at(500, ChannelId::Ch2, Some(7_000_000)));
+    counter(&mut shown, &hold, &UserSettings::new(), &s, false, 5000);
+    assert_eq!(shown, at(500, ChannelId::Ch2, Some(7_000_000)), "Counter off");
     s.ch[1].on = false;
-    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1000);
-    assert_eq!(
-        shown,
-        at(1000, scope_core::channel::ChannelId::Ch2, None),
-        "trigger source channel off"
-    );
-    s.trig_source = scope_core::channel::ChannelId::Ch1;
-    s.ch[0].on = true;
-    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1500);
-    assert_eq!(
-        shown,
-        at(
-            1500,
-            scope_core::channel::ChannelId::Ch1,
-            measure::counter_milli_hz(&ml[0].unwrap().stats)
-        )
-    );
-    counter(&mut shown, &CounterHold::NEW, &on, &s, &[None, None], 2000);
-    assert_eq!(shown, at(2000, scope_core::channel::ChannelId::Ch1, None), "no measurement yet");
+    counter(&mut shown, &hold, &on, &s, false, 1000);
+    assert_eq!(shown, at(1000, ChannelId::Ch2, None), "trigger source channel off");
+    s.trig_source = ChannelId::Ch1;
+    counter(&mut shown, &hold, &on, &s, false, 1500);
+    assert_eq!(shown, at(1500, ChannelId::Ch1, Some(3_000_000)));
+    counter(&mut shown, &hold, &on, &s, true, 1600);
+    assert_eq!(shown.milli_hz, None, "DMM or GEN screen");
+    counter(&mut shown, &hold, &on, &s, false, 1700);
+    assert_eq!(shown, at(1700, ChannelId::Ch1, Some(3_000_000)), "back at once");
 }
 
 /// `AcqRegs::interleave` with CH2 on or off.
@@ -503,7 +542,7 @@ fn counter_has_no_value_until_810_ms_after_a_front_end_change() {
                 ..u
             })
         });
-        counter(&mut shown, &hold, user, s, &ml, ms);
+        counter(&mut shown, &hold, user, s, false, ms);
         (shown.milli_hz, ml.map(|m| measure::counter_milli_hz(&m.unwrap().stats)))
     };
     for step in 0..9 {
