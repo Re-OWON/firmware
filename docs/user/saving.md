@@ -49,7 +49,7 @@ A decode log fits a slow bus, for example a sensor that reports once a second. T
 
 The file grows to 1 MB at most, about 35 000 short rows, or less when the drive has less room in one piece: at 4 rows a second about 2.4 hours, at steady traffic under 2 minutes. Then the log ends with the note `Log full`.
 
-A decode log needs a running scope with Decode on. Otherwise Start shows a note: `Decode off`; `No decode` when Acquisition is Peak, an input of the bus is off or the timebase is too slow for the bus; `Scope stopped`; or `Roll mode`. A change to a rolling timebase ends a running decode log.
+A decode log needs a running scope with Decode on. Otherwise Start shows a note: `Decode off`; `No decode` when Acquisition is Peak, an input of the bus is off or the timebase is too slow for the bus; `Scope stopped`; or `Roll mode`. A change to a rolling timebase ends a running decode log. After Run/Stop or with Decode off it stays open but gets no rows until the scope runs with Decode on again; Stop in the menu ends it.
 
 ## Copy the files to the PC
 
