@@ -32,7 +32,7 @@ fn start_and_fail() {
     assert_eq!(d.link(), Link::Starting);
     // keys wait for the chip
     assert_eq!(key(&mut d, Key::F1), DmmEvent::Ignored);
-    d.start_timeout();
+    d.chip_silent();
     assert_eq!((d.link(), d.note()), (Link::Failed, Some(dmm::Note::StartFailed)));
     assert_eq!(key(&mut d, Key::Auto), DmmEvent::Ignored);
     // a frame after the entry: Running, the chip takes keys
@@ -169,7 +169,7 @@ fn scope_keys_are_refused_with_a_note_in_every_link_state() {
     let _ = starting.enter();
     let mut failed = Session::new();
     let _ = failed.enter();
-    failed.start_timeout();
+    failed.chip_silent();
     for (name, d) in [("Off", &mut off), ("Starting", &mut starting), ("Failed", &mut failed)] {
         assert_ne!(d.link(), Link::Running, "{name}");
         for k in scope {

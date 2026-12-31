@@ -1,5 +1,5 @@
 //! The DMM session: chip link state, the last frame, local hold, the SCPI range goal and the
-//! sequencing that drives them (`enter` / `leave` / `start_timeout` / `frame` / `goal_step`), and
+//! sequencing that drives them (`enter` / `leave` / `chip_silent` / `frame` / `goal_step`), and
 //! the chip plan slot (`queue` / `next_plan`: one queued plan, held back while the leave plan runs;
 //! the sets of `:DMM` join theirs, `queue_set`). The firmware owns the chip link (USART, switch
 //! lines, plan timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session`
@@ -18,7 +18,8 @@ pub enum Link {
     Off,
     /// Entry plan running / no frame yet.
     Starting,
-    /// No frame in time after the entry plan. A later frame recovers.
+    /// No frame in time: after the entry plan, or since the last one (`Session::chip_silent`). A
+    /// later frame recovers.
     Failed,
     /// Frames arrive.
     Running,
@@ -31,7 +32,7 @@ pub enum Meter {
     Off,
     /// No frame since the entry yet.
     Starting,
-    /// No frame in time since the entry.
+    /// No frame in time (`Link::Failed`) and no held reading.
     Failed,
     /// Frames arrive but the latest one measures nothing (`Reading::measuring`, e.g. the start
     /// state 30 00 00 00 00 20 00): shown as text, never as a value.
@@ -44,7 +45,7 @@ pub enum Meter {
 /// ui's (`ui::dmm_screen::note_text`); the session only says which note it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    /// An entry without any frame in time (`Session::start_timeout`).
+    /// The chip sends no frames (`Session::chip_silent`).
     StartFailed,
     /// A range goal that gave up (`Session::goal_step`).
     RangeNotReached,
@@ -269,8 +270,8 @@ impl Session {
         match (self.link, self.shown) {
             (Link::Off, _) => Meter::Off,
             (_, Some(r)) => Meter::Measuring(r),
-            _ if self.frames > 0 => Meter::Streaming,
             (Link::Failed, _) => Meter::Failed,
+            _ if self.frames > 0 => Meter::Streaming,
             (Link::Starting | Link::Running, _) => Meter::Starting,
         }
     }
@@ -597,11 +598,14 @@ impl Session {
         *self = Session { plan: remote.plan.or(of_a_key), leaving: self.leaving, ..remote };
     }
 
-    /// No frame in time after the entry plan (fw `START_TIMEOUT_MS`).
-    pub fn start_timeout(&mut self) {
-        if self.link == Link::Starting {
+    /// No frame in time after the entry plan, or since the last frame (the fw link judges the
+    /// time). The reading on show goes, a held one stays; the function and input of the last frame
+    /// stay what the keys start from.
+    pub fn chip_silent(&mut self) {
+        if matches!(self.link, Link::Starting | Link::Running) {
             self.link = Link::Failed;
             self.note = Some(Note::StartFailed);
+            self.shown = self.shown.filter(|_| self.hold);
         }
     }
 
@@ -675,11 +679,11 @@ impl Session {
     }
 
     /// Display hold (local, not sent to the chip): released = the latest reading shows again (none
-    /// when it measures nothing).
+    /// when it measures nothing or the chip fell silent after it).
     pub fn set_hold(&mut self, on: bool) {
         self.hold = on;
         if !on {
-            self.shown = self.last.filter(Reading::measuring);
+            self.shown = self.last.filter(|r| r.measuring() && self.link != Link::Failed);
         }
     }
 

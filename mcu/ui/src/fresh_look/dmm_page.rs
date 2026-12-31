@@ -23,8 +23,8 @@ pub const NO_READING: &str = "No reading";
 pub const HOLD_NO_READING: &str = "Hold - no reading";
 pub const METER_STARTING: &str = "Starting ...";
 pub const METER_OFF: &str = "Meter off";
-/// The failed meter start: the session's own fault note, drawn in RED at the state place (as GEN's
-/// fault text beside its pill).
+/// The chip sends no frames (`Link::Failed`): the session's own fault note, drawn in RED at the
+/// state place (as GEN's fault text beside its pill).
 pub const METER_FAILED: &str = "DMM did not start";
 /// The value place without a reading (XL face, the value's right end).
 pub const NO_VALUE: &str = "----";
@@ -116,8 +116,8 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
             face::text(f, FACE_S, t.as_str(), *x, STATS_AT.1, Code::WHITE);
         }
     }
-    // A failed start already shows its fault text at the state place: the session's note of it is
-    // not drawn twice.
+    // A chip that sends nothing already shows its fault text at the state place: the session's
+    // note of it is not drawn twice.
     let fault_shown = matches!((d.meter, d.note), (Meter::Failed, Some(Note::StartFailed)));
     let note = note_text(d.note);
     if !note.is_empty() && !fault_shown {

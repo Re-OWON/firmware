@@ -44,7 +44,7 @@ pub(crate) fn pass_dmm(
         let _ = link.run(p, ms);
     }
     while link.poll(ms, gpiob, gpiod, fpga) {
-        d.start_timeout();
+        d.chip_silent();
     }
     if let Some((bytes, n)) = link.take_newest(ms) {
         d.frame_in(&bytes[..n]);

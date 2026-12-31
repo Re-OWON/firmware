@@ -327,8 +327,8 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 }
 
 /// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.91e37
-/// without one (overload, no unit, a frame that measures nothing, or a reading from before the
-/// function, input or REL a set asked for).
+/// without one (overload, no unit, a frame that measures nothing, a chip that sends no frames, or a
+/// reading from before the function, input or REL a set asked for).
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;

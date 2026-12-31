@@ -1,4 +1,4 @@
-//! Host tests of the DMM session (dmm session.rs: enter / leave / start_timeout / frame / goal_step
+//! Host tests of the DMM session (dmm session.rs: enter / leave / chip_silent / frame / goal_step
 //! / hold / plan slot).
 extern crate std;
 use crate::session::*;
@@ -85,8 +85,8 @@ fn start_state_frame_is_not_measuring() {
     assert_eq!((d.shown(), d.meter()), (None, Meter::Streaming));
 }
 
-/// `enter` resets the session starts the link and returns the mode plan; `start_timeout` moves
-/// Starting to Failed only.
+/// `enter` resets the session starts the link and returns the mode plan; no frame in time
+/// fails the start until a late one.
 #[test]
 fn enter_resets_and_starts() {
     let mut d = running();
@@ -98,12 +98,56 @@ fn enter_resets_and_starts() {
     let mut fresh = Session::new();
     fresh.link = Link::Starting;
     assert_eq!(d, fresh);
-    d.start_timeout();
+    d.chip_silent();
     assert_eq!((d.link, d.note, d.meter()), (Link::Failed, Some(Note::StartFailed), Meter::Failed));
     let _ = d.frame(&DCV); // a late frame recovers
     assert_eq!((d.link, d.note), (Link::Running, None));
-    d.start_timeout(); // not Starting any more: no change
-    assert_eq!(d.link, Link::Running);
+}
+
+/// The chip stops sending while a value is on show: the user must not read it as live, by any key;
+/// the statistics keep what they have and the next frame shows a value again.
+#[test]
+fn a_silent_chip_shows_no_value_until_its_next_frame() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    d.stats_toggle();
+    let _ = d.frame(&DCV);
+    let taken = d.stats.n;
+    d.chip_silent();
+    assert_eq!((d.meter(), d.shown(), d.note), (Meter::Failed, None, Some(Note::StartFailed)));
+    assert!(d.chip_up(), "keys and queries still work");
+    d.set_hold(false); // an F key ends the hold
+    d.key_pressed();
+    assert_eq!((d.meter(), d.stats.n), (Meter::Failed, taken));
+    let _ = d.frame(&DCV);
+    assert_eq!((d.link, d.note), (Link::Running, None));
+    assert_eq!(d.shown().map(|r| r.count), Some(1234));
+}
+
+/// A held reading stays through the silence; its release brings no old value back.
+#[test]
+fn a_held_reading_stays_while_the_chip_is_silent() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    d.set_hold(true);
+    d.chip_silent();
+    assert_eq!(d.shown().map(|r| r.count), Some(1234));
+    assert_eq!(
+        (d.meter(), d.note),
+        (Meter::Measuring(d.shown().unwrap()), Some(Note::StartFailed))
+    );
+    d.set_hold(false);
+    assert_eq!((d.meter(), d.shown()), (Meter::Failed, None));
+}
+
+/// The silence of a chip that was switched off is none.
+#[test]
+fn a_meter_that_was_left_has_no_silent_chip() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = d.leave();
+    d.chip_silent();
+    assert_eq!((d.link, d.note), (Link::Off, None));
 }
 
 /// `leave` stops the link and returns the leave plan; the last reading stays.
@@ -137,7 +181,7 @@ fn frame_keeps_link_counts_and_shows() {
     assert_eq!(d.shown().unwrap().count, 999);
     // an entry without frames in time: note, keys refused; the first frame clears the note
     let _ = d.enter();
-    d.start_timeout();
+    d.chip_silent();
     assert_eq!((d.note, d.chip_up()), (Some(Note::StartFailed), false));
     let _ = d.frame(&DCV);
     assert_eq!(

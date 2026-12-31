@@ -56,6 +56,17 @@ fn invented_meter_state_texts() {
     }
 }
 
+/// A chip that stops sending: the page of a chip that did not start, no value left on it.
+#[test]
+fn a_silent_chip_takes_the_value_off_the_page() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    d.chip_silent();
+    let f = img(&d);
+    assert!(count(&f, (48, 200), (2, 13), RED) > 20, "the fault text");
+    assert_eq!(count(&f, (0, 320), VALUE_ROWS, Code::WHITE), 0, "no value");
+}
+
 /// A started meter whose frames measure nothing (the start state frame 30 00 00 00 00 20 00).
 fn no_reading_session() -> Session {
     let mut s = running();

@@ -953,6 +953,18 @@ fn dmm_bench(r: dmm::Reading) -> Bench {
     b
 }
 
+/// A program that polls `:DMM:MEAS?` gets no old value from a chip that stopped sending, and no
+/// error.
+#[test]
+fn dmm_meas_of_a_silent_chip_is_no_value() {
+    use dmm::{Func, Input, Unit};
+    let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false));
+    assert_ne!(b.run(":DMM:MEAS?"), "9.91e37");
+    b.i.dmm.chip_silent();
+    assert_eq!(b.run(":DMM:MEAS?"), "9.91e37");
+    b.no_error();
+}
+
 /// A DMM function / range set outside DMM mode or with the link down is refused (-221 / -241).
 #[test]
 fn dmm_refused_outside_dmm_mode_and_without_link() {

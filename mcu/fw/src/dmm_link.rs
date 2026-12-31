@@ -29,6 +29,12 @@ static mut RX_RING: [u8; RING] = [0; RING];
 /// No frame this long after the entry plan's TX_MODE = entry failed (own design). The DMM chip
 /// sends DCV frames 5 s after the power-up, so the wait is 5 s past that.
 pub const START_TIMEOUT_MS: u32 = 10000;
+/// No frame this long after a frame = the chip fell silent: far beyond the gap that a change of
+/// function or range leaves between two frames.
+const SILENT_MS: u32 = 2000;
+/// The receive ring holds the bytes of this time at the full line rate (10 bits a byte): a longer
+/// gap between two polls can lose some.
+const RING_FILL_MS: u32 = RING as u32 * 10_000 / dmm::BAUD;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).
 #[cfg(feature = "debug-cmds")]
 pub const RAW_KEEP: usize = 4;
@@ -84,6 +90,18 @@ pub(crate) fn host_usart() -> Usart {
     usart
 }
 
+/// The frame the link waits for: what tells that the chip does not send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FrameWait {
+    /// None: the chip is off or not started yet, or its silence was reported.
+    Idle,
+    /// The first one since the entry plan sent TX_MODE at this ms (`START_TIMEOUT_MS`).
+    First(u32),
+    /// The next one: the chip has been silent this long, in ms without the time of the plans
+    /// (`SILENT_MS`).
+    Next(u32),
+}
+
 pub struct DmmLink {
     usart: Usart,
     receive: ReceiveChannel,
@@ -97,8 +115,9 @@ pub struct DmmLink {
     reader: Reader,
     /// Next ring index to read.
     rd: usize,
-    /// Entry plan sent TX_MODE at this ms and no frame yet.
-    start_wait: Option<u32>,
+    frame_wait: FrameWait,
+    /// ms of the last `poll`.
+    polled_ms: u32,
     /// The newest frame since the last `take_newest` (the screen consumes the newest frame, not
     /// every frame).
     newest: [u8; dmm::PAYLOAD_MAX],
@@ -127,7 +146,8 @@ impl DmmLink {
             aux1: false,
             reader: Reader::new(),
             rd: 0,
-            start_wait: None,
+            frame_wait: FrameWait::Idle,
+            polled_ms: 0,
             newest: [0; dmm::PAYLOAD_MAX],
             pending_len: None,
             #[cfg(feature = "debug-cmds")]
@@ -169,6 +189,11 @@ impl DmmLink {
     /// A plan is still running.
     pub fn busy(&self) -> bool {
         self.step < self.plan.steps().len()
+    }
+
+    /// A plan runs, or the wait at its end does (`due` is at most one step's wait ahead).
+    fn plan_waits(&self, ms: u32) -> bool {
+        self.busy() || (1..=u32::from(u16::MAX)).contains(&self.due.wrapping_sub(ms))
     }
 
     /// Switch lines as outputs (pattern 0 levels first), USART1 + DMA receive on, PA2 TX / PA3 RX.
@@ -224,7 +249,7 @@ impl DmmLink {
         }
         self.plan = Plan::new();
         self.step = 0;
-        self.start_wait = None;
+        self.frame_wait = FrameWait::Idle;
         self.receive.stop();
         // PIN_TX is a general pin (the assert at its definition): both calls take it
         let _ = port_a.set_level(PIN_TX, false);
@@ -251,12 +276,17 @@ impl DmmLink {
         if self.power || off_rest > u32::from(dmm::POWER_OFF_MS) {
             self.due = ms;
         }
-        self.start_wait = None;
+        if matches!(self.frame_wait, FrameWait::First(_)) {
+            self.frame_wait = FrameWait::Idle;
+        }
         true
     }
 
     fn set_power(&mut self, on: bool, fpga: &mut impl fpgamap::Bus) {
         self.power = on;
+        if !on {
+            self.frame_wait = FrameWait::Idle;
+        }
         self.write_aux(fpga);
     }
     /// A reload configured the FPGA anew: its auxiliary row is 0 again (chip power off), the state
@@ -324,12 +354,13 @@ impl DmmLink {
 
     /// Forgets the frames seen so far (a new DMM entry, a reload) so the first new frame is taken
     /// at once: the pending one, the bytes of the ring up to now and a frame begun from them are
-    /// dropped.
+    /// dropped, and no next one is due.
     pub fn skip_frames(&mut self, ms: u32) {
         let (remaining, _) = self.receive.remaining_lapped();
         self.rd = (RING - remaining) % RING;
         self.reader = Reader::new();
         self.pending_len = None;
+        self.frame_wait = FrameWait::Idle;
         self.consumed_ms = ms.wrapping_sub(u32::from(dmm::POLL_MS));
     }
 
@@ -345,8 +376,8 @@ impl DmmLink {
     }
 
     /// Runs the due plan steps and reads the ring to its end; the newest frame waits for
-    /// `take_newest`. True = START_TIMEOUT_MS passed without a frame: call again, until it is
-    /// false.
+    /// `take_newest`. True = the chip does not send (START_TIMEOUT_MS after the entry plan's
+    /// TX_MODE, SILENT_MS after a frame): call again, until it is false.
     pub fn poll(
         &mut self,
         ms: u32,
@@ -357,6 +388,9 @@ impl DmmLink {
         if !self.open {
             return false;
         }
+        let passed = ms.wrapping_sub(self.polled_ms);
+        let planned = self.plan_waits(self.polled_ms);
+        self.polled_ms = ms;
         let steps = self.plan.steps().len();
         while self.step < steps && ms.wrapping_sub(self.due) as i32 >= 0 {
             match self.plan.steps()[self.step] {
@@ -367,25 +401,43 @@ impl DmmLink {
                         break;
                     }
                     if b == dmm::TX_MODE {
-                        self.start_wait = Some(ms);
+                        self.frame_wait = FrameWait::First(ms);
                     }
                 }
                 Step::WaitMs(t) => self.due = ms.wrapping_add(u32::from(t)),
             }
             self.step += 1;
         }
-        self.drain_ring(ms);
-        let timeout = self.start_wait.is_some_and(|t| ms.wrapping_sub(t) >= START_TIMEOUT_MS);
+        // the silence before what the ring holds: a frame in it starts the time again
+        if let (FrameWait::Next(silent), false) = (&mut self.frame_wait, planned) {
+            *silent = silent.saturating_add(passed);
+        }
+        let started_over = self.drain_ring(ms);
+        if let (FrameWait::Next(silent), true) =
+            (&mut self.frame_wait, started_over && passed >= RING_FILL_MS)
+        {
+            // the main loop was away and the ring may have been run over: the chip did send, also
+            // when no whole frame is left of it
+            *silent = 0;
+        }
+        let timeout = match self.frame_wait {
+            FrameWait::Idle => false,
+            FrameWait::First(since) => ms.wrapping_sub(since) >= START_TIMEOUT_MS,
+            FrameWait::Next(silent) => silent >= SILENT_MS,
+        };
         if timeout {
-            self.start_wait = None;
+            self.frame_wait = FrameWait::Idle;
+            // a frame from before the silence is no new reading
+            self.pending_len = None;
         }
         timeout
     }
 
     /// Reads the ring to the DMA write index. A ring the DMA has run over (it started over and the
     /// write index is at or past the read index) holds only new bytes: the unread ones are gone,
-    /// and a frame begun from them must not end in new ones, so the reader starts again.
-    fn drain_ring(&mut self, ms: u32) {
+    /// and a frame begun from them must not end in new ones, so the reader starts again. True = the
+    /// DMA started over since the last call.
+    fn drain_ring(&mut self, ms: u32) -> bool {
         let (remaining, lapped) = self.receive.remaining_lapped();
         // DMA write index = RING - remaining count.
         let wr = (RING - remaining) % RING;
@@ -403,10 +455,11 @@ impl DmmLink {
                 self.diag.bytes = self.diag.bytes.wrapping_add(1);
             }
             if let Some(p) = self.reader.push(b) {
-                self.start_wait = None;
+                self.frame_wait = FrameWait::Next(0);
                 self.keep_newest(p.bytes(), ms);
             }
         }
+        lapped
     }
 
     /// A frame arrived: it replaces the pending one; the debug record keeps the last `RAW_KEEP`.
@@ -547,5 +600,157 @@ mod tests {
         link.receive.host_ring(RING - 33, false);
         link.drain_ring(31_000);
         assert!(link.take_newest(40_000).is_some(), "a new frame");
+    }
+
+    /// The link with its session, driven as `pass::dmm` does, and the chip's end of the ring.
+    struct Meter {
+        link: DmmLink,
+        session: dmm::Session,
+        gpiob: PortB,
+        gpiod: PortD,
+        written: usize,
+        _ring: MutexGuard<'static, ()>,
+    }
+
+    impl Meter {
+        /// Entered at 0 ms, the start plan done, DC V 1.234 V on show.
+        fn measuring() -> (Meter, u32) {
+            let ring = ring_user();
+            let (_dma, receive) = crate::dma::Dma::host();
+            let mut m = Meter {
+                link: DmmLink::new(host_usart(), receive),
+                session: dmm::Session::new(),
+                gpiob: PortB::new(drivers::host::block()),
+                gpiod: PortD::new(drivers::host::block()),
+                written: 0,
+                _ring: ring,
+            };
+            m.link.host_open();
+            m.link.receive.host_ring(RING, false);
+            m.link.skip_frames(0);
+            assert!(m.link.run(m.session.enter(), 0));
+            let ms = m.passes(0, 1_000, true);
+            assert!(m.shows_value());
+            (m, ms)
+        }
+
+        /// The chip writes `n` frames.
+        fn frames(&mut self, n: usize) {
+            const FRAME: [u8; 11] = *b"f \x32\x04\xD2\x10\x01\x20\x00\r\n";
+            let mut lapped = false;
+            for b in FRAME.iter().cycle().take(n * FRAME.len()) {
+                ring_bytes(self.written, &[*b]);
+                self.written = (self.written + 1) % RING;
+                lapped |= self.written == 0;
+            }
+            self.link.receive.host_ring(RING - self.written, lapped);
+        }
+
+        fn pass(&mut self, ms: u32) {
+            if let Some(p) = self.session.next_plan(self.link.busy()) {
+                assert!(self.link.run(p, ms));
+            }
+            while self.link.poll(ms, &self.gpiob, &self.gpiod, &mut NullBus) {
+                self.session.chip_silent();
+            }
+            // the DMA's flag was cleared by the read
+            self.link.receive.host_ring(RING - self.written, false);
+            if let Some((bytes, n)) = self.link.take_newest(ms) {
+                self.session.frame_in(&bytes[..n]);
+            }
+        }
+
+        /// A pass every 10 ms for `time` ms, with a frame every 30 ms from a chip that `sends`; the
+        /// ms at the end.
+        fn passes(&mut self, from: u32, time: u32, sends: bool) -> u32 {
+            for t in (10..=time).step_by(10) {
+                if sends && t % 30 == 0 {
+                    self.frames(1);
+                }
+                self.pass(from + t);
+            }
+            from + time
+        }
+
+        fn shows_value(&self) -> bool {
+            self.session.shown().is_some()
+        }
+    }
+
+    /// A chip that stops sending: its last value goes after SILENT_MS, not before, and the next
+    /// frame brings a value back.
+    #[test]
+    fn a_chip_silent_for_two_seconds_shows_no_value_until_its_next_frame() {
+        let (mut m, ms) = Meter::measuring();
+        let ms = m.passes(ms, SILENT_MS - 100, false);
+        assert!(m.shows_value(), "a gap between two frames");
+        let ms = m.passes(ms, 200, false);
+        assert!(!m.shows_value());
+        assert_eq!(m.session.meter(), dmm::Meter::Failed);
+        let ms = m.passes(ms, 5_000, false);
+        assert!(!m.shows_value(), "no old frame comes back");
+        m.passes(ms, 200, true);
+        assert!(m.shows_value());
+    }
+
+    /// The waits of a plan the scope sends are no silence of the chip; the chip that stays silent
+    /// after them is.
+    #[test]
+    fn a_running_plan_is_no_silence() {
+        let (mut m, mut ms) = Meter::measuring();
+        for _ in 0..4 {
+            m.session.queue(dmm::auto_plan());
+            ms = m.passes(ms, u32::from(dmm::AUTO_WAIT_MS), false);
+        }
+        let ms = m.passes(ms, 1_500, false);
+        assert!(m.shows_value());
+        m.passes(ms, 1_000, false);
+        assert!(!m.shows_value());
+    }
+
+    /// The chip that lost its power in a reload, or was left and is entered again, is no silent
+    /// one: the page says Starting, not a fault.
+    #[test]
+    fn a_chip_that_starts_again_is_not_silent() {
+        let (mut m, ms) = Meter::measuring();
+        m.link.image_loaded(&mut NullBus, m.session.restart_after_reload(), ms);
+        let ms = m.passes(ms, 5_000, false);
+        assert_eq!(m.session.meter(), dmm::Meter::Starting);
+        let ms = m.passes(ms, 200, true);
+        assert!(m.shows_value());
+        m.link.abort();
+        assert!(m.link.run(m.session.leave(), ms));
+        let ms = m.passes(ms, 5_000, false);
+        assert_eq!((m.session.link(), m.session.note()), (dmm::Link::Off, None));
+        m.link.abort();
+        m.link.skip_frames(ms);
+        assert!(m.link.run(m.session.enter(), ms));
+        m.passes(ms, 5_000, false);
+        assert_eq!(m.session.meter(), dmm::Meter::Starting);
+    }
+
+    /// The main loop held up by a file write: what the chip sent meanwhile tells that it runs, also
+    /// when the ring was run over and no whole frame is left. A chip that sent nothing is silent at
+    /// the first pass, and a frame from before the silence brings no value back.
+    #[test]
+    fn a_held_up_main_loop_is_no_silence_of_the_chip() {
+        const HELD_MS: u32 = 3_000;
+        // 20 frames fit the ring; 94 run over it and end just past the read index: none is left
+        for frames in [20, 94] {
+            let (mut m, ms) = Meter::measuring();
+            m.frames(frames);
+            m.pass(ms + HELD_MS);
+            assert_eq!(m.session.link(), dmm::Link::Running, "{frames} frames");
+            m.passes(ms + HELD_MS, 500, true);
+            assert!(m.shows_value());
+        }
+        let (mut m, ms) = Meter::measuring();
+        for t in [100, 110] {
+            m.frames(1);
+            m.pass(ms + t);
+        }
+        assert!(m.link.pending_len.is_some(), "a frame the screen has not taken yet");
+        m.pass(ms + 110 + HELD_MS);
+        assert!(!m.shows_value());
     }
 }
