@@ -15,7 +15,7 @@ complete, the file holds only the samples taken until then, and its first row is
 screen: where one point of the trace covers many samples, its row is the middle between their highest and lowest value, so the peaks are missing.
 
 Wave csv and Image bmp replace a file with the same number.
-If the power goes during a save, that file is damaged until you save it again. A log keeps its rows up to then.
+If the power goes during a save, that file is damaged until you save it again. A log keeps its rows, but those of the last 10 seconds can be missing.
 
 At `Drive full - not saved` nothing was written and an old file is kept. Delete files on the PC. The scope needs the room in one piece, so the note can come while the PC still shows free room.
 The scope does not save while its battery is low.
@@ -31,6 +31,7 @@ On the generator screen Save has only F3 (File no.) and F4 (Screenshot).
 5. Press F4 (Start). The same key, now Stop, ends the log.
 
 The log writes the values that are on the screen. While the scope is stopped, it goes on with the last ones.
+The log ends when you change to the multimeter or the generator.
 While a log runs, the scope does not switch itself off. The file grows to 1 MB at most, or less when the drive has less room in one piece: with
 four values every second about 6 hours. Then the log ends with the note `Log full`. For a night choose 10s or 60s.
 
