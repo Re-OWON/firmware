@@ -722,6 +722,12 @@ impl LabelText {
         if head { Some(LabelPart::All) } else { body.then_some(LabelPart::Body) }
     }
 
+    /// What `draw` shows of the numbers at the peaks beside the digit, which changes only with the
+    /// ink, and which levels stand at the left edge.
+    pub(crate) fn numbers(&self) -> impl PartialEq + use<> {
+        (self.ranks, self.left, self.inks)
+    }
+
     pub(crate) fn put(&mut self, block: Block) {
         self.block = Some(block);
     }

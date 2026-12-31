@@ -42,7 +42,7 @@ pub(super) struct Changes {
     pub(super) body: u16,
     /// The readout of the cursor lines: its texts or inks, or whether there is one.
     pub(super) readout: u16,
-    /// The numbers at the peaks and at the left edge: placed anew.
+    /// `LabelText::numbers`.
     pub(super) ranks: u16,
     /// The bands of the numbers at the peaks and of those at the left edge that are not in place.
     pub(super) rank_bands: crate::BandMask,
@@ -74,6 +74,7 @@ impl SpectrumTexts {
     #[cfg_attr(target_os = "none", optimize(size))]
     fn renew(&mut self, inputs: Option<LabelInputs>) {
         self.inputs = inputs;
+        let numbers = self.label.numbers();
         let label = self.inputs.as_ref().and_then(fft_label_of);
         let count = match self.label.set(label.as_ref()) {
             Some(LabelPart::All) => Some(&mut self.changes.label),
@@ -96,7 +97,9 @@ impl SpectrumTexts {
             self.changes.readout = self.changes.readout.wrapping_add(1);
         }
         self.place(width);
-        self.changes.ranks = self.changes.ranks.wrapping_add(1);
+        if self.label.numbers() != numbers {
+            self.changes.ranks = self.changes.ranks.wrapping_add(1);
+        }
     }
 
     /// The column and the row of the tip of each line of the table; None = no tip in the plot. A

@@ -2063,8 +2063,6 @@ fn the_cursor_readout_is_drawn_only_when_it_changes() {
     let old = at(40, 3000, Some(-60));
     let block = old.fft.label().block().unwrap();
     let readout = rows(block.readout_rows());
-    // the number at the peak is placed with every run
-    let number = rows((fft_label::ROW_TOP, fft_label::ROW_TOP + crate::draw::CELL_H - 1));
     for (what, new, want) in [
         (
             "a level of the table",
@@ -2076,11 +2074,11 @@ fn the_cursor_readout_is_drawn_only_when_it_changes() {
         ("a peak under the label", at(280, 3000, Some(-60)), ALL_BANDS),
     ] {
         let (dirty, differ) = assert_dirty_covers(what, &old, false, &new, false);
-        assert_eq!(dirty & !number, want & !number, "{what}");
+        assert_eq!(dirty, want, "{what}");
         assert_ne!(differ, 0, "{what}: the change shows");
     }
     let (dirty, _) = assert_dirty_covers("lines", &at(40, 3000, None), false, &old, false);
-    assert_eq!(dirty & !number, readout, "lines");
+    assert_eq!(dirty, readout, "lines");
 }
 
 /// The number of a peak that moves to another height leaves its old one on the screen; of two peaks
