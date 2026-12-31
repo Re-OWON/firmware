@@ -292,23 +292,23 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 
 ## Resources of the firmware image
 
-The release image `hds307s-fw` at commit `26396bb6aa` (the build the merge gates measured; the flash end, `.data` and stack lines
+The release image `hds307s-fw` at commit `98bf3f2d7e` (the build the merge gates measured; the flash end, `.data` and stack lines
 below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` of
 that commit; the commands run from the directory that holds `mcu/` and `toolchain/`.
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x080366f0 | 0x08040000 less 4096 B = 0x0803f000 | 35088 B | `sh toolchain/flash/stack_frames.sh` |
-| code above 0x08040000 (`__etext` less 0x08040000) | 26684 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x0807787c | 0x0807d000 less 4096 B = 0x0807c000 | 18308 B | `sh toolchain/flash/stack_frames.sh` |
-| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49280 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e80) | 51968 B budget | 2688 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
-| stack region (below the statics, 1024 B guard at its base) | 14976 B | at least 12288 B | 2688 B | `sh toolchain/flash/stack_frames.sh` |
-| worst single stack frame | `main`, 1144 B | none for `main`, 1 KB for any other | | `sh toolchain/flash/stack_frames.sh` |
-| loop time per pass | not measured on this image | | | console `LOOP?` on the scope |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08039df8 | 0x08040000 less 4096 B = 0x0803f000 | 21000 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 16360 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807713c | 0x0807d000 less 4096 B = 0x0807c000 | 20164 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`) | 51432 B (RAM end 0x2000ff00 less `_stack_start` 0x20003618) | 51968 B budget | 536 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 12824 B | at least 12288 B | 536 B | `sh toolchain/flash/stack_frames.sh` |
+| worst single stack frame | `main`, 1192 B | none for `main`, 1 KB for any other | | `sh toolchain/flash/stack_frames.sh` |
+| loop time per pass, UART and CAN decode on | 99 % of the passes at most 5 ms | | | console `LOOP?` on the scope |
 
 The stack has one rule: 4096 B of it stay unused on the deepest path, because a stack that runs out restarts the scope in the
 middle of its use. The rule is checked in two places. The build check wants a stack total of at least 12288 B: the longest call
-path, 7668 B with the interrupt and the fault handler on top, plus the 4096 B, rounded up. That path is an estimate from
+path, 7668 B in the build of `26396bb6aa` with the interrupt and the fault handler on top, plus the 4096 B, rounded up. That path is an estimate from
 the built image and not a proven bound, and the check does not see when a change makes a call path deeper. The second check does:
 on the scope the console command `LOOP?` reports `stack free`, the lowest value since the last reset, and it must be at least
 4096 B after a run that used the functions of interest. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
@@ -316,20 +316,20 @@ fast = below 0x08040000, slow = above; the sections also hold padding and unname
 
 | crate | fast | slow | total |
 |---|---|---|---|
-| `hds307s_fw` | 34332 | 70652 | 104984 |
-| `scope_core` | 65872 | 30656 | 96528 |
-| `ui` | 39031 | 20751 | 59782 |
-| `fpgamap` | 31898 | 12172 | 44070 |
-| `app` | 10290 | 27624 | 37914 |
-| `files` | 3798 | 12992 | 16790 |
-| `console` | 214 | 10955 | 11169 |
-| `fat` | 7663 | 3134 | 10797 |
-| `settings` | 3942 | 4621 | 8563 |
-| `scpi` | 0 | 7752 | 7752 |
-| `core` (the Rust library) | 3244 | 2054 | 5298 |
-| `usb_device` | 5052 | 0 | 5052 |
-| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 26388 |
-| sum of all symbols | 220954 | 214133 | 435087 |
+| `hds307s_fw` | 40310 | 63758 | 104068 |
+| `scope_core` | 70468 | 32598 | 103066 |
+| `ui` | 44061 | 20741 | 64802 |
+| `fpgamap` | 33680 | 13284 | 46964 |
+| `app` | 11348 | 29538 | 40886 |
+| `files` | 3764 | 13050 | 16814 |
+| `fat` | 0 | 9963 | 9963 |
+| `console` | 182 | 7873 | 8055 |
+| `scpi` | 0 | 8046 | 8046 |
+| `settings` | 0 | 7829 | 7829 |
+| `usb_device` | 4674 | 0 | 4674 |
+| `core` (the Rust library) | 2628 | 1564 | 4192 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 22656 |
+| sum of all symbols | 225339 | 216676 | 442015 |
 
 The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
 bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.
